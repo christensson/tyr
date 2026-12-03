@@ -160,6 +160,8 @@ pub struct App {
     pub scroll: u16,
     pub tree: Tree,
     pub pane: Pane,
+    /// Show item text through a visualization (Markdown) instead of as plain text.
+    pub rendered: bool,
 }
 
 /// The neighbours of item `i` in one direction, sorted by link type, file and line.
@@ -206,6 +208,7 @@ impl App {
             scroll: 0,
             tree: Tree::new(),
             pane: Pane::Lists,
+            rendered: true,
         };
         app.tree.rebuild(&app.ws);
         if let Some(f) = focus {
@@ -363,6 +366,15 @@ impl App {
             KeyCode::Tab => self.next_pane(true),
             KeyCode::BackTab => self.next_pane(false),
             KeyCode::Char('t') => self.toggle_tree(),
+            KeyCode::Char('v') => {
+                self.rendered = !self.rendered;
+                self.status = if self.rendered {
+                    "text: rendered"
+                } else {
+                    "text: plain"
+                }
+                .into();
+            }
             KeyCode::Left | KeyCode::Char('h') => self.walk(Side::Up),
             KeyCode::Right | KeyCode::Char('l') => self.walk(Side::Down),
             KeyCode::Enter => self.walk(self.active),

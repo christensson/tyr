@@ -2,8 +2,10 @@
 
 pub mod app;
 pub mod fuzzy;
+pub mod markdown;
 pub mod tree;
 pub mod ui;
+pub mod view;
 
 use std::path::Path;
 
@@ -434,5 +436,38 @@ mod tests {
         assert!(s.contains("Tree by trace"), "{s}");
         assert!(s.contains("▾ SYS-BRK-1"), "{s}");
         assert!(s.contains("←→ fold/unfold"), "{s}");
+    }
+
+    /// <tyr-item id="10165b51-e7c5-4c8e-8fd6-c331794cb745" type="unittest">
+    /// The text pane shows the item rendered as Markdown and toggles to plain text with v.
+    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"/>
+    /// </tyr-item>
+    #[test]
+    fn text_rendered_and_plain() {
+        let (_d, mut app) = example();
+        assert!(app.rendered);
+        let s = screen(&app, 140, 30);
+        eprintln!("{s}");
+        assert!(s.contains("rendered markdown (v)"), "{s}");
+        assert!(
+            s.contains("│Brake on pedal press"),
+            "heading without #: {s}"
+        );
+        assert!(!s.contains("### Brake on pedal press"), "{s}");
+        app.handle_key(key(KeyCode::Char('v')));
+        assert!(!app.rendered);
+        assert_eq!(app.status, "text: plain");
+        let s = screen(&app, 140, 30);
+        assert!(s.contains("plain text (v)"), "{s}");
+        assert!(s.contains("### Brake on pedal press"), "{s}");
+        app.handle_key(key(KeyCode::Char('v')));
+        assert!(app.rendered);
+        // Every item can be rendered.
+        let views = super::view::visualizations();
+        assert!(!views.is_empty());
+        for it in &app.ws.project().items {
+            let v = super::view::for_item(it).expect("a visualization");
+            assert!(!v.render(&it.data, 30).is_empty() || it.data.is_empty());
+        }
     }
 }

@@ -10,6 +10,7 @@ use ratatui::widgets::{
 
 use super::app::{App, Entry, Mode, Pane, Picker, Prompt, Side, Split};
 use super::tree::RowKind;
+use super::view;
 use tyr_core::graph::{item_key, value_text};
 
 const ACCENT: Color = Color::Cyan;
@@ -304,31 +305,29 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_data(f: &mut Frame, app: &App, area: Rect) {
-    let (title, text) = match app.focus {
-        Some(i) => {
-            let it = app.ws.item(i);
-            (format!(" {} ", it.file), it.data.clone())
-        }
-        None => (" Text ".to_string(), String::new()),
+    let Some(i) = app.focus else {
+        f.render_widget(Paragraph::new("").block(block(" Text ", false)), area);
+        return;
     };
-    let lines: Vec<Line> = text
-        .lines()
-        .map(|l| {
-            if l.starts_with('#') {
-                Line::styled(
-                    l.to_string(),
-                    Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
-                )
-            } else {
-                Line::raw(l.to_string())
-            }
-        })
-        .collect();
-    let para = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .scroll((app.scroll, 0))
-        .block(block(title, false));
-    f.render_widget(para, area);
+    let it = app.ws.item(i);
+    let view = app.rendered.then(|| view::for_item(it)).flatten();
+    let mode = match &view {
+        Some(v) => format!("rendered {}", v.name()),
+        None => "plain text".to_string(),
+    };
+    let title = Line::from(vec![
+        Span::raw(format!(" {}  ", it.file)),
+        Span::styled(format!("{mode} (v) "), Style::new().fg(Color::DarkGray)),
+    ]);
+    let b = block(title, false);
+    let inner = b.inner(area);
+    let para = match view {
+        // A visualization wraps to the width itself (hanging indents, tables).
+        Some(v) => Paragraph::new(v.render(&it.data, inner.width)),
+        // Plain text: exactly as tyr read it.
+        None => Paragraph::new(it.data.clone()).wrap(Wrap { trim: false }),
+    };
+    f.render_widget(para.scroll((app.scroll, 0)).block(b), area);
 }
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
@@ -353,13 +352,14 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ("tab", "pane"),
             ("⌫", "back"),
             ("/", "search"),
+            ("?", "help"),
             ("a", "link"),
             ("c", "child"),
             ("n", "sibling"),
             ("e", "edit"),
             ("s", "split"),
             ("t", "tree"),
-            ("?", "help"),
+            ("v", "plain/rendered"),
             ("q", "quit"),
         ];
         key_hints(&keys)
@@ -460,6 +460,7 @@ Browse
   enter         walk to the selected item of the active list
   backspace     back to the previous item
   pgup pgdn     scroll the text
+  v             show the text rendered (Markdown) or plain
 
 Tree (left pane)
   t             show / hide the tree

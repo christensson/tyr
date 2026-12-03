@@ -47,3 +47,15 @@ The TUI shall add links from the focused item and create child and sibling items
 `<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>`
 
 `</tyr-item>`
+
+`<tyr-item id="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8" type="sw-req" status="implemented">`
+
+### Text visualizations
+
+The text pane of `tyr tui` shall show an item's text either as plain text, exactly as read, or rendered by the first visualization that applies to the item, toggled with `v` and named in the pane title. Visualizations shall be pluggable (one interface, one list); the first one shall render Markdown (headings, emphasis, code, links, lists, quotes, tables, rules) as styled text wrapped to the pane's width.
+
+`<tyr-field name="key">SW-TUI-5</tyr-field>`
+
+`<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>`
+
+`</tyr-item>`

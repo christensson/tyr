@@ -78,7 +78,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr-core/src/query.rs` | CEL queries over items. |
 | `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites. |
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
-| `crates/tyr/src/tui/` | Terminal UI (ratatui). |
+| `crates/tyr/src/tui/` | Terminal UI (ratatui): app state and keys (`app.rs`), the tree pane (`tree.rs`), text visualizations (`view.rs`, `markdown.rs`), drawing (`ui.rs`). |
 | `crates/tyr/src/mcp.rs` | MCP server (rmcp) built from the operations registry. |
 
 ## Data flow: reading
@@ -153,6 +153,13 @@ let json = out.to_json();
 Generic frontends (MCP, REST) iterate over `ops::operations()` and use the schemas; rich
 frontends (CLI, TUI) call the typed functions. Errors carry an `ErrorKind` to map to the
 frontend's conventions (see the table below).
+
+### Add a text visualization (TUI)
+
+The TUI's text pane shows an item's text plain or through the first visualization that
+applies to it (`v` toggles). Implement `tui::view::Visualization` (`name`, `applies`,
+`render` to styled lines for a width) and add it to `tui::view::visualizations()`, before
+the more general ones. The Markdown renderer in `tui/markdown.rs` is the reference.
 
 ### Add a file format
 

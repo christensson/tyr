@@ -296,7 +296,7 @@ a pane below (or beside it: press `s`). Upstream and downstream follow each link
 `direction`. On the left, a tree pane shows every item: by trace (items without upstream
 links at the top, their downstream items below) or by files (press `m` in the tree). The rest
 of the screen follows the tree's selection, and an item you reach in another way is revealed
-in the tree. Press `t` to hide or show it.
+in the tree. Press `t` to hide or show it. The text pane renders the item's Markdown; press `v` for the plain text.
 
 | Key | Action |
 |---|---|
@@ -315,6 +315,7 @@ in the tree. Press `t` to hide or show it.
 | `e` | open the item in `$VISUAL` / `$EDITOR` at its line |
 | `s` | horizontal / vertical split |
 | `PgUp` `PgDn` | scroll the text |
+| `v` | show the text rendered (Markdown: headings, emphasis, lists, tables, code) or plain, exactly as written |
 | `r` | rescan |
 | `?` | help |
 | `q` | quit |
