@@ -77,7 +77,7 @@ As a requirements author, I need to add and remove links between items with the 
 
 ### Interactive browsing
 
-As an engineer, I need an interactive terminal view to walk traces, search items, and create and link items, so that I can explore a project without composing queries.
+As an engineer, I need an interactive terminal view to see the whole project as a tree, walk traces, search items, read their text, and create and link items, so that I can explore a project without composing queries.
 
 `<tyr-field name="key">STK-8</tyr-field>`
 

@@ -36,3 +36,14 @@ The TUI shall add links from the focused item and create child and sibling items
 
 `</tyr-item>`
 
+`<tyr-item id="d72195a8-d16e-4ef7-bab2-9fb273c2708c" type="sw-req" status="implemented">`
+
+### Tree pane
+
+`tyr tui` shall show a tree pane of all items, by trace (items without upstream links at the top, their downstream items below) or by files (directories, files, items in file order), switched with `m`. Rows shall fold and unfold, the rest of the screen shall follow the tree's selection, an item focused elsewhere shall be revealed in the tree, and `t` shall show and hide the pane; `Tab` moves between the tree and the lists.
+
+`<tyr-field name="key">SW-TUI-4</tyr-field>`
+
+`<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>`
+
+`</tyr-item>`

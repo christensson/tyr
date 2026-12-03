@@ -8,7 +8,8 @@ use ratatui::widgets::{
     Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap,
 };
 
-use super::app::{App, Entry, Mode, Picker, Prompt, Side, Split};
+use super::app::{App, Entry, Mode, Pane, Picker, Prompt, Side, Split};
+use super::tree::RowKind;
 use tyr_core::graph::{item_key, value_text};
 
 const ACCENT: Color = Color::Cyan;
@@ -23,6 +24,16 @@ pub fn draw(f: &mut Frame, app: &App) {
     .areas(area);
 
     draw_header(f, app, header);
+    let body = if app.tree.visible {
+        // A third of the width, within reason, so titles stay readable on both sides.
+        let w = (body.width * 3 / 10).clamp(24.min(body.width), 48);
+        let [tree, rest] =
+            Layout::horizontal([Constraint::Length(w), Constraint::Min(20)]).areas(body);
+        draw_tree(f, app, tree);
+        rest
+    } else {
+        body
+    };
     match app.split {
         Split::Horizontal => {
             let [nav, data] =
@@ -128,7 +139,7 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
         Side::Up => (&app.up, app.sel_up, "Upstream"),
         Side::Down => (&app.down, app.sel_down, "Downstream"),
     };
-    let active = app.active == side && matches!(app.mode, Mode::Browse);
+    let active = app.active == side && app.pane == Pane::Lists && matches!(app.mode, Mode::Browse);
     let title = format!(" {name} ({}) ", entries.len());
     if entries.is_empty() {
         let p = Paragraph::new(Line::styled("  (none)", Style::new().fg(Color::DarkGray)))
@@ -151,6 +162,100 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
         })
         .highlight_symbol(if active { "▶ " } else { "  " });
     let mut state = ListState::default().with_selected(Some(sel));
+    f.render_stateful_widget(list, area, &mut state);
+}
+
+fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
+    let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
+    let title = Line::from(vec![
+        Span::raw(" Tree by "),
+        Span::styled(
+            app.tree.mode.label(),
+            Style::new().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(" (m) ", Style::new().fg(Color::DarkGray)),
+    ]);
+    if app.tree.rows.is_empty() {
+        let p = Paragraph::new(Line::styled(
+            " No items yet. Press c to create one.",
+            Style::new().fg(Color::DarkGray),
+        ))
+        .wrap(Wrap { trim: false })
+        .block(block(title, active));
+        f.render_widget(p, area);
+        return;
+    }
+    let p = app.ws.project();
+    let guide = Style::new().fg(Color::DarkGray);
+    let rows: Vec<ListItem> = app
+        .tree
+        .rows
+        .iter()
+        .map(|r| {
+            let marker = match (r.expandable, r.expanded) {
+                (true, true) => "▾ ",
+                (true, false) => "▸ ",
+                (false, _) if r.depth == 0 => "  ",
+                (false, _) => "─ ",
+            };
+            let mut spans = vec![
+                Span::styled(r.guides.clone(), guide),
+                Span::styled(marker, Style::new().fg(ACCENT)),
+            ];
+            match &r.kind {
+                RowKind::Item { item, cycle, .. } => {
+                    let it = &p.items[*item];
+                    let here = app.focus == Some(*item);
+                    match item_key(p, it) {
+                        Some(k) => spans.push(Span::styled(
+                            format!("{k} "),
+                            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+                        )),
+                        None => spans.push(Span::styled(
+                            format!("{} ", it.short_id()),
+                            Style::new().fg(Color::Yellow),
+                        )),
+                    }
+                    let title = Style::new();
+                    spans.push(Span::styled(
+                        it.title.clone(),
+                        if here {
+                            title.add_modifier(Modifier::BOLD)
+                        } else {
+                            title
+                        },
+                    ));
+                    if *cycle {
+                        spans.push(Span::styled(" ↺ cycle", guide));
+                    }
+                }
+                RowKind::Dir(d) => {
+                    let name = d.trim_end_matches('/').rsplit('/').next().unwrap_or(d);
+                    spans.push(Span::styled(
+                        format!("{name}/"),
+                        Style::new().fg(Color::Blue).add_modifier(Modifier::BOLD),
+                    ));
+                }
+                RowKind::File { path, items } => {
+                    let name = path.rsplit('/').next().unwrap_or(path);
+                    spans.push(Span::raw(name.to_string()));
+                    spans.push(Span::styled(format!(" {items}"), guide));
+                }
+            }
+            ListItem::new(Line::from(spans))
+        })
+        .collect();
+    let list = List::new(rows)
+        .block(block(title, active))
+        .highlight_style(if active {
+            Style::new()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::BOLD)
+        })
+        .highlight_symbol(if active { "▶" } else { " " });
+    let mut state = ListState::default().with_selected(Some(app.tree.sel));
     f.render_stateful_widget(list, area, &mut state);
 }
 
@@ -229,11 +334,23 @@ fn draw_data(f: &mut Frame, app: &App, area: Rect) {
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let line = if !app.status.is_empty() {
         Line::styled(format!(" {}", app.status), Style::new().fg(Color::Yellow))
+    } else if app.pane == Pane::Tree && app.tree.visible {
+        key_hints(&[
+            ("↑↓", "move"),
+            ("←→", "fold/unfold"),
+            ("enter", "toggle"),
+            ("m", "trace/files"),
+            ("tab", "pane"),
+            ("t", "hide tree"),
+            ("/", "search"),
+            ("?", "help"),
+            ("q", "quit"),
+        ])
     } else {
         let keys = [
             ("↑↓", "select"),
             ("←→", "walk"),
-            ("tab", "side"),
+            ("tab", "pane"),
             ("⌫", "back"),
             ("/", "search"),
             ("a", "link"),
@@ -241,23 +358,28 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ("n", "sibling"),
             ("e", "edit"),
             ("s", "split"),
+            ("t", "tree"),
             ("?", "help"),
             ("q", "quit"),
         ];
-        let mut spans = vec![Span::raw(" ")];
-        for (k, d) in keys {
-            spans.push(Span::styled(
-                k,
-                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
-            ));
-            spans.push(Span::styled(
-                format!(" {d}  "),
-                Style::new().fg(Color::DarkGray),
-            ));
-        }
-        Line::from(spans)
+        key_hints(&keys)
     };
     f.render_widget(Paragraph::new(line), area);
+}
+
+fn key_hints(keys: &[(&str, &str)]) -> Line<'static> {
+    let mut spans = vec![Span::raw(" ")];
+    for (k, d) in keys {
+        spans.push(Span::styled(
+            k.to_string(),
+            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(
+            format!(" {d}  "),
+            Style::new().fg(Color::DarkGray),
+        ));
+    }
+    Line::from(spans)
 }
 
 fn popup(area: Rect, w: u16, h: u16) -> Rect {
@@ -332,12 +454,19 @@ fn draw_input(f: &mut Frame, area: Rect, title: &str, hint: &str, value: &str) {
 fn draw_help(f: &mut Frame, area: Rect) {
     let text = "\
 Browse
-  ↑ ↓  k j      select in the active list (upstream or downstream)
-  tab           switch between the upstream and downstream list
+  ↑ ↓  k j      select in the active pane
+  tab           next pane: tree, upstream, downstream (shift+tab: back)
   ← →  h l      walk to the selected upstream / downstream item
   enter         walk to the selected item of the active list
   backspace     back to the previous item
   pgup pgdn     scroll the text
+
+Tree (left pane)
+  t             show / hide the tree
+  ← →  h l      fold / unfold; on a folded row ← goes to the parent
+  enter space   fold or unfold
+  g G           first / last row
+  m             tree by trace (top-level items first) or by files
 
 Actions
   /             fuzzy search all items
@@ -353,7 +482,7 @@ Upstream and downstream follow each link type's direction in the model.
 → means the link is written in this item, ← that it is written in the other.
 
 press any key to close";
-    let r = popup(area, 78, 26);
+    let r = popup(area, 80, 34);
     f.render_widget(Clear, r);
     f.render_widget(Paragraph::new(text).block(block(" Help ", true)), r);
 }

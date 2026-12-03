@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod fuzzy;
+pub mod tree;
 pub mod ui;
 
 use std::path::Path;
@@ -291,5 +292,147 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(text.contains("fuzzy search"));
+    }
+
+    fn screen(app: &App, w: u16, h: u16) -> String {
+        let backend = ratatui::backend::TestBackend::new(w, h);
+        let mut term = ratatui::Terminal::new(backend).unwrap();
+        term.draw(|f| ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer();
+        (0..h)
+            .map(|y| {
+                (0..w)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn tree_labels(app: &App) -> Vec<String> {
+        app.tree
+            .rows
+            .iter()
+            .map(|r| {
+                let name = match &r.kind {
+                    super::tree::RowKind::Item { item, .. } => focused_key_of(app, *item),
+                    super::tree::RowKind::Dir(d) => d.clone(),
+                    super::tree::RowKind::File { path, .. } => path.clone(),
+                };
+                format!("{}{}", "  ".repeat(r.depth), name)
+            })
+            .collect()
+    }
+
+    /// <tyr-item id="7ae6264e-1fdf-4727-81eb-ecf9fa2eb484" type="unittest">
+    /// The tree pane shows, hides and takes the keys; it folds and unfolds by trace, the
+    /// other panes follow its selection, and it reveals items focused elsewhere.
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"/>
+    /// </tyr-item>
+    #[test]
+    fn tree_pane_trace() {
+        let (_d, mut app) = example();
+        assert!(app.tree.visible);
+        assert_eq!(app.pane, super::app::Pane::Lists);
+        // Revealed on start: SYS-BRK-1 is a root, selected.
+        assert_eq!(
+            focused_key_of(&app, app.tree.selected().unwrap().item().unwrap()),
+            "SYS-BRK-1"
+        );
+        let roots: Vec<_> = tree_labels(&app)
+            .into_iter()
+            .filter(|l| !l.starts_with(' '))
+            .collect();
+        assert_eq!(roots[..2], ["SYS-BRK-1", "SYS-BRK-2"], "{roots:?}");
+
+        // t hides, t shows and moves the keys to the tree.
+        app.handle_key(key(KeyCode::Char('t')));
+        assert!(!app.tree.visible);
+        assert_eq!(app.pane, super::app::Pane::Lists);
+        app.handle_key(key(KeyCode::Char('t')));
+        assert!(app.tree.visible);
+        assert_eq!(app.pane, super::app::Pane::Tree);
+
+        // Unfold SYS-BRK-1 and step into it: the focus follows.
+        let before = app.tree.rows.len();
+        app.handle_key(key(KeyCode::Right));
+        assert!(app.tree.rows.len() > before);
+        app.handle_key(key(KeyCode::Right));
+        assert_eq!(app.tree.selected().unwrap().depth, 1);
+        let child = focused_key(&app);
+        assert!(
+            app.up
+                .iter()
+                .any(|e| focused_key_of(&app, e.item) == "SYS-BRK-1"),
+            "{child}"
+        );
+        // ← on a leaf or folded row goes to the parent, then folds it.
+        app.handle_key(key(KeyCode::Left));
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        app.handle_key(key(KeyCode::Left));
+        assert_eq!(app.tree.rows.len(), before);
+
+        // Tab cycles tree → upstream → downstream → tree.
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!((app.pane, app.active), (super::app::Pane::Lists, Side::Up));
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(app.active, Side::Down);
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(app.pane, super::app::Pane::Tree);
+        app.handle_key(key(KeyCode::BackTab));
+        assert_eq!(
+            (app.pane, app.active),
+            (super::app::Pane::Lists, Side::Down)
+        );
+
+        // Focus changed elsewhere (search) is revealed in the tree, unfolding its parents.
+        app.handle_key(key(KeyCode::Char('/')));
+        typed(&mut app, "SW-BRK-2");
+        app.handle_key(key(KeyCode::Enter));
+        let sel = app.tree.selected().unwrap();
+        assert_eq!(focused_key_of(&app, sel.item().unwrap()), "SW-BRK-2");
+        assert!(sel.depth >= 1);
+        // Walking with → in the lists moves the tree selection too.
+        app.handle_key(key(KeyCode::Left));
+        assert_eq!(app.tree.selected().unwrap().item(), app.focus);
+    }
+
+    /// <tyr-item id="3ed38030-5918-4a3a-a0c5-57a231d76201" type="unittest">
+    /// The tree by files lists directories, files and their items, and draws next to the
+    /// other panes with guides and fold markers.
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"/>
+    /// </tyr-item>
+    #[test]
+    fn tree_pane_files_and_render() {
+        let (_d, mut app) = example();
+        app.handle_key(key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('m')));
+        assert_eq!(app.tree.mode, super::tree::TreeMode::Files);
+        let labels = tree_labels(&app);
+        assert!(
+            labels.iter().any(|l| l.trim() == "requirements/"),
+            "{labels:?}"
+        );
+        // The focused item's file is unfolded and the item selected.
+        assert_eq!(
+            focused_key_of(&app, app.tree.selected().unwrap().item().unwrap()),
+            "SYS-BRK-1"
+        );
+        let s = screen(&app, 140, 30);
+        eprintln!("{s}");
+        assert!(s.contains("Tree by files"), "{s}");
+        assert!(s.contains("▾ requirements/"), "{s}");
+        assert!(s.contains("└─") || s.contains("├─"), "{s}");
+        assert!(s.contains("Downstream (2)"), "{s}");
+        app.handle_key(key(KeyCode::Char('m')));
+        app.handle_key(key(KeyCode::Right));
+        let s = screen(&app, 140, 30);
+        eprintln!("{s}");
+        assert!(s.contains("Tree by trace"), "{s}");
+        assert!(s.contains("▾ SYS-BRK-1"), "{s}");
+        assert!(s.contains("←→ fold/unfold"), "{s}");
     }
 }

@@ -293,12 +293,18 @@ Item types without a template get a heading and a placeholder line.
 
 `tyr tui` shows the focused item between its upstream and downstream items, with its text in
 a pane below (or beside it: press `s`). Upstream and downstream follow each link type's
-`direction`.
+`direction`. On the left, a tree pane shows every item: by trace (items without upstream
+links at the top, their downstream items below) or by files (press `m` in the tree). The rest
+of the screen follows the tree's selection, and an item you reach in another way is revealed
+in the tree. Press `t` to hide or show it.
 
 | Key | Action |
 |---|---|
 | `↑` `↓` / `k` `j` | select in the active list |
-| `Tab` | switch between the upstream and downstream list |
+| `Tab` / `Shift+Tab` | next / previous pane: tree, upstream list, downstream list |
+| `t` | show / hide the tree |
+| `←` `→` in the tree | fold / unfold (`←` on a folded row goes to its parent); `Enter` or `Space` toggles |
+| `m` in the tree | tree by trace or by files |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item |
 | `Enter` | walk to the selected item of the active list |
 | `Backspace` | back to the previous item |

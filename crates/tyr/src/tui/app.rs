@@ -6,6 +6,7 @@ use anyhow::Result;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::fuzzy;
+use super::tree::Tree;
 use tyr_core::api::create::CreateArgs;
 use tyr_core::api::link::LinkArgs;
 use tyr_core::api::{Workspace, create, link};
@@ -16,6 +17,15 @@ use tyr_core::model::{Direction, FieldKind};
 pub enum Side {
     Up,
     Down,
+}
+
+/// Which pane arrow keys act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    /// The tree of all items.
+    Tree,
+    /// The upstream and downstream lists (which one: [`App::active`]).
+    Lists,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +158,31 @@ pub struct App {
     pub mode: Mode,
     pub status: String,
     pub scroll: u16,
+    pub tree: Tree,
+    pub pane: Pane,
+}
+
+/// The neighbours of item `i` in one direction, sorted by link type, file and line.
+pub fn neighbours(ws: &Workspace, i: usize, dir: Direction) -> Vec<Entry> {
+    let items = &ws.project().items;
+    let g = ws.graph();
+    let mut v: Vec<Entry> = g
+        .neighbours(ws.project(), i, dir)
+        .into_iter()
+        .map(|e| Entry {
+            item: e.other,
+            link: g.link_type(items, i, &e).to_string(),
+            outgoing: e.outgoing,
+        })
+        .collect();
+    v.sort_by(|a, b| {
+        (&a.link, &items[a.item].file, items[a.item].line).cmp(&(
+            &b.link,
+            &items[b.item].file,
+            items[b.item].line,
+        ))
+    });
+    v
 }
 
 impl App {
@@ -169,7 +204,10 @@ impl App {
             mode: Mode::Browse,
             status: String::new(),
             scroll: 0,
+            tree: Tree::new(),
+            pane: Pane::Lists,
         };
+        app.tree.rebuild(&app.ws);
         if let Some(f) = focus {
             app.set_focus(f, false);
         }
@@ -182,28 +220,19 @@ impl App {
     }
 
     fn neighbours(&self, i: usize, dir: Direction) -> Vec<Entry> {
-        let items = &self.ws.project().items;
-        let g = &self.ws.graph();
-        let mut v: Vec<Entry> = g
-            .neighbours(self.ws.project(), i, dir)
-            .into_iter()
-            .map(|e| Entry {
-                item: e.other,
-                link: g.link_type(items, i, &e).to_string(),
-                outgoing: e.outgoing,
-            })
-            .collect();
-        v.sort_by(|a, b| {
-            (&a.link, &items[a.item].file, items[a.item].line).cmp(&(
-                &b.link,
-                &items[b.item].file,
-                items[b.item].line,
-            ))
-        });
-        v
+        neighbours(&self.ws, i, dir)
     }
 
+    /// Focus item `i`, and show it in the tree.
     pub fn set_focus(&mut self, i: usize, record: bool) {
+        self.focus_only(i, record);
+        if self.tree.visible {
+            self.tree.reveal(&self.ws, i);
+        }
+    }
+
+    /// Focus item `i` without moving the tree's selection (the tree itself asks).
+    fn focus_only(&mut self, i: usize, record: bool) {
         if record && let Some(f) = self.focus {
             if f == i {
                 return;
@@ -238,6 +267,7 @@ impl App {
         let keep = self.focused_id();
         self.ws.refresh()?;
         self.focus = None;
+        self.tree.rebuild(&self.ws);
         match keep.and_then(|id| self.ws.graph().by_id.get(&id).copied()) {
             Some(i) => self.set_focus(i, false),
             None => {
@@ -313,6 +343,9 @@ impl App {
 
     fn browse_key(&mut self, key: KeyEvent) -> Action {
         self.status.clear();
+        if self.pane == Pane::Tree && self.tree.visible && self.tree_key(key) {
+            return Action::None;
+        }
         match key.code {
             KeyCode::Char('q') => return Action::Quit,
             KeyCode::Char('?') => self.mode = Mode::Help,
@@ -327,12 +360,9 @@ impl App {
                     *sel += 1;
                 }
             }
-            KeyCode::Tab | KeyCode::BackTab => {
-                self.active = match self.active {
-                    Side::Up => Side::Down,
-                    Side::Down => Side::Up,
-                }
-            }
+            KeyCode::Tab => self.next_pane(true),
+            KeyCode::BackTab => self.next_pane(false),
+            KeyCode::Char('t') => self.toggle_tree(),
             KeyCode::Left | KeyCode::Char('h') => self.walk(Side::Up),
             KeyCode::Right | KeyCode::Char('l') => self.walk(Side::Down),
             KeyCode::Enter => self.walk(self.active),
@@ -367,6 +397,77 @@ impl App {
             _ => {}
         }
         Action::None
+    }
+
+    /// Keys of the tree pane. Returns false for keys the tree does not use, which then
+    /// work as everywhere else.
+    fn tree_key(&mut self, key: KeyEvent) -> bool {
+        let ws = &self.ws;
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => self.tree.up(1),
+            KeyCode::Down | KeyCode::Char('j') => self.tree.down(1),
+            KeyCode::Home | KeyCode::Char('g') => self.tree.first(),
+            KeyCode::End | KeyCode::Char('G') => self.tree.last(),
+            KeyCode::Right | KeyCode::Char('l') => self.tree.right(ws),
+            KeyCode::Left | KeyCode::Char('h') => self.tree.left(ws),
+            KeyCode::Enter | KeyCode::Char(' ') => self.tree.toggle(ws),
+            KeyCode::Char('m') => {
+                self.tree.switch_mode(ws, self.focus);
+                self.status = format!("tree by {}", self.tree.mode.label());
+            }
+            _ => return false,
+        }
+        // The rest of the screen follows the tree's selection.
+        if let Some(i) = self.tree.selected().and_then(|r| r.item())
+            && self.focus != Some(i)
+        {
+            self.focus_only(i, false);
+        }
+        true
+    }
+
+    /// Show or hide the tree; showing it moves the keys there.
+    fn toggle_tree(&mut self) {
+        self.tree.visible = !self.tree.visible;
+        if self.tree.visible {
+            self.pane = Pane::Tree;
+            self.tree.rebuild(&self.ws);
+            if let Some(f) = self.focus {
+                self.tree.reveal(&self.ws, f);
+            }
+        } else {
+            self.pane = Pane::Lists;
+        }
+    }
+
+    /// `Tab`: tree → upstream → downstream → tree (`Shift+Tab` goes back). Without the tree,
+    /// it switches between the two lists.
+    fn next_pane(&mut self, forward: bool) {
+        let order = [
+            (Pane::Tree, Side::Up),
+            (Pane::Lists, Side::Up),
+            (Pane::Lists, Side::Down),
+        ];
+        let at = match (self.pane, self.active) {
+            (Pane::Tree, _) => 0,
+            (Pane::Lists, Side::Up) => 1,
+            (Pane::Lists, Side::Down) => 2,
+        };
+        let mut next = at;
+        loop {
+            next = if forward {
+                (next + 1) % 3
+            } else {
+                (next + 2) % 3
+            };
+            if order[next].0 == Pane::Lists || self.tree.visible {
+                break;
+            }
+        }
+        self.pane = order[next].0;
+        if self.pane == Pane::Lists {
+            self.active = order[next].1;
+        }
     }
 
     /// Focus the selected item of one side's list.
