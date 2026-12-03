@@ -97,6 +97,8 @@ pub struct Project {
     /// Problems found while reading and parsing files.
     pub diagnostics: Vec<Diagnostic>,
     pub files_scanned: usize,
+    /// Bytes read from the scanned files.
+    pub bytes_scanned: u64,
 }
 
 /// Line and column (both 1-based, column in characters) of a byte offset.
@@ -301,6 +303,7 @@ impl Project {
         let results: Mutex<Vec<(String, FileScan)>> = Mutex::new(Vec::new());
         let errors: Mutex<Vec<Diagnostic>> = Mutex::new(Vec::new());
         let count = std::sync::atomic::AtomicUsize::new(0);
+        let bytes = std::sync::atomic::AtomicU64::new(0);
 
         builder.build_parallel().run(|| {
             Box::new(|entry| {
@@ -322,6 +325,7 @@ impl Project {
                 let rel = model.rel_path(path);
                 match read_text(path) {
                     Ok(Some(text)) => {
+                        bytes.fetch_add(text.len() as u64, std::sync::atomic::Ordering::Relaxed);
                         // Cheap pre-filter: most files contain no tyr tag at all.
                         if !text.contains("<tyr-") && !text.contains("</tyr-") {
                             return ignore::WalkState::Continue;
@@ -366,6 +370,7 @@ impl Project {
             items,
             diagnostics,
             files_scanned: count.into_inner(),
+            bytes_scanned: bytes.into_inner(),
         }
     }
 }

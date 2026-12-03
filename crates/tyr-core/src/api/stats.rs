@@ -31,6 +31,35 @@ pub struct StatsResult {
     pub links: usize,
     pub links_by_type: BTreeMap<String, usize>,
     pub coverage: Vec<RuleCoverage>,
+    /// How long reading and indexing the project took for this result.
+    pub timing: Timing,
+}
+
+/// Load time of the project, in milliseconds, by phase.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct Timing {
+    /// Finding and validating the model file.
+    pub model_ms: f64,
+    /// Walking the project, reading files and parsing items.
+    pub scan_ms: f64,
+    /// Building the link graph and lookup indexes.
+    pub index_ms: f64,
+    pub total_ms: f64,
+    /// Bytes read from the scanned files.
+    pub bytes_scanned: u64,
+}
+
+impl Timing {
+    pub fn new(t: &super::LoadTiming, bytes_scanned: u64) -> Timing {
+        let ms = |d: std::time::Duration| (d.as_secs_f64() * 100_000.0).round() / 100.0;
+        Timing {
+            model_ms: ms(t.model),
+            scan_ms: ms(t.scan),
+            index_ms: ms(t.index),
+            total_ms: ms(t.total()),
+            bytes_scanned,
+        }
+    }
 }
 
 pub fn run(ws: &Workspace, _args: &StatsArgs) -> Result<StatsResult> {
@@ -85,5 +114,6 @@ pub fn run(ws: &Workspace, _args: &StatsArgs) -> Result<StatsResult> {
         links: links_by_type.values().sum(),
         links_by_type,
         coverage,
+        timing: Timing::new(&ws.snapshot().timing, p.bytes_scanned),
     })
 }

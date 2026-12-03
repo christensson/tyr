@@ -619,3 +619,43 @@ fn list_full_matches_show() {
         assert!(tyr(d.path(), &a).json().is_object(), "{cmd:?}");
     }
 }
+
+/// <tyr-item id="b075260a-883a-4f0d-9ff9-00ba7b6c058f" type="integrationtest">
+/// `stats` reports the load time per phase and the bytes scanned, as text and JSON.
+/// <tyr-link type="verifies" target="6585ef0e-aa78-43b8-b446-bbe3e3dd481a"/>
+/// </tyr-item>
+#[test]
+fn stats_load_time() {
+    let d = example();
+    let j = tyr(d.path(), &["stats", "--format", "json"]).json();
+    let t = &j["timing"];
+    let f = |k: &str| t[k].as_f64().unwrap_or_else(|| panic!("{k} in {t}"));
+    for k in ["model_ms", "scan_ms", "index_ms", "total_ms"] {
+        assert!(f(k) >= 0.0, "{k}");
+    }
+    assert!(f("total_ms") > 0.0);
+    let sum = f("model_ms") + f("scan_ms") + f("index_ms");
+    assert!((sum - f("total_ms")).abs() < 0.05, "{t}");
+    // Every file of a scanned type is read: Markdown, C++, Python and Rust here.
+    fn size(dir: &std::path::Path) -> u64 {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .map(|p| match p.extension().and_then(|e| e.to_str()) {
+                _ if p.is_dir() => size(&p),
+                Some("md" | "cpp" | "py" | "rs") => std::fs::metadata(&p).unwrap().len(),
+                _ => 0,
+            })
+            .sum()
+    }
+    let size = size(d.path());
+    assert!(size > 0);
+    assert_eq!(t["bytes_scanned"].as_u64().unwrap(), size, "{t}");
+    let text = tyr(d.path(), &["stats"]).stdout;
+    let line = text.lines().last().unwrap();
+    assert!(
+        line.starts_with("Load time ") && line.contains(" ms: model "),
+        "{text}"
+    );
+    assert!(line.contains("(6 files, "), "{line}");
+}

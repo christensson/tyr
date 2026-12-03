@@ -61,3 +61,15 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 `<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>`
 
 `</tyr-item>`
+
+`<tyr-item id="6585ef0e-aa78-43b8-b446-bbe3e3dd481a" type="sw-req" status="implemented">`
+
+### Load time in statistics
+
+`tyr stats` shall report how long loading the project took, in total and per phase (finding and validating the model, scanning files and parsing items, building the link graph), with the number of files and bytes scanned, as text and as `timing` in JSON.
+
+`<tyr-field name="key">SW-CHECK-6</tyr-field>`
+
+`<tyr-link type="refines" target="acc761f7-21e4-4b98-8df6-4fffcbc03e47"/>`
+
+`</tyr-item>`

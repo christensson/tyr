@@ -132,3 +132,13 @@ As a team member, I need requirements in the file formats my project uses, inclu
 `<tyr-field name="key">STK-13</tyr-field>`
 
 `</tyr-item>`
+
+`<tyr-item id="acc761f7-21e4-4b98-8df6-4fffcbc03e47" type="stakeholder-req" priority="could">`
+
+### Visible performance
+
+As a team member with a large repository, I need to see how long the tool takes to read and index the project, so that I can judge whether it is fast enough to run on every save and in CI, and notice when it gets slower.
+
+`<tyr-field name="key">STK-14</tyr-field>`
+
+`</tyr-item>`

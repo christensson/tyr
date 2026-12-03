@@ -223,7 +223,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 |---|---|
 | `tyr init` | Create a starter `tyr-model.yaml` in the current directory. |
 | `tyr check [--fix]` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one and rewrites Markdown tags in the model's tag style. |
-| `tyr stats` | Counts per item and link type, and coverage of each `require_*` rule with the uncovered items. |
+| `tyr stats` | Counts per item and link type, coverage of each `require_*` rule with the uncovered items, and the load time per phase (model, scan, index) with the bytes scanned. |
 | `tyr list [QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full]` | List items. Flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. |
 | `tyr show ITEM` | Fields, text, and links in both directions. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]…` | Tree of upstream and downstream items. |

@@ -16,10 +16,12 @@ pub mod stats;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
 use crate::graph::{Graph, item_key};
+use crate::model::Model;
 use crate::scan::{Item, Project};
 use crate::{Result, bail};
 
@@ -40,13 +42,45 @@ pub enum Access {
 pub struct Snapshot {
     pub project: Project,
     pub graph: Arc<Graph>,
+    /// How long building this snapshot took.
+    pub timing: LoadTiming,
+}
+
+/// Time spent building a [`Snapshot`], by phase.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoadTiming {
+    /// Finding and validating the model file.
+    pub model: Duration,
+    /// Walking the project, reading files and parsing items.
+    pub scan: Duration,
+    /// Building the link graph and the lookup indexes.
+    pub index: Duration,
+}
+
+impl LoadTiming {
+    pub fn total(&self) -> Duration {
+        self.model + self.scan + self.index
+    }
 }
 
 impl Snapshot {
     pub fn load(start: &Path) -> Result<Snapshot> {
-        let project = Project::load(start)?;
+        let t0 = Instant::now();
+        let model = Model::discover(start)?;
+        let t1 = Instant::now();
+        let project = Project::scan(model);
+        let t2 = Instant::now();
         let graph = Arc::new(Graph::new(&project));
-        Ok(Snapshot { project, graph })
+        let timing = LoadTiming {
+            model: t1 - t0,
+            scan: t2 - t1,
+            index: t2.elapsed(),
+        };
+        Ok(Snapshot {
+            project,
+            graph,
+            timing,
+        })
     }
 }
 

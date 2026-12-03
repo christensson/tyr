@@ -85,6 +85,17 @@ impl Text for StatsResult {
                 }
             }
         }
+        let t = &self.timing;
+        out.push_str(&format!(
+            "{} {} ms: model {} ms, scan {} ms ({} files, {}), index {} ms\n",
+            s.bold("Load time"),
+            ms(t.total_ms),
+            ms(t.model_ms),
+            ms(t.scan_ms),
+            self.files_scanned,
+            bytes(t.bytes_scanned),
+            ms(t.index_ms)
+        ));
         out
     }
 }
@@ -407,5 +418,25 @@ impl OneLine for ItemSummary {
             s.ty(&self.item_type),
             self.title
         )
+    }
+}
+
+/// Milliseconds with a precision that suits their size.
+fn ms(v: f64) -> String {
+    if v >= 100.0 {
+        format!("{v:.0}")
+    } else if v >= 10.0 {
+        format!("{v:.1}")
+    } else {
+        format!("{v:.2}")
+    }
+}
+
+/// A byte count in B, kB or MB.
+fn bytes(n: u64) -> String {
+    match n {
+        0..1_000 => format!("{n} B"),
+        1_000..1_000_000 => format!("{:.1} kB", n as f64 / 1e3),
+        _ => format!("{:.1} MB", n as f64 / 1e6),
     }
 }

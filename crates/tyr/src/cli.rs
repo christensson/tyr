@@ -110,7 +110,7 @@ pub enum Command {
         fix: bool,
     },
 
-    /// Show counts per item and link type, and coverage of required links.
+    /// Show counts per item and link type, coverage of required links, and load time.
     Stats,
 
     /// List items, optionally filtered by a CEL query and flags.

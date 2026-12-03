@@ -166,7 +166,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "stats",
             title: "Statistics",
-            description: "Item and link counts per type, and coverage of required links with the uncovered items.",
+            description: "Item and link counts per type, coverage of required links with the uncovered items, and how long loading the project took (per phase, with bytes scanned).",
             kind: Kind::Read,
             args_schema: schema::<StatsArgs>,
             result_schema: schema::<StatsResult>,
