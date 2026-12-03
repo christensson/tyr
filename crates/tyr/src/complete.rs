@@ -9,8 +9,8 @@ use std::path::PathBuf;
 
 use clap_complete::engine::CompletionCandidate;
 
-use crate::commands::Session;
-use crate::model::{FieldKind, Model};
+use tyr_core::commands::Session;
+use tyr_core::model::{FieldKind, Model};
 
 /// Words typed so far, after the `--` that clap_complete's shell scripts insert, without the
 /// word being completed.
@@ -174,7 +174,10 @@ pub fn fields_for_create(current: &OsStr) -> Vec<CompletionCandidate> {
     complete_field(current, &defs)
 }
 
-fn complete_field(current: &OsStr, defs: &[&crate::model::FieldDef]) -> Vec<CompletionCandidate> {
+fn complete_field(
+    current: &OsStr,
+    defs: &[&tyr_core::model::FieldDef],
+) -> Vec<CompletionCandidate> {
     let cur = current.to_string_lossy();
     let mut out = Vec::new();
     if let Some((name, _)) = cur.split_once('=') {

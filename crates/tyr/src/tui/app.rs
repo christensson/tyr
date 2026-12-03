@@ -6,11 +6,11 @@ use anyhow::Result;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::fuzzy;
-use crate::commands::create::CreateArgs;
-use crate::commands::link::LinkArgs;
-use crate::commands::{Session, create, link};
-use crate::graph::item_key;
-use crate::model::{Direction, FieldKind};
+use tyr_core::commands::create::CreateArgs;
+use tyr_core::commands::link::LinkArgs;
+use tyr_core::commands::{Session, create, link};
+use tyr_core::graph::item_key;
+use tyr_core::model::{Direction, FieldKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -748,7 +748,7 @@ impl App {
                         if file.is_empty() {
                             anyhow::bail!("no file given");
                         }
-                        let path = crate::edit::project_path(
+                        let path = tyr_core::edit::project_path(
                             model,
                             &model.root,
                             std::path::Path::new(file),
@@ -796,7 +796,7 @@ impl App {
                 self.focus_id(&r.id, true);
                 Ok(format!(
                     "created {} in {}:{}",
-                    crate::scan::short_id(&r.id),
+                    tyr_core::scan::short_id(&r.id),
                     r.file.unwrap_or_default(),
                     r.line.unwrap_or(0)
                 ))

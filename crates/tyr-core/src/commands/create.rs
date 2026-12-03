@@ -7,14 +7,13 @@ use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use super::link::choose_link_type;
-use super::{Session, Styles, split_field};
+use super::{Session, split_field};
 use crate::edit::{self, NewItem, Placement};
 use crate::graph::value_text;
 use crate::model::{FileType, Syntax};
 use crate::template::{self, TemplateContext};
 
-#[derive(Debug, Clone, Default, Deserialize, rmcp::schemars::JsonSchema)]
-#[schemars(crate = "rmcp::schemars")]
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CreateArgs {
     /// Item type, as defined in the model.
     #[serde(rename = "type")]
@@ -47,20 +46,6 @@ pub struct CreateResult {
     /// The item text, when it was rendered without writing a file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-}
-
-impl CreateResult {
-    pub fn text(&self, s: &Styles) -> String {
-        match (&self.text, &self.file) {
-            (Some(t), _) => t.clone(),
-            (None, Some(f)) => format!(
-                "{}  {}\n",
-                s.id(&self.id),
-                s.dim(&format!("{f}:{}", self.line.unwrap_or(1)))
-            ),
-            (None, None) => format!("{}\n", self.id),
-        }
-    }
 }
 
 pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {

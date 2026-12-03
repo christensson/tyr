@@ -5,11 +5,10 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{Session, Styles};
+use super::Session;
 use crate::scan::{Diagnostic, Severity};
 
-#[derive(Debug, Clone, Default, Deserialize, rmcp::schemars::JsonSchema)]
-#[schemars(crate = "rmcp::schemars")]
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CheckArgs {
     /// Give a new UUIDv4 to every item that has no id, and rewrite Markdown tags in the style
     /// the model asks for (`files: tags`), then check.
@@ -102,61 +101,4 @@ pub fn run(session: &mut Session, args: &CheckArgs) -> Result<CheckResult> {
         diagnostics,
         fixed,
     })
-}
-
-impl CheckResult {
-    pub fn text(&self, s: &Styles) -> String {
-        let mut out = String::new();
-        for f in &self.fixed {
-            if !f.ids.is_empty() {
-                out.push_str(&format!(
-                    "{}: assigned {} new id{}\n",
-                    f.file,
-                    f.ids.len(),
-                    plural(f.ids.len())
-                ));
-            }
-            if f.restyled > 0 {
-                out.push_str(&format!(
-                    "{}: rewrote the tags of {} item{}\n",
-                    f.file,
-                    f.restyled,
-                    plural(f.restyled)
-                ));
-            }
-        }
-        for d in &self.diagnostics {
-            let sev = match d.severity {
-                Severity::Error => s.err(&format!("error[{}]", d.code)),
-                Severity::Warning => s.warn(&format!("warning[{}]", d.code)),
-            };
-            out.push_str(&format!(
-                "{}:{}:{}: {sev}: {}\n",
-                d.file, d.line, d.col, d.message
-            ));
-        }
-        let status = if self.errors == 0 {
-            s.ok("ok")
-        } else {
-            s.err("failed")
-        };
-        out.push_str(&format!(
-            "{status}: {} item{}, {} link{} in {} file{}; {} error{}, {} warning{}\n",
-            self.items,
-            plural(self.items),
-            self.links,
-            plural(self.links),
-            self.files_scanned,
-            plural(self.files_scanned),
-            self.errors,
-            plural(self.errors),
-            self.warnings,
-            plural(self.warnings),
-        ));
-        out
-    }
-}
-
-pub fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
 }

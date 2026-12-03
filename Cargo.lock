@@ -1748,20 +1748,32 @@ dependencies = [
  "anstream",
  "anstyle",
  "anyhow",
- "cel",
  "clap",
  "clap_complete",
+ "ratatui",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tyr-core",
+]
+
+[[package]]
+name = "tyr-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cel",
  "globset",
  "ignore",
  "minijinja",
- "ratatui",
  "regex",
- "rmcp",
+ "schemars",
  "serde",
  "serde-saphyr",
  "serde_json",
  "tempfile",
- "tokio",
  "uuid",
 ]
 

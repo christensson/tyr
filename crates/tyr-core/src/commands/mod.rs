@@ -12,7 +12,6 @@ pub mod stats;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anstyle::{AnsiColor, Style};
 use anyhow::{Result, bail};
 use serde::Serialize;
 
@@ -81,66 +80,6 @@ impl ItemSummary {
             line: it.line,
         }
     }
-
-    /// `REQ-1 1a2b3c4d sw_req  Title`
-    pub fn one_line(&self, s: &Styles) -> String {
-        let key = self
-            .key
-            .as_deref()
-            .map(|k| format!("{} ", s.key(k)))
-            .unwrap_or_default();
-        format!(
-            "{key}{} {}  {}",
-            s.id(&self.short_id),
-            s.ty(&self.item_type),
-            self.title
-        )
-    }
-}
-
-/// Text styling. With `color: false` every helper returns plain text.
-#[derive(Clone, Copy)]
-pub struct Styles {
-    pub color: bool,
-}
-
-impl Styles {
-    pub const PLAIN: Styles = Styles { color: false };
-
-    fn paint(&self, style: Style, t: &str) -> String {
-        if self.color {
-            format!("{style}{t}{style:#}")
-        } else {
-            t.to_string()
-        }
-    }
-    pub fn id(&self, t: &str) -> String {
-        self.paint(AnsiColor::Yellow.on_default(), t)
-    }
-    pub fn key(&self, t: &str) -> String {
-        self.paint(AnsiColor::Cyan.on_default().bold(), t)
-    }
-    pub fn ty(&self, t: &str) -> String {
-        self.paint(AnsiColor::Magenta.on_default(), t)
-    }
-    pub fn dim(&self, t: &str) -> String {
-        self.paint(Style::new().dimmed(), t)
-    }
-    pub fn bold(&self, t: &str) -> String {
-        self.paint(Style::new().bold(), t)
-    }
-    pub fn err(&self, t: &str) -> String {
-        self.paint(AnsiColor::Red.on_default().bold(), t)
-    }
-    pub fn warn(&self, t: &str) -> String {
-        self.paint(AnsiColor::Yellow.on_default().bold(), t)
-    }
-    pub fn ok(&self, t: &str) -> String {
-        self.paint(AnsiColor::Green.on_default().bold(), t)
-    }
-    pub fn link(&self, t: &str) -> String {
-        self.paint(AnsiColor::Blue.on_default(), t)
-    }
 }
 
 /// Split `name=value`.
@@ -149,28 +88,4 @@ pub fn split_field(s: &str) -> Result<(String, String)> {
         Some((k, v)) if !k.trim().is_empty() => Ok((k.trim().to_string(), v.to_string())),
         _ => bail!("expected name=value, got '{s}'"),
     }
-}
-
-/// Width available for output, if stdout is a terminal.
-pub fn terminal_width() -> Option<usize> {
-    use std::io::IsTerminal;
-    if !std::io::stdout().is_terminal() {
-        return None;
-    }
-    ratatui::crossterm::terminal::size()
-        .ok()
-        .map(|(w, _)| w as usize)
-}
-
-/// Truncate to `max` characters, ending in `…` when cut.
-pub fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    if max == 0 {
-        return String::new();
-    }
-    let mut out: String = s.chars().take(max - 1).collect();
-    out.push('…');
-    out
 }

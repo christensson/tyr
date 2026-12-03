@@ -3,11 +3,10 @@
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
-use super::{ItemSummary, Session, Styles};
+use super::{ItemSummary, Session};
 use crate::model::Model;
 
-#[derive(Debug, Clone, Deserialize, rmcp::schemars::JsonSchema)]
-#[schemars(crate = "rmcp::schemars")]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct LinkArgs {
     /// Source item: the link is written into this item.
     pub from: String,
@@ -180,21 +179,4 @@ pub fn unlink(session: &Session, args: &LinkArgs) -> Result<LinkResult> {
         link_types: removed,
         to: to_summary,
     })
-}
-
-impl LinkResult {
-    /// `removing` selects the wording for `tyr unlink`.
-    pub fn text(&self, s: &Styles, removing: bool) -> String {
-        let what = match (removing, self.changed) {
-            (false, true) => "linked",
-            (false, false) => "already linked",
-            (true, _) => "unlinked",
-        };
-        format!(
-            "{what}: {}\n  {} → {}\n",
-            self.from.one_line(s),
-            s.link(&self.link_types.join(",")),
-            self.to.one_line(s)
-        )
-    }
 }

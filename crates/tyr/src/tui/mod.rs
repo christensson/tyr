@@ -9,8 +9,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
-use crate::commands::Session;
 use app::{Action, App};
+use tyr_core::commands::Session;
 
 pub fn run(session: Session, start: Option<&str>) -> Result<()> {
     let mut app = App::new(session, start)?;
@@ -116,7 +116,7 @@ mod tests {
     fn example() -> (tempfile::TempDir, App) {
         let d = tempfile::tempdir().unwrap();
         copy_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/brake"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake"),
             d.path(),
         );
         let s = Session::load(d.path()).unwrap();
@@ -139,7 +139,7 @@ mod tests {
 
     fn focused_key(app: &App) -> String {
         let it = app.session.item(app.focus.unwrap());
-        crate::graph::item_key(&app.session.project, it).unwrap_or_else(|| it.title.clone())
+        tyr_core::graph::item_key(&app.session.project, it).unwrap_or_else(|| it.title.clone())
     }
 
     /// <tyr-item id="cc8ced13-6e55-4dd6-999d-e4c4995aec7e" type="unittest">
@@ -241,7 +241,7 @@ mod tests {
                 .iter()
                 .any(|e| focused_key_of(&app, e.item) == "SYS-BRK-2")
         );
-        let diags = crate::check::check(&app.session.project, &app.session.graph);
+        let diags = tyr_core::check::check(&app.session.project, &app.session.graph);
         assert!(
             diags.iter().all(|d| d.code == "missing-incoming-link"),
             "{diags:?}"
@@ -250,7 +250,7 @@ mod tests {
 
     fn focused_key_of(app: &App, i: usize) -> String {
         let it = app.session.item(i);
-        crate::graph::item_key(&app.session.project, it).unwrap_or_default()
+        tyr_core::graph::item_key(&app.session.project, it).unwrap_or_default()
     }
 
     /// <tyr-item id="2bfa7be6-cb70-4c74-a205-c3f4c60ebdbf" type="unittest">

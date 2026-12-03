@@ -25,7 +25,7 @@ downstream
 ## Install
 
 ```sh
-cargo install --path .
+cargo install --path crates/tyr
 ```
 
 Then enable tab completion (see [Tab completion](#tab-completion)).

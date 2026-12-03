@@ -5,10 +5,9 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{ItemSummary, Session, Styles};
+use super::{ItemSummary, Session};
 
-#[derive(Debug, Clone, Default, Deserialize, rmcp::schemars::JsonSchema)]
-#[schemars(crate = "rmcp::schemars")]
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct StatsArgs {}
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,66 +86,4 @@ pub fn run(session: &Session, _args: &StatsArgs) -> Result<StatsResult> {
         links_by_type,
         coverage,
     })
-}
-
-impl StatsResult {
-    pub fn text(&self, s: &Styles) -> String {
-        let mut out = String::new();
-        out.push_str(&format!(
-            "{} {} in {} files\n",
-            s.bold("Items"),
-            self.items,
-            self.files_scanned
-        ));
-        let w = self
-            .items_by_type
-            .keys()
-            .map(|k| k.len())
-            .max()
-            .unwrap_or(0);
-        for (t, n) in &self.items_by_type {
-            out.push_str(&format!(
-                "  {}{} {n:>5}\n",
-                s.ty(t),
-                " ".repeat(w - t.len())
-            ));
-        }
-        out.push_str(&format!("{} {}\n", s.bold("Links"), self.links));
-        let w = self
-            .links_by_type
-            .keys()
-            .map(|k| k.len())
-            .max()
-            .unwrap_or(0);
-        for (t, n) in &self.links_by_type {
-            out.push_str(&format!(
-                "  {}{} {n:>5}\n",
-                s.link(t),
-                " ".repeat(w - t.len())
-            ));
-        }
-        if !self.coverage.is_empty() {
-            out.push_str(&format!("{}\n", s.bold("Coverage")));
-            for c in &self.coverage {
-                let pct = format!("{:.0}%", c.percent);
-                let pct = if c.covered == c.total {
-                    s.ok(&pct)
-                } else {
-                    s.err(&pct)
-                };
-                out.push_str(&format!(
-                    "  {}: {}/{} ({pct})\n",
-                    c.rule, c.covered, c.total
-                ));
-                for u in &c.uncovered {
-                    out.push_str(&format!(
-                        "    missing: {}  {}\n",
-                        u.one_line(s),
-                        s.dim(&format!("{}:{}", u.file, u.line))
-                    ));
-                }
-            }
-        }
-        out
-    }
 }

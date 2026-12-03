@@ -18,8 +18,9 @@ use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::commands;
-use crate::model::Model;
+use crate::render::{LinkText, Styles, Text};
+use tyr_core::commands;
+use tyr_core::model::Model;
 
 /// Arguments of tools that take none.
 #[derive(Debug, Default, Deserialize, rmcp::schemars::JsonSchema)]
@@ -115,15 +116,6 @@ fn tool_defs() -> Vec<ToolDef> {
             schema: schema_for_type::<NoArgs>,
         },
     ]
-}
-
-/// Names of the tools exposed in a mode.
-pub fn tool_names(readonly: bool) -> Vec<&'static str> {
-    tool_defs()
-        .into_iter()
-        .filter(|t| !readonly || t.kind == Kind::Read)
-        .map(|t| t.name)
-        .collect()
 }
 
 #[derive(Clone)]

@@ -1,0 +1,25 @@
+[package]
+name = "tyr-core"
+description = "Core library of tyr: model, scanning, checking, querying and editing of requirement items"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No terminal, argument-parsing, protocol or async dependencies here: every frontend
+# (CLI, TUI, MCP, a future REST server) builds on this crate. CI enforces it.
+[dependencies]
+anyhow.workspace = true
+cel.workspace = true
+globset.workspace = true
+ignore.workspace = true
+minijinja.workspace = true
+regex.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

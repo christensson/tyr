@@ -1,0 +1,28 @@
+[package]
+name = "tyr"
+description = "Type Your Requirements: requirements management in plain text files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["tui", "mcp"]
+tui = ["dep:ratatui"]
+mcp = ["dep:rmcp", "dep:tokio"]
+
+[dependencies]
+tyr-core.workspace = true
+anstream.workspace = true
+anstyle.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+clap_complete.workspace = true
+ratatui = { workspace = true, optional = true }
+rmcp = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true

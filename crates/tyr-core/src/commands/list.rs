@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
-use super::{ItemSummary, Session, Styles, split_field, terminal_width, truncate};
+use super::{ItemSummary, Session, split_field};
 use crate::graph::{Edge, value_text};
 use crate::model::Direction;
 use crate::query::Query;
@@ -13,8 +13,7 @@ use crate::query::Query;
 // ---------------------------------------------------------------------------------------------
 // list
 
-#[derive(Debug, Clone, Default, Deserialize, rmcp::schemars::JsonSchema)]
-#[schemars(crate = "rmcp::schemars")]
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct ListArgs {
     /// CEL expression, e.g. `type == "sw_req" && asil in ["C", "D"]` or
     /// `reaches("REQ-SYS-1", "refines")`.
@@ -89,60 +88,10 @@ pub fn list(session: &Session, args: &ListArgs) -> Result<ListResult> {
     })
 }
 
-impl ListResult {
-    pub fn text(&self, s: &Styles) -> String {
-        let rows = &self.items;
-        let width = |t: &str| t.chars().count();
-        let pad = |t: &str, w: usize| " ".repeat(w.saturating_sub(width(t)));
-        let kw = rows
-            .iter()
-            .map(|r| r.key.as_deref().map_or(0, width))
-            .max()
-            .unwrap_or(0);
-        let tw = rows.iter().map(|r| width(&r.item_type)).max().unwrap_or(0);
-        let iw = rows.iter().map(|r| width(&r.short_id)).max().unwrap_or(0);
-        let lw = rows
-            .iter()
-            .map(|r| width(&format!("{}:{}", r.file, r.line)))
-            .max()
-            .unwrap_or(0);
-        // Columns: id, key, type, title, location. Only the title is cut to fit a terminal.
-        let fixed = iw + 2 + if kw > 0 { kw + 2 } else { 0 } + tw + 2 + 2 + lw;
-        let title_w = terminal_width().map(|w| w.saturating_sub(fixed).max(20));
-        let mut out = String::new();
-        for r in rows {
-            let loc = format!("{}:{}", r.file, r.line);
-            let key = if kw > 0 {
-                let k = r.key.as_deref().unwrap_or("");
-                format!("{}{}  ", s.key(k), pad(k, kw))
-            } else {
-                String::new()
-            };
-            let title = match title_w {
-                Some(w) => {
-                    let t = truncate(&r.title, w);
-                    format!("{t}{}", pad(&t, w))
-                }
-                None => r.title.clone(),
-            };
-            out.push_str(&format!(
-                "{}{}  {key}{}{}  {title}  {}\n",
-                s.id(&r.short_id),
-                pad(&r.short_id, iw),
-                s.ty(&r.item_type),
-                pad(&r.item_type, tw),
-                s.dim(&loc),
-            ));
-        }
-        out
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // show
 
-#[derive(Debug, Clone, Deserialize, rmcp::schemars::JsonSchema)]
-#[schemars(crate = "rmcp::schemars")]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct ShowArgs {
     /// Item id, unique id prefix, or value of a unique field such as a requirement key.
     pub item: String,
@@ -202,62 +151,10 @@ pub fn show_index(session: &Session, i: usize) -> ShowResult {
     }
 }
 
-impl ShowResult {
-    pub fn text(&self, s: &Styles) -> String {
-        let m = &self.summary;
-        let mut out = String::new();
-        if let Some(k) = &m.key {
-            out.push_str(&format!("{}  ", s.key(k)));
-        }
-        out.push_str(&format!("{}  {}\n", s.id(&m.id), s.ty(&m.item_type)));
-        out.push_str(&format!("{}\n", s.dim(&format!("{}:{}", m.file, m.line))));
-        if !self.fields.is_empty() {
-            let w = self.fields.keys().map(|k| k.len()).max().unwrap_or(0);
-            for (k, v) in &self.fields {
-                out.push_str(&format!(
-                    "  {k}:{} {}\n",
-                    " ".repeat(w - k.len()),
-                    value_text(v)
-                ));
-            }
-        }
-        out.push('\n');
-        for l in self.data.lines() {
-            out.push_str(&format!("    {l}\n"));
-        }
-        let section = |out: &mut String, title: &str, links: &[LinkView], arrow: &str| {
-            if links.is_empty() {
-                return;
-            }
-            out.push_str(&format!("\n{}\n", s.bold(title)));
-            for l in links {
-                match &l.item {
-                    Some(it) => out.push_str(&format!(
-                        "  {} {arrow} {}  {}\n",
-                        s.link(&l.link_type),
-                        it.one_line(s),
-                        s.dim(&format!("{}:{}", it.file, it.line))
-                    )),
-                    None => out.push_str(&format!(
-                        "  {} {arrow} {} {}\n",
-                        s.link(&l.link_type),
-                        s.id(&l.target),
-                        s.err("(missing)")
-                    )),
-                }
-            }
-        };
-        section(&mut out, "Links out", &self.links_out, "→");
-        section(&mut out, "Links in", &self.links_in, "←");
-        out
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // trace
 
-#[derive(Debug, Clone, Deserialize, rmcp::schemars::JsonSchema)]
-#[schemars(crate = "rmcp::schemars")]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct TraceArgs {
     /// Item id, unique id prefix, or value of a unique field.
     pub item: String,
@@ -357,47 +254,4 @@ fn walk(
         });
     }
     out
-}
-
-impl TraceResult {
-    pub fn text(&self, s: &Styles) -> String {
-        let mut out = String::new();
-        out.push_str(&format!(
-            "{}  {}\n",
-            self.item.one_line(s),
-            s.dim(&format!("{}:{}", self.item.file, self.item.line))
-        ));
-        let section = |out: &mut String, name: &str, nodes: &Option<Vec<TraceNode>>| {
-            if let Some(nodes) = nodes {
-                out.push_str(&format!("{}\n", s.bold(name)));
-                if nodes.is_empty() {
-                    out.push_str(&format!("  {}\n", s.dim("(none)")));
-                }
-                tree(out, nodes, "", s);
-            }
-        };
-        section(&mut out, "upstream", &self.upstream);
-        section(&mut out, "downstream", &self.downstream);
-        out
-    }
-}
-
-fn tree(out: &mut String, nodes: &[TraceNode], indent: &str, s: &Styles) {
-    for (n, node) in nodes.iter().enumerate() {
-        let last = n + 1 == nodes.len();
-        let arrow = if node.outgoing { "→" } else { "←" };
-        out.push_str(&format!(
-            "{indent}{} {} {arrow} {}{}\n",
-            if last { "└─" } else { "├─" },
-            s.link(&node.link),
-            node.item.one_line(s),
-            if node.cycle {
-                format!(" {}", s.warn("(cycle)"))
-            } else {
-                String::new()
-            }
-        ));
-        let child_indent = format!("{indent}{}", if last { "   " } else { "│  " });
-        tree(out, &node.children, &child_indent, s);
-    }
 }

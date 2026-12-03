@@ -9,7 +9,7 @@ pub const EXE: &str = env!("CARGO_BIN_EXE_tyr");
 pub fn example() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
     copy_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/brake"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake"),
         d.path(),
     );
     d

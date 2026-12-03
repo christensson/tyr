@@ -7,9 +7,18 @@ use clap::{CommandFactory, Parser};
 use clap_complete::env::{CompleteEnv, Shells};
 use serde::Serialize;
 
-use tyr::cli::{Cli, ColorArg, Command, Format};
-use tyr::commands::{self, Session, Styles};
-use tyr::model::{MODEL_NAMES, Model, STARTER_MODEL};
+mod cli;
+mod complete;
+#[cfg(feature = "mcp")]
+mod mcp;
+mod render;
+#[cfg(feature = "tui")]
+mod tui;
+
+use crate::cli::{Cli, ColorArg, Command, Format};
+use crate::render::{LinkText, Styles, Text};
+use tyr_core::commands::{self, Session};
+use tyr_core::model::{MODEL_NAMES, Model, STARTER_MODEL};
 
 fn main() -> ExitCode {
     // When the shell asks for completions, answer and exit before normal parsing.
@@ -61,14 +70,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Init { force } => init(&dir, force),
         Command::Completions { shell } => completions(shell.name()),
+        #[cfg(feature = "mcp")]
         Command::Mcp { readonly } => {
-            tyr::mcp::run(&dir, readonly)?;
+            crate::mcp::run(&dir, readonly)?;
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(not(feature = "mcp"))]
+        Command::Mcp { .. } => bail!("this tyr was built without the MCP server (feature 'mcp')"),
+        #[cfg(feature = "tui")]
         Command::Tui { id } => {
-            tyr::tui::run(Session::load(&dir)?, id.as_deref())?;
+            crate::tui::run(Session::load(&dir)?, id.as_deref())?;
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(not(feature = "tui"))]
+        Command::Tui { .. } => bail!("this tyr was built without the terminal UI (feature 'tui')"),
         Command::Model => {
             let m = Model::discover(&dir)?;
             emit(f, &m.to_json(), |_| m.describe())?;
@@ -196,7 +211,9 @@ fn completions(shell: &str) -> Result<ExitCode> {
         .unwrap_or_else(|| "tyr".into());
     let completer = if argv0.components().count() > 1 {
         let abs = std::path::absolute(&argv0).unwrap_or(argv0);
-        tyr::edit::normalize(&abs).to_string_lossy().into_owned()
+        tyr_core::edit::normalize(&abs)
+            .to_string_lossy()
+            .into_owned()
     } else {
         "tyr".to_string()
     };

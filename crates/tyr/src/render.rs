@@ -1,0 +1,410 @@
+//! Text output of command results for the terminal and for MCP's text content.
+//!
+//! Results are plain data in tyr-core; how they read as text is a frontend concern.
+
+use anstyle::{AnsiColor, Style};
+use tyr_core::commands::ItemSummary;
+use tyr_core::commands::check::CheckResult;
+use tyr_core::commands::create::CreateResult;
+use tyr_core::commands::link::LinkResult;
+use tyr_core::commands::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
+use tyr_core::commands::stats::StatsResult;
+use tyr_core::graph::value_text;
+use tyr_core::scan::Severity;
+
+/// A result that can be shown as text.
+pub trait Text {
+    fn text(&self, s: &Styles) -> String;
+}
+
+/// `tyr link` and `tyr unlink` share a result; `removing` selects the wording.
+pub trait LinkText {
+    fn text(&self, s: &Styles, removing: bool) -> String;
+}
+
+/// An item on one line: `REQ-1 1a2b3c4d sw_req  Title`.
+pub trait OneLine {
+    fn one_line(&self, s: &Styles) -> String;
+}
+
+impl Text for StatsResult {
+    fn text(&self, s: &Styles) -> String {
+        let mut out = String::new();
+        out.push_str(&format!(
+            "{} {} in {} files\n",
+            s.bold("Items"),
+            self.items,
+            self.files_scanned
+        ));
+        let w = self
+            .items_by_type
+            .keys()
+            .map(|k| k.len())
+            .max()
+            .unwrap_or(0);
+        for (t, n) in &self.items_by_type {
+            out.push_str(&format!(
+                "  {}{} {n:>5}\n",
+                s.ty(t),
+                " ".repeat(w - t.len())
+            ));
+        }
+        out.push_str(&format!("{} {}\n", s.bold("Links"), self.links));
+        let w = self
+            .links_by_type
+            .keys()
+            .map(|k| k.len())
+            .max()
+            .unwrap_or(0);
+        for (t, n) in &self.links_by_type {
+            out.push_str(&format!(
+                "  {}{} {n:>5}\n",
+                s.link(t),
+                " ".repeat(w - t.len())
+            ));
+        }
+        if !self.coverage.is_empty() {
+            out.push_str(&format!("{}\n", s.bold("Coverage")));
+            for c in &self.coverage {
+                let pct = format!("{:.0}%", c.percent);
+                let pct = if c.covered == c.total {
+                    s.ok(&pct)
+                } else {
+                    s.err(&pct)
+                };
+                out.push_str(&format!(
+                    "  {}: {}/{} ({pct})\n",
+                    c.rule, c.covered, c.total
+                ));
+                for u in &c.uncovered {
+                    out.push_str(&format!(
+                        "    missing: {}  {}\n",
+                        u.one_line(s),
+                        s.dim(&format!("{}:{}", u.file, u.line))
+                    ));
+                }
+            }
+        }
+        out
+    }
+}
+
+impl Text for CreateResult {
+    fn text(&self, s: &Styles) -> String {
+        match (&self.text, &self.file) {
+            (Some(t), _) => t.clone(),
+            (None, Some(f)) => format!(
+                "{}  {}\n",
+                s.id(&self.id),
+                s.dim(&format!("{f}:{}", self.line.unwrap_or(1)))
+            ),
+            (None, None) => format!("{}\n", self.id),
+        }
+    }
+}
+
+impl Text for CheckResult {
+    fn text(&self, s: &Styles) -> String {
+        let mut out = String::new();
+        for f in &self.fixed {
+            if !f.ids.is_empty() {
+                out.push_str(&format!(
+                    "{}: assigned {} new id{}\n",
+                    f.file,
+                    f.ids.len(),
+                    plural(f.ids.len())
+                ));
+            }
+            if f.restyled > 0 {
+                out.push_str(&format!(
+                    "{}: rewrote the tags of {} item{}\n",
+                    f.file,
+                    f.restyled,
+                    plural(f.restyled)
+                ));
+            }
+        }
+        for d in &self.diagnostics {
+            let sev = match d.severity {
+                Severity::Error => s.err(&format!("error[{}]", d.code)),
+                Severity::Warning => s.warn(&format!("warning[{}]", d.code)),
+            };
+            out.push_str(&format!(
+                "{}:{}:{}: {sev}: {}\n",
+                d.file, d.line, d.col, d.message
+            ));
+        }
+        let status = if self.errors == 0 {
+            s.ok("ok")
+        } else {
+            s.err("failed")
+        };
+        out.push_str(&format!(
+            "{status}: {} item{}, {} link{} in {} file{}; {} error{}, {} warning{}\n",
+            self.items,
+            plural(self.items),
+            self.links,
+            plural(self.links),
+            self.files_scanned,
+            plural(self.files_scanned),
+            self.errors,
+            plural(self.errors),
+            self.warnings,
+            plural(self.warnings),
+        ));
+        out
+    }
+}
+
+pub fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
+impl LinkText for LinkResult {
+    /// `removing` selects the wording for `tyr unlink`.
+    fn text(&self, s: &Styles, removing: bool) -> String {
+        let what = match (removing, self.changed) {
+            (false, true) => "linked",
+            (false, false) => "already linked",
+            (true, _) => "unlinked",
+        };
+        format!(
+            "{what}: {}\n  {} → {}\n",
+            self.from.one_line(s),
+            s.link(&self.link_types.join(",")),
+            self.to.one_line(s)
+        )
+    }
+}
+
+impl Text for ListResult {
+    fn text(&self, s: &Styles) -> String {
+        let rows = &self.items;
+        let width = |t: &str| t.chars().count();
+        let pad = |t: &str, w: usize| " ".repeat(w.saturating_sub(width(t)));
+        let kw = rows
+            .iter()
+            .map(|r| r.key.as_deref().map_or(0, width))
+            .max()
+            .unwrap_or(0);
+        let tw = rows.iter().map(|r| width(&r.item_type)).max().unwrap_or(0);
+        let iw = rows.iter().map(|r| width(&r.short_id)).max().unwrap_or(0);
+        let lw = rows
+            .iter()
+            .map(|r| width(&format!("{}:{}", r.file, r.line)))
+            .max()
+            .unwrap_or(0);
+        // Columns: id, key, type, title, location. Only the title is cut to fit a terminal.
+        let fixed = iw + 2 + if kw > 0 { kw + 2 } else { 0 } + tw + 2 + 2 + lw;
+        let title_w = terminal_width().map(|w| w.saturating_sub(fixed).max(20));
+        let mut out = String::new();
+        for r in rows {
+            let loc = format!("{}:{}", r.file, r.line);
+            let key = if kw > 0 {
+                let k = r.key.as_deref().unwrap_or("");
+                format!("{}{}  ", s.key(k), pad(k, kw))
+            } else {
+                String::new()
+            };
+            let title = match title_w {
+                Some(w) => {
+                    let t = truncate(&r.title, w);
+                    format!("{t}{}", pad(&t, w))
+                }
+                None => r.title.clone(),
+            };
+            out.push_str(&format!(
+                "{}{}  {key}{}{}  {title}  {}\n",
+                s.id(&r.short_id),
+                pad(&r.short_id, iw),
+                s.ty(&r.item_type),
+                pad(&r.item_type, tw),
+                s.dim(&loc),
+            ));
+        }
+        out
+    }
+}
+
+impl Text for ShowResult {
+    fn text(&self, s: &Styles) -> String {
+        let m = &self.summary;
+        let mut out = String::new();
+        if let Some(k) = &m.key {
+            out.push_str(&format!("{}  ", s.key(k)));
+        }
+        out.push_str(&format!("{}  {}\n", s.id(&m.id), s.ty(&m.item_type)));
+        out.push_str(&format!("{}\n", s.dim(&format!("{}:{}", m.file, m.line))));
+        if !self.fields.is_empty() {
+            let w = self.fields.keys().map(|k| k.len()).max().unwrap_or(0);
+            for (k, v) in &self.fields {
+                out.push_str(&format!(
+                    "  {k}:{} {}\n",
+                    " ".repeat(w - k.len()),
+                    value_text(v)
+                ));
+            }
+        }
+        out.push('\n');
+        for l in self.data.lines() {
+            out.push_str(&format!("    {l}\n"));
+        }
+        let section = |out: &mut String, title: &str, links: &[LinkView], arrow: &str| {
+            if links.is_empty() {
+                return;
+            }
+            out.push_str(&format!("\n{}\n", s.bold(title)));
+            for l in links {
+                match &l.item {
+                    Some(it) => out.push_str(&format!(
+                        "  {} {arrow} {}  {}\n",
+                        s.link(&l.link_type),
+                        it.one_line(s),
+                        s.dim(&format!("{}:{}", it.file, it.line))
+                    )),
+                    None => out.push_str(&format!(
+                        "  {} {arrow} {} {}\n",
+                        s.link(&l.link_type),
+                        s.id(&l.target),
+                        s.err("(missing)")
+                    )),
+                }
+            }
+        };
+        section(&mut out, "Links out", &self.links_out, "→");
+        section(&mut out, "Links in", &self.links_in, "←");
+        out
+    }
+}
+
+impl Text for TraceResult {
+    fn text(&self, s: &Styles) -> String {
+        let mut out = String::new();
+        out.push_str(&format!(
+            "{}  {}\n",
+            self.item.one_line(s),
+            s.dim(&format!("{}:{}", self.item.file, self.item.line))
+        ));
+        let section = |out: &mut String, name: &str, nodes: &Option<Vec<TraceNode>>| {
+            if let Some(nodes) = nodes {
+                out.push_str(&format!("{}\n", s.bold(name)));
+                if nodes.is_empty() {
+                    out.push_str(&format!("  {}\n", s.dim("(none)")));
+                }
+                tree(out, nodes, "", s);
+            }
+        };
+        section(&mut out, "upstream", &self.upstream);
+        section(&mut out, "downstream", &self.downstream);
+        out
+    }
+}
+
+fn tree(out: &mut String, nodes: &[TraceNode], indent: &str, s: &Styles) {
+    for (n, node) in nodes.iter().enumerate() {
+        let last = n + 1 == nodes.len();
+        let arrow = if node.outgoing { "→" } else { "←" };
+        out.push_str(&format!(
+            "{indent}{} {} {arrow} {}{}\n",
+            if last { "└─" } else { "├─" },
+            s.link(&node.link),
+            node.item.one_line(s),
+            if node.cycle {
+                format!(" {}", s.warn("(cycle)"))
+            } else {
+                String::new()
+            }
+        ));
+        let child_indent = format!("{indent}{}", if last { "   " } else { "│  " });
+        tree(out, &node.children, &child_indent, s);
+    }
+}
+
+/// Text styling. With `color: false` every helper returns plain text.
+#[derive(Clone, Copy)]
+pub struct Styles {
+    pub color: bool,
+}
+
+impl Styles {
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub const PLAIN: Styles = Styles { color: false };
+
+    fn paint(&self, style: Style, t: &str) -> String {
+        if self.color {
+            format!("{style}{t}{style:#}")
+        } else {
+            t.to_string()
+        }
+    }
+    pub fn id(&self, t: &str) -> String {
+        self.paint(AnsiColor::Yellow.on_default(), t)
+    }
+    pub fn key(&self, t: &str) -> String {
+        self.paint(AnsiColor::Cyan.on_default().bold(), t)
+    }
+    pub fn ty(&self, t: &str) -> String {
+        self.paint(AnsiColor::Magenta.on_default(), t)
+    }
+    pub fn dim(&self, t: &str) -> String {
+        self.paint(Style::new().dimmed(), t)
+    }
+    pub fn bold(&self, t: &str) -> String {
+        self.paint(Style::new().bold(), t)
+    }
+    pub fn err(&self, t: &str) -> String {
+        self.paint(AnsiColor::Red.on_default().bold(), t)
+    }
+    pub fn warn(&self, t: &str) -> String {
+        self.paint(AnsiColor::Yellow.on_default().bold(), t)
+    }
+    pub fn ok(&self, t: &str) -> String {
+        self.paint(AnsiColor::Green.on_default().bold(), t)
+    }
+    pub fn link(&self, t: &str) -> String {
+        self.paint(AnsiColor::Blue.on_default(), t)
+    }
+}
+
+/// Width available for output, if stdout is a terminal.
+pub fn terminal_width() -> Option<usize> {
+    use std::io::IsTerminal;
+    if !std::io::stdout().is_terminal() {
+        return None;
+    }
+    #[cfg(feature = "tui")]
+    if let Ok((w, _)) = ratatui::crossterm::terminal::size() {
+        return Some(w as usize);
+    }
+    std::env::var("COLUMNS").ok()?.parse().ok()
+}
+
+/// Truncate to `max` characters, ending in `…` when cut.
+pub fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    let mut out: String = s.chars().take(max - 1).collect();
+    out.push('…');
+    out
+}
+
+impl OneLine for ItemSummary {
+    /// `REQ-1 1a2b3c4d sw_req  Title`
+    fn one_line(&self, s: &Styles) -> String {
+        let key = self
+            .key
+            .as_deref()
+            .map(|k| format!("{} ", s.key(k)))
+            .unwrap_or_default();
+        format!(
+            "{key}{} {}  {}",
+            s.id(&self.short_id),
+            s.ty(&self.item_type),
+            self.title
+        )
+    }
+}

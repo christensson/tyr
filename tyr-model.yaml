@@ -34,10 +34,10 @@ items:
       - {name: status, type: status}
   - name: unittest
     files: [rust]
-    paths: [src/**]
+    paths: [crates/*/src/**]
   - name: integrationtest
     files: [rust]
-    paths: [tests/**]
+    paths: [crates/*/tests/**]
 
 links:
   # A software requirement refines a stakeholder requirement or a parent software

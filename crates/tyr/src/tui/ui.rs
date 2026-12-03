@@ -9,7 +9,7 @@ use ratatui::widgets::{
 };
 
 use super::app::{App, Entry, Mode, Picker, Prompt, Side, Split};
-use crate::graph::{item_key, value_text};
+use tyr_core::graph::{item_key, value_text};
 
 const ACCENT: Color = Color::Cyan;
 
