@@ -11,7 +11,8 @@ use crate::scan::{Diagnostic, Severity};
 #[derive(Debug, Clone, Default, Deserialize, rmcp::schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct CheckArgs {
-    /// Give a new UUIDv4 to every item that has no id, then check.
+    /// Give a new UUIDv4 to every item that has no id, and rewrite Markdown tags in the style
+    /// the model asks for (`files: tags`), then check.
     #[serde(default)]
     pub fix: bool,
 }
@@ -19,7 +20,15 @@ pub struct CheckArgs {
 #[derive(Debug, Clone, Serialize)]
 pub struct Fixed {
     pub file: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ids: Vec<String>,
+    /// Items whose tags were rewritten to the model's tag style.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub restyled: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,7 +55,32 @@ pub fn run(session: &mut Session, args: &CheckArgs) -> Result<CheckResult> {
         for (rel, path) in files {
             let ids = crate::edit::assign_ids(&session.project.model, &path)?;
             if !ids.is_empty() {
-                fixed.push(Fixed { file: rel, ids });
+                fixed.push(Fixed {
+                    file: rel,
+                    ids,
+                    restyled: 0,
+                });
+            }
+        }
+        let restyle: BTreeMap<String, std::path::PathBuf> = session
+            .project
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "tag-style")
+            .map(|d| (d.file.clone(), session.project.model.root.join(&d.file)))
+            .collect();
+        for (rel, path) in restyle {
+            let n = crate::edit::convert_tags(&session.project.model, &path)?;
+            if n == 0 {
+                continue;
+            }
+            match fixed.iter_mut().find(|f| f.file == rel) {
+                Some(f) => f.restyled = n,
+                None => fixed.push(Fixed {
+                    file: rel,
+                    ids: Vec::new(),
+                    restyled: n,
+                }),
             }
         }
         if !fixed.is_empty() {
@@ -74,12 +108,22 @@ impl CheckResult {
     pub fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
         for f in &self.fixed {
-            out.push_str(&format!(
-                "{}: assigned {} new id{}\n",
-                f.file,
-                f.ids.len(),
-                if f.ids.len() == 1 { "" } else { "s" }
-            ));
+            if !f.ids.is_empty() {
+                out.push_str(&format!(
+                    "{}: assigned {} new id{}\n",
+                    f.file,
+                    f.ids.len(),
+                    plural(f.ids.len())
+                ));
+            }
+            if f.restyled > 0 {
+                out.push_str(&format!(
+                    "{}: rewrote the tags of {} item{}\n",
+                    f.file,
+                    f.restyled,
+                    plural(f.restyled)
+                ));
+            }
         }
         for d in &self.diagnostics {
             let sev = match d.severity {

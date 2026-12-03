@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::model::{MODEL_NAMES, Model};
+use crate::model::{MODEL_NAMES, Model, TagStyle};
 use crate::parse::{self, RawItem};
 use crate::syntax;
 
@@ -202,6 +202,30 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                     message: "<tyr-field> has no name attribute".into(),
                 }),
             }
+        }
+        if ft.syntax == crate::model::Syntax::Markdown
+            && raw.visible(text) != (ft.tags == TagStyle::Visible)
+            && raw.convertible(text)
+        {
+            diagnostics.push(Diagnostic {
+                file: rel.to_string(),
+                line,
+                col,
+                severity: Severity::Warning,
+                code: "tag-style",
+                message: match ft.tags {
+                    TagStyle::Visible => {
+                        "tags are plain, so rendered Markdown does not show them; \
+                        `tyr check --fix` writes them as `code spans` (files: tags: visible)"
+                            .into()
+                    }
+                    TagStyle::Hidden => {
+                        "tags are `code spans`, but the model asks for plain tags; \
+                        `tyr check --fix` rewrites them (files: tags: hidden)"
+                            .into()
+                    }
+                },
+            });
         }
         let mut links = Vec::new();
         for l in &raw.links {

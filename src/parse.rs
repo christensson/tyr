@@ -44,6 +44,30 @@ impl RawItem {
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     }
+
+    /// Whether the item is written with visible tags (its open tag is a `code span`).
+    pub fn visible(&self, text: &str) -> bool {
+        text[..self.open.start].ends_with('`')
+    }
+
+    /// The tag spans of the item: open tag, fields, links and close tag, in file order.
+    pub fn tag_spans(&self) -> Vec<Range<usize>> {
+        let mut spans = vec![self.open.clone()];
+        spans.extend(self.fields.iter().map(|f| f.span.clone()));
+        spans.extend(self.links.iter().map(|l| l.span.clone()));
+        spans.extend(self.close.clone().filter(|c| !c.is_empty()));
+        spans.sort_by_key(|r| r.start);
+        spans
+    }
+
+    /// Whether the item's tags can be rewritten as visible tags: each must fit on one line.
+    pub fn convertible(&self, text: &str) -> bool {
+        self.close.is_some()
+            && self
+                .tag_spans()
+                .iter()
+                .all(|r| !text[r.clone()].contains('\n'))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -478,6 +502,26 @@ Some text with <b>html</b> and a < b.
         let r = p(Syntax::Markdown, t);
         assert!(r.issues.is_empty(), "{:?}", r.issues);
         assert_eq!(r.items[0].data, "Map<K, List<V>>");
+    }
+
+    /// <tyr-item id="88431bc0-565f-4199-9c15-b95c7a1ce76d" type="unittest">
+    /// Visible and plain tags parse to the same item.
+    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+    /// </tyr-item>
+    #[test]
+    fn visible_and_hidden_tags_parse_alike() {
+        let hidden = "<tyr-item id=\"a\" type=\"r\" x=\"1\">\n\n### Title\n\nText.\n\n<tyr-field name=\"key\">K-1</tyr-field>\n<tyr-link type=\"refines\" target=\"b\"/>\n\n</tyr-item>\n";
+        let visible = "`<tyr-item id=\"a\" type=\"r\" x=\"1\">`\n\n### Title\n\nText.\n\n`<tyr-field name=\"key\">K-1</tyr-field>`\n\n`<tyr-link type=\"refines\" target=\"b\"/>`\n\n`</tyr-item>`\n";
+        let (h, v) = (p(Syntax::Markdown, hidden), p(Syntax::Markdown, visible));
+        assert!(h.issues.is_empty() && v.issues.is_empty());
+        let (h, v) = (&h.items[0], &v.items[0]);
+        assert_eq!(h.attrs, v.attrs);
+        assert_eq!(h.data, v.data);
+        assert_eq!(v.data, "### Title\n\nText.");
+        assert_eq!(v.fields[0].value, "K-1");
+        assert_eq!(v.links[0].target.as_deref(), Some("b"));
+        assert!(!h.visible(hidden) && v.visible(visible));
+        assert!(h.convertible(hidden) && v.convertible(visible));
     }
 
     /// <tyr-item id="3d14ca37-ae95-44f4-bc09-83f5abd6532a" type="unittest">

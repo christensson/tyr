@@ -493,3 +493,62 @@ fn completion() {
         assert_eq!(tyr(p, &["completions", sh]).code, 0);
     }
 }
+
+/// <tyr-item id="97403fd9-4d28-4da7-986a-223100fc1fca" type="integrationtest">
+/// `check` warns about the other tag style and `check --fix` rewrites it.
+/// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"/>
+/// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+/// </tyr-item>
+#[test]
+fn tag_style_warning_and_fix() {
+    let d = example();
+    let f = "requirements/system/brake.md";
+    let visible = read(d.path(), f);
+    // Plain tags are flagged and `check --fix` makes them visible again.
+    let plain: String = visible
+        .lines()
+        .map(
+            |l| match l.strip_prefix('`').and_then(|l| l.strip_suffix('`')) {
+                Some(tag) if tag.starts_with("<tyr-") || tag.starts_with("</tyr-") => {
+                    format!("{tag}\n")
+                }
+                _ => format!("{l}\n"),
+            },
+        )
+        .collect();
+    std::fs::write(d.path().join(f), &plain).unwrap();
+    let r = tyr(d.path(), &["check"]);
+    assert_eq!(r.code, 0, "warnings only: {}", r.stdout);
+    assert!(
+        r.stdout.contains("brake.md:6:1: warning[tag-style]:"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(
+        r.stdout.contains("brake.md: rewrote the tags of 2 items"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+    assert_eq!(read(d.path(), f), visible);
+
+    // With `tags: hidden` the visible tags are flagged instead, and new items are plain.
+    let model = read(d.path(), "tyr-model.yaml");
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        format!("files:\n  - {{name: markdown, tags: hidden}}\n{model}"),
+    )
+    .unwrap();
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(
+        r.stdout.contains("brake.md: rewrote the tags of 2 items"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+    assert_eq!(read(d.path(), f), plain);
+    let r = tyr(d.path(), &["create", "note", "notes.md", "--title", "N"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(d.path(), "notes.md").starts_with("<tyr-item id="));
+}

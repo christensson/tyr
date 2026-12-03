@@ -3,11 +3,12 @@
 //! Every edit re-reads and re-parses the file it changes, so it never works from stale
 //! offsets, keeps the file's line endings and comment style, and writes atomically.
 
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 
-use crate::model::{Model, Syntax};
+use crate::model::{Model, Syntax, TagStyle};
 use crate::parse::{RawItem, escape_attr};
 use crate::scan::{FileScan, canonical_id, read_text, scan_text};
 use crate::syntax;
@@ -18,6 +19,7 @@ struct Doc {
     text: String,
     scan_view: String,
     syntax: Syntax,
+    tags: TagStyle,
     nl: &'static str,
     parsed: FileScan,
 }
@@ -35,6 +37,7 @@ impl Doc {
             .file_type_for(path)
             .ok_or_else(|| anyhow!("{} is not a file type the model knows", path.display()))?;
         let syntax = ft.syntax;
+        let tags = ft.tags;
         let rel = model.rel_path(path);
         let parsed = scan_text(model, path, &rel, &text)
             .ok_or_else(|| anyhow!("{} is not a file type the model knows", path.display()))?;
@@ -45,6 +48,7 @@ impl Doc {
             text,
             scan_view,
             syntax,
+            tags,
             parsed,
         })
     }
@@ -74,9 +78,22 @@ impl Doc {
     /// Text before the content on the line holding `offset`: indentation and comment marker.
     fn prefix_at(&self, offset: usize) -> String {
         let (ls, first) = self.line_info(offset);
+        self.prefix(ls, first)
+    }
+
+    /// The prefix `text[ls..first]`, without a byte-order mark or the opening backtick of a
+    /// visible tag (blank in the scan view, so `line_info` skips it).
+    fn prefix(&self, ls: usize, first: usize) -> String {
         self.text[ls..first]
             .trim_start_matches('\u{feff}')
+            .trim_end_matches('`')
             .to_string()
+    }
+
+    /// Is the line `ls..` (up to its newline) blank?
+    fn blank_line(text: &str, ls: usize) -> bool {
+        let le = text[ls..].find('\n').map(|p| ls + p).unwrap_or(text.len());
+        text[ls..le].trim().is_empty()
     }
 
     fn line_end(&self, offset: usize) -> usize {
@@ -174,6 +191,22 @@ pub enum Placement {
     After { path: PathBuf, id: String },
 }
 
+/// `tag` as a Markdown code span, with a delimiter longer than any backtick run inside it.
+pub fn code_span(tag: &str) -> String {
+    let mut longest = 0;
+    let mut run = 0;
+    for c in tag.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let d = "`".repeat(longest + 1);
+    if longest == 0 {
+        format!("{d}{tag}{d}")
+    } else {
+        format!("{d} {tag} {d}")
+    }
+}
+
 pub fn link_tag(link_type: &str, target: &str) -> String {
     format!(
         "<tyr-link type=\"{}\" target=\"{}\"/>",
@@ -183,7 +216,7 @@ pub fn link_tag(link_type: &str, target: &str) -> String {
 }
 
 /// The lines of a new item, without prefix or line endings.
-pub fn item_lines(syntax: Syntax, item: &NewItem) -> Vec<String> {
+pub fn item_lines(syntax: Syntax, tags: TagStyle, item: &NewItem) -> Vec<String> {
     let mut open = format!(
         "<tyr-item id=\"{}\" type=\"{}\"",
         escape_attr(&item.id),
@@ -195,28 +228,31 @@ pub fn item_lines(syntax: Syntax, item: &NewItem) -> Vec<String> {
     open.push('>');
 
     let md = syntax == Syntax::Markdown;
-    let mut lines = vec![open];
+    // Visible tags are code spans, each its own paragraph so that each renders on its own line.
+    let visible = md && tags == TagStyle::Visible;
+    let wrap = |t: String| if visible { code_span(&t) } else { t };
+    let mut lines = vec![wrap(open)];
     if md {
         // CommonMark only renders Markdown inside an HTML block after a blank line.
         lines.push(String::new());
     }
     lines.extend(item.body.trim_end().lines().map(str::to_string));
-    let mut tags: Vec<String> = item
+    let mut nodes: Vec<String> = item
         .node_fields
         .iter()
         .map(|(k, v)| format!("<tyr-field name=\"{}\">{v}</tyr-field>", escape_attr(k)))
         .collect();
-    tags.extend(item.links.iter().map(|(t, target)| link_tag(t, target)));
-    if !tags.is_empty() {
-        if md && lines.last().is_some_and(|l| !l.is_empty()) {
+    nodes.extend(item.links.iter().map(|(t, target)| link_tag(t, target)));
+    for (i, n) in nodes.into_iter().enumerate() {
+        if md && (i == 0 || visible) && lines.last().is_some_and(|l| !l.is_empty()) {
             lines.push(String::new());
         }
-        lines.extend(tags);
+        lines.push(wrap(n));
     }
     if md && lines.last().is_some_and(|l| !l.is_empty()) {
         lines.push(String::new());
     }
-    lines.push("</tyr-item>".into());
+    lines.push(wrap("</tyr-item>".into()));
     lines
 }
 
@@ -270,7 +306,11 @@ pub fn insert_item(
                 }
             }
             let line = out.matches('\n').count() + 1;
-            out.push_str(&join_lines(&item_lines(ft.syntax, item), &prefix, nl));
+            out.push_str(&join_lines(
+                &item_lines(ft.syntax, ft.tags, item),
+                &prefix,
+                nl,
+            ));
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("cannot create {}", parent.display()))?;
@@ -310,7 +350,7 @@ pub fn insert_item(
                 // The anchor ends the file without a final newline.
                 (le, format!("{nl}{blank}"))
             };
-            let body = join_lines(&item_lines(doc.syntax, item), &prefix, nl);
+            let body = join_lines(&item_lines(doc.syntax, doc.tags, item), &prefix, nl);
             let mut out = doc.text.clone();
             out.insert_str(at, &format!("{lead}{body}"));
             let line = out[..at + lead.len()].matches('\n').count() + 1;
@@ -343,7 +383,13 @@ pub fn add_link(
             crate::scan::short_id(from_id)
         );
     }
-    let tag = link_tag(link_type, target);
+    // Write in the item's own style, so an item never mixes plain and visible tags.
+    let visible = doc.syntax == Syntax::Markdown && it.visible(&doc.text);
+    let tag = if visible {
+        code_span(&link_tag(link_type, target))
+    } else {
+        link_tag(link_type, target)
+    };
     let nl = doc.nl;
     let mut out = doc.text.clone();
     // 1. After the last existing link, when it sits alone at the end of its line.
@@ -351,23 +397,25 @@ pub fn add_link(
     let after_last = last_link.and_then(|l| {
         let le = doc.line_end(l.span.end);
         let (ls, first) = doc.line_info(l.span.start);
-        doc.scan_view[l.span.end..le].trim().is_empty().then(|| {
-            let prefix = doc.text[ls..first]
-                .trim_start_matches('\u{feff}')
-                .to_string();
-            (le, prefix)
-        })
+        doc.scan_view[l.span.end..le]
+            .trim()
+            .is_empty()
+            .then(|| (le, doc.prefix(ls, first)))
     });
     let (ls, first) = doc.line_info(close.start);
     if let Some((le, prefix)) = after_last {
-        let insert = format!("{nl}{prefix}{tag}");
+        // Visible tags are separated by a blank line.
+        let blank = if visible {
+            format!("{nl}{}", prefix.trim_end())
+        } else {
+            String::new()
+        };
+        let insert = format!("{blank}{nl}{prefix}{tag}");
         out.insert_str(le, &insert);
     } else if first == close.start {
         // 2. Above the close tag, before any blank lines that precede it, so a blank line
         // before `</tyr-item>` (needed by Markdown) is kept.
-        let prefix = doc.text[ls..first]
-            .trim_start_matches('\u{feff}')
-            .to_string();
+        let prefix = doc.prefix(ls, first);
         let mut at = ls;
         while at > it.open.end {
             let pls = doc.text[..at - 1].rfind('\n').map(|p| p + 1).unwrap_or(0);
@@ -380,7 +428,8 @@ pub fn add_link(
         if doc.syntax == Syntax::Markdown && at > 0 {
             let pls = doc.text[..at - 1].rfind('\n').map(|p| p + 1).unwrap_or(0);
             let prev = doc.text[pls..at].trim();
-            if !prev.is_empty() && !prev.starts_with("<tyr-") && !prev.starts_with("</tyr-") {
+            let plain_tag = prev.starts_with("<tyr-") || prev.starts_with("</tyr-");
+            if !prev.is_empty() && (visible || !plain_tag) {
                 insert.push_str(nl);
             }
         }
@@ -420,7 +469,7 @@ pub fn remove_link(
     let doc = Doc::load(model, path)?;
     let it = doc.item(from_id)?;
     let target = canonical_id(target);
-    let mut spans: Vec<(std::ops::Range<usize>, String)> = it
+    let mut spans: Vec<(Range<usize>, String)> = it
         .links
         .iter()
         .filter(|l| {
@@ -443,6 +492,19 @@ pub fn remove_link(
             // The node is alone on its line(s): remove the whole lines.
             let end = if le < out.len() { le + 1 } else { le };
             out.replace_range(ls..end, "");
+            // In Markdown, do not leave two blank lines where the link was between blank lines.
+            if doc.syntax == Syntax::Markdown
+                && ls > 0
+                && ls < out.len()
+                && Doc::blank_line(&out, out[..ls - 1].rfind('\n').map(|p| p + 1).unwrap_or(0))
+                && Doc::blank_line(&out, ls)
+            {
+                let next = out[ls..]
+                    .find('\n')
+                    .map(|p| ls + p + 1)
+                    .unwrap_or(out.len());
+                out.replace_range(ls..next, "");
+            }
         } else {
             out.replace_range(span.clone(), "");
         }
@@ -451,6 +513,137 @@ pub fn remove_link(
     doc.save(&out)?;
     removed.reverse();
     Ok(removed)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tag style
+
+/// Rewrite the tags of Markdown items whose style differs from the file type's `tags`
+/// setting: plain tags become code spans on their own lines (`visible`), or the other way
+/// around (`hidden`). Returns the number of items rewritten.
+pub fn convert_tags(model: &Model, path: &Path) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    if doc.syntax != Syntax::Markdown {
+        return Ok(0);
+    }
+    let visible = doc.tags == TagStyle::Visible;
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    let mut count = 0;
+    for raw in &doc.parsed.raw {
+        if raw.visible(&doc.text) == visible || !raw.convertible(&doc.text) {
+            continue;
+        }
+        count += 1;
+        let spans = raw.tag_spans();
+        for (k, span) in spans.iter().enumerate() {
+            let span = span.clone();
+            if visible {
+                let next = spans.get(k + 1).map(|r| r.start);
+                edits.extend(to_visible(&doc, span, k == 0, next));
+            } else {
+                edits.push(to_plain(&doc, span));
+            }
+        }
+    }
+    if count == 0 {
+        return Ok(0);
+    }
+    edits.sort_by_key(|(r, _)| std::cmp::Reverse((r.start, r.end)));
+    let mut out = doc.text.clone();
+    for (r, s) in edits {
+        out.replace_range(r, &s);
+    }
+    // The items must read back exactly as before, only in the other style.
+    let check = Doc::from_text(model, path, out.clone())?;
+    let same = |a: &FileScan, b: &FileScan| {
+        a.items.len() == b.items.len()
+            && a.items.iter().zip(&b.items).all(|(x, y)| {
+                x.raw_id == y.raw_id
+                    && x.item_type == y.item_type
+                    && x.data == y.data
+                    && x.raw_fields
+                        .iter()
+                        .map(|f| (&f.name, &f.value, f.node))
+                        .eq(y.raw_fields.iter().map(|f| (&f.name, &f.value, f.node)))
+                    && x.links
+                        .iter()
+                        .map(|l| (&l.link_type, &l.target))
+                        .eq(y.links.iter().map(|l| (&l.link_type, &l.target)))
+            })
+    };
+    if !same(&doc.parsed, &check.parsed)
+        || check
+            .parsed
+            .raw
+            .iter()
+            .any(|r| r.convertible(&check.text) && r.visible(&check.text) != visible)
+    {
+        bail!(
+            "internal error: rewriting the tags of {} did not read back the same items",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(count)
+}
+
+/// Edits that turn the plain tag at `span` into a code span alone on its line, separated
+/// from the tag before it by a blank line. `next` is where the item's next tag starts.
+fn to_visible(
+    doc: &Doc,
+    span: Range<usize>,
+    is_open: bool,
+    next: Option<usize>,
+) -> Vec<(Range<usize>, String)> {
+    let text = &doc.text;
+    let nl = doc.nl;
+    let ls = text[..span.start].rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let le = doc.line_end(span.end);
+    let indent: String = text[ls..]
+        .trim_start_matches('\u{feff}')
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect();
+    let before = text[ls..span.start].trim_start_matches('\u{feff}');
+    let alone_before = before.trim().is_empty();
+    // Only whitespace up to the next tag on the same line: that tag breaks the line.
+    let next_on_line = next.is_some_and(|n| n <= le && text[span.end..n].trim().is_empty());
+    let alone_after = next_on_line || text[span.end..le].trim().is_empty();
+    let mut edits = Vec::new();
+    let mut start = span.start;
+    let mut rep = String::new();
+    if !alone_before {
+        // Text before the tag on its line: end that paragraph and start a new one.
+        start = ls + text[ls..span.start].trim_end().len();
+        rep.push_str(&format!("{nl}{nl}{indent}"));
+    } else if !is_open && ls > 0 {
+        let pls = text[..ls - 1].rfind('\n').map(|p| p + 1).unwrap_or(0);
+        if !Doc::blank_line(text, pls) {
+            edits.push((ls..ls, nl.to_string()));
+        }
+    }
+    rep.push_str(&code_span(&text[span.clone()]));
+    if !alone_after {
+        rep.push_str(&format!("{nl}{nl}{indent}"));
+    } else if is_open && !next_on_line && le < text.len() && !Doc::blank_line(text, le + 1) {
+        rep.push_str(nl);
+    }
+    edits.push((start..span.end, rep));
+    edits
+}
+
+/// The edit that turns the visible tag at `span` back into a plain tag.
+fn to_plain(doc: &Doc, span: Range<usize>) -> (Range<usize>, String) {
+    let text = &doc.text;
+    let ls = text[..span.start].rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let le = doc.line_end(span.end);
+    let before = text[ls..span.start]
+        .trim_end_matches(' ')
+        .trim_end_matches('`');
+    let after = text[span.end..le]
+        .trim_start_matches(' ')
+        .trim_start_matches('`');
+    (ls + before.len()..le - after.len(), text[span].to_string())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -489,9 +682,16 @@ pub fn new_id() -> String {
 mod tests {
     use super::*;
 
+    const MODEL: &str =
+        "items:\n  - name: req\n  - name: test\nlinks:\n  - name: verifies\n  - name: refines\n";
+
     fn model(dir: &Path) -> Model {
-        let yaml = "items:\n  - name: req\n  - name: test\nlinks:\n  - name: verifies\n  - name: refines\n";
-        Model::from_str(yaml, dir, &dir.join("tyr-model.yaml")).unwrap()
+        Model::from_str(MODEL, dir, &dir.join("tyr-model.yaml")).unwrap()
+    }
+
+    fn hidden_model(dir: &Path) -> Model {
+        let yaml = format!("files:\n  - {{name: markdown, tags: hidden}}\n{MODEL}");
+        Model::from_str(&yaml, dir, &dir.join("tyr-model.yaml")).unwrap()
     }
 
     fn item<'a>(id: &str, t: &'a str, links: Vec<(String, String)>) -> NewItem<'a> {
@@ -523,16 +723,15 @@ mod tests {
         std::fs::write(&p, "# Reqs").unwrap();
         insert_item(&m, &Placement::Append(p.clone()), &item(A, "req", vec![])).unwrap();
         let t = std::fs::read_to_string(&p).unwrap();
-        assert_eq!(
-            t,
-            format!(
-                "# Reqs\n\n<tyr-item id=\"{A}\" type=\"req\" asil=\"B\">\n\nTitle\n\nText.\n\n<tyr-field name=\"key\">REQ-A-1</tyr-field>\n\n</tyr-item>\n"
-            )
+        // Visible tags (the default): code spans, each a paragraph of its own.
+        let created = format!(
+            "# Reqs\n\n`<tyr-item id=\"{A}\" type=\"req\" asil=\"B\">`\n\nTitle\n\nText.\n\n`<tyr-field name=\"key\">REQ-A-1</tyr-field>`\n\n`</tyr-item>`\n"
         );
+        assert_eq!(t, created);
         add_link(&m, &p, A, "refines", B).unwrap();
         let t2 = std::fs::read_to_string(&p).unwrap();
         assert!(t2.contains(&format!(
-            "<tyr-field name=\"key\">REQ-A-1</tyr-field>\n<tyr-link type=\"refines\" target=\"{B}\"/>\n\n</tyr-item>"
+            "`<tyr-field name=\"key\">REQ-A-1</tyr-field>`\n\n`<tyr-link type=\"refines\" target=\"{B}\"/>`\n\n`</tyr-item>`"
         )), "{t2}");
         add_link(&m, &p, A, "refines", C).unwrap();
         let removed = remove_link(&m, &p, A, None, B).unwrap();
@@ -541,9 +740,63 @@ mod tests {
         assert!(!t3.contains(B));
         assert!(
             t3.contains(&format!(
-                "REQ-A-1</tyr-field>\n<tyr-link type=\"refines\" target=\"{C}\"/>\n\n</tyr-item>"
+                "REQ-A-1</tyr-field>`\n\n`<tyr-link type=\"refines\" target=\"{C}\"/>`\n\n`</tyr-item>`"
             )),
             "{t3}"
+        );
+        remove_link(&m, &p, A, None, C).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), created);
+    }
+
+    /// <tyr-item id="7e94c7e1-6fcd-4762-b94a-d708c22bb543" type="unittest">
+    /// Plain tags with `tags: hidden`; rewriting between styles reads back the same items.
+    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"/>
+    /// </tyr-item>
+    #[test]
+    fn hidden_tags_and_conversion() {
+        let d = tempfile::tempdir().unwrap();
+        let (visible, hidden) = (model(d.path()), hidden_model(d.path()));
+        let p = d.path().join("reqs.md");
+        std::fs::write(&p, "# Reqs").unwrap();
+        // `tags: hidden` writes plain tags.
+        insert_item(
+            &hidden,
+            &Placement::Append(p.clone()),
+            &item(A, "req", vec![]),
+        )
+        .unwrap();
+        let plain = format!(
+            "# Reqs\n\n<tyr-item id=\"{A}\" type=\"req\" asil=\"B\">\n\nTitle\n\nText.\n\n<tyr-field name=\"key\">REQ-A-1</tyr-field>\n\n</tyr-item>\n"
+        );
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), plain);
+        // A link added to a plain item stays plain, even when the model asks for visible tags.
+        add_link(&visible, &p, A, "refines", B).unwrap();
+        let t = std::fs::read_to_string(&p).unwrap();
+        assert!(
+            t.contains(&format!(
+                "REQ-A-1</tyr-field>\n<tyr-link type=\"refines\" target=\"{B}\"/>\n\n</tyr-item>"
+            )),
+            "{t}"
+        );
+        // Converting to visible tags and back reads the same items; a second run changes nothing.
+        assert_eq!(convert_tags(&visible, &p).unwrap(), 1);
+        let v = std::fs::read_to_string(&p).unwrap();
+        assert!(v.contains(&format!(
+            "`<tyr-field name=\"key\">REQ-A-1</tyr-field>`\n\n`<tyr-link type=\"refines\" target=\"{B}\"/>`\n\n`</tyr-item>`\n"
+        )), "{v}");
+        assert_eq!(convert_tags(&visible, &p).unwrap(), 0);
+        assert_eq!(convert_tags(&hidden, &p).unwrap(), 1);
+        assert_eq!(convert_tags(&visible, &p).unwrap(), 1);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), v);
+        // Tags sharing a line with text get lines of their own.
+        std::fs::write(&p, format!("<tyr-item id=\"{C}\" type=\"req\">Text <tyr-link type=\"refines\" target=\"{A}\"/></tyr-item>\n")).unwrap();
+        assert_eq!(convert_tags(&visible, &p).unwrap(), 1);
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            format!(
+                "`<tyr-item id=\"{C}\" type=\"req\">`\n\nText\n\n`<tyr-link type=\"refines\" target=\"{A}\"/>`\n\n`</tyr-item>`\n"
+            )
         );
     }
 

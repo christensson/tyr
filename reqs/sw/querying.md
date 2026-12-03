@@ -1,46 +1,50 @@
 # Software requirements: finding and tracing
 
-<tyr-item id="514dd768-5f27-4bdb-8e32-e5203e941d03" type="sw-req" status="implemented">
+`<tyr-item id="514dd768-5f27-4bdb-8e32-e5203e941d03" type="sw-req" status="implemented">`
 
 ### Filtered lists
 
 `tyr list` shall list items, filtered by item type, field presence or value, and direct links to an item.
 
-<tyr-field name="key">SW-LIST-1</tyr-field>
-<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+`<tyr-field name="key">SW-LIST-1</tyr-field>`
 
-</tyr-item>
+`<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>`
 
-<tyr-item id="5030f2fc-fe59-4d6b-941c-d3370283eb4d" type="sw-req" status="implemented">
+`</tyr-item>`
+
+`<tyr-item id="5030f2fc-fe59-4d6b-941c-d3370283eb4d" type="sw-req" status="implemented">`
 
 ### Query language
 
 `tyr list` shall accept a CEL expression over each item's properties, fields and links, with functions for transitive and direct relations; a misspelt name or a query that cannot be evaluated shall be an error.
 
-<tyr-field name="key">SW-LIST-2</tyr-field>
-<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+`<tyr-field name="key">SW-LIST-2</tyr-field>`
 
-</tyr-item>
+`<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>`
 
-<tyr-item id="1735adaf-4ec9-412d-ae62-b6be824ac8f3" type="sw-req" status="implemented">
+`</tyr-item>`
+
+`<tyr-item id="1735adaf-4ec9-412d-ae62-b6be824ac8f3" type="sw-req" status="implemented">`
 
 ### Show and trace
 
 `tyr show` shall print an item with its fields, data and links in both directions, and `tyr trace` the tree of items upstream and downstream of it, following each link type's direction and marking cycles.
 
-<tyr-field name="key">SW-LIST-3</tyr-field>
-<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+`<tyr-field name="key">SW-LIST-3</tyr-field>`
 
-</tyr-item>
+`<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>`
 
-<tyr-item id="5efaac47-d7c4-4e65-9468-01988658cfac" type="sw-req" status="implemented">
+`</tyr-item>`
+
+`<tyr-item id="5efaac47-d7c4-4e65-9468-01988658cfac" type="sw-req" status="implemented">`
 
 ### Item references
 
 Wherever an item is expected, tyr shall accept its full id, the value of a unique field, or a unique id prefix, and list the candidates when a reference is ambiguous.
 
-<tyr-field name="key">SW-REF-1</tyr-field>
-<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+`<tyr-field name="key">SW-REF-1</tyr-field>`
 
-</tyr-item>
+`<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>`
+
+`</tyr-item>`
 

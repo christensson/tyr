@@ -5,6 +5,8 @@
 //! by spaces (newlines are kept), which keeps line and column numbers intact and the text
 //! valid UTF-8.
 
+use std::ops::Range;
+
 use crate::model::Syntax;
 
 pub struct Views {
@@ -15,20 +17,21 @@ pub struct Views {
 }
 
 pub fn views(syntax: Syntax, text: &str) -> Views {
-    match syntax {
-        Syntax::Markdown => Views {
-            scan: mask_markdown_code(text, 3),
-            data: text.to_string(),
-        },
-        _ => {
-            // Comment text is Markdown (Rust doc comments are, and most comments read that
-            // way): tags inside `code spans` and fenced blocks are examples, not items.
-            let data = comments_only(syntax, text);
-            Views {
-                scan: mask_markdown_code(&data, usize::MAX),
-                data,
-            }
-        }
+    let (data, max_fence_indent) = match syntax {
+        Syntax::Markdown => (text.to_string(), 3),
+        // Comment text is Markdown (Rust doc comments are, and most comments read that way):
+        // tags inside `code spans` and fenced blocks are examples, not items.
+        _ => (comments_only(syntax, text), usize::MAX),
+    };
+    let (scan, delimiters) = mask_markdown_code(&data, max_fence_indent);
+    // The backticks around a visible tag are not part of the item's text either.
+    let mut keep = vec![true; data.len()];
+    for r in delimiters {
+        keep[r].iter_mut().for_each(|k| *k = false);
+    }
+    Views {
+        scan,
+        data: apply_mask(&data, &keep),
     }
 }
 
@@ -53,15 +56,20 @@ fn apply_mask(text: &str, keep: &[bool]) -> String {
 
 // ---------------------------------------------------------------------------------------------
 // Markdown: everything is visible except fenced code blocks and inline code spans, so that
-// documentation can show tyr syntax as an example without creating items.
+// documentation can show tyr syntax as an example without creating items. The exception is a
+// "visible tag": a code span that is alone on its line and holds a tyr tag, such as
+// `` `<tyr-link type="refines" target="..."/>` ``. Rendered Markdown shows it as code, where a
+// bare tag would be dropped as unknown HTML.
 
-/// `max_fence_indent` is 3 for Markdown files; comment views pass `usize::MAX`, since there the
-/// indentation includes the blanked comment markers.
-fn mask_markdown_code(text: &str, max_fence_indent: usize) -> String {
+/// Returns the masked text and the byte ranges of the backtick delimiters (with padding) of
+/// visible tags, whose content is kept. `max_fence_indent` is 3 for Markdown files; comment
+/// views pass `usize::MAX`, since there the indentation includes the blanked comment markers.
+fn mask_markdown_code(text: &str, max_fence_indent: usize) -> (String, Vec<Range<usize>>) {
     let bytes = text.as_bytes();
     let mut keep = vec![true; bytes.len()];
     let mut pos = 0;
     let mut fence: Option<(u8, usize)> = None; // (char, length)
+    let mut delimiters = Vec::new();
     while pos < bytes.len() {
         let end = memchr_nl(bytes, pos);
         let line = &text[pos..end];
@@ -84,7 +92,7 @@ fn mask_markdown_code(text: &str, max_fence_indent: usize) -> String {
                 // An opening backtick fence may not contain backticks in its info string.
                 let info = &trimmed[f.1..];
                 if f.0 == b'`' && info.contains('`') {
-                    mask_inline_code(bytes, pos, end, &mut keep);
+                    mask_inline_code(bytes, pos, end, &mut keep, &mut delimiters);
                 } else {
                     fence = Some(f);
                     keep[pos..end].iter_mut().for_each(|k| *k = false);
@@ -99,11 +107,11 @@ fn mask_markdown_code(text: &str, max_fence_indent: usize) -> String {
                 keep[pos..end].iter_mut().for_each(|k| *k = false);
             }
             (Some(_), _) => keep[pos..end].iter_mut().for_each(|k| *k = false),
-            (None, None) => mask_inline_code(bytes, pos, end, &mut keep),
+            (None, None) => mask_inline_code(bytes, pos, end, &mut keep, &mut delimiters),
         }
         pos = end + 1;
     }
-    apply_mask(text, &keep)
+    (apply_mask(text, &keep), delimiters)
 }
 
 fn memchr_nl(bytes: &[u8], from: usize) -> usize {
@@ -115,8 +123,15 @@ fn memchr_nl(bytes: &[u8], from: usize) -> usize {
 }
 
 /// Mask `code spans` within one line. A span opened by N backticks closes at the next run of
-/// exactly N backticks; an unclosed run is literal text.
-fn mask_inline_code(bytes: &[u8], start: usize, end: usize, keep: &mut [bool]) {
+/// exactly N backticks; an unclosed run is literal text. A visible tag keeps its content and
+/// only its delimiters are masked (and recorded in `delimiters`).
+fn mask_inline_code(
+    bytes: &[u8],
+    start: usize,
+    end: usize,
+    keep: &mut [bool],
+    delimiters: &mut Vec<Range<usize>>,
+) {
     let mut i = start;
     while i < end {
         if bytes[i] == b'\\' {
@@ -144,12 +159,48 @@ fn mask_inline_code(bytes: &[u8], start: usize, end: usize, keep: &mut [bool]) {
         }
         match closed {
             Some(c) => {
-                keep[i..c].iter_mut().for_each(|k| *k = false);
+                match visible_tag(bytes, start, end, i, c, run) {
+                    Some(content) => {
+                        keep[i..content.start].iter_mut().for_each(|k| *k = false);
+                        keep[content.end..c].iter_mut().for_each(|k| *k = false);
+                        delimiters.push(i..content.start);
+                        delimiters.push(content.end..c);
+                    }
+                    None => keep[i..c].iter_mut().for_each(|k| *k = false),
+                }
                 i = c;
             }
             None => i += run,
         }
     }
+}
+
+/// If the code span `span_start..span_end` (delimited by `run` backticks) on the line
+/// `line_start..line_end` is a visible tag, the range of the tag inside it.
+fn visible_tag(
+    bytes: &[u8],
+    line_start: usize,
+    line_end: usize,
+    span_start: usize,
+    span_end: usize,
+    run: usize,
+) -> Option<Range<usize>> {
+    let blank = |r: Range<usize>| bytes[r].iter().all(|b| b.is_ascii_whitespace());
+    if !blank(line_start..span_start) || !blank(span_end..line_end) {
+        return None;
+    }
+    let mut a = span_start + run;
+    let mut b = span_end - run;
+    while a < b && bytes[a] == b' ' {
+        a += 1;
+    }
+    while b > a && bytes[b - 1] == b' ' {
+        b -= 1;
+    }
+    let content = &bytes[a..b];
+    let is_tag = (content.starts_with(b"<tyr-") || content.starts_with(b"</tyr-"))
+        && content.ends_with(b">");
+    is_tag.then_some(a..b)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -560,6 +611,35 @@ mod tests {
             "bare tags in comments still count"
         );
         assert!(v.data.contains("`<tyr-item>`"), "data keeps the code span");
+    }
+
+    /// <tyr-item id="643e3ee4-f0da-4d61-b570-e4177fc0d697" type="unittest">
+    /// Whole-line code-span tags are read; code spans in sentences stay examples.
+    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+    /// </tyr-item>
+    #[test]
+    fn visible_tags() {
+        let t = "`<tyr-item id=\"x\" type=\"r\">`\r\n\r\nSee `<tyr-link/>` here.\r\n  `` <tyr-field name=\"k\">a`b</tyr-field> ``  \r\n`</tyr-item>` text\r\n";
+        let v = views(Syntax::Markdown, t);
+        assert_eq!(v.scan.len(), t.len());
+        assert_eq!(v.data.len(), t.len());
+        assert!(v.scan.contains("<tyr-item id=\"x\" type=\"r\">"));
+        assert!(v.scan.contains("<tyr-field name=\"k\">a`b</tyr-field>"));
+        assert!(
+            !v.scan.contains("<tyr-link"),
+            "a code span in a sentence is an example"
+        );
+        assert!(!v.scan.contains("</tyr-item>"), "not alone on its line");
+        assert_eq!(
+            v.scan.matches('`').count(),
+            1,
+            "only the one inside the field value"
+        );
+        // The data view loses the delimiters of visible tags only.
+        assert!(v.data.starts_with(" <tyr-item"));
+        assert!(v.data.contains("`<tyr-link/>`"));
+        assert!(v.data.contains("`</tyr-item>` text"));
     }
 
     /// <tyr-item id="4069117b-b16f-4030-9b0f-50b149ea88e1" type="unittest">

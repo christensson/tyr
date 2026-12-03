@@ -50,17 +50,18 @@ comment above every test. Run `tyr stats` or `tyr trace STK-4 --down` in a check
 ## Items
 
 ```markdown
-<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D" status="approved">
+`<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D" status="approved">`
 
 ### Pedal to actuator latency
 
 When the pedal sensor reports a press, the brake software shall command the actuator
 within 10 ms.
 
-<tyr-field name="key">SW-BRK-1</tyr-field>
-<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>
+`<tyr-field name="key">SW-BRK-1</tyr-field>`
 
-</tyr-item>
+`<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>`
+
+`</tyr-item>`
 ```
 
 - `id` is a UUID, assigned by `tyr create` (or by `tyr check --fix` for items written by hand).
@@ -71,10 +72,29 @@ within 10 ms.
 - **Links** are `<tyr-link type="…" target="ID"/>` inside the source item. A link may also
   have a body (`<tyr-link …>text</tyr-link>`), for example a readable Markdown link.
 - The item's **text** is everything else inside it; its first line is the **title**.
-- In Markdown, keep a blank line after the opening tag and before `</tyr-item>`, or the text
-  inside will not render as Markdown. tyr writes items that way.
-- Tags inside fenced code blocks and `inline code` are ignored, in Markdown files and in
-  source comments alike, so documentation can show examples.
+- In Markdown, each tag is written as `inline code` alone on its line (a **visible tag**), so
+  that GitLab, GitHub and other renderers show it; a plain tag would be dropped as unknown
+  HTML. tyr separates tag lines with blank lines so each renders on a line of its own.
+- Other tags inside fenced code blocks and `inline code` are ignored, in Markdown files and
+  in source comments alike, so documentation can show examples: `` `<tyr-item>` `` inside a
+  sentence is an example, the same code span alone on a line is a tag.
+
+#### Plain tags in Markdown
+
+Plain tags (`<tyr-item …>` without backticks) are always read. To have tyr write them, and
+have the item tags hidden when the Markdown is rendered, set `tags: hidden` on the markdown
+file type:
+
+```yaml
+files:
+  - name: markdown
+    tags: hidden      # default: visible
+```
+
+`tyr check` warns (`tag-style`) about items written in the other style, and
+`tyr check --fix` rewrites them; ids, fields, links and text stay as they are. In plain
+form, keep a blank line after the opening tag and before `</tyr-item>`, or the text inside
+will not render as Markdown.
 
 In source files, items are only recognised inside comments. Comment markers are stripped
 from the text:
@@ -110,11 +130,13 @@ version: 1
 
 # File types. Built-in defaults exist for every syntax (markdown: .md; cpp: .cpp .cc .cxx
 # .h .hpp; py: .py; js: .js .mjs; ts: .ts .tsx; rust: .rs). List one here only to change
-# its extensions (same name) or to add a new one (new name).
+# a built-in one (same name; unlisted keys are inherited) or to add a new one (new name).
 files:
   - name: cpp
     syntax: cpp
     extensions: [.cpp, .cc, .h, .cu]
+  - name: markdown
+    tags: hidden         # markdown only: plain tags instead of visible ones (default)
 
 # Reusable field types.
 field_types:
@@ -173,7 +195,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | Command | Does |
 |---|---|
 | `tyr init` | Create a starter `tyr-model.yaml` in the current directory. |
-| `tyr check [--fix]` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one. |
+| `tyr check [--fix]` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one and rewrites Markdown tags in the model's tag style. |
 | `tyr stats` | Counts per item and link type, and coverage of each `require_*` rule with the uncovered items. |
 | `tyr list [QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM]` | List items. Flags and query are combined with AND. |
 | `tyr show ITEM` | Fields, text, and links in both directions. |
@@ -291,7 +313,8 @@ enum values, and item keys and ids come from the project you are in.
 
 `create`, `link`, `unlink` and `check --fix` re-read the file they change, keep its line
 endings (LF or CRLF), byte-order mark, indentation and comment style, check that the result
-parses back to the intended change, and replace the file atomically.
+parses back to the intended change, and replace the file atomically. A link is written in
+the style (visible or plain) of the item it is added to.
 
 ## Development
 

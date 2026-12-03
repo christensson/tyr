@@ -238,7 +238,7 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
 
     match placement {
         None => {
-            let lines = edit::item_lines(ft.syntax, &item);
+            let lines = edit::item_lines(ft.syntax, ft.tags, &item);
             let prefix = match ft.syntax {
                 Syntax::Markdown => String::new(),
                 s => format!("{} ", s.line_comment().unwrap_or("")),

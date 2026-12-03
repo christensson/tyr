@@ -1,24 +1,26 @@
 # Software requirements: platforms
 
-<tyr-item id="31d12a9c-2409-44c7-90c2-3c47a4949c24" type="sw-req" status="implemented">
+`<tyr-item id="31d12a9c-2409-44c7-90c2-3c47a4949c24" type="sw-req" status="implemented">`
 
 ### Line endings
 
 tyr shall read files with LF or CRLF line endings and keep a file's line endings when editing it.
 
-<tyr-field name="key">SW-PLAT-1</tyr-field>
-<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
+`<tyr-field name="key">SW-PLAT-1</tyr-field>`
 
-</tyr-item>
+`<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>`
 
-<tyr-item id="430f6f47-3f8e-48a5-a9b6-d01b99596632" type="sw-req" status="implemented">
+`</tyr-item>`
+
+`<tyr-item id="430f6f47-3f8e-48a5-a9b6-d01b99596632" type="sw-req" status="implemented">`
 
 ### Portable paths
 
 Paths that tyr prints, matches against globs and passes to queries shall be relative to the project root and use `/` on every platform.
 
-<tyr-field name="key">SW-PLAT-2</tyr-field>
-<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
+`<tyr-field name="key">SW-PLAT-2</tyr-field>`
 
-</tyr-item>
+`<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>`
+
+`</tyr-item>`
 

@@ -67,6 +67,27 @@ pub struct FileType {
     pub syntax: Syntax,
     /// Lower-case, with leading dot.
     pub extensions: Vec<String>,
+    /// How tyr writes tags in Markdown files (other syntaxes always use plain tags).
+    pub tags: TagStyle,
+}
+
+/// How tags are written in Markdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TagStyle {
+    /// Each tag is a code span on its own line, so rendered Markdown (GitLab, GitHub) shows it.
+    #[default]
+    Visible,
+    /// Plain tags, which renderers drop as unknown HTML.
+    Hidden,
+}
+
+impl TagStyle {
+    pub fn name(self) -> &'static str {
+        match self {
+            TagStyle::Visible => "visible",
+            TagStyle::Hidden => "hidden",
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -274,8 +295,10 @@ struct RawModel {
 #[serde(deny_unknown_fields)]
 struct RawFileType {
     name: String,
-    syntax: String,
-    extensions: Vec<String>,
+    /// Required for a new file type; inherited when overriding a built-in one.
+    syntax: Option<String>,
+    extensions: Option<Vec<String>>,
+    tags: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -392,6 +415,7 @@ fn builtin_files() -> Vec<FileType> {
         name: name.to_string(),
         syntax,
         extensions: ext.iter().map(|e| e.to_string()).collect(),
+        tags: TagStyle::default(),
     };
     vec![
         ft("markdown", Syntax::Markdown, &[".md"]),
@@ -544,18 +568,39 @@ impl Model {
             if !seen.insert(f.name.clone()) {
                 bail!("files: '{}' is defined twice", f.name);
             }
-            let syntax = Syntax::parse(&f.syntax).ok_or_else(|| {
-                anyhow!(
-                    "files '{}': unknown syntax '{}' (expected markdown, cpp, py, js, ts or rust)",
-                    f.name,
-                    f.syntax
-                )
-            })?;
-            if f.extensions.is_empty() {
+            let builtin = files.iter().find(|x| x.name == f.name).cloned();
+            let syntax = match (&f.syntax, &builtin) {
+                (Some(name), _) => Syntax::parse(name).ok_or_else(|| {
+                    anyhow!(
+                        "files '{}': unknown syntax '{name}' (expected markdown, cpp, py, js, ts or rust)",
+                        f.name
+                    )
+                })?,
+                (None, Some(b)) => b.syntax,
+                (None, None) => bail!("files '{}': 'syntax' is missing", f.name),
+            };
+            let raw_ext = match (&f.extensions, &builtin) {
+                (Some(e), _) => e.clone(),
+                // Same syntax as the built-in: keep its extensions.
+                (None, Some(b)) if b.syntax == syntax => b.extensions.clone(),
+                (None, _) => bail!("files '{}': 'extensions' is missing", f.name),
+            };
+            if raw_ext.is_empty() {
                 bail!("files '{}': 'extensions' is empty", f.name);
             }
-            let extensions = f
-                .extensions
+            let tags = match f.tags.as_deref() {
+                None => TagStyle::default(),
+                Some(_) if syntax != Syntax::Markdown => {
+                    bail!("files '{}': 'tags' only applies to markdown", f.name)
+                }
+                Some("visible") => TagStyle::Visible,
+                Some("hidden") => TagStyle::Hidden,
+                Some(other) => bail!(
+                    "files '{}': unknown tags '{other}' (expected visible or hidden)",
+                    f.name
+                ),
+            };
+            let extensions = raw_ext
                 .iter()
                 .map(|e| {
                     let e = e.to_lowercase();
@@ -570,6 +615,7 @@ impl Model {
                 name: f.name,
                 syntax,
                 extensions,
+                tags,
             };
             match files.iter_mut().find(|x| x.name == ft.name) {
                 Some(existing) => *existing = ft,
@@ -834,8 +880,13 @@ impl Model {
         s.push_str(&format!("model: {}\n", m.model_path.display()));
         s.push_str("files:\n");
         for f in m.scanned_file_types() {
+            let tags = if f.syntax == Syntax::Markdown {
+                format!(", tags {}", f.tags.name())
+            } else {
+                String::new()
+            };
             s.push_str(&format!(
-                "  {} ({}): {}\n",
+                "  {} ({}{tags}): {}\n",
                 f.name,
                 f.syntax.name(),
                 f.extensions.join(" ")
@@ -912,9 +963,15 @@ impl Model {
         json!({
             "name": self.name,
             "root": self.root.to_string_lossy(),
-            "files": self.files.iter().map(|f| json!({
-                "name": f.name, "syntax": f.syntax.name(), "extensions": f.extensions,
-            })).collect::<Vec<_>>(),
+            "files": self.files.iter().map(|f| {
+                let mut v = json!({
+                    "name": f.name, "syntax": f.syntax.name(), "extensions": f.extensions,
+                });
+                if f.syntax == Syntax::Markdown {
+                    v["tags"] = json!(f.tags.name());
+                }
+                v
+            }).collect::<Vec<_>>(),
             "items": self.items.iter().map(|i| json!({
                 "name": i.name,
                 "files": i.files,
@@ -950,11 +1007,14 @@ name: My project
 version: 1
 
 # File types. Built-in defaults exist for markdown (.md), cpp, py, js, ts and rust;
-# list an entry here only to change its extensions or to add a new one.
+# list an entry here only to change one or to add a new one.
 # files:
 #   - name: cpp
 #     syntax: cpp            # markdown | cpp | py | js | ts | rust
 #     extensions: [.cpp, .cc, .h]
+#   - name: markdown
+#     tags: hidden           # write plain tags instead of `code spans` that GitLab and
+#                            # GitHub show when rendering (default: visible)
 
 # Reusable field types: string, int, float, bool, enum, pattern.
 field_types:
@@ -1084,6 +1144,31 @@ items:
         assert!(p("e", "z").is_err());
         assert!(p("n2", "2").is_ok());
         assert!(p("n2", "no").is_ok());
+    }
+
+    /// <tyr-item id="78b0a5e9-2ebd-469b-9ba6-0191fb0745af" type="unittest">
+    /// The `tags` option of file types, and built-in overrides that inherit.
+    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+    /// </tyr-item>
+    #[test]
+    fn tag_styles() {
+        let m = load("items:\n  - name: a\n").unwrap();
+        assert_eq!(m.file_type("markdown").unwrap().tags, TagStyle::Visible);
+        // Overriding a built-in inherits its syntax and extensions.
+        let m = load("files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: a\n").unwrap();
+        let md = m.file_type("markdown").unwrap();
+        assert_eq!(md.tags, TagStyle::Hidden);
+        assert_eq!(md.extensions, vec![".md"]);
+        assert_eq!(m.to_json()["files"][0]["tags"], "hidden");
+        for bad in [
+            "files:\n  - {name: cpp, tags: hidden}\nitems:\n  - name: a\n",
+            "files:\n  - {name: markdown, tags: shown}\nitems:\n  - name: a\n",
+            "files:\n  - {name: notes, extensions: [.txt]}\nitems:\n  - name: a\n",
+            "files:\n  - {name: notes, syntax: markdown}\nitems:\n  - name: a\n",
+        ] {
+            assert!(load(bad).is_err(), "{bad}");
+        }
     }
 
     /// <tyr-item id="89555746-4495-497a-91bb-9d9bd4242567" type="unittest">
