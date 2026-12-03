@@ -11,7 +11,6 @@ use serde_json::Value;
 pub use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::model::{MODEL_NAMES, Model};
 use crate::parse::{self, RawItem};
-use crate::syntax;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Link {
@@ -134,7 +133,7 @@ pub struct FileScan {
 /// Parse one file's text. `rel` is its project-relative path.
 pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<FileScan> {
     let ft = model.file_type_for(path)?;
-    let views = syntax::views(ft.syntax, text);
+    let views = ft.format.views(text);
     let parsed = parse::parse(&views);
     let idx = LineIndex::new(text);
     let mut diagnostics: Vec<Diagnostic> = parsed
@@ -249,8 +248,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             title,
             terminated: raw.close.is_some(),
             // Only Markdown items have a tag style; check.rs compares it with the model.
-            visible_tags: (ft.syntax == crate::model::Syntax::Markdown && raw.convertible(text))
-                .then(|| raw.visible(text)),
+            visible_tags: (ft.is_markdown() && raw.convertible(text)).then(|| raw.visible(text)),
             short: String::new(),
         });
     }

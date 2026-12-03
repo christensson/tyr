@@ -1,7 +1,9 @@
 //! The tyr model: which file types, item types, fields and links a project allows.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use crate::formats::{CommentStyle, Format, Layout};
 use crate::{Context, Result, bail};
 use globset::GlobSet;
 use regex::Regex;
@@ -15,58 +17,29 @@ pub const RESERVED_FIELD_NAMES: [&str; 8] = [
     "id", "type", "file", "line", "title", "data", "fields", "links",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Syntax {
-    Markdown,
-    Cpp,
-    Py,
-    Js,
-    Ts,
-    Rust,
-}
-
-impl Syntax {
-    pub fn parse(s: &str) -> Option<Syntax> {
-        Some(match s {
-            "markdown" | "md" => Syntax::Markdown,
-            "cpp" | "c" => Syntax::Cpp,
-            "py" | "python" => Syntax::Py,
-            "js" | "javascript" => Syntax::Js,
-            "ts" | "typescript" => Syntax::Ts,
-            "rust" | "rs" => Syntax::Rust,
-            _ => return None,
-        })
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Syntax::Markdown => "markdown",
-            Syntax::Cpp => "cpp",
-            Syntax::Py => "py",
-            Syntax::Js => "js",
-            Syntax::Ts => "ts",
-            Syntax::Rust => "rust",
-        }
-    }
-
-    /// Line comment marker used when tyr writes a new item into a file of this syntax.
-    pub fn line_comment(self) -> Option<&'static str> {
-        match self {
-            Syntax::Markdown => None,
-            Syntax::Py => Some("#"),
-            Syntax::Cpp | Syntax::Js | Syntax::Ts | Syntax::Rust => Some("//"),
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct FileType {
     pub name: String,
-    pub syntax: Syntax,
+    /// How files of this type are read and written.
+    pub format: Arc<dyn Format>,
     /// Lower-case, with leading dot.
     pub extensions: Vec<String>,
-    /// How tyr writes tags in Markdown files (other syntaxes always use plain tags).
+    /// How tyr writes tags in Markdown files (other formats always use plain tags).
     pub tags: TagStyle,
+    /// The comment style for new items set in the model. Without it, tyr uses the style of
+    /// the items already in the file, then the format's primary style.
+    pub comment: Option<CommentStyle>,
+}
+
+impl FileType {
+    pub fn layout(&self) -> Layout {
+        self.format.layout()
+    }
+
+    /// Markdown block rules apply, and with them the `tags` style.
+    pub fn is_markdown(&self) -> bool {
+        self.layout().markdown
+    }
 }
 
 /// How tags are written in Markdown.
@@ -458,6 +431,98 @@ mod tests {
             "markdown"
         );
         assert!(m.file_type_for(Path::new("x/y.cpp")).is_none());
+    }
+
+    /// <tyr-item id="bda9e5db-0c83-4b5d-83ce-06d340d42550" type="unittest">
+    /// A file type sets the comment style of new items with `comment:`; it must be one of
+    /// the format's styles, and documents have none.
+    /// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"/>
+    /// </tyr-item>
+    #[test]
+    fn comment_style_setting() {
+        let m = load("files:\n  - name: rust\n    comment: '///'\nitems:\n  - name: a\n").unwrap();
+        let ft = m.file_type("rust").unwrap();
+        assert_eq!(ft.comment.as_ref().unwrap().name(), "///");
+        assert_eq!(ft.extensions, vec![".rs"]);
+        let names: Vec<String> = ft
+            .format
+            .comment_styles()
+            .iter()
+            .map(|s| s.name().to_string())
+            .collect();
+        assert_eq!(names, ["//", "///", "//!", "/*", "/**", "/*!"]);
+        assert!(m.file_type("cpp").unwrap().comment.is_none());
+
+        let m = load(
+            "files:\n  - name: css\n    extensions: [css]\n    comments: {block: [[\"/*\", \"*/\"]]}\n    comment: '/*'\nitems:\n  - name: a\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            m.file_type("css").unwrap().comment,
+            Some(CommentStyle::Block { star: true, .. })
+        ));
+
+        let e = load("files:\n  - name: py\n    comment: '//'\nitems:\n  - name: a\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("unknown comment style '//' (expected one of: #)"),
+            "{e}"
+        );
+        let e = load("files:\n  - name: markdown\n    comment: '#'\nitems:\n  - name: a\n")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("only applies to comment formats"), "{e}");
+    }
+
+    /// <tyr-item id="f7192825-c3a5-4c55-9377-b523c3be7d7e" type="unittest">
+    /// A model declares comment formats with `comments:`; mistakes are model errors.
+    /// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
+    /// </tyr-item>
+    #[test]
+    fn declared_comment_formats() {
+        let m = load(
+            "files:\n  - name: vhdl\n    extensions: [vhd]\n    comments: {line: [\"--\"], block: [[\"/*\", \"*/\"]], strings: ['\"', '\"\"\"']}\nitems:\n  - name: a\n",
+        )
+        .unwrap();
+        let ft = m.file_type_for(Path::new("a.VHD")).unwrap();
+        assert_eq!(ft.format.name(), "vhdl");
+        assert_eq!(ft.layout().comment.unwrap().name(), "--");
+        let spec = ft.format.comments().unwrap();
+        assert_eq!(spec.strings.len(), 2);
+        assert!(spec.block[0].star_continuation);
+        let v = ft.format.views("x := \"-- <no>\"; -- <yes>\n");
+        assert!(v.scan.contains("<yes>") && !v.scan.contains("<no>"));
+
+        let err = |files: &str| {
+            load(&format!("files:\n  - {files}\nitems:\n  - name: a\n"))
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(
+            err("{name: x, extensions: [.x], syntax: py, comments: {line: ['#']}}")
+                .contains("not both")
+        );
+        assert!(err("{name: x, extensions: [.x], comments: {}}").contains("'line' and/or 'block'"));
+        assert!(err("{name: x, extensions: [.x], comments: {line: ['']}}").contains("empty"));
+        assert!(
+            err("{name: x, extensions: [.x], comments: {line: ['#'], strings: [ab]}}")
+                .contains("quote")
+        );
+        assert!(
+            err("{name: x, extensions: [.x], comments: {line: ['#'], nope: 1}}").contains("nope")
+        );
+        let e = err("{name: x, extensions: [.x], syntax: cobol}");
+        assert!(
+            e.contains("unknown syntax 'cobol'") && e.contains("lua"),
+            "{e}"
+        );
+        // Aliases and the new built-ins resolve.
+        let m =
+            load("files:\n  - {name: x, extensions: [.x], syntax: python}\nitems:\n  - name: a\n")
+                .unwrap();
+        assert_eq!(m.file_type("x").unwrap().format.name(), "py");
+        assert_eq!(m.file_type("go").unwrap().extensions, vec![".go"]);
     }
 
     /// <tyr-item id="0a77d69d-daf8-4794-9d80-1e93f0286c1c" type="unittest">

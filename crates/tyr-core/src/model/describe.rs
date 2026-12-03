@@ -13,7 +13,7 @@ impl Model {
         s.push_str(&format!("model: {}\n", m.model_path.display()));
         s.push_str("files:\n");
         for f in m.scanned_file_types() {
-            let tags = if f.syntax == Syntax::Markdown {
+            let tags = if f.is_markdown() {
                 format!(", tags {}", f.tags.name())
             } else {
                 String::new()
@@ -21,7 +21,7 @@ impl Model {
             s.push_str(&format!(
                 "  {} ({}{tags}): {}\n",
                 f.name,
-                f.syntax.name(),
+                f.format.name(),
                 f.extensions.join(" ")
             ));
         }
@@ -98,9 +98,9 @@ impl Model {
             "root": self.root.to_string_lossy(),
             "files": self.files.iter().map(|f| {
                 let mut v = json!({
-                    "name": f.name, "syntax": f.syntax.name(), "extensions": f.extensions,
+                    "name": f.name, "syntax": f.format.name(), "extensions": f.extensions,
                 });
-                if f.syntax == Syntax::Markdown {
+                if f.is_markdown() {
                     v["tags"] = json!(f.tags.name());
                 }
                 v

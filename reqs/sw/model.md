@@ -16,7 +16,7 @@ tyr shall find the model by walking up from the current directory (or from `-C D
 
 ### Model elements
 
-The model shall define file types (with built-in defaults for markdown, cpp, py, js, ts and rust that it may override or extend), item types (allowed file types, path globs, template, fields) and link types (allowed source and target item types, direction, required incoming or outgoing links).
+The model shall define file types (with a built-in file type for every built-in format, which the model may override or extend, and new ones with a built-in or declared format), item types (allowed file types, path globs, template, fields) and link types (allowed source and target item types, direction, required incoming or outgoing links).
 
 `<tyr-field name="key">SW-MODEL-2</tyr-field>`
 

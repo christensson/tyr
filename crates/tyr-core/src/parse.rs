@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use crate::diagnostic::Code;
-use crate::syntax::{Views, clean_block};
+use crate::formats::{Views, clean_block};
 
 #[derive(Debug, Clone)]
 pub struct RawLink {
@@ -434,11 +434,10 @@ fn finish(it: &mut RawItem, views: &Views) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Syntax;
-    use crate::syntax::views;
+    use crate::formats::views;
 
-    fn p(syntax: Syntax, t: &str) -> Parsed {
-        parse(&views(syntax, t))
+    fn p(format: &str, t: &str) -> Parsed {
+        parse(&views(format, t))
     }
 
     /// <tyr-item id="9af3b3df-937c-48d5-95c7-97d3b4b3fe1f" type="unittest">
@@ -463,7 +462,7 @@ Some text with <b>html</b> and a < b.
 
 </tyr-item>
 "#;
-        let r = p(Syntax::Markdown, t);
+        let r = p("markdown", t);
         assert!(r.issues.is_empty(), "{:?}", r.issues);
         assert_eq!(r.items.len(), 1);
         let it = &r.items[0];
@@ -486,7 +485,7 @@ Some text with <b>html</b> and a < b.
     #[test]
     fn code_item_in_comments() {
         let t = "class X {\n    // <tyr-item id=\"t1\" type=\"test\">\n    // Checks\n    //   the thing\n    // <tyr-link type=\"verifies\"\n    //   target=\"r1\" />\n    // </tyr-item>\n    void f() { if (a < b) {} }\n};\n";
-        let r = p(Syntax::Cpp, t);
+        let r = p("cpp", t);
         assert!(r.issues.is_empty(), "{:?}", r.issues);
         let it = &r.items[0];
         assert_eq!(it.data, "Checks\n  the thing");
@@ -500,7 +499,7 @@ Some text with <b>html</b> and a < b.
     #[test]
     fn java_generics_and_lookalikes() {
         let t = "List<String> a; <tyr-items> <tyr-itemx a=b>\n<tyr-item id=\"1\" type=\"t\">\nMap<K, List<V>>\n</tyr-item>\n";
-        let r = p(Syntax::Markdown, t);
+        let r = p("markdown", t);
         assert!(r.issues.is_empty(), "{:?}", r.issues);
         assert_eq!(r.items[0].data, "Map<K, List<V>>");
     }
@@ -513,7 +512,7 @@ Some text with <b>html</b> and a < b.
     fn visible_and_hidden_tags_parse_alike() {
         let hidden = "<tyr-item id=\"a\" type=\"r\" x=\"1\">\n\n### Title\n\nText.\n\n<tyr-field name=\"key\">K-1</tyr-field>\n<tyr-link type=\"refines\" target=\"b\"/>\n\n</tyr-item>\n";
         let visible = "`<tyr-item id=\"a\" type=\"r\" x=\"1\">`\n\n### Title\n\nText.\n\n`<tyr-field name=\"key\">K-1</tyr-field>`\n\n`<tyr-link type=\"refines\" target=\"b\"/>`\n\n`</tyr-item>`\n";
-        let (h, v) = (p(Syntax::Markdown, hidden), p(Syntax::Markdown, visible));
+        let (h, v) = (p("markdown", hidden), p("markdown", visible));
         assert!(h.issues.is_empty() && v.issues.is_empty());
         let (h, v) = (&h.items[0], &v.items[0]);
         assert_eq!(h.attrs, v.attrs);
@@ -532,7 +531,7 @@ Some text with <b>html</b> and a < b.
     #[test]
     fn errors() {
         let r = p(
-            Syntax::Markdown,
+            "markdown",
             "<tyr-link type=\"x\" target=\"y\"/>\n<tyr-item id=1>\n</tyr-item>\n</tyr-item>\n<tyr-item id=\"a\">\n<tyr-item id=\"b\">\n",
         );
         let codes: Vec<_> = r.issues.iter().map(|i| i.code.as_str()).collect();
@@ -558,7 +557,7 @@ Some text with <b>html</b> and a < b.
     #[test]
     fn entities_and_self_closing_item() {
         let r = p(
-            Syntax::Markdown,
+            "markdown",
             "<tyr-item id=\"x\" type=\"t\" note=\"a &amp; &quot;b&quot;\"/>",
         );
         assert_eq!(r.items[0].attr("note"), Some("a & \"b\""));

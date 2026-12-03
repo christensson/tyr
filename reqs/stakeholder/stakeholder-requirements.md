@@ -122,3 +122,13 @@ As a maintainer, I need the requirements data available to new kinds of clients,
 `<tyr-field name="key">STK-12</tyr-field>`
 
 `</tyr-item>`
+
+`<tyr-item id="7b99f779-e7f9-415f-bc23-00e01d848a05" type="stakeholder-req" priority="should">`
+
+### New file formats without changing the core
+
+As a team member, I need requirements in the file formats my project uses, including languages tyr does not know yet, so that adding a format is a small, local change (a line of model configuration, or one format in the code) rather than a change to how items are read, checked and edited.
+
+`<tyr-field name="key">STK-13</tyr-field>`
+
+`</tyr-item>`

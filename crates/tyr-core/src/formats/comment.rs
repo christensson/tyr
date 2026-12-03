@@ -1,0 +1,728 @@
+//! Comment-based formats: only comment text is read. Comment markers are blanked, as are
+//! the leading `*` of continuation lines in `/* */` comments. String literals are skipped so
+//! that a comment marker inside a string does not open a comment.
+//!
+//! One lexer serves every language; a [`CommentSpec`] says which comment markers and string
+//! rules apply. Comment text is then read as Markdown (Rust doc comments are, and most
+//! comments read that way): tags inside `code spans` and fenced blocks are examples.
+
+use super::{CommentStyle, Format, Layout, Views, apply_mask, markdown_views, memchr_nl};
+
+/// The comment and string syntax of a language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentSpec {
+    pub name: String,
+    /// Lower case, with dot.
+    pub extensions: Vec<String>,
+    /// Line comments, tried in order after block comments (so `--[[` wins over `--`).
+    pub line: Vec<LineComment>,
+    pub block: Vec<BlockComment>,
+    /// String literals, tried in order (put longer openers first: `"""` before `"`).
+    pub strings: Vec<StringRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineComment {
+    pub marker: String,
+    /// Characters that mark a doc comment right after the marker (`///`, `//!`); one of them
+    /// is blanked along with the marker.
+    pub doc: Vec<u8>,
+    /// The marker starts a comment only at the start of a line or after whitespace, as `#`
+    /// in shell scripts and YAML (`$#`, `a#b` are not comments).
+    pub word_start: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockComment {
+    pub open: String,
+    pub close: String,
+    /// Block comments nest (Rust, Kotlin, Swift).
+    pub nested: bool,
+    /// Characters that mark a doc comment right after the opener (`/**`, `/*!`).
+    pub doc: Vec<u8>,
+    /// A leading `*` on continuation lines is decoration, not text.
+    pub star_continuation: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StringRule {
+    /// A literal between two `quote` characters. With `escapes`, a backslash escapes the next
+    /// character. Without `multiline`, a literal ends at the end of its line even when it is
+    /// not closed, so one bad literal cannot hide the rest of the file.
+    Quoted {
+        quote: u8,
+        escapes: bool,
+        multiline: bool,
+    },
+    /// A literal between triple quotes (`"""`), which may span lines.
+    Triple { quote: u8, escapes: bool },
+    /// Python strings: prefixes (`r`, `b`, `f`, `u`), triple quotes, raw strings.
+    Python,
+    /// Rust strings: raw strings (`r#"…"#`), byte and C strings, and char literals told
+    /// apart from lifetimes.
+    Rust,
+    /// C++11 raw strings: `R"delim(…)delim"`.
+    CppRaw,
+}
+
+impl CommentSpec {
+    /// Every style new items can be written in: each line marker, alone and with each doc
+    /// character, then each block opener the same way. Line comments come first, since they
+    /// are the primary style: they need no closing marker and are easy to edit line by line.
+    pub fn styles(&self) -> Vec<CommentStyle> {
+        let mut out = Vec::new();
+        for l in &self.line {
+            out.push(CommentStyle::Line {
+                marker: l.marker.clone(),
+            });
+            for &d in &l.doc {
+                out.push(CommentStyle::Line {
+                    marker: format!("{}{}", l.marker, d as char),
+                });
+            }
+        }
+        for b in &self.block {
+            let block = |open: String| CommentStyle::Block {
+                open,
+                close: b.close.clone(),
+                star: b.star_continuation,
+            };
+            out.push(block(b.open.clone()));
+            for &d in &b.doc {
+                out.push(block(format!("{}{}", b.open, d as char)));
+            }
+        }
+        out
+    }
+}
+
+impl LineComment {
+    pub fn new(marker: &str) -> LineComment {
+        LineComment {
+            marker: marker.into(),
+            doc: Vec::new(),
+            word_start: false,
+        }
+    }
+}
+
+impl BlockComment {
+    /// A block comment with the conventions of `/* */`: a leading `*` on continuation lines
+    /// is decoration when the opener ends with `*`.
+    pub fn new(open: &str, close: &str) -> BlockComment {
+        BlockComment {
+            open: open.into(),
+            close: close.into(),
+            nested: false,
+            doc: Vec::new(),
+            star_continuation: open.ends_with('*'),
+        }
+    }
+}
+
+impl StringRule {
+    /// A single-line literal with backslash escapes.
+    pub fn quoted(quote: u8) -> StringRule {
+        StringRule::Quoted {
+            quote,
+            escapes: true,
+            multiline: false,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct CommentFormat {
+    spec: CommentSpec,
+}
+
+impl CommentFormat {
+    pub fn new(spec: CommentSpec) -> CommentFormat {
+        CommentFormat { spec }
+    }
+
+    pub fn spec(&self) -> &CommentSpec {
+        &self.spec
+    }
+
+    fn styles_first(&self) -> Option<CommentStyle> {
+        self.spec.styles().into_iter().next()
+    }
+}
+
+impl Format for CommentFormat {
+    fn name(&self) -> &str {
+        &self.spec.name
+    }
+
+    fn default_extensions(&self) -> Vec<String> {
+        self.spec.extensions.clone()
+    }
+
+    fn views(&self, text: &str) -> Views {
+        markdown_views(comments_only(&self.spec, text), usize::MAX)
+    }
+
+    fn comments(&self) -> Option<&CommentSpec> {
+        Some(&self.spec)
+    }
+
+    fn layout(&self) -> Layout {
+        Layout {
+            markdown: false,
+            comment: self.styles_first(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Built-in languages
+
+fn exts(e: &[&str]) -> Vec<String> {
+    e.iter().map(|s| s.to_string()).collect()
+}
+
+/// `//` with `///` and `//!` doc comments.
+fn slashes() -> LineComment {
+    LineComment {
+        doc: b"/!".to_vec(),
+        ..LineComment::new("//")
+    }
+}
+
+/// `/* */` with `/**` and `/*!` doc comments.
+fn c_block(nested: bool) -> BlockComment {
+    BlockComment {
+        nested,
+        doc: b"*!".to_vec(),
+        ..BlockComment::new("/*", "*/")
+    }
+}
+
+fn hash(word_start: bool) -> LineComment {
+    LineComment {
+        word_start,
+        ..LineComment::new("#")
+    }
+}
+
+fn q(quote: u8, escapes: bool, multiline: bool) -> StringRule {
+    StringRule::Quoted {
+        quote,
+        escapes,
+        multiline,
+    }
+}
+
+/// A C-like language: `//`, `/* */` and the given string rules.
+fn c_like(name: &str, e: &[&str], nested: bool, strings: Vec<StringRule>) -> CommentSpec {
+    CommentSpec {
+        name: name.into(),
+        extensions: exts(e),
+        line: vec![slashes()],
+        block: vec![c_block(nested)],
+        strings,
+    }
+}
+
+/// The built-in comment languages. Adding one is one entry here (and one line in the
+/// conformance test below).
+pub fn builtin_specs() -> Vec<CommentSpec> {
+    use StringRule::*;
+    let dq = StringRule::quoted(b'"');
+    let sq = StringRule::quoted(b'\'');
+    let triple = Triple {
+        quote: b'"',
+        escapes: true,
+    };
+    vec![
+        c_like(
+            "cpp",
+            &[".cpp", ".cc", ".cxx", ".h", ".hpp"],
+            false,
+            vec![CppRaw, dq.clone(), sq.clone()],
+        ),
+        CommentSpec {
+            name: "py".into(),
+            extensions: exts(&[".py"]),
+            line: vec![hash(false)],
+            block: vec![],
+            strings: vec![Python],
+        },
+        c_like(
+            "js",
+            &[".js", ".mjs"],
+            false,
+            vec![dq.clone(), sq.clone(), q(b'`', true, true)],
+        ),
+        c_like(
+            "ts",
+            &[".ts", ".tsx"],
+            false,
+            vec![dq.clone(), sq.clone(), q(b'`', true, true)],
+        ),
+        c_like("rust", &[".rs"], true, vec![Rust]),
+        c_like("c", &[".c"], false, vec![dq.clone(), sq.clone()]),
+        c_like(
+            "java",
+            &[".java"],
+            false,
+            vec![triple.clone(), dq.clone(), sq.clone()],
+        ),
+        c_like(
+            "go",
+            &[".go"],
+            false,
+            vec![dq.clone(), sq.clone(), q(b'`', false, true)],
+        ),
+        c_like(
+            "csharp",
+            &[".cs"],
+            false,
+            vec![
+                Triple {
+                    quote: b'"',
+                    escapes: false,
+                },
+                dq.clone(),
+                sq.clone(),
+            ],
+        ),
+        c_like(
+            "kotlin",
+            &[".kt", ".kts"],
+            true,
+            vec![triple.clone(), dq.clone(), sq.clone()],
+        ),
+        c_like("swift", &[".swift"], true, vec![triple.clone(), dq.clone()]),
+        CommentSpec {
+            name: "shell".into(),
+            extensions: exts(&[".sh", ".bash"]),
+            line: vec![hash(true)],
+            block: vec![],
+            strings: vec![q(b'\'', false, true), q(b'"', true, true)],
+        },
+        CommentSpec {
+            name: "yaml".into(),
+            extensions: exts(&[".yaml", ".yml"]),
+            line: vec![hash(true)],
+            block: vec![],
+            strings: vec![dq.clone(), q(b'\'', false, false)],
+        },
+        CommentSpec {
+            name: "toml".into(),
+            extensions: exts(&[".toml"]),
+            line: vec![hash(false)],
+            block: vec![],
+            strings: vec![
+                triple.clone(),
+                Triple {
+                    quote: b'\'',
+                    escapes: false,
+                },
+                dq.clone(),
+                q(b'\'', false, false),
+            ],
+        },
+        CommentSpec {
+            name: "sql".into(),
+            extensions: exts(&[".sql"]),
+            line: vec![LineComment::new("--")],
+            block: vec![BlockComment::new("/*", "*/")],
+            strings: vec![q(b'\'', false, true), q(b'"', false, false)],
+        },
+        CommentSpec {
+            name: "lua".into(),
+            extensions: exts(&[".lua"]),
+            line: vec![LineComment::new("--")],
+            block: vec![BlockComment::new("--[[", "]]")],
+            strings: vec![dq, sq],
+        },
+    ]
+}
+
+// ---------------------------------------------------------------------------------------------
+// The lexer
+
+fn comments_only(spec: &CommentSpec, text: &str) -> String {
+    let b = text.as_bytes();
+    let n = b.len();
+    let mut keep = vec![false; n];
+    let mut i = 0;
+    'outer: while i < n {
+        for bc in &spec.block {
+            if b[i..].starts_with(bc.open.as_bytes()) {
+                i = block_comment(b, i, bc, &mut keep);
+                continue 'outer;
+            }
+        }
+        for lc in &spec.line {
+            if b[i..].starts_with(lc.marker.as_bytes())
+                && (!lc.word_start || i == 0 || b[i - 1].is_ascii_whitespace())
+            {
+                let end = memchr_nl(b, i);
+                let mut s = i + lc.marker.len();
+                if s < end && lc.doc.contains(&b[s]) {
+                    s += 1;
+                }
+                keep[s.min(end)..end].iter_mut().for_each(|k| *k = true);
+                i = end;
+                continue 'outer;
+            }
+        }
+        for rule in &spec.strings {
+            if let Some(next) = string(rule, b, i) {
+                i = next;
+                continue 'outer;
+            }
+        }
+        i += 1;
+    }
+    apply_mask(text, &keep)
+}
+
+/// If a string literal of `rule` starts at `i`, the index after it.
+fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<usize> {
+    match *rule {
+        StringRule::Quoted {
+            quote,
+            escapes,
+            multiline,
+        } => (b[i] == quote).then(|| quoted(b, i + 1, quote, escapes, multiline)),
+        StringRule::Triple { quote, escapes } => {
+            let open = [quote; 3];
+            if !b[i..].starts_with(&open) {
+                return None;
+            }
+            let mut k = i + 3;
+            while k < b.len() {
+                if escapes && b[k] == b'\\' {
+                    k += 2;
+                    continue;
+                }
+                if b[k..].starts_with(&open) {
+                    return Some(k + 3);
+                }
+                k += 1;
+            }
+            Some(b.len())
+        }
+        StringRule::Python => py_string(b, i),
+        StringRule::Rust => rust_string(b, i),
+        StringRule::CppRaw => cpp_raw_string(b, i),
+    }
+}
+
+/// Skip a quoted literal starting after the opening quote; returns the index after the
+/// closing quote (or the end of the line, for an unterminated single-line literal).
+fn quoted(b: &[u8], mut i: usize, q: u8, escapes: bool, multiline: bool) -> usize {
+    while i < b.len() {
+        match b[i] {
+            b'\\' if escapes => i += 2,
+            c if c == q => return i + 1,
+            b'\n' if !multiline => return i,
+            _ => i += 1,
+        }
+    }
+    b.len()
+}
+
+/// Handle a block comment at `start`. Returns the index after it.
+fn block_comment(b: &[u8], start: usize, bc: &BlockComment, keep: &mut [bool]) -> usize {
+    let (open, close) = (bc.open.as_bytes(), bc.close.as_bytes());
+    let n = b.len();
+    let mut i = start + open.len();
+    // Doc comment openers (`/**`, `/*!`): blank the extra marker too.
+    if i < n && bc.doc.contains(&b[i]) && !b[i..].starts_with(close) {
+        i += 1;
+    }
+    let mut depth = 1;
+    let mut line_start = true;
+    let mut seen_text = false; // first line of the comment is never a `*` continuation
+    while i < n {
+        if b[i..].starts_with(close) {
+            depth -= 1;
+            if depth == 0 {
+                return i + close.len();
+            }
+            i += close.len();
+            continue;
+        }
+        if bc.nested && b[i..].starts_with(open) {
+            depth += 1;
+            i += open.len();
+            continue;
+        }
+        let c = b[i];
+        if c == b'\n' {
+            line_start = true;
+            seen_text = true;
+            i += 1;
+            continue;
+        }
+        if bc.star_continuation && line_start && seen_text {
+            if c == b' ' || c == b'\t' || c == b'\r' {
+                i += 1;
+                continue;
+            }
+            line_start = false;
+            if c == b'*' {
+                // leading `*` of a continuation line
+                i += 1;
+                continue;
+            }
+        }
+        line_start = false;
+        keep[i] = true;
+        i += 1;
+    }
+    n
+}
+
+fn py_string(b: &[u8], i: usize) -> Option<usize> {
+    // Optional prefix letters (r, b, u, f and combinations), then a quote.
+    let mut j = i;
+    if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_') {
+        // inside an identifier: only a bare quote can start a string here
+        if !(b[i] == b'"' || b[i] == b'\'') {
+            return None;
+        }
+    }
+    while j < b.len() && j - i < 3 && matches!(b[j].to_ascii_lowercase(), b'r' | b'b' | b'u' | b'f')
+    {
+        j += 1;
+    }
+    let q = *b.get(j)?;
+    if q != b'"' && q != b'\'' {
+        return None;
+    }
+    let raw = b[i..j].iter().any(|c| c.eq_ignore_ascii_case(&b'r'));
+    if b[j..].starts_with(&[q, q, q]) {
+        let mut k = j + 3;
+        while k < b.len() {
+            if !raw && b[k] == b'\\' {
+                k += 2;
+                continue;
+            }
+            if b[k..].starts_with(&[q, q, q]) {
+                return Some(k + 3);
+            }
+            k += 1;
+        }
+        return Some(b.len());
+    }
+    Some(quoted(b, j + 1, q, true, false))
+}
+
+fn rust_string(b: &[u8], i: usize) -> Option<usize> {
+    let c = b[i];
+    let prev_ident = i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
+    // raw strings: r"..", r#".."#, br#".."#, cr".."
+    if !prev_ident && (c == b'r' || c == b'b' || c == b'c') {
+        let mut j = i;
+        if c == b'b' || c == b'c' {
+            j += 1;
+        }
+        if b.get(j) == Some(&b'r') {
+            j += 1;
+            let hashes = b[j..].iter().take_while(|&&h| h == b'#').count();
+            if b.get(j + hashes) == Some(&b'"') {
+                let mut close = vec![b'"'];
+                close.extend(std::iter::repeat_n(b'#', hashes));
+                let mut k = j + hashes + 1;
+                while k < b.len() {
+                    if b[k..].starts_with(&close) {
+                        return Some(k + close.len());
+                    }
+                    k += 1;
+                }
+                return Some(b.len());
+            }
+        }
+        if (c == b'b' || c == b'c') && b.get(i + 1) == Some(&b'"') {
+            return Some(quoted_multiline(b, i + 2));
+        }
+        return None;
+    }
+    if c == b'"' {
+        return Some(quoted_multiline(b, i + 1));
+    }
+    if c == b'\'' {
+        // char literal or lifetime
+        if b.get(i + 1) == Some(&b'\\') {
+            return Some(quoted(b, i + 1, b'\'', true, false));
+        }
+        // 'x' where x is one character (possibly multi-byte)
+        let rest = std::str::from_utf8(&b[i + 1..b.len().min(i + 6)])
+            .ok()
+            .or_else(|| {
+                // tolerate a cut multi-byte char at the window end
+                (1..5)
+                    .rev()
+                    .find_map(|w| std::str::from_utf8(&b[i + 1..b.len().min(i + 1 + w)]).ok())
+            })?;
+        let mut chars = rest.chars();
+        let ch = chars.next()?;
+        if chars.next() == Some('\'') {
+            return Some(i + 1 + ch.len_utf8() + 1);
+        }
+        return None; // lifetime
+    }
+    None
+}
+
+/// Rust and C-style strings may span lines; only the closing quote ends them.
+fn quoted_multiline(b: &[u8], mut i: usize) -> usize {
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 2,
+            b'"' => return i + 1,
+            _ => i += 1,
+        }
+    }
+    b.len()
+}
+
+/// C++11 raw string: R"delim( ... )delim", with optional u8/u/U/L prefix.
+fn cpp_raw_string(b: &[u8], i: usize) -> Option<usize> {
+    if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_') {
+        return None;
+    }
+    let mut j = i;
+    for p in [&b"u8"[..], b"u", b"U", b"L"] {
+        if b[j..].starts_with(p) && b.get(j + p.len()) == Some(&b'R') {
+            j += p.len();
+            break;
+        }
+    }
+    if b.get(j) != Some(&b'R') || b.get(j + 1) != Some(&b'"') {
+        return None;
+    }
+    let open = j + 2;
+    let paren = open + b[open..].iter().take(17).position(|&c| c == b'(')?;
+    let delim = &b[open..paren];
+    let mut close = vec![b')'];
+    close.extend_from_slice(delim);
+    close.push(b'"');
+    let mut k = paren + 1;
+    while k < b.len() {
+        if b[k..].starts_with(&close) {
+            return Some(k + close.len());
+        }
+        k += 1;
+    }
+    Some(b.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::views;
+
+    fn scan(s: &str, t: &str) -> String {
+        let v = views(s, t);
+        assert_eq!(v.scan.len(), t.len());
+        v.scan
+    }
+
+    /// <tyr-item id="52696fb6-7fb0-4709-b8bf-3def929b9658" type="unittest">
+    /// C++ comments are scanned; strings and raw strings are skipped.
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// </tyr-item>
+    #[test]
+    fn cpp_comments_and_strings() {
+        let t = "int a; // <one>\nchar* s = \"// <no>\";\n/* <two>\n * <three>\n */ x;\n/// <four>\nauto r = R\"x(// <no2>)x\";\n";
+        let s = scan("cpp", t);
+        for want in ["<one>", "<two>", "<three>", "<four>"] {
+            assert!(s.contains(want), "{want} missing from {s:?}");
+        }
+        assert!(!s.contains("<no>"));
+        assert!(!s.contains("<no2>"));
+        assert!(!s.contains("int"));
+        assert!(!s.contains('*'));
+        assert_eq!(s.lines().count(), t.lines().count());
+    }
+
+    /// <tyr-item id="db17269e-cdf6-43f9-8e90-bb99f092dd9d" type="unittest">
+    /// Python comments are scanned; strings are skipped.
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// </tyr-item>
+    #[test]
+    fn py_comments_and_strings() {
+        let t = "x = '# <no>'\ny = \"\"\"\n# <no2>\n\"\"\"  # <yes>\n# <yes2>\n";
+        let s = scan("py", t);
+        assert!(s.contains("<yes>") && s.contains("<yes2>"));
+        assert!(!s.contains("<no>") && !s.contains("<no2>"));
+    }
+
+    /// <tyr-item id="82403d8e-b6d0-4f34-b7a6-a5760d9fe2a9" type="unittest">
+    /// Rust lifetimes, char literals, raw strings and nested block comments.
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// </tyr-item>
+    #[test]
+    fn rust_lifetimes_raw_strings_nesting() {
+        let t = "fn f<'a>(x: &'a str) -> char { 'x' } // <yes>\nlet s = r#\"// <no>\"#;\n/* a /* b */ <nested> */\n//! <inner>\nlet c = '\"'; // <after-char>\n";
+        let s = scan("rust", t);
+        assert!(s.contains("<yes>"));
+        assert!(!s.contains("<no>"));
+        assert!(s.contains("<nested>"));
+        assert!(s.contains("<inner>"));
+        assert!(s.contains("<after-char>"));
+    }
+
+    /// <tyr-item id="060efbd5-e83c-488b-8636-262321e09a45" type="unittest">
+    /// JavaScript template literals are skipped.
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// </tyr-item>
+    #[test]
+    fn js_template_literal() {
+        let s = scan("js", "const a = `\n// <no>\n`; // <yes>\n");
+        assert!(s.contains("<yes>") && !s.contains("<no>"));
+    }
+
+    /// <tyr-item id="d6318afe-96e9-4808-b3c8-0ff73d0891f6" type="unittest">
+    /// Tags in code spans inside Rust doc comments are not items.
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// </tyr-item>
+    #[test]
+    fn rust_doc_comment_code_spans_ignored() {
+        let t = "//! Scanner for `<tyr-item>` nodes.\n/// ```\n/// <tyr-link type=\"x\"/>\n/// ```\n// before </tyr-item> here\n";
+        let v = views("rust", t);
+        assert!(!v.scan.contains("<tyr-item>"));
+        assert!(!v.scan.contains("<tyr-link"));
+        assert!(
+            v.scan.contains("</tyr-item>"),
+            "bare tags in comments still count"
+        );
+        assert!(v.data.contains("`<tyr-item>`"), "data keeps the code span");
+    }
+
+    /// <tyr-item id="6cc5b979-4b74-4d05-82ef-fc7dd008dbcd" type="unittest">
+    /// The new built-in languages: their comments are read and their string forms skipped.
+    /// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"/>
+    /// </tyr-item>
+    #[test]
+    fn more_languages() {
+        let cases: &[(&str, &str)] = &[
+            ("c", "char *s = \"// <no>\"; /* <yes> */"),
+            ("java", "String s = \"\"\"\n// <no>\n\"\"\"; // <yes>"),
+            ("go", "s := `\n// <no>\n` // <yes>"),
+            ("csharp", "var s = \"// <no>\"; /// <yes>"),
+            (
+                "kotlin",
+                "/* a /* b */ <yes> */ val s = \"\"\"// <no>\"\"\"",
+            ),
+            ("swift", "let s = \"\"\"\n// <no>\n\"\"\" // <yes>"),
+            ("shell", "echo ${#a} '# <no>' # <yes>"),
+            ("yaml", "a: \"# <no>\" # <yes>\nb: x#<no2>"),
+            ("toml", "a = '''\n# <no>\n''' # <yes>"),
+            ("sql", "select '-- <no>\n' -- <yes>"),
+            ("lua", "s = \"-- <no>\" --[[ <yes>\n]] x"),
+        ];
+        for (lang, t) in cases {
+            let s = scan(lang, t);
+            assert!(s.contains("<yes>"), "{lang}: {s:?}");
+            assert!(!s.contains("<no"), "{lang}: {s:?}");
+        }
+    }
+}

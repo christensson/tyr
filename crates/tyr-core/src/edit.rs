@@ -8,17 +8,20 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::{Context, Result, bail, err};
 
-use crate::model::{Model, Syntax, TagStyle};
+use crate::formats::{CommentStyle, Layout};
+use crate::model::{FileType, Model, TagStyle};
 use crate::parse::{RawItem, escape_attr};
 use crate::scan::{FileScan, canonical_id, read_text, scan_text};
-use crate::syntax;
 
 /// A file loaded for editing.
 struct Doc {
     path: PathBuf,
     text: String,
     scan_view: String,
-    syntax: Syntax,
+    layout: Layout,
+    /// Comment styles of the format, and the one the model sets.
+    styles: Vec<CommentStyle>,
+    explicit: Option<CommentStyle>,
     tags: TagStyle,
     nl: &'static str,
     parsed: FileScan,
@@ -40,7 +43,7 @@ impl Doc {
                 path.display()
             )
         })?;
-        let syntax = ft.syntax;
+        let layout = ft.layout();
         let tags = ft.tags;
         let rel = model.rel_path(path);
         let parsed = scan_text(model, path, &rel, &text).ok_or_else(|| {
@@ -50,13 +53,15 @@ impl Doc {
                 path.display()
             )
         })?;
-        let scan_view = syntax::views(syntax, &text).scan;
+        let scan_view = ft.format.views(&text).scan;
         Ok(Doc {
             path: path.to_path_buf(),
             nl: line_ending(&text),
             text,
             scan_view,
-            syntax,
+            layout,
+            styles: ft.format.comment_styles(),
+            explicit: ft.comment.clone(),
             tags,
             parsed,
         })
@@ -103,6 +108,47 @@ impl Doc {
             .trim_start_matches('\u{feff}')
             .trim_end_matches('`')
             .to_string()
+    }
+
+    /// The comment style of the comment holding `offset`, if any: a line comment whose marker
+    /// is the whole prefix of the line, or the block comment opened last before `offset` and
+    /// not closed since.
+    fn style_at(&self, offset: usize) -> Option<CommentStyle> {
+        let prefix = self.prefix_at(offset);
+        let p = prefix.trim();
+        if let Some(s) = self
+            .styles
+            .iter()
+            .find(|s| matches!(s, CommentStyle::Line { marker } if marker == p))
+        {
+            return Some(s.clone());
+        }
+        let before = &self.text[..offset];
+        self.styles
+            .iter()
+            .filter_map(|s| match s {
+                CommentStyle::Block { open, close, .. } => {
+                    let at = before.rfind(open.as_str())?;
+                    (!before[at + open.len()..].contains(close.as_str())).then_some((
+                        at,
+                        open.len(),
+                        s,
+                    ))
+                }
+                CommentStyle::Line { .. } => None,
+            })
+            // The nearest opener; at the same place the longest (`/**` rather than `/*`).
+            .max_by_key(|(at, len, _)| (*at, *len))
+            .map(|(_, _, s)| s.clone())
+    }
+
+    /// The style for a new comment: the model's, else that of the item at `near` (an open
+    /// tag offset), else the format's primary style.
+    fn new_style(&self, near: Option<usize>) -> Option<CommentStyle> {
+        self.explicit
+            .clone()
+            .or_else(|| near.and_then(|o| self.style_at(o)))
+            .or_else(|| self.layout.comment.clone())
     }
 
     /// Is the line `ls..` (up to its newline) blank?
@@ -232,7 +278,7 @@ pub fn link_tag(link_type: &str, target: &str) -> String {
 }
 
 /// The lines of a new item, without prefix or line endings.
-pub fn item_lines(syntax: Syntax, tags: TagStyle, item: &NewItem) -> Vec<String> {
+pub fn item_lines(layout: &Layout, tags: TagStyle, item: &NewItem) -> Vec<String> {
     let mut open = format!(
         "<tyr-item id=\"{}\" type=\"{}\"",
         escape_attr(&item.id),
@@ -243,7 +289,7 @@ pub fn item_lines(syntax: Syntax, tags: TagStyle, item: &NewItem) -> Vec<String>
     }
     open.push('>');
 
-    let md = syntax == Syntax::Markdown;
+    let md = layout.markdown;
     // Visible tags are code spans, each its own paragraph so that each renders on its own line.
     let visible = md && tags == TagStyle::Visible;
     let wrap = |t: String| if visible { code_span(&t) } else { t };
@@ -286,6 +332,50 @@ fn join_lines(lines: &[String], prefix: &str, nl: &str) -> String {
     s
 }
 
+/// `lines` as a new comment (or as document text without a style), indented by `indent`.
+/// Returns the text and the number of lines before the first of `lines`.
+pub fn comment_block(
+    lines: &[String],
+    indent: &str,
+    style: Option<&CommentStyle>,
+    nl: &str,
+) -> (String, usize) {
+    match style {
+        None => (join_lines(lines, indent, nl), 0),
+        Some(CommentStyle::Line { marker }) => {
+            (join_lines(lines, &format!("{indent}{marker} "), nl), 0)
+        }
+        Some(CommentStyle::Block { open, close, star }) => {
+            let (cont, end) = if *star {
+                (format!("{indent} * "), format!("{indent} {close}"))
+            } else {
+                (indent.to_string(), format!("{indent}{close}"))
+            };
+            (
+                format!(
+                    "{indent}{open}{nl}{}{end}{nl}",
+                    join_lines(lines, &cont, nl)
+                ),
+                1,
+            )
+        }
+    }
+}
+
+/// A new item as text in a file type, as `tyr create` prints it without a file: in the
+/// model's comment style, or the format's primary one.
+pub fn render_item(ft: &FileType, item: &NewItem) -> String {
+    let layout = ft.layout();
+    let style = ft.comment.clone().or(layout.comment.clone());
+    comment_block(
+        &item_lines(&layout, ft.tags, item),
+        "",
+        style.as_ref(),
+        "\n",
+    )
+    .0
+}
+
 /// Insert a new item. Returns (path, 1-based line of the new item's open tag).
 pub fn insert_item(
     model: &Model,
@@ -314,9 +404,13 @@ pub fn insert_item(
                 )
             })?;
             let nl = line_ending(&text);
-            let prefix = match ft.syntax.line_comment() {
-                Some(m) => format!("{m} "),
-                None => String::new(),
+            // The style of the file's last item, when the model does not set one.
+            let style = if text.is_empty() {
+                ft.comment.clone().or(ft.layout().comment)
+            } else {
+                let doc = Doc::from_text(model, path, text.clone())?;
+                let last = doc.parsed.raw.last().map(|it| it.open.start);
+                doc.new_style(last)
             };
             let mut out = text.clone();
             if !out.is_empty() {
@@ -327,12 +421,14 @@ pub fn insert_item(
                     out.push_str(nl);
                 }
             }
-            let line = out.matches('\n').count() + 1;
-            out.push_str(&join_lines(
-                &item_lines(ft.syntax, ft.tags, item),
-                &prefix,
+            let (block, before) = comment_block(
+                &item_lines(&ft.layout(), ft.tags, item),
+                "",
+                style.as_ref(),
                 nl,
-            ));
+            );
+            let line = out.matches('\n').count() + 1 + before;
+            out.push_str(&block);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("cannot create {}", parent.display()))?;
@@ -353,32 +449,48 @@ pub fn insert_item(
                     crate::scan::short_id(id)
                 )
             })?;
-            let mut prefix = doc.prefix_at(anchor.open.start);
             let le = doc.line_end(close.end);
-            // If the anchor sits in a block comment that ends on the same line, the new item
-            // cannot continue that comment: use line comments with the same indentation.
-            let rest = &doc.text[close.end..le];
-            let p = prefix.trim();
-            if rest.contains("*/") || p.starts_with("/*") {
-                let indent: String = prefix.chars().take_while(|c| c.is_whitespace()).collect();
-                prefix = match doc.syntax.line_comment() {
-                    Some(m) => format!("{indent}{m} "),
-                    None => indent,
-                };
-            }
             let nl = doc.nl;
-            // A blank (comment) line separates the anchor from the new item.
-            let blank = join_lines(&[String::new()], &prefix, nl);
+            let lines = item_lines(&doc.layout, doc.tags, item);
+            let anchor_style = doc.style_at(anchor.open.start);
+            // A block comment that stays open after the anchor is continued with the prefix
+            // of the anchor's close tag line; otherwise the new item gets a comment of its own.
+            let continues = match &anchor_style {
+                Some(CommentStyle::Block { close: c, .. }) => doc.text[close.end..]
+                    .find(c.as_str())
+                    .is_some_and(|p| close.end + p > le),
+                _ => false,
+            };
+            let open_prefix = doc.prefix_at(anchor.open.start);
+            let (prefix, style) = if doc.styles.is_empty() {
+                (open_prefix, None)
+            } else if continues {
+                (doc.prefix_at(close.start), None)
+            } else {
+                let indent: String = open_prefix
+                    .chars()
+                    .take_while(|c| c.is_whitespace())
+                    .collect();
+                (indent, doc.new_style(Some(anchor.open.start)))
+            };
+            // A blank line separates the anchor from the new item: a comment line when both
+            // are line comments, so that the comment stays one block.
+            let blank_prefix = match &style {
+                Some(CommentStyle::Line { marker }) => format!("{prefix}{marker}"),
+                Some(CommentStyle::Block { .. }) => prefix.clone(),
+                None => prefix.clone(),
+            };
+            let blank = join_lines(&[String::new()], &blank_prefix, nl);
             let (at, lead) = if le < doc.text.len() {
                 (le + 1, blank)
             } else {
                 // The anchor ends the file without a final newline.
                 (le, format!("{nl}{blank}"))
             };
-            let body = join_lines(&item_lines(doc.syntax, doc.tags, item), &prefix, nl);
+            let (body, before) = comment_block(&lines, &prefix, style.as_ref(), nl);
             let mut out = doc.text.clone();
             out.insert_str(at, &format!("{lead}{body}"));
-            let line = out[..at + lead.len()].matches('\n').count() + 1;
+            let line = out[..at + lead.len()].matches('\n').count() + 1 + before;
             let check = Doc::from_text(model, path, out.clone())?;
             check.item(&item.id)?;
             doc.save(&out)?;
@@ -414,7 +526,7 @@ pub fn add_link(
         );
     }
     // Write in the item's own style, so an item never mixes plain and visible tags.
-    let visible = doc.syntax == Syntax::Markdown && it.visible(&doc.text);
+    let visible = doc.layout.markdown && it.visible(&doc.text);
     let tag = if visible {
         code_span(&link_tag(link_type, target))
     } else {
@@ -455,7 +567,7 @@ pub fn add_link(
             at = pls;
         }
         let mut insert = String::new();
-        if doc.syntax == Syntax::Markdown && at > 0 {
+        if doc.layout.markdown && at > 0 {
             let pls = doc.text[..at - 1].rfind('\n').map(|p| p + 1).unwrap_or(0);
             let prev = doc.text[pls..at].trim();
             let plain_tag = prev.starts_with("<tyr-") || prev.starts_with("</tyr-");
@@ -466,7 +578,7 @@ pub fn add_link(
         insert.push_str(&prefix);
         insert.push_str(&tag);
         insert.push_str(nl);
-        if at == ls && doc.syntax == Syntax::Markdown {
+        if at == ls && doc.layout.markdown {
             // No blank line before `</tyr-item>` yet: add one.
             insert.push_str(nl);
         }
@@ -523,7 +635,7 @@ pub fn remove_link(
             let end = if le < out.len() { le + 1 } else { le };
             out.replace_range(ls..end, "");
             // In Markdown, do not leave two blank lines where the link was between blank lines.
-            if doc.syntax == Syntax::Markdown
+            if doc.layout.markdown
                 && ls > 0
                 && ls < out.len()
                 && Doc::blank_line(&out, out[..ls - 1].rfind('\n').map(|p| p + 1).unwrap_or(0))
@@ -553,7 +665,7 @@ pub fn remove_link(
 /// around (`hidden`). Returns the number of items rewritten.
 pub fn convert_tags(model: &Model, path: &Path) -> Result<usize> {
     let doc = Doc::load(model, path)?;
-    if doc.syntax != Syntax::Markdown {
+    if !doc.layout.markdown {
         return Ok(0);
     }
     let visible = doc.tags == TagStyle::Visible;
@@ -937,5 +1049,95 @@ mod tests {
         assert!(project_path(&m, d.path(), Path::new("../x.md")).is_err());
         assert!(project_path(&m, d.path(), Path::new("a/../../x.md")).is_err());
         assert!(project_path(&m, d.path(), Path::new("a/./b.md")).is_ok());
+    }
+
+    /// <tyr-item id="0cd740e3-b2de-41ec-b68b-60af52c108c1" type="unittest">
+    /// Without a model setting, new items take the comment style of the items in the file:
+    /// the last one when appending, the anchor when inserting after one. A block comment that
+    /// stays open after the anchor is continued; markers and stars are not part of the text.
+    /// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"/>
+    /// </tyr-item>
+    #[test]
+    fn comment_style_detected_from_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let path = d.path().join("t.rs");
+        let one = |id: &str| NewItem {
+            body: "One".into(),
+            attr_fields: vec![],
+            node_fields: vec![],
+            ..item(id, "test", vec![])
+        };
+        let text = |d: &Path| std::fs::read_to_string(d.join("t.rs")).unwrap();
+        let data = |id: &str| {
+            let doc = Doc::load(&m, &path).unwrap();
+            let i = doc.parsed.items.iter().position(|it| it.id == id).unwrap();
+            doc.parsed.items[i].data.clone()
+        };
+
+        // Doc comments: the appended item uses `///` too.
+        std::fs::write(
+            &path,
+            "/// <tyr-item id=\"x\" type=\"test\">\n/// X\n/// </tyr-item>\nfn x() {}\n",
+        )
+        .unwrap();
+        insert_item(&m, &Placement::Append(path.clone()), &one(A)).unwrap();
+        assert!(
+            text(d.path()).ends_with(&format!(
+                "\n/// <tyr-item id=\"{A}\" type=\"test\">\n/// One\n/// </tyr-item>\n"
+            )),
+            "{}",
+            text(d.path())
+        );
+        assert_eq!(data(A), "One");
+
+        // A star block that stays open after the anchor is continued.
+        std::fs::write(&path, "/**\n * <tyr-item id=\"x\" type=\"test\">\n * X\n * </tyr-item>\n * More.\n */\nfn x() {}\n").unwrap();
+        let (_, line) = insert_item(
+            &m,
+            &Placement::After {
+                path: path.clone(),
+                id: "x".into(),
+            },
+            &one(B),
+        )
+        .unwrap();
+        let t = text(d.path());
+        assert_eq!(
+            t.lines().nth(line - 1).unwrap(),
+            format!(" * <tyr-item id=\"{B}\" type=\"test\">"),
+            "{t}"
+        );
+        assert!(t.contains(" * </tyr-item>\n *\n * <tyr-item"), "{t}");
+        assert_eq!(data(B), "One");
+
+        // A block that closes after the anchor: the new item gets a block of its own.
+        std::fs::write(
+            &path,
+            "/* <tyr-item id=\"x\" type=\"test\">\n   X\n   </tyr-item> */\nfn x() {}\n",
+        )
+        .unwrap();
+        let (_, line) = insert_item(
+            &m,
+            &Placement::After {
+                path: path.clone(),
+                id: "x".into(),
+            },
+            &one(C),
+        )
+        .unwrap();
+        let t = text(d.path());
+        assert_eq!(t.lines().nth(line - 2).unwrap(), "/*", "{t}");
+        assert!(t.contains(" * </tyr-item>\n */\nfn x"), "{t}");
+        assert_eq!(data(C), "One");
+
+        // Nothing in the file: the primary style, `//`.
+        std::fs::write(&path, "fn x() {}\n").unwrap();
+        insert_item(&m, &Placement::Append(path.clone()), &one(A)).unwrap();
+        assert!(
+            text(d.path()).contains(&format!("\n// <tyr-item id=\"{A}\"")),
+            "{}",
+            text(d.path())
+        );
     }
 }

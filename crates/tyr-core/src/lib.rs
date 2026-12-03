@@ -11,12 +11,12 @@ pub mod check;
 pub mod diagnostic;
 pub mod edit;
 pub mod error;
+pub mod formats;
 pub mod graph;
 pub mod model;
 pub mod parse;
 pub mod query;
 pub mod scan;
-pub mod syntax;
 pub mod template;
 
 pub use error::{Context, Error, ErrorKind, Result};

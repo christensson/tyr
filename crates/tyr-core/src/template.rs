@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::{Context, Result, err};
 use serde::Serialize;
 
-use crate::model::{ItemType, Syntax};
+use crate::model::ItemType;
 
 #[derive(Serialize)]
 pub struct TemplateContext<'a> {
@@ -22,7 +22,8 @@ const DEFAULT_MARKDOWN: &str = "### {{ title }}\n\nTODO: describe the {{ type }}
 const DEFAULT_CODE: &str = "{{ title }}\n";
 
 /// Render the body of a new item: the type's template, or a built-in one.
-pub fn render(def: &ItemType, syntax: Syntax, ctx: &TemplateContext) -> Result<String> {
+/// `markdown`: the file is Markdown (the built-in template then has a heading).
+pub fn render(def: &ItemType, markdown: bool, ctx: &TemplateContext) -> Result<String> {
     let (source, name) = match &def.template {
         Some(path) => (
             std::fs::read_to_string(path)
@@ -30,7 +31,7 @@ pub fn render(def: &ItemType, syntax: Syntax, ctx: &TemplateContext) -> Result<S
             path.display().to_string(),
         ),
         None => (
-            if syntax == Syntax::Markdown {
+            if markdown {
                 DEFAULT_MARKDOWN
             } else {
                 DEFAULT_CODE
@@ -86,13 +87,13 @@ mod tests {
             fields: &f,
             file: "r.md",
         };
-        let out = render(m.item_type("a").unwrap(), Syntax::Markdown, &ctx).unwrap();
+        let out = render(m.item_type("a").unwrap(), true, &ctx).unwrap();
         assert_eq!(out.trim_end(), "### Brake\n\nASIL B (a, r.md)");
         let ctx = TemplateContext {
             item_type: "b",
             ..ctx
         };
-        let out = render(m.item_type("b").unwrap(), Syntax::Cpp, &ctx).unwrap();
+        let out = render(m.item_type("b").unwrap(), false, &ctx).unwrap();
         assert_eq!(out.trim_end(), "Brake");
         let _ = Path::new("");
     }

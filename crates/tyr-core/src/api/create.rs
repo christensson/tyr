@@ -10,7 +10,7 @@ use super::link::choose_link_type;
 use super::{Workspace, split_field};
 use crate::edit::{self, NewItem, Placement};
 use crate::graph::value_text;
-use crate::model::{FileType, Syntax};
+use crate::model::FileType;
 use crate::template::{self, TemplateContext};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -210,7 +210,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         .unwrap_or_else(|| "TODO: title".to_string());
     let body = template::render(
         def,
-        ft.syntax,
+        ft.is_markdown(),
         &TemplateContext {
             id: &id,
             item_type: &def.name,
@@ -233,21 +233,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
 
     match placement {
         None => {
-            let lines = edit::item_lines(ft.syntax, ft.tags, &item);
-            let prefix = match ft.syntax {
-                Syntax::Markdown => String::new(),
-                s => format!("{} ", s.line_comment().unwrap_or("")),
-            };
-            let text: String = lines
-                .iter()
-                .map(|l| {
-                    if l.is_empty() {
-                        format!("{}\n", prefix.trim_end())
-                    } else {
-                        format!("{prefix}{l}\n")
-                    }
-                })
-                .collect();
+            let text = edit::render_item(ft, &item);
             Ok(CreateResult {
                 id,
                 file: None,

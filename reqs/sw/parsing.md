@@ -54,7 +54,7 @@ Tags inside fenced code blocks and inline code spans shall be ignored, in Markdo
 
 ### Items only in comments
 
-In cpp, py, js, ts and rust files, tyr shall read items only from comments, skipping string literals (including raw and template strings) so that comment markers inside them do not start comments.
+In files of comment-based formats, tyr shall read items only from comments, skipping string literals (including raw and template strings) so that comment markers inside them do not start comments.
 
 `<tyr-field name="key">SW-SYN-2</tyr-field>`
 

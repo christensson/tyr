@@ -107,9 +107,29 @@ from the text:
 void test_pedal_latency() { … }
 ```
 
-Supported syntaxes: `markdown`, `cpp` (`//`, `/* */`), `py` (`#`), `js` and `ts`
-(`//`, `/* */`), `rust` (`//`, `///`, `//!`, nested `/* */`). String literals are skipped,
-so a comment marker inside a string does not start a comment.
+Built-in formats (the `syntax` of a file type, and the name of its built-in file type):
+
+| Format | Extensions | Comments |
+|---|---|---|
+| `markdown` | .md | the whole file is text; code blocks and code spans are examples |
+| `cpp` | .cpp .cc .cxx .h .hpp | `//`, `/* */` |
+| `c` | .c | `//`, `/* */` |
+| `py` | .py | `#` |
+| `js`, `ts` | .js .mjs, .ts .tsx | `//`, `/* */` |
+| `rust` | .rs | `//`, `///`, `//!`, nested `/* */` |
+| `java`, `csharp`, `go` | .java, .cs, .go | `//`, `/* */` |
+| `kotlin`, `swift` | .kt .kts, .swift | `//`, nested `/* */` |
+| `shell`, `yaml`, `toml` | .sh .bash, .yaml .yml, .toml | `#` |
+| `sql`, `lua` | .sql, .lua | `--`, and `/* */` or `--[[ ]]` |
+
+String literals are skipped (including raw, template and triple-quoted strings), so a
+comment marker inside a string does not start a comment. Any other comment-based language
+is declared in the model with `comments:` (see below).
+
+New items in source files are written in line comments (`// …` on each line) or in one
+block comment (`/*`, ` * …` lines, ` */`). A file type can set the style with `comment:`
+(`//`, `///`, `/*`, `/**`, `#`, …). Otherwise tyr uses the style of the items already in
+the file, and in a new file the language's first line comment.
 
 ### Referring to items
 
@@ -128,13 +148,20 @@ contain their own model (a separate project).
 name: Brake controller
 version: 1
 
-# File types. Built-in defaults exist for every syntax (markdown: .md; cpp: .cpp .cc .cxx
-# .h .hpp; py: .py; js: .js .mjs; ts: .ts .tsx; rust: .rs). List one here only to change
-# a built-in one (same name; unlisted keys are inherited) or to add a new one (new name).
+# File types. Every built-in format has a built-in file type of the same name (see the
+# table above). List one here only to change a built-in one (same name; unlisted keys are
+# inherited) or to add a new one (new name) with a built-in `syntax` or declared `comments`.
 files:
   - name: cpp
     syntax: cpp
     extensions: [.cpp, .cc, .h, .cu]
+    comment: "///"        # comment style of new items (optional; see above)
+  - name: vhdl            # a language tyr does not know: declare its comments
+    extensions: [.vhd]
+    comments:
+      line: ["--"]        # line comment markers; the first is the default for new items
+      block: [["/*", "*/"]]   # optional [open, close] pairs
+      strings: ['"']      # optional quote characters ('"', "'", '"""') of string literals
   - name: markdown
     tags: hidden         # markdown only: plain tags instead of visible ones (default)
 

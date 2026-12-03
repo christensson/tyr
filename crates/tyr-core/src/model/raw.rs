@@ -31,6 +31,23 @@ pub(super) struct RawFileType {
     pub(super) syntax: Option<String>,
     pub(super) extensions: Option<Vec<String>>,
     pub(super) tags: Option<String>,
+    /// A comment-based format declared in the model, instead of `syntax`.
+    pub(super) comments: Option<RawComments>,
+    /// The comment style new items are written in (`//`, `///`, `/*`, `/**`).
+    pub(super) comment: Option<String>,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawComments {
+    #[serde(default)]
+    pub(super) line: Vec<String>,
+    /// `[open, close]` pairs.
+    #[serde(default)]
+    pub(super) block: Vec<[String; 2]>,
+    /// Quote characters (`"`, `'`) or triple quotes (`"""`).
+    #[serde(default)]
+    pub(super) strings: Vec<String>,
 }
 
 #[derive(Deserialize, Clone)]

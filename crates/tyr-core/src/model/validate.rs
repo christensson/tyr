@@ -8,23 +8,65 @@ use regex::Regex;
 
 use super::raw::*;
 use super::*;
+use crate::formats::{BlockComment, CommentFormat, CommentSpec, LineComment, Registry, StringRule};
 use crate::{Result, bail, err};
 
-fn builtin_files() -> Vec<FileType> {
-    let ft = |name: &str, syntax, ext: &[&str]| FileType {
+fn builtin_files(registry: &Registry) -> Vec<FileType> {
+    registry
+        .all()
+        .iter()
+        .map(|f| FileType {
+            name: f.name().to_string(),
+            format: f.clone(),
+            extensions: f.default_extensions(),
+            tags: TagStyle::default(),
+            comment: None,
+        })
+        .collect()
+}
+
+/// A comment format declared in the model (`comments:` of a file type).
+fn comment_spec(name: &str, c: &RawComments) -> Result<CommentSpec> {
+    let what = format!("files '{name}': comments");
+    if c.line.is_empty() && c.block.is_empty() {
+        bail!(Model, "{what}: give 'line' and/or 'block' markers");
+    }
+    if c.line.iter().any(|m| m.trim().is_empty())
+        || c.block.iter().flatten().any(|m| m.trim().is_empty())
+    {
+        bail!(Model, "{what}: a comment marker is empty");
+    }
+    let strings = c
+        .strings
+        .iter()
+        .map(|q| {
+            let b = q.as_bytes();
+            match b {
+                [c] if c.is_ascii_punctuation() => Ok(StringRule::quoted(*c)),
+                [c, d, e] if c == d && d == e && c.is_ascii_punctuation() => {
+                    Ok(StringRule::Triple {
+                        quote: *c,
+                        escapes: true,
+                    })
+                }
+                _ => Err(err!(
+                    Model,
+                    "{what}: strings: '{q}' is not a quote character or a triple quote"
+                )),
+            }
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(CommentSpec {
         name: name.to_string(),
-        syntax,
-        extensions: ext.iter().map(|e| e.to_string()).collect(),
-        tags: TagStyle::default(),
-    };
-    vec![
-        ft("markdown", Syntax::Markdown, &[".md"]),
-        ft("cpp", Syntax::Cpp, &[".cpp", ".cc", ".cxx", ".h", ".hpp"]),
-        ft("py", Syntax::Py, &[".py"]),
-        ft("js", Syntax::Js, &[".js", ".mjs"]),
-        ft("ts", Syntax::Ts, &[".ts", ".tsx"]),
-        ft("rust", Syntax::Rust, &[".rs"]),
-    ]
+        extensions: Vec::new(),
+        line: c.line.iter().map(|m| LineComment::new(m.trim())).collect(),
+        block: c
+            .block
+            .iter()
+            .map(|[o, cl]| BlockComment::new(o.trim(), cl.trim()))
+            .collect(),
+        strings,
+    })
 }
 
 fn is_name(s: &str) -> bool {
@@ -123,27 +165,41 @@ impl Model {
             serde_saphyr::from_str_with_options(text, opts).map_err(|e| err!(Model, "{e}"))?;
 
         // File types: built-ins, overridden or extended by the model.
-        let mut files = builtin_files();
+        let registry = Registry::builtin();
+        let mut files = builtin_files(&registry);
         let mut seen = BTreeSet::new();
         for f in raw.files {
             if !seen.insert(f.name.clone()) {
                 bail!(Model, "files: '{}' is defined twice", f.name);
             }
             let builtin = files.iter().find(|x| x.name == f.name).cloned();
-            let syntax = match (&f.syntax, &builtin) {
-                (Some(name), _) => Syntax::parse(name).ok_or_else(|| {
-                    err!(Model,
-                        "files '{}': unknown syntax '{name}' (expected markdown, cpp, py, js, ts or rust)",
-                        f.name
+            let mut format: Arc<dyn Format> = match (&f.syntax, &f.comments, &builtin) {
+                (Some(_), Some(_), _) => bail!(
+                    Model,
+                    "files '{}': give 'syntax' or 'comments', not both",
+                    f.name
+                ),
+                (Some(name), None, _) => registry.get(name).ok_or_else(|| {
+                    err!(
+                        Model,
+                        "files '{}': unknown syntax '{name}' (expected one of: {}; or declare \
+                         a comment syntax with 'comments')",
+                        f.name,
+                        registry.names().join(", ")
                     )
                 })?,
-                (None, Some(b)) => b.syntax,
-                (None, None) => bail!(Model, "files '{}': 'syntax' is missing", f.name),
+                (None, Some(c), _) => Arc::new(CommentFormat::new(comment_spec(&f.name, c)?)),
+                (None, None, Some(b)) => b.format.clone(),
+                (None, None, None) => bail!(
+                    Model,
+                    "files '{}': 'syntax' (or 'comments') is missing",
+                    f.name
+                ),
             };
             let raw_ext = match (&f.extensions, &builtin) {
                 (Some(e), _) => e.clone(),
-                // Same syntax as the built-in: keep its extensions.
-                (None, Some(b)) if b.syntax == syntax => b.extensions.clone(),
+                // Same format as the built-in: keep its extensions.
+                (None, Some(b)) if b.format.name() == format.name() => b.extensions.clone(),
                 (None, _) => bail!(Model, "files '{}': 'extensions' is missing", f.name),
             };
             if raw_ext.is_empty() {
@@ -151,7 +207,7 @@ impl Model {
             }
             let tags = match f.tags.as_deref() {
                 None => TagStyle::default(),
-                Some(_) if syntax != Syntax::Markdown => {
+                Some(_) if !format.layout().markdown => {
                     bail!(Model, "files '{}': 'tags' only applies to markdown", f.name)
                 }
                 Some("visible") => TagStyle::Visible,
@@ -162,7 +218,7 @@ impl Model {
                     f.name
                 ),
             };
-            let extensions = raw_ext
+            let extensions: Vec<String> = raw_ext
                 .iter()
                 .map(|e| {
                     let e = e.to_lowercase();
@@ -173,11 +229,43 @@ impl Model {
                     }
                 })
                 .collect();
+            if let Some(c) = &f.comments {
+                // Give the declared format its file type's extensions.
+                let mut spec = comment_spec(&f.name, c)?;
+                spec.extensions = extensions.clone();
+                format = Arc::new(CommentFormat::new(spec));
+            }
+            let comment =
+                match f.comment.as_deref().map(str::trim) {
+                    None => builtin
+                        .as_ref()
+                        .filter(|b| b.format.name() == format.name())
+                        .and_then(|b| b.comment.clone()),
+                    Some(c) => {
+                        let styles = format.comment_styles();
+                        if styles.is_empty() {
+                            bail!(
+                                Model,
+                                "files '{}': 'comment' only applies to comment formats",
+                                f.name
+                            );
+                        }
+                        Some(styles.iter().find(|s| s.name() == c).cloned().ok_or_else(|| {
+                        err!(
+                            Model,
+                            "files '{}': unknown comment style '{c}' (expected one of: {})",
+                            f.name,
+                            styles.iter().map(|s| s.name()).collect::<Vec<_>>().join(", ")
+                        )
+                    })?)
+                    }
+                };
             let ft = FileType {
                 name: f.name,
-                syntax,
+                format,
                 extensions,
                 tags,
+                comment,
             };
             match files.iter_mut().find(|x| x.name == ft.name) {
                 Some(existing) => *existing = ft,
