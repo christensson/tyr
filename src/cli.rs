@@ -1,0 +1,265 @@
+//! Command-line definition.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
+use clap_complete::engine::ArgValueCompleter;
+
+use crate::complete;
+
+const ABOUT: &str = "Type Your Requirements: requirements management in plain text files";
+
+const LONG_ABOUT: &str = "\
+Type Your Requirements: requirements management in plain text files.
+
+Requirements are <tyr-item> nodes in Markdown files and in comments of source files.
+A tyr-model.yaml (or .tyr-model.yaml) at the project root defines which item types,
+fields and links are allowed. tyr finds it by walking up from the current directory
+and scans everything below it.
+
+Items are referred to by full id, by a unique id prefix, or by the value of a unique
+field such as a requirement key (REQ-BRK-10).";
+
+const AFTER_HELP: &str = "\
+Examples:
+  tyr init                                   create a starter tyr-model.yaml
+  tyr check                                  validate all items
+  tyr list 'type == \"sw_req\" && !linked_from(\"verifies\")'
+  tyr create sw_req docs/sw.md --title 'Brake latency' -f key=REQ-BRK-10 -l REQ-SYS-1
+  tyr link REQ-BRK-10 refines REQ-SYS-1
+  tyr trace REQ-SYS-1 --down
+  tyr tui --id REQ-BRK-10
+
+Tab completion: add `source <(tyr completions bash)` to ~/.bashrc
+(see `tyr completions --help` for other shells).";
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "tyr",
+    version,
+    about = ABOUT,
+    long_about = LONG_ABOUT,
+    after_help = AFTER_HELP,
+    propagate_version = true,
+    max_term_width = 100
+)]
+pub struct Cli {
+    /// Run as if tyr was started in DIR.
+    #[arg(short = 'C', value_name = "DIR", global = true, value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+
+    /// Output format of read commands.
+    #[arg(long, value_enum, global = true, default_value_t = Format::Text)]
+    pub format: Format,
+
+    /// When to use colours.
+    #[arg(long, value_enum, global = true, default_value_t = ColorArg::Auto)]
+    pub color: ColorArg,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Format {
+    Text,
+    Json,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ColorArg {
+    Auto,
+    Always,
+    Never,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ShellArg {
+    Bash,
+    Zsh,
+    Fish,
+    Powershell,
+    Elvish,
+}
+
+impl ShellArg {
+    pub fn name(self) -> &'static str {
+        match self {
+            ShellArg::Bash => "bash",
+            ShellArg::Zsh => "zsh",
+            ShellArg::Fish => "fish",
+            ShellArg::Powershell => "powershell",
+            ShellArg::Elvish => "elvish",
+        }
+    }
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Command {
+    /// Create a starter tyr-model.yaml in the current directory.
+    Init {
+        /// Overwrite an existing model file.
+        #[arg(long)]
+        force: bool,
+    },
+
+    /// Validate all items against the model. Exits with status 1 when there are errors.
+    Check {
+        /// Give a new UUIDv4 to every item that has no id, then check.
+        #[arg(long)]
+        fix: bool,
+    },
+
+    /// Show counts per item and link type, and coverage of required links.
+    Stats,
+
+    /// List items, optionally filtered by a CEL query and flags.
+    #[command(after_help = LIST_HELP)]
+    List(ListCli),
+
+    /// Show one item: fields, text and links in both directions.
+    Show {
+        /// Item id, unique id prefix, or unique field value.
+        #[arg(add = ArgValueCompleter::new(complete::items))]
+        item: String,
+    },
+
+    /// Show the tree of items upstream and downstream of an item.
+    Trace(TraceCli),
+
+    /// Create a new item from its type's template.
+    #[command(after_help = CREATE_HELP)]
+    Create(CreateCli),
+
+    /// Add a link from one item to another: FROM [LINKTYPE] TO.
+    ///
+    /// The link is written into FROM. LINKTYPE may be left out when the model allows only
+    /// one link type between the two items' types.
+    Link {
+        /// FROM [LINKTYPE] TO
+        #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::link_args))]
+        args: Vec<String>,
+    },
+
+    /// Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed.
+    Unlink {
+        /// FROM [LINKTYPE] TO
+        #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::unlink_args))]
+        args: Vec<String>,
+    },
+
+    /// Print the model as tyr understands it.
+    Model,
+
+    /// Browse items and their links in a terminal UI.
+    Tui {
+        /// Start focused on this item.
+        #[arg(long, add = ArgValueCompleter::new(complete::items))]
+        id: Option<String>,
+    },
+
+    /// Run as an MCP server on stdin/stdout, exposing tyr's commands as tools.
+    Mcp {
+        /// Only expose read tools (model, check, stats, list, show, trace).
+        #[arg(long)]
+        readonly: bool,
+    },
+
+    /// Print the shell script that enables tab completion.
+    #[command(after_help = COMPLETIONS_HELP)]
+    Completions {
+        /// Shell to enable completion for.
+        #[arg(value_enum)]
+        shell: ShellArg,
+    },
+}
+
+const LIST_HELP: &str = "\
+Query language (CEL, https://cel.dev). Per item:
+  id, type, file, line, title, data, key   strings (line is an int)
+  fields                                   map of all fields; every field is also a variable
+  links                                    list of {type, target}
+  reaches(item[, link])       an outgoing link path leads to item
+  reached_by(item[, link])    item has an outgoing link path to this one
+  related(item)               a direct link to or from item
+  links_to(link)              has an outgoing link of this type
+  linked_from(link)           has an incoming link of this type
+An item for which the query cannot be evaluated (e.g. it lacks a field) does not match.
+
+Examples:
+  tyr list 'type == \"sw_req\" && asil in [\"C\", \"D\"]'
+  tyr list 'has(fields.priority) && priority >= 3'
+  tyr list 'data.contains(\"brake\")'
+  tyr list 'reaches(\"REQ-SYS-1\", \"refines\")'
+  tyr list -t sw_req -f status=draft";
+
+const CREATE_HELP: &str = "\
+Without FILE and --after, the item is printed instead of written, for pasting.
+Templates use MiniJinja (Jinja2) syntax with id, type, title, fields and file.";
+
+const COMPLETIONS_HELP: &str = "\
+Enable completion by adding one line to your shell's startup file:
+  bash        ~/.bashrc                        source <(tyr completions bash)
+  zsh         ~/.zshrc                         source <(tyr completions zsh)
+  fish        ~/.config/fish/config.fish      tyr completions fish | source
+  powershell  $PROFILE                         tyr completions powershell | Out-String | Invoke-Expression
+  elvish      ~/.config/elvish/rc.elv          eval (tyr completions elvish | slurp)
+
+Completion is dynamic: item types, link types, field names and values, and item ids and
+keys come from the project you are in.";
+
+#[derive(Args, Debug)]
+pub struct ListCli {
+    /// CEL expression; see below.
+    pub query: Option<String>,
+    /// Only items of this type (repeatable).
+    #[arg(short = 't', long = "type", value_name = "TYPE", add = ArgValueCompleter::new(complete::item_types))]
+    pub types: Vec<String>,
+    /// Only items with this field (NAME) or value (NAME=VALUE); repeatable, all must match.
+    #[arg(short = 'f', long, value_name = "NAME[=VALUE]", add = ArgValueCompleter::new(complete::fields_any))]
+    pub field: Vec<String>,
+    /// Only items directly linked to or from this item.
+    #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+    pub linked_to: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct TraceCli {
+    /// Item id, unique id prefix, or unique field value.
+    #[arg(add = ArgValueCompleter::new(complete::items))]
+    pub item: String,
+    /// Only upstream.
+    #[arg(long, conflicts_with = "down")]
+    pub up: bool,
+    /// Only downstream.
+    #[arg(long)]
+    pub down: bool,
+    /// Maximum depth.
+    #[arg(long, value_name = "N")]
+    pub depth: Option<usize>,
+    /// Only follow this link type (repeatable).
+    #[arg(long, value_name = "LINKTYPE", add = ArgValueCompleter::new(complete::link_types))]
+    pub link: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct CreateCli {
+    /// Item type.
+    #[arg(value_name = "TYPE", add = ArgValueCompleter::new(complete::item_types))]
+    pub item_type: String,
+    /// File to append the item to (created if missing).
+    #[arg(value_hint = ValueHint::FilePath)]
+    pub file: Option<PathBuf>,
+    /// Title: the first line of the item's text.
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Field value (repeatable).
+    #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_create))]
+    pub field: Vec<String>,
+    /// Insert after this item, in its file.
+    #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+    pub after: Option<String>,
+    /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).
+    #[arg(short = 'l', long, value_name = "[LINKTYPE=]ITEM", add = ArgValueCompleter::new(complete::create_links))]
+    pub link: Vec<String>,
+}

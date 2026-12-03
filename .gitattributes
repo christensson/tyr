@@ -1,0 +1,3 @@
+# Keep LF in the repository and in checkouts, so example files and test expectations are
+# the same on every platform. tyr itself handles CRLF files.
+* text=auto eol=lf

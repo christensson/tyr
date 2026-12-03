@@ -1,0 +1,495 @@
+mod common;
+
+use common::*;
+
+/// <tyr-item id="066103ba-9924-42ab-860a-e8af9da76e55" type="integrationtest">
+/// `check` and `stats` on the example project, as text and JSON.
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+/// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
+/// <tyr-link type="verifies" target="63192457-75ca-4ffd-9ff7-91138bca2a03"/>
+/// </tyr-item>
+#[test]
+fn check_and_stats_on_example() {
+    let d = example();
+    let r = tyr(d.path(), &["check"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("ok: 8 items, 7 links in 6 files"),
+        "{}",
+        r.stdout
+    );
+
+    let s = tyr(d.path(), &["stats"]).stdout;
+    assert!(s.contains("sw_req → refines to sys_req: 2/2 (100%)"), "{s}");
+
+    let j = tyr(d.path(), &["stats", "--format", "json"]).json();
+    assert_eq!(j["items_by_type"]["test"], 3);
+    assert_eq!(j["coverage"][1]["total"], 4);
+}
+
+/// <tyr-item id="aedea2bb-12d3-4311-802f-82ca1ea00ca9" type="integrationtest">
+/// The model is found from a subdirectory and items resolve by key.
+/// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"/>
+/// <tyr-link type="verifies" target="5efaac47-d7c4-4e65-9468-01988658cfac"/>
+/// </tyr-item>
+#[test]
+fn finds_model_from_subdirectory() {
+    let d = example();
+    let r = tyr(
+        &d.path().join("tests"),
+        &["list", "-t", "sys_req", "--format", "json"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let keys: Vec<_> = r
+        .json()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["key"].clone())
+        .collect();
+    assert_eq!(keys, ["SYS-BRK-1", "SYS-BRK-2"]);
+    // -C works the same way.
+    let r = tyr(
+        &std::env::temp_dir(),
+        &[
+            "-C",
+            d.path().join("src").to_str().unwrap(),
+            "show",
+            "SYS-BRK-2",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("Brake light"));
+}
+
+/// <tyr-item id="1c0aa829-a68d-4594-a3d9-464bdf639f9c" type="integrationtest">
+/// `list` with type, field and link filters and with queries.
+/// <tyr-link type="verifies" target="514dd768-5f27-4bdb-8e32-e5203e941d03"/>
+/// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"/>
+/// </tyr-item>
+#[test]
+fn list_filters_and_queries() {
+    let d = example();
+    let keys = |args: &[&str]| -> Vec<String> {
+        let mut a = vec!["list", "--format", "json"];
+        a.extend_from_slice(args);
+        let r = tyr(d.path(), &a);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.json()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| {
+                i["key"]
+                    .as_str()
+                    .unwrap_or(i["title"].as_str().unwrap())
+                    .to_string()
+            })
+            .collect()
+    };
+    assert_eq!(keys(&["asil == \"D\""]), ["SW-BRK-1", "SYS-BRK-1"]);
+    assert_eq!(keys(&["-f", "status=draft"]), ["SW-BRK-2"]);
+    assert_eq!(keys(&["-t", "sw_req", "-f", "latency_ms"]), ["SW-BRK-1"]);
+    assert_eq!(keys(&["latency_ms < 20.0"]), ["SW-BRK-1"]);
+    assert_eq!(keys(&["reaches(\"SYS-BRK-1\", \"refines\")"]), ["SW-BRK-1"]);
+    assert_eq!(
+        keys(&["--linked-to", "SW-BRK-1", "-t", "sys_req"]),
+        ["SYS-BRK-1"]
+    );
+    assert_eq!(
+        keys(&["type == \"sw_req\" && !linked_from(\"relates\")"]),
+        ["SW-BRK-2"]
+    );
+    let bad = tyr(d.path(), &["list", "type =="]);
+    assert_eq!(bad.code, 2);
+    assert!(bad.stderr.contains("invalid query"));
+    let bad = tyr(d.path(), &["list", "-t", "nope"]);
+    assert!(bad.stderr.contains("unknown item type 'nope'"));
+}
+
+/// <tyr-item id="84981147-e30c-416e-bb24-3432b5549658" type="integrationtest">
+/// `show` and `trace` by key and id prefix, as text and JSON.
+/// <tyr-link type="verifies" target="1735adaf-4ec9-412d-ae62-b6be824ac8f3"/>
+/// <tyr-link type="verifies" target="5efaac47-d7c4-4e65-9468-01988658cfac"/>
+/// <tyr-link type="verifies" target="63192457-75ca-4ffd-9ff7-91138bca2a03"/>
+/// </tyr-item>
+#[test]
+fn show_and_trace() {
+    let d = example();
+    let s = tyr(d.path(), &["show", "SW-BRK-1"]).stdout;
+    assert!(s.contains("latency_ms: 10.0"));
+    assert!(s.contains("refines → SYS-BRK-1"));
+    assert!(s.contains("verifies ←"));
+    let j = tyr(d.path(), &["show", "SW-BRK-1", "--format", "json"]).json();
+    assert_eq!(j["links_out"][0]["item"]["key"], "SYS-BRK-1");
+
+    let t = tyr(d.path(), &["trace", "SYS-BRK-1", "--down"]).stdout;
+    assert!(t.contains("refines ← SW-BRK-1"), "{t}");
+    assert!(t.contains("│  └─ verifies ←"), "{t}");
+    let j = tyr(d.path(), &["trace", "SW-BRK-1", "--format", "json"]).json();
+    let up = j["upstream"].as_array().unwrap();
+    assert!(
+        up.iter()
+            .any(|n| n["link"] == "refines" && n["item"]["key"] == "SYS-BRK-1"),
+        "{up:?}"
+    );
+    // `relates` is declared direction: down, so the note that relates to SW-BRK-1 is upstream.
+    assert!(
+        j["upstream"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["link"] == "relates")
+    );
+
+    let r = tyr(d.path(), &["show", "zzz"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("no item matches 'zzz'"));
+}
+
+/// <tyr-item id="8f98a9b5-1af0-48c7-9d7a-c8c916260093" type="integrationtest">
+/// `create`, `link` and `unlink` round trip, with refused invalid requests.
+/// <tyr-link type="verifies" target="af3051e2-63e0-491a-9aac-09e01caaa7e9"/>
+/// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"/>
+/// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"/>
+/// </tyr-item>
+#[test]
+fn create_link_unlink_round_trip() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "--title",
+            "Brake release",
+            "-f",
+            "key=SW-BRK-3",
+            "-f",
+            "asil=C",
+            "-l",
+            "SYS-BRK-1",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    assert!(
+        read(p, "requirements/software/brake-sw.md").contains(&format!(
+            "<tyr-item id=\"{id}\" type=\"sw_req\" asil=\"C\">"
+        ))
+    );
+
+    // Not verified yet.
+    let c = tyr(p, &["check"]);
+    assert_eq!(c.code, 1);
+    assert!(c.stdout.contains("missing-incoming-link"), "{}", c.stdout);
+
+    // A test verifying it; the link type is inferred (verifies beats the catch-all relates).
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "test",
+            "tests/test_release.py",
+            "--title",
+            "Release test",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let test_id = r.stdout.split_whitespace().next().unwrap().to_string();
+    let r = tyr(p, &["link", &test_id, "SW-BRK-3"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("linked:"));
+    assert!(
+        read(p, "tests/test_release.py")
+            .contains(&format!("# <tyr-link type=\"verifies\" target=\"{id}\"/>"))
+    );
+    assert!(
+        tyr(p, &["link", &test_id, "SW-BRK-3"])
+            .stdout
+            .starts_with("already linked:")
+    );
+    let c = tyr(p, &["check"]);
+    assert_eq!(c.code, 0, "{}", c.stdout);
+
+    // Unlink restores the file exactly.
+    let before = read(p, "requirements/software/brake-sw.md");
+    assert_eq!(
+        tyr(p, &["link", "SW-BRK-2", "refines", "SYS-BRK-1"]).code,
+        0
+    );
+    assert_ne!(read(p, "requirements/software/brake-sw.md"), before);
+    assert_eq!(tyr(p, &["unlink", "SW-BRK-2", "SYS-BRK-1"]).code, 0);
+    assert_eq!(read(p, "requirements/software/brake-sw.md"), before);
+
+    // Refusals.
+    let r = tyr(p, &["link", "SW-BRK-1", "verifies", "SYS-BRK-1"]);
+    assert!(r.stderr.contains("not allowed"), "{}", r.stderr);
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/system/x.md",
+            "-f",
+            "key=SW-X-1",
+            "-f",
+            "asil=A",
+        ],
+    );
+    assert!(
+        r.stderr.contains("may not be in requirements/system/x.md"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/x.md",
+            "-f",
+            "key=SW-BRK-1",
+            "-f",
+            "asil=A",
+        ],
+    );
+    assert!(r.stderr.contains("must be unique"), "{}", r.stderr);
+    let r = tyr(p, &["create", "note", "../outside.md"]);
+    assert!(
+        r.stderr.contains("outside the project root"),
+        "{}",
+        r.stderr
+    );
+}
+
+/// <tyr-item id="195c1509-a3d7-4b9c-a7d8-992e32d74469" type="integrationtest">
+/// `create --after` inserts after an item; without a file it prints.
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"/>
+/// </tyr-item>
+#[test]
+fn create_after_and_to_stdout() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &[
+            "create", "note", "--after", "SW-BRK-1", "--title", "Between",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, "requirements/software/brake-sw.md");
+    let a = text.find("Pedal to actuator latency").unwrap();
+    let b = text.find("### Between").unwrap();
+    let c = text.find("Brake light output").unwrap();
+    assert!(a < b && b < c);
+
+    let r = tyr(p, &["create", "test", "--title", "Paste me"]);
+    assert!(r.stdout.starts_with("// <tyr-item id=\""), "{}", r.stdout);
+    assert!(r.stdout.contains("// Paste me\n// </tyr-item>\n"));
+}
+
+/// <tyr-item id="815041b2-4d62-4f69-8bd0-2cc86750373c" type="integrationtest">
+/// Broken files give `file:line:col` diagnostics; `--fix` assigns ids.
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
+/// <tyr-link type="verifies" target="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe"/>
+/// <tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+/// <tyr-link type="verifies" target="430f6f47-3f8e-48a5-a9b6-d01b99596632"/>
+/// </tyr-item>
+#[test]
+fn diagnostics_for_broken_files() {
+    let d = example();
+    std::fs::write(
+        path(d.path(), "requirements/software/broken.md"),
+        r#"<tyr-item type="sw_req" asil="E" bogus="1">
+x
+<tyr-link type="refines" target="00000000-0000-4000-8000-000000000000"/>
+<tyr-link type="nope" target="x"/>
+</tyr-item>
+<tyr-item id="not-a-uuid" type="sw_req" asil="A" key="SW-BRK-1">
+<tyr-field name="asil">B</tyr-field>
+</tyr-item>
+<tyr-item id="11111111-2222-4333-8444-555555555555" type="sys_req" asil="A" key="SYS-X-1">
+</tyr-item>
+<tyr-item id="11111111-2222-4333-8444-555555555556" type="mystery">
+<tyr-link target="x"/>
+<tyr-item id="nested">
+</tyr-item>
+</tyr-item>
+<tyr-item id="22222222-2222-4333-8444-555555555555" type="note">
+"#,
+    )
+    .unwrap();
+    std::fs::write(path(d.path(), "tests/bad.py"), "# <tyr-item id=\"33333333-2222-4333-8444-555555555555\" type=\"sw_req\" key=\"SW-PY-1\" asil=\"A\">\n# </tyr-item>\n").unwrap();
+    let r = tyr(d.path(), &["check", "--format", "json"]);
+    assert_eq!(r.code, 1);
+    let j = r.json();
+    let codes: std::collections::BTreeSet<String> = j["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["code"].as_str().unwrap().to_string())
+        .collect();
+    for want in [
+        "missing-id",
+        "invalid-id",
+        "invalid-field-value",
+        "unknown-field",
+        "missing-field",
+        "duplicate-field",
+        "duplicate-unique-value",
+        "dangling-link",
+        "unknown-link-type",
+        "path-not-allowed",
+        "file-type-not-allowed",
+        "unknown-item-type",
+        "malformed-tag",
+        "nested-item",
+        "stray-close",
+        "unterminated-item",
+        "missing-outgoing-link",
+        "missing-incoming-link",
+    ] {
+        assert!(codes.contains(want), "missing {want} in {codes:?}");
+    }
+    // Text form is file:line:col: severity[code]: message
+    let t = tyr(d.path(), &["check"]).stdout;
+    assert!(
+        t.contains("requirements/software/broken.md:1:1: error[missing-id]:"),
+        "{t}"
+    );
+
+    // --fix assigns the missing id.
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(
+        r.stdout.contains("broken.md: assigned 1 new id"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("missing-id"));
+}
+
+/// <tyr-item id="65b21a2d-7089-427c-8601-056e46ff6b26" type="integrationtest">
+/// `init` writes a model; commands without a model fail clearly.
+/// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"/>
+/// </tyr-item>
+#[test]
+fn init_and_empty_project() {
+    let d = tempfile::tempdir().unwrap();
+    let r = tyr(d.path(), &["init"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(d.path().join("tyr-model.yaml").is_file());
+    assert_eq!(tyr(d.path(), &["init"]).code, 2);
+    let r = tyr(d.path(), &["check"]);
+    assert_eq!(r.code, 0);
+    assert!(r.stdout.contains("ok: 0 items"));
+    let r = tyr(
+        d.path(),
+        &[
+            "create",
+            "sys_req",
+            "reqs/system.md",
+            "--title",
+            "First",
+            "-f",
+            "key=REQ-SYS-1",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(tyr(d.path(), &["check"]).code, 0);
+}
+
+/// <tyr-item id="e09b9780-c085-4073-bae1-7d2aa5f5f511" type="integrationtest">
+/// `model` describes the model; a bad model is reported.
+/// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"/>
+/// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+/// </tyr-item>
+#[test]
+fn model_command_and_bad_model() {
+    let d = example();
+    let j = tyr(d.path(), &["model", "--format", "json"]).json();
+    assert_eq!(j["items"][1]["fields"][0]["regex"], "SW-[A-Z]+-\\d+");
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: a\n    files: [nope]\n",
+    )
+    .unwrap();
+    let r = tyr(d.path(), &["check"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("unknown file type 'nope'"),
+        "{}",
+        r.stderr
+    );
+}
+
+/// <tyr-item id="6241ff3b-42bd-435e-83c0-62d60310fc69" type="integrationtest">
+/// A directory with its own model is not scanned.
+/// <tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"/>
+/// </tyr-item>
+#[test]
+fn nested_project_is_not_scanned() {
+    let d = example();
+    let sub = d.path().join("vendor/other");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("tyr-model.yaml"), "items:\n  - name: x\n").unwrap();
+    std::fs::write(
+        sub.join("a.md"),
+        "<tyr-item id=\"44444444-2222-4333-8444-555555555555\" type=\"x\">\nx\n</tyr-item>\n",
+    )
+    .unwrap();
+    std::fs::write(d.path().join(".tyrignore"), "tests/\n").unwrap();
+    let r = tyr(d.path(), &["check"]);
+    // The nested project's item is not seen; tests/ is ignored, so requirements lose
+    // their verification.
+    assert!(!r.stdout.contains("unknown-item-type"), "{}", r.stdout);
+    assert!(r.stdout.contains("missing-incoming-link"), "{}", r.stdout);
+    let r = tyr(&sub, &["check"]);
+    assert!(r.stdout.contains("ok: 1 item"), "{}", r.stdout);
+}
+
+/// <tyr-item id="9e4eb8d1-25c2-467d-85f4-146db815ce15" type="integrationtest">
+/// Dynamic completion of commands, types, link types and items.
+/// <tyr-link type="verifies" target="9eb86eac-40df-4597-9106-bfd00a214602"/>
+/// </tyr-item>
+#[test]
+fn completion() {
+    let d = example();
+    let p = d.path();
+    assert_eq!(
+        complete(p, &["tyr", "create", ""])[..4],
+        ["sys_req", "sw_req", "test", "note"]
+    );
+    assert_eq!(
+        complete(p, &["tyr", "show", "SYS"]),
+        ["SYS-BRK-1", "SYS-BRK-2"]
+    );
+    assert_eq!(
+        complete(p, &["tyr", "create", "sw_req", "-f", "asil="]),
+        ["asil=QM", "asil=A", "asil=B", "asil=C", "asil=D"]
+    );
+    let c = complete(p, &["tyr", "link", "SW-BRK-1", ""]);
+    assert!(
+        c.contains(&"refines".to_string()) && !c.contains(&"verifies".to_string()),
+        "{c:?}"
+    );
+    let c = complete(p, &["tyr", "link", "SW-BRK-1", "refines", ""]);
+    assert!(
+        c.contains(&"SYS-BRK-2".to_string()) && !c.contains(&"SW-BRK-2".to_string()),
+        "{c:?}"
+    );
+    let c = complete(p, &["tyr", "unlink", "SW-BRK-1", "SYS"]);
+    assert_eq!(c, ["SYS-BRK-1"]);
+    let outside = tempfile::tempdir().unwrap();
+    assert!(complete(outside.path(), &["tyr", "show", "S"]).is_empty());
+    // The registration script names the shell function.
+    let r = tyr(p, &["completions", "bash"]);
+    assert!(r.stdout.contains("complete -o nospace"), "{}", r.stdout);
+    for sh in ["zsh", "fish", "powershell", "elvish"] {
+        assert_eq!(tyr(p, &["completions", sh]).code, 0);
+    }
+}

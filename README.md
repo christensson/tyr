@@ -1,0 +1,304 @@
+# tyr: Type Your Requirements
+
+`tyr` manages requirements as plain text. Requirements, tests and other items are
+`<tyr-item>` nodes in Markdown files and in source-code comments, next to the code
+they describe. A model file at the project root says which item types, fields and links
+are allowed, and `tyr` checks, lists, traces and edits the items against it.
+
+Versioning, review and history are left to your version control system; tyr never calls it.
+tyr runs on Linux, macOS and Windows.
+
+(Týr is the Norse god of law, justice and oaths.)
+
+```console
+$ tyr check
+ok: 8 items, 7 links in 6 files; 0 errors, 0 warnings
+
+$ tyr trace SYS-BRK-1 --down
+SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  requirements/system/brake.md:6
+downstream
+├─ refines ← SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency
+│  └─ verifies ← 1cb97a70 test  Measures the time from a simulated pedal press …
+└─ verifies ← 1cb97a70 test  Measures the time from a simulated pedal press …
+```
+
+## Install
+
+```sh
+cargo install --path .
+```
+
+Then enable tab completion (see [Tab completion](#tab-completion)).
+
+## Quick start
+
+```sh
+tyr init                     # writes a commented tyr-model.yaml; edit it
+tyr create sys_req requirements/system.md --title "Brake on pedal press" -f key=REQ-SYS-1
+tyr create sw_req requirements/software.md --title "Pedal latency" -f key=REQ-SW-1 -l REQ-SYS-1
+tyr check                    # reports that REQ-SW-1 has no test verifying it yet
+tyr tui
+```
+
+`examples/brake` is a small complete project to try the commands on.
+
+tyr's own requirements are managed with tyr: the [model](tyr-model.yaml) at the repository
+root, stakeholder requirements in [reqs/stakeholder](reqs/stakeholder/), software
+requirements in [reqs/sw](reqs/sw/), and a `unittest` or `integrationtest` item in a `///`
+comment above every test. Run `tyr stats` or `tyr trace STK-4 --down` in a checkout.
+
+## Items
+
+```markdown
+<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D" status="approved">
+
+### Pedal to actuator latency
+
+When the pedal sensor reports a press, the brake software shall command the actuator
+within 10 ms.
+
+<tyr-field name="key">SW-BRK-1</tyr-field>
+<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>
+
+</tyr-item>
+```
+
+- `id` is a UUID, assigned by `tyr create` (or by `tyr check --fix` for items written by hand).
+- `type` is an item type from the model.
+- **Fields** are any other attribute on the tag (`asil="D"`), or `<tyr-field name="…">value</tyr-field>`
+  (or `<tyr-field name="…" value="…"/>`) inside the item. Use the node form for values that
+  readers of the rendered Markdown should see.
+- **Links** are `<tyr-link type="…" target="ID"/>` inside the source item. A link may also
+  have a body (`<tyr-link …>text</tyr-link>`), for example a readable Markdown link.
+- The item's **text** is everything else inside it; its first line is the **title**.
+- In Markdown, keep a blank line after the opening tag and before `</tyr-item>`, or the text
+  inside will not render as Markdown. tyr writes items that way.
+- Tags inside fenced code blocks and `inline code` are ignored, in Markdown files and in
+  source comments alike, so documentation can show examples.
+
+In source files, items are only recognised inside comments. Comment markers are stripped
+from the text:
+
+```cpp
+// <tyr-item id="1cb97a70-cc5a-4ccf-91ee-d78f779ec5da" type="test">
+// Measures the time from a simulated pedal press to the actuator command.
+// <tyr-link type="verifies" target="8b8e724f-75cb-4fca-b665-e6c6a4643fa8"/>
+// </tyr-item>
+void test_pedal_latency() { … }
+```
+
+Supported syntaxes: `markdown`, `cpp` (`//`, `/* */`), `py` (`#`), `js` and `ts`
+(`//`, `/* */`), `rust` (`//`, `///`, `//!`, nested `/* */`). String literals are skipped,
+so a comment marker inside a string does not start a comment.
+
+### Referring to items
+
+Commands accept, in this order: a full id, the value of a **unique** field (a requirement
+key such as `SW-BRK-1`), or a unique id prefix (`8b8e724f`). Displayed short ids are the
+shortest unique prefix, at least 8 characters.
+
+## The model: `tyr-model.yaml`
+
+tyr walks up from the current directory to the first `tyr-model.yaml` (or
+`.tyr-model.yaml`). That directory is the project root: everything below it is scanned,
+except hidden files, paths in `.gitignore` and `.tyrignore` files, and subdirectories that
+contain their own model (a separate project).
+
+```yaml
+name: Brake controller
+version: 1
+
+# File types. Built-in defaults exist for every syntax (markdown: .md; cpp: .cpp .cc .cxx
+# .h .hpp; py: .py; js: .js .mjs; ts: .ts .tsx; rust: .rs). List one here only to change
+# its extensions (same name) or to add a new one (new name).
+files:
+  - name: cpp
+    syntax: cpp
+    extensions: [.cpp, .cc, .h, .cu]
+
+# Reusable field types.
+field_types:
+  - name: asil
+    type: enum
+    values: [QM, A, B, C, D]
+  - name: priority
+    type: int            # int and float take optional min and max
+    min: 1
+    max: 5
+  - name: sw_key
+    type: pattern        # the value must match the whole regex
+    regex: 'SW-[A-Z]+-\d+'
+
+items:
+  - name: sw_req
+    files: [markdown]                     # file types it may live in (default: any)
+    paths: [requirements/software/**]     # optional globs, relative to the model file
+    template: templates/sw_req.md.j2      # optional, relative to the model file
+    fields:
+      - name: key
+        type: sw_key
+        required: true                    # default false
+        unique: true                      # no two items share a value; usable as a reference
+        show: true                        # `tyr create` writes it as a visible <tyr-field>
+      - name: asil
+        type: asil
+      - name: latency_ms
+        type: {type: float, min: 0}       # one-off type, defined inline
+      - name: notes
+        type: string                      # string, int, float or bool need no definition
+  - name: sys_req
+    files: [markdown]
+  - name: test
+    files: [cpp, py, rust]
+
+links:
+  - name: refines
+    from: sw_req           # one type or a list; omitted means any
+    to: sys_req
+    direction: up          # the target is upstream of the source (default); or `down`
+    require_outgoing: true # every sw_req needs at least one outgoing refines link
+  - name: verifies
+    from: test
+    to: [sw_req, sys_req]
+    require_incoming: true # every sw_req and sys_req needs at least one incoming verifies link
+  - name: relates          # no from/to: allowed between any two items
+    direction: down
+```
+
+Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields` and `links` are reserved.
+YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `tyr init` | Create a starter `tyr-model.yaml` in the current directory. |
+| `tyr check [--fix]` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one. |
+| `tyr stats` | Counts per item and link type, and coverage of each `require_*` rule with the uncovered items. |
+| `tyr list [QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM]` | List items. Flags and query are combined with AND. |
+| `tyr show ITEM` | Fields, text, and links in both directions. |
+| `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]…` | Tree of upstream and downstream items. |
+| `tyr create TYPE [FILE] [--title T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]…` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. |
+| `tyr link FROM [LINKTYPE] TO` | Add a link, written into FROM. |
+| `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
+| `tyr model` | The model as tyr understands it. |
+| `tyr tui [--id ITEM]` | Terminal UI. |
+| `tyr mcp [--readonly]` | MCP server on stdin/stdout. |
+| `tyr completions SHELL` | Shell completion script. |
+
+Global options: `-C DIR` (run as if started in DIR), `--format text|json` (every read
+command, and create/link/unlink, can emit JSON), `--color auto|always|never` (`NO_COLOR` is
+honoured).
+
+**Link type inference.** LINKTYPE can be left out of `link` and `create -l` when only one
+link type is allowed between the two item types, or when exactly one of the allowed types
+names those item types in its rule (so a catch-all such as `relates` does not get in the way
+of `refines`).
+
+### Queries
+
+`tyr list` takes a [CEL](https://cel.dev) expression. Per item:
+
+| Name | Value |
+|---|---|
+| `id`, `type`, `file`, `title`, `data`, `key` | strings (`key` is the item's first unique field) |
+| `line` | int |
+| `fields` | map of all fields; each field is also a variable of its own, typed by the model |
+| `links` | list of `{type, target}` |
+| `reaches(item[, link])` | a path of outgoing links leads to item |
+| `reached_by(item[, link])` | item has a path of outgoing links to this one |
+| `related(item)` | a direct link to or from item |
+| `links_to(link)`, `linked_from(link)` | has an outgoing / incoming link of this type |
+
+```sh
+tyr list 'type == "sw_req" && asil in ["C", "D"]'
+tyr list 'has(fields.priority) && priority >= 3'
+tyr list 'data.contains("brake")'
+tyr list 'type == "sw_req" && !linked_from("verifies")'   # unverified requirements
+tyr list 'reaches("SYS-BRK-1", "refines")'                # everything refining SYS-BRK-1
+```
+
+An item that lacks a field used in the query does not match. A name that is neither a
+built-in variable nor a field of the model is an error, so typos are caught.
+
+### Templates
+
+Templates use [MiniJinja](https://github.com/mitsuhiko/minijinja) (Jinja2 syntax) and
+render the item's text only; tyr adds the tags, id, fields, links and comment markers.
+Variables: `id`, `type`, `title`, `fields` (map of the values given), `file`.
+
+```jinja
+### {{ title }}
+
+When [trigger], the brake software shall [response]{% if fields.latency_ms %} within {{ fields.latency_ms }} ms{% endif %}.
+```
+
+Item types without a template get a heading and a placeholder line.
+
+## Terminal UI
+
+`tyr tui` shows the focused item between its upstream and downstream items, with its text in
+a pane below (or beside it: press `s`). Upstream and downstream follow each link type's
+`direction`.
+
+| Key | Action |
+|---|---|
+| `↑` `↓` / `k` `j` | select in the active list |
+| `Tab` | switch between the upstream and downstream list |
+| `←` `→` / `h` `l` | walk to the selected upstream / downstream item |
+| `Enter` | walk to the selected item of the active list |
+| `Backspace` | back to the previous item |
+| `/` | fuzzy search over keys, titles and text |
+| `a` | add a link from the focused item |
+| `c` | new item downstream of the focused one (type and link from the model; placed after the last such child) |
+| `n` | new sibling after the focused item, with the same upstream links |
+| `e` | open the item in `$VISUAL` / `$EDITOR` at its line |
+| `s` | horizontal / vertical split |
+| `PgUp` `PgDn` | scroll the text |
+| `r` | rescan |
+| `?` | help |
+| `q` | quit |
+
+## MCP server
+
+`tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants:
+`tyr_model`, `tyr_check`, `tyr_stats`, `tyr_list`, `tyr_show`, `tyr_trace`, and the write
+tools `tyr_create`, `tyr_link`, `tyr_unlink`, `tyr_assign_ids`. With `--readonly` only the
+read tools are offered. Every call rescans the project; write tools refuse paths outside the
+project root.
+
+For Claude Code:
+
+```sh
+claude mcp add tyr -- tyr -C /path/to/project mcp
+claude mcp add tyr-ro -- tyr -C /path/to/project mcp --readonly
+```
+
+## Tab completion
+
+Completion is dynamic: item types, link types (only those FROM may use), field names and
+enum values, and item keys and ids come from the project you are in.
+
+| Shell | Add to | Line |
+|---|---|---|
+| bash | `~/.bashrc` | `source <(tyr completions bash)` |
+| zsh | `~/.zshrc` | `source <(tyr completions zsh)` |
+| fish | `~/.config/fish/config.fish` | `tyr completions fish \| source` |
+| PowerShell | `$PROFILE` | `tyr completions powershell \| Out-String \| Invoke-Expression` |
+| elvish | `~/.config/elvish/rc.elv` | `eval (tyr completions elvish \| slurp)` |
+
+## Editing behaviour
+
+`create`, `link`, `unlink` and `check --fix` re-read the file they change, keep its line
+endings (LF or CRLF), byte-order mark, indentation and comment style, check that the result
+parses back to the intended change, and replace the file atomically.
+
+## Development
+
+```sh
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+CI runs these on Linux, macOS and Windows.

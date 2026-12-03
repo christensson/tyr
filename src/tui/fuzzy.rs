@@ -1,0 +1,84 @@
+//! Small fuzzy matcher for the TUI search.
+//!
+//! Every whitespace-separated word of the query must occur in the text as a subsequence
+//! (case-insensitive). Matches score higher when characters are consecutive, start a word,
+//! or the word occurs as a substring.
+
+/// Score of `text` for `query`, or `None` when it does not match. An empty query matches
+/// everything with score 0.
+pub fn score(query: &str, text: &str) -> Option<i64> {
+    let hay: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
+    let mut total = 0;
+    for word in query.split_whitespace() {
+        let w: Vec<char> = word.chars().flat_map(char::to_lowercase).collect();
+        total += word_score(&w, &hay)?;
+    }
+    Some(total)
+}
+
+fn word_score(w: &[char], hay: &[char]) -> Option<i64> {
+    if w.is_empty() {
+        return Some(0);
+    }
+    let boundary = |i: usize| i == 0 || !hay[i - 1].is_alphanumeric();
+    // Substring match: best case.
+    if let Some(pos) = find(hay, w) {
+        let mut s = 20 + 3 * w.len() as i64;
+        if boundary(pos) {
+            s += 15;
+        }
+        // Earlier is slightly better (titles come first in the haystack).
+        s -= (pos as i64 / 50).min(10);
+        return Some(s);
+    }
+    // Subsequence match.
+    let mut j = 0;
+    let mut s = 0i64;
+    let mut prev: Option<usize> = None;
+    for (i, &c) in hay.iter().enumerate() {
+        if j < w.len() && c == w[j] {
+            s += 1;
+            if boundary(i) {
+                s += 8;
+            }
+            match prev {
+                Some(p) if p + 1 == i => s += 5,
+                Some(p) => s -= ((i - p - 1) as i64).min(5),
+                None => {}
+            }
+            prev = Some(i);
+            j += 1;
+        }
+    }
+    (j == w.len()).then_some(s)
+}
+
+fn find(hay: &[char], needle: &[char]) -> Option<usize> {
+    if needle.len() > hay.len() {
+        return None;
+    }
+    (0..=hay.len() - needle.len()).find(|&i| hay[i..i + needle.len()] == *needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::score;
+
+    /// <tyr-item id="1715786b-1ce2-405b-8a80-29094684fd27" type="unittest">
+    /// Fuzzy matching accepts subsequences and ranks closer matches first.
+    /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"/>
+    /// </tyr-item>
+    #[test]
+    fn matching_and_ranking() {
+        assert!(score("brk lat", "Brake latency").is_some());
+        assert!(score("xyz", "Brake latency").is_none());
+        assert_eq!(score("", "anything"), Some(0));
+        let exact = score("latency", "Pedal latency").unwrap();
+        let sub = score("ltncy", "Pedal latency").unwrap();
+        assert!(exact > sub);
+        let start = score("bra", "Brake").unwrap();
+        let mid = score("rak", "Brake").unwrap();
+        assert!(start > mid);
+        assert!(score("ÅÄ", "åäö").is_some());
+    }
+}

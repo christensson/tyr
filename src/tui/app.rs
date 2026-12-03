@@ -1,0 +1,837 @@
+//! TUI state and key handling, free of terminal I/O so it can be tested.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::fuzzy;
+use crate::commands::create::CreateArgs;
+use crate::commands::link::LinkArgs;
+use crate::commands::{Session, create, link};
+use crate::graph::item_key;
+use crate::model::{Direction, FieldKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Up,
+    Down,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Split {
+    /// Navigation on top, text below.
+    Horizontal,
+    /// Navigation left, text right.
+    Vertical,
+}
+
+/// A neighbour of the focused item.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub item: usize,
+    pub link: String,
+    /// True if the link is written on the focused item.
+    pub outgoing: bool,
+}
+
+/// One choice in a picker.
+#[derive(Debug, Clone)]
+pub struct Opt {
+    pub label: String,
+    /// Text searched by the fuzzy filter.
+    pub search: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Picker {
+    pub title: String,
+    pub input: String,
+    pub options: Vec<Opt>,
+    /// Indices into `options`, best match first.
+    pub filtered: Vec<usize>,
+    pub selected: usize,
+}
+
+impl Picker {
+    pub fn new(title: impl Into<String>, options: Vec<Opt>) -> Picker {
+        let mut p = Picker {
+            title: title.into(),
+            input: String::new(),
+            filtered: Vec::new(),
+            options,
+            selected: 0,
+        };
+        p.refilter();
+        p
+    }
+
+    pub fn refilter(&mut self) {
+        let mut scored: Vec<(i64, usize)> = self
+            .options
+            .iter()
+            .enumerate()
+            .filter_map(|(i, o)| fuzzy::score(&self.input, &o.search).map(|s| (s, i)))
+            .collect();
+        // Stable: equal scores keep option order.
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        self.filtered = scored.into_iter().map(|(_, i)| i).collect();
+        self.selected = 0;
+    }
+
+    pub fn current(&self) -> Option<&Opt> {
+        self.filtered.get(self.selected).map(|&i| &self.options[i])
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Input {
+    pub title: String,
+    pub hint: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum Prompt {
+    Pick(Picker),
+    Input(Input),
+}
+
+/// What a multi-step dialog builds.
+#[derive(Debug, Clone)]
+pub enum WizardKind {
+    /// Add a link from the focused item.
+    Link,
+    /// New item downstream of the focused item.
+    Child,
+    /// New item of the same type after the focused item.
+    Sibling,
+}
+
+#[derive(Debug, Clone)]
+pub struct Wizard {
+    pub kind: WizardKind,
+    /// Id of the item the wizard started from.
+    pub origin: String,
+    pub answers: Vec<String>,
+    pub prompt: Prompt,
+}
+
+#[derive(Debug, Clone)]
+pub enum Mode {
+    Browse,
+    Search(Picker),
+    Wizard(Wizard),
+    Help,
+}
+
+/// Something the event loop must do outside the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    None,
+    Quit,
+    /// Open the file in an editor at the line, then rescan.
+    Edit(PathBuf, usize),
+}
+
+pub struct App {
+    pub session: Session,
+    pub focus: Option<usize>,
+    pub history: Vec<String>,
+    pub up: Vec<Entry>,
+    pub down: Vec<Entry>,
+    pub active: Side,
+    pub sel_up: usize,
+    pub sel_down: usize,
+    pub split: Split,
+    pub mode: Mode,
+    pub status: String,
+    pub scroll: u16,
+}
+
+impl App {
+    pub fn new(session: Session, start: Option<&str>) -> Result<App> {
+        let focus = match start {
+            Some(r) => Some(session.resolve(r)?),
+            None => (!session.project.items.is_empty()).then_some(0),
+        };
+        let mut app = App {
+            session,
+            focus: None,
+            history: Vec::new(),
+            up: Vec::new(),
+            down: Vec::new(),
+            active: Side::Down,
+            sel_up: 0,
+            sel_down: 0,
+            split: Split::Horizontal,
+            mode: Mode::Browse,
+            status: String::new(),
+            scroll: 0,
+        };
+        if let Some(f) = focus {
+            app.set_focus(f, false);
+        }
+        if app.focus.is_none() {
+            app.status = "no items yet: press c to create one".into();
+        } else if start.is_none() {
+            app.status = "press / to search, ? for help".into();
+        }
+        Ok(app)
+    }
+
+    fn neighbours(&self, i: usize, dir: Direction) -> Vec<Entry> {
+        let items = &self.session.project.items;
+        let g = &self.session.graph;
+        let mut v: Vec<Entry> = g
+            .neighbours(&self.session.project, i, dir)
+            .into_iter()
+            .map(|e| Entry {
+                item: e.other,
+                link: g.link_type(items, i, &e).to_string(),
+                outgoing: e.outgoing,
+            })
+            .collect();
+        v.sort_by(|a, b| {
+            (&a.link, &items[a.item].file, items[a.item].line).cmp(&(
+                &b.link,
+                &items[b.item].file,
+                items[b.item].line,
+            ))
+        });
+        v
+    }
+
+    pub fn set_focus(&mut self, i: usize, record: bool) {
+        if record && let Some(f) = self.focus {
+            if f == i {
+                return;
+            }
+            self.history.push(self.session.item(f).id.clone());
+        }
+        self.focus = Some(i);
+        self.up = self.neighbours(i, Direction::Up);
+        self.down = self.neighbours(i, Direction::Down);
+        self.sel_up = 0;
+        self.sel_down = 0;
+        self.scroll = 0;
+        if self.up.is_empty() && !self.down.is_empty() {
+            self.active = Side::Down;
+        } else if self.down.is_empty() && !self.up.is_empty() {
+            self.active = Side::Up;
+        }
+    }
+
+    fn focus_id(&mut self, id: &str, record: bool) {
+        if let Some(&i) = self.session.graph.by_id.get(id) {
+            self.set_focus(i, record);
+        }
+    }
+
+    pub fn focused_id(&self) -> Option<String> {
+        self.focus.map(|f| self.session.item(f).id.clone())
+    }
+
+    /// Rescan the project and keep the focus on the same item when it still exists.
+    pub fn reload(&mut self) -> Result<()> {
+        let keep = self.focused_id();
+        self.session.reload()?;
+        self.focus = None;
+        match keep.and_then(|id| self.session.graph.by_id.get(&id).copied()) {
+            Some(i) => self.set_focus(i, false),
+            None => {
+                self.up.clear();
+                self.down.clear();
+                if !self.session.project.items.is_empty() {
+                    self.set_focus(0, false);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn list_mut(&mut self) -> (&Vec<Entry>, &mut usize) {
+        match self.active {
+            Side::Up => (&self.up, &mut self.sel_up),
+            Side::Down => (&self.down, &mut self.sel_down),
+        }
+    }
+
+    pub fn handle_key(&mut self, key: KeyEvent) -> Action {
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            return Action::Quit;
+        }
+        let mode = std::mem::replace(&mut self.mode, Mode::Browse);
+        match mode {
+            Mode::Browse => self.browse_key(key),
+            Mode::Help => Action::None, // any key closes help
+            Mode::Search(mut p) => {
+                match key.code {
+                    KeyCode::Esc => {}
+                    KeyCode::Enter => {
+                        if let Some(o) = p.current() {
+                            let id = o.value.clone();
+                            self.focus_id(&id, true);
+                        }
+                    }
+                    _ => {
+                        picker_key(&mut p, key);
+                        self.mode = Mode::Search(p);
+                    }
+                }
+                Action::None
+            }
+            Mode::Wizard(mut w) => {
+                match key.code {
+                    KeyCode::Esc => self.status = "cancelled".into(),
+                    KeyCode::Enter => {
+                        let answer = match &w.prompt {
+                            Prompt::Pick(p) => p.current().map(|o| o.value.clone()),
+                            Prompt::Input(i) => Some(i.value.trim().to_string()),
+                        };
+                        match answer {
+                            Some(a) => {
+                                w.answers.push(a);
+                                self.advance(w);
+                            }
+                            None => self.mode = Mode::Wizard(w),
+                        }
+                    }
+                    _ => {
+                        match &mut w.prompt {
+                            Prompt::Pick(p) => picker_key(p, key),
+                            Prompt::Input(i) => input_key(&mut i.value, key),
+                        }
+                        self.mode = Mode::Wizard(w);
+                    }
+                }
+                Action::None
+            }
+        }
+    }
+
+    fn browse_key(&mut self, key: KeyEvent) -> Action {
+        self.status.clear();
+        match key.code {
+            KeyCode::Char('q') => return Action::Quit,
+            KeyCode::Char('?') => self.mode = Mode::Help,
+            KeyCode::Up | KeyCode::Char('k') => {
+                let (_, sel) = self.list_mut();
+                *sel = sel.saturating_sub(1);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                let (list, sel) = self.list_mut();
+                let len = list.len();
+                if *sel + 1 < len {
+                    *sel += 1;
+                }
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                self.active = match self.active {
+                    Side::Up => Side::Down,
+                    Side::Down => Side::Up,
+                }
+            }
+            KeyCode::Left | KeyCode::Char('h') => self.walk(Side::Up),
+            KeyCode::Right | KeyCode::Char('l') => self.walk(Side::Down),
+            KeyCode::Enter => self.walk(self.active),
+            KeyCode::Backspace => match self.history.pop() {
+                Some(id) => self.focus_id(&id, false),
+                None => self.status = "no earlier item".into(),
+            },
+            KeyCode::PageDown => self.scroll = self.scroll.saturating_add(10),
+            KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(10),
+            KeyCode::Char('s') => {
+                self.split = match self.split {
+                    Split::Horizontal => Split::Vertical,
+                    Split::Vertical => Split::Horizontal,
+                }
+            }
+            KeyCode::Char('/') => self.mode = Mode::Search(self.item_picker("Search", None)),
+            KeyCode::Char('r') => match self.reload() {
+                Ok(()) => {
+                    self.status = format!("rescanned: {} items", self.session.project.items.len())
+                }
+                Err(e) => self.status = format!("rescan failed: {e:#}"),
+            },
+            KeyCode::Char('e') => {
+                if let Some(f) = self.focus {
+                    let it = self.session.item(f);
+                    return Action::Edit(it.path.clone(), it.line);
+                }
+            }
+            KeyCode::Char('a') => self.start(WizardKind::Link),
+            KeyCode::Char('c') => self.start(WizardKind::Child),
+            KeyCode::Char('n') => self.start(WizardKind::Sibling),
+            _ => {}
+        }
+        Action::None
+    }
+
+    /// Focus the selected item of one side's list.
+    fn walk(&mut self, side: Side) {
+        let (list, sel) = match side {
+            Side::Up => (&self.up, self.sel_up),
+            Side::Down => (&self.down, self.sel_down),
+        };
+        let Some(e) = list.get(sel) else {
+            self.status = format!(
+                "nothing {}stream",
+                if side == Side::Up { "up" } else { "down" }
+            );
+            return;
+        };
+        let target = e.item;
+        let from = self.focus;
+        self.set_focus(target, true);
+        // Select where we came from on the other side, so the opposite key walks back.
+        self.active = side;
+        if let Some(from) = from {
+            match side {
+                Side::Up => {
+                    if let Some(p) = self.down.iter().position(|e| e.item == from) {
+                        self.sel_down = p;
+                    }
+                }
+                Side::Down => {
+                    if let Some(p) = self.up.iter().position(|e| e.item == from) {
+                        self.sel_up = p;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Picker over items, optionally limited to some.
+    pub fn item_picker(&self, title: &str, only: Option<&[usize]>) -> Picker {
+        let p = &self.session.project;
+        let all: Vec<usize> = (0..p.items.len()).collect();
+        let options = only
+            .unwrap_or(&all)
+            .iter()
+            .filter(|&&i| !p.items[i].id.is_empty())
+            .map(|&i| {
+                let it = &p.items[i];
+                let key = item_key(p, it).unwrap_or_default();
+                Opt {
+                    label: format!(
+                        "{}{}  {}  {}",
+                        if key.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{key}  ")
+                        },
+                        it.short_id(),
+                        it.item_type,
+                        it.title
+                    ),
+                    search: format!(
+                        "{key} {} {} {} {}",
+                        it.title,
+                        it.item_type,
+                        it.short_id(),
+                        it.data
+                    ),
+                    value: it.id.clone(),
+                }
+            })
+            .collect();
+        Picker::new(title, options)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Wizards
+
+    fn start(&mut self, kind: WizardKind) {
+        let origin = self.focused_id().unwrap_or_default();
+        if origin.is_empty() && !matches!(kind, WizardKind::Child) {
+            self.status = "no item in focus".into();
+            return;
+        }
+        let w = Wizard {
+            kind,
+            origin,
+            answers: Vec::new(),
+            prompt: Prompt::Input(Input {
+                title: String::new(),
+                hint: String::new(),
+                value: String::new(),
+            }),
+        };
+        self.advance(w);
+    }
+
+    fn origin(&self, w: &Wizard) -> Option<usize> {
+        self.session.graph.by_id.get(&w.origin).copied()
+    }
+
+    /// Ask the next question, or run the wizard when all answers are in.
+    fn advance(&mut self, mut w: Wizard) {
+        match self.next_prompt(&w) {
+            Ok(Some(p)) => {
+                w.prompt = p;
+                self.mode = Mode::Wizard(w);
+            }
+            Ok(None) => match self.finish(&w) {
+                Ok(msg) => self.status = msg,
+                Err(e) => self.status = format!("error: {e:#}"),
+            },
+            Err(e) => self.status = format!("error: {e:#}"),
+        }
+    }
+
+    fn next_prompt(&self, w: &Wizard) -> Result<Option<Prompt>> {
+        let model = &self.session.project.model;
+        let items = &self.session.project.items;
+        let a = &w.answers;
+        match w.kind {
+            WizardKind::Link => {
+                let from = self
+                    .origin(w)
+                    .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                let ft = &items[from].item_type;
+                match a.len() {
+                    0 => {
+                        let targets: Vec<usize> = (0..items.len())
+                            .filter(|&t| {
+                                t != from
+                                    && !model.links_between(ft, &items[t].item_type).is_empty()
+                            })
+                            .collect();
+                        if targets.is_empty() {
+                            anyhow::bail!("the model allows no links from {ft}");
+                        }
+                        Ok(Some(Prompt::Pick(
+                            self.item_picker("Link to", Some(&targets)),
+                        )))
+                    }
+                    1 => {
+                        let to = self.session.resolve(&a[0])?;
+                        let allowed = model.links_between(ft, &items[to].item_type);
+                        if allowed.len() == 1 {
+                            return Ok(None);
+                        }
+                        let default = model.default_link(ft, &items[to].item_type).ok();
+                        let mut names: Vec<&str> = allowed.clone();
+                        names.sort_by_key(|n| Some(n.to_string()) != default);
+                        Ok(Some(Prompt::Pick(Picker::new(
+                            "Link type",
+                            names
+                                .iter()
+                                .map(|n| Opt {
+                                    label: n.to_string(),
+                                    search: n.to_string(),
+                                    value: n.to_string(),
+                                })
+                                .collect(),
+                        ))))
+                    }
+                    _ => Ok(None),
+                }
+            }
+            WizardKind::Child | WizardKind::Sibling => {
+                // answers: [choice, file, title, field values...] for Child,
+                //          [title, field values...] for Sibling.
+                let (item_type, base) = match w.kind {
+                    WizardKind::Sibling => {
+                        let o = self
+                            .origin(w)
+                            .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                        (items[o].item_type.clone(), 0)
+                    }
+                    _ => {
+                        if a.is_empty() {
+                            let choices = self.child_choices(w);
+                            if choices.is_empty() {
+                                anyhow::bail!("the model allows no item type to link to this one");
+                            }
+                            return Ok(Some(Prompt::Pick(Picker::new(
+                                "New item: type and link",
+                                choices,
+                            ))));
+                        }
+                        let ty = a[0].split('\t').next().unwrap_or("").to_string();
+                        if a.len() == 1 {
+                            return Ok(Some(Prompt::Input(Input {
+                                title: "File".into(),
+                                hint: format!("relative to {}", model.root.display()),
+                                value: self.suggest_file(w, &ty),
+                            })));
+                        }
+                        (ty, 2)
+                    }
+                };
+                let def = model
+                    .item_type(&item_type)
+                    .ok_or_else(|| anyhow::anyhow!("unknown type {item_type}"))?;
+                if a.len() == base {
+                    return Ok(Some(Prompt::Input(Input {
+                        title: "Title".into(),
+                        hint: String::new(),
+                        value: String::new(),
+                    })));
+                }
+                let required: Vec<_> = def.fields.iter().filter(|f| f.required).collect();
+                let k = a.len() - base - 1;
+                if let Some(f) = required.get(k) {
+                    return Ok(Some(match &f.kind {
+                        FieldKind::Enum(values) => Prompt::Pick(Picker::new(
+                            format!("{} ({})", f.name, def.name),
+                            values
+                                .iter()
+                                .map(|v| Opt {
+                                    label: v.clone(),
+                                    search: v.clone(),
+                                    value: v.clone(),
+                                })
+                                .collect(),
+                        )),
+                        FieldKind::Bool => Prompt::Pick(Picker::new(
+                            format!("{} ({})", f.name, def.name),
+                            ["true", "false"]
+                                .iter()
+                                .map(|v| Opt {
+                                    label: v.to_string(),
+                                    search: v.to_string(),
+                                    value: v.to_string(),
+                                })
+                                .collect(),
+                        )),
+                        kind => Prompt::Input(Input {
+                            title: format!("{} ({})", f.name, def.name),
+                            hint: kind.describe(),
+                            value: String::new(),
+                        }),
+                    }));
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// Options for a new child: (item type, link, which side writes the link).
+    /// Value: "type\tlink\tup" (new item links to the focused one) or "type\tlink\tdown"
+    /// (the focused item links to the new one).
+    fn child_choices(&self, w: &Wizard) -> Vec<Opt> {
+        let model = &self.session.project.model;
+        let mut out = Vec::new();
+        let Some(o) = self.origin(w) else {
+            // No focus (empty project): any type, no link.
+            return model
+                .items
+                .iter()
+                .map(|t| Opt {
+                    label: t.name.clone(),
+                    search: t.name.clone(),
+                    value: format!("{}\t\t", t.name),
+                })
+                .collect();
+        };
+        let ot = &self.session.item(o).item_type;
+        for rule in &model.links {
+            match rule.direction {
+                Direction::Up if rule.allows_to(ot) => {
+                    for t in &model.items {
+                        if rule.allows_from(&t.name) && !rule.from.is_empty() {
+                            out.push(Opt {
+                                label: format!("{}  —{}→  this", t.name, rule.name),
+                                search: format!("{} {}", t.name, rule.name),
+                                value: format!("{}\t{}\tup", t.name, rule.name),
+                            });
+                        }
+                    }
+                }
+                Direction::Down if rule.allows_from(ot) => {
+                    for t in &model.items {
+                        if rule.allows_to(&t.name) && !rule.to.is_empty() {
+                            out.push(Opt {
+                                label: format!("{}  ←{}—  this", t.name, rule.name),
+                                search: format!("{} {}", t.name, rule.name),
+                                value: format!("{}\t{}\tdown", t.name, rule.name),
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// File for a new child: next to the last existing child of that type, else the focused
+    /// item's file if that type may live there.
+    fn suggest_file(&self, w: &Wizard, ty: &str) -> String {
+        let model = &self.session.project.model;
+        if let Some(c) = self
+            .down
+            .iter()
+            .rev()
+            .find(|e| self.session.item(e.item).item_type == ty)
+        {
+            return self.session.item(c.item).file.clone();
+        }
+        if let Some(o) = self.origin(w) {
+            let it = self.session.item(o);
+            if model
+                .item_type(ty)
+                .is_some_and(|d| d.allows_file_type(&it.file_type) && d.allows_path(&it.file))
+            {
+                return it.file.clone();
+            }
+        }
+        String::new()
+    }
+
+    fn finish(&mut self, w: &Wizard) -> Result<String> {
+        let a = &w.answers;
+        let model = &self.session.project.model;
+        match w.kind {
+            WizardKind::Link => {
+                let args = LinkArgs {
+                    from: w.origin.clone(),
+                    link_type: a.get(1).cloned(),
+                    to: a[0].clone(),
+                };
+                let r = link::link(&self.session, &args)?;
+                self.reload()?;
+                Ok(format!(
+                    "{} {} {}",
+                    if r.changed {
+                        "linked"
+                    } else {
+                        "already linked:"
+                    },
+                    r.link_types.join(","),
+                    r.to.key.unwrap_or(r.to.short_id)
+                ))
+            }
+            WizardKind::Child | WizardKind::Sibling => {
+                let mut args = CreateArgs::default();
+                let mut link_down: Option<String> = None;
+                let base;
+                match w.kind {
+                    WizardKind::Sibling => {
+                        let o = self
+                            .origin(w)
+                            .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                        let it = self.session.item(o);
+                        args.item_type = it.item_type.clone();
+                        args.after = Some(it.id.clone());
+                        // The sibling shares the focused item's upstream links.
+                        for l in &it.links {
+                            if let Some(&t) = self.session.graph.by_id.get(&l.target)
+                                && model.direction(
+                                    &l.link_type,
+                                    &it.item_type,
+                                    &self.session.item(t).item_type,
+                                ) == Direction::Up
+                            {
+                                args.link.push(format!("{}={}", l.link_type, l.target));
+                            }
+                        }
+                        base = 0;
+                    }
+                    _ => {
+                        let mut parts = a[0].split('\t');
+                        args.item_type = parts.next().unwrap_or("").to_string();
+                        let lt = parts.next().unwrap_or("").to_string();
+                        let side = parts.next().unwrap_or("");
+                        if !lt.is_empty() {
+                            if side == "up" {
+                                args.link.push(format!("{lt}={}", w.origin));
+                            } else {
+                                link_down = Some(lt);
+                            }
+                        }
+                        let file = a[1].trim();
+                        if file.is_empty() {
+                            anyhow::bail!("no file given");
+                        }
+                        let path = crate::edit::project_path(
+                            model,
+                            &model.root,
+                            std::path::Path::new(file),
+                        )?;
+                        // Next to the last child of this type when it is in the same file.
+                        let last = self
+                            .down
+                            .iter()
+                            .rev()
+                            .map(|e| self.session.item(e.item))
+                            .find(|it| it.item_type == args.item_type && it.path == path);
+                        match last {
+                            Some(it) => args.after = Some(it.id.clone()),
+                            None => args.file = Some(path),
+                        }
+                        base = 2;
+                    }
+                }
+                let def = model
+                    .item_type(&args.item_type)
+                    .ok_or_else(|| anyhow::anyhow!("unknown type"))?;
+                let title = a.get(base).cloned().unwrap_or_default();
+                args.title = (!title.is_empty()).then_some(title);
+                for (f, v) in def
+                    .fields
+                    .iter()
+                    .filter(|f| f.required)
+                    .zip(a.iter().skip(base + 1))
+                {
+                    args.field.push(format!("{}={v}", f.name));
+                }
+                let r = create::run(&self.session, &args)?;
+                if let Some(lt) = link_down {
+                    self.session.reload()?;
+                    link::link(
+                        &self.session,
+                        &LinkArgs {
+                            from: w.origin.clone(),
+                            link_type: Some(lt),
+                            to: r.id.clone(),
+                        },
+                    )?;
+                }
+                self.reload()?;
+                self.focus_id(&r.id, true);
+                Ok(format!(
+                    "created {} in {}:{}",
+                    crate::scan::short_id(&r.id),
+                    r.file.unwrap_or_default(),
+                    r.line.unwrap_or(0)
+                ))
+            }
+        }
+    }
+}
+
+fn picker_key(p: &mut Picker, key: KeyEvent) {
+    match key.code {
+        KeyCode::Up => p.selected = p.selected.saturating_sub(1),
+        KeyCode::Down => {
+            if p.selected + 1 < p.filtered.len() {
+                p.selected += 1;
+            }
+        }
+        KeyCode::PageUp => p.selected = p.selected.saturating_sub(10),
+        KeyCode::PageDown => p.selected = (p.selected + 10).min(p.filtered.len().saturating_sub(1)),
+        _ => {
+            let before = p.input.clone();
+            input_key(&mut p.input, key);
+            if p.input != before {
+                p.refilter();
+            }
+        }
+    }
+}
+
+fn input_key(value: &mut String, key: KeyEvent) {
+    match key.code {
+        KeyCode::Backspace => {
+            value.pop();
+        }
+        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => value.clear(),
+        KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => value.push(c),
+        _ => {}
+    }
+}

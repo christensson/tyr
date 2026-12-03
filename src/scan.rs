@@ -1,0 +1,416 @@
+//! Walk the project, parse every relevant file and build the item list.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use anyhow::Result;
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::model::{MODEL_NAMES, Model};
+use crate::parse::{self, RawItem};
+use crate::syntax;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Diagnostic {
+    pub file: String,
+    pub line: usize,
+    pub col: usize,
+    pub severity: Severity,
+    pub code: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Link {
+    #[serde(rename = "type")]
+    pub link_type: String,
+    pub target: String,
+    #[serde(skip)]
+    pub line: usize,
+    #[serde(skip)]
+    pub col: usize,
+}
+
+/// A field as written in the file, before validation.
+#[derive(Debug, Clone)]
+pub struct RawFieldValue {
+    pub name: String,
+    pub value: String,
+    pub line: usize,
+    pub col: usize,
+    /// True if written as `<tyr-field>`, false if as an attribute.
+    pub node: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Item {
+    /// Raw `id` attribute as written.
+    pub raw_id: Option<String>,
+    /// Canonical id (lower-case hyphenated UUID) when the raw id is a valid UUID, otherwise
+    /// the raw id. Empty when missing.
+    pub id: String,
+    pub item_type: String,
+    /// Relative to the project root, `/`-separated.
+    pub file: String,
+    pub path: PathBuf,
+    pub file_type: String,
+    pub line: usize,
+    pub col: usize,
+    pub raw_fields: Vec<RawFieldValue>,
+    /// Typed field values (string when the model does not know the field or the value is
+    /// invalid).
+    pub fields: BTreeMap<String, Value>,
+    pub links: Vec<Link>,
+    pub data: String,
+    pub title: String,
+    pub terminated: bool,
+    /// Shortest unique prefix of the id (at least 8 characters), set after the scan.
+    pub short: String,
+}
+
+impl Item {
+    pub fn short_id(&self) -> &str {
+        if self.short.is_empty() {
+            short_id(&self.id)
+        } else {
+            &self.short
+        }
+    }
+
+    pub fn location(&self) -> String {
+        format!("{}:{}", self.file, self.line)
+    }
+}
+
+pub fn short_id(id: &str) -> &str {
+    if id.is_empty() {
+        return "-";
+    }
+    id.get(..8).unwrap_or(id)
+}
+
+pub fn canonical_id(raw: &str) -> String {
+    match uuid::Uuid::parse_str(raw.trim()) {
+        Ok(u) => u.hyphenated().to_string(),
+        Err(_) => raw.trim().to_string(),
+    }
+}
+
+pub struct Project {
+    pub model: Model,
+    pub items: Vec<Item>,
+    /// Problems found while reading and parsing files.
+    pub diagnostics: Vec<Diagnostic>,
+    pub files_scanned: usize,
+}
+
+/// Line and column (both 1-based, column in characters) of a byte offset.
+pub struct LineIndex {
+    starts: Vec<usize>,
+}
+
+impl LineIndex {
+    pub fn new(text: &str) -> LineIndex {
+        let mut starts = vec![0];
+        starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
+        LineIndex { starts }
+    }
+
+    pub fn pos(&self, text: &str, offset: usize) -> (usize, usize) {
+        let line = self.starts.partition_point(|&s| s <= offset);
+        let start = self.starts[line - 1];
+        let col = text[start..offset.min(text.len())]
+            .trim_start_matches('\u{feff}')
+            .chars()
+            .count()
+            + 1;
+        (line, col)
+    }
+}
+
+/// Result of parsing one file.
+pub struct FileScan {
+    pub items: Vec<Item>,
+    pub raw: Vec<RawItem>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Parse one file's text. `rel` is its project-relative path.
+pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<FileScan> {
+    let ft = model.file_type_for(path)?;
+    let views = syntax::views(ft.syntax, text);
+    let parsed = parse::parse(&views);
+    let idx = LineIndex::new(text);
+    let mut diagnostics: Vec<Diagnostic> = parsed
+        .issues
+        .iter()
+        .map(|i| {
+            let (line, col) = idx.pos(text, i.offset);
+            Diagnostic {
+                file: rel.to_string(),
+                line,
+                col,
+                severity: Severity::Error,
+                code: i.code,
+                message: i.message.clone(),
+            }
+        })
+        .collect();
+
+    let mut items = Vec::new();
+    for raw in &parsed.items {
+        let (line, col) = idx.pos(text, raw.open.start);
+        let raw_id = raw.attr("id").map(str::to_string);
+        let item_type = raw.attr("type").unwrap_or("").to_string();
+        let mut raw_fields = Vec::new();
+        for (k, v) in &raw.attrs {
+            if k != "id" && k != "type" {
+                raw_fields.push(RawFieldValue {
+                    name: k.clone(),
+                    value: v.clone(),
+                    line,
+                    col,
+                    node: false,
+                });
+            }
+        }
+        for f in &raw.fields {
+            let (fl, fc) = idx.pos(text, f.span.start);
+            match &f.name {
+                Some(n) => raw_fields.push(RawFieldValue {
+                    name: n.clone(),
+                    value: f.value.clone(),
+                    line: fl,
+                    col: fc,
+                    node: true,
+                }),
+                None => diagnostics.push(Diagnostic {
+                    file: rel.to_string(),
+                    line: fl,
+                    col: fc,
+                    severity: Severity::Error,
+                    code: "malformed-tag",
+                    message: "<tyr-field> has no name attribute".into(),
+                }),
+            }
+        }
+        let mut links = Vec::new();
+        for l in &raw.links {
+            let (ll, lc) = idx.pos(text, l.span.start);
+            match (&l.link_type, &l.target) {
+                (Some(t), Some(target)) => links.push(Link {
+                    link_type: t.clone(),
+                    target: canonical_id(target),
+                    line: ll,
+                    col: lc,
+                }),
+                _ => diagnostics.push(Diagnostic {
+                    file: rel.to_string(),
+                    line: ll,
+                    col: lc,
+                    severity: Severity::Error,
+                    code: "malformed-tag",
+                    message: "<tyr-link> needs both a type and a target attribute".into(),
+                }),
+            }
+        }
+
+        // Typed values, first occurrence wins; check.rs reports duplicates.
+        let it_def = model.item_type(&item_type);
+        let mut fields = BTreeMap::new();
+        for f in &raw_fields {
+            if fields.contains_key(&f.name) {
+                continue;
+            }
+            let v = it_def
+                .and_then(|d| d.field(&f.name))
+                .and_then(|d| d.kind.parse(&f.value).ok())
+                .unwrap_or_else(|| Value::String(f.value.clone()));
+            fields.insert(f.name.clone(), v);
+        }
+
+        let title = raw
+            .data
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map(|l| l.trim_start_matches('#').trim().to_string())
+            .unwrap_or_default();
+
+        items.push(Item {
+            id: raw_id.as_deref().map(canonical_id).unwrap_or_default(),
+            raw_id,
+            item_type,
+            file: rel.to_string(),
+            path: path.to_path_buf(),
+            file_type: ft.name.clone(),
+            line,
+            col,
+            raw_fields,
+            fields,
+            links,
+            data: raw.data.clone(),
+            title,
+            terminated: raw.close.is_some(),
+            short: String::new(),
+        });
+    }
+    Some(FileScan {
+        items,
+        raw: parsed.items,
+        diagnostics,
+    })
+}
+
+/// Read a file as UTF-8. Returns `Ok(None)` for files that are not valid UTF-8.
+pub fn read_text(path: &Path) -> std::io::Result<Option<String>> {
+    let bytes = std::fs::read(path)?;
+    Ok(String::from_utf8(bytes).ok())
+}
+
+impl Project {
+    pub fn load(start: &Path) -> Result<Project> {
+        Ok(Project::scan(Model::discover(start)?))
+    }
+
+    pub fn scan(model: Model) -> Project {
+        let root = model.root.clone();
+        let exts: Vec<String> = model
+            .scanned_file_types()
+            .iter()
+            .flat_map(|f| f.extensions.iter().cloned())
+            .collect();
+
+        let mut builder = ignore::WalkBuilder::new(&root);
+        builder
+            .hidden(true)
+            .follow_links(false)
+            .git_ignore(true)
+            .git_global(false)
+            .git_exclude(false)
+            .require_git(false)
+            .ignore(false)
+            .parents(false)
+            .add_custom_ignore_filename(".tyrignore");
+        let root_for_filter = root.clone();
+        builder.filter_entry(move |e| {
+            // Do not descend into a nested project with its own model.
+            if e.file_type().is_some_and(|t| t.is_dir()) && e.path() != root_for_filter {
+                return !MODEL_NAMES.iter().any(|n| e.path().join(n).is_file());
+            }
+            true
+        });
+
+        let results: Mutex<Vec<(String, FileScan)>> = Mutex::new(Vec::new());
+        let errors: Mutex<Vec<Diagnostic>> = Mutex::new(Vec::new());
+        let count = std::sync::atomic::AtomicUsize::new(0);
+
+        builder.build_parallel().run(|| {
+            Box::new(|entry| {
+                let Ok(entry) = entry else {
+                    return ignore::WalkState::Continue;
+                };
+                if !entry.file_type().is_some_and(|t| t.is_file()) {
+                    return ignore::WalkState::Continue;
+                }
+                let path = entry.path();
+                let ext = match path.extension().and_then(|e| e.to_str()) {
+                    Some(e) => format!(".{}", e.to_lowercase()),
+                    None => return ignore::WalkState::Continue,
+                };
+                if !exts.contains(&ext) {
+                    return ignore::WalkState::Continue;
+                }
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let rel = model.rel_path(path);
+                match read_text(path) {
+                    Ok(Some(text)) => {
+                        // Cheap pre-filter: most files contain no tyr tag at all.
+                        if !text.contains("<tyr-") && !text.contains("</tyr-") {
+                            return ignore::WalkState::Continue;
+                        }
+                        if let Some(fs) = scan_text(&model, path, &rel, &text) {
+                            results.lock().unwrap().push((rel, fs));
+                        }
+                    }
+                    Ok(None) => errors.lock().unwrap().push(Diagnostic {
+                        file: rel,
+                        line: 1,
+                        col: 1,
+                        severity: Severity::Warning,
+                        code: "not-utf8",
+                        message: "file is not valid UTF-8 and was skipped".into(),
+                    }),
+                    Err(e) => errors.lock().unwrap().push(Diagnostic {
+                        file: rel,
+                        line: 1,
+                        col: 1,
+                        severity: Severity::Warning,
+                        code: "unreadable",
+                        message: format!("cannot read file: {e}"),
+                    }),
+                }
+                ignore::WalkState::Continue
+            })
+        });
+
+        let mut results = results.into_inner().unwrap();
+        results.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut items = Vec::new();
+        let mut diagnostics = errors.into_inner().unwrap();
+        for (_, fs) in results {
+            items.extend(fs.items);
+            diagnostics.extend(fs.diagnostics);
+        }
+        sort_diagnostics(&mut diagnostics);
+        assign_short_ids(&mut items);
+        Project {
+            model,
+            items,
+            diagnostics,
+            files_scanned: count.into_inner(),
+        }
+    }
+}
+
+/// Give every item the shortest prefix of its id that no other id shares, at least 8
+/// characters long, like abbreviated git hashes.
+pub fn assign_short_ids(items: &mut [Item]) {
+    let mut ids: Vec<&str> = items
+        .iter()
+        .map(|i| i.id.as_str())
+        .filter(|i| !i.is_empty())
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let lcp = |a: &str, b: &str| a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+    let mut len: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (n, id) in ids.iter().enumerate() {
+        let mut need = 8;
+        if n > 0 {
+            need = need.max(lcp(id, ids[n - 1]) + 1);
+        }
+        if n + 1 < ids.len() {
+            need = need.max(lcp(id, ids[n + 1]) + 1);
+        }
+        len.insert(id.to_string(), need.min(id.len()));
+    }
+    for it in items.iter_mut() {
+        if let Some(&l) = len.get(&it.id) {
+            it.short = it.id.get(..l).unwrap_or(&it.id).to_string();
+        }
+    }
+}
+
+pub fn sort_diagnostics(d: &mut [Diagnostic]) {
+    d.sort_by(|a, b| (&a.file, a.line, a.col).cmp(&(&b.file, b.line, b.col)));
+}

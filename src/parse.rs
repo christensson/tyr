@@ -1,0 +1,522 @@
+//! Tolerant scanner for `<tyr-item>`, `<tyr-link>` and `<tyr-field>` nodes.
+//!
+//! This is deliberately not an XML parser: item bodies are Markdown or source code and are
+//! full of stray `<` characters. Only the three tyr tags are recognised; everything else is
+//! text.
+
+use std::ops::Range;
+
+use crate::syntax::{Views, clean_block};
+
+#[derive(Debug, Clone)]
+pub struct RawLink {
+    pub link_type: Option<String>,
+    pub target: Option<String>,
+    /// The whole node, from `<tyr-link` to the end of its closing tag.
+    pub span: Range<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RawField {
+    pub name: Option<String>,
+    pub value: String,
+    pub span: Range<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RawItem {
+    /// All attributes of the open tag, in order, entity-decoded.
+    pub attrs: Vec<(String, String)>,
+    pub open: Range<usize>,
+    /// Between the open and close tag. Empty for a self-closing item.
+    pub body: Range<usize>,
+    /// `None` if the item is not terminated.
+    pub close: Option<Range<usize>>,
+    pub links: Vec<RawLink>,
+    pub fields: Vec<RawField>,
+    pub data: String,
+}
+
+impl RawItem {
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ParseIssue {
+    pub offset: usize,
+    pub code: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Parsed {
+    pub items: Vec<RawItem>,
+    pub issues: Vec<ParseIssue>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TagName {
+    Item,
+    Link,
+    Field,
+}
+
+#[derive(Debug)]
+struct Tag {
+    name: TagName,
+    closing: bool,
+    self_closing: bool,
+    attrs: Vec<(String, String)>,
+    span: Range<usize>,
+}
+
+/// Find the next tyr tag at or after `from`. Malformed tags are reported and skipped.
+fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
+    let b = s.as_bytes();
+    let mut i = from;
+    while let Some(p) = s[i..].find("<") {
+        let start = i + p;
+        let (closing, name_at) = if b.get(start + 1) == Some(&b'/') {
+            (true, start + 2)
+        } else {
+            (false, start + 1)
+        };
+        let rest = &s[name_at..];
+        let name = if rest.starts_with("tyr-item") {
+            Some((TagName::Item, 8))
+        } else if rest.starts_with("tyr-link") {
+            Some((TagName::Link, 8))
+        } else if rest.starts_with("tyr-field") {
+            Some((TagName::Field, 9))
+        } else {
+            None
+        };
+        let Some((name, len)) = name else {
+            i = start + 1;
+            continue;
+        };
+        let after = name_at + len;
+        // The name must end here: `<tyr-items>` is not a tyr tag.
+        match b.get(after) {
+            Some(c) if c.is_ascii_whitespace() || *c == b'>' || *c == b'/' => {}
+            None => {}
+            _ => {
+                i = after;
+                continue;
+            }
+        }
+        match parse_tag_rest(s, after, closing) {
+            Ok((attrs, self_closing, end)) => {
+                return Some(Tag {
+                    name,
+                    closing,
+                    self_closing,
+                    attrs,
+                    span: start..end,
+                });
+            }
+            Err(msg) => {
+                issues.push(ParseIssue {
+                    offset: start,
+                    code: "malformed-tag",
+                    message: msg,
+                });
+                i = after;
+            }
+        }
+    }
+    None
+}
+
+type Attrs = Vec<(String, String)>;
+
+/// Parse attributes up to `>` or `/>`. Returns (attrs, self_closing, end offset).
+fn parse_tag_rest(s: &str, mut i: usize, closing: bool) -> Result<(Attrs, bool, usize), String> {
+    let b = s.as_bytes();
+    let mut attrs = Vec::new();
+    loop {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        match b.get(i) {
+            None => return Err("tag is not closed with '>'".into()),
+            Some(b'>') => return Ok((attrs, false, i + 1)),
+            Some(b'/') if !closing && b.get(i + 1) == Some(&b'>') => {
+                return Ok((attrs, true, i + 2));
+            }
+            Some(_) if closing => return Err("a closing tag cannot have attributes".into()),
+            Some(c) if c.is_ascii_alphabetic() || *c == b'_' => {
+                let start = i;
+                while i < b.len()
+                    && (b[i].is_ascii_alphanumeric() || matches!(b[i], b'_' | b'-' | b'.' | b':'))
+                {
+                    i += 1;
+                }
+                let name = s[start..i].to_string();
+                while i < b.len() && b[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                if b.get(i) != Some(&b'=') {
+                    return Err(format!(
+                        "attribute '{name}' has no value (expected {name}=\"...\")"
+                    ));
+                }
+                i += 1;
+                while i < b.len() && b[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                let q = match b.get(i) {
+                    Some(q @ (b'"' | b'\'')) => *q,
+                    _ => return Err(format!("the value of attribute '{name}' must be quoted")),
+                };
+                let vstart = i + 1;
+                let vend = s[vstart..]
+                    .find(q as char)
+                    .map(|p| vstart + p)
+                    .ok_or_else(|| format!("the value of attribute '{name}' is not terminated"))?;
+                if attrs.iter().any(|(k, _)| *k == name) {
+                    return Err(format!("attribute '{name}' is given twice"));
+                }
+                attrs.push((name, decode_entities(&s[vstart..vend])));
+                i = vend + 1;
+            }
+            Some(_) => {
+                let ch = s[i..].chars().next().unwrap_or('?');
+                return Err(format!("unexpected '{ch}' in tag"));
+            }
+        }
+    }
+}
+
+pub fn decode_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    s.replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+pub fn escape_attr(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+pub fn parse(views: &Views) -> Parsed {
+    let s = views.scan.as_str();
+    let mut out = Parsed::default();
+    let mut cur: Option<RawItem> = None;
+    let mut pos = 0;
+
+    let issue = |out: &mut Parsed, offset, code, message: String| {
+        out.issues.push(ParseIssue {
+            offset,
+            code,
+            message,
+        })
+    };
+
+    while let Some(tag) = next_tag(s, pos, &mut out.issues) {
+        pos = tag.span.end;
+        match (tag.name, tag.closing) {
+            (TagName::Item, false) => {
+                if cur.is_some() {
+                    issue(
+                        &mut out,
+                        tag.span.start,
+                        "nested-item",
+                        "<tyr-item> inside another item; is the previous item missing </tyr-item>?"
+                            .into(),
+                    );
+                    continue;
+                }
+                let item = RawItem {
+                    attrs: tag.attrs,
+                    open: tag.span.clone(),
+                    body: tag.span.end..tag.span.end,
+                    close: None,
+                    links: Vec::new(),
+                    fields: Vec::new(),
+                    data: String::new(),
+                };
+                if tag.self_closing {
+                    let mut item = item;
+                    item.close = Some(tag.span.end..tag.span.end);
+                    out.items.push(item);
+                } else {
+                    cur = Some(item);
+                }
+            }
+            (TagName::Item, true) => match cur.take() {
+                Some(mut it) => {
+                    it.body = it.open.end..tag.span.start;
+                    it.close = Some(tag.span.clone());
+                    finish(&mut it, views);
+                    out.items.push(it);
+                }
+                None => issue(
+                    &mut out,
+                    tag.span.start,
+                    "stray-close",
+                    "</tyr-item> without a matching <tyr-item>".into(),
+                ),
+            },
+            (TagName::Link | TagName::Field, false) => {
+                // Find the end of the node: itself if self-closing, else its closing tag.
+                let (end, inner) = if tag.self_closing {
+                    (tag.span.end, None)
+                } else {
+                    let close = if tag.name == TagName::Link {
+                        "</tyr-link>"
+                    } else {
+                        "</tyr-field>"
+                    };
+                    // The closing tag must come before the item ends.
+                    let limit = s[tag.span.end..]
+                        .find("</tyr-item>")
+                        .map(|p| tag.span.end + p)
+                        .unwrap_or(s.len());
+                    match s[tag.span.end..limit].find(close) {
+                        Some(p) => {
+                            let cstart = tag.span.end + p;
+                            (cstart + close.len(), Some(tag.span.end..cstart))
+                        }
+                        None => {
+                            issue(
+                                &mut out,
+                                tag.span.start,
+                                "unterminated-node",
+                                format!(
+                                    "{} has no {close}; write it self-closing (ending in '/>') or close it",
+                                    if tag.name == TagName::Link {
+                                        "<tyr-link>"
+                                    } else {
+                                        "<tyr-field>"
+                                    }
+                                ),
+                            );
+                            continue;
+                        }
+                    }
+                };
+                pos = end;
+                let Some(it) = cur.as_mut() else {
+                    issue(
+                        &mut out,
+                        tag.span.start,
+                        "outside-item",
+                        format!(
+                            "{} outside of a <tyr-item>",
+                            if tag.name == TagName::Link {
+                                "<tyr-link>"
+                            } else {
+                                "<tyr-field>"
+                            }
+                        ),
+                    );
+                    continue;
+                };
+                let get = |k: &str| {
+                    tag.attrs
+                        .iter()
+                        .find(|(n, _)| n == k)
+                        .map(|(_, v)| v.clone())
+                };
+                if tag.name == TagName::Link {
+                    it.links.push(RawLink {
+                        link_type: get("type"),
+                        target: get("target"),
+                        span: tag.span.start..end,
+                    });
+                } else {
+                    let value = match (get("value"), inner) {
+                        (Some(v), None) => v,
+                        (Some(v), Some(r)) => {
+                            if !clean_block(&views.data[r]).is_empty() {
+                                issue(
+                                    &mut out,
+                                    tag.span.start,
+                                    "malformed-tag",
+                                    "<tyr-field> has both a value attribute and text".into(),
+                                );
+                            }
+                            v
+                        }
+                        (None, Some(r)) => clean_block(&views.data[r]),
+                        (None, None) => String::new(),
+                    };
+                    it.fields.push(RawField {
+                        name: get("name"),
+                        value,
+                        span: tag.span.start..end,
+                    });
+                }
+            }
+            (TagName::Link | TagName::Field, true) => issue(
+                &mut out,
+                tag.span.start,
+                "stray-close",
+                "closing tag without a matching opening tag".into(),
+            ),
+        }
+    }
+    if let Some(mut it) = cur {
+        issue(
+            &mut out,
+            it.open.start,
+            "unterminated-item",
+            "<tyr-item> is not closed with </tyr-item>".into(),
+        );
+        it.body = it.open.end..s.len();
+        finish(&mut it, views);
+        out.items.push(it);
+    }
+    out
+}
+
+/// Compute `data`: the body with link and field nodes removed.
+fn finish(it: &mut RawItem, views: &Views) {
+    let mut cuts: Vec<Range<usize>> = it
+        .links
+        .iter()
+        .map(|l| l.span.clone())
+        .chain(it.fields.iter().map(|f| f.span.clone()))
+        .collect();
+    cuts.sort_by_key(|r| r.start);
+    let mut text = String::new();
+    let mut at = it.body.start;
+    for c in cuts {
+        if c.start > at {
+            text.push_str(&views.data[at..c.start]);
+        }
+        at = at.max(c.end);
+    }
+    if at < it.body.end {
+        text.push_str(&views.data[at..it.body.end]);
+    }
+    it.data = clean_block(&text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Syntax;
+    use crate::syntax::views;
+
+    fn p(syntax: Syntax, t: &str) -> Parsed {
+        parse(&views(syntax, t))
+    }
+
+    /// <tyr-item id="9af3b3df-937c-48d5-95c7-97d3b4b3fe1f" type="unittest">
+    /// A Markdown item yields its attributes, fields, links, data and title.
+    /// <tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+    /// </tyr-item>
+    #[test]
+    fn markdown_item_with_links_and_fields() {
+        let t = r#"# Doc
+
+<tyr-item id="a1" type="req" asil="B">
+
+### Title here
+
+Some text with <b>html</b> and a < b.
+<tyr-field name="key">REQ-A-1</tyr-field>
+<tyr-field name="x" value="1"/>
+<tyr-link type="refines" target="b2"/>
+<tyr-link type="relates" target="c3">
+- relates to c3
+</tyr-link>
+
+</tyr-item>
+"#;
+        let r = p(Syntax::Markdown, t);
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        assert_eq!(r.items.len(), 1);
+        let it = &r.items[0];
+        assert_eq!(it.attr("asil"), Some("B"));
+        assert_eq!(it.links.len(), 2);
+        assert_eq!(it.links[1].target.as_deref(), Some("c3"));
+        assert_eq!(it.fields[0].value, "REQ-A-1");
+        assert_eq!(it.fields[1].value, "1");
+        assert_eq!(
+            it.data,
+            "### Title here\n\nSome text with <b>html</b> and a < b."
+        );
+    }
+
+    /// <tyr-item id="6d74ff7b-3afe-4632-ac6a-08a5d98501a4" type="unittest">
+    /// An item spread over comment lines parses with markers stripped.
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// <tyr-link type="verifies" target="9ef9e776-4cc3-4b73-87d0-95c702affe5d"/>
+    /// </tyr-item>
+    #[test]
+    fn code_item_in_comments() {
+        let t = "class X {\n    // <tyr-item id=\"t1\" type=\"test\">\n    // Checks\n    //   the thing\n    // <tyr-link type=\"verifies\"\n    //   target=\"r1\" />\n    // </tyr-item>\n    void f() { if (a < b) {} }\n};\n";
+        let r = p(Syntax::Cpp, t);
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        let it = &r.items[0];
+        assert_eq!(it.data, "Checks\n  the thing");
+        assert_eq!(it.links[0].target.as_deref(), Some("r1"));
+    }
+
+    /// <tyr-item id="308ecffc-15f9-4438-a032-827776e478cd" type="unittest">
+    /// Generics, HTML and look-alike tags are left as text.
+    /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"/>
+    /// </tyr-item>
+    #[test]
+    fn java_generics_and_lookalikes() {
+        let t = "List<String> a; <tyr-items> <tyr-itemx a=b>\n<tyr-item id=\"1\" type=\"t\">\nMap<K, List<V>>\n</tyr-item>\n";
+        let r = p(Syntax::Markdown, t);
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        assert_eq!(r.items[0].data, "Map<K, List<V>>");
+    }
+
+    /// <tyr-item id="3d14ca37-ae95-44f4-bc09-83f5abd6532a" type="unittest">
+    /// Structural errors are reported and scanning continues.
+    /// <tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+    /// </tyr-item>
+    #[test]
+    fn errors() {
+        let r = p(
+            Syntax::Markdown,
+            "<tyr-link type=\"x\" target=\"y\"/>\n<tyr-item id=1>\n</tyr-item>\n</tyr-item>\n<tyr-item id=\"a\">\n<tyr-item id=\"b\">\n",
+        );
+        let codes: Vec<_> = r.issues.iter().map(|i| i.code).collect();
+        assert_eq!(
+            codes,
+            vec![
+                "outside-item",
+                "malformed-tag",
+                "stray-close",
+                "stray-close",
+                "nested-item",
+                "unterminated-item"
+            ]
+        );
+        assert_eq!(r.items.len(), 1);
+        assert!(r.items[0].close.is_none());
+    }
+
+    /// <tyr-item id="ac9e8b0d-4284-44ae-93f2-a9a457530ff8" type="unittest">
+    /// Entities in attributes are decoded; a self-closing item is valid.
+    /// <tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+    /// </tyr-item>
+    #[test]
+    fn entities_and_self_closing_item() {
+        let r = p(
+            Syntax::Markdown,
+            "<tyr-item id=\"x\" type=\"t\" note=\"a &amp; &quot;b&quot;\"/>",
+        );
+        assert_eq!(r.items[0].attr("note"), Some("a & \"b\""));
+        assert_eq!(escape_attr("a & \"b\""), "a &amp; &quot;b&quot;");
+    }
+}

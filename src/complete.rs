@@ -1,0 +1,328 @@
+//! Dynamic tab completion: candidates come from the model and items of the current project.
+//!
+//! The shell runs `tyr` again with the words typed so far; clap_complete calls these
+//! completers for the argument under the cursor. Outside a project, or on any error, they
+//! return nothing, so Tab never prints noise.
+
+use std::ffi::OsStr;
+use std::path::PathBuf;
+
+use clap_complete::engine::CompletionCandidate;
+
+use crate::commands::Session;
+use crate::model::{FieldKind, Model};
+
+/// Words typed so far, after the `--` that clap_complete's shell scripts insert, without the
+/// word being completed.
+fn typed_words() -> Vec<String> {
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let start = args
+        .iter()
+        .position(|a| a == "--")
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let mut words: Vec<String> = args[start..].to_vec();
+    // bash says which word the cursor is in; other shells pass the words up to the cursor.
+    match std::env::var("_CLAP_COMPLETE_INDEX")
+        .ok()
+        .and_then(|i| i.parse::<usize>().ok())
+    {
+        Some(i) if i <= words.len() => words.truncate(i),
+        _ => {
+            words.pop();
+        }
+    }
+    words
+}
+
+/// The directory to discover the project from: `-C DIR` if typed, else the current directory.
+fn start_dir(words: &[String]) -> PathBuf {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut it = words.iter();
+    while let Some(w) = it.next() {
+        if w == "-C" {
+            if let Some(d) = it.next() {
+                return cwd.join(d);
+            }
+        } else if let Some(d) = w.strip_prefix("-C") {
+            return cwd.join(d);
+        }
+    }
+    cwd
+}
+
+/// Positional words after subcommand `sub`, skipping options and their values.
+fn positionals_after(words: &[String], sub: &str, opts_with_value: &[&str]) -> Vec<String> {
+    let Some(i) = words.iter().position(|w| w == sub) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut it = words[i + 1..].iter();
+    while let Some(w) = it.next() {
+        if w.starts_with('-') && w.len() > 1 {
+            if !w.contains('=') && (opts_with_value.contains(&w.as_str()) || w == "-C") {
+                it.next();
+            }
+            continue;
+        }
+        out.push(w.clone());
+    }
+    out
+}
+
+const GLOBAL_OPTS: [&str; 3] = ["-C", "--format", "--color"];
+
+fn session() -> Option<Session> {
+    Session::load(&start_dir(&typed_words())).ok()
+}
+
+fn model() -> Option<Model> {
+    Model::discover(&start_dir(&typed_words())).ok()
+}
+
+fn cand(value: impl Into<String>, help: impl Into<String>) -> CompletionCandidate {
+    let help: String = help.into();
+    CompletionCandidate::new(value.into()).help((!help.is_empty()).then(|| help.into()))
+}
+
+fn filter(current: &OsStr, c: Vec<CompletionCandidate>) -> Vec<CompletionCandidate> {
+    let cur = current.to_string_lossy();
+    c.into_iter()
+        .filter(|c| c.get_value().to_string_lossy().starts_with(cur.as_ref()))
+        .collect()
+}
+
+/// Item references: unique keys and short ids, each described by type and title.
+fn item_candidates(s: &Session, only: Option<&[usize]>) -> Vec<CompletionCandidate> {
+    let mut out = Vec::new();
+    let all: Vec<usize> = (0..s.project.items.len()).collect();
+    for &i in only.unwrap_or(&all) {
+        let sum = s.summary(i);
+        if sum.id.is_empty() {
+            continue;
+        }
+        let desc = format!("{} {}", sum.item_type, sum.title);
+        if let Some(k) = &sum.key {
+            out.push(cand(k.clone(), desc.clone()));
+        }
+        let mut help = desc;
+        if let Some(k) = &sum.key {
+            help = format!("{k} {help}");
+        }
+        out.push(cand(sum.short_id.clone(), help));
+    }
+    out
+}
+
+pub fn items(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(s) = session() else {
+        return Vec::new();
+    };
+    filter(current, item_candidates(&s, None))
+}
+
+pub fn item_types(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(m) = model() else { return Vec::new() };
+    filter(
+        current,
+        m.items.iter().map(|i| cand(i.name.clone(), "")).collect(),
+    )
+}
+
+pub fn link_types(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(m) = model() else { return Vec::new() };
+    filter(
+        current,
+        m.link_names().into_iter().map(|n| cand(n, "")).collect(),
+    )
+}
+
+fn field_value_candidates(kind: &FieldKind) -> Vec<String> {
+    match kind {
+        FieldKind::Enum(v) => v.clone(),
+        FieldKind::Bool => vec!["true".into(), "false".into()],
+        _ => Vec::new(),
+    }
+}
+
+/// `--field` for `list`: any field name of the model; after `=`, its values.
+pub fn fields_any(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(m) = model() else { return Vec::new() };
+    let defs: Vec<_> = m.items.iter().flat_map(|i| i.fields.iter()).collect();
+    complete_field(current, &defs)
+}
+
+/// `--field` for `create`: fields of the TYPE typed so far.
+pub fn fields_for_create(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(m) = model() else { return Vec::new() };
+    let words = typed_words();
+    let pos = positionals_after(
+        &words,
+        "create",
+        &[
+            &GLOBAL_OPTS[..],
+            &["--title", "-f", "--field", "--after", "-l", "--link"],
+        ]
+        .concat(),
+    );
+    let defs: Vec<_> = match pos.first().and_then(|t| m.item_type(t)) {
+        Some(def) => def.fields.iter().collect(),
+        None => m.items.iter().flat_map(|i| i.fields.iter()).collect(),
+    };
+    complete_field(current, &defs)
+}
+
+fn complete_field(current: &OsStr, defs: &[&crate::model::FieldDef]) -> Vec<CompletionCandidate> {
+    let cur = current.to_string_lossy();
+    let mut out = Vec::new();
+    if let Some((name, _)) = cur.split_once('=') {
+        for d in defs.iter().filter(|d| d.name == name) {
+            for v in field_value_candidates(&d.kind) {
+                out.push(cand(format!("{name}={v}"), ""));
+            }
+        }
+    } else {
+        for d in defs {
+            let c = format!("{}=", d.name);
+            if !out
+                .iter()
+                .any(|o: &CompletionCandidate| o.get_value() == c.as_str())
+            {
+                out.push(cand(c, d.kind.describe()));
+            }
+        }
+    }
+    filter(current, out)
+}
+
+/// `--link` for `create`: `LINKTYPE=` and, after it, items; or items directly.
+pub fn create_links(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(s) = session() else {
+        return Vec::new();
+    };
+    let cur = current.to_string_lossy();
+    let m = &s.project.model;
+    let words = typed_words();
+    let pos = positionals_after(
+        &words,
+        "create",
+        &[
+            &GLOBAL_OPTS[..],
+            &["--title", "-f", "--field", "--after", "-l", "--link"],
+        ]
+        .concat(),
+    );
+    let from_type = pos.first().cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    if let Some((lt, _)) = cur.split_once('=') {
+        let targets: Vec<usize> = (0..s.project.items.len())
+            .filter(|&i| m.link_rule(lt, &from_type, &s.item(i).item_type).is_some())
+            .collect();
+        for c in item_candidates(&s, Some(&targets)) {
+            let v = format!("{lt}={}", c.get_value().to_string_lossy());
+            out.push(cand(
+                v,
+                c.get_help().map(|h| h.to_string()).unwrap_or_default(),
+            ));
+        }
+    } else {
+        for l in &m.links {
+            if l.allows_from(&from_type) || from_type.is_empty() {
+                let c = format!("{}=", l.name);
+                if !out
+                    .iter()
+                    .any(|o: &CompletionCandidate| o.get_value() == c.as_str())
+                {
+                    out.push(cand(c, "link type"));
+                }
+            }
+        }
+        out.extend(item_candidates(&s, None));
+    }
+    filter(current, out)
+}
+
+/// `link FROM [LINKTYPE] TO`
+pub fn link_args(current: &OsStr) -> Vec<CompletionCandidate> {
+    link_like(current, "link")
+}
+
+/// `unlink FROM [LINKTYPE] TO`: only links FROM actually has.
+pub fn unlink_args(current: &OsStr) -> Vec<CompletionCandidate> {
+    link_like(current, "unlink")
+}
+
+fn link_like(current: &OsStr, sub: &str) -> Vec<CompletionCandidate> {
+    let Some(s) = session() else {
+        return Vec::new();
+    };
+    let words = typed_words();
+    let pos = positionals_after(&words, sub, &GLOBAL_OPTS);
+    let m = &s.project.model;
+    let items = &s.project.items;
+    let out = match pos.as_slice() {
+        [] => item_candidates(&s, None),
+        [from, rest @ ..] => {
+            let Ok(f) = s.resolve(from) else {
+                return Vec::new();
+            };
+            let from_it = &items[f];
+            let typed_link = rest.first().filter(|w| m.has_link(w)).cloned();
+            if rest.len() >= 2 || (rest.len() == 1 && typed_link.is_none()) {
+                return Vec::new(); // TO already given
+            }
+            // Candidate targets.
+            let targets: Vec<usize> = if sub == "unlink" {
+                s.graph.outgoing[f]
+                    .iter()
+                    .filter(|e| {
+                        typed_link
+                            .as_deref()
+                            .is_none_or(|l| items[f].links[e.link].link_type == l)
+                    })
+                    .map(|e| e.other)
+                    .collect()
+            } else {
+                (0..items.len())
+                    .filter(|&t| t != f)
+                    .filter(|&t| match &typed_link {
+                        Some(l) => m
+                            .link_rule(l, &from_it.item_type, &items[t].item_type)
+                            .is_some(),
+                        None => !m
+                            .links_between(&from_it.item_type, &items[t].item_type)
+                            .is_empty(),
+                    })
+                    .collect()
+            };
+            let mut out = Vec::new();
+            if typed_link.is_none() {
+                // Second word: a link type FROM may use, or directly TO.
+                let names: Vec<String> = if sub == "unlink" {
+                    let mut v: Vec<String> =
+                        from_it.links.iter().map(|l| l.link_type.clone()).collect();
+                    v.dedup();
+                    v
+                } else {
+                    m.links
+                        .iter()
+                        .filter(|l| l.allows_from(&from_it.item_type))
+                        .map(|l| l.name.clone())
+                        .collect()
+                };
+                let mut seen = Vec::new();
+                for n in names {
+                    if !seen.contains(&n) {
+                        out.push(cand(n.clone(), "link type"));
+                        seen.push(n);
+                    }
+                }
+            }
+            out.extend(item_candidates(&s, Some(&targets)));
+            out
+        }
+    };
+    filter(current, out)
+}

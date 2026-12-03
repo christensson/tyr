@@ -1,0 +1,98 @@
+//! Item body templates (MiniJinja, Jinja2 syntax).
+
+use std::collections::BTreeMap;
+
+use anyhow::{Context, Result, anyhow};
+use serde::Serialize;
+
+use crate::model::{ItemType, Syntax};
+
+#[derive(Serialize)]
+pub struct TemplateContext<'a> {
+    pub id: &'a str,
+    #[serde(rename = "type")]
+    pub item_type: &'a str,
+    pub title: &'a str,
+    pub fields: &'a BTreeMap<String, String>,
+    /// Project-relative path of the file the item goes into.
+    pub file: &'a str,
+}
+
+const DEFAULT_MARKDOWN: &str = "### {{ title }}\n\nTODO: describe the {{ type }}.\n";
+const DEFAULT_CODE: &str = "{{ title }}\n";
+
+/// Render the body of a new item: the type's template, or a built-in one.
+pub fn render(def: &ItemType, syntax: Syntax, ctx: &TemplateContext) -> Result<String> {
+    let (source, name) = match &def.template {
+        Some(path) => (
+            std::fs::read_to_string(path)
+                .with_context(|| format!("cannot read template {}", path.display()))?,
+            path.display().to_string(),
+        ),
+        None => (
+            if syntax == Syntax::Markdown {
+                DEFAULT_MARKDOWN
+            } else {
+                DEFAULT_CODE
+            }
+            .to_string(),
+            "built-in template".to_string(),
+        ),
+    };
+    let mut env = minijinja::Environment::new();
+    env.set_undefined_behavior(minijinja::UndefinedBehavior::Lenient);
+    let out = env
+        .render_str(&source, minijinja::value::Serde(ctx))
+        .map_err(|e| anyhow!("cannot render {name}: {e}"))?;
+    if out.contains("</tyr-item>") || out.contains("<tyr-item") {
+        return Err(anyhow!(
+            "{name} must not contain <tyr-item> tags; tyr adds them around the rendered body"
+        ));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Model;
+    use std::path::Path;
+
+    /// <tyr-item id="2f4080ed-753c-4583-a9d3-2d64aed158ba" type="unittest">
+    /// Templates render with the item context; types without one get the default.
+    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"/>
+    /// </tyr-item>
+    #[test]
+    fn renders_template_and_default() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("t.j2"),
+            "### {{ title }}\n\nASIL {{ fields.asil | default('?') }} ({{ type }}, {{ file }})\n{% if fields.missing %}no{% endif %}",
+        )
+        .unwrap();
+        let m = Model::from_str(
+            "items:\n  - name: a\n    template: t.j2\n  - name: b\n",
+            d.path(),
+            &d.path().join("tyr-model.yaml"),
+        )
+        .unwrap();
+        let mut f = BTreeMap::new();
+        f.insert("asil".to_string(), "B".to_string());
+        let ctx = TemplateContext {
+            id: "x",
+            item_type: "a",
+            title: "Brake",
+            fields: &f,
+            file: "r.md",
+        };
+        let out = render(m.item_type("a").unwrap(), Syntax::Markdown, &ctx).unwrap();
+        assert_eq!(out.trim_end(), "### Brake\n\nASIL B (a, r.md)");
+        let ctx = TemplateContext {
+            item_type: "b",
+            ..ctx
+        };
+        let out = render(m.item_type("b").unwrap(), Syntax::Cpp, &ctx).unwrap();
+        assert_eq!(out.trim_end(), "Brake");
+        let _ = Path::new("");
+    }
+}

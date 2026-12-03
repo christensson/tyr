@@ -1,0 +1,184 @@
+mod common;
+
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use common::*;
+use serde_json::{Value, json};
+
+struct Client {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    next: u64,
+}
+
+impl Client {
+    fn start(dir: &std::path::Path, readonly: bool) -> Client {
+        let mut cmd = Command::new(EXE);
+        cmd.arg("-C").arg(dir).arg("mcp");
+        if readonly {
+            cmd.arg("--readonly");
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut c = Client {
+            child,
+            stdin,
+            stdout,
+            next: 0,
+        };
+        let init = c.request(
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}),
+        );
+        assert_eq!(init["serverInfo"]["name"], "tyr");
+        c.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+        c
+    }
+
+    fn send(&mut self, v: Value) {
+        writeln!(self.stdin, "{v}").unwrap();
+        self.stdin.flush().unwrap();
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        self.next += 1;
+        let id = self.next;
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        loop {
+            let mut line = String::new();
+            assert!(
+                self.stdout.read_line(&mut line).unwrap() > 0,
+                "server closed"
+            );
+            let v: Value = serde_json::from_str(&line).unwrap();
+            if v["id"] == id {
+                return v["result"].clone();
+            }
+        }
+    }
+
+    fn tools(&mut self) -> Vec<String> {
+        self.request("tools/list", json!({}))["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    fn call(&mut self, name: &str, args: Value) -> Value {
+        self.request("tools/call", json!({"name": name, "arguments": args}))
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// <tyr-item id="0c2845d9-ed1c-4be7-80db-55fe23c92bb2" type="integrationtest">
+/// The MCP server's tools match the CLI and report errors as tool errors.
+/// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"/>
+/// </tyr-item>
+#[test]
+fn read_write_server() {
+    let d = example();
+    let mut c = Client::start(d.path(), false);
+    assert_eq!(
+        c.tools(),
+        [
+            "tyr_model",
+            "tyr_check",
+            "tyr_stats",
+            "tyr_list",
+            "tyr_show",
+            "tyr_trace",
+            "tyr_create",
+            "tyr_link",
+            "tyr_unlink",
+            "tyr_assign_ids"
+        ]
+    );
+
+    // tyr_list returns the same items as `tyr list --format json`.
+    let r = c.call("tyr_list", json!({"query": "asil == \"D\""}));
+    let cli = tyr(d.path(), &["list", "asil == \"D\"", "--format", "json"]).json();
+    assert_eq!(r["structuredContent"]["items"], cli);
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("SW-BRK-1")
+    );
+
+    let r = c.call("tyr_create", json!({"type": "test", "file": "tests/test_new.py", "title": "New", "link": ["verifies=SW-BRK-2"]}));
+    assert_eq!(r["isError"], false, "{r}");
+    let id = r["structuredContent"]["id"].as_str().unwrap().to_string();
+    let r = c.call("tyr_link", json!({"from": id, "to": "SYS-BRK-2"}));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call("tyr_check", json!({}));
+    assert_eq!(r["structuredContent"]["ok"], true, "{r}");
+    let r = c.call(
+        "tyr_unlink",
+        json!({"from": id, "link_type": "verifies", "to": "SYS-BRK-2"}),
+    );
+    assert_eq!(r["structuredContent"]["changed"], true, "{r}");
+
+    // Errors are tool errors with the CLI's message.
+    let r = c.call("tyr_show", json!({"item": "nope"}));
+    assert_eq!(r["isError"], true);
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("no item matches")
+    );
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "note", "file": "../escape.md"}),
+    );
+    assert_eq!(r["isError"], true);
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("outside the project root")
+    );
+    assert!(!d.path().parent().unwrap().join("escape.md").exists());
+}
+
+/// <tyr-item id="b3b80544-249b-4d49-a1f4-8bd0d6443108" type="integrationtest">
+/// The read-only MCP server offers only read tools.
+/// <tyr-link type="verifies" target="3b349e56-e393-4539-a85f-d0f388fd3743"/>
+/// </tyr-item>
+#[test]
+fn readonly_server() {
+    let d = example();
+    let mut c = Client::start(d.path(), true);
+    assert_eq!(
+        c.tools(),
+        [
+            "tyr_model",
+            "tyr_check",
+            "tyr_stats",
+            "tyr_list",
+            "tyr_show",
+            "tyr_trace"
+        ]
+    );
+    let r = c.call("tyr_create", json!({"type": "note", "file": "x.md"}));
+    assert_eq!(r["isError"], true);
+    assert!(!d.path().join("x.md").exists());
+    let r = c.call("tyr_model", json!({}));
+    assert_eq!(r["structuredContent"]["items"][0]["name"], "sys_req");
+}

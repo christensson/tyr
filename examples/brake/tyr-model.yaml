@@ -1,0 +1,54 @@
+# Example tyr model: a small brake controller.
+name: Brake controller
+version: 1
+
+field_types:
+  - name: asil
+    type: enum
+    values: [QM, A, B, C, D]
+  - name: status
+    type: enum
+    values: [draft, review, approved]
+  - name: sys_key
+    type: pattern
+    regex: 'SYS-[A-Z]+-\d+'
+  - name: sw_key
+    type: pattern
+    regex: 'SW-[A-Z]+-\d+'
+
+items:
+  - name: sys_req
+    files: [markdown]
+    paths: [requirements/system/**]
+    template: templates/sys_req.md.j2
+    fields:
+      - {name: key, type: sys_key, required: true, unique: true, show: true}
+      - {name: asil, type: asil, required: true}
+      - {name: status, type: status}
+  - name: sw_req
+    files: [markdown]
+    paths: [requirements/software/**]
+    template: templates/sw_req.md.j2
+    fields:
+      - {name: key, type: sw_key, required: true, unique: true, show: true}
+      - {name: asil, type: asil, required: true}
+      - {name: status, type: status}
+      - {name: latency_ms, type: {type: float, min: 0}}
+  - name: test
+    files: [cpp, py, rust]
+  - name: note
+    files: [markdown]
+
+links:
+  - name: refines
+    from: sw_req
+    to: sys_req
+    direction: up
+    require_outgoing: true      # every software requirement refines a system requirement
+  - name: verifies
+    from: test
+    to: [sw_req, sys_req]
+    direction: up
+    require_incoming: true      # every requirement is verified by at least one test
+  - name: relates
+    direction: down
