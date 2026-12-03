@@ -1,0 +1,35 @@
+# Software requirements: checking
+
+<tyr-item id="4501c9cd-14c4-4059-952f-e9c84516d537" type="sw-req" status="implemented">
+
+### Validation
+
+`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors.
+
+<tyr-field name="key">SW-CHECK-1</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+
+</tyr-item>
+
+<tyr-item id="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe" type="sw-req" status="implemented">
+
+### Assign missing ids
+
+`tyr check --fix` shall give every item without an id a new UUIDv4 before checking.
+
+<tyr-field name="key">SW-CHECK-2</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+
+</tyr-item>
+
+<tyr-item id="164b5713-a9c1-40d3-a3e1-5405c81ffa03" type="sw-req" status="implemented">
+
+### Coverage statistics
+
+`tyr stats` shall report item and link counts per type and, for every required-link rule, the share of items that satisfy it and the items that do not.
+
+<tyr-field name="key">SW-CHECK-3</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+
+</tyr-item>
+
