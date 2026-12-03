@@ -3,13 +3,13 @@ resolver = "3"
 members = ["crates/tyr-core", "crates/tyr"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/christensson/tyr"
 
 [workspace.dependencies]
-tyr-core = { path = "crates/tyr-core", version = "0.1.0" }
+tyr-core = { path = "crates/tyr-core", version = "0.2.0" }
 anstream = "1.0.1"
 anstyle = "1.0.15"
 anyhow = "1.0.105"

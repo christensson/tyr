@@ -89,9 +89,49 @@ impl std::fmt::Display for Code {
     }
 }
 
+/// The diagnostics reference, `docs/diagnostics.md`, generated from [`Code::ALL`].
+pub fn reference_markdown() -> String {
+    let mut s = String::from(
+        "# Diagnostic codes\n\n\
+         Every problem `tyr check` reports has one of these codes, shown as `severity[code]` in \
+         text and as `code` in JSON. Codes are stable: scripts and CI may match on them.\n\n\
+         This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, run \
+         `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference`.\n\n\
+         | Code | Meaning |\n|---|---|\n",
+    );
+    for c in Code::ALL {
+        // Escape `<` so that tag names in explanations are not read as tyr tags.
+        let explain = c.explain().replace('<', "&lt;").replace('|', "\\|");
+        s.push_str(&format!("| `{}` | {explain} |\n", c.as_str()));
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="e4935e94-9899-4e99-8a2d-3777ac0dcd00" type="unittest">
+    /// `docs/diagnostics.md` lists every diagnostic code with its explanation.
+    /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+    /// </tyr-item>
+    #[test]
+    fn diagnostics_reference() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/diagnostics.md");
+        let want = reference_markdown();
+        if std::env::var_os("TYR_BLESS").is_some() {
+            std::fs::write(&path, &want).unwrap();
+        }
+        let have = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            have == want,
+            "docs/diagnostics.md is out of date; run with TYR_BLESS=1"
+        );
+        for c in Code::ALL {
+            assert!(have.contains(&format!("`{}`", c.as_str())));
+        }
+    }
 
     #[test]
     fn codes_serialize_as_their_names() {

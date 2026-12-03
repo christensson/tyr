@@ -60,3 +60,15 @@ Every edit shall keep the file's line endings, indentation and comment markers, 
 
 `</tyr-item>`
 
+`<tyr-item id="01465e13-d9c3-4287-9d8b-849f99aff2d4" type="sw-req" status="implemented">`
+
+### Edits keep unknown attributes
+
+Every edit tyr makes (creating items, adding and removing links, assigning ids, rewriting the tag style) shall keep attributes it does not know on the tags it does not remove, byte for byte, so that later versions and other tools can store data on tags (such as a review fingerprint on a link).
+
+`<tyr-field name="key">SW-EDIT-2</tyr-field>`
+
+`<tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>`
+
+`</tyr-item>`
+

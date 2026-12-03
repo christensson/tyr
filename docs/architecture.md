@@ -1,0 +1,225 @@
+# tyr architecture
+
+This document describes how tyr is built, the rules that keep it portable and extensible,
+and how to add a command, a frontend or a file format. Decisions are recorded in
+[`docs/adr/`](adr/).
+
+## Goals
+
+| Goal | What it means for the code |
+|---|---|
+| Plain text is the database | Items live in the files people already edit. tyr never owns a hidden store; every edit is a minimal, verified text change. |
+| Many ways in | CLI, TUI and MCP today; a REST service, an editor plugin (LSP) or a GUI later. All of them go through one library API. |
+| Easy new file formats | A comment-based language is data (in code or in `tyr-model.yaml`); other formats implement one trait. |
+| Multi-platform | Linux, macOS and Windows behave the same. The core has no terminal- or OS-specific code. |
+| Fast enough to run on every save | A whole-project scan is parallel and skips files without tags; `tyr stats` reports its time. |
+
+## Layers
+
+```mermaid
+flowchart TB
+  subgraph frontends["Frontends (crate tyr, and future crates)"]
+    cli["CLI\ncli.rs, main.rs, render.rs"]
+    comp["Completion\ncomplete.rs"]
+    tui["TUI\ntui/ (feature tui)"]
+    mcp["MCP server\nmcp.rs (feature mcp)"]
+    rest["REST server\n(future)"]
+  end
+  subgraph api["API (tyr_core::api)"]
+    ws["Workspace + Snapshot\nAccess, refresh"]
+    ops["Operations registry\nops.rs: name, kind, schemas, run"]
+    fns["Typed operations\ncheck, stats, list, show, trace, create, link"]
+    err["Error + ErrorKind"]
+  end
+  subgraph domain["Domain"]
+    model["model/\ntyr-model.yaml"]
+    scan["scan.rs\nfiles to items"]
+    parse["parse.rs\ntag parser"]
+    graph["graph.rs\nlinks, resolve"]
+    check["check.rs\ndiagnostics"]
+    query["query.rs\nCEL"]
+    edit["edit.rs\nverified text edits"]
+    tmpl["template.rs"]
+  end
+  subgraph formats["Formats (tyr_core::formats)"]
+    reg["Registry"]
+    md["MarkdownFormat"]
+    cf["CommentFormat\n(CommentSpec table)"]
+  end
+  subgraph platform["Platform"]
+    walk["ignore: parallel walk,\n.gitignore, .tyrignore"]
+    fs["std::fs: atomic write"]
+  end
+  frontends --> api
+  api --> domain
+  domain --> formats
+  domain --> platform
+```
+
+Dependencies only point downward. `tyr-core` depends on no command-line, terminal, MCP or
+async crate; a unit test and a CI step enforce that. The binary crate `tyr` holds every
+frontend. `tui` and `mcp` are cargo features (on by default), so
+`cargo build -p tyr --no-default-features` gives a small CLI.
+
+## Crates and modules
+
+| Path | Role |
+|---|---|
+| `crates/tyr-core/src/api/mod.rs` | `Workspace` (open with `Access`, `refresh`), `Snapshot` (immutable `Project` + `Graph`), `ItemSummary`, `API_VERSION`. |
+| `crates/tyr-core/src/api/ops.rs` | The operations registry: every operation with its kind and JSON Schemas, run on JSON arguments. |
+| `crates/tyr-core/src/api/{check,stats,list,create,link}.rs` | The operations as typed functions: argument struct in, serializable result out. |
+| `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
+| `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model. |
+| `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
+| `crates/tyr-core/src/scan.rs` | Walks the project, applies the format, parses tags, builds `Item`s. |
+| `crates/tyr-core/src/parse.rs` | The tag parser over a format's scan view. |
+| `crates/tyr-core/src/graph.rs` | Link graph, item resolution by id, prefix or unique field. |
+| `crates/tyr-core/src/check.rs`, `diagnostic.rs` | Validation against the model; diagnostics with stable codes. |
+| `crates/tyr-core/src/query.rs` | CEL queries over items. |
+| `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites. |
+| `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
+| `crates/tyr/src/tui/` | Terminal UI (ratatui). |
+| `crates/tyr/src/mcp.rs` | MCP server (rmcp) built from the operations registry. |
+
+## Data flow: reading
+
+```mermaid
+flowchart LR
+  A["walk files\n(ignore, parallel)"] --> B{"contains\n'tyr-' ?"}
+  B -- no --> skip["skip"]
+  B -- yes --> C["Format::views\nscan + data, byte-aligned"]
+  C --> D["parse tags\non scan view"]
+  D --> E["Items\n(fields typed by model)"]
+  E --> F["Graph\nlinks both ways"]
+  F --> G["check / stats /\nquery / trace"]
+```
+
+1. `Project::scan` walks the root in parallel, honouring `.gitignore` and `.tyrignore`, and
+   only opens files whose extension belongs to a file type in use.
+2. A cheap substring test skips files without tags.
+3. The file type's `Format` produces two views with the same byte length as the file: the
+   scan view, where tags are searched for, and the data view, where item text is read.
+   Everything outside comments (for source code) or inside code spans and fences (for
+   Markdown) is blanked, so offsets, lines and columns stay those of the file.
+4. `parse` finds the tags; `scan_text` turns them into `Item`s and file-level diagnostics.
+5. `Graph::new` resolves links; `check`, `stats`, `query` and `trace` work on the graph.
+
+The result is a `Snapshot`, which is immutable. A `Workspace` swaps it as a whole on
+`refresh`.
+
+## Data flow: editing
+
+```mermaid
+flowchart LR
+  R["resolve\nreference"] --> L["re-read file"]
+  L --> P["re-parse\n(fresh offsets)"]
+  P --> E["compute text edit\n(Layout of the format)"]
+  E --> V["parse result again:\nedit present?"]
+  V -- yes --> W["atomic write\n(temp file + rename)"]
+  V -- no --> X["Internal error,\nnothing written"]
+```
+
+Every edit re-reads and re-parses the file it changes, so it never works from stale
+offsets. It keeps the file's line endings and comment style, checks that the result parses
+back to what was intended, and writes atomically. Write operations first check the
+workspace's `Access`, so a read-only workspace refuses them whichever frontend asks.
+
+## Extending tyr
+
+### Add an operation
+
+1. Write the typed function in `crates/tyr-core/src/api/` with an argument struct
+   (`Deserialize`, `JsonSchema`) and a result struct (`Serialize`, `JsonSchema`). Call
+   `ws.require_write(...)` before changing files.
+2. Register it in `api::ops::operations()` with name, title, description and kind. The MCP
+   server and `tyr schema` pick it up automatically; a REST server would too.
+3. Add the CLI subcommand in `crates/tyr/src/cli.rs` and its text rendering in
+   `render.rs`. The test `every_operation_has_a_command` fails until you do.
+4. Add a requirement and tests, as tyr items.
+
+### Add a frontend
+
+A frontend depends on `tyr-core` only:
+
+```rust
+use tyr_core::api::{Access, Workspace, ops};
+
+let mut ws = Workspace::open(dir, Access::ReadOnly)?.at_root();
+let op = ops::find("list")?;
+let out = op.run(&mut ws, serde_json::json!({"type": ["sw_req"], "full": true}))?;
+let json = out.to_json();
+```
+
+Generic frontends (MCP, REST) iterate over `ops::operations()` and use the schemas; rich
+frontends (CLI, TUI) call the typed functions. Errors carry an `ErrorKind` to map to the
+frontend's conventions (see the table below).
+
+### Add a file format
+
+| Kind of format | What to do |
+|---|---|
+| A comment-based language, for one project | Declare it in `tyr-model.yaml`: `files: - {name: vhdl, extensions: [.vhd], comments: {line: ["--"], block: [["/*", "*/"]], strings: ['"']}}`. No code change. |
+| A comment-based language, built in | Add one `CommentSpec` entry to `formats::comment::builtin_specs()` and a row to the README table. The conformance tests cover it automatically. |
+| A language whose strings need special lexing | Add a `StringRule` variant and its lexer function in `formats/comment.rs`. |
+| Anything else (a structured format) | Implement `formats::Format` (`views` and `layout`) and add it to `Registry::builtin()`. It must pass the conformance tests. |
+
+## Error kinds
+
+Operations return `tyr_core::Error { kind, message }`. Frontends map the kind:
+
+| `ErrorKind` | JSON name | Meaning | CLI | MCP | HTTP (REST) |
+|---|---|---|---|---|---|
+| `NotFound` | `not-found` | No item, file or operation by that name | exit 2 | tool error with kind | 404 |
+| `Ambiguous` | `ambiguous` | A reference matches several items | exit 2 | tool error with kind | 409 |
+| `InvalidInput` | `invalid-input` | Malformed argument, unknown name, bad query | exit 2 | tool error with kind | 400 |
+| `NotAllowed` | `not-allowed` | The model forbids it (file type, path, link) | exit 2 | tool error with kind | 422 |
+| `Conflict` | `conflict` | Duplicate unique value, file changed underneath | exit 2 | tool error with kind | 409 |
+| `ReadOnly` | `read-only` | Write requested on a read-only workspace | exit 2 | tool error with kind | 403 |
+| `Model` | `model` | The model file is missing or invalid | exit 2 | tool error with kind | 500 |
+| `Io` | `io` | Reading or writing a file failed | exit 2 | tool error with kind | 500 |
+| `Internal` | `internal` | A bug in tyr | exit 2 | tool error with kind | 500 |
+
+`tyr check` exits with 1 when the project has errors; that is a result, not an `Error`.
+The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnostics.md).
+
+## Platform rules
+
+- The core has no terminal or OS-specific code; terminal width and colours live in the
+  binary.
+- Paths in items, diagnostics and JSON are project-relative with `/`.
+- Line endings (LF or CRLF) and a BOM are kept on edit.
+- Writes are atomic: a temporary file in the same directory, then a rename.
+- tyr does not need git; it only reads `.gitignore` files.
+- CI builds and tests on Linux, macOS and Windows, and builds the slim CLI.
+
+## Extension points kept open
+
+These are not built, but every change must keep them possible:
+
+- **Suspect links** ([ADR 0006](adr/0006-suspect-links.md)): a link will carry a
+  fingerprint of its target's text, and `check` will flag links whose target changed.
+  To keep this possible, edits keep unknown attributes on every tag, item text is
+  normalized only in `formats::clean_block`, and diagnostic codes stay an enum.
+- **Long-running frontends**: see the next section.
+
+## Long-running frontends (designed, not built)
+
+The CLI rescans per command and the MCP server per call, which is fast enough for those.
+A long-running server (REST, LSP) will need the following, built when the first such
+frontend arrives:
+
+- **Incremental refresh.** `Workspace` keeps a fingerprint (modification time, size) and
+  the `FileScan` of each file. `refresh()` re-reads only changed files (scanning is already
+  per file) and swaps in a new `Arc<Snapshot>`. Readers holding the old snapshot are not
+  disturbed.
+- **One writer at a time.** A mutex in the process and a lock file across processes.
+- **Optimistic concurrency.** Edits take an optional expected content hash of the file and
+  fail with `Conflict` if it changed, so clients do not overwrite each other.
+- **Sync core.** The core stays synchronous. Async servers call it via `spawn_blocking`.
+  File watching (`notify`) and change events live in the frontend.
+- **Storage abstraction only when needed.** A `Store` trait (list, read, write) in front
+  of `ignore` and `std::fs` is added only when a non-filesystem backend (a git revision,
+  WASM in a browser) becomes real.
+- **REST mapping.** Routes come from the operations registry (`GET /ops/{name}` for read
+  operations, `POST` for writes, schemas from `tyr schema`). Status codes come from the
+  error-kind table above, and `Access` comes from authentication.

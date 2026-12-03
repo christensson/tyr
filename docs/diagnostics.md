@@ -1,0 +1,35 @@
+# Diagnostic codes
+
+Every problem `tyr check` reports has one of these codes, shown as `severity[code]` in text and as `code` in JSON. Codes are stable: scripts and CI may match on them.
+
+This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, run `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference`.
+
+| Code | Meaning |
+|---|---|
+| `not-utf8` | The file is not valid UTF-8 and was skipped. |
+| `unreadable` | The file could not be read. |
+| `malformed-tag` | A tyr tag is not well formed: an attribute without a quoted value, a missing '>', or a node lacking a required attribute. |
+| `nested-item` | An item starts inside another item, usually because the earlier one lacks its closing tag. |
+| `stray-close` | A closing tag has no matching opening tag. |
+| `unterminated-node` | A &lt;tyr-link> or &lt;tyr-field> is neither self-closing nor closed. |
+| `outside-item` | A &lt;tyr-link> or &lt;tyr-field> is not inside an item. |
+| `unterminated-item` | An item has no closing tag. |
+| `tag-style` | An item in Markdown uses the other tag style than the model's `tags` setting; `tyr check --fix` rewrites it. |
+| `missing-id` | An item has no id; `tyr check --fix` assigns one. |
+| `invalid-id` | An item's id is not a UUID. |
+| `duplicate-id` | Two items have the same id. |
+| `missing-type` | An item has no type attribute. |
+| `unknown-item-type` | An item's type is not defined in the model. |
+| `file-type-not-allowed` | The model does not allow this item type in this kind of file. |
+| `path-not-allowed` | The model does not allow this item type at this path. |
+| `duplicate-field` | A field is given more than once on an item. |
+| `unknown-field` | A field is not defined for the item's type. |
+| `invalid-field-value` | A field value does not match its type: not a number, out of range, not one of the enum values, or not matching the pattern. |
+| `duplicate-unique-value` | Two items share the value of a field that must be unique. |
+| `missing-field` | A required field is missing. |
+| `duplicate-link` | The same link is written twice on an item. |
+| `unknown-link-type` | A link's type is not defined in the model. |
+| `dangling-link` | A link points to an id that no item has. |
+| `link-not-allowed` | The model does not allow this link type between these item types. |
+| `missing-incoming-link` | A link rule requires the item to have an incoming link of a type that it lacks. |
+| `missing-outgoing-link` | A link rule requires the item to have an outgoing link of a type that it lacks. |

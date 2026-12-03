@@ -1140,4 +1140,45 @@ mod tests {
             text(d.path())
         );
     }
+
+    /// <tyr-item id="16e23514-55f1-479f-bc9c-4ce580d52df7" type="unittest">
+    /// Attributes tyr does not know survive every edit: tag-style conversion both ways,
+    /// adding and removing other links, in Markdown and in code comments.
+    /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"/>
+    /// </tyr-item>
+    #[test]
+    fn unknown_attributes_are_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let (visible, hidden) = (model(d.path()), hidden_model(d.path()));
+        let kept = format!("<tyr-link type=\"refines\" target=\"{B}\" reviewed=\"sha256:ab\"/>");
+        let p = d.path().join("reqs.md");
+        std::fs::write(
+            &p,
+            format!("<tyr-item id=\"{A}\" type=\"req\" origin=\"x\">\n\nText\n\n{kept}\n<tyr-link type=\"refines\" target=\"{C}\"/>\n\n</tyr-item>\n"),
+        )
+        .unwrap();
+        let has = |p: &Path| {
+            let t = std::fs::read_to_string(p).unwrap();
+            assert!(t.contains(&kept) && t.contains("origin=\"x\""), "{t}");
+        };
+        convert_tags(&visible, &p).unwrap();
+        has(&p);
+        remove_link(&visible, &p, A, None, C).unwrap();
+        has(&p);
+        add_link(&visible, &p, A, "verifies", C).unwrap();
+        has(&p);
+        convert_tags(&hidden, &p).unwrap();
+        has(&p);
+
+        let r = d.path().join("t.rs");
+        std::fs::write(
+            &r,
+            format!("// <tyr-item id=\"{A}\" type=\"test\" origin=\"x\">\n// Text\n// {kept}\n// <tyr-link type=\"refines\" target=\"{C}\"/>\n// </tyr-item>\n"),
+        )
+        .unwrap();
+        remove_link(&visible, &r, A, None, C).unwrap();
+        has(&r);
+        add_link(&visible, &r, A, "verifies", C).unwrap();
+        has(&r);
+    }
 }

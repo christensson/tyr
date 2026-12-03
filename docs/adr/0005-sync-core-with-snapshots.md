@@ -1,0 +1,24 @@
+# ADR 0005: Synchronous core with immutable snapshots
+
+Status: accepted (2026-12); incremental refresh is designed, not built
+
+## Context
+
+Each CLI command and each MCP call rescans the project. That is fast enough there; a
+long-running server would want incremental updates and safe concurrent reads. Making the
+core async would force a runtime on every frontend.
+
+## Decision
+
+The core stays synchronous. Scanned state is an immutable `Snapshot` (project and graph)
+behind an `Arc`, which a `Workspace` replaces as a whole on `refresh()`. Async frontends
+call the core through `spawn_blocking`. Incremental refresh (per-file fingerprints), a
+single-writer lock and optimistic concurrency with content hashes are added when the first
+long-running frontend is built (see "Long-running frontends" in `docs/architecture.md`).
+
+## Consequences
+
+- Readers can share a snapshot across threads while a refresh builds the next one.
+- No async runtime in `tyr-core`.
+- Item indices (`usize`) are valid only within one snapshot. A stable `ItemId` type is
+  deferred until a frontend keeps references across refreshes.

@@ -49,3 +49,15 @@
 `<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>`
 
 `</tyr-item>`
+
+`<tyr-item id="5fdfffaf-15fb-4009-a19d-654e1d2aed0f" type="sw-req" status="implemented">`
+
+### Documented diagnostic codes
+
+Every diagnostic shall carry a stable code (such as `dangling-link`) that scripts may match on, and `docs/diagnostics.md` shall list every code with a one-sentence explanation.
+
+`<tyr-field name="key">SW-CHECK-5</tyr-field>`
+
+`<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>`
+
+`</tyr-item>`

@@ -224,13 +224,14 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr init` | Create a starter `tyr-model.yaml` in the current directory. |
 | `tyr check [--fix]` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one and rewrites Markdown tags in the model's tag style. |
 | `tyr stats` | Counts per item and link type, and coverage of each `require_*` rule with the uncovered items. |
-| `tyr list [QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM]` | List items. Flags and query are combined with AND. |
+| `tyr list [QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full]` | List items. Flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. |
 | `tyr show ITEM` | Fields, text, and links in both directions. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]…` | Tree of upstream and downstream items. |
 | `tyr create TYPE [FILE] [--title T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]…` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link, written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
 | `tyr model` | The model as tyr understands it. |
+| `tyr schema [OPERATION]` | The operations of tyr's API with the JSON Schemas of their arguments and results: what `--format json`, the MCP tools and other frontends exchange. |
 | `tyr tui [--id ITEM]` | Terminal UI. |
 | `tyr mcp [--readonly]` | MCP server on stdin/stdout. |
 | `tyr completions SHELL` | Shell completion script. |
@@ -238,6 +239,10 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 Global options: `-C DIR` (run as if started in DIR), `--format text|json` (every read
 command, and create/link/unlink, can emit JSON), `--color auto|always|never` (`NO_COLOR` is
 honoured).
+
+**JSON output.** Every JSON result is an object, the same from `--format json` and from the
+MCP tools, and described by `tyr schema`. `tyr list --format json` returns
+`{"items": [...]}`; before version 0.2 it printed a bare array.
 
 **Link type inference.** LINKTYPE can be left out of `link` and `create -l` when only one
 link type is allowed between the two item types, or when exactly one of the allowed types
@@ -312,9 +317,11 @@ a pane below (or beside it: press `s`). Upstream and downstream follow each link
 
 `tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants:
 `tyr_model`, `tyr_check`, `tyr_stats`, `tyr_list`, `tyr_show`, `tyr_trace`, and the write
-tools `tyr_create`, `tyr_link`, `tyr_unlink`, `tyr_assign_ids`. With `--readonly` only the
-read tools are offered. Every call rescans the project; write tools refuse paths outside the
-project root.
+tools `tyr_create`, `tyr_link`, `tyr_unlink`, `tyr_assign_ids`. The tools are generated from
+tyr's operations registry, with the schemas `tyr schema` prints. With `--readonly` only the
+read tools are offered and write calls fail. Every call rescans the project; write tools
+refuse paths outside the project root. A failed call is a tool error whose structured
+content is `{"error": {"kind": "not-found", "message": "..."}}`.
 
 For Claude Code:
 
@@ -345,10 +352,20 @@ the style (visible or plain) of the item it is added to.
 
 ## Development
 
+The workspace has two crates: `crates/tyr-core`, the library with all of tyr's logic and
+its API, and `crates/tyr`, the `tyr` binary with the CLI, TUI and MCP frontends (the TUI and
+MCP server are the default cargo features `tui` and `mcp`). See
+[docs/architecture.md](docs/architecture.md) for the design, how to add an operation, a
+frontend or a file format, and [docs/adr/](docs/adr/) for the decisions behind it.
+Diagnostic codes are listed in [docs/diagnostics.md](docs/diagnostics.md).
+
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
+cargo build -p tyr --no-default-features   # CLI only
 ```
 
-CI runs these on Linux, macOS and Windows.
+CI runs these on Linux, macOS and Windows. tyr's own requirements are tyr items under
+`reqs/`, and every test is an item that verifies one: `tyr check` and `tyr stats` must stay at
+100 % coverage.
