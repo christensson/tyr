@@ -1,0 +1,61 @@
+# tyr's own requirements model: stakeholder requirements are refined into software
+# requirements, which unit and integration tests verify. See reqs/ and `tyr stats`.
+name: tyr
+version: 1
+
+field_types:
+  - name: stk_key
+    type: pattern
+    regex: 'STK-\d+'
+  - name: sw_key
+    type: pattern
+    regex: 'SW-[A-Z]+-\d+'
+  - name: priority
+    type: enum
+    values: [must, should, could]
+  - name: status
+    type: enum
+    values: [draft, approved, implemented]
+
+items:
+  - name: stakeholder-req
+    files: [markdown]
+    paths: [reqs/stakeholder/**]
+    template: reqs/templates/stakeholder-req.md.j2
+    fields:
+      - {name: key, type: stk_key, required: true, unique: true, show: true}
+      - {name: priority, type: priority, required: true}
+  - name: sw-req
+    files: [markdown]
+    paths: [reqs/sw/**]
+    template: reqs/templates/sw-req.md.j2
+    fields:
+      - {name: key, type: sw_key, required: true, unique: true, show: true}
+      - {name: status, type: status}
+  - name: unittest
+    files: [rust]
+    paths: [src/**]
+  - name: integrationtest
+    files: [rust]
+    paths: [tests/**]
+
+links:
+  # A software requirement refines a stakeholder requirement or a parent software
+  # requirement. The target is upstream.
+  - name: refines
+    from: sw-req
+    to: [stakeholder-req, sw-req]
+    direction: up
+  # Same link, stated again for coverage: every stakeholder requirement is refined.
+  - name: refines
+    from: sw-req
+    to: stakeholder-req
+    direction: up
+    require_incoming: true
+  # Tests verify software requirements: every sw-req is verified, every test verifies one.
+  - name: verifies
+    from: [unittest, integrationtest]
+    to: sw-req
+    direction: up
+    require_incoming: true
+    require_outgoing: true
