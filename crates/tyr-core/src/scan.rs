@@ -4,30 +4,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use anyhow::Result;
+use crate::Result;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::model::{MODEL_NAMES, Model, TagStyle};
+pub use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
+use crate::model::{MODEL_NAMES, Model};
 use crate::parse::{self, RawItem};
 use crate::syntax;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Severity {
-    Error,
-    Warning,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct Diagnostic {
-    pub file: String,
-    pub line: usize,
-    pub col: usize,
-    pub severity: Severity,
-    pub code: &'static str,
-    pub message: String,
-}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Link {
@@ -73,6 +57,9 @@ pub struct Item {
     pub data: String,
     pub title: String,
     pub terminated: bool,
+    /// For a Markdown item whose tags can be rewritten: whether they are visible (code
+    /// spans) rather than plain. `None` for other items.
+    pub visible_tags: Option<bool>,
     /// Shortest unique prefix of the id (at least 8 characters), set after the scan.
     pub short: String,
 }
@@ -198,34 +185,10 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                     line: fl,
                     col: fc,
                     severity: Severity::Error,
-                    code: "malformed-tag",
+                    code: Code::MalformedTag,
                     message: "<tyr-field> has no name attribute".into(),
                 }),
             }
-        }
-        if ft.syntax == crate::model::Syntax::Markdown
-            && raw.visible(text) != (ft.tags == TagStyle::Visible)
-            && raw.convertible(text)
-        {
-            diagnostics.push(Diagnostic {
-                file: rel.to_string(),
-                line,
-                col,
-                severity: Severity::Warning,
-                code: "tag-style",
-                message: match ft.tags {
-                    TagStyle::Visible => {
-                        "tags are plain, so rendered Markdown does not show them; \
-                        `tyr check --fix` writes them as `code spans` (files: tags: visible)"
-                            .into()
-                    }
-                    TagStyle::Hidden => {
-                        "tags are `code spans`, but the model asks for plain tags; \
-                        `tyr check --fix` rewrites them (files: tags: hidden)"
-                            .into()
-                    }
-                },
-            });
         }
         let mut links = Vec::new();
         for l in &raw.links {
@@ -242,7 +205,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                     line: ll,
                     col: lc,
                     severity: Severity::Error,
-                    code: "malformed-tag",
+                    code: Code::MalformedTag,
                     message: "<tyr-link> needs both a type and a target attribute".into(),
                 }),
             }
@@ -285,6 +248,9 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             data: raw.data.clone(),
             title,
             terminated: raw.close.is_some(),
+            // Only Markdown items have a tag style; check.rs compares it with the model.
+            visible_tags: (ft.syntax == crate::model::Syntax::Markdown && raw.convertible(text))
+                .then(|| raw.visible(text)),
             short: String::new(),
         });
     }
@@ -371,7 +337,7 @@ impl Project {
                         line: 1,
                         col: 1,
                         severity: Severity::Warning,
-                        code: "not-utf8",
+                        code: Code::NotUtf8,
                         message: "file is not valid UTF-8 and was skipped".into(),
                     }),
                     Err(e) => errors.lock().unwrap().push(Diagnostic {
@@ -379,7 +345,7 @@ impl Project {
                         line: 1,
                         col: 1,
                         severity: Severity::Warning,
-                        code: "unreadable",
+                        code: Code::Unreadable,
                         message: format!("cannot read file: {e}"),
                     }),
                 }
@@ -433,8 +399,4 @@ pub fn assign_short_ids(items: &mut [Item]) {
             it.short = it.id.get(..l).unwrap_or(&it.id).to_string();
         }
     }
-}
-
-pub fn sort_diagnostics(d: &mut [Diagnostic]) {
-    d.sort_by(|a, b| (&a.file, a.line, a.col).cmp(&(&b.file, b.line, b.col)));
 }

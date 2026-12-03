@@ -1,0 +1,351 @@
+//! Building a [`Model`] from its written form: defaults, references and value checks.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use globset::{Glob, GlobSetBuilder};
+use regex::Regex;
+
+use super::raw::*;
+use super::*;
+use crate::{Result, bail, err};
+
+fn builtin_files() -> Vec<FileType> {
+    let ft = |name: &str, syntax, ext: &[&str]| FileType {
+        name: name.to_string(),
+        syntax,
+        extensions: ext.iter().map(|e| e.to_string()).collect(),
+        tags: TagStyle::default(),
+    };
+    vec![
+        ft("markdown", Syntax::Markdown, &[".md"]),
+        ft("cpp", Syntax::Cpp, &[".cpp", ".cc", ".cxx", ".h", ".hpp"]),
+        ft("py", Syntax::Py, &[".py"]),
+        ft("js", Syntax::Js, &[".js", ".mjs"]),
+        ft("ts", Syntax::Ts, &[".ts", ".tsx"]),
+        ft("rust", Syntax::Rust, &[".rs"]),
+    ]
+}
+
+fn is_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
+    let no = |present: bool, key: &str| -> Result<()> {
+        if present {
+            bail!(
+                Model,
+                "{what}: '{key}' is not valid for type '{}'",
+                raw.kind
+            );
+        }
+        Ok(())
+    };
+    let has_range = raw.min.is_some() || raw.max.is_some();
+    let kind = match raw.kind.as_str() {
+        "string" | "bool" => {
+            no(raw.values.is_some(), "values")?;
+            no(has_range, "min/max")?;
+            no(raw.regex.is_some(), "regex")?;
+            if raw.kind == "string" {
+                FieldKind::String
+            } else {
+                FieldKind::Bool
+            }
+        }
+        "int" | "float" => {
+            no(raw.values.is_some(), "values")?;
+            no(raw.regex.is_some(), "regex")?;
+            if let (Some(a), Some(b)) = (raw.min, raw.max)
+                && a > b
+            {
+                bail!(Model, "{what}: min ({a}) is greater than max ({b})");
+            }
+            if raw.kind == "int" {
+                let int = |v: Option<f64>, key: &str| -> Result<Option<i64>> {
+                    match v {
+                        Some(v) if v.fract() != 0.0 => {
+                            bail!(Model, "{what}: {key} must be a whole number for type 'int'")
+                        }
+                        Some(v) => Ok(Some(v as i64)),
+                        None => Ok(None),
+                    }
+                };
+                FieldKind::Int {
+                    min: int(raw.min, "min")?,
+                    max: int(raw.max, "max")?,
+                }
+            } else {
+                FieldKind::Float {
+                    min: raw.min,
+                    max: raw.max,
+                }
+            }
+        }
+        "enum" => {
+            no(has_range, "min/max")?;
+            no(raw.regex.is_some(), "regex")?;
+            let values = raw.values.clone().unwrap_or_default();
+            if values.is_empty() {
+                bail!(Model, "{what}: an enum needs a non-empty 'values' list");
+            }
+            FieldKind::Enum(values)
+        }
+        "pattern" => {
+            no(raw.values.is_some(), "values")?;
+            no(has_range, "min/max")?;
+            let src = raw
+                .regex
+                .as_deref()
+                .ok_or_else(|| err!(Model, "{what}: a pattern needs a 'regex'"))?;
+            let re = Regex::new(&format!("^(?:{src})$"))
+                .map_err(|e| err!(Model, "{what}: invalid regex: {e}"))?;
+            FieldKind::Pattern(re)
+        }
+        other => bail!(
+            Model,
+            "{what}: unknown type '{other}' (expected string, int, float, bool, enum or pattern)"
+        ),
+    };
+    Ok(kind)
+}
+
+impl Model {
+    pub fn from_str(text: &str, root: &Path, model_path: &Path) -> Result<Model> {
+        // YAML 1.2 booleans: `yes`, `no`, `y`, `on` stay strings (enum values often use them).
+        let opts = serde_saphyr::options! { strict_booleans: true };
+        let raw: RawModel =
+            serde_saphyr::from_str_with_options(text, opts).map_err(|e| err!(Model, "{e}"))?;
+
+        // File types: built-ins, overridden or extended by the model.
+        let mut files = builtin_files();
+        let mut seen = BTreeSet::new();
+        for f in raw.files {
+            if !seen.insert(f.name.clone()) {
+                bail!(Model, "files: '{}' is defined twice", f.name);
+            }
+            let builtin = files.iter().find(|x| x.name == f.name).cloned();
+            let syntax = match (&f.syntax, &builtin) {
+                (Some(name), _) => Syntax::parse(name).ok_or_else(|| {
+                    err!(Model,
+                        "files '{}': unknown syntax '{name}' (expected markdown, cpp, py, js, ts or rust)",
+                        f.name
+                    )
+                })?,
+                (None, Some(b)) => b.syntax,
+                (None, None) => bail!(Model, "files '{}': 'syntax' is missing", f.name),
+            };
+            let raw_ext = match (&f.extensions, &builtin) {
+                (Some(e), _) => e.clone(),
+                // Same syntax as the built-in: keep its extensions.
+                (None, Some(b)) if b.syntax == syntax => b.extensions.clone(),
+                (None, _) => bail!(Model, "files '{}': 'extensions' is missing", f.name),
+            };
+            if raw_ext.is_empty() {
+                bail!(Model, "files '{}': 'extensions' is empty", f.name);
+            }
+            let tags = match f.tags.as_deref() {
+                None => TagStyle::default(),
+                Some(_) if syntax != Syntax::Markdown => {
+                    bail!(Model, "files '{}': 'tags' only applies to markdown", f.name)
+                }
+                Some("visible") => TagStyle::Visible,
+                Some("hidden") => TagStyle::Hidden,
+                Some(other) => bail!(
+                    Model,
+                    "files '{}': unknown tags '{other}' (expected visible or hidden)",
+                    f.name
+                ),
+            };
+            let extensions = raw_ext
+                .iter()
+                .map(|e| {
+                    let e = e.to_lowercase();
+                    if e.starts_with('.') {
+                        e
+                    } else {
+                        format!(".{e}")
+                    }
+                })
+                .collect();
+            let ft = FileType {
+                name: f.name,
+                syntax,
+                extensions,
+                tags,
+            };
+            match files.iter_mut().find(|x| x.name == ft.name) {
+                Some(existing) => *existing = ft,
+                None => files.push(ft),
+            }
+        }
+
+        // Named field types.
+        let mut named: Vec<(String, FieldKind)> = Vec::new();
+        for ft in &raw.field_types {
+            let name = ft
+                .name
+                .clone()
+                .ok_or_else(|| err!(Model, "field_types: an entry has no 'name'"))?;
+            if ["string", "int", "float", "bool", "enum", "pattern"].contains(&name.as_str()) {
+                bail!(Model, "field_types: '{name}' is a built-in type name");
+            }
+            if named.iter().any(|(n, _)| *n == name) {
+                bail!(Model, "field_types: '{name}' is defined twice");
+            }
+            let kind = build_kind(ft, &format!("field_types '{name}'"))?;
+            named.push((name, kind));
+        }
+
+        // Items.
+        let mut items: Vec<ItemType> = Vec::new();
+        for it in raw.items {
+            let what = format!("items '{}'", it.name);
+            if !is_name(&it.name) {
+                bail!(
+                    Model,
+                    "{what}: not a valid name (letters, digits, '_', '-', '.')"
+                );
+            }
+            if items.iter().any(|x| x.name == it.name) {
+                bail!(Model, "{what}: defined twice");
+            }
+            let item_files = it.files.into_vec();
+            for f in &item_files {
+                if !files.iter().any(|x| x.name == *f) {
+                    bail!(Model, "{what}: unknown file type '{f}'");
+                }
+            }
+            let paths = it.paths.into_vec();
+            let path_set = if paths.is_empty() {
+                None
+            } else {
+                let mut b = GlobSetBuilder::new();
+                for p in &paths {
+                    b.add(Glob::new(p).map_err(|e| err!(Model, "{what}: invalid path glob: {e}"))?);
+                }
+                Some(b.build().map_err(|e| err!(Model, "{what}: {e}"))?)
+            };
+            let template = match it.template {
+                Some(t) => {
+                    let p = root.join(&t);
+                    if !p.is_file() {
+                        bail!(
+                            Model,
+                            "{what}: template '{t}' not found (looked for {})",
+                            p.display()
+                        );
+                    }
+                    Some(p)
+                }
+                None => None,
+            };
+            let mut fields: Vec<FieldDef> = Vec::new();
+            for f in it.fields {
+                let fwhat = format!("{what} field '{}'", f.name);
+                if !is_name(&f.name) {
+                    bail!(
+                        Model,
+                        "{fwhat}: not a valid name (letters, digits, '_', '-', '.')"
+                    );
+                }
+                if RESERVED_FIELD_NAMES.contains(&f.name.as_str()) {
+                    bail!(Model, "{fwhat}: the name is reserved");
+                }
+                if fields.iter().any(|x| x.name == f.name) {
+                    bail!(Model, "{fwhat}: defined twice");
+                }
+                let kind = match &f.kind {
+                    RawTypeRef::Inline(raw) => build_kind(raw, &fwhat)?,
+                    RawTypeRef::Name(n) => match named.iter().find(|(name, _)| name == n) {
+                        Some((_, k)) => k.clone(),
+                        None => match n.as_str() {
+                            "string" => FieldKind::String,
+                            "bool" => FieldKind::Bool,
+                            "int" => FieldKind::Int {
+                                min: None,
+                                max: None,
+                            },
+                            "float" => FieldKind::Float {
+                                min: None,
+                                max: None,
+                            },
+                            "enum" | "pattern" => bail!(
+                                Model,
+                                "{fwhat}: '{n}' needs parameters; define it under field_types or inline"
+                            ),
+                            _ => bail!(Model, "{fwhat}: unknown type '{n}'"),
+                        },
+                    },
+                };
+                fields.push(FieldDef {
+                    name: f.name,
+                    kind,
+                    required: f.required,
+                    unique: f.unique,
+                    show: f.show,
+                });
+            }
+            items.push(ItemType {
+                name: it.name,
+                files: item_files,
+                paths,
+                path_set,
+                template,
+                fields,
+            });
+        }
+        if items.is_empty() {
+            bail!(Model, "the model defines no items");
+        }
+
+        // Links.
+        let mut links = Vec::new();
+        for l in raw.links {
+            let what = format!("links '{}'", l.name);
+            if !is_name(&l.name) {
+                bail!(
+                    Model,
+                    "{what}: not a valid name (letters, digits, '_', '-', '.')"
+                );
+            }
+            let from = l.from.into_vec();
+            let to = l.to.into_vec();
+            for t in from.iter().chain(to.iter()) {
+                if !items.iter().any(|i| i.name == *t) {
+                    bail!(Model, "{what}: unknown item type '{t}'");
+                }
+            }
+            let direction = match l.direction.as_deref() {
+                None | Some("up") => Direction::Up,
+                Some("down") => Direction::Down,
+                Some(other) => bail!(
+                    Model,
+                    "{what}: direction must be 'up' or 'down', not '{other}'"
+                ),
+            };
+            links.push(LinkRule {
+                name: l.name,
+                from,
+                to,
+                direction,
+                require_incoming: l.require_incoming,
+                require_outgoing: l.require_outgoing,
+            });
+        }
+
+        Ok(Model {
+            name: raw.name,
+            root: root.to_path_buf(),
+            model_path: model_path.to_path_buf(),
+            files,
+            items,
+            links,
+        })
+    }
+}

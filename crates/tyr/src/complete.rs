@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use clap_complete::engine::CompletionCandidate;
 
-use tyr_core::commands::Session;
+use tyr_core::api::{Access, Workspace};
 use tyr_core::model::{FieldKind, Model};
 
 /// Words typed so far, after the `--` that clap_complete's shell scripts insert, without the
@@ -74,8 +74,8 @@ fn positionals_after(words: &[String], sub: &str, opts_with_value: &[&str]) -> V
 
 const GLOBAL_OPTS: [&str; 3] = ["-C", "--format", "--color"];
 
-fn session() -> Option<Session> {
-    Session::load(&start_dir(&typed_words())).ok()
+fn ws() -> Option<Workspace> {
+    Workspace::open(&start_dir(&typed_words()), Access::ReadOnly).ok()
 }
 
 fn model() -> Option<Model> {
@@ -95,9 +95,9 @@ fn filter(current: &OsStr, c: Vec<CompletionCandidate>) -> Vec<CompletionCandida
 }
 
 /// Item references: unique keys and short ids, each described by type and title.
-fn item_candidates(s: &Session, only: Option<&[usize]>) -> Vec<CompletionCandidate> {
+fn item_candidates(s: &Workspace, only: Option<&[usize]>) -> Vec<CompletionCandidate> {
     let mut out = Vec::new();
-    let all: Vec<usize> = (0..s.project.items.len()).collect();
+    let all: Vec<usize> = (0..s.project().items.len()).collect();
     for &i in only.unwrap_or(&all) {
         let sum = s.summary(i);
         if sum.id.is_empty() {
@@ -117,7 +117,7 @@ fn item_candidates(s: &Session, only: Option<&[usize]>) -> Vec<CompletionCandida
 }
 
 pub fn items(current: &OsStr) -> Vec<CompletionCandidate> {
-    let Some(s) = session() else {
+    let Some(s) = ws() else {
         return Vec::new();
     };
     filter(current, item_candidates(&s, None))
@@ -202,11 +202,11 @@ fn complete_field(
 
 /// `--link` for `create`: `LINKTYPE=` and, after it, items; or items directly.
 pub fn create_links(current: &OsStr) -> Vec<CompletionCandidate> {
-    let Some(s) = session() else {
+    let Some(s) = ws() else {
         return Vec::new();
     };
     let cur = current.to_string_lossy();
-    let m = &s.project.model;
+    let m = &s.project().model;
     let words = typed_words();
     let pos = positionals_after(
         &words,
@@ -220,7 +220,7 @@ pub fn create_links(current: &OsStr) -> Vec<CompletionCandidate> {
     let from_type = pos.first().cloned().unwrap_or_default();
     let mut out = Vec::new();
     if let Some((lt, _)) = cur.split_once('=') {
-        let targets: Vec<usize> = (0..s.project.items.len())
+        let targets: Vec<usize> = (0..s.project().items.len())
             .filter(|&i| m.link_rule(lt, &from_type, &s.item(i).item_type).is_some())
             .collect();
         for c in item_candidates(&s, Some(&targets)) {
@@ -258,13 +258,13 @@ pub fn unlink_args(current: &OsStr) -> Vec<CompletionCandidate> {
 }
 
 fn link_like(current: &OsStr, sub: &str) -> Vec<CompletionCandidate> {
-    let Some(s) = session() else {
+    let Some(s) = ws() else {
         return Vec::new();
     };
     let words = typed_words();
     let pos = positionals_after(&words, sub, &GLOBAL_OPTS);
-    let m = &s.project.model;
-    let items = &s.project.items;
+    let m = &s.project().model;
+    let items = &s.project().items;
     let out = match pos.as_slice() {
         [] => item_candidates(&s, None),
         [from, rest @ ..] => {
@@ -278,7 +278,7 @@ fn link_like(current: &OsStr, sub: &str) -> Vec<CompletionCandidate> {
             }
             // Candidate targets.
             let targets: Vec<usize> = if sub == "unlink" {
-                s.graph.outgoing[f]
+                s.graph().outgoing[f]
                     .iter()
                     .filter(|e| {
                         typed_link

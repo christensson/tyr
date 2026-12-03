@@ -113,3 +113,12 @@ As a team member, I need the tool to work the same on Linux, macOS and Windows, 
 
 `</tyr-item>`
 
+`<tyr-item id="395de277-7eab-4559-88c5-5ad8f7e91057" type="stakeholder-req" priority="should">`
+
+### New frontends without changing the core
+
+As a maintainer, I need the requirements data available to new kinds of clients, such as a REST service or another user interface, through one library interface, so that a new frontend is added without changing how requirements are read, checked or edited.
+
+`<tyr-field name="key">STK-12</tyr-field>`
+
+`</tyr-item>`

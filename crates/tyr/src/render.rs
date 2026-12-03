@@ -3,14 +3,14 @@
 //! Results are plain data in tyr-core; how they read as text is a frontend concern.
 
 use anstyle::{AnsiColor, Style};
-use tyr_core::commands::ItemSummary;
-use tyr_core::commands::check::CheckResult;
-use tyr_core::commands::create::CreateResult;
-use tyr_core::commands::link::LinkResult;
-use tyr_core::commands::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
-use tyr_core::commands::stats::StatsResult;
+use tyr_core::api::ItemSummary;
+use tyr_core::api::check::CheckResult;
+use tyr_core::api::create::CreateResult;
+use tyr_core::api::link::LinkResult;
+use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
+use tyr_core::api::stats::StatsResult;
+use tyr_core::diagnostic::Severity;
 use tyr_core::graph::value_text;
-use tyr_core::scan::Severity;
 
 /// A result that can be shown as text.
 pub trait Text {
@@ -179,7 +179,8 @@ impl LinkText for LinkResult {
 
 impl Text for ListResult {
     fn text(&self, s: &Styles) -> String {
-        let rows = &self.items;
+        let rows: Vec<&tyr_core::api::ItemSummary> =
+            self.items.iter().map(|i| &i.summary).collect();
         let width = |t: &str| t.chars().count();
         let pad = |t: &str, w: usize| " ".repeat(w.saturating_sub(width(t)));
         let kw = rows

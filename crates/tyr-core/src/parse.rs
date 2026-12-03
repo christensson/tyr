@@ -6,6 +6,7 @@
 
 use std::ops::Range;
 
+use crate::diagnostic::Code;
 use crate::syntax::{Views, clean_block};
 
 #[derive(Debug, Clone)]
@@ -73,7 +74,7 @@ impl RawItem {
 #[derive(Debug, Clone)]
 pub struct ParseIssue {
     pub offset: usize,
-    pub code: &'static str,
+    pub code: Code,
     pub message: String,
 }
 
@@ -147,7 +148,7 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
             Err(msg) => {
                 issues.push(ParseIssue {
                     offset: start,
-                    code: "malformed-tag",
+                    code: Code::MalformedTag,
                     message: msg,
                 });
                 i = after;
@@ -257,7 +258,7 @@ pub fn parse(views: &Views) -> Parsed {
                     issue(
                         &mut out,
                         tag.span.start,
-                        "nested-item",
+                        Code::NestedItem,
                         "<tyr-item> inside another item; is the previous item missing </tyr-item>?"
                             .into(),
                     );
@@ -290,7 +291,7 @@ pub fn parse(views: &Views) -> Parsed {
                 None => issue(
                     &mut out,
                     tag.span.start,
-                    "stray-close",
+                    Code::StrayClose,
                     "</tyr-item> without a matching <tyr-item>".into(),
                 ),
             },
@@ -318,7 +319,7 @@ pub fn parse(views: &Views) -> Parsed {
                             issue(
                                 &mut out,
                                 tag.span.start,
-                                "unterminated-node",
+                                Code::UnterminatedNode,
                                 format!(
                                     "{} has no {close}; write it self-closing (ending in '/>') or close it",
                                     if tag.name == TagName::Link {
@@ -337,7 +338,7 @@ pub fn parse(views: &Views) -> Parsed {
                     issue(
                         &mut out,
                         tag.span.start,
-                        "outside-item",
+                        Code::OutsideItem,
                         format!(
                             "{} outside of a <tyr-item>",
                             if tag.name == TagName::Link {
@@ -369,7 +370,7 @@ pub fn parse(views: &Views) -> Parsed {
                                 issue(
                                     &mut out,
                                     tag.span.start,
-                                    "malformed-tag",
+                                    Code::MalformedTag,
                                     "<tyr-field> has both a value attribute and text".into(),
                                 );
                             }
@@ -388,7 +389,7 @@ pub fn parse(views: &Views) -> Parsed {
             (TagName::Link | TagName::Field, true) => issue(
                 &mut out,
                 tag.span.start,
-                "stray-close",
+                Code::StrayClose,
                 "closing tag without a matching opening tag".into(),
             ),
         }
@@ -397,7 +398,7 @@ pub fn parse(views: &Views) -> Parsed {
         issue(
             &mut out,
             it.open.start,
-            "unterminated-item",
+            Code::UnterminatedItem,
             "<tyr-item> is not closed with </tyr-item>".into(),
         );
         it.body = it.open.end..s.len();
@@ -534,7 +535,7 @@ Some text with <b>html</b> and a < b.
             Syntax::Markdown,
             "<tyr-link type=\"x\" target=\"y\"/>\n<tyr-item id=1>\n</tyr-item>\n</tyr-item>\n<tyr-item id=\"a\">\n<tyr-item id=\"b\">\n",
         );
-        let codes: Vec<_> = r.issues.iter().map(|i| i.code).collect();
+        let codes: Vec<_> = r.issues.iter().map(|i| i.code.as_str()).collect();
         assert_eq!(
             codes,
             vec![

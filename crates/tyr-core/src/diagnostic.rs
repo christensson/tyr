@@ -1,0 +1,103 @@
+//! Problems found in a project: what `tyr check` reports.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct Diagnostic {
+    /// Project-relative path, with `/`.
+    pub file: String,
+    pub line: usize,
+    /// In characters, from 1.
+    pub col: usize,
+    pub severity: Severity,
+    pub code: Code,
+    pub message: String,
+}
+
+pub fn sort_diagnostics(d: &mut [Diagnostic]) {
+    d.sort_by(|a, b| (&a.file, a.line, a.col).cmp(&(&b.file, b.line, b.col)));
+}
+
+macro_rules! codes {
+    ($($variant:ident = $name:literal : $explain:literal,)*) => {
+        /// The kind of a diagnostic, stable across releases: scripts and CI may match on it.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, schemars::JsonSchema)]
+        pub enum Code {
+            $(#[serde(rename = $name)] #[doc = $explain] $variant,)*
+        }
+
+        impl Code {
+            pub const ALL: &'static [Code] = &[$(Code::$variant,)*];
+
+            pub fn as_str(self) -> &'static str {
+                match self { $(Code::$variant => $name,)* }
+            }
+
+            /// One sentence on what the code means.
+            pub fn explain(self) -> &'static str {
+                match self { $(Code::$variant => $explain,)* }
+            }
+        }
+    };
+}
+
+codes! {
+    // Reading files
+    NotUtf8 = "not-utf8": "The file is not valid UTF-8 and was skipped.",
+    Unreadable = "unreadable": "The file could not be read.",
+    // Tag structure
+    MalformedTag = "malformed-tag": "A tyr tag is not well formed: an attribute without a quoted value, a missing '>', or a node lacking a required attribute.",
+    NestedItem = "nested-item": "An item starts inside another item, usually because the earlier one lacks its closing tag.",
+    StrayClose = "stray-close": "A closing tag has no matching opening tag.",
+    UnterminatedNode = "unterminated-node": "A <tyr-link> or <tyr-field> is neither self-closing nor closed.",
+    OutsideItem = "outside-item": "A <tyr-link> or <tyr-field> is not inside an item.",
+    UnterminatedItem = "unterminated-item": "An item has no closing tag.",
+    TagStyle = "tag-style": "An item in Markdown uses the other tag style than the model's `tags` setting; `tyr check --fix` rewrites it.",
+    // Ids and types
+    MissingId = "missing-id": "An item has no id; `tyr check --fix` assigns one.",
+    InvalidId = "invalid-id": "An item's id is not a UUID.",
+    DuplicateId = "duplicate-id": "Two items have the same id.",
+    MissingType = "missing-type": "An item has no type attribute.",
+    UnknownItemType = "unknown-item-type": "An item's type is not defined in the model.",
+    FileTypeNotAllowed = "file-type-not-allowed": "The model does not allow this item type in this kind of file.",
+    PathNotAllowed = "path-not-allowed": "The model does not allow this item type at this path.",
+    // Fields
+    DuplicateField = "duplicate-field": "A field is given more than once on an item.",
+    UnknownField = "unknown-field": "A field is not defined for the item's type.",
+    InvalidFieldValue = "invalid-field-value": "A field value does not match its type: not a number, out of range, not one of the enum values, or not matching the pattern.",
+    DuplicateUniqueValue = "duplicate-unique-value": "Two items share the value of a field that must be unique.",
+    MissingField = "missing-field": "A required field is missing.",
+    // Links
+    DuplicateLink = "duplicate-link": "The same link is written twice on an item.",
+    UnknownLinkType = "unknown-link-type": "A link's type is not defined in the model.",
+    DanglingLink = "dangling-link": "A link points to an id that no item has.",
+    LinkNotAllowed = "link-not-allowed": "The model does not allow this link type between these item types.",
+    MissingIncomingLink = "missing-incoming-link": "A link rule requires the item to have an incoming link of a type that it lacks.",
+    MissingOutgoingLink = "missing-outgoing-link": "A link rule requires the item to have an outgoing link of a type that it lacks.",
+}
+
+impl std::fmt::Display for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_serialize_as_their_names() {
+        for &c in Code::ALL {
+            assert_eq!(serde_json::to_value(c).unwrap(), c.as_str());
+            assert!(!c.explain().is_empty());
+        }
+    }
+}

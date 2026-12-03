@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use anyhow::{Result, bail};
+use crate::{Result, bail};
 
 use crate::model::Direction;
 use crate::scan::{Item, Project};
@@ -155,7 +155,7 @@ impl Graph {
     pub fn resolve(&self, items: &[Item], reference: &str) -> Result<usize> {
         let r = reference.trim();
         if r.is_empty() {
-            bail!("empty item reference");
+            bail!(InvalidInput, "empty item reference");
         }
         let canon = crate::scan::canonical_id(r);
         if let Some(&i) = self.by_id.get(&canon) {
@@ -166,6 +166,7 @@ impl Graph {
                 return Ok(v[0]);
             }
             bail!(
+                Ambiguous,
                 "'{r}' is used by {} items: {}",
                 v.len(),
                 v.iter()
@@ -182,12 +183,13 @@ impl Graph {
             .map(|(_, &i)| i)
             .collect();
         match matches.len() {
-            0 => bail!("no item matches '{r}'"),
+            0 => bail!(NotFound, "no item matches '{r}'"),
             1 => Ok(matches[0]),
             n => {
                 let mut m = matches;
                 m.sort();
                 bail!(
+                    Ambiguous,
                     "'{r}' matches {n} items; give more characters: {}",
                     m.iter()
                         .take(10)

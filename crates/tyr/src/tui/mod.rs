@@ -10,10 +10,10 @@ use anyhow::{Context, Result};
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
-use tyr_core::commands::Session;
+use tyr_core::api::Workspace;
 
-pub fn run(session: Session, start: Option<&str>) -> Result<()> {
-    let mut app = App::new(session, start)?;
+pub fn run(ws: Workspace, start: Option<&str>) -> Result<()> {
+    let mut app = App::new(ws, start)?;
     let mut terminal = ratatui::init();
     let result = event_loop(&mut terminal, &mut app);
     ratatui::restore();
@@ -119,7 +119,7 @@ mod tests {
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake"),
             d.path(),
         );
-        let s = Session::load(d.path()).unwrap();
+        let s = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
         let app = App::new(s, Some("SYS-BRK-1")).unwrap();
         (d, app)
     }
@@ -138,8 +138,8 @@ mod tests {
     }
 
     fn focused_key(app: &App) -> String {
-        let it = app.session.item(app.focus.unwrap());
-        tyr_core::graph::item_key(&app.session.project, it).unwrap_or_else(|| it.title.clone())
+        let it = app.ws.item(app.focus.unwrap());
+        tyr_core::graph::item_key(app.ws.project(), it).unwrap_or_else(|| it.title.clone())
     }
 
     /// <tyr-item id="cc8ced13-6e55-4dd6-999d-e4c4995aec7e" type="unittest">
@@ -241,16 +241,18 @@ mod tests {
                 .iter()
                 .any(|e| focused_key_of(&app, e.item) == "SYS-BRK-2")
         );
-        let diags = tyr_core::check::check(&app.session.project, &app.session.graph);
+        let diags = tyr_core::check::check(app.ws.project(), app.ws.graph());
         assert!(
-            diags.iter().all(|d| d.code == "missing-incoming-link"),
+            diags
+                .iter()
+                .all(|d| d.code == tyr_core::diagnostic::Code::MissingIncomingLink),
             "{diags:?}"
         );
     }
 
     fn focused_key_of(app: &App, i: usize) -> String {
-        let it = app.session.item(i);
-        tyr_core::graph::item_key(&app.session.project, it).unwrap_or_default()
+        let it = app.ws.item(i);
+        tyr_core::graph::item_key(app.ws.project(), it).unwrap_or_default()
     }
 
     /// <tyr-item id="2bfa7be6-cb70-4c74-a205-c3f4c60ebdbf" type="unittest">

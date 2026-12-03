@@ -2,17 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::graph::{Graph, value_text};
-use crate::scan::{Diagnostic, Item, Project, Severity, sort_diagnostics};
+use crate::model::TagStyle;
+use crate::scan::{Item, Project};
 
-fn diag(
-    it: &Item,
-    line: usize,
-    col: usize,
-    sev: Severity,
-    code: &'static str,
-    msg: String,
-) -> Diagnostic {
+fn diag(it: &Item, line: usize, col: usize, sev: Severity, code: Code, msg: String) -> Diagnostic {
     Diagnostic {
         file: it.file.clone(),
         line,
@@ -39,7 +34,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 it.line,
                 it.col,
                 e,
-                "missing-id",
+                Code::MissingId,
                 "item has no id (run `tyr check --fix` to assign one)".into(),
             )),
             Some(raw) if uuid::Uuid::parse_str(raw.trim()).is_err() => out.push(diag(
@@ -47,7 +42,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 it.line,
                 it.col,
                 e,
-                "invalid-id",
+                Code::InvalidId,
                 format!("id '{raw}' is not a UUID"),
             )),
             Some(_) => {
@@ -57,7 +52,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                         it.line,
                         it.col,
                         e,
-                        "duplicate-id",
+                        Code::DuplicateId,
                         format!(
                             "id {} is also used at {}",
                             it.short_id(),
@@ -80,7 +75,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 it.line,
                 it.col,
                 e,
-                "missing-type",
+                Code::MissingType,
                 "item has no type attribute".into(),
             ));
             continue;
@@ -92,7 +87,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 it.line,
                 it.col,
                 e,
-                "unknown-item-type",
+                Code::UnknownItemType,
                 format!(
                     "unknown item type '{}' (the model defines: {})",
                     it.item_type,
@@ -107,7 +102,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 it.line,
                 it.col,
                 e,
-                "file-type-not-allowed",
+                Code::FileTypeNotAllowed,
                 format!(
                     "{} items may not be in {} files (allowed: {})",
                     def.name,
@@ -122,7 +117,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 it.line,
                 it.col,
                 e,
-                "path-not-allowed",
+                Code::PathNotAllowed,
                 format!(
                     "{} items may not be in {} (allowed: {})",
                     def.name,
@@ -139,7 +134,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                     f.line,
                     f.col,
                     e,
-                    "duplicate-field",
+                    Code::DuplicateField,
                     format!("field '{}' is given more than once", f.name),
                 ));
                 continue;
@@ -152,7 +147,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                         f.line,
                         f.col,
                         e,
-                        "unknown-field",
+                        Code::UnknownField,
                         if known.is_empty() {
                             format!(
                                 "{} items have no fields, but '{}' is given",
@@ -175,7 +170,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                             f.line,
                             f.col,
                             e,
-                            "invalid-field-value",
+                            Code::InvalidFieldValue,
                             format!("field '{}': {msg}", f.name),
                         ));
                     } else if fd.unique {
@@ -186,7 +181,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                                 f.line,
                                 f.col,
                                 e,
-                                "duplicate-unique-value",
+                                Code::DuplicateUniqueValue,
                                 format!(
                                     "field '{}' must be unique, but '{v}' is also used at {}",
                                     f.name,
@@ -208,7 +203,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                     it.line,
                     it.col,
                     e,
-                    "missing-field",
+                    Code::MissingField,
                     format!(
                         "required field '{}' ({}) is missing",
                         fd.name,
@@ -229,7 +224,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                     l.line,
                     l.col,
                     Severity::Warning,
-                    "duplicate-link",
+                    Code::DuplicateLink,
                     format!(
                         "link '{}' to {} is given more than once",
                         l.link_type,
@@ -244,7 +239,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                     l.line,
                     l.col,
                     e,
-                    "unknown-link-type",
+                    Code::UnknownLinkType,
                     format!(
                         "unknown link type '{}' (the model defines: {})",
                         l.link_type,
@@ -259,7 +254,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                     l.line,
                     l.col,
                     e,
-                    "dangling-link",
+                    Code::DanglingLink,
                     format!(
                         "link '{}' points to {}, which does not exist",
                         l.link_type, l.target
@@ -283,7 +278,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                     l.line,
                     l.col,
                     e,
-                    "link-not-allowed",
+                    Code::LinkNotAllowed,
                     format!(
                         "'{}' links from {} to {} are not allowed{}",
                         l.link_type,
@@ -306,7 +301,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
             let it = &items[i];
             let (code, msg) = if c.incoming {
                 (
-                    "missing-incoming-link",
+                    Code::MissingIncomingLink,
                     format!(
                         "needs at least one incoming '{}' link{}",
                         c.link,
@@ -315,7 +310,7 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 )
             } else {
                 (
-                    "missing-outgoing-link",
+                    Code::MissingOutgoingLink,
                     format!(
                         "needs at least one outgoing '{}' link{}",
                         c.link,
@@ -324,6 +319,31 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 )
             };
             out.push(diag(it, it.line, it.col, e, code, msg));
+        }
+    }
+
+    // Tag style
+    for it in items {
+        if let Some(tags) = wrong_tag_style(project, it) {
+            out.push(diag(
+                it,
+                it.line,
+                it.col,
+                Severity::Warning,
+                Code::TagStyle,
+                match tags {
+                    TagStyle::Visible => {
+                        "tags are plain, so rendered Markdown does not show them; \
+                        `tyr check --fix` writes them as `code spans` (files: tags: visible)"
+                            .into()
+                    }
+                    TagStyle::Hidden => {
+                        "tags are `code spans`, but the model asks for plain tags; \
+                        `tyr check --fix` rewrites them (files: tags: hidden)"
+                            .into()
+                    }
+                },
+            ));
         }
     }
 
@@ -416,6 +436,13 @@ pub fn coverage(project: &Project, graph: &Graph) -> Vec<Coverage> {
         }
     }
     out
+}
+
+/// The tag style the model asks for, if the item is written in the other one.
+pub fn wrong_tag_style(project: &Project, it: &Item) -> Option<TagStyle> {
+    let want = project.model.file_type(&it.file_type)?.tags;
+    let visible = it.visible_tags?;
+    (visible != (want == TagStyle::Visible)).then_some(want)
 }
 
 /// Indices of items that have no id.

@@ -40,8 +40,7 @@ fn finds_model_from_subdirectory() {
         &["list", "-t", "sys_req", "--format", "json"],
     );
     assert_eq!(r.code, 0, "{}", r.stderr);
-    let keys: Vec<_> = r
-        .json()
+    let keys: Vec<_> = r.json()["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -75,7 +74,7 @@ fn list_filters_and_queries() {
         a.extend_from_slice(args);
         let r = tyr(d.path(), &a);
         assert_eq!(r.code, 0, "{}", r.stderr);
-        r.json()
+        r.json()["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -551,4 +550,72 @@ fn tag_style_warning_and_fix() {
     let r = tyr(d.path(), &["create", "note", "notes.md", "--title", "N"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(read(d.path(), "notes.md").starts_with("<tyr-item id="));
+}
+
+/// <tyr-item id="f68c267d-ee70-4829-90a7-51388cd06d9b" type="integrationtest">
+/// `tyr schema` prints every operation with its kind and JSON Schemas, and the API version.
+/// <tyr-link type="verifies" target="89ca6405-c79f-4dd0-8696-cd188ba604cf"/>
+/// </tyr-item>
+#[test]
+fn schema_command() {
+    let d = example();
+    let r = tyr(d.path(), &["schema"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = r.json();
+    assert_eq!(j["api_version"], 1);
+    let ops = j["operations"].as_array().unwrap();
+    assert_eq!(ops.len(), 10);
+    for o in ops {
+        assert_eq!(o["args"]["type"], "object", "{o}");
+        assert_eq!(o["result"]["type"], "object", "{o}");
+        assert!(["read", "write", "destructive"].contains(&o["kind"].as_str().unwrap()));
+    }
+    let j = tyr(d.path(), &["schema", "list"]).json();
+    assert_eq!(j["operations"].as_array().unwrap().len(), 1);
+    assert!(j["operations"][0]["args"]["properties"]["full"].is_object());
+    let r = tyr(d.path(), &["schema", "nope"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("unknown operation"), "{}", r.stderr);
+}
+
+/// <tyr-item id="1cf135b3-12a3-4f79-b117-9a09f067e83c" type="integrationtest">
+/// JSON results are objects; `list --full` adds fields, text and outgoing links that match
+/// `show`.
+/// <tyr-link type="verifies" target="282b3a55-8604-4b5d-ac10-b637776107a7"/>
+/// </tyr-item>
+#[test]
+fn list_full_matches_show() {
+    let d = example();
+    let plain = tyr(d.path(), &["list", "-t", "sw_req", "--format", "json"]).json();
+    assert!(plain["items"][0].get("fields").is_none());
+    let full = tyr(
+        d.path(),
+        &["list", "-t", "sw_req", "--full", "--format", "json"],
+    )
+    .json();
+    let items = full["items"].as_array().unwrap();
+    assert_eq!(items.len(), plain["items"].as_array().unwrap().len());
+    for it in items {
+        let key = it["key"].as_str().unwrap();
+        let show = tyr(d.path(), &["show", key, "--format", "json"]).json();
+        assert_eq!(it["fields"], show["fields"], "{key}");
+        assert_eq!(it["data"], show["data"], "{key}");
+        let out: Vec<_> = show["links_out"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| serde_json::json!({"type": l["type"], "target": l["target"]}))
+            .collect();
+        assert_eq!(it["links"], serde_json::Value::from(out), "{key}");
+    }
+    for cmd in [
+        &["check"][..],
+        &["stats"],
+        &["model"],
+        &["trace", "SW-BRK-1"],
+    ] {
+        let mut a = cmd.to_vec();
+        a.extend(["--format", "json"]);
+        assert!(tyr(d.path(), &a).json().is_object(), "{cmd:?}");
+    }
 }

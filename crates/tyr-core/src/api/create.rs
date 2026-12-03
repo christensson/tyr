@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anyhow::{Result, anyhow, bail};
+use crate::{Result, bail, err};
 use serde::{Deserialize, Serialize};
 
 use super::link::choose_link_type;
-use super::{Session, split_field};
+use super::{Workspace, split_field};
 use crate::edit::{self, NewItem, Placement};
 use crate::graph::value_text;
 use crate::model::{FileType, Syntax};
@@ -37,7 +37,7 @@ pub struct CreateArgs {
     pub link: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CreateResult {
     pub id: String,
     /// Project-relative file, or `None` when the item was only rendered (no file given).
@@ -48,10 +48,11 @@ pub struct CreateResult {
     pub text: Option<String>,
 }
 
-pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
-    let model = &session.project.model;
+pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
+    let model = &ws.project().model;
     let def = model.item_type(&args.item_type).ok_or_else(|| {
-        anyhow!(
+        err!(
+            InvalidInput,
             "unknown item type '{}' (the model defines: {})",
             args.item_type,
             model
@@ -64,14 +65,18 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
     })?;
 
     // Where it goes
+    if args.after.is_some() || args.file.is_some() {
+        ws.require_write("create items")?;
+    }
     let placement = match (&args.after, &args.file) {
         (Some(r), file) => {
-            let a = session.resolve(r)?;
-            let anchor = session.item(a);
+            let a = ws.resolve(r)?;
+            let anchor = ws.item(a);
             if let Some(f) = file {
-                let p = edit::project_path(model, &session.cwd, f)?;
+                let p = edit::project_path(model, ws.cwd(), f)?;
                 if p != anchor.path {
                     bail!(
+                        InvalidInput,
                         "--after item {} is in {}, not in {}",
                         anchor.short_id(),
                         anchor.file,
@@ -84,17 +89,14 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
                 id: anchor.id.clone(),
             })
         }
-        (None, Some(f)) => Some(Placement::Append(edit::project_path(
-            model,
-            &session.cwd,
-            f,
-        )?)),
+        (None, Some(f)) => Some(Placement::Append(edit::project_path(model, ws.cwd(), f)?)),
         (None, None) => None,
     };
     let (path, ft): (Option<PathBuf>, &FileType) = match &placement {
         Some(Placement::Append(p)) | Some(Placement::After { path: p, .. }) => {
             let ft = model.file_type_for(p).ok_or_else(|| {
-                anyhow!(
+                err!(
+                    NotAllowed,
                     "{} has an extension the model does not know (known: {})",
                     p.display(),
                     model
@@ -117,6 +119,7 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
     if path.is_some() {
         if !def.allows_file_type(&ft.name) {
             bail!(
+                NotAllowed,
                 "{} items may not be in {} files (allowed: {})",
                 def.name,
                 ft.name,
@@ -125,6 +128,7 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
         }
         if !def.allows_path(&rel) {
             bail!(
+                NotAllowed,
                 "{} items may not be in {rel} (allowed: {})",
                 def.name,
                 def.paths.join(", ")
@@ -137,7 +141,8 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
     for f in &args.field {
         let (k, v) = split_field(f)?;
         let fd = def.field(&k).ok_or_else(|| {
-            anyhow!(
+            err!(
+                InvalidInput,
                 "unknown field '{k}' for {} (known: {})",
                 def.name,
                 def.fields
@@ -147,16 +152,20 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
                     .join(", ")
             )
         })?;
-        let typed = fd.kind.parse(&v).map_err(|e| anyhow!("field '{k}': {e}"))?;
+        let typed = fd
+            .kind
+            .parse(&v)
+            .map_err(|e| err!(InvalidInput, "field '{k}': {e}"))?;
         if fd.unique {
             let text = value_text(&typed);
-            if let Some(other) = session
-                .project
+            if let Some(other) = ws
+                .project()
                 .items
                 .iter()
                 .find(|it| it.fields.get(&k).map(value_text).as_deref() == Some(text.as_str()))
             {
                 bail!(
+                    Conflict,
                     "field '{k}' must be unique, but '{text}' is already used by {} at {}",
                     other.short_id(),
                     other.location()
@@ -164,7 +173,7 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
             }
         }
         if fields.insert(k.clone(), v.trim().to_string()).is_some() {
-            bail!("field '{k}' is given twice");
+            bail!(InvalidInput, "field '{k}' is given twice");
         }
     }
     let missing: Vec<String> = def
@@ -175,6 +184,7 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
         .collect();
     if !missing.is_empty() {
         bail!(
+            InvalidInput,
             "missing required field(s): {}; give them with --field name=value",
             missing.join(", ")
         );
@@ -187,8 +197,8 @@ pub fn run(session: &Session, args: &CreateArgs) -> Result<CreateResult> {
             Ok((t, r)) if model.has_link(&t) => (Some(t), r),
             _ => (None, l.clone()),
         };
-        let t = session.resolve(&r)?;
-        let target = session.item(t);
+        let t = ws.resolve(&r)?;
+        let target = ws.item(t);
         let lt = choose_link_type(model, &def.name, &target.item_type, lt.as_deref())?;
         links.push((lt, target.id.clone()));
     }

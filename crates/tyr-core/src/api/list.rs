@@ -2,10 +2,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use anyhow::{Result, bail};
+use crate::{Result, bail};
 use serde::{Deserialize, Serialize};
 
-use super::{ItemSummary, Session, split_field};
+use super::{ItemSummary, Workspace, split_field};
 use crate::graph::{Edge, value_text};
 use crate::model::Direction;
 use crate::query::Query;
@@ -29,18 +29,47 @@ pub struct ListArgs {
     /// unique field value).
     #[serde(default)]
     pub linked_to: Option<String>,
+    /// Include each item's fields, text and outgoing links, so that one call gives a client
+    /// everything (`show` adds incoming links).
+    #[serde(default)]
+    pub full: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ListResult {
-    pub items: Vec<ItemSummary>,
+    pub items: Vec<ListItem>,
 }
 
-pub fn list(session: &Session, args: &ListArgs) -> Result<ListResult> {
-    let p = &session.project;
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ListItem {
+    #[serde(flatten)]
+    pub summary: ItemSummary,
+    /// Present with `full`.
+    #[serde(flatten)]
+    pub detail: Option<ItemDetail>,
+}
+
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ItemDetail {
+    pub fields: BTreeMap<String, serde_json::Value>,
+    pub data: String,
+    pub links: Vec<LinkRef>,
+}
+
+/// A link as written: its type and target id.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct LinkRef {
+    #[serde(rename = "type")]
+    pub link_type: String,
+    pub target: String,
+}
+
+pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
+    let p = &ws.project();
     for t in &args.types {
         if p.model.item_type(t).is_none() {
             bail!(
+                InvalidInput,
                 "unknown item type '{t}' (the model defines: {})",
                 p.model
                     .items
@@ -60,7 +89,7 @@ pub fn list(session: &Session, args: &ListArgs) -> Result<ListResult> {
         })
         .collect();
     let linked = match &args.linked_to {
-        Some(r) => Some(session.resolve(r)?),
+        Some(r) => Some(ws.resolve(r)?),
         None => None,
     };
     let mut candidates: Vec<usize> = (0..p.items.len())
@@ -73,18 +102,38 @@ pub fn list(session: &Session, args: &ListArgs) -> Result<ListResult> {
                     (None, _) => false,
                 })
                 && linked.is_none_or(|l| {
-                    session.graph.outgoing[i]
+                    ws.graph().outgoing[i]
                         .iter()
-                        .chain(session.graph.incoming[i].iter())
+                        .chain(ws.graph().incoming[i].iter())
                         .any(|e| e.other == l)
                 })
         })
         .collect();
     if let Some(q) = args.query.as_deref().filter(|q| !q.trim().is_empty()) {
-        candidates = Query::compile(q)?.filter(p, &session.graph, &candidates)?;
+        candidates = Query::compile(q)?.filter(p, ws.graph(), &candidates)?;
     }
     Ok(ListResult {
-        items: candidates.into_iter().map(|i| session.summary(i)).collect(),
+        items: candidates
+            .into_iter()
+            .map(|i| {
+                let it = ws.item(i);
+                ListItem {
+                    summary: ws.summary(i),
+                    detail: args.full.then(|| ItemDetail {
+                        fields: it.fields.clone(),
+                        data: it.data.clone(),
+                        links: it
+                            .links
+                            .iter()
+                            .map(|l| LinkRef {
+                                link_type: l.link_type.clone(),
+                                target: l.target.clone(),
+                            })
+                            .collect(),
+                    }),
+                }
+            })
+            .collect(),
     })
 }
 
@@ -97,7 +146,7 @@ pub struct ShowArgs {
     pub item: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct LinkView {
     #[serde(rename = "type")]
     pub link_type: String,
@@ -107,7 +156,7 @@ pub struct LinkView {
     pub target: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ShowResult {
     #[serde(flatten)]
     pub summary: ItemSummary,
@@ -117,33 +166,33 @@ pub struct ShowResult {
     pub links_in: Vec<LinkView>,
 }
 
-pub fn show(session: &Session, args: &ShowArgs) -> Result<ShowResult> {
-    let i = session.resolve(&args.item)?;
-    Ok(show_index(session, i))
+pub fn show(ws: &Workspace, args: &ShowArgs) -> Result<ShowResult> {
+    let i = ws.resolve(&args.item)?;
+    Ok(show_index(ws, i))
 }
 
-pub fn show_index(session: &Session, i: usize) -> ShowResult {
-    let it = session.item(i);
-    let g = &session.graph;
+pub fn show_index(ws: &Workspace, i: usize) -> ShowResult {
+    let it = ws.item(i);
+    let g = &ws.graph();
     let links_out = it
         .links
         .iter()
         .map(|l| LinkView {
             link_type: l.link_type.clone(),
-            item: g.by_id.get(&l.target).map(|&t| session.summary(t)),
+            item: g.by_id.get(&l.target).map(|&t| ws.summary(t)),
             target: l.target.clone(),
         })
         .collect();
     let links_in = g.incoming[i]
         .iter()
         .map(|e| LinkView {
-            link_type: g.link_type(&session.project.items, i, e).to_string(),
-            item: Some(session.summary(e.other)),
+            link_type: g.link_type(&ws.project().items, i, e).to_string(),
+            item: Some(ws.summary(e.other)),
             target: it.id.clone(),
         })
         .collect();
     ShowResult {
-        summary: session.summary(i),
+        summary: ws.summary(i),
         fields: it.fields.clone(),
         data: it.data.clone(),
         links_out,
@@ -172,7 +221,7 @@ pub struct TraceArgs {
     pub link: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct TraceNode {
     pub link: String,
     /// True if the link is written on the parent node (parent → child).
@@ -185,7 +234,7 @@ pub struct TraceNode {
     pub children: Vec<TraceNode>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct TraceResult {
     pub item: ItemSummary,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -194,11 +243,11 @@ pub struct TraceResult {
     pub downstream: Option<Vec<TraceNode>>,
 }
 
-pub fn trace(session: &Session, args: &TraceArgs) -> Result<TraceResult> {
-    let i = session.resolve(&args.item)?;
+pub fn trace(ws: &Workspace, args: &TraceArgs) -> Result<TraceResult> {
+    let i = ws.resolve(&args.item)?;
     for l in &args.link {
-        if !session.project.model.has_link(l) {
-            bail!("unknown link type '{l}'");
+        if !ws.project().model.has_link(l) {
+            bail!(InvalidInput, "unknown link type '{l}'");
         }
     }
     let (up, down) = match (args.up, args.down) {
@@ -207,17 +256,17 @@ pub fn trace(session: &Session, args: &TraceArgs) -> Result<TraceResult> {
     };
     let walk = |dir| {
         let mut path = HashSet::from([i]);
-        walk(session, i, dir, args, 1, &mut path)
+        walk(ws, i, dir, args, 1, &mut path)
     };
     Ok(TraceResult {
-        item: session.summary(i),
+        item: ws.summary(i),
         upstream: up.then(|| walk(Direction::Up)),
         downstream: down.then(|| walk(Direction::Down)),
     })
 }
 
 fn walk(
-    session: &Session,
+    ws: &Workspace,
     i: usize,
     dir: Direction,
     args: &TraceArgs,
@@ -227,12 +276,12 @@ fn walk(
     if args.depth.is_some_and(|d| depth > d) {
         return Vec::new();
     }
-    let items = &session.project.items;
-    let mut edges: Vec<Edge> = session.graph.neighbours(&session.project, i, dir);
+    let items = &ws.project().items;
+    let mut edges: Vec<Edge> = ws.graph().neighbours(ws.project(), i, dir);
     edges.sort_by_key(|e| (items[e.other].file.clone(), items[e.other].line));
     let mut out = Vec::new();
     for e in edges {
-        let link = session.graph.link_type(items, i, &e).to_string();
+        let link = ws.graph().link_type(items, i, &e).to_string();
         if !args.link.is_empty() && !args.link.contains(&link) {
             continue;
         }
@@ -241,14 +290,14 @@ fn walk(
             Vec::new()
         } else {
             path.insert(e.other);
-            let c = walk(session, e.other, dir, args, depth + 1, path);
+            let c = walk(ws, e.other, dir, args, depth + 1, path);
             path.remove(&e.other);
             c
         };
         out.push(TraceNode {
             link,
             outgoing: e.outgoing,
-            item: session.summary(e.other),
+            item: ws.summary(e.other),
             cycle,
             children,
         });

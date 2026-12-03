@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::Result;
+use crate::Result;
 use serde::{Deserialize, Serialize};
 
-use super::Session;
-use crate::scan::{Diagnostic, Severity};
+use super::Workspace;
+use crate::diagnostic::{Diagnostic, Severity};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CheckArgs {
@@ -16,7 +16,7 @@ pub struct CheckArgs {
     pub fix: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct Fixed {
     pub file: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -30,7 +30,7 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CheckResult {
     pub ok: bool,
     pub files_scanned: usize,
@@ -43,16 +43,17 @@ pub struct CheckResult {
     pub fixed: Vec<Fixed>,
 }
 
-pub fn run(session: &mut Session, args: &CheckArgs) -> Result<CheckResult> {
+pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     let mut fixed = Vec::new();
     if args.fix {
+        ws.require_write("assign ids")?;
         let mut files: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
-        for i in crate::check::items_without_id(&session.project) {
-            let it = session.item(i);
+        for i in crate::check::items_without_id(ws.project()) {
+            let it = ws.item(i);
             files.insert(it.file.clone(), it.path.clone());
         }
         for (rel, path) in files {
-            let ids = crate::edit::assign_ids(&session.project.model, &path)?;
+            let ids = crate::edit::assign_ids(&ws.project().model, &path)?;
             if !ids.is_empty() {
                 fixed.push(Fixed {
                     file: rel,
@@ -61,15 +62,15 @@ pub fn run(session: &mut Session, args: &CheckArgs) -> Result<CheckResult> {
                 });
             }
         }
-        let restyle: BTreeMap<String, std::path::PathBuf> = session
-            .project
-            .diagnostics
+        let restyle: BTreeMap<String, std::path::PathBuf> = ws
+            .project()
+            .items
             .iter()
-            .filter(|d| d.code == "tag-style")
-            .map(|d| (d.file.clone(), session.project.model.root.join(&d.file)))
+            .filter(|it| crate::check::wrong_tag_style(ws.project(), it).is_some())
+            .map(|it| (it.file.clone(), it.path.clone()))
             .collect();
         for (rel, path) in restyle {
-            let n = crate::edit::convert_tags(&session.project.model, &path)?;
+            let n = crate::edit::convert_tags(&ws.project().model, &path)?;
             if n == 0 {
                 continue;
             }
@@ -83,19 +84,19 @@ pub fn run(session: &mut Session, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if !fixed.is_empty() {
-            session.reload()?;
+            ws.refresh()?;
         }
     }
-    let diagnostics = crate::check::check(&session.project, &session.graph);
+    let diagnostics = crate::check::check(ws.project(), ws.graph());
     let errors = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Error)
         .count();
     Ok(CheckResult {
         ok: errors == 0,
-        files_scanned: session.project.files_scanned,
-        items: session.project.items.len(),
-        links: session.project.items.iter().map(|i| i.links.len()).sum(),
+        files_scanned: ws.project().files_scanned,
+        items: ws.project().items.len(),
+        links: ws.project().items.iter().map(|i| i.links.len()).sum(),
         errors,
         warnings: diagnostics.len() - errors,
         diagnostics,

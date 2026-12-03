@@ -17,7 +17,7 @@ mod tui;
 
 use crate::cli::{Cli, ColorArg, Command, Format};
 use crate::render::{LinkText, Styles, Text};
-use tyr_core::commands::{self, Session};
+use tyr_core::api::{self, Access, Workspace};
 use tyr_core::model::{MODEL_NAMES, Model, STARTER_MODEL};
 
 fn main() -> ExitCode {
@@ -79,7 +79,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Mcp { .. } => bail!("this tyr was built without the MCP server (feature 'mcp')"),
         #[cfg(feature = "tui")]
         Command::Tui { id } => {
-            crate::tui::run(Session::load(&dir)?, id.as_deref())?;
+            crate::tui::run(Workspace::open(&dir, Access::ReadWrite)?, id.as_deref())?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(feature = "tui"))]
@@ -89,18 +89,24 @@ fn run(cli: Cli) -> Result<ExitCode> {
             emit(f, &m.to_json(), |_| m.describe())?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Schema { operation } => {
+            let v = api::ops::describe(operation.as_deref())?;
+            // JSON either way: the schemas are the content.
+            out(&format!("{}\n", serde_json::to_string_pretty(&v)?))?;
+            Ok(ExitCode::SUCCESS)
+        }
         cmd => {
-            let mut session = Session::load(&dir)?;
-            run_project(&mut session, cmd, f)
+            let mut ws = Workspace::open(&dir, Access::ReadWrite)?;
+            run_project(&mut ws, cmd, f)
         }
     }
 }
 
-fn run_project(session: &mut Session, cmd: Command, f: Format) -> Result<ExitCode> {
-    use commands::*;
+fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> {
+    use api::*;
     match cmd {
         Command::Check { fix } => {
-            let r = check::run(session, &check::CheckArgs { fix })?;
+            let r = check::run(ws, &check::CheckArgs { fix })?;
             emit(f, &r, |s| r.text(s))?;
             return Ok(if r.ok {
                 ExitCode::SUCCESS
@@ -109,7 +115,7 @@ fn run_project(session: &mut Session, cmd: Command, f: Format) -> Result<ExitCod
             });
         }
         Command::Stats => {
-            let r = stats::run(session, &stats::StatsArgs {})?;
+            let r = stats::run(ws, &stats::StatsArgs {})?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::List(a) => {
@@ -118,12 +124,13 @@ fn run_project(session: &mut Session, cmd: Command, f: Format) -> Result<ExitCod
                 types: a.types,
                 field: a.field,
                 linked_to: a.linked_to,
+                full: a.full,
             };
-            let r = list::list(session, &args)?;
-            emit(f, &r.items, |s| r.text(s))?;
+            let r = list::list(ws, &args)?;
+            emit(f, &r, |s| r.text(s))?;
         }
         Command::Show { item } => {
-            let r = list::show(session, &list::ShowArgs { item })?;
+            let r = list::show(ws, &list::ShowArgs { item })?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Trace(a) => {
@@ -134,7 +141,7 @@ fn run_project(session: &mut Session, cmd: Command, f: Format) -> Result<ExitCod
                 depth: a.depth,
                 link: a.link,
             };
-            let r = list::trace(session, &args)?;
+            let r = list::trace(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Create(a) => {
@@ -146,21 +153,22 @@ fn run_project(session: &mut Session, cmd: Command, f: Format) -> Result<ExitCod
                 after: a.after,
                 link: a.link,
             };
-            let r = create::run(session, &args)?;
+            let r = create::run(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Link { args } => {
-            let r = link::link(session, &link::LinkArgs::from_positional(&args)?)?;
+            let r = link::link(ws, &link::LinkArgs::from_positional(&args)?)?;
             emit(f, &r, |s| r.text(s, false))?;
         }
         Command::Unlink { args } => {
-            let r = link::unlink(session, &link::LinkArgs::from_positional(&args)?)?;
+            let r = link::unlink(ws, &link::LinkArgs::from_positional(&args)?)?;
             emit(f, &r, |s| r.text(s, true))?;
         }
         Command::Init { .. }
         | Command::Completions { .. }
         | Command::Mcp { .. }
         | Command::Model
+        | Command::Schema { .. }
         | Command::Tui { .. } => {
             unreachable!("handled before loading the project")
         }
@@ -221,4 +229,35 @@ fn completions(shell: &str) -> Result<ExitCode> {
     sh.write_registration("COMPLETE", "tyr", "tyr", &completer, &mut buf)?;
     out(&String::from_utf8_lossy(&buf))?;
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    /// <tyr-item id="17576f1a-93af-4701-8e96-cdfd771fff44" type="unittest">
+    /// Every operation of the core registry has a CLI subcommand.
+    /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"/>
+    /// </tyr-item>
+    #[test]
+    fn every_operation_has_a_command() {
+        let cmd = crate::cli::Cli::command();
+        let subs: Vec<&str> = cmd.get_subcommands().map(|c| c.get_name()).collect();
+        for op in tyr_core::api::ops::operations() {
+            // `assign_ids` is `check --fix` on the command line.
+            let (name, flag) = match op.name {
+                "assign_ids" => ("check", Some("fix")),
+                n => (n, None),
+            };
+            assert!(
+                subs.contains(&name),
+                "no `tyr {name}` for operation {}",
+                op.name
+            );
+            if let Some(f) = flag {
+                let sub = cmd.find_subcommand(name).unwrap();
+                assert!(sub.get_arguments().any(|a| a.get_id() == f), "no --{f}");
+            }
+        }
+    }
 }

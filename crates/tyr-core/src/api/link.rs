@@ -1,9 +1,9 @@
 //! `tyr link` and `tyr unlink`.
 
-use anyhow::{Result, anyhow, bail};
+use crate::{Result, bail, err};
 use serde::{Deserialize, Serialize};
 
-use super::{ItemSummary, Session};
+use super::{ItemSummary, Workspace};
 use crate::model::Model;
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -32,12 +32,12 @@ impl LinkArgs {
                 link_type: Some(lt.clone()),
                 to: to.clone(),
             }),
-            _ => bail!("expected FROM [LINKTYPE] TO"),
+            _ => bail!(InvalidInput, "expected FROM [LINKTYPE] TO"),
         }
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct LinkResult {
     pub from: ItemSummary,
     pub link_types: Vec<String>,
@@ -59,12 +59,14 @@ pub fn choose_link_type(
         Some(t) => {
             if !model.has_link(t) {
                 bail!(
+                    InvalidInput,
                     "unknown link type '{t}' (the model defines: {})",
                     model.link_names().join(", ")
                 );
             }
             if !allowed.contains(&t) {
                 bail!(
+                    NotAllowed,
                     "'{t}' links from {from} to {to} are not allowed{}",
                     if allowed.is_empty() {
                         format!("; no link type is allowed from {from} to {to}")
@@ -78,9 +80,10 @@ pub fn choose_link_type(
         None => match model.default_link(from, to) {
             Ok(t) => Ok(t),
             Err(allowed) if allowed.is_empty() => {
-                bail!("no link type is allowed from {from} to {to}")
+                bail!(NotAllowed, "no link type is allowed from {from} to {to}")
             }
             Err(many) => bail!(
+                Ambiguous,
                 "several link types are allowed from {from} to {to}; give one of: {}",
                 many.join(", ")
             ),
@@ -88,14 +91,18 @@ pub fn choose_link_type(
     }
 }
 
-pub fn link(session: &Session, args: &LinkArgs) -> Result<LinkResult> {
-    let f = session.resolve(&args.from)?;
-    let t = session.resolve(&args.to)?;
-    let (from, to) = (session.item(f), session.item(t));
+pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
+    ws.require_write("add links")?;
+    let f = ws.resolve(&args.from)?;
+    let t = ws.resolve(&args.to)?;
+    let (from, to) = (ws.item(f), ws.item(t));
     if from.id.is_empty() || to.id.is_empty() {
-        bail!("both items need an id (run `tyr check --fix`)");
+        bail!(
+            InvalidInput,
+            "both items need an id (run `tyr check --fix`)"
+        );
     }
-    let model = &session.project.model;
+    let model = &ws.project().model;
     let lt = choose_link_type(
         model,
         &from.item_type,
@@ -110,19 +117,20 @@ pub fn link(session: &Session, args: &LinkArgs) -> Result<LinkResult> {
         crate::edit::add_link(model, &from.path, &from.id, &lt, &to.id)?;
     }
     Ok(LinkResult {
-        from: session.summary(f),
+        from: ws.summary(f),
         link_types: vec![lt],
-        to: session.summary(t),
+        to: ws.summary(t),
         changed: !exists,
     })
 }
 
-pub fn unlink(session: &Session, args: &LinkArgs) -> Result<LinkResult> {
-    let f = session.resolve(&args.from)?;
-    let from = session.item(f);
+pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
+    ws.require_write("remove links")?;
+    let f = ws.resolve(&args.from)?;
+    let from = ws.item(f);
     // The target may no longer exist (a dangling link): accept a raw id then.
-    let (to_id, to_summary) = match session.resolve(&args.to) {
-        Ok(t) => (session.item(t).id.clone(), session.summary(t)),
+    let (to_id, to_summary) = match ws.resolve(&args.to) {
+        Ok(t) => (ws.item(t).id.clone(), ws.summary(t)),
         Err(e) => {
             let canon = crate::scan::canonical_id(&args.to);
             if from.links.iter().any(|l| l.target == canon) {
@@ -150,7 +158,8 @@ pub fn unlink(session: &Session, args: &LinkArgs) -> Result<LinkResult> {
         .map(|l| l.link_type.as_str())
         .collect();
     if have.is_empty() {
-        return Err(anyhow!(
+        return Err(err!(
+            NotFound,
             "{} has no link to {}",
             from.short_id(),
             to_summary.short_id
@@ -160,6 +169,7 @@ pub fn unlink(session: &Session, args: &LinkArgs) -> Result<LinkResult> {
         && !have.contains(&t.as_str())
     {
         bail!(
+            NotFound,
             "{} has no '{t}' link to {} (it has: {})",
             from.short_id(),
             to_summary.short_id,
@@ -167,14 +177,14 @@ pub fn unlink(session: &Session, args: &LinkArgs) -> Result<LinkResult> {
         );
     }
     let removed = crate::edit::remove_link(
-        &session.project.model,
+        &ws.project().model,
         &from.path,
         &from.id,
         args.link_type.as_deref(),
         &to_id,
     )?;
     Ok(LinkResult {
-        from: session.summary(f),
+        from: ws.summary(f),
         changed: !removed.is_empty(),
         link_types: removed,
         to: to_summary,

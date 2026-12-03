@@ -9,7 +9,6 @@ repository.workspace = true
 # No terminal, argument-parsing, protocol or async dependencies here: every frontend
 # (CLI, TUI, MCP, a future REST server) builds on this crate. CI enforces it.
 [dependencies]
-anyhow.workspace = true
 cel.workspace = true
 globset.workspace = true
 ignore.workspace = true

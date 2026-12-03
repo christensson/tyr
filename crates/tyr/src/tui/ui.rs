@@ -69,7 +69,7 @@ pub fn draw(f: &mut Frame, app: &App) {
 }
 
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
-    let p = &app.session.project;
+    let p = &app.ws.project();
     let name = p.model.name.clone().unwrap_or_else(|| "tyr".into());
     let line = Line::from(vec![
         Span::styled(
@@ -101,8 +101,8 @@ fn block(title: impl Into<Line<'static>>, active: bool) -> Block<'static> {
 }
 
 fn entry_line(app: &App, e: &Entry) -> Line<'static> {
-    let it = app.session.item(e.item);
-    let key = item_key(&app.session.project, it);
+    let it = app.ws.item(e.item);
+    let key = item_key(app.ws.project(), it);
     // The arrow shows which item the link is written in.
     let arrow = if e.outgoing { "→" } else { "←" };
     let mut spans = vec![Span::styled(
@@ -162,7 +162,7 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
         );
         return;
     };
-    let p = &app.session.project;
+    let p = &app.ws.project();
     let it = &p.items[i];
     let mut lines = Vec::new();
     let mut head = Vec::new();
@@ -201,7 +201,7 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
 fn draw_data(f: &mut Frame, app: &App, area: Rect) {
     let (title, text) = match app.focus {
         Some(i) => {
-            let it = app.session.item(i);
+            let it = app.ws.item(i);
             (format!(" {} ", it.file), it.data.clone())
         }
         None => (" Text ".to_string(), String::new()),

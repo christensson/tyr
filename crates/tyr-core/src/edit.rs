@@ -6,7 +6,7 @@
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use crate::{Context, Result, bail, err};
 
 use crate::model::{Model, Syntax, TagStyle};
 use crate::parse::{RawItem, escape_attr};
@@ -28,19 +28,28 @@ impl Doc {
     fn load(model: &Model, path: &Path) -> Result<Doc> {
         let text = read_text(path)
             .with_context(|| format!("cannot read {}", path.display()))?
-            .ok_or_else(|| anyhow!("{} is not valid UTF-8", path.display()))?;
+            .ok_or_else(|| err!(InvalidInput, "{} is not valid UTF-8", path.display()))?;
         Doc::from_text(model, path, text)
     }
 
     fn from_text(model: &Model, path: &Path, text: String) -> Result<Doc> {
-        let ft = model
-            .file_type_for(path)
-            .ok_or_else(|| anyhow!("{} is not a file type the model knows", path.display()))?;
+        let ft = model.file_type_for(path).ok_or_else(|| {
+            err!(
+                NotAllowed,
+                "{} is not a file type the model knows",
+                path.display()
+            )
+        })?;
         let syntax = ft.syntax;
         let tags = ft.tags;
         let rel = model.rel_path(path);
-        let parsed = scan_text(model, path, &rel, &text)
-            .ok_or_else(|| anyhow!("{} is not a file type the model knows", path.display()))?;
+        let parsed = scan_text(model, path, &rel, &text).ok_or_else(|| {
+            err!(
+                NotAllowed,
+                "{} is not a file type the model knows",
+                path.display()
+            )
+        })?;
         let scan_view = syntax::views(syntax, &text).scan;
         Ok(Doc {
             path: path.to_path_buf(),
@@ -60,7 +69,13 @@ impl Doc {
             .items
             .iter()
             .position(|it| it.id == id)
-            .ok_or_else(|| anyhow!("item {id} is no longer in {}", self.path.display()))?;
+            .ok_or_else(|| {
+                err!(
+                    Conflict,
+                    "item {id} is no longer in {}",
+                    self.path.display()
+                )
+            })?;
         Ok(&self.parsed.raw[idx])
     }
 
@@ -121,7 +136,7 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<()> {
         .unwrap_or(Path::new("."));
     let name = path
         .file_name()
-        .ok_or_else(|| anyhow!("{} is not a file path", path.display()))?
+        .ok_or_else(|| err!(InvalidInput, "{} is not a file path", path.display()))?
         .to_string_lossy();
     let tmp = dir.join(format!(".{name}.tyr-{}.tmp", std::process::id()));
     std::fs::write(&tmp, text).with_context(|| format!("cannot write {}", tmp.display()))?;
@@ -130,7 +145,7 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<()> {
     }
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        anyhow!("cannot replace {}: {e}", path.display())
+        err!(Io, "cannot replace {}: {e}", path.display())
     })
 }
 
@@ -145,6 +160,7 @@ pub fn project_path(model: &Model, cwd: &Path, file: &Path) -> Result<PathBuf> {
     let root = normalize(&model.root);
     if !p.starts_with(&root) || p == root {
         bail!(
+            NotAllowed,
             "{} is outside the project root {}",
             file.display(),
             model.root.display()
@@ -282,15 +298,21 @@ pub fn insert_item(
                 Some(
                     read_text(path)
                         .with_context(|| format!("cannot read {}", path.display()))?
-                        .ok_or_else(|| anyhow!("{} is not valid UTF-8", path.display()))?,
+                        .ok_or_else(|| {
+                            err!(InvalidInput, "{} is not valid UTF-8", path.display())
+                        })?,
                 )
             } else {
                 None
             };
             let text = existing.unwrap_or_default();
-            let ft = model
-                .file_type_for(path)
-                .ok_or_else(|| anyhow!("{} is not a file type the model knows", path.display()))?;
+            let ft = model.file_type_for(path).ok_or_else(|| {
+                err!(
+                    NotAllowed,
+                    "{} is not a file type the model knows",
+                    path.display()
+                )
+            })?;
             let nl = line_ending(&text);
             let prefix = match ft.syntax.line_comment() {
                 Some(m) => format!("{m} "),
@@ -324,10 +346,13 @@ pub fn insert_item(
         Placement::After { path, id } => {
             let doc = Doc::load(model, path)?;
             let anchor = doc.item(id)?;
-            let close = anchor
-                .close
-                .clone()
-                .ok_or_else(|| anyhow!("item {} is not terminated", crate::scan::short_id(id)))?;
+            let close = anchor.close.clone().ok_or_else(|| {
+                err!(
+                    NotAllowed,
+                    "item {} is not terminated",
+                    crate::scan::short_id(id)
+                )
+            })?;
             let mut prefix = doc.prefix_at(anchor.open.start);
             let le = doc.line_end(close.end);
             // If the anchor sits in a block comment that ends on the same line, the new item
@@ -375,10 +400,15 @@ pub fn add_link(
     let doc = Doc::load(model, path)?;
     let it = doc.item(from_id)?;
     let Some(close) = it.close.clone() else {
-        bail!("item {} is not terminated", crate::scan::short_id(from_id));
+        bail!(
+            NotAllowed,
+            "item {} is not terminated",
+            crate::scan::short_id(from_id)
+        );
     };
     if close.start == close.end {
         bail!(
+            NotAllowed,
             "item {} is self-closing (<tyr-item .../>); give it a body and </tyr-item> first",
             crate::scan::short_id(from_id)
         );
@@ -452,7 +482,7 @@ pub fn add_link(
         l.link_type.as_deref() == Some(link_type)
             && l.target.as_deref().map(canonical_id) == Some(canonical_id(target))
     }) {
-        bail!("internal error: the new link did not parse back");
+        bail!(Internal, "internal error: the new link did not parse back");
     }
     doc.save(&out)
 }
@@ -579,6 +609,7 @@ pub fn convert_tags(model: &Model, path: &Path) -> Result<usize> {
             .any(|r| r.convertible(&check.text) && r.visible(&check.text) != visible)
     {
         bail!(
+            Internal,
             "internal error: rewriting the tags of {} did not read back the same items",
             path.display()
         );

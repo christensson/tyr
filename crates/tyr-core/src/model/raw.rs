@@ -1,0 +1,143 @@
+//! The model as written in `tyr-model.yaml`, before validation.
+
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawModel {
+    pub(super) name: Option<String>,
+    #[allow(dead_code)]
+    pub(super) version: Option<Value>,
+    #[allow(dead_code)]
+    pub(super) description: Option<String>,
+    #[allow(dead_code)]
+    pub(super) author: Option<String>,
+    #[serde(default)]
+    pub(super) files: Vec<RawFileType>,
+    #[serde(default)]
+    pub(super) field_types: Vec<RawFieldType>,
+    #[serde(default)]
+    pub(super) items: Vec<RawItem>,
+    #[serde(default)]
+    pub(super) links: Vec<RawLink>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawFileType {
+    pub(super) name: String,
+    /// Required for a new file type; inherited when overriding a built-in one.
+    pub(super) syntax: Option<String>,
+    pub(super) extensions: Option<Vec<String>>,
+    pub(super) tags: Option<String>,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawFieldType {
+    pub(super) name: Option<String>,
+    #[serde(rename = "type")]
+    pub(super) kind: String,
+    #[serde(default, deserialize_with = "scalar_list")]
+    pub(super) values: Option<Vec<String>>,
+    pub(super) min: Option<f64>,
+    pub(super) max: Option<f64>,
+    pub(super) regex: Option<String>,
+}
+
+/// A list of scalars read as strings, so `values: [1, 2, true]` works.
+pub(super) fn scalar_list<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Scalar {
+        S(String),
+        I(i64),
+        F(f64),
+        B(bool),
+    }
+    let v: Option<Vec<Scalar>> = Option::deserialize(d)?;
+    Ok(v.map(|v| {
+        v.into_iter()
+            .map(|s| match s {
+                Scalar::S(s) => s,
+                Scalar::I(i) => i.to_string(),
+                Scalar::F(f) => f.to_string(),
+                Scalar::B(b) => b.to_string(),
+            })
+            .collect()
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum RawTypeRef {
+    Name(String),
+    Inline(RawFieldType),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawField {
+    pub(super) name: String,
+    #[serde(rename = "type")]
+    pub(super) kind: RawTypeRef,
+    #[serde(default)]
+    pub(super) required: bool,
+    #[serde(default)]
+    pub(super) unique: bool,
+    #[serde(default)]
+    pub(super) show: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawItem {
+    pub(super) name: String,
+    #[serde(default)]
+    pub(super) files: OneOrMany,
+    #[serde(default)]
+    pub(super) paths: OneOrMany,
+    pub(super) template: Option<String>,
+    #[serde(default)]
+    pub(super) fields: Vec<RawField>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawLink {
+    pub(super) name: String,
+    #[serde(default)]
+    pub(super) from: OneOrMany,
+    #[serde(default)]
+    pub(super) to: OneOrMany,
+    pub(super) direction: Option<String>,
+    #[serde(default)]
+    pub(super) require_incoming: bool,
+    #[serde(default)]
+    pub(super) require_outgoing: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Default for OneOrMany {
+    fn default() -> Self {
+        OneOrMany::Many(Vec::new())
+    }
+}
+
+impl OneOrMany {
+    pub(super) fn into_vec(self) -> Vec<String> {
+        match self {
+            OneOrMany::One(s) => vec![s],
+            OneOrMany::Many(v) => v,
+        }
+    }
+}

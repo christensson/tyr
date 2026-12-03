@@ -2,15 +2,15 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::Result;
+use crate::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{ItemSummary, Session};
+use super::{ItemSummary, Workspace};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct StatsArgs {}
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct RuleCoverage {
     /// e.g. "sw_req ← verifies from test"
     pub rule: String,
@@ -23,7 +23,7 @@ pub struct RuleCoverage {
     pub uncovered: Vec<ItemSummary>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct StatsResult {
     pub files_scanned: usize,
     pub items: usize,
@@ -33,8 +33,8 @@ pub struct StatsResult {
     pub coverage: Vec<RuleCoverage>,
 }
 
-pub fn run(session: &Session, _args: &StatsArgs) -> Result<StatsResult> {
-    let p = &session.project;
+pub fn run(ws: &Workspace, _args: &StatsArgs) -> Result<StatsResult> {
+    let p = &ws.project();
     let mut items_by_type = BTreeMap::new();
     let mut links_by_type = BTreeMap::new();
     for it in &p.items {
@@ -43,7 +43,7 @@ pub fn run(session: &Session, _args: &StatsArgs) -> Result<StatsResult> {
             *links_by_type.entry(l.link_type.clone()).or_insert(0) += 1;
         }
     }
-    let coverage = crate::check::coverage(p, &session.graph)
+    let coverage = crate::check::coverage(p, ws.graph())
         .into_iter()
         .map(|c| {
             let covered = c.total - c.missing.len();
@@ -74,7 +74,7 @@ pub fn run(session: &Session, _args: &StatsArgs) -> Result<StatsResult> {
                 } else {
                     (covered as f64 * 1000.0 / c.total as f64).round() / 10.0
                 },
-                uncovered: c.missing.iter().map(|&i| session.summary(i)).collect(),
+                uncovered: c.missing.iter().map(|&i| ws.summary(i)).collect(),
             }
         })
         .collect();

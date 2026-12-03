@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result, anyhow};
+use crate::{Context, Result, err};
 use serde::Serialize;
 
 use crate::model::{ItemType, Syntax};
@@ -43,9 +43,10 @@ pub fn render(def: &ItemType, syntax: Syntax, ctx: &TemplateContext) -> Result<S
     env.set_undefined_behavior(minijinja::UndefinedBehavior::Lenient);
     let out = env
         .render_str(&source, minijinja::value::Serde(ctx))
-        .map_err(|e| anyhow!("cannot render {name}: {e}"))?;
+        .map_err(|e| err!(Model, "cannot render {name}: {e}"))?;
     if out.contains("</tyr-item>") || out.contains("<tyr-item") {
-        return Err(anyhow!(
+        return Err(err!(
+            Model,
             "{name} must not contain <tyr-item> tags; tyr adds them around the rendered body"
         ));
     }

@@ -6,9 +6,9 @@ use anyhow::Result;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::fuzzy;
-use tyr_core::commands::create::CreateArgs;
-use tyr_core::commands::link::LinkArgs;
-use tyr_core::commands::{Session, create, link};
+use tyr_core::api::create::CreateArgs;
+use tyr_core::api::link::LinkArgs;
+use tyr_core::api::{Workspace, create, link};
 use tyr_core::graph::item_key;
 use tyr_core::model::{Direction, FieldKind};
 
@@ -136,7 +136,7 @@ pub enum Action {
 }
 
 pub struct App {
-    pub session: Session,
+    pub ws: Workspace,
     pub focus: Option<usize>,
     pub history: Vec<String>,
     pub up: Vec<Entry>,
@@ -151,13 +151,13 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(session: Session, start: Option<&str>) -> Result<App> {
+    pub fn new(ws: Workspace, start: Option<&str>) -> Result<App> {
         let focus = match start {
-            Some(r) => Some(session.resolve(r)?),
-            None => (!session.project.items.is_empty()).then_some(0),
+            Some(r) => Some(ws.resolve(r)?),
+            None => (!ws.project().items.is_empty()).then_some(0),
         };
         let mut app = App {
-            session,
+            ws,
             focus: None,
             history: Vec::new(),
             up: Vec::new(),
@@ -182,10 +182,10 @@ impl App {
     }
 
     fn neighbours(&self, i: usize, dir: Direction) -> Vec<Entry> {
-        let items = &self.session.project.items;
-        let g = &self.session.graph;
+        let items = &self.ws.project().items;
+        let g = &self.ws.graph();
         let mut v: Vec<Entry> = g
-            .neighbours(&self.session.project, i, dir)
+            .neighbours(self.ws.project(), i, dir)
             .into_iter()
             .map(|e| Entry {
                 item: e.other,
@@ -208,7 +208,7 @@ impl App {
             if f == i {
                 return;
             }
-            self.history.push(self.session.item(f).id.clone());
+            self.history.push(self.ws.item(f).id.clone());
         }
         self.focus = Some(i);
         self.up = self.neighbours(i, Direction::Up);
@@ -224,26 +224,26 @@ impl App {
     }
 
     fn focus_id(&mut self, id: &str, record: bool) {
-        if let Some(&i) = self.session.graph.by_id.get(id) {
+        if let Some(&i) = self.ws.graph().by_id.get(id) {
             self.set_focus(i, record);
         }
     }
 
     pub fn focused_id(&self) -> Option<String> {
-        self.focus.map(|f| self.session.item(f).id.clone())
+        self.focus.map(|f| self.ws.item(f).id.clone())
     }
 
     /// Rescan the project and keep the focus on the same item when it still exists.
     pub fn reload(&mut self) -> Result<()> {
         let keep = self.focused_id();
-        self.session.reload()?;
+        self.ws.refresh()?;
         self.focus = None;
-        match keep.and_then(|id| self.session.graph.by_id.get(&id).copied()) {
+        match keep.and_then(|id| self.ws.graph().by_id.get(&id).copied()) {
             Some(i) => self.set_focus(i, false),
             None => {
                 self.up.clear();
                 self.down.clear();
-                if !self.session.project.items.is_empty() {
+                if !self.ws.project().items.is_empty() {
                     self.set_focus(0, false);
                 }
             }
@@ -351,13 +351,13 @@ impl App {
             KeyCode::Char('/') => self.mode = Mode::Search(self.item_picker("Search", None)),
             KeyCode::Char('r') => match self.reload() {
                 Ok(()) => {
-                    self.status = format!("rescanned: {} items", self.session.project.items.len())
+                    self.status = format!("rescanned: {} items", self.ws.project().items.len())
                 }
                 Err(e) => self.status = format!("rescan failed: {e:#}"),
             },
             KeyCode::Char('e') => {
                 if let Some(f) = self.focus {
-                    let it = self.session.item(f);
+                    let it = self.ws.item(f);
                     return Action::Edit(it.path.clone(), it.line);
                 }
             }
@@ -405,7 +405,7 @@ impl App {
 
     /// Picker over items, optionally limited to some.
     pub fn item_picker(&self, title: &str, only: Option<&[usize]>) -> Picker {
-        let p = &self.session.project;
+        let p = &self.ws.project();
         let all: Vec<usize> = (0..p.items.len()).collect();
         let options = only
             .unwrap_or(&all)
@@ -463,7 +463,7 @@ impl App {
     }
 
     fn origin(&self, w: &Wizard) -> Option<usize> {
-        self.session.graph.by_id.get(&w.origin).copied()
+        self.ws.graph().by_id.get(&w.origin).copied()
     }
 
     /// Ask the next question, or run the wizard when all answers are in.
@@ -482,8 +482,8 @@ impl App {
     }
 
     fn next_prompt(&self, w: &Wizard) -> Result<Option<Prompt>> {
-        let model = &self.session.project.model;
-        let items = &self.session.project.items;
+        let model = &self.ws.project().model;
+        let items = &self.ws.project().items;
         let a = &w.answers;
         match w.kind {
             WizardKind::Link => {
@@ -507,7 +507,7 @@ impl App {
                         )))
                     }
                     1 => {
-                        let to = self.session.resolve(&a[0])?;
+                        let to = self.ws.resolve(&a[0])?;
                         let allowed = model.links_between(ft, &items[to].item_type);
                         if allowed.len() == 1 {
                             return Ok(None);
@@ -614,7 +614,7 @@ impl App {
     /// Value: "type\tlink\tup" (new item links to the focused one) or "type\tlink\tdown"
     /// (the focused item links to the new one).
     fn child_choices(&self, w: &Wizard) -> Vec<Opt> {
-        let model = &self.session.project.model;
+        let model = &self.ws.project().model;
         let mut out = Vec::new();
         let Some(o) = self.origin(w) else {
             // No focus (empty project): any type, no link.
@@ -628,7 +628,7 @@ impl App {
                 })
                 .collect();
         };
-        let ot = &self.session.item(o).item_type;
+        let ot = &self.ws.item(o).item_type;
         for rule in &model.links {
             match rule.direction {
                 Direction::Up if rule.allows_to(ot) => {
@@ -662,17 +662,17 @@ impl App {
     /// File for a new child: next to the last existing child of that type, else the focused
     /// item's file if that type may live there.
     fn suggest_file(&self, w: &Wizard, ty: &str) -> String {
-        let model = &self.session.project.model;
+        let model = &self.ws.project().model;
         if let Some(c) = self
             .down
             .iter()
             .rev()
-            .find(|e| self.session.item(e.item).item_type == ty)
+            .find(|e| self.ws.item(e.item).item_type == ty)
         {
-            return self.session.item(c.item).file.clone();
+            return self.ws.item(c.item).file.clone();
         }
         if let Some(o) = self.origin(w) {
-            let it = self.session.item(o);
+            let it = self.ws.item(o);
             if model
                 .item_type(ty)
                 .is_some_and(|d| d.allows_file_type(&it.file_type) && d.allows_path(&it.file))
@@ -685,7 +685,7 @@ impl App {
 
     fn finish(&mut self, w: &Wizard) -> Result<String> {
         let a = &w.answers;
-        let model = &self.session.project.model;
+        let model = &self.ws.project().model;
         match w.kind {
             WizardKind::Link => {
                 let args = LinkArgs {
@@ -693,7 +693,7 @@ impl App {
                     link_type: a.get(1).cloned(),
                     to: a[0].clone(),
                 };
-                let r = link::link(&self.session, &args)?;
+                let r = link::link(&self.ws, &args)?;
                 self.reload()?;
                 Ok(format!(
                     "{} {} {}",
@@ -715,16 +715,16 @@ impl App {
                         let o = self
                             .origin(w)
                             .ok_or_else(|| anyhow::anyhow!("item not found"))?;
-                        let it = self.session.item(o);
+                        let it = self.ws.item(o);
                         args.item_type = it.item_type.clone();
                         args.after = Some(it.id.clone());
                         // The sibling shares the focused item's upstream links.
                         for l in &it.links {
-                            if let Some(&t) = self.session.graph.by_id.get(&l.target)
+                            if let Some(&t) = self.ws.graph().by_id.get(&l.target)
                                 && model.direction(
                                     &l.link_type,
                                     &it.item_type,
-                                    &self.session.item(t).item_type,
+                                    &self.ws.item(t).item_type,
                                 ) == Direction::Up
                             {
                                 args.link.push(format!("{}={}", l.link_type, l.target));
@@ -758,7 +758,7 @@ impl App {
                             .down
                             .iter()
                             .rev()
-                            .map(|e| self.session.item(e.item))
+                            .map(|e| self.ws.item(e.item))
                             .find(|it| it.item_type == args.item_type && it.path == path);
                         match last {
                             Some(it) => args.after = Some(it.id.clone()),
@@ -780,11 +780,11 @@ impl App {
                 {
                     args.field.push(format!("{}={v}", f.name));
                 }
-                let r = create::run(&self.session, &args)?;
+                let r = create::run(&self.ws, &args)?;
                 if let Some(lt) = link_down {
-                    self.session.reload()?;
+                    self.ws.refresh()?;
                     link::link(
-                        &self.session,
+                        &self.ws,
                         &LinkArgs {
                             from: w.origin.clone(),
                             link_type: Some(lt),

@@ -151,6 +151,13 @@ pub enum Command {
     /// Print the model as tyr understands it.
     Model,
 
+    /// Print the operations of tyr's API with the JSON Schemas of their arguments and
+    /// results (what `--format json`, the MCP tools and other frontends exchange).
+    Schema {
+        /// Only this operation.
+        operation: Option<String>,
+    },
+
     /// Browse items and their links in a terminal UI.
     Tui {
         /// Start focused on this item.
@@ -221,6 +228,9 @@ pub struct ListCli {
     /// Only items directly linked to or from this item.
     #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub linked_to: Option<String>,
+    /// With --format json: include each item's fields, text and outgoing links.
+    #[arg(long)]
+    pub full: bool,
 }
 
 #[derive(Args, Debug)]

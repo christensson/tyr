@@ -10,7 +10,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use anyhow::{Result, anyhow};
+use crate::{Result, err};
 use cel::extractors::Arguments;
 use cel::objects::{Key, Map};
 use cel::{Context, Env, ExecutionError, Program, Value};
@@ -43,7 +43,7 @@ impl Query {
         let env = Arc::new(Env::stdlib());
         let program = env
             .compile(source)
-            .map_err(|e| anyhow!("invalid query: {e}"))?;
+            .map_err(|e| err!(InvalidInput, "invalid query: {e}"))?;
         Ok(Query {
             env,
             program,
@@ -120,7 +120,8 @@ impl Query {
                 Ok(Value::Bool(true)) => out.push(i),
                 Ok(Value::Bool(false)) => {}
                 Ok(other) => {
-                    return Err(anyhow!(
+                    return Err(err!(
+                        InvalidInput,
                         "the query must evaluate to true or false, but gave {other:?}"
                     ));
                 }
@@ -129,7 +130,8 @@ impl Query {
                     if !field_names.contains(name.as_str()) {
                         let mut known: Vec<&str> = VARIABLES.to_vec();
                         known.extend(field_names.iter().copied());
-                        return Err(anyhow!(
+                        return Err(err!(
+                            InvalidInput,
                             "unknown variable '{name}' in query (known: {})",
                             known.join(", ")
                         ));
@@ -139,7 +141,7 @@ impl Query {
                 Err(e @ ExecutionError::FunctionError { .. }) => {
                     // A bad argument to a tyr function (e.g. an unknown reference) is the same
                     // for every item: report it.
-                    return Err(anyhow!("query failed: {e}"));
+                    return Err(err!(InvalidInput, "query failed: {e}"));
                 }
                 Err(e) => {
                     // Type errors and the like. Report them when no item could be evaluated,
@@ -152,7 +154,8 @@ impl Query {
             }
         }
         if errors > 0 && errors == candidates.len() {
-            return Err(anyhow!(
+            return Err(err!(
+                InvalidInput,
                 "query failed for every item: {}",
                 first_error.unwrap_or_default()
             ));
@@ -218,7 +221,7 @@ fn arity(args: &[Value], f: &str, min: usize, max: usize) -> Result<(), Executio
 }
 
 fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
-    let decl = |e: cel::DeclarationError| anyhow!("{e:?}");
+    let decl = |e: cel::DeclarationError| err!(Internal, "{e:?}");
     {
         let s = s.clone();
         ctx.add_function(

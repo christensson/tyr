@@ -87,8 +87,10 @@ impl Drop for Client {
 }
 
 /// <tyr-item id="0c2845d9-ed1c-4be7-80db-55fe23c92bb2" type="integrationtest">
-/// The MCP server's tools match the CLI and report errors as tool errors.
+/// The MCP server's tools match the CLI and report errors as tool errors with a kind.
 /// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"/>
+/// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"/>
+/// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"/>
 /// </tyr-item>
 #[test]
 fn read_write_server() {
@@ -110,10 +112,20 @@ fn read_write_server() {
         ]
     );
 
+    // One tool per operation of the registry.
+    let schema = tyr(d.path(), &["schema"]).json();
+    let ops: Vec<String> = schema["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| format!("tyr_{}", o["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(c.tools(), ops);
+
     // tyr_list returns the same items as `tyr list --format json`.
     let r = c.call("tyr_list", json!({"query": "asil == \"D\""}));
     let cli = tyr(d.path(), &["list", "asil == \"D\"", "--format", "json"]).json();
-    assert_eq!(r["structuredContent"]["items"], cli);
+    assert_eq!(r["structuredContent"], cli);
     assert!(
         r["content"][0]["text"]
             .as_str()
@@ -137,6 +149,7 @@ fn read_write_server() {
     // Errors are tool errors with the CLI's message.
     let r = c.call("tyr_show", json!({"item": "nope"}));
     assert_eq!(r["isError"], true);
+    assert_eq!(r["structuredContent"]["error"]["kind"], "not-found", "{r}");
     assert!(
         r["content"][0]["text"]
             .as_str()
@@ -148,6 +161,10 @@ fn read_write_server() {
         json!({"type": "note", "file": "../escape.md"}),
     );
     assert_eq!(r["isError"], true);
+    assert_eq!(
+        r["structuredContent"]["error"]["kind"], "not-allowed",
+        "{r}"
+    );
     assert!(
         r["content"][0]["text"]
             .as_str()
@@ -158,8 +175,9 @@ fn read_write_server() {
 }
 
 /// <tyr-item id="b3b80544-249b-4d49-a1f4-8bd0d6443108" type="integrationtest">
-/// The read-only MCP server offers only read tools.
+/// The read-only MCP server offers only read tools and refuses write calls.
 /// <tyr-link type="verifies" target="3b349e56-e393-4539-a85f-d0f388fd3743"/>
+/// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"/>
 /// </tyr-item>
 #[test]
 fn readonly_server() {
@@ -178,6 +196,7 @@ fn readonly_server() {
     );
     let r = c.call("tyr_create", json!({"type": "note", "file": "x.md"}));
     assert_eq!(r["isError"], true);
+    assert_eq!(r["structuredContent"]["error"]["kind"], "read-only", "{r}");
     assert!(!d.path().join("x.md").exists());
     let r = c.call("tyr_model", json!({}));
     assert_eq!(r["structuredContent"]["items"][0]["name"], "sys_req");
