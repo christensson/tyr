@@ -114,8 +114,8 @@ mod tests {
     }
 
     fn focused_key(app: &App) -> String {
-        let it = app.ws.item(app.focus.unwrap());
-        tyr_core::graph::item_key(app.ws.project(), it).unwrap_or_else(|| it.title.clone())
+        let s = app.ws.summary_ref(app.focus.unwrap());
+        s.key.unwrap_or(s.title)
     }
 
     /// <tyr-item id="cc8ced13-6e55-4dd6-999d-e4c4995aec7e" type="unittest">
@@ -126,7 +126,7 @@ mod tests {
     fn walk_down_and_back() {
         let (_d, mut app) = example();
         assert_eq!(focused_key(&app), "SYS-BRK-1");
-        assert!(app.up.is_empty());
+        assert_eq!(app.up.len(), 2); // the customer requirements it satisfies
         assert_eq!(app.down.len(), 2); // SW-BRK-1 refines, test verifies
         assert_eq!(app.active, Side::Down);
         app.handle_key(key(KeyCode::Right));
@@ -136,6 +136,140 @@ mod tests {
         assert_eq!(focused_key(&app), "SYS-BRK-1");
         app.handle_key(key(KeyCode::Backspace));
         assert_eq!(focused_key(&app), "SW-BRK-1");
+    }
+
+    /// <tyr-item id="e161c5ba-7ffa-4bc0-8f03-9e511454f025" type="unittest">
+    /// Items of an external project: listed upstream with their project id, walked to and
+    /// back, found by the search, offered as link targets where the rules allow, shown as
+    /// read-only, and not changed from the TUI; `P` shows the external projects.
+    /// <tyr-link type="verifies" target="62617420-e9b0-4808-8770-831024989675"/>
+    /// </tyr-item>
+    #[test]
+    fn external_items() {
+        let (d, mut app) = example();
+        let ext = "tyr/brake-customer-reqs";
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        let ups: Vec<String> = app
+            .up
+            .iter()
+            .map(|e| focused_key_of(&app, e.item))
+            .collect();
+        assert_eq!(ups, ["CUS-BRK-1", "CUS-BRK-2"]);
+        assert!(app.up.iter().all(|e| !e.item.is_local() && e.outgoing));
+        let shown = screen(&app, 240, 40);
+        assert!(
+            shown.contains("satisfies → ↗ CUS-BRK-1 Braking on demand  [tyr/brake-"),
+            "{shown}"
+        );
+        // A narrow pane still shows the mark.
+        assert!(screen(&app, 120, 40).contains("satisfies → ↗ CUS-BRK-1"));
+
+        // Walk up into the other project and back down.
+        app.handle_key(key(KeyCode::Left));
+        assert_eq!(focused_key(&app), "CUS-BRK-1");
+        assert_eq!(app.local_focus(), None);
+        assert!(app.up.is_empty());
+        assert_eq!(app.down.len(), 1);
+        assert_eq!(focused_key_of(&app, app.down[0].item), "SYS-BRK-1");
+        let shown = screen(&app, 240, 40);
+        assert!(
+            shown.contains("in project tyr/brake-customer-reqs (read-only here)"),
+            "{shown}"
+        );
+        assert!(shown.contains("The vehicle shall brake"), "{shown}");
+        // It is not changed from here.
+        let before = std::fs::read_to_string(
+            d.path()
+                .join("../brake-customer-reqs/requirements/customer.md"),
+        )
+        .unwrap();
+        for c in ['a', 'c', 'n'] {
+            app.handle_key(key(KeyCode::Char(c)));
+            assert!(matches!(app.mode, Mode::Browse), "{c}");
+            assert!(
+                app.status
+                    .contains("CUS-BRK-1 belongs to project tyr/brake-customer-reqs"),
+                "{}",
+                app.status
+            );
+        }
+        // The editor opens its file in the other project.
+        match app.handle_key(key(KeyCode::Char('e'))) {
+            Action::Edit(path, line, _) => {
+                assert!(path.ends_with("brake-customer-reqs/requirements/customer.md"));
+                assert_eq!(line, 6);
+            }
+            other => panic!("{other:?}"),
+        }
+        app.handle_key(key(KeyCode::Right));
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        app.handle_key(key(KeyCode::Backspace));
+        assert_eq!(focused_key(&app), "CUS-BRK-1");
+        // A rescan keeps the focus on it.
+        app.handle_key(key(KeyCode::Char('r')));
+        assert_eq!(focused_key(&app), "CUS-BRK-1");
+
+        // The search finds items of the other project.
+        app.handle_key(key(KeyCode::Char('/')));
+        typed(&mut app, "Visible braking");
+        match &app.mode {
+            Mode::Search(p) => {
+                let label = &p.current().unwrap().label;
+                assert!(
+                    label.contains("CUS-BRK-3") && label.contains(ext),
+                    "{label}"
+                );
+            }
+            _ => panic!("not searching"),
+        }
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(focused_key(&app), "CUS-BRK-3");
+
+        // Link from a system requirement: customer requirements are offered, and the one
+        // link type that fits is used without asking.
+        app.handle_key(key(KeyCode::Char('/')));
+        typed(&mut app, "SYS-BRK-2");
+        app.handle_key(key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Char('a')));
+        typed(&mut app, "CUS-BRK-1");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.status.starts_with("linked satisfies"), "{}", app.status);
+        let text = std::fs::read_to_string(d.path().join("requirements/system/brake.md")).unwrap();
+        assert_eq!(
+            text.matches("project=\"tyr/brake-customer-reqs\"").count(),
+            4,
+            "{text}"
+        );
+        assert_eq!(app.up.len(), 2);
+        // A software requirement may not link there: none is offered.
+        app.handle_key(key(KeyCode::Char('/')));
+        typed(&mut app, "SW-BRK-1");
+        app.handle_key(key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Char('a')));
+        match &app.mode {
+            Mode::Wizard(w) => match &w.prompt {
+                super::app::Prompt::Pick(p) => {
+                    assert!(p.options.iter().all(|o| !o.label.contains(ext)))
+                }
+                _ => panic!("expected a picker"),
+            },
+            _ => panic!("expected wizard, status {}", app.status),
+        }
+        app.handle_key(key(KeyCode::Esc));
+
+        app.handle_key(key(KeyCode::Char('P')));
+        assert_eq!(
+            app.status,
+            "external projects: tyr/brake-customer-reqs (3 items)"
+        );
+        assert_eq!(
+            std::fs::read_to_string(
+                d.path()
+                    .join("../brake-customer-reqs/requirements/customer.md")
+            )
+            .unwrap(),
+            before
+        );
     }
 
     /// <tyr-item id="3ba75e81-be21-4d55-b9a7-a4c69529ffa5" type="unittest">
@@ -248,9 +382,8 @@ mod tests {
         );
     }
 
-    fn focused_key_of(app: &App, i: usize) -> String {
-        let it = app.ws.item(i);
-        tyr_core::graph::item_key(app.ws.project(), it).unwrap_or_default()
+    fn focused_key_of(app: &App, r: impl Into<tyr_core::graph::ItemRef>) -> String {
+        app.ws.summary_ref(r.into()).key.unwrap_or_default()
     }
 
     /// <tyr-item id="2bfa7be6-cb70-4c74-a205-c3f4c60ebdbf" type="unittest">
@@ -393,7 +526,7 @@ mod tests {
         assert!(sel.depth >= 1);
         // Walking with → in the lists moves the tree selection too.
         app.handle_key(key(KeyCode::Left));
-        assert_eq!(app.tree.selected().unwrap().item(), app.focus);
+        assert_eq!(app.tree.selected().unwrap().item(), app.local_focus());
     }
 
     /// <tyr-item id="3ed38030-5918-4a3a-a0c5-57a231d76201" type="unittest">
@@ -603,8 +736,8 @@ mod tests {
         app.handle_key(key(KeyCode::Char('/')));
         typed(&mut app, "SYS-BRK-2");
         app.handle_key(key(KeyCode::Enter));
-        assert!(app.down.iter().all(|e| app.ws.item(e.item).id != id));
-        let picker = app.item_picker("Search", None);
+        assert!(app.down.iter().all(|e| app.ws.item_ref(e.item).id != id));
+        let picker = app.item_picker("Search", None, &[]);
         assert!(picker.options.iter().all(|o| o.value != id));
 
         app.handle_key(key(KeyCode::Char('o')));
@@ -613,9 +746,9 @@ mod tests {
             "{}",
             app.status
         );
-        assert!(app.down.iter().any(|e| app.ws.item(e.item).id == id));
+        assert!(app.down.iter().any(|e| app.ws.item_ref(e.item).id == id));
         assert!(
-            app.item_picker("Search", None)
+            app.item_picker("Search", None, &[])
                 .options
                 .iter()
                 .any(|o| o.value == id)
@@ -642,6 +775,6 @@ mod tests {
 
         app.handle_key(key(KeyCode::Char('o')));
         assert!(!shown(&app));
-        assert!(app.down.iter().all(|e| app.ws.item(e.item).id != id));
+        assert!(app.down.iter().all(|e| app.ws.item_ref(e.item).id != id));
     }
 }

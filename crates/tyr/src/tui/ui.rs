@@ -121,14 +121,20 @@ fn block(title: impl Into<Line<'static>>, active: bool) -> Block<'static> {
 }
 
 fn entry_line(app: &App, e: &Entry) -> Line<'static> {
-    let it = app.ws.item(e.item);
-    let key = item_key(app.ws.project(), it);
+    let sum = app.ws.summary_ref(e.item);
+    let it = app.ws.item_ref(e.item);
+    let key = sum.key.clone();
     // The arrow shows which item the link is written in.
     let arrow = if e.outgoing { "→" } else { "←" };
     let mut spans = vec![Span::styled(
         format!("{} {arrow} ", e.link),
         Style::new().fg(Color::Blue),
     )];
+    // An item of another project: marked first, where a narrow pane still shows it, and
+    // named in full after the title.
+    if sum.project.is_some() {
+        spans.push(Span::styled("↗ ", Style::new().fg(Color::DarkGray)));
+    }
     match key {
         Some(k) => spans.push(Span::styled(
             format!("{k} "),
@@ -145,6 +151,12 @@ fn entry_line(app: &App, e: &Entry) -> Line<'static> {
         spans.push(Span::styled(" (obsolete)", dim));
     } else {
         spans.push(Span::raw(it.title.clone()));
+    }
+    if let Some(p) = &sum.project {
+        spans.push(Span::styled(
+            format!("  [{p}]"),
+            Style::new().fg(Color::DarkGray),
+        ));
     }
     Line::from(spans)
 }
@@ -287,7 +299,7 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
             match &r.kind {
                 RowKind::Item { item, cycle, .. } => {
                     let it = &p.items[*item];
-                    let here = app.focus == Some(*item);
+                    let here = app.local_focus() == Some(*item);
                     // Context for a filter's matches is dimmed, and so are obsolete items;
                     // the matches read as usual.
                     let dim = r.context || it.obsolete;
@@ -363,11 +375,11 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
         );
         return;
     };
-    let p = &app.ws.project();
-    let it = &p.items[i];
+    let it = app.ws.item_ref(i);
+    let sum = app.ws.summary_ref(i);
     let mut lines = Vec::new();
     let mut head = Vec::new();
-    if let Some(k) = item_key(p, it) {
+    if let Some(k) = sum.key.clone() {
         head.push(Span::styled(
             format!("{k}  "),
             Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
@@ -390,6 +402,12 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
         it.location(),
         Style::new().fg(Color::DarkGray),
     ));
+    if let Some(p) = &sum.project {
+        lines.push(Line::styled(
+            format!("in project {p} (read-only here)"),
+            Style::new().fg(Color::Yellow),
+        ));
+    }
     for (k, v) in &it.fields {
         lines.push(Line::from(vec![
             Span::styled(format!("{k}: "), Style::new().fg(Color::DarkGray)),
@@ -407,7 +425,7 @@ fn draw_data(f: &mut Frame, app: &App, area: Rect) {
         f.render_widget(Paragraph::new("").block(block(" Text ", false)), area);
         return;
     };
-    let it = app.ws.item(i);
+    let it = app.ws.item_ref(i);
     let view = app.rendered.then(|| view::for_item(it)).flatten();
     let mode = match &view {
         Some(v) => format!("rendered {}", v.name()),
@@ -599,7 +617,11 @@ Actions
   e             open the item in your editor at its line (tyr config)
   s             switch between horizontal and vertical split
   r             rescan files
+  P             show the external projects and whether they are available
   q             quit
+
+Items of external projects are marked ↗ and [project id]. They can be walked to, searched,
+linked to and opened in the editor, but not changed from here.
 
 Upstream and downstream follow each link type's direction in the model.
 → means the link is written in this item, ← that it is written in the other.

@@ -99,3 +99,18 @@ The TUI shall filter the tree pane by a CEL query, the query language of `tyr li
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="62617420-e9b0-4808-8770-831024989675" type="sw-req" status="implemented">
+```
+
+### Items of external projects in the TUI
+
+The TUI shall list linked items of external projects in the upstream and downstream panes marked with their project id, shall walk to them, find them in the search and offer them as link targets where the rules allow, shall show such an item's text with a note that it is read-only here, and shall refuse to link from it or create items after it. A key shall show the external projects and whether they are available.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-8</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```

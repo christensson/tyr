@@ -373,6 +373,11 @@ in the tree. Press `t` to hide or show it. Press `f` to filter the tree with a C
 of them dimmed as context. The text pane renders the item's Markdown; press `v` for the
 plain text.
 
+Linked items of [external projects](#several-projects) appear in the upstream and
+downstream lists marked `↗` and with their project id. You can walk to them, find them in
+the search, link to them where the model allows, and open them in your editor; they are
+not changed from here.
+
 | Key | Action |
 |---|---|
 | `↑` `↓` / `k` `j` | select in the active list |
@@ -395,6 +400,7 @@ plain text.
 | `PgUp` `PgDn` | scroll the text |
 | `v` | show the text rendered (Markdown: headings, emphasis, lists, tables, code) or plain, exactly as written |
 | `r` | rescan |
+| `P` | show the external projects and whether they are available |
 | `?` | help |
 | `q` | quit |
 

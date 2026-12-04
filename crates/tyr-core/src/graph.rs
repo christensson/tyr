@@ -223,6 +223,13 @@ pub struct ItemRef {
     pub item: usize,
 }
 
+/// An index into the opened project's items.
+impl From<usize> for ItemRef {
+    fn from(item: usize) -> ItemRef {
+        ItemRef::local(item)
+    }
+}
+
 impl ItemRef {
     pub fn local(item: usize) -> ItemRef {
         ItemRef { project: 0, item }

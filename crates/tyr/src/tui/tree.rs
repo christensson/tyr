@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 use tyr_core::api::Workspace;
 use tyr_core::model::Direction;
 
-use super::app::neighbours;
+use super::app::local_neighbours;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TreeMode {
@@ -247,7 +247,7 @@ impl Tree {
         path: &mut Vec<usize>,
     ) {
         let key = format!("{prefix}/{}", node_id(ws, i));
-        let mut children = neighbours(ws, i, Direction::Down);
+        let mut children = local_neighbours(ws, i, Direction::Down);
         children.retain(|c| self.shows(c.item));
         let cycle = path.contains(&i);
         let expandable = !children.is_empty() && !cycle;
@@ -467,7 +467,7 @@ impl Tree {
                 let mut chain = vec![i];
                 let mut cur = i;
                 while !self.roots.contains(&cur) {
-                    let next = neighbours(ws, cur, Direction::Up)
+                    let next = local_neighbours(ws, cur, Direction::Up)
                         .into_iter()
                         .map(|e| e.item)
                         .find(|&u| !chain.contains(&u) && self.shows(u));

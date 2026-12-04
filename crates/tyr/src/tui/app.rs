@@ -13,7 +13,7 @@ use tyr_core::api::create::CreateArgs;
 use tyr_core::api::link::LinkArgs;
 use tyr_core::api::scope::Scope;
 use tyr_core::api::{Workspace, create, link};
-use tyr_core::graph::item_key;
+use tyr_core::graph::ItemRef;
 use tyr_core::model::{Direction, FieldKind};
 use tyr_core::query::Query;
 
@@ -43,7 +43,8 @@ pub enum Split {
 /// A neighbour of the focused item.
 #[derive(Debug, Clone)]
 pub struct Entry {
-    pub item: usize,
+    /// The neighbour: an item of this project or of an external one.
+    pub item: ItemRef,
     pub link: String,
     /// True if the link is written on the focused item.
     pub outgoing: bool,
@@ -162,7 +163,8 @@ pub enum Action {
 
 pub struct App {
     pub ws: Workspace,
-    pub focus: Option<usize>,
+    /// The item shown: one of this project, or of an external one (read-only).
+    pub focus: Option<ItemRef>,
     pub history: Vec<String>,
     pub up: Vec<Entry>,
     pub down: Vec<Entry>,
@@ -185,34 +187,54 @@ pub struct App {
     pub filter_history: Vec<String>,
 }
 
-/// The neighbours of item `i` in one direction, sorted by link type, file and line.
-pub fn neighbours(ws: &Workspace, i: usize, dir: Direction) -> Vec<Entry> {
-    let items = &ws.project().items;
-    let g = ws.graph();
-    let mut v: Vec<Entry> = g
-        .neighbours(ws.project(), i, dir)
+/// The neighbours of item `r` in one direction, also across projects, sorted by link
+/// type, project, file and line.
+pub fn neighbours(ws: &Workspace, r: ItemRef, dir: Direction) -> Vec<Entry> {
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let mut v: Vec<Entry> = w
+        .neighbours(r, dir)
         .into_iter()
         .map(|e| Entry {
             item: e.other,
-            link: g.link_type(items, i, &e).to_string(),
+            link: w.link(&e).link_type.clone(),
             outgoing: e.outgoing,
         })
         .collect();
     v.sort_by(|a, b| {
-        (&a.link, &items[a.item].file, items[a.item].line).cmp(&(
-            &b.link,
-            &items[b.item].file,
-            items[b.item].line,
-        ))
+        let key = |e: &Entry| {
+            let it = w.item(e.item);
+            (e.link.clone(), e.item.project, it.file.clone(), it.line)
+        };
+        key(a).cmp(&key(b))
     });
     v
+}
+
+/// A neighbour within this project, for the tree.
+#[derive(Debug, Clone)]
+pub struct LocalEntry {
+    pub item: usize,
+    pub link: String,
+}
+
+/// The neighbours of item `i` of this project that are in this project too.
+pub fn local_neighbours(ws: &Workspace, i: usize, dir: Direction) -> Vec<LocalEntry> {
+    neighbours(ws, ItemRef::local(i), dir)
+        .into_iter()
+        .filter(|e| e.item.is_local())
+        .map(|e| LocalEntry {
+            item: e.item.item,
+            link: e.link,
+        })
+        .collect()
 }
 
 impl App {
     pub fn new(ws: Workspace, start: Option<&str>) -> Result<App> {
         let focus = match start {
-            Some(r) => Some(ws.resolve(r)?),
-            None => (!ws.project().items.is_empty()).then_some(0),
+            Some(r) => Some(ws.resolve_any(r)?),
+            None => (!ws.project().items.is_empty()).then_some(ItemRef::local(0)),
         };
         let mut app = App {
             ws,
@@ -236,7 +258,7 @@ impl App {
         };
         app.tree.rebuild(&app.ws);
         if let Some(f) = focus {
-            app.set_focus(f, false);
+            app.set_focus_ref(f, false);
         }
         if app.focus.is_none() {
             app.status = "no items yet: press c to create one".into();
@@ -246,20 +268,47 @@ impl App {
         Ok(app)
     }
 
-    fn neighbours(&self, i: usize, dir: Direction) -> Vec<Entry> {
+    fn neighbours(&self, i: ItemRef, dir: Direction) -> Vec<Entry> {
         let mut v = neighbours(&self.ws, i, dir);
         if !self.tree.show_obsolete {
-            v.retain(|e| !self.ws.item(e.item).obsolete);
+            v.retain(|e| !self.ws.item_ref(e.item).obsolete);
         }
         v
+    }
+
+    /// The focused item when it is one of this project, which the tree shows and
+    /// commands may change.
+    pub fn local_focus(&self) -> Option<usize> {
+        self.focus.filter(ItemRef::is_local).map(|r| r.item)
+    }
+
+    /// The focused item's index for a command that changes it; for an item of another
+    /// project, says why not.
+    fn own_focus(&mut self) -> Option<usize> {
+        match self.focus {
+            Some(r) if !r.is_local() => {
+                let s = self.ws.summary_ref(r);
+                self.status = format!(
+                    "{} belongs to project {}: read-only here",
+                    s.key.unwrap_or(s.short_id),
+                    s.project.unwrap_or_default()
+                );
+                None
+            }
+            Some(r) => Some(r.item),
+            None => {
+                self.status = "no item in focus".into();
+                None
+            }
+        }
     }
 
     /// Show or hide obsolete items in the tree, the link panes and the pickers.
     pub fn toggle_obsolete(&mut self) {
         let on = !self.tree.show_obsolete;
         self.tree.set_show_obsolete(&self.ws, on);
-        if let Some(i) = self.focus {
-            self.focus_only(i, false);
+        if let Some(r) = self.focus {
+            self.focus_only(r, false);
         }
         self.status = if on {
             "showing obsolete items (o to hide)".into()
@@ -268,21 +317,26 @@ impl App {
         };
     }
 
-    /// Focus item `i`, and show it in the tree.
+    /// Focus item `i` of this project, and show it in the tree.
     pub fn set_focus(&mut self, i: usize, record: bool) {
-        self.focus_only(i, record);
-        if self.tree.visible {
-            self.tree.reveal(&self.ws, i);
+        self.set_focus_ref(ItemRef::local(i), record);
+    }
+
+    /// Focus an item of this project (shown in the tree too) or of an external one.
+    pub fn set_focus_ref(&mut self, r: ItemRef, record: bool) {
+        self.focus_only(r, record);
+        if self.tree.visible && r.is_local() {
+            self.tree.reveal(&self.ws, r.item);
         }
     }
 
     /// Focus item `i` without moving the tree's selection (the tree itself asks).
-    fn focus_only(&mut self, i: usize, record: bool) {
+    fn focus_only(&mut self, i: ItemRef, record: bool) {
         if record && let Some(f) = self.focus {
             if f == i {
                 return;
             }
-            self.history.push(self.ws.item(f).id.clone());
+            self.history.push(self.ws.item_ref(f).id.clone());
         }
         self.focus = Some(i);
         self.up = self.neighbours(i, Direction::Up);
@@ -297,14 +351,27 @@ impl App {
         }
     }
 
-    fn focus_id(&mut self, id: &str, record: bool) {
+    /// The item with this id, here or in an external project.
+    fn by_id(&self, id: &str) -> Option<ItemRef> {
         if let Some(&i) = self.ws.graph().by_id.get(id) {
-            self.set_focus(i, record);
+            return Some(ItemRef::local(i));
+        }
+        let snap = self.ws.snapshot();
+        let w = snap.world();
+        (1..w.members.len()).find_map(|k| {
+            let item = *w.member(k)?.graph.by_id.get(id)?;
+            Some(ItemRef { project: k, item })
+        })
+    }
+
+    fn focus_id(&mut self, id: &str, record: bool) {
+        if let Some(r) = self.by_id(id) {
+            self.set_focus_ref(r, record);
         }
     }
 
     pub fn focused_id(&self) -> Option<String> {
-        self.focus.map(|f| self.ws.item(f).id.clone())
+        self.focus.map(|f| self.ws.item_ref(f).id.clone())
     }
 
     /// Rescan the project and keep the focus on the same item when it still exists.
@@ -319,8 +386,8 @@ impl App {
             self.status = format!("filter removed: {e}");
         }
         self.tree.rebuild(&self.ws);
-        match keep.and_then(|id| self.ws.graph().by_id.get(&id).copied()) {
-            Some(i) => self.set_focus(i, false),
+        match keep.and_then(|id| self.by_id(&id)) {
+            Some(r) => self.set_focus_ref(r, false),
             None => {
                 self.up.clear();
                 self.down.clear();
@@ -442,7 +509,12 @@ impl App {
                     Split::Vertical => Split::Horizontal,
                 }
             }
-            KeyCode::Char('/') => self.mode = Mode::Search(self.item_picker("Search", None)),
+            KeyCode::Char('/') => {
+                // Items of external projects can be looked up too.
+                let external = self.external_items(|_| true);
+                self.mode = Mode::Search(self.item_picker("Search", None, &external))
+            }
+            KeyCode::Char('P') => self.status = self.projects_status(),
             KeyCode::Char('f') => {
                 self.mode = Mode::Filter(FilterPrompt {
                     value: self.filter.clone().unwrap_or_default(),
@@ -465,7 +537,7 @@ impl App {
             },
             KeyCode::Char('e') => {
                 if let Some(f) = self.focus {
-                    let it = self.ws.item(f);
+                    let it = self.ws.item_ref(f);
                     return Action::Edit(it.path.clone(), it.line, it.col);
                 }
             }
@@ -490,16 +562,17 @@ impl App {
             KeyCode::Left | KeyCode::Char('h') => self.tree.left(ws),
             KeyCode::Enter | KeyCode::Char(' ') => self.tree.toggle(ws),
             KeyCode::Char('m') => {
-                self.tree.switch_mode(ws, self.focus);
+                self.tree
+                    .switch_mode(ws, self.focus.filter(ItemRef::is_local).map(|r| r.item));
                 self.status = format!("tree by {}", self.tree.mode.label());
             }
             _ => return false,
         }
         // The rest of the screen follows the tree's selection.
         if let Some(i) = self.tree.selected().and_then(|r| r.item())
-            && self.focus != Some(i)
+            && self.focus != Some(ItemRef::local(i))
         {
-            self.focus_only(i, false);
+            self.focus_only(ItemRef::local(i), false);
         }
         true
     }
@@ -570,7 +643,7 @@ impl App {
         self.scope = Scope::resolve(&self.ws, paths)?;
         self.refilter().map_err(|e| anyhow::anyhow!(e))?;
         if let Some(i) = self.tree.selected().and_then(|r| r.item()) {
-            self.focus_only(i, false);
+            self.focus_only(ItemRef::local(i), false);
         }
         Ok(())
     }
@@ -602,7 +675,7 @@ impl App {
             n => format!("{n} items match"),
         };
         if let Some(i) = self.tree.selected().and_then(|r| r.item()) {
-            self.focus_only(i, true);
+            self.focus_only(ItemRef::local(i), true);
         }
         Ok(())
     }
@@ -611,7 +684,7 @@ impl App {
         self.filter = None;
         // The scope, if any, stays.
         let _ = self.refilter();
-        if let Some(f) = self.focus {
+        if let Some(f) = self.local_focus() {
             self.tree.reveal(&self.ws, f);
         }
         self.status = "filter cleared".into();
@@ -623,7 +696,7 @@ impl App {
         if self.tree.visible {
             self.pane = Pane::Tree;
             self.tree.rebuild(&self.ws);
-            if let Some(f) = self.focus {
+            if let Some(f) = self.local_focus() {
                 self.tree.reveal(&self.ws, f);
             }
         } else {
@@ -676,7 +749,7 @@ impl App {
         };
         let target = e.item;
         let from = self.focus;
-        self.set_focus(target, true);
+        self.set_focus_ref(target, true);
         // Select where we came from on the other side, so the opposite key walks back.
         self.active = side;
         if let Some(from) = from {
@@ -695,49 +768,104 @@ impl App {
         }
     }
 
-    /// Picker over items, optionally limited to some.
-    pub fn item_picker(&self, title: &str, only: Option<&[usize]>) -> Picker {
+    /// A picker line for an item of this project or of an external one.
+    fn item_opt(&self, r: ItemRef) -> Opt {
+        let it = self.ws.item_ref(r);
+        let sum = self.ws.summary_ref(r);
+        let key = sum.key.unwrap_or_default();
+        let project = match &sum.project {
+            Some(p) => format!("  [{p}]"),
+            None => String::new(),
+        };
+        Opt {
+            label: format!(
+                "{}{}  {}  {}{project}",
+                if key.is_empty() {
+                    String::new()
+                } else {
+                    format!("{key}  ")
+                },
+                it.short_id(),
+                it.item_type,
+                it.title
+            ),
+            search: format!(
+                "{key} {} {} {} {}{project}",
+                it.title,
+                it.item_type,
+                it.short_id(),
+                it.data
+            ),
+            value: it.id.clone(),
+        }
+    }
+
+    /// The items of the loaded external projects that `keep` accepts.
+    fn external_items(&self, keep: impl Fn(ItemRef) -> bool) -> Vec<ItemRef> {
+        let snap = self.ws.snapshot();
+        let w = snap.world();
+        let mut out = Vec::new();
+        for k in 1..w.members.len() {
+            let Some(m) = w.member(k) else { continue };
+            for item in 0..m.project.items.len() {
+                let r = ItemRef { project: k, item };
+                if keep(r) {
+                    out.push(r);
+                }
+            }
+        }
+        out
+    }
+
+    /// Picker over items, optionally limited to some, followed by `external` items of
+    /// other projects.
+    pub fn item_picker(&self, title: &str, only: Option<&[usize]>, external: &[ItemRef]) -> Picker {
         let p = &self.ws.project();
         let all: Vec<usize> = (0..p.items.len()).collect();
+        let shown = |r: &ItemRef| {
+            let it = self.ws.item_ref(*r);
+            !it.id.is_empty() && (self.tree.show_obsolete || !it.obsolete)
+        };
         let options = only
             .unwrap_or(&all)
             .iter()
-            .filter(|&&i| {
-                !p.items[i].id.is_empty() && (self.tree.show_obsolete || !p.items[i].obsolete)
-            })
-            .map(|&i| {
-                let it = &p.items[i];
-                let key = item_key(p, it).unwrap_or_default();
-                Opt {
-                    label: format!(
-                        "{}{}  {}  {}",
-                        if key.is_empty() {
-                            String::new()
-                        } else {
-                            format!("{key}  ")
-                        },
-                        it.short_id(),
-                        it.item_type,
-                        it.title
-                    ),
-                    search: format!(
-                        "{key} {} {} {} {}",
-                        it.title,
-                        it.item_type,
-                        it.short_id(),
-                        it.data
-                    ),
-                    value: it.id.clone(),
-                }
-            })
+            .map(|&i| ItemRef::local(i))
+            .chain(external.iter().copied())
+            .filter(shown)
+            .map(|r| self.item_opt(r))
             .collect();
         Picker::new(title, options)
+    }
+
+    /// One line about this project and its external ones, for the status line.
+    fn projects_status(&self) -> String {
+        let snap = self.ws.snapshot();
+        if snap.externals.is_empty() {
+            return match &snap.project.model.id {
+                Some(id) => format!("project {id}; no external projects"),
+                None => "no external projects".into(),
+            };
+        }
+        let parts: Vec<String> = snap
+            .externals
+            .iter()
+            .map(|e| match e.loaded() {
+                Some(l) => format!("{} ({} items)", e.id, l.project.items.len()),
+                None => format!("{} (not available)", e.id),
+            })
+            .collect();
+        format!("external projects: {}", parts.join(", "))
     }
 
     // -----------------------------------------------------------------------------------------
     // Wizards
 
     fn start(&mut self, kind: WizardKind) {
+        // An item of another project is not changed from here.
+        if self.focus.is_some_and(|r| !r.is_local()) {
+            self.own_focus();
+            return;
+        }
         let origin = self.focused_id().unwrap_or_default();
         if origin.is_empty() && !matches!(kind, WizardKind::Child) {
             self.status = "no item in focus".into();
@@ -793,20 +921,29 @@ impl App {
                                     && !model.links_between(ft, &items[t].item_type).is_empty()
                             })
                             .collect();
-                        if targets.is_empty() {
+                        // Items of external projects the rules allow as targets.
+                        let external = self.external_items(|r| {
+                            let snap = self.ws.snapshot();
+                            let ty = snap.world().type_name(r, 0);
+                            !model.links_between(ft, &ty).is_empty()
+                        });
+                        if targets.is_empty() && external.is_empty() {
                             anyhow::bail!("the model allows no links from {ft}");
                         }
-                        Ok(Some(Prompt::Pick(
-                            self.item_picker("Link to", Some(&targets)),
-                        )))
+                        Ok(Some(Prompt::Pick(self.item_picker(
+                            "Link to",
+                            Some(&targets),
+                            &external,
+                        ))))
                     }
                     1 => {
-                        let to = self.ws.resolve(&a[0])?;
-                        let allowed = model.links_between(ft, &items[to].item_type);
+                        let to = self.ws.resolve_any(&a[0])?;
+                        let to_type = self.ws.snapshot().world().type_name(to, 0);
+                        let allowed = model.links_between(ft, &to_type);
                         if allowed.len() == 1 {
                             return Ok(None);
                         }
-                        let default = model.default_link(ft, &items[to].item_type).ok();
+                        let default = model.default_link(ft, &to_type).ok();
                         let mut names: Vec<&str> = allowed.clone();
                         names.sort_by_key(|n| Some(n.to_string()) != default);
                         Ok(Some(Prompt::Pick(Picker::new(
@@ -972,9 +1109,9 @@ impl App {
             .down
             .iter()
             .rev()
-            .find(|e| self.ws.item(e.item).item_type == ty)
+            .find(|e| e.item.is_local() && self.ws.item_ref(e.item).item_type == ty)
         {
-            return self.ws.item(c.item).file.clone();
+            return self.ws.item_ref(c.item).file.clone();
         }
         if let Some(o) = self.origin(w) {
             let it = self.ws.item(o);
@@ -1063,7 +1200,7 @@ impl App {
                             .down
                             .iter()
                             .rev()
-                            .map(|e| self.ws.item(e.item))
+                            .map(|e| self.ws.item_ref(e.item))
                             .find(|it| it.item_type == args.item_type && it.path == path);
                         match last {
                             Some(it) => args.after = Some(it.id.clone()),

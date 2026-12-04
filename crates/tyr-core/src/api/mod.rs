@@ -317,6 +317,17 @@ impl Workspace {
         ItemSummary::new(self.project(), self.item(i))
     }
 
+    /// An item of this project or of a loaded external one.
+    pub fn item_ref(&self, r: ItemRef) -> &Item {
+        if r.is_local() {
+            return self.item(r.item);
+        }
+        let l = self.snapshot.externals[r.project - 1]
+            .loaded()
+            .expect("a ref to a loaded project");
+        &l.project.items[r.item]
+    }
+
     /// The summary of an item of this project or of an external one.
     pub fn summary_ref(&self, r: ItemRef) -> ItemSummary {
         if r.is_local() {
