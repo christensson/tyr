@@ -411,3 +411,17 @@ In the Document perspective `i` shall hide or show the text outside items. Hidde
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="1178dbd6-7103-4b9f-b4cb-70efbe54703e" type="sw-req" status="implemented">
+```
+
+### Links to review in the TUI
+
+When the model has a link type with `review: true`, the TUI shall mark a link in the upstream and downstream lists `(suspect)` in the warning colour or `(unreviewed)` dimmed, beside its link type, as `tyr show` and `tyr trace` mark them. The actions menu (space) shall offer to review the focused item's links, naming how many are suspect and unreviewed, and mark them reviewed as `tyr review ITEM` does; it shall say why it cannot when there is nothing to review, in a read-only session and for an item of another project. The quick filters (f) shall offer the items with links to review. Without a reviewed link type, none of these shall appear.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-29</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```

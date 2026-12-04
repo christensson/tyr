@@ -1,8 +1,8 @@
 # ADR 0006: Suspect links
 
-Status: accepted (2026-12), being built: the model settings, the fingerprint, the
-checks and `tyr review` are in (the brake example uses them); the marks in `show`,
-`trace` and the TUI follow.
+Status: accepted (2026-12), built: the model settings, the fingerprint, the checks,
+`tyr review`, and the marks and the review action in `show`, `trace` and the TUI. The
+brake example uses them; tyr's own requirements do not (yet).
 
 ## Context
 

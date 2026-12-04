@@ -369,16 +369,30 @@ fn entry_line(app: &App, e: &Entry, width: usize) -> Line<'static> {
     // written in (→ in the focused item, ← in the other).
     let arrow = if e.outgoing { "→" } else { "←" };
     let link = Span::styled(format!("{arrow} {}", e.link), Style::new().fg(Color::Blue));
+    // A link to review is marked before its type, in the words of `tyr show`.
+    let review = e.review.map(|r| {
+        let style = if r == "suspect" {
+            Style::new().fg(Color::Yellow)
+        } else {
+            faint
+        };
+        Span::styled(format!("({r}) "), style)
+    });
     let status = world
         .member(e.item.project)
         .and_then(|m| status_of(m.project, it));
     // In a narrow pane the status gives way first, so that the link type stays.
     let mut right = Vec::new();
     if let Some(st) = status
-        && width >= chars(std::slice::from_ref(&link)) + st.chars().count() + 24
+        && width
+            >= chars(std::slice::from_ref(&link))
+                + review.as_ref().map_or(0, |r| r.content.chars().count())
+                + st.chars().count()
+                + 24
     {
         right.push(Span::styled(format!("{st}  "), faint));
     }
+    right.extend(review);
     right.push(link);
     if let Some(m) = mark_span(app, e.item) {
         right.push(Span::raw(" "));
@@ -1732,7 +1746,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
         "Filter (CEL query, as in tyr list)",
         concat!(
             "  f             filter the tree: by type, by status, items with a problem,\n",
-            "                items changed, or a query you write, e.g.\n",
+            "                items changed, links to review, or a query you write, e.g.\n",
             "                type == \"sw-req\" && status == \"draft\";\n",
             "                matches keep the items above them as dimmed context\n",
             "  F             clear the filter",
@@ -1742,8 +1756,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
         "Actions",
         concat!(
             "  space         actions for the focused item: set a field, add or remove a\n",
-            "                link, new child or sibling, mark obsolete or bring back, open\n",
-            "                in the editor, copy its key or id; what cannot be done says why\n",
+            "                link, new child or sibling, mark obsolete or bring back, review\n",
+            "                its links (with review: true in the model), open in the editor,\n",
+            "                copy its key or id; what cannot be done says why\n",
             "  /             fuzzy search all items\n",
             "  a             add a link from this item\n",
             "  c             create a new item downstream of this one\n",
@@ -1815,7 +1830,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  to, searched, linked to and opened in the editor, but not changed from here.\n",
             "  Upstream and downstream follow each link type's direction in the model.\n",
             "  → means the link is written in this item, ← that it is written in the other.\n",
-            "  The status shown beside an item is its field called status, when it has one.",
+            "  The status shown beside an item is its field called status, when it has one.\n",
+            "  With review: true on a link type, a link whose target changed since it was\n",
+            "  reviewed is marked (suspect), one never reviewed (unreviewed): review it\n",
+            "  with space, or tyr review.",
         ),
     ),
 ];

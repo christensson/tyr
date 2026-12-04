@@ -910,12 +910,13 @@ mod tests {
         let m = menu(&app);
         assert_eq!(m.title, "Actions for SW-BRK-1");
         let keys: String = m.items.iter().map(|i| i.key).collect();
-        assert_eq!(keys, "saxcnoueyi");
-        // All can be used but opening a link: SW-BRK-1 has none.
+        assert_eq!(keys, "saxcnorueyi");
+        // All can be used but reviewing links (they are reviewed) and opening a link:
+        // SW-BRK-1 has none.
         assert!(
             m.items
                 .iter()
-                .all(|i| i.blocked.is_none() == (i.key != 'u')),
+                .all(|i| i.blocked.is_none() == !matches!(i.key, 'u' | 'r')),
             "{:?}",
             m.items
         );
@@ -1072,12 +1073,120 @@ mod tests {
             .filter(|i| i.blocked.is_some())
             .map(|i| i.key)
             .collect();
-        assert_eq!(blocked, "saxcnou", "u: no links");
+        assert_eq!(blocked, "saxcnoru", "u: no links");
         assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
         app.handle_key(key(KeyCode::Esc));
         app.handle_key(key(KeyCode::Char('a')));
         assert!(app.status.contains("read-only"), "{}", app.status);
         assert!(matches!(app.mode, Mode::Browse));
+    }
+
+    /// <tyr-item id="3a30a123-667f-473c-9bef-817a09b41666" type="unittest">
+    /// With reviewed links: a link whose target changed is marked (suspect) in the lists,
+    /// the actions menu offers to review it with the counts and does so, the quick filter
+    /// keeps the items with links to review, a read-only session refuses with the reason,
+    /// and a model without `review: true` shows none of it.
+    /// <tyr-link type="verifies" target="1178dbd6-7103-4b9f-b4cb-70efbe54703e"/>
+    /// </tyr-item>
+    #[test]
+    fn review_links() {
+        let (d, _) = example();
+        let sys = d.path().join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&sys).unwrap().replace(
+            "apply the brakes when the driver presses",
+            "apply the brakes within 100 ms when the driver presses",
+        );
+        std::fs::write(&sys, text).unwrap();
+        let open = |access| {
+            let ws = Workspace::open(d.path(), access).unwrap();
+            App::new(ws, Some("SW-BRK-1")).unwrap()
+        };
+        let mut app = open(tyr_core::api::Access::ReadWrite);
+        let s = screen(&app, 200, 30);
+        let up = s.lines().find(|l| l.contains("SYS-BRK-1")).unwrap();
+        assert!(up.contains("(suspect) → refines"), "{s}");
+
+        // The quick filter: SW-BRK-1 and the latency test.
+        app.handle_key(key(KeyCode::Char('f')));
+        let Mode::QuickFilter(p) = &app.mode else {
+            panic!()
+        };
+        assert!(
+            p.options.iter().any(|o| o.label == "Links to review (2)"),
+            "{:?}",
+            p.options.iter().map(|o| &o.label).collect::<Vec<_>>()
+        );
+        typed(&mut app, "links to review");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.tree.match_count(), Some(2));
+        assert!(screen(&app, 160, 30).contains("filter links to review"));
+        app.focus_key_for_test("SW-BRK-1");
+
+        // The action, with the counts.
+        app.handle_key(key(KeyCode::Char(' ')));
+        let item = menu(&app)
+            .items
+            .iter()
+            .find(|i| i.key == 'r')
+            .cloned()
+            .unwrap();
+        assert_eq!(item.label, "review links (1 suspect)");
+        assert!(item.blocked.is_none());
+        app.handle_key(key(KeyCode::Char('r')));
+        assert_eq!(app.status, "reviewed 1 link of SW-BRK-1");
+        let s = screen(&app, 200, 30);
+        let up = s.lines().find(|l| l.contains("SYS-BRK-1")).unwrap();
+        assert!(!up.contains("(suspect)"), "{s}");
+        app.handle_key(key(KeyCode::Char(' ')));
+        let item = menu(&app)
+            .items
+            .iter()
+            .find(|i| i.key == 'r')
+            .cloned()
+            .unwrap();
+        assert_eq!(item.label, "review links");
+        assert_eq!(item.blocked.as_deref(), Some("its links are reviewed"));
+        app.handle_key(key(KeyCode::Esc));
+
+        // Read-only: refused, with the reason.
+        let mut app = open(tyr_core::api::Access::ReadOnly);
+        app.focus_key_for_test("1cb97a70");
+        app.handle_key(key(KeyCode::Char(' ')));
+        let item = menu(&app)
+            .items
+            .iter()
+            .find(|i| i.key == 'r')
+            .cloned()
+            .unwrap();
+        assert_eq!(item.label, "review links (1 suspect)");
+        assert!(item.blocked.as_deref().unwrap().contains("read-only"));
+        app.handle_key(key(KeyCode::Char('r')));
+        assert!(app.status.contains("read-only"), "{}", app.status);
+
+        // Without review: true, no mark, no action, no filter.
+        let model = d.path().join("tyr-model.yaml");
+        let m = std::fs::read_to_string(&model).unwrap();
+        let m: String = m
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("review: true"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        std::fs::write(&model, m).unwrap();
+        let mut app = open(tyr_core::api::Access::ReadWrite);
+        app.focus_key_for_test("1cb97a70");
+        assert!(!screen(&app, 200, 30).contains("(suspect)"));
+        app.handle_key(key(KeyCode::Char(' ')));
+        assert!(!menu(&app).items.iter().any(|i| i.key == 'r'));
+        app.handle_key(key(KeyCode::Esc));
+        app.handle_key(key(KeyCode::Char('f')));
+        let Mode::QuickFilter(p) = &app.mode else {
+            panic!()
+        };
+        assert!(
+            !p.options
+                .iter()
+                .any(|o| o.label.starts_with("Links to review"))
+        );
     }
 
     /// The example with an error (an invalid status in SYS-BRK-2) and a gap (no test
@@ -1257,10 +1366,7 @@ mod tests {
         assert_eq!(focused_key(&app), "SW-BRK-1");
         // The changed item is marked ~ in the lists.
         let s = screen(&app, 200, 30);
-        let up = s
-            .lines()
-            .find(|l| l.contains("SYS-BRK-1 Brake on"))
-            .unwrap();
+        let up = s.lines().find(|l| l.contains("SYS-BRK-1 Brake")).unwrap();
         assert!(up.trim_end().ends_with("~│") || up.contains(" ~"), "{s}");
         // d: what changed in the item since the base.
         app.handle_key(key(KeyCode::Home));

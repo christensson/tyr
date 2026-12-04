@@ -231,6 +231,9 @@ pub struct LinkView {
     pub project: Option<String>,
     /// True if the link is written in the shown item (→), false if in the other one (←).
     pub outgoing: bool,
+    /// `suspect` or `unreviewed`, for a link of a reviewed type that needs review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -269,15 +272,18 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
         .links
         .iter()
         .enumerate()
-        .map(|(li, l)| LinkView {
-            link_type: l.link_type.clone(),
-            item: edges
-                .iter()
-                .find(|e| e.outgoing && e.link == li)
-                .map(|e| ws.summary_ref(e.other)),
-            target: l.target.clone(),
-            project: l.project.clone(),
-            outgoing: true,
+        .map(|(li, l)| {
+            let edge = edges.iter().find(|e| e.outgoing && e.link == li);
+            LinkView {
+                link_type: l.link_type.clone(),
+                item: edge.map(|e| ws.summary_ref(e.other)),
+                target: l.target.clone(),
+                project: l.project.clone(),
+                outgoing: true,
+                review: edge
+                    .and_then(|e| crate::review::edge_word(&w, r, e))
+                    .map(String::from),
+            }
         })
         .collect();
     let view = |e: &WorldEdge| {
@@ -292,6 +298,7 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
             },
             project: if e.outgoing { l.project.clone() } else { None },
             outgoing: e.outgoing,
+            review: crate::review::edge_word(&w, r, e).map(String::from),
         }
     };
     let links_in = edges.iter().filter(|e| !e.outgoing).map(view).collect();
@@ -386,6 +393,9 @@ pub struct TraceNode {
     /// The item already appears on the path to this node; its links are not followed again.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cycle: bool,
+    /// `suspect` or `unreviewed`, for a link of a reviewed type that needs review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<TraceNode>,
 }
@@ -472,6 +482,7 @@ fn walk(
             target: None,
             project: None,
             cycle,
+            review: crate::review::edge_word(w, r, &e).map(String::from),
             children,
         });
     }
@@ -489,6 +500,7 @@ fn walk(
             target: Some(l.target.clone()),
             project: l.project.clone(),
             cycle: false,
+            review: None,
             children: Vec::new(),
         });
     }

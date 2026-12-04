@@ -66,6 +66,8 @@ pub enum Quick {
     Problems,
     /// Items added or modified since the Review's base.
     Changed,
+    /// Items with suspect or unreviewed links (with `review: true` in the model).
+    ToReview,
 }
 
 /// Which pane arrow keys act on.
@@ -95,6 +97,8 @@ pub struct Entry {
     pub link: String,
     /// True if the link is written on the focused item.
     pub outgoing: bool,
+    /// `suspect` or `unreviewed`, for a link of a reviewed type that needs review.
+    pub review: Option<&'static str>,
 }
 
 /// One choice in a picker.
@@ -343,6 +347,7 @@ pub fn neighbours(ws: &Workspace, r: ItemRef, dir: Direction) -> Vec<Entry> {
             item: e.other,
             link: w.link(&e).link_type.clone(),
             outgoing: e.outgoing,
+            review: tyr_core::review::edge_word(&w, r, &e),
         })
         .collect();
     v.sort_by(|a, b| {
@@ -1964,6 +1969,53 @@ impl App {
         }
     }
 
+    /// Whether the model reviews links: some link type has `review: true`.
+    pub fn reviews_links(&self) -> bool {
+        !self.ws.project().model.reviewed_types().is_empty()
+    }
+
+    /// How many links written in `r` are suspect, and how many unreviewed.
+    pub fn link_reviews(&self, r: ItemRef) -> (usize, usize) {
+        let w = self.ws.snapshot().world();
+        let (mut suspect, mut unreviewed) = (0, 0);
+        for e in w.edges(r).iter().filter(|e| e.outgoing) {
+            match tyr_core::review::edge_word(&w, r, e) {
+                Some("suspect") => suspect += 1,
+                Some(_) => unreviewed += 1,
+                None => {}
+            }
+        }
+        (suspect, unreviewed)
+    }
+
+    /// Mark the focused item's links reviewed, as `tyr review ITEM` does.
+    fn review_links(&mut self) {
+        let Some(id) = self.focused_id() else {
+            return;
+        };
+        let args = tyr_core::api::review::ReviewArgs {
+            items: vec![id],
+            ..Default::default()
+        };
+        let done = tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from);
+        self.status = match done.and_then(|r| self.reload().map(|()| r)) {
+            Ok(r) => {
+                let n = r.links.len();
+                let name = r
+                    .links
+                    .first()
+                    .map(|l| l.item.key.clone().unwrap_or(l.item.short_id.clone()))
+                    .unwrap_or_default();
+                match n {
+                    0 => "nothing to review".into(),
+                    1 => format!("reviewed 1 link of {name}"),
+                    n => format!("reviewed {n} links of {name}"),
+                }
+            }
+            Err(e) => format!("{e:#}"),
+        };
+    }
+
     /// The actions menu for the focused item.
     fn open_actions(&mut self) {
         let Some(f) = self.focus else {
@@ -2027,6 +2079,31 @@ impl App {
                 label: obsolete.into(),
                 blocked: w(None),
             },
+        ];
+        // Only when the model reviews links.
+        let mut items = items;
+        if self.reviews_links() {
+            let (suspect, unreviewed) = self.link_reviews(f);
+            let mut counts = Vec::new();
+            if suspect > 0 {
+                counts.push(format!("{suspect} suspect"));
+            }
+            if unreviewed > 0 {
+                counts.push(format!("{unreviewed} unreviewed"));
+            }
+            items.push(MenuItem {
+                key: 'r',
+                label: if counts.is_empty() {
+                    "review links".into()
+                } else {
+                    format!("review links ({})", counts.join(", "))
+                },
+                blocked: w(counts
+                    .is_empty()
+                    .then(|| "its links are reviewed".to_string())),
+            });
+        }
+        items.extend([
             MenuItem {
                 key: 'u',
                 label: "open a link".into(),
@@ -2050,7 +2127,7 @@ impl App {
                 label: "copy its id".into(),
                 blocked: None,
             },
-        ];
+        ]);
         self.mode = Mode::Actions(ActionsMenu {
             title: format!("Actions for {name}"),
             items,
@@ -2092,6 +2169,7 @@ impl App {
             'c' => self.start(WizardKind::Child),
             'n' => self.start(WizardKind::Sibling),
             'o' => self.start(WizardKind::Obsolete),
+            'r' => self.review_links(),
             'e' => {
                 if let Some(f) = self.focus {
                     let it = self.ws.item_ref(f);
@@ -2218,6 +2296,14 @@ impl App {
                 "problems".into(),
             ));
         }
+        if self.reviews_links() {
+            let n = (0..p.items.len())
+                .filter(|&i| self.link_reviews(ItemRef::local(i)) != (0, 0))
+                .count();
+            if n > 0 {
+                options.push(opt(format!("Links to review ({n})"), "review".into()));
+            }
+        }
         if let Some(r) = &self.review
             && !r.changed.is_empty()
         {
@@ -2270,12 +2356,12 @@ impl App {
                 })
             }
             "remove" => self.clear_filter(),
-            "problems" | "changed" => {
+            "problems" | "changed" | "review" => {
                 self.filter = None;
-                self.quick = Some(if value == "problems" {
-                    Quick::Problems
-                } else {
-                    Quick::Changed
+                self.quick = Some(match value {
+                    "problems" => Quick::Problems,
+                    "changed" => Quick::Changed,
+                    _ => Quick::ToReview,
                 });
                 self.after_filter();
             }
@@ -2312,6 +2398,7 @@ impl App {
     pub fn filter_label(&self) -> Option<String> {
         match self.quick {
             Some(Quick::Problems) => Some("items with a problem".into()),
+            Some(Quick::ToReview) => Some("links to review".into()),
             Some(Quick::Changed) => Some(format!(
                 "changed since {}",
                 self.review
@@ -2339,6 +2426,9 @@ impl App {
         }
         match self.quick {
             Some(Quick::Problems) => found.retain(|&i| self.audit.mark(i).is_some()),
+            Some(Quick::ToReview) => {
+                found.retain(|&i| self.link_reviews(ItemRef::local(i)) != (0, 0))
+            }
             Some(Quick::Changed) => {
                 let changed = self.review.as_ref().map(|r| &r.changed);
                 found.retain(|&i| changed.is_some_and(|c| c.contains(&p.items[i].id)));

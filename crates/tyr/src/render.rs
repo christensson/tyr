@@ -353,6 +353,11 @@ impl Text for ObsoleteResult {
     }
 }
 
+/// ` (suspect)` or ` (unreviewed)` after a linked item, or nothing.
+fn review_suffix(s: &Styles, review: Option<&str>) -> String {
+    review.map_or(String::new(), |r| format!(" {}", review_mark(s, r)))
+}
+
 /// A link's review state as every view marks it: `(suspect)` in the warning colour,
 /// `(unreviewed)` dim.
 pub fn review_mark(s: &Styles, state: &str) -> String {
@@ -384,7 +389,7 @@ impl Text for ReviewResult {
                 review_mark(s, &l.state)
             };
             out.push_str(&format!(
-                "  {} → {}  {mark}\n",
+                "  {} → {} {mark}\n",
                 s.link(&l.link_type),
                 l.target.one_line(s)
             ));
@@ -672,9 +677,10 @@ impl ShowText for ShowResult {
                 let arrow = arrow(l.outgoing);
                 match &l.item {
                     Some(it) => out.push_str(&format!(
-                        "  {} {arrow} {}  {}\n",
+                        "  {} {arrow} {}{}  {}\n",
                         s.link(&l.link_type),
                         it.one_line(s),
+                        review_suffix(s, l.review.as_deref()),
                         s.dim(&format!("{}:{}", it.file, it.line))
                     )),
                     None => out.push_str(&format!(
@@ -913,7 +919,7 @@ fn tree(out: &mut String, nodes: &[TraceNode], indent: &str, s: &Styles) {
                 format!(" {}", s.warn("(cycle)"))
             } else {
                 String::new()
-            }
+            } + &review_suffix(s, node.review.as_deref())
         ));
         let child_indent = format!("{indent}{}", if last { "   " } else { "│  " });
         tree(out, &node.children, &child_indent, s);

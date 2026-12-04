@@ -44,6 +44,34 @@ pub fn fingerprint_in(w: &crate::graph::World, r: crate::graph::ItemRef) -> Stri
     fingerprint(&m.project.model, w.item(r))
 }
 
+/// The review word (`suspect`, `unreviewed`) of edge `e` of the world, seen from item
+/// `from`; `None` for a current link, a link of a type that is not reviewed, and a link
+/// from an obsolete item (which `check` leaves alone too).
+pub fn edge_word(
+    w: &crate::graph::World,
+    from: crate::graph::ItemRef,
+    e: &crate::graph::WorldEdge,
+) -> Option<&'static str> {
+    let (src, dst) = if e.outgoing {
+        (from, e.other)
+    } else {
+        (e.other, from)
+    };
+    let source = w.item(src);
+    if source.obsolete {
+        return None;
+    }
+    let sm = w.member(src.project)?;
+    let dm = w.member(dst.project)?;
+    link_review(
+        &sm.project.model,
+        &source.links[e.link],
+        w.item(dst),
+        &dm.project.model,
+    )?
+    .word()
+}
+
 /// Whether `value` is a fingerprint tyr can compare: `sha256:` and 8 to 64 lower-case hex
 /// digits (a longer one, written by another tool, is compared by its first digits).
 pub fn is_fingerprint(value: &str) -> bool {

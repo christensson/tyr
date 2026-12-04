@@ -3908,8 +3908,8 @@ fn layouts_and_doc_tag() {
 }
 
 /// <tyr-item id="533d24db-0c34-4f16-beab-6847ee095259" type="integrationtest">
-/// `tyr review` lists suspect and unreviewed links (bare, with a hint, or with `--list`)
-/// and changes nothing; with ITEM|PATH it writes the targets' fingerprints on the links
+/// `show` and `trace` mark suspect and unreviewed links, in text and JSON. `tyr review`
+/// lists them (bare, with a hint, or with `--list`) and changes nothing; with ITEM|PATH it writes the targets' fingerprints on the links
 /// that need it, narrowed by `--link` and `--to`, after which `check` is clean and a
 /// second run has nothing to review; it gives JSON, refuses a type that is not reviewed
 /// and an item of another project, and explains how to opt in when no link type is
@@ -3947,16 +3947,35 @@ fn review_command() {
     std::fs::write(path(p, sw), &doc).unwrap();
     let before = (read(p, sw), read(p, "tests/test_latency.cpp"));
 
+    // show and trace mark them, in text and JSON.
+    let s = ok(&["show", "SYS-BRK-1", "--plain"]);
+    assert!(
+        s.contains("refines ← SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency (suspect)  "),
+        "{s}"
+    );
+    let s = ok(&["trace", "SW-BRK-2", "--up"]);
+    assert!(s.contains("Brake light (unreviewed)"), "{s}");
+    let j = tyr(p, &["show", "SW-BRK-1", "--format", "json"]).json();
+    assert_eq!(j["links_out"][0]["review"], "suspect", "{j}");
+    let j = tyr(p, &["trace", "SW-BRK-1", "--up", "--format", "json"]).json();
+    let refines = j["upstream"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["link"] == "refines")
+        .unwrap();
+    assert_eq!(refines["review"], "suspect", "{j}");
+
     let r = tyr(p, &["review"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert_eq!(
         r.stdout,
         "SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency\n  \
-         refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  (suspect)\n\
+         refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (suspect)\n\
          SW-BRK-2 53f01fb8 sw_req  Brake light output\n  \
-         refines → SYS-BRK-2 90d90628 sys_req  Brake light  (unreviewed)\n\
+         refines → SYS-BRK-2 90d90628 sys_req  Brake light (unreviewed)\n\
          1cb97a70 test  Measures the time from a simulated pedal press to the actuator command and checks\n  \
-         verifies → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  (suspect)\n\
+         verifies → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (suspect)\n\
          3 links to review (2 suspect, 1 unreviewed)\n"
     );
     assert!(
@@ -4009,7 +4028,7 @@ fn review_command() {
     assert_eq!(
         r,
         "reviewed: SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency\n  \
-         refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  (was suspect)\n\
+         refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (was suspect)\n\
          reviewed 1 link\n"
     );
     let after = read(p, sw);

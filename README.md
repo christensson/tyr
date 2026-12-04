@@ -265,6 +265,9 @@ items:
         show: true                        # `tyr create` writes it as a visible <tyr-field>
       - name: asil
         type: asil
+      - name: status
+        type: {type: enum, values: [draft, approved]}
+        suspect: false                    # left out of review fingerprints (see "Reviewed links")
       - name: latency_ms
         type: {type: float, min: 0}       # one-off type, defined inline
       - name: notes
@@ -282,6 +285,7 @@ links:
     to: sys_req
     direction: up          # the target is upstream of the source (default); or `down`
     require_outgoing: true # every sw_req needs at least one outgoing refines link
+    review: true           # links record their target as reviewed (see "Reviewed links")
   - name: verifies
     from: test
     to: [sw_req, sys_req]
@@ -334,6 +338,28 @@ Besides the item type's fields, a layout may name the built-in `id`, `type`, `fi
 built-in one: the item's key on the left and its status on the right. An item with nothing
 in the left margin shows its short id there, unless its layout shows the id elsewhere. `tyr check` reports a layout the
 model does not define (`unknown-layout`) and a misplaced tag (`misplaced-doc-tag`).
+
+**Reviewed links.** Safety standards want a trace link reviewed again when the item it
+points to changes. This is opt-in per link type: `review: true` turns it on, and without
+it nothing is checked, shown or written. A link of a reviewed type records its target as
+reviewed, with a fingerprint of the target's text and fields:
+
+```xml
+<tyr-link type="refines" target="7712bd70-…" reviewed="sha256:2ffd28f07a1355b7"/>
+```
+
+Reformatting does not change the fingerprint, and a field with `suspect: false` (a
+status, say) is left out of it, so approving an item does not flag everything below it.
+`tyr check` warns about a link whose target changed since (`suspect-link`) and one without
+a fingerprint (`unreviewed-link`); `--strict` makes CI fail on them. `tyr show`, `tyr
+trace` and the TUI mark such links `(suspect)` and `(unreviewed)`. `tyr link` and `tyr
+create` write the fingerprint; after reviewing, `tyr review ITEM` (or `space` in the TUI)
+writes the current one, and `tyr review` alone lists what needs review. `check --fix` never
+writes one: a fingerprint says that someone looked. To adopt it in a project:
+
+1. add `review: true` to the link types to review (and `suspect: false` to fields that
+   should not count); `tyr check` now lists every such link as unreviewed;
+2. run `tyr review .` once to record the targets as they are, and commit.
 
 Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and `obsolete` are
 reserved.
@@ -512,13 +538,14 @@ The header counts errors, gaps and warnings. Wherever items are listed, `✗` ma
 error, `!` one with a gap or warning and `~` one changed since the Review's version; a
 required link an item lacks is named in the pane where it would be.
 
-`f` filters the tree: by type, by status, items with a problem, items changed, or a CEL query
+`f` filters the tree: by type, by status, items with a problem, items changed, links to
+review, or a CEL query
 you write (the query language of `tyr list`). The TUI notices files changed on disk (by your
 editor, a pull, an agent) and rescans within a few seconds.
 
 **`space`** opens the actions for the focused item: set a field (from its allowed values),
-add or remove a link, new child or sibling, mark obsolete or bring back, open in your editor,
-copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
+add or remove a link, new child or sibling, mark obsolete or bring back, review its links
+(see [Reviewed links](#the-model-tyr-modelyaml)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
 
 Linked items of [external projects](#several-projects) appear marked `↗` and with their
 project id. You can walk to them, find them in the search, link to them where the model
@@ -561,6 +588,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them (needs `vcs:`) |
 | `d` | diff: what changed in the focused item, old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` or `←` `→` older and newer version (needs `vcs:`) |
 | `r` / `P` | rescan / show the external projects |
+| `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | `u` | open a link of the focused item in your browser (several: pick one); a click on it does the same |
 | `i` / `Ctrl+↑` `Ctrl+↓` | in Document: hide or show the text outside items / scroll a line |
 | `M` | mouse on / off |
