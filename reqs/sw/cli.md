@@ -160,3 +160,18 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 <tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c02937bc-f108-4993-a7a5-8402d8a3459d" type="sw-req" status="implemented">
+```
+
+### Show items by their layout
+
+`tyr show --use-layout` shall show each item as the TUI's document view does, by the layout of the file it is in, also for an item given by id or key: the bar in its margin, the layout's left values in the margin (else the short id, unless the layout places the id elsewhere), its right values at the right edge of the first line, its before and after values as `name value` lines, and its text plain or rendered as `tyr show` shows text. It shall show no link, no field the layout does not name, and no text outside items; a line naming the file and its layout, with where the layout comes from, shall head each file's items. With `--format json` it shall give, for each item, its summary, the layout, the left and right values, the before and after values by name, and the text. `--use-layout` shall not combine with `--tui`.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-12</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+<tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>
+</tyr-item>
+```

@@ -326,6 +326,43 @@ fn show_mode(plain: bool, rendered: bool) -> Result<crate::render::TextMode> {
     Ok(TextMode::Rendered { width })
 }
 
+/// The items `refs` as `tyr show --use-layout` shows them: each by the layout of its file
+/// (read once per file).
+fn layout_items(ws: &Workspace, refs: &[ItemRef]) -> Result<Vec<crate::render::LayoutItem>> {
+    use std::collections::HashMap;
+    use tyr_core::api::document::{lay_item, layout_of_file};
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let mut layouts: HashMap<(usize, String), tyr_core::model::LayoutChoice> = HashMap::new();
+    let mut laid = Vec::new();
+    for &r in refs {
+        let it = w.item(r);
+        let Some(m) = w.member(r.project) else {
+            bail!("the project of {} is not available", it.id);
+        };
+        let key = (r.project, it.file.clone());
+        if !layouts.contains_key(&key) {
+            layouts.insert(key.clone(), layout_of_file(m.project, &it.file)?);
+        }
+        let choice = &layouts[&key];
+        let summary = ws.summary_ref(r);
+        let mut l = lay_item(&m.project.model, choice, it);
+        if l.margin_id {
+            l.left = vec![summary.short_id.clone().into()];
+        }
+        laid.push(crate::render::LayoutItem {
+            summary,
+            layout: choice.describe(),
+            left: l.left,
+            right: l.right,
+            before: l.before.into_iter().map(Into::into).collect(),
+            after: l.after.into_iter().map(Into::into).collect(),
+            text: it.data.clone(),
+        });
+    }
+    Ok(laid)
+}
+
 /// The item the arguments of `tyr log`, `tyr diff` and `tyr tui` name: one argument that
 /// is not an existing path and has no glob character. Whether such an item exists is for
 /// the caller to check (`tyr diff` also finds items that are gone).
@@ -446,10 +483,11 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             items,
             plain,
             rendered,
+            use_layout,
             ..
         } => {
             let mode = show_mode(plain, rendered)?;
-            if let Some(item) = item_target(ws, &items) {
+            if let Some(item) = item_target(ws, &items).filter(|_| !use_layout) {
                 let r = list::show(ws, &list::ShowArgs { item })?;
                 emit(f, &r, |s| {
                     use crate::render::ShowText;
@@ -493,6 +531,21 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                         refs.push(r);
                     }
                 }
+            }
+            if use_layout {
+                let laid = layout_items(ws, &refs)?;
+                match f {
+                    Format::Json => out(&format!(
+                        "{}\n",
+                        serde_json::to_string_pretty(&serde_json::json!({ "items": laid }))?
+                    ))?,
+                    Format::Text => {
+                        let s = Styles { color: true };
+                        let width = crate::render::terminal_width().unwrap_or(80);
+                        out(&crate::render::layout_text(&laid, &s, mode, width))?;
+                    }
+                }
+                return Ok(ExitCode::SUCCESS);
             }
             let shown: Vec<list::ShowResult> =
                 refs.iter().map(|&r| list::show_ref(ws, r)).collect();

@@ -78,7 +78,7 @@ layouts:
     paths: [requirements/software/**]
     items:
       sw_req:
-        left: [key]         # on a line above the text
+        left: [key]               # in the left margin
         right: [status]           # at the right edge
         after: [asil, latency_ms] # on a line below the text
       "*": {right: [status]}

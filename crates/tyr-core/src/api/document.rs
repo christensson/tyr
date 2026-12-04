@@ -1,9 +1,11 @@
 //! A file read as a document: the text outside items and the items, in file order, without
 //! any tyr tag, and the layout the document view shows its items with.
 
+use serde_json::Value;
+
 use crate::formats::Views;
-use crate::model::LayoutChoice;
-use crate::scan::{LineIndex, Project};
+use crate::model::{LayoutChoice, Model};
+use crate::scan::{Item, LineIndex, Project};
 use crate::{Result, bail};
 
 /// One file as a document.
@@ -28,17 +30,73 @@ pub enum Part {
     Item { index: usize },
 }
 
+/// An item's values as its layout places them; names without a value are left out.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LaidItem {
+    /// For the left margin of the first line.
+    pub left: Vec<Value>,
+    /// For the right edge of the first line.
+    pub right: Vec<Value>,
+    /// For a line before the text, by name.
+    pub before: Vec<(String, Value)>,
+    /// For a line after the text, by name.
+    pub after: Vec<(String, Value)>,
+    /// Nothing for the left margin and the id placed nowhere: the margin shows the short
+    /// id.
+    pub margin_id: bool,
+}
+
+/// The values of `it` placed by its rules under the layout `choice`.
+pub fn lay_item(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
+    let lay = model.item_layout(choice, &it.item_type);
+    let bare = |names: &[String]| names.iter().filter_map(|n| it.value(n)).collect::<Vec<_>>();
+    let named = |names: &[String]| {
+        names
+            .iter()
+            .filter_map(|n| Some((n.clone(), it.value(n)?)))
+            .collect::<Vec<_>>()
+    };
+    let left = bare(&lay.left);
+    LaidItem {
+        margin_id: left.is_empty() && !lay.names("id"),
+        left,
+        right: bare(&lay.right),
+        before: named(&lay.before),
+        after: named(&lay.after),
+    }
+}
+
+/// The layout the document `file` (project-relative) of `project` is shown with, read
+/// from disk: the one its `<tyr-doc>` names, else the first whose paths match, else the
+/// built-in one.
+pub fn layout_of_file(project: &Project, file: &str) -> Result<LayoutChoice> {
+    let model = &project.model;
+    let path = model.root.join(file);
+    let text = read(project, file)?;
+    let tag = crate::scan::scan_text(model, &path, file, &text).and_then(|s| s.doc?.layout);
+    Ok(model.layout_choice(file, tag.as_deref()))
+}
+
+/// The text of `file`, a file of a type the model reads.
+fn read(project: &Project, file: &str) -> Result<String> {
+    let path = project.model.root.join(file);
+    if project.model.file_type_for(&path).is_none() {
+        bail!(NotFound, "'{file}' is not a file type the model reads");
+    }
+    match crate::scan::read_text(&path) {
+        Ok(Some(t)) => Ok(t),
+        Ok(None) => bail!(InvalidInput, "'{file}' is not valid UTF-8"),
+        Err(e) => bail!(NotFound, "cannot read '{file}': {e}"),
+    }
+}
+
 /// The document of `file` (project-relative) of `project`, read from disk.
 pub fn document(project: &Project, file: &str) -> Result<Document> {
     let model = &project.model;
     let path = model.root.join(file);
+    let text = read(project, file)?;
     let Some(ft) = model.file_type_for(&path) else {
         bail!(NotFound, "'{file}' is not a file type the model reads");
-    };
-    let text = match crate::scan::read_text(&path) {
-        Ok(Some(t)) => t,
-        Ok(None) => bail!(InvalidInput, "'{file}' is not valid UTF-8"),
-        Err(e) => bail!(NotFound, "cannot read '{file}': {e}"),
     };
     let views = ft.format.views(&text);
     let Some(scan) = crate::scan::scan_text(model, &path, file, &text) else {
@@ -256,6 +314,66 @@ mod tests {
         assert_eq!(
             (builtin.left, builtin.right),
             (vec!["key".to_string()], vec!["status".to_string()])
+        );
+    }
+
+    /// <tyr-item id="2c5394ea-2adf-42bb-b7ca-245d158ec855" type="unittest">
+    /// An item's values as its layout places them: by place, a missing value left out, the
+    /// short id in the margin only when nothing is there and the id is placed nowhere; a
+    /// file's layout from its tag, else its paths, else the built-in one.
+    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
+    /// </tyr-item>
+    #[test]
+    fn items_laid_out() {
+        let model = format!(
+            "{MODEL}  - name: ids\n    items:\n      req: {{before: [id, key], right: [status], after: [nope_free]}}\n"
+        )
+        .replace("nope_free", "type");
+        let (_d, p) = project(
+            &[
+                ("specs/a.md", DOC),
+                (
+                    "specs/b.md",
+                    &DOC.replace("layout=\"other\"", "layout=\"ids\""),
+                ),
+                ("c.md", "Text.\n"),
+            ],
+            &model,
+        );
+        assert_eq!(
+            layout_of_file(&p, "specs/a.md").unwrap(),
+            LayoutChoice::Tag("other".into())
+        );
+        assert_eq!(layout_of_file(&p, "c.md").unwrap(), LayoutChoice::Builtin);
+        let r1 = p
+            .items
+            .iter()
+            .find(|it| it.file == "specs/b.md" && it.fields["key"] == "R-1")
+            .unwrap();
+        let ids = lay_item(&p.model, &layout_of_file(&p, "specs/b.md").unwrap(), r1);
+        assert_eq!(
+            ids,
+            LaidItem {
+                left: vec![],
+                right: vec![],
+                before: vec![
+                    ("id".into(), Value::from(r1.id.clone())),
+                    ("key".into(), Value::from("R-1"))
+                ],
+                after: vec![("type".into(), Value::from("req"))],
+                margin_id: false,
+            }
+        );
+        let spec = lay_item(&p.model, &LayoutChoice::Tag("spec".into()), r1);
+        assert_eq!(
+            (spec.left, spec.margin_id),
+            (vec![Value::from("R-1")], false)
+        );
+        // Nothing on the left and the id not placed: the margin shows the short id.
+        let other = lay_item(&p.model, &LayoutChoice::Tag("other".into()), r1);
+        assert_eq!(
+            (other.right, other.margin_id),
+            (vec![Value::from("R-1")], true)
         );
     }
 }

@@ -2471,7 +2471,7 @@ mod tests {
     #[test]
     fn document_shares_the_focus() {
         use super::app::Perspective;
-        let (_d, mut app) = example();
+        let (d, mut app) = example();
         app.focus_key_for_test("SYS-BRK-2");
         press(&mut app, KeyCode::Char('4'));
         assert_eq!(app.perspective, Perspective::Document);
@@ -2509,7 +2509,21 @@ mod tests {
         press(&mut app, KeyCode::Char('4'));
         let s = screen(&app, 130, 30);
         assert!(s.contains("requirements/software/brake-sw.md"), "{s}");
-        // Its layout puts the id above it, so the margin does not show the short id too.
+        assert!(s.contains("SW-BRK-2 ▌"), "{s}");
+
+        // A layout that puts the id above the item: the margin does not show it too.
+        let model = d.path().join("tyr-model.yaml");
+        let m = std::fs::read_to_string(&model).unwrap();
+        assert!(m.contains("        left: [key]               # in the left margin"));
+        let m = m.replace(
+            "        left: [key]               # in the left margin",
+            "        before: [id, key]",
+        );
+        std::fs::write(&model, m).unwrap();
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, Some("SW-BRK-2")).unwrap();
+        press(&mut app, KeyCode::Char('4'));
+        let s = screen(&app, 130, 30);
         let it = app.ws.item_ref(app.focus.unwrap());
         assert!(s.contains(&format!("▌ id {} · key SW-BRK-2", it.id)), "{s}");
         assert!(!s.contains(&format!("{} ▌", it.short_id())), "{s}");
@@ -2598,8 +2612,8 @@ mod tests {
         // A click on an item selects it; a second click goes to its links.
         press(&mut app, KeyCode::Tab);
         let s = screen(&app, 130, 60);
-        let (y, x) = pos(&s, "· key SW-BRK-2").expect(&s);
-        let (y, x) = (y as u16 + 1, x as u16);
+        let (y, x) = pos(&s, "SW-BRK-2 ▌").expect(&s);
+        let (y, x) = (y as u16, x as u16 + 2);
         let click = MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: x,

@@ -7,9 +7,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use tyr_core::api::Workspace;
-use tyr_core::api::document::{Document, Part};
+use tyr_core::api::document::{Document, LaidItem, Part, lay_item};
 use tyr_core::graph::{ItemRef, value_text};
-use tyr_core::model::{ItemLayout, WebLink};
+use tyr_core::model::WebLink;
 use tyr_core::scan::Item;
 
 const ACCENT: Color = Color::Cyan;
@@ -184,19 +184,14 @@ fn bare(v: &serde_json::Value) -> String {
     }
 }
 
-/// The values of `names` on `it`: bare, or as `name value`.
-fn values(it: &Item, names: &[String], named: bool) -> Vec<String> {
-    names
-        .iter()
-        .filter_map(|n| {
-            let v = it.value(n)?;
-            Some(if named {
-                format!("{n} {}", bare(&v))
-            } else {
-                bare(&v)
-            })
-        })
-        .collect()
+/// Values as the margins show them.
+fn bare_all(vs: &[serde_json::Value]) -> Vec<String> {
+    vs.iter().map(bare).collect()
+}
+
+/// Values by name, as the lines before and after an item show them: `name value`.
+fn named_all(vs: &[(String, serde_json::Value)]) -> Vec<String> {
+    vs.iter().map(|(n, v)| format!("{n} {}", bare(v))).collect()
 }
 
 /// Lines of `text` as written, wrapped at spaces to `width` columns (a word longer than
@@ -236,16 +231,14 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
     let snap = s.ws.snapshot();
     let w = snap.world();
     let model = &w.member(v.project).unwrap_or(w.own()).project.model;
-    let layout_of = |it: &Item| -> ItemLayout { model.item_layout(&v.doc.layout, &it.item_type) };
+    let laid_of = |it: &Item| -> LaidItem { lay_item(model, &v.doc.layout, it) };
     let left_label = |r: ItemRef| -> String {
-        let it = s.ws.item_ref(r);
-        let lay = layout_of(it);
-        let l = values(it, &lay.left, false).join(" · ");
+        let laid = laid_of(s.ws.item_ref(r));
         // The short id by default, unless the layout shows the id elsewhere.
-        if l.is_empty() && !lay.names("id") {
+        if laid.margin_id {
             s.ws.summary_ref(r).short_id
         } else {
-            l
+            bare_all(&laid.left).join(" · ")
         }
     };
     let items = v.items();
@@ -325,7 +318,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 }
                 flush_hidden(&mut hidden_run, &mut out);
                 let it = s.ws.item_ref(r);
-                let lay = layout_of(it);
+                let laid = laid_of(it);
                 let selected = s.focus == Some(r);
                 let faded = it.obsolete || (s.unmatched)(r);
                 let bar = Span::styled(
@@ -340,7 +333,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 );
                 let pad = || Span::raw(" ".repeat(margin + 1));
                 let start = out.lines.len();
-                let before = values(it, &lay.before, true);
+                let before = named_all(&laid.before);
                 if !before.is_empty() {
                     out.lines.push(Line::from(vec![
                         pad(),
@@ -348,7 +341,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                         Span::styled(before.join(" · "), dim),
                     ]));
                 }
-                let right = values(it, &lay.right, false).join(" · ");
+                let right = bare_all(&laid.right).join(" · ");
                 let mut right_w = right.chars().count();
                 if it.obsolete {
                     right_w += if right_w > 0 { 11 } else { 8 };
@@ -406,7 +399,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                     }
                     out.lines.push(Line::from(spans));
                 }
-                let after = values(it, &lay.after, true);
+                let after = named_all(&laid.after);
                 if !after.is_empty() {
                     out.lines.push(Line::from(vec![
                         pad(),

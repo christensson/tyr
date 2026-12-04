@@ -1020,3 +1020,173 @@ mod tests {
         assert_eq!(hyperlink(&Styles { color: false }, "https://x", "x"), "x");
     }
 }
+
+/// A value by name, as an item's layout places it before or after its text.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct NamedValue {
+    pub name: String,
+    pub value: serde_json::Value,
+}
+
+impl From<(String, serde_json::Value)> for NamedValue {
+    fn from((name, value): (String, serde_json::Value)) -> Self {
+        NamedValue { name, value }
+    }
+}
+
+/// An item as `tyr show --use-layout` shows it: the values its file's layout places, and its
+/// text (see `tyr_core::api::document::lay_item`).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LayoutItem {
+    #[serde(flatten)]
+    pub summary: ItemSummary,
+    /// The layout and where it comes from: `sw-spec (paths)`.
+    pub layout: String,
+    /// The left margin of the first line (the short id when the layout puts nothing there
+    /// and places the id nowhere).
+    pub left: Vec<serde_json::Value>,
+    /// The right edge of the first line.
+    pub right: Vec<serde_json::Value>,
+    pub before: Vec<NamedValue>,
+    pub after: Vec<NamedValue>,
+    pub text: String,
+}
+
+/// The widest left margin, as in the TUI's document view.
+const MAX_MARGIN: usize = 18;
+
+/// Items as the TUI's document view shows them, without the text around them: under a line
+/// naming each file and its layout, each item with its bar, its values where its layout
+/// puts them (the right edge at column `width`), and its text plain or rendered.
+pub fn layout_text(items: &[LayoutItem], s: &Styles, mode: TextMode, width: usize) -> String {
+    let rendered = matches!(mode, TextMode::Rendered { .. });
+    let value = |v: &serde_json::Value| -> (String, usize) {
+        match tyr_core::model::WebLink::from_json(v) {
+            Some(l) if rendered => {
+                let n = l.title.chars().count();
+                (hyperlink(s, &l.url, &s.paint(link_style(), &l.title)), n)
+            }
+            _ => {
+                let t = value_text(v);
+                let n = t.chars().count();
+                (t, n)
+            }
+        }
+    };
+    // Plain text: what it shows, and its width.
+    let join = |vs: &[(String, usize)]| -> (String, usize) {
+        let text = vs
+            .iter()
+            .map(|(t, _)| t.as_str())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let n = vs.iter().map(|(_, n)| n).sum::<usize>() + 3 * vs.len().saturating_sub(1);
+        (text, n)
+    };
+    let named = |vs: &[NamedValue]| -> String {
+        vs.iter()
+            .map(|nv| format!("{} {}", nv.name, value(&nv.value).0))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    let mut out = String::new();
+    let mut k = 0;
+    while k < items.len() {
+        let group_of = |it: &LayoutItem| (it.summary.project.clone(), it.summary.file.clone());
+        let end = items[k..]
+            .iter()
+            .position(|it| group_of(it) != group_of(&items[k]))
+            .map_or(items.len(), |n| k + n);
+        let group = &items[k..end];
+        if k > 0 {
+            out.push('\n');
+        }
+        let head = &group[0];
+        out.push_str(&s.bold(&head.summary.file));
+        out.push_str(&format!("  {}", s.dim(&head.layout)));
+        if let Some(p) = &head.summary.project {
+            out.push_str(&format!("  {}", s.dim(&format!("in project {p}"))));
+        }
+        out.push_str("\n\n");
+        let lefts: Vec<String> = group
+            .iter()
+            .map(|it| {
+                let l = it
+                    .left
+                    .iter()
+                    .map(value_text)
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                l.chars().take(MAX_MARGIN).collect()
+            })
+            .collect();
+        let margin = lefts.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+        let gutter = margin + 3;
+        for (n, (it, left)) in group.iter().zip(&lefts).enumerate() {
+            if n > 0 {
+                out.push('\n');
+            }
+            let bar = if it.summary.obsolete {
+                s.dim("▌")
+            } else {
+                s.paint(AnsiColor::Cyan.on_default(), "▌")
+            };
+            let pad = " ".repeat(margin + 1);
+            if !it.before.is_empty() {
+                out.push_str(&format!("{pad}{bar} {}\n", s.dim(&named(&it.before))));
+            }
+            let mut right: Vec<(String, usize)> = it.right.iter().map(value).collect();
+            if it.summary.obsolete {
+                right.push(("obsolete".into(), 8));
+            }
+            let (right, right_w) = join(&right);
+            let body_width = width.saturating_sub(gutter).max(20);
+            let text_width = if right_w > 0 {
+                body_width.saturating_sub(right_w + 1).max(20)
+            } else {
+                body_width
+            };
+            // Each line as shown, and its width.
+            let lines: Vec<(String, usize)> = match mode {
+                #[cfg(feature = "tui")]
+                TextMode::Rendered { .. } => rendered_markdown(&it.text, text_width, s)
+                    .into_iter()
+                    .zip(rendered_markdown(&it.text, text_width, &Styles::PLAIN))
+                    .map(|(l, p)| (l, p.trim_end().chars().count()))
+                    .collect(),
+                _ => {
+                    let _ = text_width;
+                    it.text
+                        .lines()
+                        .map(|l| (l.to_string(), l.chars().count()))
+                        .collect()
+                }
+            };
+            let lines = if lines.is_empty() {
+                vec![(s.dim("(no text)"), 9)]
+            } else {
+                lines
+            };
+            for (i, (line, used)) in lines.iter().enumerate() {
+                if i == 0 {
+                    let label = format!("{left:<margin$}");
+                    out.push_str(&format!("{} {bar} ", s.key(&label)));
+                } else {
+                    out.push_str(&format!("{pad}{bar} "));
+                }
+                let mut row = line.clone();
+                if i == 0 && right_w > 0 {
+                    let gap = body_width.saturating_sub(used + right_w).max(2);
+                    row = format!("{}{}{}", row.trim_end(), " ".repeat(gap), s.bold(&right));
+                }
+                out.push_str(row.trim_end());
+                out.push('\n');
+            }
+            if !it.after.is_empty() {
+                out.push_str(&format!("{pad}{bar} {}\n", s.dim(&named(&it.after))));
+            }
+        }
+        k = end;
+    }
+    out
+}

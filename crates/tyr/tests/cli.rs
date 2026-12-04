@@ -3245,6 +3245,117 @@ fn show_renders_alerts() {
     assert!(!out.contains("[!"), "{out}");
 }
 
+/// <tyr-item id="77352ce0-66f9-47d6-a235-325cdb70498d" type="integrationtest">
+/// `tyr show --use-layout` shows each item as the document view does, by its file's
+/// layout, also for an item given by key: a line naming the file and the layout, the
+/// left values in the margin with the bar, the right ones at the right edge, the before
+/// and after lines, and the text; no link, no other field, no location and no text
+/// outside items. The JSON gives the same per item; `--tui` refuses it.
+/// <tyr-link type="verifies" target="c02937bc-f108-4993-a7a5-8402d8a3459d"/>
+/// </tyr-item>
+#[test]
+fn show_use_layout() {
+    let d = example();
+    let p = d.path();
+    let show = |args: &[&str]| -> String {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let out = show(&["show", "requirements", "--use-layout", "--plain"]);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[0], "requirements/software/brake-sw.md  sw-spec (paths)",
+        "{out}"
+    );
+    let first = lines
+        .iter()
+        .find(|l| l.starts_with("SW-BRK-1 ▌ "))
+        .expect(&out);
+    assert!(
+        first.ends_with(" approved") && first.chars().count() == 80,
+        "{first:?}"
+    );
+    assert!(out.contains("         ▌ asil D · latency_ms 10"), "{out}");
+    // Without a key on the left: its short id.
+    assert!(out.contains("224333b9 ▌ ### Sensor filtering"), "{out}");
+    assert!(
+        out.contains("\nrequirements/system/brake.md  sys-spec (paths)\n"),
+        "{out}"
+    );
+    assert!(out.contains("          ▌ asil D · standard "), "{out}");
+    assert!(
+        out.contains("SYS-BRK-1 ▌ ### Brake on pedal press"),
+        "{out}"
+    );
+    for gone in [
+        "Upstream",
+        "Downstream",
+        "refines",
+        "━━",
+        "brake-sw.md:",
+        "This document holds",
+    ] {
+        assert!(!out.contains(gone), "{gone}: {out}");
+    }
+
+    // An item by key: its file's layout; rendered, with the TUI built in.
+    let one = show(&["show", "SYS-BRK-2", "--use-layout", "--plain"]);
+    assert!(
+        one.starts_with("requirements/system/brake.md  sys-spec (paths)"),
+        "{one}"
+    );
+    assert!(one.contains("SYS-BRK-2 ▌ ### Brake light"), "{one}");
+    if cfg!(feature = "tui") {
+        let one = show(&["show", "SYS-BRK-2", "--use-layout", "--rendered"]);
+        assert!(
+            one.contains("SYS-BRK-2 ▌ Brake light") && !one.contains("###"),
+            "{one}"
+        );
+        assert!(one.contains("• while the pedal is pressed;"), "{one}");
+    }
+
+    let j = tyr(p, &["show", "SW-BRK-1", "--use-layout", "--format", "json"]).json();
+    let it = &j["items"][0];
+    assert_eq!(it["key"], "SW-BRK-1", "{j}");
+    assert_eq!(it["layout"], "sw-spec (paths)", "{j}");
+    assert_eq!(it["left"], serde_json::json!(["SW-BRK-1"]), "{j}");
+    assert_eq!(it["right"], serde_json::json!(["approved"]), "{j}");
+    assert_eq!(
+        it["after"],
+        serde_json::json!([{"name": "asil", "value": "D"}, {"name": "latency_ms", "value": 10.0}]),
+        "{j}"
+    );
+    assert!(
+        it["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("### Pedal to actuator latency")
+    );
+    for gone in ["links", "upstream", "downstream", "fields"] {
+        assert!(it.get(gone).is_none(), "{gone}: {j}");
+    }
+    let j = tyr(
+        p,
+        &[
+            "show",
+            "requirements/software",
+            "--use-layout",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(
+        j["items"][2]["left"],
+        serde_json::json!(["224333b9"]),
+        "{j}"
+    );
+
+    let r = tyr(p, &["show", "SW-BRK-1", "--use-layout", "--tui"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+}
+
 /// <tyr-item id="b9c1bc86-c9a4-4111-a4d1-2f352b6c715e" type="integrationtest">
 /// `tyr show PATH` shows the items of a file, a directory or a glob in file order and
 /// then the order in the file, mixed with item references and each once; any path gives
@@ -3338,12 +3449,7 @@ fn layouts_and_doc_tag() {
         r.stdout
     );
     let j = tyr(p, &["model", "--format", "json"]).json();
-    // A built-in property (the id) as well as fields.
-    assert_eq!(
-        j["layouts"][0]["items"]["sw_req"]["before"],
-        serde_json::json!(["id", "key"]),
-        "{j}"
-    );
+    assert_eq!(j["layouts"][0]["items"]["sw_req"]["left"][0], "key", "{j}");
 
     // A document naming a layout, one naming none the model has, a misplaced tag.
     let doc = "# Notes\n\n```xml tyr\n<tyr-doc layout=\"sw-spec\"/>\n```\n\nText.\n";
@@ -3399,13 +3505,13 @@ fn layouts_and_doc_tag() {
     assert_eq!(read(p, f), format!("{doc}{fenced}"));
 
     // The model refuses a layout field an item type does not have.
-    assert!(m.contains("before: [id, key]"), "{m}");
-    std::fs::write(&model, m.replace("before: [id, key]", "before: [id, nope]")).unwrap();
+    assert!(m.contains("left: [key]"), "{m}");
+    std::fs::write(&model, m.replace("left: [key]", "left: [id, nope]")).unwrap();
     let r = tyr(p, &["check"]);
     assert_eq!(r.code, 2);
     assert!(
         r.stderr
-            .contains("layouts 'sw-spec': sw_req: before: 'nope' is not a field of 'sw_req' (nor one of id, type, file, line)"),
+            .contains("layouts 'sw-spec': sw_req: left: 'nope' is not a field of 'sw_req' (nor one of id, type, file, line)"),
         "{}",
         r.stderr
     );

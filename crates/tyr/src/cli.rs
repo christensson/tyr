@@ -297,7 +297,8 @@ pub enum Command {
     /// With several items, each is headed by a rule naming it, in the order given; a file
     /// or directory stands for its items, in the order they are written. All arguments are
     /// checked before anything is shown. With `--format json` one item is an object;
-    /// several, or any path, give `{"items": [...]}`.
+    /// several, or any path, give `{"items": [...]}`. With `--use-layout` each item is shown
+    /// as the TUI's document view shows it, by the layout of its file.
     Show {
         /// Items (ids, unique id prefixes, or unique field values), or files and
         /// directories whose items are shown in the order they are written (relative to
@@ -313,8 +314,13 @@ pub enum Command {
         /// also when the output is piped.
         #[arg(long)]
         rendered: bool,
+        /// Show each item as the TUI's document view does: only the fields its document's
+        /// layout names, where the layout puts them, under a line naming each file and its
+        /// layout; no links and no text outside items.
+        #[arg(long)]
+        use_layout: bool,
         /// Open the item in the terminal UI instead, as `tyr tui ITEM` does.
-        #[arg(long, conflicts_with_all = ["plain", "rendered"])]
+        #[arg(long, conflicts_with_all = ["plain", "rendered", "use_layout"])]
         tui: bool,
         /// With --tui: browse without changing any file.
         #[arg(long, requires = "tui")]
