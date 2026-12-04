@@ -1183,8 +1183,10 @@ fn impact_and_log_with_git() {
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item
-/// are left out; paths, globs and `-n` limit it; one argument that is not a path is an item.
+/// are left out, also when they move items; paths, globs and `-n` limit it; one argument
+/// that is not a path is an item.
 /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
 /// </tyr-item>
 #[test]
 fn project_log_with_git() {
@@ -1220,13 +1222,21 @@ fn project_log_with_git() {
     );
     assert!(git(p, &["add", "-A"]));
     assert!(git(p, &["commit", "-q", "-m", "Second"]));
-    // A heading outside every item: no item changed.
+    // Text outside every item, moving the items below it: no item changed.
     let sys = read(p, "requirements/system/brake.md").replace(
-        "# System requirements: braking",
-        "# System requirements: brakes",
+        "# System requirements: braking\n",
+        "# System requirements: brakes\n\nAn introduction\nof two lines.\n",
     );
     std::fs::write(p.join("requirements/system/brake.md"), sys).unwrap();
     assert!(git(p, &["commit", "-q", "-am", "Heading"]));
+    let j = tyr(
+        p,
+        &[
+            "impact", "--base", "HEAD~1", "--head", "HEAD", "--format", "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["changed"].as_array().unwrap().len(), 0, "{j}");
 
     let changes = |c: &serde_json::Value| -> Vec<String> {
         c.as_array()

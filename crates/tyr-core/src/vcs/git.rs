@@ -2,15 +2,109 @@
 //! project root. Paths are given and read relative to that directory (`--relative`, `./`),
 //! so a project inside a larger repository works, on every platform, without converting
 //! repository paths. Output is read as UTF-8, lossily, and CRLF line ends are accepted.
+//!
+//! File contents come from one `git cat-file --batch` process, started on first use and
+//! kept for the life of the [`Git`] value, rather than one `git show` per file. History is
+//! read from a single `git log --raw` as it runs, and the process is stopped when the
+//! caller has enough. Content handles are blob ids.
 
+use std::cell::RefCell;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
-use super::{Commit, CommitChanges, FileChange, FileStatus, Hunk, Vcs};
+use super::{Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Vcs};
 use crate::{Result, bail, err};
 
 pub struct Git {
     root: PathBuf,
+    cat: RefCell<Option<CatFile>>,
+}
+
+/// A running `git cat-file --batch`.
+struct CatFile {
+    child: Child,
+    stdin: ChildStdin,
+    out: BufReader<ChildStdout>,
+}
+
+impl CatFile {
+    /// The blob `spec` names (`<oid>` or `<rev>:./<path>`); `None` when it is missing or
+    /// not a blob.
+    fn read(&mut self, spec: &str) -> std::io::Result<Option<String>> {
+        writeln!(self.stdin, "{spec}")?;
+        self.stdin.flush()?;
+        let mut header = String::new();
+        if self.out.read_line(&mut header)? == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "git cat-file stopped",
+            ));
+        }
+        // `<oid> <type> <size>`, or `<spec> missing` / `<spec> ambiguous`.
+        let mut f = header.trim_end().rsplitn(3, ' ');
+        let (Some(size), Some(kind)) = (f.next(), f.next()) else {
+            return Ok(None);
+        };
+        let Ok(size) = size.parse::<usize>() else {
+            return Ok(None);
+        };
+        let mut bytes = vec![0; size + 1];
+        self.out.read_exact(&mut bytes)?;
+        bytes.pop();
+        Ok((kind == "blob").then(|| String::from_utf8_lossy(&bytes).into_owned()))
+    }
+}
+
+impl Drop for CatFile {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A running `git log`, read one commit at a time; stopped when dropped.
+struct LogStream {
+    child: Child,
+    out: BufReader<ChildStdout>,
+    done: bool,
+}
+
+impl Iterator for LogStream {
+    type Item = Result<CommitChanges>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while !self.done {
+            // Each record starts with \x1e; reading up to the next one gives the record
+            // before it.
+            let mut buf = Vec::new();
+            match self.out.read_until(0x1e, &mut buf) {
+                Ok(0) => self.done = true,
+                Ok(_) => {
+                    if buf.last() == Some(&0x1e) {
+                        buf.pop();
+                    } else {
+                        self.done = true;
+                    }
+                    if let Some(c) = parse_raw_record(&String::from_utf8_lossy(&buf)) {
+                        return Some(Ok(c));
+                    }
+                }
+                Err(e) => {
+                    self.done = true;
+                    return Some(Err(err!(Io, "cannot read git log: {e}")));
+                }
+            }
+        }
+        None
+    }
+}
+
+impl Drop for LogStream {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 impl Git {
@@ -19,6 +113,7 @@ impl Git {
     pub fn open(root: &Path) -> Result<Git> {
         let g = Git {
             root: root.to_path_buf(),
+            cat: RefCell::new(None),
         };
         let out = g.run_raw(&["rev-parse", "--is-inside-work-tree"])?;
         if !out.status.success() || String::from_utf8_lossy(&out.stdout).trim() != "true" {
@@ -87,11 +182,53 @@ impl Git {
         }
         Ok(())
     }
+
+    /// A blob through the shared `cat-file` process, started on first use.
+    fn cat(&self, spec: &str) -> Result<Option<String>> {
+        if spec.contains(['\n', '\r']) {
+            bail!(
+                InvalidInput,
+                "cannot read '{}' from git",
+                spec.escape_debug()
+            );
+        }
+        let mut slot = self.cat.borrow_mut();
+        if slot.is_none() {
+            let mut child = self
+                .command(&["cat-file", "--batch"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| err!(NotFound, "cannot run git ({e}); install it or put it on PATH, or set `vcs: none` in the model"))?;
+            let (Some(stdin), Some(out)) = (child.stdin.take(), child.stdout.take()) else {
+                bail!(Internal, "git cat-file has no pipes");
+            };
+            *slot = Some(CatFile {
+                child,
+                stdin,
+                out: BufReader::new(out),
+            });
+        }
+        let cat = slot.as_mut().expect("started above");
+        match cat.read(spec) {
+            Ok(text) => Ok(text),
+            Err(e) => {
+                // Start afresh next time.
+                *slot = None;
+                Err(err!(Io, "cannot read '{spec}' from git: {e}"))
+            }
+        }
+    }
 }
 
 impl Vcs for Git {
     fn name(&self) -> &'static str {
         "git"
+    }
+
+    fn head(&self) -> &'static str {
+        "HEAD"
     }
 
     fn changed(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>> {
@@ -122,6 +259,8 @@ impl Vcs for Git {
                     path: p.to_string(),
                     status: FileStatus::Added,
                     hunks: Vec::new(),
+                    old: None,
+                    new: None,
                 });
             }
         }
@@ -136,11 +275,17 @@ impl Vcs for Git {
                 Err(e) => Err(err!(Io, "cannot read {path}: {e}")),
             };
         };
-        let out = self.run_raw(&["show", &format!("{rev}:./{path}")])?;
-        Ok(out
-            .status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).into_owned()))
+        if rev.starts_with('-') {
+            bail!(InvalidInput, "invalid revision '{rev}'");
+        }
+        self.cat(&format!("{rev}:./{path}"))
+    }
+
+    fn read_content(&self, handle: &str) -> Result<Option<String>> {
+        if !handle.chars().all(|c| c.is_ascii_hexdigit()) || handle.is_empty() {
+            bail!(InvalidInput, "'{handle}' is not a git object id");
+        }
+        self.cat(handle)
     }
 
     fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>> {
@@ -173,25 +318,17 @@ impl Vcs for Git {
             .collect())
     }
 
-    fn history(&self, paths: &[String], skip: usize, limit: usize) -> Result<Vec<CommitChanges>> {
-        let skip = format!("--skip={skip}");
-        let n = format!("-n{}", limit.max(1));
+    fn history<'a>(&'a self, paths: &[String]) -> Result<CommitStream<'a>> {
         let mut args: Vec<String> = [
             "log",
             "--no-merges",
+            "--root",
             "--relative",
             "--full-diff",
-            "-p",
-            "-U0",
-            "--no-color",
+            "--raw",
+            "--no-abbrev",
             "--no-renames",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
             "--format=%x1e%H%x1f%an%x1f%aI%x1f%s",
-            &skip,
-            &n,
             "--",
         ]
         .iter()
@@ -202,12 +339,22 @@ impl Vcs for Git {
         }
         args.extend(paths.iter().map(|p| format!("./{p}")));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let out = self.run_raw(&args)?;
-        if !out.status.success() {
-            // No commits yet.
-            return Ok(Vec::new());
-        }
-        Ok(parse_log(&String::from_utf8_lossy(&out.stdout)))
+        let mut child = self
+            .command(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            // Without commits git log fails: no history, not an error.
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| err!(NotFound, "cannot run git ({e}); install it or put it on PATH, or set `vcs: none` in the model"))?;
+        let Some(out) = child.stdout.take() else {
+            bail!(Internal, "git log has no pipe");
+        };
+        Ok(Box::new(LogStream {
+            child,
+            out: BufReader::new(out),
+            done: false,
+        }))
     }
 }
 
@@ -223,19 +370,45 @@ fn parse_header(line: &str) -> Option<Commit> {
     })
 }
 
-/// The output of `git log -p -U0 --format=%x1e%H%x1f%an%x1f%aI%x1f%s`: each commit's
-/// header line, then its diff.
-pub fn parse_log(text: &str) -> Vec<CommitChanges> {
-    text.split('\x1e')
-        .filter_map(|rec| {
-            let (header, diff) = rec.split_once('\n').unwrap_or((rec, ""));
-            let commit = parse_header(header.trim_end_matches('\r'))?;
-            Some(CommitChanges {
-                commit,
-                files: parse_diff(diff),
-            })
-        })
-        .collect()
+/// The output of `git log --raw --no-abbrev --format=%x1e%H%x1f%an%x1f%aI%x1f%s`: each
+/// commit's header line, then its changed files with their blob ids.
+pub fn parse_raw_log(text: &str) -> Vec<CommitChanges> {
+    text.split('\x1e').filter_map(parse_raw_record).collect()
+}
+
+/// One commit of [`parse_raw_log`]'s input, without the leading separator.
+fn parse_raw_record(rec: &str) -> Option<CommitChanges> {
+    let mut lines = rec.lines().map(|l| l.strip_suffix('\r').unwrap_or(l));
+    let commit = parse_header(lines.next()?)?;
+    let files = lines.filter_map(parse_raw_line).collect();
+    Some(CommitChanges { commit, files })
+}
+
+/// `:100644 100644 <old> <new> M\tpath` → a change; an all-zero id means no content.
+fn parse_raw_line(line: &str) -> Option<FileChange> {
+    let (meta, path) = line.strip_prefix(':')?.split_once('\t')?;
+    let f: Vec<&str> = meta.split(' ').collect();
+    let [_, _, old, new, status] = f[..] else {
+        return None;
+    };
+    let id = |s: &str| (!s.bytes().all(|b| b == b'0')).then(|| s.to_string());
+    let status = match status.chars().next()? {
+        'A' => FileStatus::Added,
+        'D' => FileStatus::Deleted,
+        _ => FileStatus::Modified,
+    };
+    let path = if path.len() >= 2 && path.starts_with('"') && path.ends_with('"') {
+        unquote(&path[1..path.len() - 1])
+    } else {
+        path.to_string()
+    };
+    Some(FileChange {
+        path,
+        status,
+        hunks: Vec::new(),
+        old: id(old),
+        new: id(new),
+    })
 }
 
 /// The files and hunks of `git diff -U0` output.
@@ -259,6 +432,8 @@ pub fn parse_diff(text: &str) -> Vec<FileChange> {
                 path,
                 status,
                 hunks: Vec::new(),
+                old: None,
+                new: None,
             });
         } else if let Some(h) = line.strip_prefix("@@ ")
             && let Some(f) = out.last_mut()
@@ -382,42 +557,157 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     }
 
     /// <tyr-item id="8abdfd02-2dc6-4d2e-849f-26a0c1320c0c" type="unittest">
-    /// `git log -p` output gives each commit with its changed files: a root commit's files
-    /// are added, a commit without a diff has none, and CRLF line ends are accepted.
+    /// `git log --raw` output gives each commit with its changed files and their blob ids:
+    /// a root commit's files are added, a commit without changes has none, quoted paths
+    /// and CRLF line ends are read, and a summary keeps any separator it holds.
     /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
     /// </tyr-item>
     #[test]
-    fn log_parsing() {
-        let text = "\x1eaaa\x1fAnn\x1f2026-12-03T10:00:00+01:00\x1fSecond\r\n\r\n\
-diff --git a/r.md b/r.md\r\n--- a/r.md\r\n+++ b/r.md\r\n@@ -3 +3 @@\r\n-a\r\n+b\r\n\
-diff --git a/old.md b/old.md\r\ndeleted file mode 100644\r\n--- a/old.md\r\n+++ /dev/null\r\n@@ -1 +0,0 @@\r\n-x\r\n\
+    fn raw_log_parsing() {
+        let z = "0".repeat(40);
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let text = format!(
+            "\x1eaaa\x1fAnn\x1f2026-12-03T10:00:00+01:00\x1fSecond\r\n\r\n\
+:100644 100644 {a} {b} M\tr.md\r\n\
+:100644 000000 {a} {z} D\told.md\r\n\
+:100644 100644 {a} {b} M\t\"sp\\303\\244ce.md\"\r\n\
 \x1ebbb\x1fBo\x1f2026-12-02T10:00:00+01:00\x1fEmpty\n\
-\x1eccc\x1fAnn\x1f2026-12-01T10:00:00+01:00\x1fFirst \x1f odd\n";
-        let c = parse_log(text);
+\x1eccc\x1fAnn\x1f2026-12-01T10:00:00+01:00\x1fFirst \x1f odd\n\n\
+:000000 100644 {z} {a} A\tr.md\n"
+        );
+        let c = parse_raw_log(&text);
         let summaries: Vec<&str> = c.iter().map(|c| c.commit.summary.as_str()).collect();
         assert_eq!(summaries, ["Second", "Empty", "First \x1f odd"]);
-        assert_eq!(c[0].commit.id, "aaa");
-        assert_eq!(c[0].commit.author, "Ann");
-        let files: Vec<(&str, FileStatus)> = c[0]
+        assert_eq!(
+            (c[0].commit.id.as_str(), c[0].commit.author.as_str()),
+            ("aaa", "Ann")
+        );
+        let files: Vec<(&str, FileStatus, Option<&str>, Option<&str>)> = c[0]
             .files
             .iter()
-            .map(|f| (f.path.as_str(), f.status))
+            .map(|f| {
+                (
+                    f.path.as_str(),
+                    f.status,
+                    f.old.as_deref(),
+                    f.new.as_deref(),
+                )
+            })
             .collect();
         assert_eq!(
             files,
             [
-                ("r.md", FileStatus::Modified),
-                ("old.md", FileStatus::Deleted)
+                (
+                    "r.md",
+                    FileStatus::Modified,
+                    Some(a.as_str()),
+                    Some(b.as_str())
+                ),
+                ("old.md", FileStatus::Deleted, Some(a.as_str()), None),
+                (
+                    "späce.md",
+                    FileStatus::Modified,
+                    Some(a.as_str()),
+                    Some(b.as_str())
+                ),
             ]
         );
         assert!(c[1].files.is_empty());
+        assert_eq!(c[2].files[0].status, FileStatus::Added);
+        assert_eq!(c[2].files[0].old, None);
+    }
 
-        let root = parse_log(
-            "\x1eccc\x1fAnn\x1f2026-12-01T10:00:00+01:00\x1fFirst\n\n\
-diff --git a/r.md b/r.md\nnew file mode 100644\n--- /dev/null\n+++ b/r.md\n@@ -0,0 +1,2 @@\n+a\n+c\n",
+    /// Run git in `dir` without the user's configuration.
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+            .output()
+            .is_ok_and(|o| o.status.success());
+        assert!(ok, "git {args:?}");
+    }
+
+    /// <tyr-item id="2f608230-fdd8-41e2-828f-3e9583f95535" type="unittest">
+    /// Through one `cat-file` process: a file at a revision, also for a project in a
+    /// subdirectory of the repository, nothing for a missing file or revision, and content
+    /// by the handles `history` gives; `history` streams commits newest first, without
+    /// merges, limited to paths, and gives nothing before the first commit.
+    /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
+    /// </tyr-item>
+    #[test]
+    fn contents_and_history_from_git() {
+        if Command::new("git").arg("--version").output().is_err() {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let repo = d.path();
+        let root = repo.join("proj");
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        git(repo, &["init", "-q"]);
+        let g = Git::open(&root).unwrap();
+        assert!(g.history(&[]).unwrap().next().is_none());
+
+        std::fs::write(root.join("docs/a.md"), "one\n").unwrap();
+        std::fs::write(repo.join("outside.md"), "x\n").unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-qm", "First"]);
+        std::fs::write(root.join("docs/a.md"), "two\n").unwrap();
+        std::fs::write(root.join("b.md"), "b\n").unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-qm", "Second"]);
+
+        assert_eq!(
+            g.read_at(Some("HEAD~1"), "docs/a.md").unwrap().as_deref(),
+            Some("one\n")
         );
-        assert_eq!(root.len(), 1);
-        assert_eq!(root[0].files[0].status, FileStatus::Added);
-        assert_eq!(root[0].files[0].hunks[0].new_len, 2);
+        assert_eq!(
+            g.read_at(Some("HEAD"), "docs/a.md").unwrap().as_deref(),
+            Some("two\n")
+        );
+        assert_eq!(g.read_at(Some("HEAD~1"), "b.md").unwrap(), None);
+        assert_eq!(g.read_at(Some("nope"), "b.md").unwrap(), None);
+        assert_eq!(
+            g.read_at(Some("HEAD"), "docs").unwrap(),
+            None,
+            "a tree is no file"
+        );
+        assert!(g.read_at(Some("-x"), "b.md").is_err());
+
+        let all: Vec<CommitChanges> = g.history(&[]).unwrap().map(|c| c.unwrap()).collect();
+        let summaries: Vec<&str> = all.iter().map(|c| c.commit.summary.as_str()).collect();
+        assert_eq!(summaries, ["Second", "First"]);
+        // Paths are project-relative; the file outside the project is not listed.
+        let paths: Vec<&str> = all[1].files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["docs/a.md"]);
+        let a = all[0].files.iter().find(|f| f.path == "docs/a.md").unwrap();
+        assert_eq!(a.status, FileStatus::Modified);
+        let old = g.read_content(a.old.as_deref().unwrap()).unwrap();
+        let new = g.read_content(a.new.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            (old.as_deref(), new.as_deref()),
+            (Some("one\n"), Some("two\n"))
+        );
+        assert!(g.read_content("not hex").is_err());
+
+        let only_b: Vec<String> = g
+            .history(&["b.md".into()])
+            .unwrap()
+            .map(|c| c.unwrap().commit.summary)
+            .collect();
+        assert_eq!(only_b, ["Second"]);
+        // Stopping early is fine: the process is stopped with the stream.
+        let mut s = g.history(&[]).unwrap();
+        assert!(s.next().is_some());
+        drop(s);
     }
 }

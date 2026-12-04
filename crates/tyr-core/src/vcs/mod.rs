@@ -13,7 +13,7 @@ use crate::{Result, bail};
 
 mod git;
 
-pub use git::{Git, parse_diff, parse_log};
+pub use git::{Git, parse_diff, parse_raw_log};
 
 /// The version control systems tyr can use, as named in the model's `vcs:` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +80,14 @@ impl Hunk {
 pub struct FileChange {
     pub path: String,
     pub status: FileStatus,
+    /// The changed lines, when the backend reported them (`changed` does; `history` need
+    /// not).
     pub hunks: Vec<Hunk>,
+    /// Opaque handles for the file's content before and after the change, for
+    /// [`Vcs::read_content`], when the backend has them. The same handle always names the
+    /// same content, so callers may cache by it.
+    pub old: Option<String>,
+    pub new: Option<String>,
 }
 
 /// A commit (or the equivalent unit of another VCS).
@@ -104,6 +111,9 @@ pub struct CommitChanges {
 pub trait Vcs {
     /// The backend's name, as in the model.
     fn name(&self) -> &'static str;
+    /// The name of the last commit, which the working tree is compared with (`HEAD` for
+    /// git).
+    fn head(&self) -> &'static str;
     /// Files changed between `base` and `head`; `None` for `head` means the working tree,
     /// with files not under version control yet counted as added.
     fn changed(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>>;
@@ -113,12 +123,18 @@ pub trait Vcs {
     /// The commits, newest first, that changed the item with this id in `path`, following
     /// the item when lines above it move.
     fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>>;
-    /// Up to `limit` commits, newest first after skipping `skip`, that changed files under
-    /// `paths` (files or directories; empty for the whole project), each with every file
-    /// it changed, also outside `paths`. Merges are left out: their changes show in the commits that made them. No
-    /// commits yet gives an empty list.
-    fn history(&self, paths: &[String], skip: usize, limit: usize) -> Result<Vec<CommitChanges>>;
+    /// The content a [`FileChange`] handle names; `None` when there is none.
+    fn read_content(&self, handle: &str) -> Result<Option<String>>;
+    /// The commits, newest first, that changed files under `paths` (files or directories;
+    /// empty for the whole project), each with every file it changed, also outside
+    /// `paths`. Merges are left out: their changes show in the commits that made them. No
+    /// commits yet gives nothing. Commits are produced as they are read, so a caller that
+    /// stops early does not pay for the rest of the history.
+    fn history<'a>(&'a self, paths: &[String]) -> Result<CommitStream<'a>>;
 }
+
+/// Commits as a backend reads them, newest first.
+pub type CommitStream<'a> = Box<dyn Iterator<Item = Result<CommitChanges>> + 'a>;
 
 /// The model's VCS for the project at `root`. Fails with `NotAllowed` when the model has no
 /// `vcs:` setting or the project is not in such a repository.

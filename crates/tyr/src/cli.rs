@@ -152,9 +152,9 @@ pub enum Command {
     /// them. Needs `vcs: git` in the model.
     #[command(after_help = IMPACT_HELP)]
     Impact {
-        /// The version to compare with.
-        #[arg(long, value_name = "REV", default_value = "HEAD")]
-        base: String,
+        /// The version to compare with [default: the last commit].
+        #[arg(long, value_name = "REV")]
+        base: Option<String>,
         /// The changed version [default: the working tree, with files not committed yet].
         #[arg(long, value_name = "REV")]
         head: Option<String>,

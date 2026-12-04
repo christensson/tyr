@@ -1,7 +1,8 @@
 //! `tyr impact` and `tyr log`: what a change affects, and an item's history. Both need the
 //! model's version control (see [`crate::vcs`]) and fail clearly without it.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +15,7 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct ImpactArgs {
-    /// The version to compare with (default HEAD, the last commit).
+    /// The version to compare with (default: the last commit).
     #[serde(default)]
     pub base: Option<String>,
     /// The changed version (default: the working tree, including files not committed yet).
@@ -85,18 +86,91 @@ fn in_project(model: &Model, rel: &str) -> bool {
     model.file_type_for(&model.root.join(rel)).is_some()
 }
 
-/// The items of `rel` at `rev` (`None`: the working tree).
-fn items_at(model: &Model, vcs: &dyn Vcs, rev: Option<&str>, rel: &str) -> Result<Vec<Item>> {
-    let Some(text) = vcs.read_at(rev, rel)? else {
-        return Ok(Vec::new());
-    };
+/// Where a version of a file is read from when its change carries no content handle.
+#[derive(Debug, Clone, Copy)]
+enum At<'a> {
+    Rev(&'a str),
+    WorkingTree,
+    /// Only through handles: no handle means no such version.
+    Nowhere,
+}
+
+/// A version of a file: its text and the items with an id in it.
+struct Scanned {
+    text: String,
+    items: Vec<Item>,
+}
+
+/// Scanned versions by content handle and path. History reads each version twice in a row
+/// (after a change, then before the next older one), so two generations are kept.
+#[derive(Default)]
+struct ScanCache {
+    current: HashMap<(String, String), Rc<Scanned>>,
+    previous: HashMap<(String, String), Rc<Scanned>>,
+}
+
+impl ScanCache {
+    /// Start a new generation; versions not used since the last one are dropped.
+    fn next_generation(&mut self) {
+        self.previous = std::mem::take(&mut self.current);
+    }
+}
+
+fn scan_version(model: &Model, rel: &str, text: String) -> Scanned {
+    // Most versions of most files hold no item: skip the scan.
+    if !text.contains("tyr-item") {
+        return Scanned {
+            text,
+            items: Vec::new(),
+        };
+    }
     let path = model.root.join(rel);
-    Ok(scan_text(model, &path, rel, &text)
+    let items = scan_text(model, &path, rel, &text)
         .map(|s| s.items)
         .unwrap_or_default()
         .into_iter()
         .filter(|it| !it.id.is_empty())
-        .collect())
+        .collect();
+    Scanned { text, items }
+}
+
+/// The version of `rel` named by `handle`, else read `at`.
+fn version(
+    model: &Model,
+    vcs: &dyn Vcs,
+    cache: &mut ScanCache,
+    handle: Option<&str>,
+    at: At,
+    rel: &str,
+) -> Result<Option<Rc<Scanned>>> {
+    if let Some(h) = handle {
+        let key = (h.to_string(), rel.to_string());
+        if let Some(s) = cache.current.get(&key) {
+            return Ok(Some(s.clone()));
+        }
+        let s = match cache.previous.remove(&key) {
+            Some(s) => s,
+            None => match vcs.read_content(h)? {
+                Some(text) => Rc::new(scan_version(model, rel, text)),
+                None => return Ok(None),
+            },
+        };
+        cache.current.insert(key, s.clone());
+        return Ok(Some(s));
+    }
+    let text = match at {
+        At::Rev(rev) => vcs.read_at(Some(rev), rel)?,
+        At::WorkingTree => vcs.read_at(None, rel)?,
+        At::Nowhere => None,
+    };
+    Ok(text.map(|t| Rc::new(scan_version(model, rel, t))))
+}
+
+/// The lines of `it` in `text`, from its opening tag to its closing tag.
+fn item_lines<'t>(text: &'t str, it: &Item) -> impl Iterator<Item = &'t str> {
+    text.split_inclusive('\n')
+        .skip(it.line.saturating_sub(1))
+        .take(it.end_line.saturating_sub(it.line) + 1)
 }
 
 pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
@@ -104,7 +178,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let model = &project.model;
     let scope = Scope::resolve(ws, &args.paths)?;
     let vcs = vcs::open(model, &model.root)?;
-    let base = args.base.as_deref().unwrap_or("HEAD");
+    let base = args.base.as_deref().unwrap_or(vcs.head());
     let head = args.head.as_deref();
     let changes: Vec<FileChange> = vcs
         .changed(base, head)?
@@ -112,7 +186,15 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         .filter(|c| in_project(model, &c.path))
         .collect();
 
-    let changed = diff_items(ws, vcs.as_ref(), base, head, &changes, &scope)?;
+    let head_at = head.map_or(At::WorkingTree, At::Rev);
+    let changed = diff_items(
+        ws,
+        vcs.as_ref(),
+        &mut ScanCache::default(),
+        (At::Rev(base), head_at),
+        &changes,
+        &scope,
+    )?;
 
     let affected = affected(ws, &changed);
     Ok(ImpactResult {
@@ -125,47 +207,58 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     })
 }
 
-/// The items `changes` added, modified or removed from `base` to `head` (`None`: the
-/// working tree), in `scope`, by file and line. Items of the working tree are summarised
-/// as the project has them now; those of a revision as they were there.
+/// The items `changes` added, modified or removed between two versions (read from the
+/// changes' content handles, else from `at`), in `scope`, by file and line. An item is
+/// modified when its lines changed or it moved to another file. Items of the working tree
+/// are summarised as the project has them now; others as they were in that version.
 fn diff_items(
     ws: &Workspace,
     vcs: &dyn Vcs,
-    base: &str,
-    head: Option<&str>,
+    cache: &mut ScanCache,
+    at: (At, At),
     changes: &[FileChange],
     scope: &Scope,
 ) -> Result<Vec<ChangedItem>> {
     let project = ws.project();
     let model = &project.model;
-    // Items of the changed files in both versions, by id.
-    let mut now: BTreeMap<String, (Item, bool)> = BTreeMap::new();
-    let mut before: BTreeMap<String, Item> = BTreeMap::new();
+    let (base, head) = at;
+    let working_tree = matches!(head, At::WorkingTree);
+    // Items of the changed files in both versions, by id, with the version they are in.
+    let mut now: BTreeMap<String, (Item, Rc<Scanned>)> = BTreeMap::new();
+    let mut before: BTreeMap<String, (Item, Rc<Scanned>)> = BTreeMap::new();
     for c in changes {
-        if c.status != FileStatus::Deleted {
-            for it in items_at(model, vcs, head, &c.path)? {
-                let touched = c.status == FileStatus::Added
-                    || c.hunks.iter().any(|h| h.touches(it.line, it.end_line));
-                now.entry(it.id.clone()).or_insert((it, touched));
+        if c.status != FileStatus::Deleted
+            && let Some(v) = version(model, vcs, cache, c.new.as_deref(), head, &c.path)?
+        {
+            for it in &v.items {
+                now.entry(it.id.clone()).or_insert((it.clone(), v.clone()));
             }
         }
-        if c.status != FileStatus::Added {
-            for it in items_at(model, vcs, Some(base), &c.path)? {
-                before.entry(it.id.clone()).or_insert(it);
+        if c.status != FileStatus::Added
+            && let Some(v) = version(model, vcs, cache, c.old.as_deref(), base, &c.path)?
+        {
+            for it in &v.items {
+                before
+                    .entry(it.id.clone())
+                    .or_insert((it.clone(), v.clone()));
             }
         }
     }
 
     let graph = ws.graph();
     let summary = |it: &Item| match graph.by_id.get(&it.id) {
-        Some(&i) if head.is_none() => ws.summary(i),
+        Some(&i) if working_tree => ws.summary(i),
         _ => ItemSummary::new(project, it),
     };
     let mut changed = Vec::new();
-    for (id, (it, touched)) in &now {
+    for (id, (it, v)) in &now {
         let change = match before.get(id) {
             None => Change::Added,
-            Some(b) if b.file != it.file || *touched => Change::Modified,
+            Some((b, bv))
+                if b.file != it.file || !item_lines(&bv.text, b).eq(item_lines(&v.text, it)) =>
+            {
+                Change::Modified
+            }
             Some(_) => continue,
         };
         if scope.contains(&it.file) {
@@ -175,9 +268,9 @@ fn diff_items(
             });
         }
     }
-    for (id, b) in &before {
+    for (id, (b, _)) in &before {
         // Gone from the changed files and, for the working tree, from the whole project.
-        let still_there = now.contains_key(id) || (head.is_none() && graph.by_id.contains_key(id));
+        let still_there = now.contains_key(id) || (working_tree && graph.by_id.contains_key(id));
         if !still_there && scope.contains(&b.file) {
             changed.push(ChangedItem {
                 change: Change::Removed,
@@ -334,7 +427,7 @@ fn item_log(ws: &Workspace, item: &str, limit: Option<usize>) -> Result<LogResul
     };
     let limit = limit.unwrap_or(20);
     let commits = vcs.item_history(&it.file, id, limit)?;
-    let uncommitted = vcs.changed("HEAD", None).map_or(true, |cs| {
+    let uncommitted = vcs.changed(vcs.head(), None).map_or(true, |cs| {
         cs.iter().any(|c| {
             c.path == it.file
                 && (c.status == FileStatus::Added
@@ -357,10 +450,54 @@ fn item_log(ws: &Workspace, item: &str, limit: Option<usize>) -> Result<LogResul
     })
 }
 
-/// Commits read from version control at a time.
-const PAGE: usize = 100;
+/// What [`project_log_each`] reports, in order: `Start` once, then each commit found.
+#[derive(Debug, Clone)]
+pub enum LogEvent {
+    Start {
+        vcs: String,
+        /// The paths the log is limited to, project-relative; empty for the whole project.
+        scope: Vec<String>,
+        /// Items changed in the working tree and not committed yet.
+        working_tree: Vec<ChangedItem>,
+    },
+    Commit(CommitLog),
+}
 
 fn project_log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
+    let mut result = LogResult {
+        item: None,
+        vcs: String::new(),
+        uncommitted: None,
+        scope: Vec::new(),
+        working_tree: Vec::new(),
+        commits: Vec::new(),
+    };
+    project_log_each(ws, args, |e| {
+        match e {
+            LogEvent::Start {
+                vcs,
+                scope,
+                working_tree,
+            } => {
+                result.vcs = vcs;
+                result.scope = scope;
+                result.working_tree = working_tree;
+            }
+            LogEvent::Commit(c) => result.commits.push(c),
+        }
+        Ok(true)
+    })?;
+    Ok(result)
+}
+
+/// The history of the items in the project, or in `args.paths`, reported to `on` as it is
+/// found: frontends can show each commit while older history is still being read. `on`
+/// returns false to stop early (and no more history is read). `args.item` is ignored.
+pub fn project_log_each(
+    ws: &Workspace,
+    args: &LogArgs,
+    mut on: impl FnMut(LogEvent) -> Result<bool>,
+) -> Result<()> {
     let model = &ws.project().model;
     let scope = Scope::resolve(ws, &args.paths)?;
     let vcs = vcs::open(model, &model.root)?;
@@ -368,51 +505,49 @@ fn project_log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
     // Every changed file of the project, not only those in scope, so that an item moved
     // into the scope from elsewhere shows as modified, as in `impact`.
     let relevant = |c: &FileChange| in_project(model, &c.path);
+    let mut cache = ScanCache::default();
 
     // Without a first commit there is nothing to compare the working tree with.
-    let working_tree = match vcs.changed("HEAD", None) {
+    let working_tree = match vcs.changed(vcs.head(), None) {
         Ok(changes) => {
             let changes: Vec<FileChange> = changes.into_iter().filter(|c| relevant(c)).collect();
-            diff_items(ws, vcs.as_ref(), "HEAD", None, &changes, &scope)?
+            let at = (At::Rev(vcs.head()), At::WorkingTree);
+            diff_items(ws, vcs.as_ref(), &mut cache, at, &changes, &scope)?
         }
         Err(e) if e.kind == crate::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(e),
     };
+    if !on(LogEvent::Start {
+        vcs: vcs.name().to_string(),
+        scope: scope.labels().to_vec(),
+        working_tree,
+    })? {
+        return Ok(());
+    }
 
     let paths = scope.literal_paths().unwrap_or_default();
-    let mut commits = Vec::new();
-    let mut skip = 0;
-    'pages: loop {
-        let page = vcs.history(&paths, skip, PAGE)?;
-        skip += page.len();
-        let last_page = page.len() < PAGE;
-        for cc in page {
-            let files: Vec<FileChange> = cc.files.into_iter().filter(|c| relevant(c)).collect();
-            if !files.iter().any(|c| scope.contains(&c.path)) {
-                continue;
-            }
-            let base = format!("{}^", cc.commit.id);
-            let changed = diff_items(ws, vcs.as_ref(), &base, Some(&cc.commit.id), &files, &scope)?;
-            if !changed.is_empty() {
-                commits.push(CommitLog {
-                    commit: cc.commit,
-                    changed,
-                });
-                if commits.len() == limit {
-                    break 'pages;
-                }
-            }
+    let mut found = 0;
+    for cc in vcs.history(&paths)? {
+        let cc = cc?;
+        let files: Vec<FileChange> = cc.files.into_iter().filter(|c| relevant(c)).collect();
+        if !files.iter().any(|c| scope.contains(&c.path)) {
+            continue;
         }
-        if last_page {
+        cache.next_generation();
+        // Both versions come from the changes' content handles.
+        let at = (At::Nowhere, At::Nowhere);
+        let changed = diff_items(ws, vcs.as_ref(), &mut cache, at, &files, &scope)?;
+        if changed.is_empty() {
+            continue;
+        }
+        let more = on(LogEvent::Commit(CommitLog {
+            commit: cc.commit,
+            changed,
+        }))?;
+        found += 1;
+        if !more || found == limit {
             break;
         }
     }
-    Ok(LogResult {
-        item: None,
-        vcs: vcs.name().to_string(),
-        uncommitted: None,
-        scope: scope.labels().to_vec(),
-        working_tree,
-        commits,
-    })
+    Ok(())
 }

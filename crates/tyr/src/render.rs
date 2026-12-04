@@ -6,7 +6,7 @@ use anstyle::{AnsiColor, Style};
 use tyr_core::api::ItemSummary;
 use tyr_core::api::check::CheckResult;
 use tyr_core::api::create::CreateResult;
-use tyr_core::api::history::{Change, ChangedItem, ImpactResult, LogResult};
+use tyr_core::api::history::{Change, ChangedItem, CommitLog, ImpactResult, LogResult};
 use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
@@ -482,27 +482,42 @@ impl Text for LogResult {
             }
             return out;
         }
-        if !self.scope.is_empty() {
-            out.push_str(&format!("{} {}\n", s.bold("Scope:"), self.scope.join(", ")));
-        }
         if self.working_tree.is_empty() && self.commits.is_empty() {
-            out.push_str("No commit changed an item.\n");
-            return out;
+            return log_start_text(&self.scope, &[], s) + LOG_EMPTY;
         }
-        if !self.working_tree.is_empty() {
-            out.push_str(&format!("{}\n", s.warn("uncommitted")));
-            for c in &self.working_tree {
-                out.push_str(&changed_line(c, s));
-            }
-        }
+        out.push_str(&log_start_text(&self.scope, &self.working_tree, s));
         for c in &self.commits {
-            out.push_str(&commit_line(&c.commit, s));
-            for ch in &c.changed {
-                out.push_str(&changed_line(ch, s));
-            }
+            out.push_str(&commit_log_text(c, s));
         }
         out
     }
+}
+
+/// What the project log prints when nothing changed an item.
+pub const LOG_EMPTY: &str = "No commit changed an item.\n";
+
+/// The start of the project log: its scope and the uncommitted item changes.
+pub fn log_start_text(scope: &[String], working_tree: &[ChangedItem], s: &Styles) -> String {
+    let mut out = String::new();
+    if !scope.is_empty() {
+        out.push_str(&format!("{} {}\n", s.bold("Scope:"), scope.join(", ")));
+    }
+    if !working_tree.is_empty() {
+        out.push_str(&format!("{}\n", s.warn("uncommitted")));
+        for c in working_tree {
+            out.push_str(&changed_line(c, s));
+        }
+    }
+    out
+}
+
+/// One commit of the project log, with the items it changed.
+pub fn commit_log_text(c: &CommitLog, s: &Styles) -> String {
+    let mut out = commit_line(&c.commit, s);
+    for ch in &c.changed {
+        out.push_str(&changed_line(ch, s));
+    }
+    out
 }
 
 fn tree(out: &mut String, nodes: &[TraceNode], indent: &str, s: &Styles) {

@@ -20,7 +20,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### Impact of a change
 
-`tyr impact` shall list the items added, modified (a changed line inside the item, or moved to another file) or removed between two versions, by default the last commit and the working tree including files not committed yet, limited to paths when given, and every item downstream of them or linking to a removed one, nearest first.
+`tyr impact` shall list the items added, modified (its lines changed, or it moved to another file; text moved by changes above it does not count) or removed between two versions, by default the last commit and the working tree including files not committed yet, limited to paths when given, and every item downstream of them or linking to a removed one, nearest first.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-2</tyr-field>
@@ -62,7 +62,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### History of a project or folder
 
-`tyr log` without an item, or with paths, shall list the commits, newest first and without merges, that added, modified or removed items in the project or under the paths, each with those items as they were in it, after the items changed and not committed yet; `-n` shall limit the number of commits listed. One argument that is not an existing path shall be taken as an item.
+`tyr log` without an item, or with paths, shall list the commits, newest first and without merges, that added, modified or removed items in the project or under the paths, each with those items as they were in it, after the items changed and not committed yet; `-n` shall limit the number of commits listed. The text format shall print each commit as it is found, and no more history shall be read once `-n` commits are found or the output is closed. One argument that is not an existing path shall be taken as an item.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-5</tyr-field>

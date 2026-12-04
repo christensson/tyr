@@ -51,6 +51,17 @@ fn out(text: &str) -> Result<()> {
     }
 }
 
+/// Like [`out`], streaming: false once the reader has gone (a closed pipe), so the caller
+/// can stop producing.
+fn out_more(text: &str) -> tyr_core::Result<bool> {
+    let mut o = anstream::stdout();
+    match o.write_all(text.as_bytes()).and_then(|_| o.flush()) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(false),
+        Err(e) => Err(tyr_core::err!(Io, "cannot write output: {e}")),
+    }
+}
+
 fn emit<T: Serialize>(
     format: Format,
     value: &T,
@@ -184,14 +195,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         }
         Command::Impact { base, head, paths } => {
             query_hint(ws, &paths)?;
-            let r = history::impact(
-                ws,
-                &history::ImpactArgs {
-                    base: Some(base),
-                    head,
-                    paths,
-                },
-            )?;
+            let r = history::impact(ws, &history::ImpactArgs { base, head, paths })?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Log { targets, limit } => {
@@ -214,15 +218,39 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 query_hint(ws, &targets)?;
                 targets
             };
-            let r = history::log(
-                ws,
-                &history::LogArgs {
-                    item,
-                    paths,
-                    limit: Some(limit),
-                },
-            )?;
-            emit(f, &r, |s| r.text(s))?;
+            let args = history::LogArgs {
+                item,
+                paths,
+                limit: Some(limit),
+            };
+            if args.item.is_none() && matches!(f, Format::Text) {
+                // Print each commit as it is found.
+                let s = Styles { color: true };
+                let mut any = false;
+                history::project_log_each(ws, &args, |e| {
+                    let text = match e {
+                        history::LogEvent::Start {
+                            scope,
+                            working_tree,
+                            ..
+                        } => {
+                            any = !working_tree.is_empty();
+                            crate::render::log_start_text(&scope, &working_tree, &s)
+                        }
+                        history::LogEvent::Commit(c) => {
+                            any = true;
+                            crate::render::commit_log_text(&c, &s)
+                        }
+                    };
+                    out_more(&text)
+                })?;
+                if !any {
+                    out(crate::render::LOG_EMPTY)?;
+                }
+            } else {
+                let r = history::log(ws, &args)?;
+                emit(f, &r, |s| r.text(s))?;
+            }
         }
         Command::Create(a) => {
             let args = create::CreateArgs {

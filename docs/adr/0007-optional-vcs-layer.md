@@ -32,7 +32,12 @@ and in WSL.
 - A new VCS is one more trait implementation and one more `vcs:` name; see
   `docs/architecture.md`, "Add a version control system".
 - tyr never commits, stages or changes history; the VCS layer only reads.
-- Running a program costs a few milliseconds per call; `impact` runs one diff plus one
-  `show` per changed file, which is fine for interactive and CI use.
+- Running a program costs a millisecond or more per call, so the git backend keeps one
+  `git cat-file --batch` process for all file contents and reads history from one
+  `git log --raw` as it runs, stopping it once the caller has enough. `impact` is one
+  diff plus that process; `log` without an item is one log plus that process, whatever
+  the history's length.
+- Changes carry opaque content handles (blob ids for git); the core caches scanned
+  versions by handle and never builds revision names itself.
 - Suspect links (ADR 0006) need no VCS: they compare fingerprints in the files. `impact` is
   the VCS-based complement.
