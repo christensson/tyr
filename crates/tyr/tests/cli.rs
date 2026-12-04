@@ -149,6 +149,90 @@ fn show_and_trace() {
     assert!(r.stderr.contains("no item matches 'zzz'"));
 }
 
+/// <tyr-item id="4fc598f0-fdaa-483a-911f-868faa04ae82" type="integrationtest">
+/// `show` and `trace` present links alike: grouped upstream and downstream, in the same
+/// order and with the same arrows, an empty side says `(none)`, and a broken link is shown
+/// by both. `show` adds each linked item's location.
+/// <tyr-link type="verifies" target="1735adaf-4ec9-412d-ae62-b6be824ac8f3"/>
+/// </tyr-item>
+#[test]
+fn show_and_trace_present_links_alike() {
+    let d = example();
+    let p = d.path();
+    // The note's `relates` is written in the note but points down to it, so it is
+    // upstream of SW-BRK-1 in both, before the system requirement (file order).
+    let s = tyr(p, &["show", "SW-BRK-1"]).stdout;
+    let up = s.find("Upstream (2)\n").expect(&s);
+    let down = s.find("Downstream (1)\n").expect(&s);
+    let note = s.find("relates ← ").expect(&s);
+    let sys = s.find("refines → SYS-BRK-1").expect(&s);
+    let test = s.find("verifies ← ").expect(&s);
+    assert!(up < note && note < sys && sys < down && down < test, "{s}");
+    assert!(
+        s.contains("Brake on pedal press  requirements/system/brake.md:"),
+        "{s}"
+    );
+    assert!(!s.contains("Links out") && !s.contains("Links in"), "{s}");
+    let t = tyr(p, &["trace", "SW-BRK-1"]).stdout;
+    let (tup, tdown) = (
+        t.find("Upstream\n").expect(&t),
+        t.find("Downstream\n").expect(&t),
+    );
+    let (tnote, tsys) = (
+        t.find("relates ← ").expect(&t),
+        t.find("refines → SYS-BRK-1").expect(&t),
+    );
+    assert!(tup < tnote && tnote < tsys && tsys < tdown, "{t}");
+    assert!(!t.contains("brake.md:"), "{t}");
+
+    // JSON: the sides are added, the old keys stay.
+    let j = tyr(p, &["show", "SW-BRK-1", "--format", "json"]).json();
+    assert_eq!(j["upstream"][0]["type"], "relates");
+    assert_eq!(j["upstream"][0]["outgoing"], false);
+    assert_eq!(j["upstream"][1]["item"]["key"], "SYS-BRK-1");
+    assert_eq!(j["upstream"][1]["outgoing"], true);
+    assert_eq!(j["downstream"][0]["type"], "verifies");
+    assert_eq!(j["links_out"][0]["item"]["key"], "SYS-BRK-1");
+    assert_eq!(j["links_in"].as_array().unwrap().len(), 2);
+
+    // Nothing upstream is said, not left out.
+    let s = tyr(p, &["show", "CUS-BRK-1"]).stdout;
+    assert!(s.contains("Upstream (0)\n  (none)"), "{s}");
+    let t = tyr(p, &["trace", "CUS-BRK-1"]).stdout;
+    assert!(t.contains("Upstream\n  (none)"), "{t}");
+
+    // A broken link: on its link type's side, in both.
+    let file = "requirements/software/brake-sw.md";
+    let text = read(p, file).replace(
+        "target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\"",
+        "target=\"7712bd70-0000-4000-8000-000000000000\"",
+    );
+    std::fs::write(path(p, file), text).unwrap();
+    let s = tyr(p, &["show", "SW-BRK-1"]).stdout;
+    let up = s.find("Upstream (2)\n").expect(&s);
+    let broken = s
+        .find("refines → 7712bd70-0000-4000-8000-000000000000 (missing)")
+        .expect(&s);
+    assert!(up < broken && broken < s.find("Downstream").unwrap(), "{s}");
+    let t = tyr(p, &["trace", "SW-BRK-1"]).stdout;
+    let broken = t
+        .find("└─ refines → 7712bd70-0000-4000-8000-000000000000 (missing)")
+        .expect(&t);
+    assert!(broken < t.find("Downstream").unwrap(), "{t}");
+    let j = tyr(p, &["trace", "SW-BRK-1", "--up", "--format", "json"]).json();
+    let n = j["upstream"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["missing"] == true)
+        .expect("broken link in the trace");
+    assert!(n["item"].is_null());
+    assert_eq!(n["target"], "7712bd70-0000-4000-8000-000000000000");
+    // A link-type filter applies to broken links too.
+    let t = tyr(p, &["trace", "SW-BRK-1", "--link", "relates"]).stdout;
+    assert!(!t.contains("(missing)"), "{t}");
+}
+
 /// <tyr-item id="8f98a9b5-1af0-48c7-9d7a-c8c916260093" type="integrationtest">
 /// `create`, `link` and `unlink` round trip, with refused invalid requests.
 /// <tyr-link type="verifies" target="af3051e2-63e0-491a-9aac-09e01caaa7e9"/>
@@ -2902,6 +2986,12 @@ fn links_into_another_project() {
     );
     let j = tyr(p, &["show", "SYS-BRK-2", "--format", "json"]).json();
     assert!(j["links_out"][0]["item"].is_null(), "{j}");
+    let t = tyr(p, &["trace", "SYS-BRK-2", "--up"]).stdout;
+    assert!(
+        t.contains("satisfies → bb96ba9b")
+            && t.contains("(not found in project tyr/brake-customer-reqs)"),
+        "{t}"
+    );
     // It can still be removed by its id.
     let r = tyr(
         p,

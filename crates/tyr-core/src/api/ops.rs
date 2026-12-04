@@ -213,7 +213,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "show",
             title: "Show item",
-            description: "One item in full: fields, text and links in both directions. Items are referred to by id, unique id prefix, or unique field value (such as a requirement key).",
+            description: "One item in full: fields, text, and links upstream and downstream (broken ones included). Items are referred to by id, unique id prefix, or unique field value (such as a requirement key).",
             kind: Kind::Read,
             args_schema: schema::<ShowArgs>,
             result_schema: schema::<ShowResult>,

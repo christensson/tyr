@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::scope::Scope;
 use super::{ItemSummary, Workspace, split_field};
-use crate::graph::{ItemRef, World, value_text};
+use crate::graph::{ItemRef, World, WorldEdge, value_text};
 use crate::model::Direction;
 use crate::query::Query;
 
@@ -229,6 +229,8 @@ pub struct LinkView {
     /// The id of the target's project, for a link into another project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// True if the link is written in the shown item (→), false if in the other one (←).
+    pub outgoing: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -237,8 +239,15 @@ pub struct ShowResult {
     pub summary: ItemSummary,
     pub fields: BTreeMap<String, serde_json::Value>,
     pub data: String,
+    /// The links written in this item, in the order they are written.
     pub links_out: Vec<LinkView>,
+    /// The links written in other items to this one.
     pub links_in: Vec<LinkView>,
+    /// The links by direction, as `trace` and the TUI group them: towards what this item
+    /// fulfils, broken links included.
+    pub upstream: Vec<LinkView>,
+    /// The links by direction: towards what fulfils or verifies this item.
+    pub downstream: Vec<LinkView>,
 }
 
 pub fn show(ws: &Workspace, args: &ShowArgs) -> Result<ShowResult> {
@@ -256,7 +265,7 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
     let w = ws.snapshot().world();
     let it = w.item(r);
     let edges = w.edges(r);
-    let links_out = it
+    let links_out: Vec<LinkView> = it
         .links
         .iter()
         .enumerate()
@@ -268,25 +277,69 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
                 .map(|e| ws.summary_ref(e.other)),
             target: l.target.clone(),
             project: l.project.clone(),
+            outgoing: true,
         })
         .collect();
-    let links_in = edges
-        .iter()
-        .filter(|e| !e.outgoing)
-        .map(|e| LinkView {
-            link_type: w.link(e).link_type.clone(),
+    let view = |e: &WorldEdge| {
+        let l = w.link(e);
+        LinkView {
+            link_type: l.link_type.clone(),
             item: Some(ws.summary_ref(e.other)),
-            target: it.id.clone(),
-            project: None,
-        })
-        .collect();
+            target: if e.outgoing {
+                l.target.clone()
+            } else {
+                it.id.clone()
+            },
+            project: if e.outgoing { l.project.clone() } else { None },
+            outgoing: e.outgoing,
+        }
+    };
+    let links_in = edges.iter().filter(|e| !e.outgoing).map(view).collect();
+    let side = |dir| {
+        let mut v: Vec<LinkView> = sorted_neighbours(&w, r, dir).iter().map(view).collect();
+        v.extend(
+            dangling(&w, r, dir)
+                .into_iter()
+                .map(|li| links_out[li].clone()),
+        );
+        v
+    };
     ShowResult {
         summary: ws.summary_ref(r),
         fields: it.fields.clone(),
         data: it.data.clone(),
+        upstream: side(Direction::Up),
+        downstream: side(Direction::Down),
         links_out,
         links_in,
     }
+}
+
+/// The edges of `r` in a direction, in the order `show`, `trace` and the TUI list them:
+/// by project, then by where the other item is written.
+fn sorted_neighbours(w: &World, r: ItemRef, dir: Direction) -> Vec<WorldEdge> {
+    let mut edges = w.neighbours(r, dir);
+    edges.sort_by_key(|e| {
+        let it = w.item(e.other);
+        (e.other.project, it.file.clone(), it.line)
+    });
+    edges
+}
+
+/// The links written in `r` that lead nowhere (a missing item, or one in a project that is
+/// not available), by index, whose link type points in `dir`. Without a target, the
+/// direction is the link type's own.
+fn dangling(w: &World, r: ItemRef, dir: Direction) -> Vec<usize> {
+    let it = w.item(r);
+    let edges = w.edges(r);
+    let model = &w.members[r.project].expect("loaded").project.model;
+    it.links
+        .iter()
+        .enumerate()
+        .filter(|(li, _)| !edges.iter().any(|e| e.outgoing && e.link == *li))
+        .filter(|(_, l)| model.direction(&l.link_type, &it.item_type, "") == dir)
+        .map(|(li, _)| li)
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -318,7 +371,18 @@ pub struct TraceNode {
     pub link: String,
     /// True if the link is written on the parent node (parent → child).
     pub outgoing: bool,
-    pub item: ItemSummary,
+    /// The linked item, or `None` for a broken link (see `missing`).
+    pub item: Option<ItemSummary>,
+    /// The link leads nowhere: its target is missing, or in a project that is not
+    /// available. The node has no children.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
+    /// Target id as written, for a broken link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// The target's project, for a broken link into another project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     /// The item already appears on the path to this node; its links are not followed again.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cycle: bool,
@@ -382,13 +446,8 @@ fn walk(
     if args.depth.is_some_and(|d| depth > d) {
         return Vec::new();
     }
-    let mut edges = w.neighbours(r, dir);
-    edges.sort_by_key(|e| {
-        let it = w.item(e.other);
-        (e.other.project, it.file.clone(), it.line)
-    });
     let mut out = Vec::new();
-    for e in edges {
+    for e in sorted_neighbours(w, r, dir) {
         let link = w.link(&e).link_type.clone();
         if !args.link.is_empty() && !args.link.contains(&link) {
             continue;
@@ -408,9 +467,29 @@ fn walk(
         out.push(TraceNode {
             link,
             outgoing: e.outgoing,
-            item: ws.summary_ref(e.other),
+            item: Some(ws.summary_ref(e.other)),
+            missing: false,
+            target: None,
+            project: None,
             cycle,
             children,
+        });
+    }
+    let it = w.item(r);
+    for li in dangling(w, r, dir) {
+        let l = &it.links[li];
+        if !args.link.is_empty() && !args.link.contains(&l.link_type) {
+            continue;
+        }
+        out.push(TraceNode {
+            link: l.link_type.clone(),
+            outgoing: true,
+            item: None,
+            missing: true,
+            target: Some(l.target.clone()),
+            project: l.project.clone(),
+            cycle: false,
+            children: Vec::new(),
         });
     }
     out

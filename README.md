@@ -40,7 +40,7 @@ ok: 8 items, 10 links in 6 files; 0 errors, 0 warnings
 
 $ tyr trace SYS-BRK-1 --down
 SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  requirements/system/brake.md:7
-downstream
+Downstream
 ├─ refines ← SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency
 │  └─ verifies ← 1cb97a70 test  Measures the time from a simulated pedal press …
 └─ verifies ← 1cb97a70 test  Measures the time from a simulated pedal press …
@@ -332,8 +332,8 @@ entry starts with the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--obsolete] [--project ID] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
-| `tyr show ITEM… [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text and links both ways. Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`). On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--tui` opens one item in the terminal UI instead. |
-| `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). |
+| `tyr show ITEM… [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is). Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`). On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--tui` opens one item in the terminal UI instead. |
+| `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. See [Terminal UI](#terminal-ui). |
 
 **Check**

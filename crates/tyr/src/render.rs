@@ -598,12 +598,19 @@ impl ShowText for ShowResult {
                 }
             }
         }
-        let section = |out: &mut String, title: &str, links: &[LinkView], arrow: &str| {
+        // By direction, as `trace` and the TUI: the arrow says which item the link is
+        // written in. Unlike `trace`, each linked item's location is shown, since this is
+        // the item's full record and the location is what one opens next.
+        let section = |out: &mut String, title: &str, links: &[LinkView]| {
+            out.push_str(&format!(
+                "\n{}\n",
+                s.bold(&format!("{title} ({})", links.len()))
+            ));
             if links.is_empty() {
-                return;
+                out.push_str(&format!("  {}\n", s.dim("(none)")));
             }
-            out.push_str(&format!("\n{}\n", s.bold(title)));
             for l in links {
+                let arrow = arrow(l.outgoing);
                 match &l.item {
                     Some(it) => out.push_str(&format!(
                         "  {} {arrow} {}  {}\n",
@@ -612,19 +619,15 @@ impl ShowText for ShowResult {
                         s.dim(&format!("{}:{}", it.file, it.line))
                     )),
                     None => out.push_str(&format!(
-                        "  {} {arrow} {} {}\n",
+                        "  {} {arrow} {}\n",
                         s.link(&l.link_type),
-                        s.id(&l.target),
-                        match &l.project {
-                            Some(p) => s.warn(&format!("(not found in project {p})")),
-                            None => s.err("(missing)"),
-                        }
+                        broken(&l.target, l.project.as_deref(), s)
                     )),
                 }
             }
         };
-        section(&mut out, "Links out", &self.links_out, "→");
-        section(&mut out, "Links in", &self.links_in, "←");
+        section(&mut out, "Upstream", &self.upstream);
+        section(&mut out, "Downstream", &self.downstream);
         out
     }
 }
@@ -646,8 +649,8 @@ impl Text for TraceResult {
                 tree(out, nodes, "", s);
             }
         };
-        section(&mut out, "upstream", &self.upstream);
-        section(&mut out, "downstream", &self.downstream);
+        section(&mut out, "Upstream", &self.upstream);
+        section(&mut out, "Downstream", &self.downstream);
         out
     }
 }
@@ -813,15 +816,40 @@ pub fn commit_log_text(c: &CommitLog, for_item: bool, s: &Styles) -> String {
     out
 }
 
+/// → for a link written in the item at hand, ← for one written in the other item.
+fn arrow(outgoing: bool) -> &'static str {
+    if outgoing { "→" } else { "←" }
+}
+
+/// A link that leads nowhere, the same in `show` and `trace`: its target as written and
+/// why it is not found.
+fn broken(target: &str, project: Option<&str>, s: &Styles) -> String {
+    format!(
+        "{} {}",
+        s.id(target),
+        match project {
+            Some(p) => s.warn(&format!("(not found in project {p})")),
+            None => s.err("(missing)"),
+        }
+    )
+}
+
 fn tree(out: &mut String, nodes: &[TraceNode], indent: &str, s: &Styles) {
     for (n, node) in nodes.iter().enumerate() {
         let last = n + 1 == nodes.len();
-        let arrow = if node.outgoing { "→" } else { "←" };
+        let arrow = arrow(node.outgoing);
         out.push_str(&format!(
             "{indent}{} {} {arrow} {}{}\n",
             if last { "└─" } else { "├─" },
             s.link(&node.link),
-            node.item.one_line(s),
+            match &node.item {
+                Some(it) => it.one_line(s),
+                None => broken(
+                    node.target.as_deref().unwrap_or(""),
+                    node.project.as_deref(),
+                    s
+                ),
+            },
             if node.cycle {
                 format!(" {}", s.warn("(cycle)"))
             } else {

@@ -292,7 +292,7 @@ pub enum Command {
     #[command(after_help = LIST_HELP)]
     List(ListCli),
 
-    /// Show items: fields, text and links both ways.
+    /// Show items: fields, text, and links upstream and downstream.
     ///
     /// With several items, each is headed by a rule naming it, in the order given; all
     /// references are checked before anything is shown. With `--format json` one item is

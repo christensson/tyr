@@ -36,6 +36,16 @@
 
 `tyr show` shall print an item with its fields, data and links in both directions, and `tyr trace` the tree of items upstream and downstream of it, following each link type's direction and marking cycles.
 
+Both shall present links the same way, as the TUI does:
+- grouped as Upstream and Downstream by each link type's direction, in the same order;
+- an arrow saying which item the link is written in: → in this item, ← in the other;
+- an empty side said as `(none)`, since nothing upstream or downstream is information;
+- a broken link shown with its target and why it is not found, not left out.
+
+Two differences are intended:
+- `show` gives each linked item's location and lists linked obsolete items, marked, because it is the full record of one item;
+- `trace` leaves both out (obsolete items unless `--obsolete`), because it is an overview many levels deep.
+
 ```xml tyr
 <tyr-field name="key">SW-LIST-3</tyr-field>
 <tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
