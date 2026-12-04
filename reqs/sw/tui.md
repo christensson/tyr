@@ -114,3 +114,32 @@ The TUI shall list linked items of external projects in the upstream and downstr
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="0edd2537-b09a-4ef1-a304-ecf0f67f3f43" type="sw-req" status="implemented">
+```
+
+### History in the TUI
+
+When the model names a version control system, a key in the TUI shall open a log view of the focused item: the commits that changed it, newest first, with a first row for changes not committed yet, and the selected commit's id, author, date and summary beside the list. A key in the view shall switch between the focused item and all items within the tree's scope; for all items, each commit shall list the items it added, modified or removed, and the user shall be able to go to one of them. The view shall read a limited number of commits and read older ones when the user moves past the last, and shall say that it is reading before it does. Without version control, or for an item of an external project, the key shall say why there is no history instead of opening the view.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-9</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="47ef61f4-655a-4953-9a68-5259639568ca" type="sw-req" status="implemented">
+```
+
+### Key help in the TUI
+
+A key in the TUI shall show the keys of every view. The help shall scroll when it does not fit the terminal, and closing it shall return to the view it was opened from.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-10</tyr-field>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```

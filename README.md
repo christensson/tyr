@@ -401,6 +401,7 @@ not changed from here.
 | `v` | show the text rendered (Markdown: headings, emphasis, lists, tables, code) or plain, exactly as written |
 | `r` | rescan |
 | `P` | show the external projects and whether they are available |
+| `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` goes to a changed item, `esc` leaves (needs `vcs:` in the model) |
 | `?` | help |
 | `q` | quit |
 

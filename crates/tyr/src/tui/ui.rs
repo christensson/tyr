@@ -9,8 +9,10 @@ use ratatui::widgets::{
 };
 
 use super::app::{App, Entry, Mode, Pane, Picker, Prompt, Side, Split};
+use super::log::{LogView, Subject};
 use super::tree::RowKind;
 use super::view;
+use tyr_core::api::history::{Change, ChangedItem};
 use tyr_core::graph::{item_key, value_text};
 
 const ACCENT: Color = Color::Cyan;
@@ -36,6 +38,11 @@ pub fn draw(f: &mut Frame, app: &App) {
         body
     };
     match app.split {
+        _ if app.log_view().is_some() => {
+            if let Some(v) = app.log_view() {
+                draw_log(f, v, body);
+            }
+        }
         Split::Horizontal => {
             let [nav, data] =
                 Layout::vertical([Constraint::Percentage(45), Constraint::Percentage(55)])
@@ -70,8 +77,8 @@ pub fn draw(f: &mut Frame, app: &App) {
     draw_footer(f, app, footer);
 
     match &app.mode {
-        Mode::Browse => {}
-        Mode::Help => draw_help(f, area),
+        Mode::Browse | Mode::Log(_) => {}
+        Mode::Help => draw_help(f, area, app.help_scroll),
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
@@ -446,9 +453,158 @@ fn draw_data(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(para.scroll((app.scroll, 0)).block(b), area);
 }
 
+/// `2026-12-03  1019174a  summary  author`, or the row of changes not committed yet.
+fn commit_row(c: Option<&tyr_core::vcs::Commit>) -> Line<'static> {
+    let Some(c) = c else {
+        return Line::styled("Not committed yet", Style::new().fg(Color::Yellow));
+    };
+    Line::from(vec![
+        Span::styled(
+            format!("{}  ", &c.date[..c.date.len().min(10)]),
+            Style::new().fg(Color::DarkGray),
+        ),
+        Span::styled(
+            format!("{}  ", &c.id[..c.id.len().min(8)]),
+            Style::new().fg(Color::Yellow),
+        ),
+        Span::raw(format!("{}  ", c.summary)),
+        Span::styled(c.author.clone(), Style::new().fg(Color::DarkGray)),
+    ])
+}
+
+/// `modified  SW-VCS-2  sw-req  Title`.
+fn changed_row(c: &ChangedItem) -> Line<'static> {
+    let (what, color) = match c.change {
+        Change::Added => ("added   ", Color::Green),
+        Change::Modified => ("modified", Color::Yellow),
+        Change::Removed => ("removed ", Color::Red),
+    };
+    let it = &c.item;
+    Line::from(vec![
+        Span::styled(format!("{what}  "), Style::new().fg(color)),
+        Span::styled(
+            format!("{}  ", it.key.as_deref().unwrap_or(&it.short_id)),
+            Style::new().fg(ACCENT),
+        ),
+        Span::styled(
+            format!("{}  ", it.item_type),
+            Style::new().fg(Color::Magenta),
+        ),
+        Span::raw(it.title.clone()),
+    ])
+}
+
+fn highlight() -> Style {
+    Style::new()
+        .bg(Color::DarkGray)
+        .add_modifier(Modifier::BOLD)
+}
+
+/// The log view: commits on the left, the selected one on the right.
+fn draw_log(f: &mut Frame, v: &LogView, area: Rect) {
+    let [left, right] =
+        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
+    let what = match v.subject {
+        Subject::Item(_) => "Log of",
+        Subject::Project => "Log:",
+    };
+    let b = block(format!(" {what} {} ", v.heading), !v.in_items);
+    if v.rows.is_empty() {
+        let text = if v.loading {
+            "reading history…"
+        } else if v.subject == Subject::Project {
+            "No commit changed an item here."
+        } else {
+            "No commit changed this item yet."
+        };
+        f.render_widget(Paragraph::new(text).block(b), left);
+    } else {
+        let mut rows: Vec<ListItem> = v
+            .rows
+            .iter()
+            .map(|r| ListItem::new(commit_row(r.commit.as_ref())))
+            .collect();
+        if v.more {
+            rows.push(ListItem::new(Line::styled(
+                "↓ older commits",
+                Style::new().fg(Color::DarkGray),
+            )));
+        }
+        let l = List::new(rows)
+            .highlight_style(highlight())
+            .highlight_symbol("▶ ")
+            .block(b);
+        let mut state = ListState::default().with_selected(Some(v.selected));
+        f.render_stateful_widget(l, left, &mut state);
+    }
+
+    let b = block(" Commit ", v.in_items);
+    let Some(row) = v.current() else {
+        f.render_widget(Paragraph::new("").block(b), right);
+        return;
+    };
+    let dim = Style::new().fg(Color::DarkGray);
+    let mut head = match &row.commit {
+        Some(c) => vec![
+            Line::styled(c.summary.clone(), Style::new().add_modifier(Modifier::BOLD)),
+            Line::styled(c.id.clone(), Style::new().fg(Color::Yellow)),
+            Line::from(vec![
+                Span::styled("author: ", dim),
+                Span::raw(c.author.clone()),
+            ]),
+            Line::from(vec![Span::styled("date: ", dim), Span::raw(c.date.clone())]),
+        ],
+        None => vec![Line::styled(
+            "Changes in the working tree, not committed yet",
+            Style::new().add_modifier(Modifier::BOLD),
+        )],
+    };
+    if !row.changed.is_empty() {
+        head.push(Line::raw(""));
+        head.push(Line::styled(
+            format!(
+                "{} item{} changed:",
+                row.changed.len(),
+                if row.changed.len() == 1 { "" } else { "s" }
+            ),
+            dim,
+        ));
+    }
+    let inner = b.inner(right);
+    f.render_widget(b, right);
+    let h = (head.len() as u16).min(inner.height);
+    let [top, items] = Layout::vertical([Constraint::Length(h), Constraint::Min(0)]).areas(inner);
+    f.render_widget(Paragraph::new(head).wrap(Wrap { trim: false }), top);
+    let rows: Vec<ListItem> = row
+        .changed
+        .iter()
+        .map(|c| ListItem::new(changed_row(c)))
+        .collect();
+    let l = List::new(rows)
+        .highlight_style(highlight())
+        .highlight_symbol("▶ ");
+    let mut state = ListState::default().with_selected(v.in_items.then_some(v.item_sel));
+    f.render_stateful_widget(l, items, &mut state);
+}
+
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let line = if !app.status.is_empty() {
         Line::styled(format!(" {}", app.status), Style::new().fg(Color::Yellow))
+    } else if let Some(v) = app.log_view() {
+        let other = match v.subject {
+            Subject::Item(_) => "all items",
+            Subject::Project => "this item",
+        };
+        let mut keys = vec![("↑↓", "select"), ("tab", other)];
+        if v.subject == Subject::Project {
+            keys.push(("→", "items"));
+            keys.push(("enter", "go to item"));
+        }
+        if v.more {
+            keys.push(("↓ at end", "older commits"));
+        }
+        keys.extend([("?", "help"), ("esc", "back")]);
+        key_hints(&keys)
     } else if app.pane == Pane::Tree && app.tree.visible {
         key_hints(&[
             ("↑↓", "move"),
@@ -585,7 +741,7 @@ fn draw_input(
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(b), r);
 }
 
-fn draw_help(f: &mut Frame, area: Rect) {
+fn draw_help(f: &mut Frame, area: Rect, scroll: u16) {
     let text = "\
 Browse
   ↑ ↓  k j      select in the active pane
@@ -620,14 +776,28 @@ Actions
   P             show the external projects and whether they are available
   q             quit
 
+History (needs vcs: in the model)
+  L             log of the focused item: the commits that changed it
+  tab           in the log: switch between this item and all items
+  → enter       in the log of all items: to the commit's items, and to an item
+  esc           leave the log
+
 Items of external projects are marked ↗ and [project id]. They can be walked to, searched,
 linked to and opened in the editor, but not changed from here.
 
 Upstream and downstream follow each link type's direction in the model.
 → means the link is written in this item, ← that it is written in the other.
 
-press any key to close";
-    let r = popup(area, 80, 40);
+↑ ↓ scroll this help; any other key closes it";
+    let r = popup(area, 80, 46);
     f.render_widget(Clear, r);
-    f.render_widget(Paragraph::new(text).block(block(" Help ", true)), r);
+    // Never scroll past the last line.
+    let lines = text.lines().count() as u16;
+    let scroll = scroll.min(lines.saturating_sub(r.height.saturating_sub(2)));
+    f.render_widget(
+        Paragraph::new(text)
+            .scroll((scroll, 0))
+            .block(block(" Help ", true)),
+        r,
+    );
 }

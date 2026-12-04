@@ -8,6 +8,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::collections::HashSet;
 
 use super::fuzzy;
+use super::log::{LogView, Subject};
 use super::tree::Tree;
 use tyr_core::api::create::CreateArgs;
 use tyr_core::api::link::LinkArgs;
@@ -149,6 +150,8 @@ pub enum Mode {
     Search(Picker),
     Wizard(Wizard),
     Filter(FilterPrompt),
+    /// The history of an item or of the project.
+    Log(LogView),
     Help,
 }
 
@@ -159,6 +162,8 @@ pub enum Action {
     Quit,
     /// Open the file in an editor at the line and column, then rescan.
     Edit(PathBuf, usize, usize),
+    /// Draw, then call [`App::load`]: something slow is about to be read.
+    Load,
 }
 
 pub struct App {
@@ -185,6 +190,12 @@ pub struct App {
     pub scope: Scope,
     /// Queries used in this session, oldest first.
     pub filter_history: Vec<String>,
+    /// The scope as given, for operations that take paths.
+    pub scope_paths: Vec<String>,
+    /// How far the help is scrolled.
+    pub help_scroll: u16,
+    /// The view the help was opened over.
+    under_help: Option<Mode>,
 }
 
 /// The neighbours of item `r` in one direction, also across projects, sorted by link
@@ -255,6 +266,9 @@ impl App {
             filter: None,
             scope: Scope::all(),
             filter_history: Vec::new(),
+            scope_paths: Vec::new(),
+            help_scroll: 0,
+            under_help: None,
         };
         app.tree.rebuild(&app.ws);
         if let Some(f) = focus {
@@ -413,7 +427,26 @@ impl App {
         let mode = std::mem::replace(&mut self.mode, Mode::Browse);
         match mode {
             Mode::Browse => self.browse_key(key),
-            Mode::Help => Action::None, // any key closes help
+            Mode::Help => {
+                // The arrows scroll the help; any other key closes it.
+                let by: i16 = match key.code {
+                    KeyCode::Up => -1,
+                    KeyCode::Down => 1,
+                    KeyCode::PageUp => -10,
+                    KeyCode::PageDown => 10,
+                    _ => 0,
+                };
+                if by == 0 {
+                    self.help_scroll = 0;
+                    self.mode = self.under_help.take().unwrap_or(Mode::Browse);
+                } else {
+                    // The help is short: no need to know its length here.
+                    self.help_scroll = self.help_scroll.saturating_add_signed(by).min(60);
+                    self.mode = Mode::Help;
+                }
+                Action::None
+            }
+            Mode::Log(v) => self.log_key(v, key),
             Mode::Search(mut p) => {
                 match key.code {
                     KeyCode::Esc => {}
@@ -515,6 +548,7 @@ impl App {
                 self.mode = Mode::Search(self.item_picker("Search", None, &external))
             }
             KeyCode::Char('P') => self.status = self.projects_status(),
+            KeyCode::Char('L') => return self.open_log(),
             KeyCode::Char('f') => {
                 self.mode = Mode::Filter(FilterPrompt {
                     value: self.filter.clone().unwrap_or_default(),
@@ -546,6 +580,141 @@ impl App {
             KeyCode::Char('n') => self.start(WizardKind::Sibling),
             _ => {}
         }
+        Action::None
+    }
+
+    /// Open the log of the focused item, or of the project when nothing is focused.
+    fn open_log(&mut self) -> Action {
+        let item = match self.focus {
+            Some(f) if f.is_local() => Some(self.ws.item_ref(f).id.clone()),
+            Some(f) => {
+                let sum = self.ws.summary_ref(f);
+                self.status = format!(
+                    "the history of an item of project {} is shown from that project",
+                    sum.project.unwrap_or_default()
+                );
+                return Action::None;
+            }
+            None => None,
+        };
+        let subject = match &item {
+            Some(id) => Subject::Item(id.clone()),
+            None => Subject::Project,
+        };
+        self.reading(LogView::new(subject, item))
+    }
+
+    #[cfg(test)]
+    pub fn focus_key_for_test(&mut self, r: &str) {
+        let f = self.ws.resolve_any(r).unwrap();
+        self.set_focus_ref(f, false);
+    }
+
+    /// The log view, when it is shown (also under the help).
+    pub fn log_view(&self) -> Option<&LogView> {
+        match (&self.mode, &self.under_help) {
+            (Mode::Log(v), _) | (Mode::Help, Some(Mode::Log(v))) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Show `v` and have its history read after the next draw.
+    fn reading(&mut self, v: LogView) -> Action {
+        self.status = "reading history…".into();
+        self.mode = Mode::Log(v);
+        Action::Load
+    }
+
+    /// Read what the current view waits for. On failure the view closes with the reason.
+    pub fn load(&mut self) {
+        let Mode::Log(v) = &mut self.mode else {
+            return;
+        };
+        if !v.loading {
+            return;
+        }
+        match v.load(&self.ws, &self.scope_paths) {
+            Ok(()) => self.status.clear(),
+            Err(e) => {
+                self.status = e.message;
+                self.mode = Mode::Browse;
+            }
+        }
+    }
+
+    fn log_key(&mut self, mut v: LogView, key: KeyEvent) -> Action {
+        self.status.clear();
+        match key.code {
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') if v.in_items => v.in_items = false,
+            // Back to browsing.
+            KeyCode::Esc | KeyCode::Char('q') => return Action::None,
+            KeyCode::Char('?') => {
+                self.under_help = Some(Mode::Log(v));
+                self.mode = Mode::Help;
+                return Action::None;
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                if v.switch() {
+                    return self.reading(v);
+                }
+                self.status = "no item is focused: this is the log of all items".into();
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                v.step(-1);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if v.step(1) {
+                    return self.reading(v);
+                }
+            }
+            KeyCode::PageUp => {
+                v.step(-10);
+            }
+            KeyCode::PageDown => {
+                // Never past the commits read: the next step down reads more.
+                let last = v.rows.len().saturating_sub(1);
+                if v.in_items || v.selected + 10 <= last {
+                    v.step(10);
+                } else {
+                    v.selected = last;
+                    v.item_sel = 0;
+                }
+            }
+            KeyCode::Home | KeyCode::Char('g') => {
+                v.step(isize::MIN / 2);
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                if v.in_items {
+                    v.step(isize::MAX / 2);
+                } else {
+                    v.selected = v.rows.len().saturating_sub(1);
+                    v.item_sel = 0;
+                }
+            }
+            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
+                let n = v.current().map_or(0, |r| r.changed.len());
+                let go = key.code == KeyCode::Enter && (v.in_items || n == 1);
+                if go {
+                    let c = &v.rows[v.selected].changed[v.item_sel.min(n - 1)];
+                    match self.by_id(&c.item.id) {
+                        Some(r) => {
+                            self.set_focus_ref(r, true);
+                            return Action::None;
+                        }
+                        None => {
+                            self.status = format!(
+                                "{} is not in the project any more",
+                                c.item.key.as_deref().unwrap_or(&c.item.short_id)
+                            )
+                        }
+                    }
+                } else if n > 0 {
+                    v.in_items = true;
+                }
+            }
+            _ => {}
+        }
+        self.mode = Mode::Log(v);
         Action::None
     }
 
@@ -641,6 +810,7 @@ impl App {
     /// Limit the tree to `paths` (relative to the workspace's directory).
     pub fn set_scope(&mut self, paths: &[String]) -> Result<()> {
         self.scope = Scope::resolve(&self.ws, paths)?;
+        self.scope_paths = paths.to_vec();
         self.refilter().map_err(|e| anyhow::anyhow!(e))?;
         if let Some(i) = self.tree.selected().and_then(|r| r.item()) {
             self.focus_only(ItemRef::local(i), false);

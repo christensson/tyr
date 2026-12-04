@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod fuzzy;
+pub mod log;
 pub mod markdown;
 pub mod tree;
 pub mod ui;
@@ -43,6 +44,10 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         match app.handle_key(key) {
             Action::None => {}
             Action::Quit => return Ok(()),
+            Action::Load => {
+                terminal.draw(|f| ui::draw(f, app))?;
+                app.load();
+            }
             Action::Edit(path, line, col) => {
                 ratatui::restore();
                 let r = crate::editor::open(&path, line, col);
@@ -111,6 +116,163 @@ mod tests {
                 std::fs::copy(e.path(), t).unwrap();
             }
         }
+    }
+
+    /// Run git in `dir` without the user's or system's configuration; false when it fails
+    /// or git is missing.
+    fn git(dir: &Path, args: &[&str]) -> bool {
+        std::process::Command::new("git")
+            .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+
+    /// Press a key, and read what the view then waits for, as the event loop does.
+    fn press(app: &mut App, c: KeyCode) {
+        if app.handle_key(key(c)) == Action::Load {
+            app.load();
+        }
+    }
+
+    /// <tyr-item id="c60fff07-985f-4d3d-946a-1184916f2cd5" type="unittest">
+    /// The log view: refused without version control and for an external item; the
+    /// focused item's commits with a row for uncommitted changes; switching to all items
+    /// with the items each commit changed; going to one of them; reading older commits
+    /// past the last row; the view as drawn.
+    /// <tyr-link type="verifies" target="0edd2537-b09a-4ef1-a304-ecf0f67f3f43"/>
+    /// </tyr-item>
+    #[test]
+    fn log_view() {
+        use super::log::{LogView, Subject};
+        let (d, mut app) = example();
+        let p = d.path().to_path_buf();
+        press(&mut app, KeyCode::Char('L'));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert!(app.status.contains("no version control"), "{}", app.status);
+        if !git(&p, &["--version"]) {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+
+        let file = p.join("requirements/system/brake.md");
+        let edit = |from: &str, to: &str| {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.contains(from));
+            std::fs::write(&file, text.replace(from, to)).unwrap();
+        };
+        let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+        std::fs::write(p.join("tyr-model.yaml"), model + "vcs: git\n").unwrap();
+        assert!(git(&p, &["init", "-q"]));
+        assert!(git(&p, &["add", "-A"]));
+        assert!(git(&p, &["commit", "-qm", "First"]));
+        edit("when the driver presses", "as soon as the driver presses");
+        assert!(git(&p, &["commit", "-qam", "Second"]));
+        edit("as soon as the driver presses", "once the driver presses");
+        app.reload().unwrap();
+
+        // The focused item: uncommitted changes, then its commits, newest first.
+        press(&mut app, KeyCode::Char('L'));
+        let rows = |app: &App| -> Vec<String> {
+            let Mode::Log(v) = &app.mode else {
+                panic!("not in the log view: {}", app.status)
+            };
+            v.rows
+                .iter()
+                .map(|r| match &r.commit {
+                    Some(c) => format!("{} {}", c.summary, r.changed.len()),
+                    None => format!("uncommitted {}", r.changed.len()),
+                })
+                .collect()
+        };
+        assert_eq!(rows(&app), ["uncommitted 0", "Second 0", "First 0"]);
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("Log of SYS-BRK-1"), "{s}");
+        assert!(
+            s.contains("Not committed yet") && s.contains("Second"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Down);
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("author: tyr"), "{s}");
+
+        // All items: each commit with the items it changed.
+        press(&mut app, KeyCode::Tab);
+        let all = rows(&app);
+        assert_eq!(all[..2], ["uncommitted 1", "Second 1"]);
+        assert!(
+            all[2].starts_with("First ") && all[2] != "First 1",
+            "{all:?}"
+        );
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("Log: all items"), "{s}");
+        assert!(s.contains("modified  SYS-BRK-1"), "{s}");
+        // Help opens over the view and returns to it.
+        press(&mut app, KeyCode::Char('?'));
+        assert!(matches!(app.mode, Mode::Help));
+        press(&mut app, KeyCode::Char('x'));
+        assert!(matches!(app.mode, Mode::Log(_)));
+
+        // Into the first commit's items, to the second of them.
+        press(&mut app, KeyCode::End);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Down);
+        let Mode::Log(v) = &app.mode else { panic!() };
+        assert!(v.in_items);
+        let want = v.rows[v.selected].changed[1].item.id.clone();
+        press(&mut app, KeyCode::Enter);
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.focused_id().as_deref(), Some(want.as_str()));
+
+        // A commit with one item: enter goes straight to it. Tab returns to the item.
+        app.focus_key_for_test("SW-BRK-1");
+        press(&mut app, KeyCode::Char('L'));
+        assert_eq!(rows(&app), ["First 0"]);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        press(&mut app, KeyCode::Char('L'));
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.mode, Mode::Browse));
+
+        // Older commits are read when moving past the last one read.
+        let mut v = LogView::new(Subject::Project, None);
+        v.limit = 1;
+        v.load(&app.ws, &[]).unwrap();
+        assert!(v.more);
+        assert_eq!(v.rows.len(), 2);
+        v.selected = 1;
+        assert!(v.step(1) && v.loading);
+        v.load(&app.ws, &[]).unwrap();
+        assert_eq!((v.rows.len(), v.selected, v.more), (3, 2, false));
+        assert!(!v.step(1));
+        assert!(!v.switch(), "no item to switch to");
+
+        // The log is limited to the tree's scope.
+        app.set_scope(&["requirements/software".to_string()])
+            .unwrap();
+        app.focus = None;
+        press(&mut app, KeyCode::Char('L'));
+        assert_eq!(rows(&app).len(), 1);
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("Log: requirements/software/"), "{s}");
+        press(&mut app, KeyCode::Esc);
+
+        // An item of an external project has no history here.
+        app.set_scope(&[]).unwrap();
+        app.focus_key_for_test("CUS-BRK-1");
+        press(&mut app, KeyCode::Char('L'));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert!(
+            app.status.contains("tyr/brake-customer-reqs"),
+            "{}",
+            app.status
+        );
     }
 
     fn focused_key(app: &App) -> String {
@@ -387,8 +549,10 @@ mod tests {
     }
 
     /// <tyr-item id="2bfa7be6-cb70-4c74-a205-c3f4c60ebdbf" type="unittest">
-    /// The screen renders the focused item with upstream and downstream panels.
+    /// The screen renders the focused item with upstream and downstream panels; the help
+    /// opens over it, scrolls and closes.
     /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"/>
+    /// <tyr-link type="verifies" target="47ef61f4-655a-4953-9a68-5259639568ca"/>
     /// </tyr-item>
     #[test]
     fn renders() {
@@ -422,6 +586,23 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(text.contains("fuzzy search"));
+        // The help scrolls with the arrows and closes on any other key.
+        assert!(!text.contains("scroll this help"));
+        for _ in 0..80 {
+            app.handle_key(key(KeyCode::Down));
+        }
+        assert!(matches!(app.mode, Mode::Help));
+        term.draw(|f| ui::draw(f, &app)).unwrap();
+        let text: String = term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(text.contains("scroll this help") && !text.contains("select in the active pane"));
+        app.handle_key(key(KeyCode::Char('x')));
+        assert!(matches!(app.mode, Mode::Browse));
     }
 
     fn screen(app: &App, w: u16, h: u16) -> String {
