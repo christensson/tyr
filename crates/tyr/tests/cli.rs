@@ -1931,6 +1931,66 @@ fn top_level_help() {
     }
 }
 
+/// <tyr-item id="e6a7f7f2-58ee-4528-82a1-e0e71d3cc183" type="integrationtest">
+/// The README's Commands section follows `tyr --help`: the same headings in the same
+/// order, every command under the heading the help puts it, and each entry starting with
+/// the command's summary.
+/// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"/>
+/// </tyr-item>
+#[test]
+fn readme_follows_help() {
+    let d = tempfile::tempdir().unwrap();
+    let help = tyr(d.path(), &["-h"]).stdout;
+    let readme = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"),
+    )
+    .unwrap();
+    let start = readme.find("\n## Commands\n").expect("a Commands section");
+    let end = start + readme[start..].find("\n**Paths.**").expect("its end");
+    let section = &readme[start..end];
+    // The help's groups: a heading line ending in ':', then "  name  summary" lines.
+    let body = &help[help.find("\nUsage:").unwrap()..help.find("\nOptions:").unwrap()];
+    let mut groups: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for line in body.lines().skip(2) {
+        if let Some(h) = line.strip_suffix(':').filter(|_| !line.starts_with(' ')) {
+            groups.push((h.to_string(), Vec::new()));
+        } else if let Some(rest) = line.strip_prefix("  ") {
+            let (name, summary) = rest.split_once(' ').unwrap();
+            groups
+                .last_mut()
+                .unwrap()
+                .1
+                .push((name.to_string(), summary.trim().to_string()));
+        }
+    }
+    assert_eq!(groups.len(), 7, "{body}");
+    let mut at = 0;
+    for (heading, commands) in &groups {
+        let label = format!("\n**{heading}**\n");
+        let found = section[at..]
+            .find(&label)
+            .unwrap_or_else(|| panic!("README: no {label:?} after the previous group"));
+        at += found + label.len();
+        let next = section[at..].find("\n**").map_or(section.len(), |n| at + n);
+        let table = &section[at..next];
+        for (name, summary) in commands {
+            if name == "help" {
+                continue;
+            }
+            let row = table
+                .lines()
+                .find(|l| l.starts_with(&format!("| `tyr {name}")))
+                .unwrap_or_else(|| panic!("README: `tyr {name}` not under {heading}"));
+            // The command cell ends with "` | "; the rest is what it does.
+            let does = row.split_once("` | ").unwrap().1;
+            assert!(
+                does.starts_with(summary.trim_end_matches('.')),
+                "README: `tyr {name}` should start with \"{summary}\": {does}"
+            );
+        }
+    }
+}
+
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item
