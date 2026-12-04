@@ -415,7 +415,7 @@ pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
 }
 
 fn item_log(ws: &Workspace, item: &str, limit: Option<usize>) -> Result<LogResult> {
-    let i = ws.resolve(item)?;
+    let i = ws.resolve_own(item, "show the history of")?;
     let it = ws.item(i);
     let model = &ws.project().model;
     let vcs = vcs::open(model, &model.root)?;

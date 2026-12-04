@@ -41,3 +41,59 @@ An external project's directory shall be taken from the first source that names 
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="41cd19df-ec94-4065-8f4c-f046727e0e6e" type="sw-req" status="implemented">
+```
+
+### Links into external projects
+
+A link shall name the project of its target with a `project` attribute holding that project's id when the target is in another project, and `link`, `unlink` and `create --link` shall write and remove such links, taking the target by id or key, or as `PROJECT:REF` when several projects match. Link rules shall name an external item type as `<project id>:<type>`, or `<project id>:*` for any, only as a target and only for a listed external. `check` shall report a link naming an unlisted project (`unknown-project`), and for an available project a missing target, an obsolete target and a link the rules do not allow; for an unavailable one it shall give one `external-unavailable` warning with the number of unchecked links, an error with `--require-externals`.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-4</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c1494835-152e-4d9b-ae3e-2cab40d3b887" type="sw-req" status="implemented">
+```
+
+### Reading across projects
+
+`show`, `trace` and `list --linked-to` shall follow links across projects in both directions, judging each link's direction by the model of the project it is written in, and shall mark an item of another project with its project id. `list --project` shall list an external project's items.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-5</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c0ed239b-99f7-4702-8572-be5ae4e86555" type="sw-req" status="implemented">
+```
+
+### Coverage across projects
+
+A `require_incoming` rule that names an external item type shall count each such item of an available external project and report those that no item of this project links to, in `check` and `stats`; a `require_outgoing` rule shall accept a link into an external project, and one into an unavailable project shall count as given.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-6</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="16d03173-d21a-4723-abe2-a1e78acc641a" type="sw-req" status="implemented">
+```
+
+### External projects are read-only
+
+Commands that change an item or read its history (`obsolete`, `link` and `unlink` as source, `create --after`, `log`) shall refuse an item of an external project with a not-allowed error naming its project.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-7</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```

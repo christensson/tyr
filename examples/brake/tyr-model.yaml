@@ -3,6 +3,12 @@ name: Brake controller
 version: 1
 id: tyr/brake-example
 
+# The customer's requirements are a project of their own, with their own model, beside
+# this one in the repository. Its items can be link targets here.
+externals:
+  - id: tyr/brake-customer-reqs
+    path: ../brake-customer-reqs
+
 field_types:
   - name: asil
     type: enum
@@ -41,6 +47,13 @@ items:
     files: [markdown]
 
 links:
+  # A system requirement satisfies a customer requirement of the other project; every
+  # customer requirement there must be satisfied by one here.
+  - name: satisfies
+    from: sys_req
+    to: tyr/brake-customer-reqs:customer_req
+    direction: up
+    require_incoming: true
   - name: refines
     from: sw_req
     to: sys_req

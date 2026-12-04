@@ -26,6 +26,10 @@ pub struct CheckArgs {
     /// files there. Model errors are always reported.
     #[serde(default)]
     pub paths: Vec<String>,
+    /// Report an external project that is not available as an error, not a warning: for
+    /// CI and releases, where every link must have been checked.
+    #[serde(default)]
+    pub require_externals: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -142,12 +146,22 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             ws.refresh()?;
         }
     }
-    let mut diagnostics = crate::check::check(ws.project(), ws.graph());
+    let mut diagnostics = crate::check::check(&ws.snapshot().world());
+    if args.require_externals {
+        for d in &mut diagnostics {
+            if d.code == crate::diagnostic::Code::ExternalUnavailable {
+                d.severity = Severity::Error;
+            }
+        }
+    }
     if args.strict {
         diagnostics.extend(crate::check::strict(ws.project()));
         crate::diagnostic::sort_diagnostics(&mut diagnostics);
     }
-    diagnostics.retain(|d| scope.contains(&d.file));
+    // Problems of the model itself are reported whatever the scope.
+    let model = &ws.project().model;
+    let model_file = model.rel_path(&model.model_path);
+    diagnostics.retain(|d| scope.contains(&d.file) || d.file == model_file);
     let errors = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Error)

@@ -37,6 +37,10 @@ pub struct RuleCoverage {
     pub total: usize,
     pub percent: f64,
     pub uncovered: Vec<ItemSummary>,
+    /// External projects whose items the rule covers but that are not available: their
+    /// items are not counted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unavailable: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -103,10 +107,11 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
         }
     }
     let keep = |i: usize| scope.contains(&p.items[i].file);
-    let coverage = crate::check::coverage_where(p, ws.graph(), &keep)
+    let world = ws.snapshot().world();
+    let coverage = crate::check::coverage_where(&world, &keep, scope.is_all())
         .into_iter()
         .map(|c| {
-            let covered = c.total - c.missing.len();
+            let covered = c.total - c.missing.len() - c.missing_external.len();
             let others = if c.other_types.is_empty() {
                 String::new()
             } else {
@@ -134,7 +139,13 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
                 } else {
                     (covered as f64 * 1000.0 / c.total as f64).round() / 10.0
                 },
-                uncovered: c.missing.iter().map(|&i| ws.summary(i)).collect(),
+                uncovered: c
+                    .missing
+                    .iter()
+                    .map(|&i| ws.summary(i))
+                    .chain(c.missing_external.iter().map(|&r| ws.summary_ref(r)))
+                    .collect(),
+                unavailable: c.unavailable.clone(),
             }
         })
         .collect();

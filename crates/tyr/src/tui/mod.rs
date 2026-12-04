@@ -73,12 +73,28 @@ mod tests {
         }
     }
 
-    fn example() -> (tempfile::TempDir, App) {
-        let d = tempfile::tempdir().unwrap();
-        copy_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake"),
-            d.path(),
-        );
+    /// A copy of `examples/brake`, with the project it links into beside it.
+    struct Example {
+        _tmp: tempfile::TempDir,
+        root: std::path::PathBuf,
+    }
+
+    impl Example {
+        fn path(&self) -> &Path {
+            &self.root
+        }
+    }
+
+    fn example() -> (Example, App) {
+        let tmp = tempfile::tempdir().unwrap();
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for name in ["brake", "brake-customer-reqs"] {
+            copy_dir(&examples.join(name), &tmp.path().join(name));
+        }
+        let d = Example {
+            root: tmp.path().join("brake"),
+            _tmp: tmp,
+        };
         let s = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
         let app = App::new(s, Some("SYS-BRK-1")).unwrap();
         (d, app)
@@ -223,7 +239,7 @@ mod tests {
                 .iter()
                 .any(|e| focused_key_of(&app, e.item) == "SYS-BRK-2")
         );
-        let diags = tyr_core::check::check(app.ws.project(), app.ws.graph());
+        let diags = tyr_core::check::check(&app.ws.snapshot().world());
         assert!(
             diags
                 .iter()

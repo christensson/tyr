@@ -40,6 +40,10 @@ impl Graph {
         let mut incoming = vec![Vec::new(); items.len()];
         for (i, it) in items.iter().enumerate() {
             for (li, l) in it.links.iter().enumerate() {
+                // A link into another project is not an edge of this graph (see `Cross`).
+                if !is_local(project, l) {
+                    continue;
+                }
                 if let Some(&t) = by_id.get(&l.target) {
                     outgoing[i].push(Edge {
                         other: t,
@@ -199,6 +203,226 @@ impl Graph {
                 )
             }
         }
+    }
+}
+
+/// Whether a link stays inside its project: it names no project, or its own.
+pub fn is_local(project: &Project, link: &crate::scan::Link) -> bool {
+    match &link.project {
+        None => true,
+        Some(p) => project.model.id.as_deref() == Some(p.as_str()),
+    }
+}
+
+/// An item of the opened project or of one of its externals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ItemRef {
+    /// 0 for the opened project, `k` for its external number `k - 1`.
+    pub project: usize,
+    /// Index in that project's items.
+    pub item: usize,
+}
+
+impl ItemRef {
+    pub fn local(item: usize) -> ItemRef {
+        ItemRef { project: 0, item }
+    }
+    pub fn is_local(&self) -> bool {
+        self.project == 0
+    }
+}
+
+/// One loaded project of a [`World`].
+#[derive(Clone, Copy)]
+pub struct Member<'a> {
+    pub project: &'a Project,
+    pub graph: &'a Graph,
+}
+
+/// Links that cross from one project into another.
+#[derive(Debug, Default)]
+pub struct Cross {
+    /// For each source item: (index of the link in its `links`, the target).
+    pub outgoing: HashMap<ItemRef, Vec<(usize, ItemRef)>>,
+    /// For each target item: (the source, index of the link in the source's `links`).
+    pub incoming: HashMap<ItemRef, Vec<(ItemRef, usize)>>,
+}
+
+impl Cross {
+    /// `ids[k]` and `members[k]` describe project `k` (0: the opened one); a project that
+    /// is not loaded is `None`.
+    pub fn new(ids: &[Option<&str>], members: &[Option<Member>]) -> Cross {
+        let mut cross = Cross::default();
+        for (k, m) in members.iter().enumerate() {
+            let Some(m) = m else { continue };
+            for (i, it) in m.project.items.iter().enumerate() {
+                for (li, l) in it.links.iter().enumerate() {
+                    if is_local(m.project, l) {
+                        continue;
+                    }
+                    let Some(p) = ids.iter().position(|id| *id == l.project.as_deref()) else {
+                        continue;
+                    };
+                    let Some(&t) = members[p].and_then(|pm| pm.graph.by_id.get(&l.target)) else {
+                        continue;
+                    };
+                    let (src, dst) = (
+                        ItemRef {
+                            project: k,
+                            item: i,
+                        },
+                        ItemRef {
+                            project: p,
+                            item: t,
+                        },
+                    );
+                    cross.outgoing.entry(src).or_default().push((li, dst));
+                    cross.incoming.entry(dst).or_default().push((src, li));
+                }
+            }
+        }
+        cross
+    }
+}
+
+/// An edge between two items of a [`World`], seen from one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorldEdge {
+    pub other: ItemRef,
+    /// The item the link is written on, and the link's index there.
+    pub source: ItemRef,
+    pub link: usize,
+    /// True if the link is written on the item the edge is seen from.
+    pub outgoing: bool,
+}
+
+/// The opened project together with its external projects: what links may reach.
+pub struct World<'a> {
+    /// Project ids; `ids[0]` is the opened project's, if it has one.
+    pub ids: Vec<Option<&'a str>>,
+    pub members: Vec<Option<Member<'a>>>,
+    /// Why a project that is not loaded is unavailable.
+    pub problems: Vec<Option<&'a str>>,
+    pub cross: &'a Cross,
+}
+
+impl<'a> World<'a> {
+    /// A project on its own, with no externals.
+    pub fn single(project: &'a Project, graph: &'a Graph) -> World<'a> {
+        static NONE: std::sync::OnceLock<Cross> = std::sync::OnceLock::new();
+        World {
+            ids: vec![project.model.id.as_deref()],
+            members: vec![Some(Member { project, graph })],
+            problems: vec![None],
+            cross: NONE.get_or_init(Cross::default),
+        }
+    }
+
+    /// The opened project.
+    pub fn own(&self) -> Member<'a> {
+        self.members[0].expect("the opened project is loaded")
+    }
+
+    /// The project with this id, if it is part of the world (loaded or not).
+    pub fn index_of(&self, id: &str) -> Option<usize> {
+        self.ids.iter().position(|i| *i == Some(id))
+    }
+
+    pub fn member(&self, k: usize) -> Option<Member<'a>> {
+        self.members.get(k).copied().flatten()
+    }
+
+    pub fn item(&self, r: ItemRef) -> &'a Item {
+        &self.members[r.project]
+            .expect("a ref to a loaded project")
+            .project
+            .items[r.item]
+    }
+
+    /// The type of `r` as the model of project `seen_from` names it.
+    pub fn type_name(&self, r: ItemRef, seen_from: usize) -> String {
+        let t = &self.item(r).item_type;
+        if r.project == seen_from {
+            t.clone()
+        } else {
+            crate::model::qualified(self.ids[r.project].unwrap_or(""), t)
+        }
+    }
+
+    pub fn link(&self, e: &WorldEdge) -> &'a crate::scan::Link {
+        &self.item(e.source).links[e.link]
+    }
+
+    /// Every edge of `r`: inside its project and across projects.
+    pub fn edges(&self, r: ItemRef) -> Vec<WorldEdge> {
+        let mut out = Vec::new();
+        if let Some(m) = self.member(r.project) {
+            for e in &m.graph.outgoing[r.item] {
+                out.push(WorldEdge {
+                    other: ItemRef {
+                        project: r.project,
+                        item: e.other,
+                    },
+                    source: r,
+                    link: e.link,
+                    outgoing: true,
+                });
+            }
+            for e in &m.graph.incoming[r.item] {
+                let src = ItemRef {
+                    project: r.project,
+                    item: e.other,
+                };
+                out.push(WorldEdge {
+                    other: src,
+                    source: src,
+                    link: e.link,
+                    outgoing: false,
+                });
+            }
+        }
+        for &(link, other) in self.cross.outgoing.get(&r).into_iter().flatten() {
+            out.push(WorldEdge {
+                other,
+                source: r,
+                link,
+                outgoing: true,
+            });
+        }
+        for &(src, link) in self.cross.incoming.get(&r).into_iter().flatten() {
+            out.push(WorldEdge {
+                other: src,
+                source: src,
+                link,
+                outgoing: false,
+            });
+        }
+        out
+    }
+
+    /// The direction of an edge seen from the item it was listed for, judged by the model
+    /// of the project the link is written in.
+    pub fn direction(&self, from: ItemRef, e: &WorldEdge) -> Direction {
+        let (src, dst) = if e.outgoing {
+            (from, e.other)
+        } else {
+            (e.other, from)
+        };
+        let model = &self.members[src.project].expect("loaded").project.model;
+        let d = model.direction(
+            &self.link(e).link_type,
+            &self.item(src).item_type,
+            &self.type_name(dst, src.project),
+        );
+        if e.outgoing { d } else { flip(d) }
+    }
+
+    /// Edges of `r` in a direction, inside its project and across projects.
+    pub fn neighbours(&self, r: ItemRef, dir: Direction) -> Vec<WorldEdge> {
+        self.edges(r)
+            .into_iter()
+            .filter(|e| self.direction(r, e) == dir)
+            .collect()
     }
 }
 

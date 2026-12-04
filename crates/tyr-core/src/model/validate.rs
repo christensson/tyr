@@ -483,46 +483,6 @@ impl Model {
             bail!(Model, "the model defines no items");
         }
 
-        // Links.
-        let mut links = Vec::new();
-        for l in raw.links {
-            let what = format!("links '{}'", l.name);
-            if !is_name(&l.name) {
-                bail!(
-                    Model,
-                    "{what}: not a valid name (letters, digits, '_', '-', '.')"
-                );
-            }
-            let from = l.from.into_vec();
-            let to = l.to.into_vec();
-            for t in from.iter().chain(to.iter()) {
-                if !items.iter().any(|i| i.name == *t) {
-                    bail!(Model, "{what}: unknown item type '{t}'");
-                }
-            }
-            let direction = match l.direction.as_deref() {
-                None | Some("up") => Direction::Up,
-                Some("down") => Direction::Down,
-                Some(other) => bail!(
-                    Model,
-                    "{what}: direction must be 'up' or 'down', not '{other}'"
-                ),
-            };
-            links.push(LinkRule {
-                name: l.name,
-                from,
-                to,
-                direction,
-                require_incoming: l.require_incoming,
-                require_outgoing: l.require_outgoing,
-            });
-        }
-
-        let vcs = match raw.vcs.as_deref() {
-            None => None,
-            Some(v) => crate::vcs::VcsKind::parse(v.trim()).map_err(|e| err!(Model, "vcs: {e}"))?,
-        };
-
         // The project's id and the projects it may link into.
         const ID_FORM: &str =
             "lower-case letters, digits, '.', '_' and '-', in parts joined by '/'";
@@ -559,6 +519,73 @@ impl Model {
                 "externals: a project that refers to others needs an id of its own; add `id: …`"
             );
         }
+
+        // Links.
+        let mut links = Vec::new();
+        for l in raw.links {
+            let what = format!("links '{}'", l.name);
+            if !is_name(&l.name) {
+                bail!(
+                    Model,
+                    "{what}: not a valid name (letters, digits, '_', '-', '.')"
+                );
+            }
+            let from = l.from.into_vec();
+            let to = l.to.into_vec();
+            for t in &from {
+                if split_qualified(t).is_some() {
+                    bail!(
+                        Model,
+                        "{what}: from '{t}': links are written in this project, so 'from' \
+                         takes its own item types only"
+                    );
+                }
+                if !items.iter().any(|i| i.name == *t) {
+                    bail!(Model, "{what}: unknown item type '{t}'");
+                }
+            }
+            for t in &to {
+                match split_qualified(t) {
+                    // A type of another project: checked against its model when loaded.
+                    Some((p, ty)) => {
+                        if !externals.iter().any(|e| e.id == p) {
+                            bail!(
+                                Model,
+                                "{what}: to '{t}': '{p}' is not listed under externals"
+                            );
+                        }
+                        if ty != "*" && !is_name(ty) {
+                            bail!(Model, "{what}: to '{t}': '{ty}' is not an item type name");
+                        }
+                    }
+                    None if !items.iter().any(|i| i.name == *t) => {
+                        bail!(Model, "{what}: unknown item type '{t}'");
+                    }
+                    None => {}
+                }
+            }
+            let direction = match l.direction.as_deref() {
+                None | Some("up") => Direction::Up,
+                Some("down") => Direction::Down,
+                Some(other) => bail!(
+                    Model,
+                    "{what}: direction must be 'up' or 'down', not '{other}'"
+                ),
+            };
+            links.push(LinkRule {
+                name: l.name,
+                from,
+                to,
+                direction,
+                require_incoming: l.require_incoming,
+                require_outgoing: l.require_outgoing,
+            });
+        }
+
+        let vcs = match raw.vcs.as_deref() {
+            None => None,
+            Some(v) => crate::vcs::VcsKind::parse(v.trim()).map_err(|e| err!(Model, "vcs: {e}"))?,
+        };
 
         Ok(Model {
             id,

@@ -13,6 +13,8 @@ The brake controller shall apply the brakes when the driver presses the brake pe
 
 ```xml tyr
 <tyr-field name="key">SYS-BRK-1</tyr-field>
+<tyr-link type="satisfies" target="b87445d4-eba1-4e39-88c0-7eb57441c04c" project="tyr/brake-customer-reqs"/>
+<tyr-link type="satisfies" target="e2e3234d-4cbb-4936-83b5-cc2eb1bcea83" project="tyr/brake-customer-reqs"/>
 </tyr-item>
 ```
 
@@ -26,5 +28,6 @@ The brake controller shall switch on the brake light while the brakes are applie
 
 ```xml tyr
 <tyr-field name="key">SYS-BRK-2</tyr-field>
+<tyr-link type="satisfies" target="bb96ba9b-8eb4-426b-8120-42d1808688eb" project="tyr/brake-customer-reqs"/>
 </tyr-item>
 ```

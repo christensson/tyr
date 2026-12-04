@@ -38,6 +38,10 @@ links as *suspect* until someone confirms them.
   an obsolete item is already reported (`link-to-obsolete`); a fingerprint would not need to
   change for it.
 
+- Links into external projects (ADR 0009) carry a `project` attribute beside `target`. A
+  fingerprint fits beside both, and matters most there: the other project changes on its
+  own schedule.
+
 ## Consequences
 
 - When built, suspect links need no change to the file format beyond one attribute, and no

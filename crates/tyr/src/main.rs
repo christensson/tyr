@@ -154,9 +154,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
 fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> {
     use api::*;
     match cmd {
-        Command::Check { fix, strict, paths } => {
+        Command::Check {
+            fix,
+            strict,
+            require_externals,
+            paths,
+        } => {
             query_hint(ws, &paths)?;
-            let r = check::run(ws, &check::CheckArgs { fix, strict, paths })?;
+            let r = check::run(
+                ws,
+                &check::CheckArgs {
+                    fix,
+                    strict,
+                    paths,
+                    require_externals,
+                },
+            )?;
             emit(f, &r, |s| r.text(s))?;
             return Ok(if r.ok {
                 ExitCode::SUCCESS
@@ -183,6 +196,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 full: a.full,
                 paths: a.paths,
                 obsolete: a.obsolete,
+                project: a.project,
             };
             let r = list::list(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
@@ -192,9 +206,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Edit { item } => {
-            let i = ws.resolve(&item)?;
+            // An external item can be opened too; it is changed in its own project.
+            let r = ws.resolve_any(&item)?;
             let (path, line, col) = {
-                let it = ws.item(i);
+                let it = ws.snapshot().world().item(r);
                 (it.path.clone(), it.line, it.col)
             };
             editor::open(&path, line, col)?;
@@ -244,10 +259,15 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 _ => None,
             };
             if let Some(t) = &item
-                && let Err(e) = ws.resolve(t)
-                && e.kind == tyr_core::ErrorKind::NotFound
+                && let Err(e) = ws.resolve_own(t, "show the history of")
             {
-                return Err(tyr_core::err!(NotFound, "no item, file or directory '{t}'").into());
+                return Err(match e.kind {
+                    tyr_core::ErrorKind::NotFound => {
+                        tyr_core::err!(NotFound, "no item, file or directory '{t}'")
+                    }
+                    _ => e,
+                }
+                .into());
             }
             let paths = if item.is_some() {
                 Vec::new()

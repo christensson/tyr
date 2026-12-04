@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::scope::Scope;
 use super::{ItemSummary, Workspace, split_field};
-use crate::graph::{Edge, value_text};
+use crate::graph::{ItemRef, World, value_text};
 use crate::model::Direction;
 use crate::query::Query;
 
@@ -41,6 +41,11 @@ pub struct ListArgs {
     /// Include obsolete items (left out by default, unless the query uses `obsolete`).
     #[serde(default)]
     pub obsolete: bool,
+    /// List the items of this external project instead (its id, or the id's last part):
+    /// read-only, to find link targets. Types, fields and the query are then that
+    /// project's.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -73,10 +78,45 @@ pub struct LinkRef {
     #[serde(rename = "type")]
     pub link_type: String,
     pub target: String,
+    /// The id of the target's project, for a link into another project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
-    let p = &ws.project();
+    let w = ws.snapshot().world();
+    // The project listed: this one, or an external one (read-only, to find link targets).
+    let k = match args.project.as_deref() {
+        None => 0,
+        Some(name) => match ws.project_index(name)? {
+            Some(k) => k,
+            None => bail!(
+                NotFound,
+                "no project '{name}' (this project knows: {})",
+                w.ids
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        },
+    };
+    let Some(member) = w.member(k) else {
+        bail!(
+            NotFound,
+            "project '{}' is not available: {} (see `tyr projects`)",
+            w.ids[k].unwrap_or_default(),
+            w.problems[k].unwrap_or("not loaded")
+        );
+    };
+    let p = member.project;
+    if k != 0 && !args.paths.is_empty() {
+        bail!(
+            InvalidInput,
+            "paths select files of this project; leave them out with a project"
+        );
+    }
     for t in &args.types {
         if p.model.item_type(t).is_none() {
             bail!(
@@ -100,42 +140,46 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         })
         .collect();
     let linked = match &args.linked_to {
-        Some(r) => Some(ws.resolve(r)?),
+        Some(r) => Some(ws.resolve_any(r)?),
         None => None,
     };
     let scope = Scope::resolve(ws, &args.paths)?;
     let query = args.query.as_deref().filter(|q| !q.trim().is_empty());
     let with_obsolete = args.obsolete || query.is_some_and(mentions_obsolete);
+    let at = |i: usize| ItemRef {
+        project: k,
+        item: i,
+    };
     let mut candidates: Vec<usize> = (0..p.items.len())
         .filter(|&i| {
             let it = &p.items[i];
             (with_obsolete || !it.obsolete)
-                && scope.contains(&it.file)
+                && (k != 0 || scope.contains(&it.file))
                 && (args.types.is_empty() || args.types.contains(&it.item_type))
                 && fields.iter().all(|(k, v)| match (it.fields.get(k), v) {
                     (Some(have), Some(want)) => value_text(have) == *want,
                     (Some(_), None) => true,
                     (None, _) => false,
                 })
-                && linked.is_none_or(|l| {
-                    ws.graph().outgoing[i]
-                        .iter()
-                        .chain(ws.graph().incoming[i].iter())
-                        .any(|e| e.other == l)
-                })
+                && linked.is_none_or(|l| w.edges(at(i)).iter().any(|e| e.other == l))
         })
         .collect();
     if let Some(q) = query {
-        candidates = Query::compile(q)?.filter(p, ws.graph(), &candidates)?;
+        let snap = ws.snapshot();
+        let graph = match k {
+            0 => &snap.graph,
+            k => &snap.externals[k - 1].loaded().expect("checked above").graph,
+        };
+        candidates = Query::compile(q)?.filter(p, graph, &candidates)?;
     }
     Ok(ListResult {
         scope: (!scope.is_all()).then(|| scope.labels().to_vec()),
         items: candidates
             .into_iter()
             .map(|i| {
-                let it = ws.item(i);
+                let it = &p.items[i];
                 ListItem {
-                    summary: ws.summary(i),
+                    summary: ws.summary_ref(at(i)),
                     detail: args.full.then(|| ItemDetail {
                         fields: it.fields.clone(),
                         data: it.data.clone(),
@@ -145,6 +189,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                             .map(|l| LinkRef {
                                 link_type: l.link_type.clone(),
                                 target: l.target.clone(),
+                                project: l.project.clone(),
                             })
                             .collect(),
                     }),
@@ -181,6 +226,9 @@ pub struct LinkView {
     pub item: Option<ItemSummary>,
     /// Target id as written (for dangling links).
     pub target: String,
+    /// The id of the target's project, for a link into another project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -194,32 +242,46 @@ pub struct ShowResult {
 }
 
 pub fn show(ws: &Workspace, args: &ShowArgs) -> Result<ShowResult> {
-    let i = ws.resolve(&args.item)?;
-    Ok(show_index(ws, i))
+    let r = ws.resolve_any(&args.item)?;
+    Ok(show_ref(ws, r))
 }
 
 pub fn show_index(ws: &Workspace, i: usize) -> ShowResult {
-    let it = ws.item(i);
-    let g = &ws.graph();
+    show_ref(ws, ItemRef::local(i))
+}
+
+/// An item of this project or of an external one, with its links in both directions,
+/// also those that cross projects.
+pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
+    let w = ws.snapshot().world();
+    let it = w.item(r);
+    let edges = w.edges(r);
     let links_out = it
         .links
         .iter()
-        .map(|l| LinkView {
+        .enumerate()
+        .map(|(li, l)| LinkView {
             link_type: l.link_type.clone(),
-            item: g.by_id.get(&l.target).map(|&t| ws.summary(t)),
+            item: edges
+                .iter()
+                .find(|e| e.outgoing && e.link == li)
+                .map(|e| ws.summary_ref(e.other)),
             target: l.target.clone(),
+            project: l.project.clone(),
         })
         .collect();
-    let links_in = g.incoming[i]
+    let links_in = edges
         .iter()
+        .filter(|e| !e.outgoing)
         .map(|e| LinkView {
-            link_type: g.link_type(&ws.project().items, i, e).to_string(),
-            item: Some(ws.summary(e.other)),
+            link_type: w.link(e).link_type.clone(),
+            item: Some(ws.summary_ref(e.other)),
             target: it.id.clone(),
+            project: None,
         })
         .collect();
     ShowResult {
-        summary: ws.summary(i),
+        summary: ws.summary_ref(r),
         fields: it.fields.clone(),
         data: it.data.clone(),
         links_out,
@@ -274,48 +336,64 @@ pub struct TraceResult {
 }
 
 pub fn trace(ws: &Workspace, args: &TraceArgs) -> Result<TraceResult> {
-    let i = ws.resolve(&args.item)?;
+    let r = ws.resolve_any(&args.item)?;
+    let w = ws.snapshot().world();
     for l in &args.link {
-        if !ws.project().model.has_link(l) {
+        let known = w
+            .members
+            .iter()
+            .flatten()
+            .any(|m| m.project.model.has_link(l));
+        if !known {
             bail!(InvalidInput, "unknown link type '{l}'");
         }
     }
+    Ok(trace_ref(ws, r, args))
+}
+
+/// The trace of an item of this project or of an external one. Links are followed across
+/// projects, each judged by the model of the project it is written in.
+pub fn trace_ref(ws: &Workspace, r: ItemRef, args: &TraceArgs) -> TraceResult {
     let (up, down) = match (args.up, args.down) {
         (false, false) => (true, true),
         other => other,
     };
+    let w = ws.snapshot().world();
     let walk = |dir| {
-        let mut path = HashSet::from([i]);
-        walk(ws, i, dir, args, 1, &mut path)
+        let mut path = HashSet::from([r]);
+        walk(ws, &w, r, dir, args, 1, &mut path)
     };
-    Ok(TraceResult {
-        item: ws.summary(i),
+    TraceResult {
+        item: ws.summary_ref(r),
         upstream: up.then(|| walk(Direction::Up)),
         downstream: down.then(|| walk(Direction::Down)),
-    })
+    }
 }
 
 fn walk(
     ws: &Workspace,
-    i: usize,
+    w: &World,
+    r: ItemRef,
     dir: Direction,
     args: &TraceArgs,
     depth: usize,
-    path: &mut HashSet<usize>,
+    path: &mut HashSet<ItemRef>,
 ) -> Vec<TraceNode> {
     if args.depth.is_some_and(|d| depth > d) {
         return Vec::new();
     }
-    let items = &ws.project().items;
-    let mut edges: Vec<Edge> = ws.graph().neighbours(ws.project(), i, dir);
-    edges.sort_by_key(|e| (items[e.other].file.clone(), items[e.other].line));
+    let mut edges = w.neighbours(r, dir);
+    edges.sort_by_key(|e| {
+        let it = w.item(e.other);
+        (e.other.project, it.file.clone(), it.line)
+    });
     let mut out = Vec::new();
     for e in edges {
-        let link = ws.graph().link_type(items, i, &e).to_string();
+        let link = w.link(&e).link_type.clone();
         if !args.link.is_empty() && !args.link.contains(&link) {
             continue;
         }
-        if items[e.other].obsolete && !args.obsolete {
+        if w.item(e.other).obsolete && !args.obsolete {
             continue;
         }
         let cycle = path.contains(&e.other);
@@ -323,14 +401,14 @@ fn walk(
             Vec::new()
         } else {
             path.insert(e.other);
-            let c = walk(ws, e.other, dir, args, depth + 1, path);
+            let c = walk(ws, w, e.other, dir, args, depth + 1, path);
             path.remove(&e.other);
             c
         };
         out.push(TraceNode {
             link,
             outgoing: e.outgoing,
-            item: ws.summary(e.other),
+            item: ws.summary_ref(e.other),
             cycle,
             children,
         });

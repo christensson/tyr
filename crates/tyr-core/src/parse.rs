@@ -14,6 +14,8 @@ use crate::model::WrittenStyle;
 pub struct RawLink {
     pub link_type: Option<String>,
     pub target: Option<String>,
+    /// The id of the project the target is in, for a link into another project.
+    pub project: Option<String>,
     /// The whole node, from `<tyr-link` to the end of its closing tag.
     pub span: Range<usize>,
 }
@@ -419,6 +421,7 @@ pub fn parse(views: &Views) -> Parsed {
                     it.links.push(RawLink {
                         link_type: get("type"),
                         target: get("target"),
+                        project: get("project"),
                         span: tag.span.start..end,
                     });
                 } else {

@@ -1,0 +1,20 @@
+# Example tyr model: the customer's requirements on a brake system. A project of its own,
+# with its own model; examples/brake links into it (see `externals` there).
+name: Brake system, customer requirements
+version: 1
+id: tyr/brake-customer-reqs
+
+field_types:
+  - name: cus_key
+    type: pattern
+    regex: 'CUS-[A-Z]+-\d+'
+  - name: priority
+    type: enum
+    values: [must, should, could]
+
+items:
+  - name: customer_req
+    files: [markdown]
+    fields:
+      - {name: key, type: cus_key, required: true, unique: true, show: true}
+      - {name: priority, type: priority, required: true}

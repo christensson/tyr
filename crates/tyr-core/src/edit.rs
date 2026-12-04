@@ -448,6 +448,8 @@ pub struct NewItem<'a> {
     pub node_fields: Vec<(String, String)>,
     /// (link type, canonical target id)
     pub links: Vec<(String, String)>,
+    /// Links into other projects: (link type, target id, project id).
+    pub external_links: Vec<(String, String, String)>,
 }
 
 pub enum Placement {
@@ -474,8 +476,17 @@ pub fn code_span(tag: &str) -> String {
 }
 
 pub fn link_tag(link_type: &str, target: &str) -> String {
+    link_tag_to(link_type, target, None)
+}
+
+/// A link tag; `project` is the id of the target's project when it is another one.
+pub fn link_tag_to(link_type: &str, target: &str, project: Option<&str>) -> String {
+    let project = match project {
+        Some(p) => format!(" project=\"{}\"", escape_attr(p)),
+        None => String::new(),
+    };
     format!(
-        "<tyr-link type=\"{}\" target=\"{}\"/>",
+        "<tyr-link type=\"{}\" target=\"{}\"{project}/>",
         escape_attr(link_type),
         escape_attr(target)
     )
@@ -511,6 +522,11 @@ pub fn item_lines(
         .map(|(k, v)| format!("<tyr-field name=\"{}\">{v}</tyr-field>", escape_attr(k)))
         .collect();
     nodes.extend(item.links.iter().map(|(t, target)| link_tag(t, target)));
+    nodes.extend(
+        item.external_links
+            .iter()
+            .map(|(t, target, p)| link_tag_to(t, target, Some(p))),
+    );
     nodes.push("</tyr-item>".into());
     let body = item.body.trim_end().lines().map(str::to_string);
     if md && tags == TagStyle::Fenced {
@@ -817,6 +833,19 @@ pub fn add_link(
     link_type: &str,
     target: &str,
 ) -> Result<()> {
+    add_link_to(model, path, from_id, link_type, target, None)
+}
+
+/// Add a link to an item; `project` is the id of the target's project when it is another
+/// one, written as the link's `project` attribute.
+pub fn add_link_to(
+    model: &Model,
+    path: &Path,
+    from_id: &str,
+    link_type: &str,
+    target: &str,
+    project: Option<&str>,
+) -> Result<()> {
     let doc = Doc::load(model, path)?;
     let it = doc.item(from_id)?;
     let Some(close) = it.close.clone() else {
@@ -842,15 +871,15 @@ pub fn add_link(
         let indent = doc.prefix(ls, first);
         out.insert_str(
             close.start,
-            &format!("{}{nl}{indent}", link_tag(link_type, target)),
+            &format!("{}{nl}{indent}", link_tag_to(link_type, target, project)),
         );
         return finish_link(model, path, &doc, out, from_id, link_type, target);
     }
     let visible = doc.layout.markdown && doc.text[..close.start].ends_with('`');
     let tag = if visible {
-        code_span(&link_tag(link_type, target))
+        code_span(&link_tag_to(link_type, target, project))
     } else {
-        link_tag(link_type, target)
+        link_tag_to(link_type, target, project)
     };
     // 1. After the last existing link, when it sits alone at the end of its line.
     let last_link = it.links.iter().max_by_key(|l| l.span.end);
@@ -1434,12 +1463,86 @@ mod tests {
             attr_fields: vec![("asil".into(), "B".into())],
             node_fields: vec![("key".into(), "REQ-A-1".into())],
             links,
+            external_links: vec![],
         }
     }
 
     const A: &str = "11111111-1111-4111-8111-111111111111";
     const B: &str = "22222222-2222-4222-8222-222222222222";
     const C: &str = "33333333-3333-4333-8333-333333333333";
+
+    /// <tyr-item id="52f8bcfa-f4ee-4114-8d18-c635e8e86a73" type="unittest">
+    /// A link into another project is written with its `project` attribute, in Markdown
+    /// and in a comment, by `add_link_to` and for a new item; the attribute is kept when
+    /// the item is marked obsolete and when another link is removed, and the link is
+    /// removed by its target like any other.
+    /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+    /// </tyr-item>
+    #[test]
+    fn links_into_other_projects() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let external =
+            format!("<tyr-link type=\"refines\" target=\"{B}\" project=\"org/up-stream\"/>");
+        assert_eq!(link_tag_to("refines", B, Some("org/up-stream")), external);
+        assert_eq!(link_tag_to("refines", B, None), link_tag("refines", B));
+        for (file, new_file) in [("r.md", "n.md"), ("t.py", "n.py")] {
+            let p = d.path().join(file);
+            insert_item(&m, &Placement::Append(p.clone()), &item(A, "req", vec![])).unwrap();
+            add_link_to(&m, &p, A, "refines", B, Some("org/up-stream")).unwrap();
+            add_link(&m, &p, A, "verifies", C).unwrap();
+            let text = std::fs::read_to_string(&p).unwrap();
+            assert!(text.contains(&external), "{text}");
+            let links = |path: &Path| -> Vec<(String, Option<String>)> {
+                let project = crate::scan::Project::scan(model(d.path()));
+                let name = path.file_name().unwrap().to_str().unwrap();
+                project
+                    .items
+                    .iter()
+                    .find(|i| i.file == name)
+                    .unwrap()
+                    .links
+                    .iter()
+                    .map(|l| (l.target.clone(), l.project.clone()))
+                    .collect()
+            };
+            assert_eq!(
+                links(&p),
+                [
+                    (B.to_string(), Some("org/up-stream".to_string())),
+                    (C.to_string(), None)
+                ]
+            );
+            // Other edits keep it byte for byte.
+            assert!(set_obsolete(&m, &p, A, true).unwrap());
+            assert_eq!(remove_link(&m, &p, A, None, C).unwrap(), ["verifies"]);
+            let text = std::fs::read_to_string(&p).unwrap();
+            assert!(
+                text.contains(&external) && text.contains("obsolete=\"true\""),
+                "{text}"
+            );
+            assert_eq!(
+                remove_link(&m, &p, A, Some("refines"), B).unwrap(),
+                ["refines"]
+            );
+            assert!(!std::fs::read_to_string(&p).unwrap().contains("project="));
+            std::fs::remove_file(&p).unwrap();
+
+            // A new item with a link into another project.
+            let n = d.path().join(new_file);
+            let mut new = item(A, "req", vec![("verifies".into(), C.into())]);
+            new.external_links = vec![("refines".into(), B.into(), "org/up-stream".into())];
+            insert_item(&m, &Placement::Append(n.clone()), &new).unwrap();
+            assert_eq!(
+                links(&n),
+                [
+                    (C.to_string(), None),
+                    (B.to_string(), Some("org/up-stream".to_string()))
+                ]
+            );
+            std::fs::remove_file(&n).unwrap();
+        }
+    }
 
     /// <tyr-item id="c14474c9-79ce-4964-a98c-bea5f3de35a6" type="unittest">
     /// Append a Markdown item, then add and remove a link.
@@ -2019,6 +2122,7 @@ B text.
             ],
             node_fields: vec![],
             links: vec![],
+            external_links: vec![],
         }
     }
 

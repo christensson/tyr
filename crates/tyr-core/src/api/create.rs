@@ -77,7 +77,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     }
     let placement = match (&args.after, &args.file) {
         (Some(r), file) => {
-            let a = ws.resolve(r)?;
+            let a = ws.resolve_own(r, "insert after")?;
             let anchor = ws.item(a);
             if let Some(f) = file {
                 let p = edit::project_path(model, ws.cwd(), f)?;
@@ -217,15 +217,18 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
 
     // Links
     let mut links = Vec::new();
+    let mut external_links = Vec::new();
     for l in &args.link {
         let (lt, r) = match split_field(l) {
             Ok((t, r)) if model.has_link(&t) => (Some(t), r),
             _ => (None, l.clone()),
         };
-        let t = ws.resolve(&r)?;
-        let target = ws.item(t);
-        let lt = choose_link_type(model, &def.name, &target.item_type, lt.as_deref())?;
-        links.push((lt, target.id.clone()));
+        let target = super::link::resolve_target(ws, &r)?;
+        let lt = choose_link_type(model, &def.name, &target.type_name, lt.as_deref())?;
+        match target.project {
+            Some(p) => external_links.push((lt, target.id, p)),
+            None => links.push((lt, target.id)),
+        }
     }
 
     let id = edit::new_id();
@@ -255,6 +258,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         attr_fields,
         node_fields,
         links,
+        external_links,
     };
 
     match placement {

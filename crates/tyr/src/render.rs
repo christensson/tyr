@@ -409,6 +409,12 @@ impl Text for ShowResult {
             }
         ));
         out.push_str(&format!("{}\n", s.dim(&format!("{}:{}", m.file, m.line))));
+        if let Some(p) = &m.project {
+            out.push_str(&format!(
+                "{}\n",
+                s.dim(&format!("in project {p} (read-only here)"))
+            ));
+        }
         if !self.fields.is_empty() {
             let w = self.fields.keys().map(|k| k.len()).max().unwrap_or(0);
             for (k, v) in &self.fields {
@@ -440,7 +446,10 @@ impl Text for ShowResult {
                         "  {} {arrow} {} {}\n",
                         s.link(&l.link_type),
                         s.id(&l.target),
-                        s.err("(missing)")
+                        match &l.project {
+                            Some(p) => s.warn(&format!("(not found in project {p})")),
+                            None => s.err("(missing)"),
+                        }
                     )),
                 }
             }
@@ -700,7 +709,7 @@ impl OneLine for ItemSummary {
             .map(|k| format!("{} ", s.key(k)))
             .unwrap_or_default();
         format!(
-            "{key}{} {}  {}{}",
+            "{key}{} {}  {}{}{}",
             s.id(&self.short_id),
             s.ty(&self.item_type),
             self.title,
@@ -708,6 +717,11 @@ impl OneLine for ItemSummary {
                 format!(" {}", s.dim("(obsolete)"))
             } else {
                 String::new()
+            },
+            // An item of another project.
+            match &self.project {
+                Some(p) => format!("  {}", s.dim(&format!("[{p}]"))),
+                None => String::new(),
             }
         )
     }

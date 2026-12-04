@@ -32,7 +32,7 @@ pub struct ObsoleteResult {
 
 pub fn run(ws: &mut Workspace, args: &ObsoleteArgs) -> Result<ObsoleteResult> {
     ws.require_write("mark items obsolete")?;
-    let i = ws.resolve(&args.item)?;
+    let i = ws.resolve_own(&args.item, "change")?;
     let it = ws.item(i);
     if it.id.is_empty() {
         bail!(

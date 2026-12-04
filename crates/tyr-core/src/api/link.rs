@@ -4,6 +4,7 @@ use crate::{Result, bail, err};
 use serde::{Deserialize, Serialize};
 
 use super::{ItemSummary, Workspace};
+use crate::graph::ItemRef;
 use crate::model::Model;
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -91,11 +92,43 @@ pub fn choose_link_type(
     }
 }
 
+/// The target of a new link: its id, its type as this project's model names it, and its
+/// project's id when it is an external one, which the model must list under `externals`.
+pub struct Target {
+    pub item: ItemRef,
+    pub id: String,
+    pub type_name: String,
+    pub project: Option<String>,
+}
+
+pub fn resolve_target(ws: &Workspace, reference: &str) -> Result<Target> {
+    let r = ws.resolve_any(reference)?;
+    let w = ws.snapshot().world();
+    let project = (!r.is_local())
+        .then(|| w.ids[r.project].map(str::to_string))
+        .flatten();
+    if let Some(p) = &project
+        && !ws.project().model.externals.iter().any(|e| e.id == *p)
+    {
+        bail!(
+            NotAllowed,
+            "'{reference}' is in project '{p}', which this project's model does not list \
+             under externals"
+        );
+    }
+    Ok(Target {
+        item: r,
+        id: w.item(r).id.clone(),
+        type_name: w.type_name(r, 0),
+        project,
+    })
+}
+
 pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
     ws.require_write("add links")?;
-    let f = ws.resolve(&args.from)?;
-    let t = ws.resolve(&args.to)?;
-    let (from, to) = (ws.item(f), ws.item(t));
+    let f = ws.resolve_own(&args.from, "write a link into")?;
+    let to = resolve_target(ws, &args.to)?;
+    let from = ws.item(f);
     if from.id.is_empty() || to.id.is_empty() {
         bail!(
             InvalidInput,
@@ -106,34 +139,45 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
     let lt = choose_link_type(
         model,
         &from.item_type,
-        &to.item_type,
+        &to.type_name,
         args.link_type.as_deref(),
     )?;
     let exists = from
         .links
         .iter()
-        .any(|l| l.link_type == lt && l.target == to.id);
+        .any(|l| l.link_type == lt && l.target == to.id && l.project == to.project);
     if !exists {
-        crate::edit::add_link(model, &from.path, &from.id, &lt, &to.id)?;
+        crate::edit::add_link_to(
+            model,
+            &from.path,
+            &from.id,
+            &lt,
+            &to.id,
+            to.project.as_deref(),
+        )?;
     }
     Ok(LinkResult {
         from: ws.summary(f),
         link_types: vec![lt],
-        to: ws.summary(t),
+        to: ws.summary_ref(to.item),
         changed: !exists,
     })
 }
 
 pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
     ws.require_write("remove links")?;
-    let f = ws.resolve(&args.from)?;
+    let f = ws.resolve_own(&args.from, "remove a link from")?;
     let from = ws.item(f);
-    // The target may no longer exist (a dangling link): accept a raw id then.
-    let (to_id, to_summary) = match ws.resolve(&args.to) {
-        Ok(t) => (ws.item(t).id.clone(), ws.summary(t)),
+    // The target may no longer exist (a dangling link) or its project may be unavailable:
+    // accept a raw id then.
+    let (to_id, to_summary) = match ws.resolve_any(&args.to) {
+        Ok(t) => {
+            let s = ws.summary_ref(t);
+            (s.id.clone(), s)
+        }
         Err(e) => {
             let canon = crate::scan::canonical_id(&args.to);
-            if from.links.iter().any(|l| l.target == canon) {
+            if let Some(l) = from.links.iter().find(|l| l.target == canon) {
                 (
                     canon.clone(),
                     ItemSummary {
@@ -145,6 +189,7 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
                         file: String::new(),
                         line: 0,
                         obsolete: false,
+                        project: l.project.clone(),
                     },
                 )
             } else {

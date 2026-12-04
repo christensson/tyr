@@ -14,7 +14,7 @@ fn check_and_stats_on_example() {
     let r = tyr(d.path(), &["check"]);
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
     assert!(
-        r.stdout.contains("ok: 8 items, 7 links in 6 files"),
+        r.stdout.contains("ok: 8 items, 10 links in 6 files"),
         "{}",
         r.stdout
     );
@@ -24,7 +24,7 @@ fn check_and_stats_on_example() {
 
     let j = tyr(d.path(), &["stats", "--format", "json"]).json();
     assert_eq!(j["items_by_type"]["test"], 3);
-    assert_eq!(j["coverage"][1]["total"], 4);
+    assert_eq!(j["coverage"][2]["total"], 4);
 }
 
 /// <tyr-item id="aedea2bb-12d3-4311-802f-82ca1ea00ca9" type="integrationtest">
@@ -1787,4 +1787,331 @@ fn projects_command() {
     assert_eq!(tyr(&fresh, &["init"]).code, 0);
     assert!(read(&fresh, "tyr-model.yaml").contains("\nid: new-thing\n"));
     assert!(tyr(&fresh, &["model"]).stdout.contains("id: new-thing"));
+}
+
+/// <tyr-item id="4ac55f21-5236-4338-8ee6-33c9fac10697" type="integrationtest">
+/// The brake example links into the customer project beside it: `check` is clean and
+/// coverage counts the customer's items; `link`, `unlink` and `create --link` write and
+/// remove links with the project's id, also by `PROJECT:REF`; a target deleted over there
+/// is a dangling link; without the other project there is one warning, an error with
+/// `--require-externals`.
+/// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+/// <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+/// </tyr-item>
+#[test]
+fn links_into_another_project() {
+    let d = example();
+    let p = d.path();
+    let customer = d.top().join("brake-customer-reqs");
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert_eq!(tyr(&customer, &["check"]).code, 0);
+    let s = tyr(p, &["stats"]).stdout;
+    assert!(
+        s.contains("tyr/brake-customer-reqs:customer_req ← satisfies from sys_req: 3/3 (100%)"),
+        "{s}"
+    );
+
+    // Remove a link: the customer requirement is no longer covered.
+    let r = tyr(p, &["unlink", "SYS-BRK-2", "CUS-BRK-3"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(!read(p, "requirements/system/brake.md").contains("bb96ba9b"));
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains("[tyr/brake-customer-reqs] requirements/customer.md")
+            && r.stdout.contains("CUS-BRK-3 of project 'tyr/brake-customer-reqs' needs at least one incoming 'satisfies' link"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["stats", "--format", "json"]).json();
+    assert_eq!(j["coverage"][0]["covered"], 2);
+    assert_eq!(j["coverage"][0]["uncovered"][0]["key"], "CUS-BRK-3");
+    assert_eq!(
+        j["coverage"][0]["uncovered"][0]["project"],
+        "tyr/brake-customer-reqs"
+    );
+
+    // Link again: the link type follows from the rules, the project id is written.
+    let r = tyr(
+        p,
+        &[
+            "link",
+            "SYS-BRK-2",
+            "brake-customer-reqs:CUS-BRK-3",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = r.json();
+    assert_eq!(j["link_types"][0], "satisfies");
+    assert_eq!(j["to"]["project"], "tyr/brake-customer-reqs");
+    assert!(
+        read(p, "requirements/system/brake.md")
+            .contains("<tyr-link type=\"satisfies\" target=\"bb96ba9b-")
+    );
+    assert!(
+        read(p, "requirements/system/brake.md")
+            .contains("\" project=\"tyr/brake-customer-reqs\"/>")
+    );
+    assert_eq!(
+        tyr(p, &["link", "SYS-BRK-2", "CUS-BRK-3", "--format", "json"]).json()["changed"],
+        false
+    );
+    assert_eq!(tyr(p, &["check"]).code, 0);
+    // The rules allow it from system requirements only.
+    let r = tyr(p, &["link", "SW-BRK-1", "CUS-BRK-1"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains(
+            "no link type is allowed from sw_req to tyr/brake-customer-reqs:customer_req"
+        ),
+        "{}",
+        r.stderr
+    );
+
+    // A new item with a link into the other project.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sys_req",
+            "requirements/system/brake.md",
+            "--title",
+            "Hold",
+            "-f",
+            "key=SYS-BRK-#",
+            "-f",
+            "asil=B",
+            "-l",
+            "CUS-BRK-1",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let new_id = r.json()["id"].as_str().unwrap().to_string();
+    let j = tyr(p, &["show", &new_id, "--format", "json"]).json();
+    assert_eq!(j["links_out"][0]["item"]["key"], "CUS-BRK-1");
+    assert_eq!(j["links_out"][0]["project"], "tyr/brake-customer-reqs");
+    // Retire it again: nothing verifies it.
+    assert_eq!(tyr(p, &["obsolete", &new_id]).code, 0);
+
+    // The target goes away over there: a dangling link here.
+    let text = read(&customer, "requirements/customer.md");
+    let a = text.find("```xml tyr\n<tyr-item id=\"bb96ba9b").unwrap();
+    std::fs::write(customer.join("requirements/customer.md"), &text[..a]).unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains("error[dangling-link]")
+            && r.stdout
+                .contains("in project 'tyr/brake-customer-reqs', which does not exist there"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["show", "SYS-BRK-2", "--format", "json"]).json();
+    assert!(j["links_out"][0]["item"].is_null(), "{j}");
+    // It can still be removed by its id.
+    let r = tyr(
+        p,
+        &[
+            "unlink",
+            "SYS-BRK-2",
+            "bb96ba9b-2b0f-4e4d-a4d0-000000000000",
+        ],
+    );
+    assert_ne!(r.code, 0);
+    let id = j["links_out"][0]["target"].as_str().unwrap().to_string();
+    assert_eq!(tyr(p, &["unlink", "SYS-BRK-2", &id]).code, 0);
+
+    // Without the other project: one warning, links not checked, still a success.
+    std::fs::rename(&customer, d.top().join("moved")).unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("tyr-model.yaml:1:1: warning[external-unavailable]")
+            && r.stdout.contains("3 links into it were not checked"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("0 errors, 1 warning"), "{}", r.stdout);
+    let r = tyr(p, &["check", "--require-externals"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains("error[external-unavailable]"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["show", "SYS-BRK-1"]);
+    assert!(
+        r.stdout
+            .contains("(not found in project tyr/brake-customer-reqs)"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["link", "SYS-BRK-2", "brake-customer-reqs:CUS-BRK-1"]);
+    assert!(r.stderr.contains("is not available"), "{}", r.stderr);
+    // Found again where this run says it is.
+    let moved = format!(
+        "tyr/brake-customer-reqs={}",
+        d.top().join("moved").display()
+    );
+    let r = tyr(p, &["--project-path", &moved, "check"]);
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+}
+
+/// <tyr-item id="c94400f5-a395-44b0-a30b-23e21ef07ecc" type="integrationtest">
+/// `show`, `trace` and `list --linked-to` cross into the customer project in both
+/// directions and mark its items; `list --project` lists them; completion offers them as
+/// link targets; `edit` aside, commands that change an item or read its history refuse one.
+/// <tyr-link type="verifies" target="c1494835-152e-4d9b-ae3e-2cab40d3b887"/>
+/// <tyr-link type="verifies" target="16d03173-d21a-4723-abe2-a1e78acc641a"/>
+/// </tyr-item>
+#[test]
+fn reading_across_projects() {
+    let d = example();
+    let p = d.path();
+    let ext = "tyr/brake-customer-reqs";
+
+    let r = tyr(p, &["show", "SYS-BRK-1"]);
+    assert!(
+        r.stdout.contains("satisfies → CUS-BRK-1")
+            && r.stdout.contains("[tyr/brake-customer-reqs]"),
+        "{}",
+        r.stdout
+    );
+    // An item of the other project, by key: its incoming links from here.
+    let r = tyr(p, &["show", "CUS-BRK-2"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("in project tyr/brake-customer-reqs (read-only here)"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("satisfies ← SYS-BRK-1"), "{}", r.stdout);
+    let j = tyr(p, &["show", "CUS-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["project"], ext);
+    assert_eq!(j["links_in"][0]["item"]["key"], "SYS-BRK-1");
+    assert!(j["links_in"][0]["item"].get("project").is_none(), "{j}");
+
+    // Up from software to the customer, down from the customer to the tests.
+    let j = tyr(p, &["trace", "SW-BRK-1", "--up", "--format", "json"]).json();
+    let sys = j["upstream"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["item"]["key"] == "SYS-BRK-1")
+        .unwrap();
+    let customers: Vec<&str> = sys["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["item"]["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(customers, ["CUS-BRK-1", "CUS-BRK-2"]);
+    assert_eq!(sys["children"][0]["item"]["project"], ext);
+    assert_eq!(sys["children"][0]["link"], "satisfies");
+    let r = tyr(p, &["trace", "CUS-BRK-1", "--down"]);
+    assert!(
+        r.stdout.contains("satisfies ← SYS-BRK-1")
+            && r.stdout.contains("refines ← SW-BRK-1")
+            && r.stdout.contains("verifies ←"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["trace", "CUS-BRK-1", "--up", "--format", "json"]).json();
+    assert_eq!(j["upstream"].as_array().unwrap().len(), 0);
+
+    let j = tyr(p, &["list", "--linked-to", "CUS-BRK-3", "--format", "json"]).json();
+    assert_eq!(j["items"][0]["key"], "SYS-BRK-2");
+    assert_eq!(j["items"].as_array().unwrap().len(), 1);
+    let j = tyr(p, &["list", "--full", "-t", "sys_req", "--format", "json"]).json();
+    assert_eq!(j["items"][0]["links"][0]["project"], ext);
+    // The list is of this project unless another is asked for.
+    let j = tyr(p, &["list", "--format", "json"]).json();
+    assert!(
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i.get("project").is_none())
+    );
+    let j = tyr(
+        p,
+        &[
+            "list",
+            "--project",
+            "brake-customer-reqs",
+            "-f",
+            "priority=must",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    let keys: Vec<&str> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["CUS-BRK-1", "CUS-BRK-2"]);
+    assert_eq!(j["items"][0]["project"], ext);
+    let r = tyr(p, &["list", "--project", "nope"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("no project 'nope'"), "{}", r.stderr);
+
+    let c = complete(p, &["tyr", "link", "SYS-BRK-2", ""]);
+    assert!(
+        c.contains(&"CUS-BRK-1".to_string()) && c.contains(&"satisfies".to_string()),
+        "{c:?}"
+    );
+    let c = complete(p, &["tyr", "link", "SW-BRK-1", ""]);
+    assert!(!c.contains(&"CUS-BRK-1".to_string()), "{c:?}");
+    let c = complete(p, &["tyr", "unlink", "SYS-BRK-2", ""]);
+    assert!(c.contains(&"CUS-BRK-3".to_string()), "{c:?}");
+
+    // The other project's items cannot be changed from here.
+    let before = read(
+        &d.top().join("brake-customer-reqs"),
+        "requirements/customer.md",
+    );
+    for args in [
+        &["obsolete", "CUS-BRK-1"][..],
+        &["link", "CUS-BRK-1", "SYS-BRK-1"][..],
+        &["unlink", "CUS-BRK-1", "SYS-BRK-1"][..],
+        &["log", "CUS-BRK-1"][..],
+        &[
+            "create",
+            "sys_req",
+            "--after",
+            "CUS-BRK-1",
+            "--title",
+            "X",
+            "-f",
+            "key=SYS-BRK-9",
+            "-f",
+            "asil=B",
+        ][..],
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?} {}", r.stdout);
+        assert!(
+            r.stderr
+                .contains("it belongs to project 'tyr/brake-customer-reqs'"),
+            "{args:?} {}",
+            r.stderr
+        );
+    }
+    assert_eq!(
+        read(
+            &d.top().join("brake-customer-reqs"),
+            "requirements/customer.md"
+        ),
+        before
+    );
 }

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
-use crate::graph::{Graph, value_text};
+use crate::graph::{ItemRef, Member, World, value_text};
 use crate::model::TagStyle;
 use crate::scan::{Item, Project};
 
@@ -18,8 +18,27 @@ fn diag(it: &Item, line: usize, col: usize, sev: Severity, code: Code, msg: Stri
     }
 }
 
-/// All diagnostics for the project: parse problems plus model violations.
-pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
+/// A diagnostic about the model itself, reported at the model file.
+fn model_diag(
+    model: &crate::model::Model,
+    sev: Severity,
+    code: Code,
+    message: String,
+) -> Diagnostic {
+    Diagnostic {
+        file: model.rel_path(&model.model_path),
+        line: 1,
+        col: 1,
+        severity: sev,
+        code,
+        message,
+    }
+}
+
+/// All diagnostics for the opened project: parse problems plus model violations. Links
+/// into external projects are checked against those that are loaded.
+pub fn check(w: &World) -> Vec<Diagnostic> {
+    let Member { project, graph } = w.own();
     let model = &project.model;
     let items = &project.items;
     let mut out = project.diagnostics.clone();
@@ -215,10 +234,11 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
     }
 
     // Links
+    let mut unchecked: std::collections::BTreeMap<&str, usize> = Default::default();
     for it in items {
-        let mut seen: HashSet<(&str, &str)> = HashSet::new();
+        let mut seen: HashSet<(&str, &str, Option<&str>)> = HashSet::new();
         for l in &it.links {
-            if !seen.insert((&l.link_type, &l.target)) {
+            if !seen.insert((&l.link_type, &l.target, l.project.as_deref())) {
                 out.push(diag(
                     it,
                     l.line,
@@ -246,6 +266,83 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                         model.link_names().join(", ")
                     ),
                 ));
+                continue;
+            }
+            if !crate::graph::is_local(project, l) {
+                let pid = l.project.as_deref().unwrap_or_default();
+                if !model.externals.iter().any(|x| x.id == pid) {
+                    out.push(diag(
+                        it,
+                        l.line,
+                        l.col,
+                        e,
+                        Code::UnknownProject,
+                        format!(
+                            "link '{}' names project '{pid}', which the model does not \
+                             list under externals",
+                            l.link_type
+                        ),
+                    ));
+                    continue;
+                }
+                let Some(m) = w.index_of(pid).and_then(|k| w.member(k)) else {
+                    *unchecked.entry(pid).or_insert(0) += 1;
+                    continue;
+                };
+                let Some(&t) = m.graph.by_id.get(&l.target) else {
+                    out.push(diag(
+                        it,
+                        l.line,
+                        l.col,
+                        e,
+                        Code::DanglingLink,
+                        format!(
+                            "link '{}' points to {} in project '{pid}', which does not \
+                             exist there",
+                            l.link_type, l.target
+                        ),
+                    ));
+                    continue;
+                };
+                let target = &m.project.items[t];
+                if target.obsolete && !it.obsolete {
+                    out.push(diag(
+                        it,
+                        l.line,
+                        l.col,
+                        Severity::Warning,
+                        Code::LinkToObsolete,
+                        format!(
+                            "'{}' link to {} in project '{pid}', which is obsolete",
+                            l.link_type,
+                            crate::graph::item_key(m.project, target)
+                                .unwrap_or_else(|| target.short_id().to_string())
+                        ),
+                    ));
+                }
+                let to = crate::model::qualified(pid, &target.item_type);
+                if model.item_type(&it.item_type).is_some()
+                    && model.link_rule(&l.link_type, &it.item_type, &to).is_none()
+                {
+                    let allowed = model.links_between(&it.item_type, &to);
+                    out.push(diag(
+                        it,
+                        l.line,
+                        l.col,
+                        e,
+                        Code::LinkNotAllowed,
+                        format!(
+                            "'{}' links from {} to {to} are not allowed{}",
+                            l.link_type,
+                            it.item_type,
+                            if allowed.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" (allowed: {})", allowed.join(", "))
+                            }
+                        ),
+                    ));
+                }
                 continue;
             }
             let Some(&t) = graph.by_id.get(&l.target) else {
@@ -310,8 +407,52 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
         }
     }
 
+    // External projects that could not be loaded, and rules naming types they lack.
+    for x in &model.externals {
+        let Some(k) = w.index_of(&x.id) else { continue };
+        match w.member(k) {
+            None => {
+                let n = unchecked.get(x.id.as_str()).copied().unwrap_or(0);
+                out.push(model_diag(
+                    model,
+                    Severity::Warning,
+                    Code::ExternalUnavailable,
+                    format!(
+                        "project '{}' is not available ({}); {n} link{} into it {} not \
+                         checked (see `tyr projects`)",
+                        x.id,
+                        w.problems[k].unwrap_or("not loaded"),
+                        if n == 1 { "" } else { "s" },
+                        if n == 1 { "was" } else { "were" },
+                    ),
+                ));
+            }
+            Some(m) => {
+                for rule in &model.links {
+                    for t in &rule.to {
+                        if let Some((p, ty)) = crate::model::split_qualified(t)
+                            && p == x.id
+                            && ty != "*"
+                            && m.project.model.item_type(ty).is_none()
+                        {
+                            out.push(model_diag(
+                                model,
+                                e,
+                                Code::UnknownItemType,
+                                format!(
+                                    "links '{}': project '{p}' has no item type '{ty}'",
+                                    rule.name
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Required links
-    for c in coverage(project, graph) {
+    for c in coverage(w) {
         for &i in &c.missing {
             let it = &items[i];
             let (code, msg) = if c.incoming {
@@ -334,6 +475,26 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 )
             };
             out.push(diag(it, it.line, it.col, e, code, msg));
+        }
+        // Items of another project that this project must cover.
+        for &r in &c.missing_external {
+            let m = w.member(r.project).expect("loaded");
+            let it = &m.project.items[r.item];
+            let pid = w.ids[r.project].unwrap_or_default();
+            out.push(Diagnostic {
+                file: format!("[{pid}] {}", it.file),
+                line: it.line,
+                col: it.col,
+                severity: e,
+                code: Code::MissingIncomingLink,
+                message: format!(
+                    "{} of project '{pid}' needs at least one incoming '{}' link{} of this project",
+                    crate::graph::item_key(m.project, it)
+                        .unwrap_or_else(|| it.short_id().to_string()),
+                    c.link,
+                    from_text(&c.other_types)
+                ),
+            });
         }
     }
 
@@ -433,22 +594,30 @@ pub struct Coverage {
     pub item_types: Vec<String>,
     /// Item types at the other end of the link.
     pub other_types: Vec<String>,
+    /// Subjects counted: items of this project and of loaded external ones.
     pub total: usize,
+    /// Items of this project that lack the link.
     pub missing: Vec<usize>,
+    /// Items of external projects that lack a link from this project.
+    pub missing_external: Vec<ItemRef>,
+    /// External projects whose items the rule covers but that are not loaded.
+    pub unavailable: Vec<String>,
 }
 
-pub fn coverage(project: &Project, graph: &Graph) -> Vec<Coverage> {
-    coverage_where(project, graph, &|_| true)
+pub fn coverage(w: &World) -> Vec<Coverage> {
+    coverage_where(w, &|_| true, true)
 }
 
 /// Coverage counting only the items `keep` accepts (by index) as subjects of the rules;
 /// links to and from other items still count. Obsolete items are never subjects, and links
 /// to or from them never count: a retired item neither needs nor gives coverage.
-pub fn coverage_where(
-    project: &Project,
-    graph: &Graph,
-    keep: &dyn Fn(usize) -> bool,
-) -> Vec<Coverage> {
+///
+/// A rule may name item types of external projects as targets (`project:type`). With
+/// `require_incoming`, those external items are subjects too when `externals` is set: each
+/// needs a link from this project. With `require_outgoing`, a link into an external
+/// project counts; one into a project that is not loaded is taken as given.
+pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) -> Vec<Coverage> {
+    let Member { project, graph } = w.own();
     let model = &project.model;
     let items = &project.items;
     let mut out = Vec::new();
@@ -468,6 +637,8 @@ pub fn coverage_where(
             };
             let mut total = 0;
             let mut missing = Vec::new();
+            let mut missing_external = Vec::new();
+            let mut unavailable: Vec<String> = Vec::new();
             for (i, it) in items.iter().enumerate() {
                 if !applies(&it.item_type) || !keep(i) || it.obsolete {
                     continue;
@@ -478,14 +649,71 @@ pub fn coverage_where(
                 } else {
                     &graph.outgoing[i]
                 };
-                let ok = edges.iter().any(|e| {
+                let mut ok = edges.iter().any(|e| {
                     let other = &items[e.other];
                     graph.link_type(items, i, e) == rule.name
                         && !other.obsolete
                         && (others.is_empty() || others.contains(&other.item_type))
                 });
+                if !ok && !incoming {
+                    // A link into another project.
+                    let r = ItemRef::local(i);
+                    ok = w
+                        .cross
+                        .outgoing
+                        .get(&r)
+                        .into_iter()
+                        .flatten()
+                        .any(|&(li, t)| {
+                            it.links[li].link_type == rule.name
+                                && !w.item(t).obsolete
+                                && rule.allows_to(&w.type_name(t, 0))
+                        })
+                        || it.links.iter().any(|l| {
+                            l.link_type == rule.name
+                                && l.project.as_deref().is_some_and(|p| {
+                                    rule.external_projects().contains(&p)
+                                        && w.index_of(p).is_some_and(|k| w.member(k).is_none())
+                                })
+                        });
+                }
                 if !ok {
                     missing.push(i);
+                }
+            }
+            if incoming && externals {
+                for p in rule.external_projects() {
+                    let Some(k) = w.index_of(p) else { continue };
+                    let Some(m) = w.member(k) else {
+                        unavailable.push(p.to_string());
+                        continue;
+                    };
+                    for (i, it) in m.project.items.iter().enumerate() {
+                        let r = ItemRef {
+                            project: k,
+                            item: i,
+                        };
+                        if it.obsolete || !rule.allows_to(&w.type_name(r, 0)) {
+                            continue;
+                        }
+                        total += 1;
+                        let ok =
+                            w.cross
+                                .incoming
+                                .get(&r)
+                                .into_iter()
+                                .flatten()
+                                .any(|&(src, li)| {
+                                    let from = w.item(src);
+                                    src.is_local()
+                                        && from.links[li].link_type == rule.name
+                                        && !from.obsolete
+                                        && rule.allows_from(&from.item_type)
+                                });
+                        if !ok {
+                            missing_external.push(r);
+                        }
+                    }
                 }
             }
             let item_types = if subjects.is_empty() {
@@ -500,6 +728,8 @@ pub fn coverage_where(
                 other_types: others.clone(),
                 total,
                 missing,
+                missing_external,
+                unavailable,
             });
         }
     }
@@ -566,7 +796,7 @@ Fenced.
 "#;
         std::fs::write(d.path().join("r.md"), text).unwrap();
         let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
-        let found: Vec<(Code, usize, usize)> = super::check(ws.project(), ws.graph())
+        let found: Vec<(Code, usize, usize)> = super::check(&ws.snapshot().world())
             .into_iter()
             .map(|d| (d.code, d.line, d.col))
             .collect();
@@ -620,7 +850,7 @@ Wrapped.
         let codes = |model: &str| -> Vec<(Code, usize)> {
             std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
             let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
-            super::check(ws.project(), ws.graph())
+            super::check(&ws.snapshot().world())
                 .into_iter()
                 .filter(|d| d.code != Code::UnknownItemType && d.code != Code::UnknownField)
                 .map(|d| (d.code, d.line))

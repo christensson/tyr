@@ -300,9 +300,38 @@ impl LinkRule {
     pub fn allows_from(&self, t: &str) -> bool {
         self.from.is_empty() || self.from.iter().any(|f| f == t)
     }
+    /// Whether the rule allows a target of type `t`: a type of this project, or a type of
+    /// another one written `<project id>:<type>` (see [`qualified`]), which a rule must
+    /// name itself or as `<project id>:*`. A rule without `to` allows any type of this
+    /// project only.
     pub fn allows_to(&self, t: &str) -> bool {
-        self.to.is_empty() || self.to.iter().any(|f| f == t)
+        match split_qualified(t) {
+            None => self.to.is_empty() || self.to.iter().any(|f| f == t),
+            Some((project, _)) => self.to.iter().any(|f| {
+                f == t || split_qualified(f).is_some_and(|(p, ty)| p == project && ty == "*")
+            }),
+        }
     }
+    /// The projects whose types the rule names as targets.
+    pub fn external_projects(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for (p, _) in self.to.iter().filter_map(|t| split_qualified(t)) {
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        out
+    }
+}
+
+/// The name of an item type of another project, as link rules write it.
+pub fn qualified(project: &str, item_type: &str) -> String {
+    format!("{project}:{item_type}")
+}
+
+/// `<project id>:<type>` split; `None` for a type of this project.
+pub fn split_qualified(t: &str) -> Option<(&str, &str)> {
+    t.rsplit_once(':')
 }
 
 /// Another tyr project this one may link into, as declared in the model.
@@ -740,6 +769,59 @@ items:
         assert!(p("e", "z").is_err());
         assert!(p("n2", "2").is_ok());
         assert!(p("n2", "no").is_ok());
+    }
+
+    /// <tyr-item id="e5a9d440-6668-46ab-aa6b-3aa90c827aa6" type="unittest">
+    /// Link rules name item types of a listed external project as targets, one type or
+    /// any; a rule without targets allows only this project's types; an unlisted project
+    /// and an external type as source are rejected.
+    /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+    /// </tyr-item>
+    #[test]
+    fn link_rules_with_external_types() {
+        let head =
+            "id: a\nexternals: [{id: org/b}, {id: c}]\nitems:\n  - name: req\n  - name: test\n";
+        let m = load(&format!(
+            "{head}links:\n  - {{name: satisfies, from: req, to: ['org/b:cus_req', req]}}\n  - {{name: uses, to: 'c:*'}}\n  - {{name: relates}}\n"
+        ))
+        .unwrap();
+        assert_eq!(qualified("org/b", "cus_req"), "org/b:cus_req");
+        assert_eq!(split_qualified("org/b:cus_req"), Some(("org/b", "cus_req")));
+        assert_eq!(split_qualified("req"), None);
+        let allowed = |from: &str, to: &str| m.links_between(from, to);
+        assert_eq!(allowed("req", "org/b:cus_req"), ["satisfies"]);
+        assert_eq!(allowed("req", "req"), ["satisfies", "relates"]);
+        assert!(allowed("req", "org/b:other").is_empty());
+        assert!(allowed("test", "org/b:cus_req").is_empty());
+        assert_eq!(allowed("test", "c:anything"), ["uses"]);
+        // `relates` has no targets: any type of this project, none of another.
+        assert!(!m.links[2].allows_to("c:x") && m.links[2].allows_to("test"));
+        assert_eq!(m.links[0].external_projects(), ["org/b"]);
+        assert_eq!(m.default_link("req", "org/b:cus_req").unwrap(), "satisfies");
+        assert_eq!(
+            m.direction("satisfies", "req", "org/b:cus_req"),
+            Direction::Up
+        );
+
+        let bad = |links: &str, want: &str| {
+            let e = load(&format!("{head}links:\n{links}"))
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains(want), "{e}");
+        };
+        bad(
+            "  - {name: l, to: 'zz:req'}\n",
+            "'zz' is not listed under externals",
+        );
+        bad(
+            "  - {name: l, from: 'org/b:cus_req'}\n",
+            "takes its own item types only",
+        );
+        bad(
+            "  - {name: l, to: 'org/b:not a name'}\n",
+            "is not an item type name",
+        );
+        bad("  - {name: l, to: nope}\n", "unknown item type 'nope'");
     }
 
     /// <tyr-item id="b274ea28-7e81-4368-87e3-c3da071f4078" type="unittest">

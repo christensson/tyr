@@ -165,6 +165,10 @@ pub enum Command {
         /// `required_words` in the model (e.g. shall, should, must) use one of them.
         #[arg(long)]
         strict: bool,
+        /// Fail when an external project is not available, instead of warning that links
+        /// into it were not checked.
+        #[arg(long)]
+        require_externals: bool,
         /// Only report problems in these files or directories (relative to the current
         /// directory; globs allowed). The whole project is still read, so links resolve.
         #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
@@ -411,6 +415,10 @@ pub struct ListCli {
     /// Include obsolete items (also included when the query uses `obsolete`).
     #[arg(long)]
     pub obsolete: bool,
+    /// List the items of an external project instead (its id, or the id's last part), to
+    /// find link targets. Types, fields and the query are then that project's.
+    #[arg(long, value_name = "ID")]
+    pub project: Option<String>,
 }
 
 #[derive(Args, Debug)]

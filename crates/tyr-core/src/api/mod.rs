@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::graph::{Graph, item_key};
+use crate::graph::{Cross, Graph, ItemRef, Member, World, item_key};
 use crate::model::Model;
 use crate::resolver::{self, Located, Locations};
 use crate::scan::{Item, Project};
@@ -52,6 +52,8 @@ pub struct Snapshot {
     /// The projects the model declares under `externals`, and those they declare in turn,
     /// each once.
     pub externals: Vec<External>,
+    /// The links between these projects.
+    pub cross: Cross,
 }
 
 /// Another project this one may link into.
@@ -122,12 +124,48 @@ impl Snapshot {
             index: t2.elapsed(),
         };
         let externals = load_externals(&project.model, locations)?;
-        Ok(Snapshot {
+        let mut snap = Snapshot {
             project,
             graph,
             timing,
             externals,
-        })
+            cross: Cross::default(),
+        };
+        if !snap.externals.is_empty() {
+            let cross = {
+                let w = snap.world();
+                Cross::new(&w.ids, &w.members)
+            };
+            snap.cross = cross;
+        }
+        Ok(snap)
+    }
+
+    /// The opened project and its externals together, for following links across them.
+    pub fn world(&self) -> World<'_> {
+        let mut ids = vec![self.project.model.id.as_deref()];
+        let mut members = vec![Some(Member {
+            project: &self.project,
+            graph: &self.graph,
+        })];
+        let mut problems = vec![None];
+        for e in &self.externals {
+            problems.push(match &e.state {
+                ExternalState::Unavailable(why) => Some(why.as_str()),
+                ExternalState::Loaded(_) => None,
+            });
+            ids.push(Some(e.id.as_str()));
+            members.push(e.loaded().map(|l| Member {
+                project: &l.project,
+                graph: &l.graph,
+            }));
+        }
+        World {
+            ids,
+            members,
+            problems,
+            cross: &self.cross,
+        }
     }
 
     /// The external project with this id, when the model (or one of its externals)
@@ -278,6 +316,109 @@ impl Workspace {
     pub fn summary(&self, i: usize) -> ItemSummary {
         ItemSummary::new(self.project(), self.item(i))
     }
+
+    /// The summary of an item of this project or of an external one.
+    pub fn summary_ref(&self, r: ItemRef) -> ItemSummary {
+        if r.is_local() {
+            return self.summary(r.item);
+        }
+        let w = self.snapshot.world();
+        let m = w.member(r.project).expect("a ref to a loaded project");
+        let mut s = ItemSummary::new(m.project, &m.project.items[r.item]);
+        s.project = w.ids[r.project].map(str::to_string);
+        s
+    }
+
+    /// The index (0: this project, `k`: external `k - 1`) of the project named `name`: a
+    /// project id, or its last part when no other project ends the same way. `None` when
+    /// no project matches.
+    pub fn project_index(&self, name: &str) -> Result<Option<usize>> {
+        let w = self.snapshot.world();
+        if let Some(k) = w.index_of(name) {
+            return Ok(Some(k));
+        }
+        let matches: Vec<usize> = (0..w.ids.len())
+            .filter(|&k| w.ids[k].is_some_and(|id| id.rsplit('/').next() == Some(name)))
+            .collect();
+        match matches.as_slice() {
+            [] => Ok(None),
+            [k] => Ok(Some(*k)),
+            _ => bail!(
+                Ambiguous,
+                "'{name}' matches several projects; give the whole id"
+            ),
+        }
+    }
+
+    /// Resolve a reference to an item of this project or, failing that, of an external
+    /// one. `PROJECT:REF` looks in that project only; `PROJECT` is a project id or its
+    /// last part when no other project ends the same way.
+    pub fn resolve_any(&self, reference: &str) -> Result<ItemRef> {
+        let w = self.snapshot.world();
+        let r = reference.trim();
+        if let Some((p, rest)) = r.rsplit_once(':')
+            && let Some(k) = self.project_index(p)?
+        {
+            let Some(m) = w.member(k) else {
+                bail!(
+                    NotFound,
+                    "project '{}' is not available (see `tyr projects`)",
+                    w.ids[k].unwrap_or(p)
+                );
+            };
+            let item = m.graph.resolve(&m.project.items, rest)?;
+            return Ok(ItemRef { project: k, item });
+        }
+        let local = match self.resolve(r) {
+            Ok(i) => return Ok(ItemRef::local(i)),
+            Err(e) => e,
+        };
+        if local.kind != crate::ErrorKind::NotFound {
+            return Err(local);
+        }
+        let mut found: Vec<ItemRef> = Vec::new();
+        for k in 1..w.members.len() {
+            let Some(m) = w.member(k) else { continue };
+            match m.graph.resolve(&m.project.items, r) {
+                Ok(item) => found.push(ItemRef { project: k, item }),
+                Err(e) if e.kind == crate::ErrorKind::Ambiguous => return Err(e),
+                Err(_) => {}
+            }
+        }
+        match found.as_slice() {
+            [] => Err(local),
+            [one] => Ok(*one),
+            many => bail!(
+                Ambiguous,
+                "'{r}' matches items in several projects; write PROJECT:{r} with one of: {}",
+                many.iter()
+                    .filter_map(|m| w.ids[m.project])
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+
+    /// Resolve a reference to an item of this project, for commands that cannot work on
+    /// another project's items; one that names such an item fails with `NotAllowed`.
+    pub fn resolve_own(&self, reference: &str, what: &str) -> Result<usize> {
+        match self.resolve(reference) {
+            Ok(i) => Ok(i),
+            Err(e) if e.kind == crate::ErrorKind::NotFound => match self.resolve_any(reference) {
+                Ok(r) if !r.is_local() => {
+                    let s = self.summary_ref(r);
+                    bail!(
+                        NotAllowed,
+                        "cannot {what} {}: it belongs to project '{}'; do it there",
+                        s.key.unwrap_or(s.short_id),
+                        s.project.unwrap_or_default()
+                    )
+                }
+                _ => Err(e),
+            },
+            Err(e) => Err(e),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -294,6 +435,10 @@ pub struct ItemSummary {
     /// Retired (`obsolete="true"`); omitted when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub obsolete: bool,
+    /// The id of the project the item belongs to, for an item of an external project
+    /// (`file` is then relative to that project).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 impl ItemSummary {
@@ -307,6 +452,7 @@ impl ItemSummary {
             file: it.file.clone(),
             line: it.line,
             obsolete: it.obsolete,
+            project: None,
         }
     }
 }

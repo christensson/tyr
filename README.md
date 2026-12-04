@@ -270,9 +270,9 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | Command | Does |
 |---|---|
 | `tyr init` | Create a starter `tyr-model.yaml` in the current directory. |
-| `tyr check [--fix] [--strict] [PATH]…` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one and rewrites Markdown tags in the model's tag style. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text. With PATHs, only problems there are reported (and fixed). |
+| `tyr check [--fix] [--strict] [--require-externals] [PATH]…` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one and rewrites Markdown tags in the model's tag style. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
 | `tyr stats [PATH]…` | Counts per item and link type, coverage of each `require_*` rule with the uncovered items, and the load time per phase (model, scan, index) with the bytes scanned. |
-| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--obsolete] [PATH]…` | List items. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. |
+| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--obsolete] [--project ID] [PATH]…` | List items. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
 | `tyr show ITEM` | Fields, text, and links in both directions. |
 | `tyr edit ITEM` | Open the item in your editor at its line, then check its file. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Tree of upstream and downstream items (obsolete ones only with `--obsolete`). |
@@ -451,6 +451,48 @@ tyr projects add --local ../hw-reqs   # in ./tyr-projects.yml: this checkout onl
 
 The directory must hold a model with the expected id. A project that is not found is
 listed as unavailable, and everything else still works.
+
+### Links into another project
+
+A link names its target's project by id. The other project is never changed from here:
+
+```xml
+<tyr-link type="satisfies" target="b87445d4-…" project="acme/customer-reqs"/>
+```
+
+Link rules name the other project's item types as `<project id>:<type>`, or
+`<project id>:*` for any of them, as targets:
+
+```yaml
+links:
+  - name: satisfies
+    from: sys_req
+    to: acme/customer-reqs:customer_req
+    direction: up
+    require_incoming: true     # every customer requirement there is satisfied here
+```
+
+```sh
+tyr list --project customer-reqs       # what can be linked to (the id's last part is enough)
+tyr link SYS-BRK-1 CUS-BRK-1           # found in the other project; writes project="…"
+tyr link SYS-BRK-1 customer-reqs:REQ-7 # PROJECT:REF when several projects match
+tyr trace SW-BRK-1 --up                # crosses into the other project
+tyr show CUS-BRK-1                     # its text, and what links to it from here
+```
+
+`show`, `trace` and `list --linked-to` follow links across projects in both directions;
+an item of another project is marked with its project id. `list`, `stats` and `check`
+are about this project, with two exceptions that the rules ask for: `check` verifies
+every link into an available project (the target exists, is not obsolete, and the link is
+allowed), and a `require_incoming` rule on an external type counts that project's items,
+so `check` and `stats` report those that nothing here links to.
+
+When a project is not available, `check` gives one `external-unavailable` warning with the
+number of links it could not check. Use `tyr check --require-externals` in CI and for
+releases, where every link must have been checked.
+
+`examples/brake` and `examples/brake-customer-reqs` show this: two projects with different
+models side by side, the first linking into the second.
 
 **Git worktrees and several agents.** In one repository, `path:` is relative, so every
 worktree sees its own copy and nothing needs configuring. With separate repositories, put

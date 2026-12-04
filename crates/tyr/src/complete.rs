@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use clap_complete::engine::CompletionCandidate;
 
 use tyr_core::api::{Access, Workspace};
+use tyr_core::graph::ItemRef;
 use tyr_core::model::{FieldKind, Model};
 
 /// Words typed so far, after the `--` that clap_complete's shell scripts insert, without the
@@ -72,7 +73,7 @@ fn positionals_after(words: &[String], sub: &str, opts_with_value: &[&str]) -> V
     out
 }
 
-const GLOBAL_OPTS: [&str; 3] = ["-C", "--format", "--color"];
+const GLOBAL_OPTS: [&str; 4] = ["-C", "--format", "--color", "--project-path"];
 
 fn ws() -> Option<Workspace> {
     Workspace::open_with(
@@ -357,6 +358,60 @@ fn link_like(current: &OsStr, sub: &str) -> Vec<CompletionCandidate> {
                 }
             }
             out.extend(item_candidates(&s, Some(&targets)));
+            // Items of external projects, after the project's own.
+            let w = s.snapshot().world();
+            let mut external = Vec::new();
+            if sub == "unlink" {
+                for &(li, t) in w
+                    .cross
+                    .outgoing
+                    .get(&ItemRef::local(f))
+                    .into_iter()
+                    .flatten()
+                {
+                    if typed_link
+                        .as_deref()
+                        .is_none_or(|l| from_it.links[li].link_type == l)
+                    {
+                        external.push(t);
+                    }
+                }
+            } else {
+                for x in &m.externals {
+                    let Some(k) = w.index_of(&x.id) else { continue };
+                    let Some(member) = w.member(k) else { continue };
+                    for i in 0..member.project.items.len() {
+                        let t = ItemRef {
+                            project: k,
+                            item: i,
+                        };
+                        let ty = w.type_name(t, 0);
+                        let allowed = match &typed_link {
+                            Some(l) => m.link_rule(l, &from_it.item_type, &ty).is_some(),
+                            None => !m.links_between(&from_it.item_type, &ty).is_empty(),
+                        };
+                        if allowed {
+                            external.push(t);
+                        }
+                    }
+                }
+            }
+            for t in external {
+                let sum = s.summary_ref(t);
+                if sum.id.is_empty() || sum.obsolete {
+                    continue;
+                }
+                let desc = format!(
+                    "{} {} [{}]",
+                    sum.item_type,
+                    sum.title,
+                    sum.project.as_deref().unwrap_or_default()
+                );
+                match &sum.key {
+                    Some(k) => out.push(cand(k.clone(), desc)),
+                    None => out.push(cand(sum.short_id.clone(), desc)),
+                }
+            }
             out
         }
     };

@@ -5,14 +5,32 @@ use std::process::{Command, Output};
 
 pub const EXE: &str = env!("CARGO_BIN_EXE_tyr");
 
-/// A temporary copy of `examples/brake`.
-pub fn example() -> tempfile::TempDir {
-    let d = tempfile::tempdir().unwrap();
-    copy_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake"),
-        d.path(),
-    );
-    d
+/// A temporary copy of the examples: `examples/brake`, with the project it links into,
+/// `examples/brake-customer-reqs`, beside it as in the repository.
+pub struct Example {
+    tmp: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl Example {
+    /// The root of the copy of `examples/brake`.
+    pub fn path(&self) -> &Path {
+        &self.root
+    }
+    /// The directory holding both projects.
+    pub fn top(&self) -> &Path {
+        self.tmp.path()
+    }
+}
+
+pub fn example() -> Example {
+    let tmp = tempfile::tempdir().unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for name in ["brake", "brake-customer-reqs"] {
+        copy_dir(&examples.join(name), &tmp.path().join(name));
+    }
+    let root = tmp.path().join("brake");
+    Example { tmp, root }
 }
 
 pub fn copy_dir(from: &Path, to: &Path) {

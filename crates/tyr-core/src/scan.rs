@@ -18,6 +18,9 @@ pub struct Link {
     #[serde(rename = "type")]
     pub link_type: String,
     pub target: String,
+    /// The id of the project the target is in (`project="…"`); `None` for this project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     #[serde(skip)]
     pub line: usize,
     #[serde(skip)]
@@ -221,6 +224,11 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                 (Some(t), Some(target)) => links.push(Link {
                     link_type: t.clone(),
                     target: canonical_id(target),
+                    project: l
+                        .project
+                        .as_ref()
+                        .map(|p| p.trim().to_string())
+                        .filter(|p| !p.is_empty()),
                     line: ll,
                     col: lc,
                 }),

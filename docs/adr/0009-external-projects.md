@@ -41,4 +41,24 @@ Rejected alternatives:
 
 - A mono repo needs no configuration beyond `path:`.
 - CI sets `TYR_PROJECTS` or checks the projects out side by side with a `tyr-projects.yml`.
-- Links into external projects carry the project's id (see the addendum when built).
+
+## Addendum: links into external projects
+
+- A link into another project carries that project's id: `<tyr-link … project="…"/>`.
+  Without the attribute a missing repository could not be told from a broken link.
+  Older versions keep the attribute (unknown attributes are preserved) and report the
+  link as dangling.
+- Links are written only in the depending project. Link rules name external types as
+  `<project id>:<type>` or `<project id>:*`, only as targets, only of listed externals.
+  A rule without targets means any type of this project, never another project's.
+- Each project keeps its own `Graph` over its own items. Links between projects are a
+  separate layer (`graph::Cross`), and `graph::World` joins them for `show`, `trace` and
+  coverage. A link's direction is judged by the model of the project it is written in, so
+  two models never need to agree on link names.
+- `check` validates the opened project only. Of an external project it reads what links
+  need: whether the target exists, its type, whether it is obsolete. Coverage counts
+  external items only where a `require_incoming` rule names their type.
+- An unavailable project gives one `external-unavailable` warning with the number of
+  unchecked links; `--require-externals` makes it an error. A `require_outgoing` link
+  into an unavailable project counts as given: the warning already says it was not checked.
+- Suspect links (ADR 0006) are the planned way to notice that an external target changed.

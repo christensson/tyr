@@ -240,6 +240,13 @@ and detect it in `vcs::detect` if that is cheap. No operation changes. See
 `Project::items` holds local items only. Frontends pass `resolver::Locations` (overrides
 and the user's file) to `Workspace::open_with`.
 
+Links between projects are `graph::Cross`, built once per snapshot. `Snapshot::world()`
+gives a `graph::World`: every loaded project with the cross links, addressed by
+`ItemRef { project, item }` (project 0 is the opened one). Code that only concerns the
+opened project keeps using `Project` and `Graph`; `show`, `trace`, `check` and coverage
+use the `World`. `Workspace::resolve` finds local items, `resolve_any` also external
+ones, and `resolve_own` refuses those for commands that change items.
+
 ## Extension points kept open
 
 These are not built, but every change must keep them possible:

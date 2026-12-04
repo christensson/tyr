@@ -313,4 +313,194 @@ mod tests {
         assert!(ws.snapshot().externals.iter().all(|e| e.loaded().is_none()));
         assert_eq!(ws.snapshot().externals.len(), 3);
     }
+
+    const U1: &str = "aaaaaaa1-0000-4000-8000-000000000001";
+    const U2: &str = "aaaaaaa2-0000-4000-8000-000000000002";
+    const U3: &str = "aaaaaaa3-0000-4000-8000-000000000003";
+    const O1: &str = "aaaaaaa4-0000-4000-8000-000000000004";
+    const R1: &str = "bbbbbbb1-0000-4000-8000-000000000001";
+    const R2: &str = "bbbbbbb2-0000-4000-8000-000000000002";
+    const NONE: &str = "cccccccc-0000-4000-8000-000000000000";
+
+    /// An upstream project and one that links into it, a missing third project, and
+    /// links with every kind of problem.
+    fn two_projects(t: &Path) {
+        std::fs::create_dir_all(t.join("up")).unwrap();
+        std::fs::write(
+            t.join("up/tyr-model.yaml"),
+            "id: up\nitems:\n  - name: cus\n  - name: other\n",
+        )
+        .unwrap();
+        std::fs::write(
+            t.join("up/u.md"),
+            format!(
+                "<tyr-item id=\"{U1}\" type=\"cus\">\nOne\n</tyr-item>\n\
+                 <tyr-item id=\"{U2}\" type=\"cus\">\nTwo\n</tyr-item>\n\
+                 <tyr-item id=\"{U3}\" type=\"cus\" obsolete=\"true\">\nThree\n</tyr-item>\n\
+                 <tyr-item id=\"{O1}\" type=\"other\">\nOther\n</tyr-item>\n"
+            ),
+        )
+        .unwrap();
+        std::fs::create_dir_all(t.join("down")).unwrap();
+        std::fs::write(
+            t.join("down/tyr-model.yaml"),
+            "id: down\nexternals:\n  - {id: up, path: ../up}\n  - {id: gone}\nitems:\n  - name: req\nlinks:\n  \
+             - {name: satisfies, from: req, to: 'up:cus', require_incoming: true}\n  \
+             - {name: needs, from: req, to: 'gone:*', require_outgoing: true}\n  \
+             - {name: odd, to: 'up:nosuch'}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            t.join("down/r.md"),
+            format!(
+                "<tyr-item id=\"{R1}\" type=\"req\">\nR one\n\
+                 <tyr-link type=\"satisfies\" target=\"{U1}\" project=\"up\"/>\n\
+                 <tyr-link type=\"satisfies\" target=\"{NONE}\" project=\"up\"/>\n\
+                 <tyr-link type=\"satisfies\" target=\"{U3}\" project=\"up\"/>\n\
+                 <tyr-link type=\"satisfies\" target=\"{O1}\" project=\"up\"/>\n\
+                 <tyr-link type=\"satisfies\" target=\"{U1}\" project=\"zz\"/>\n\
+                 <tyr-link type=\"needs\" target=\"{NONE}\" project=\"gone\"/>\n\
+                 </tyr-item>\n\
+                 <tyr-item id=\"{R2}\" type=\"req\">\nR two\n</tyr-item>\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    /// <tyr-item id="e039c534-6dae-43cf-a946-808d730c67bf" type="unittest">
+    /// `check` on links into other projects: an unlisted project, a missing target, an
+    /// obsolete target, a link the rules do not allow, a rule naming a type the project
+    /// lacks, and one warning for an unavailable project with its unchecked links, an
+    /// error when externals are required.
+    /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+    /// </tyr-item>
+    #[test]
+    fn check_links_into_other_projects() {
+        use crate::diagnostic::{Code, Severity};
+        let d = tempfile::tempdir().unwrap();
+        two_projects(d.path());
+        let mut ws = Workspace::open(&d.path().join("down"), Access::ReadOnly).unwrap();
+        let args = crate::api::check::CheckArgs::default();
+        let r = crate::api::check::run(&mut ws, &args).unwrap();
+        let found: Vec<(Code, &str, usize)> = r
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                !matches!(
+                    d.code,
+                    Code::MissingIncomingLink | Code::MissingOutgoingLink | Code::TagStyle
+                )
+            })
+            .map(|d| (d.code, d.file.as_str(), d.line))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Code::DanglingLink, "r.md", 4),
+                (Code::LinkToObsolete, "r.md", 5),
+                (Code::LinkNotAllowed, "r.md", 6),
+                (Code::UnknownProject, "r.md", 7),
+                (Code::UnknownItemType, "tyr-model.yaml", 1),
+                (Code::ExternalUnavailable, "tyr-model.yaml", 1),
+            ],
+            "{:#?}",
+            r.diagnostics
+        );
+        let text = |c: Code| {
+            let d = r.diagnostics.iter().find(|d| d.code == c).unwrap();
+            (d.severity, d.message.clone())
+        };
+        let (sev, msg) = text(Code::ExternalUnavailable);
+        assert_eq!(sev, Severity::Warning);
+        assert!(
+            msg.contains("'gone' is not available (not found); 1 link into it was"),
+            "{msg}"
+        );
+        assert!(text(Code::DanglingLink).1.contains("in project 'up'"));
+        assert!(
+            text(Code::LinkNotAllowed)
+                .1
+                .contains("from req to up:other")
+        );
+        assert!(
+            text(Code::UnknownItemType)
+                .1
+                .contains("project 'up' has no item type 'nosuch'")
+        );
+
+        // Required for CI: the missing project is an error; also when a path limits the rest.
+        let strict = crate::api::check::CheckArgs {
+            require_externals: true,
+            paths: vec!["tyr-model.yaml".into()],
+            ..Default::default()
+        };
+        let r = crate::api::check::run(&mut ws, &strict).unwrap();
+        let e = r
+            .diagnostics
+            .iter()
+            .find(|d| d.code == Code::ExternalUnavailable)
+            .unwrap();
+        assert_eq!(e.severity, Severity::Error);
+        assert!(!r.ok);
+    }
+
+    /// <tyr-item id="af3b96fa-031c-46c3-9923-9c5180ab2022" type="unittest">
+    /// Coverage across projects: a `require_incoming` rule on an external type counts that
+    /// project's items, not the obsolete ones, and reports those nothing here links to;
+    /// a `require_outgoing` link into an unavailable project counts as given.
+    /// <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+    /// </tyr-item>
+    #[test]
+    fn coverage_across_projects() {
+        use crate::diagnostic::Code;
+        let d = tempfile::tempdir().unwrap();
+        two_projects(d.path());
+        let mut ws = Workspace::open(&d.path().join("down"), Access::ReadOnly).unwrap();
+        let stats = crate::api::stats::run(&ws, &Default::default()).unwrap();
+        let c = &stats.coverage[0];
+        assert_eq!(c.rule, "up:cus ← satisfies from req");
+        assert_eq!((c.covered, c.total), (1, 2));
+        assert_eq!(c.uncovered.len(), 1);
+        assert_eq!(c.uncovered[0].id, U2);
+        assert_eq!(c.uncovered[0].project.as_deref(), Some("up"));
+        // R1 links into the missing project; R2 has no such link.
+        let c = &stats.coverage[1];
+        assert_eq!(c.rule, "req → needs to gone:*");
+        assert_eq!((c.covered, c.total), (1, 2));
+        assert_eq!(c.uncovered[0].id, R2);
+
+        let r = crate::api::check::run(&mut ws, &Default::default()).unwrap();
+        let missing: Vec<(Code, &str, &str)> = r
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.code,
+                    Code::MissingIncomingLink | Code::MissingOutgoingLink
+                )
+            })
+            .map(|d| (d.code, d.file.as_str(), d.message.as_str()))
+            .collect();
+        assert_eq!(missing.len(), 2, "{missing:?}");
+        assert_eq!(missing[0].1, "[up] u.md");
+        assert!(
+            missing[0]
+                .2
+                .contains("of project 'up' needs at least one incoming 'satisfies' link from req")
+        );
+        assert_eq!(
+            (missing[1].0, missing[1].1),
+            (Code::MissingOutgoingLink, "r.md")
+        );
+
+        // An unavailable project's items are not counted, and it is named.
+        std::fs::remove_dir_all(d.path().join("up")).unwrap();
+        ws.refresh().unwrap();
+        let stats = crate::api::stats::run(&ws, &Default::default()).unwrap();
+        let c = &stats.coverage[0];
+        assert_eq!(
+            (c.total, c.unavailable.as_slice()),
+            (0, &["up".to_string()][..])
+        );
+    }
 }
