@@ -377,20 +377,26 @@ a pane below (or beside it: press `s`). Upstream and downstream follow each link
 stand at the right edge. `tyr tui ITEM` starts on an item; `tyr show ITEM --tui` does the
 same.
 
-The left pane shows one of two **perspectives**; the item, its links, its text and every key
-stay the same in both:
+The left pane shows one of three **perspectives**; the item, its links, its text and every
+key stay the same in each:
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
   their downstream items below) or by files (`m`). The rest of the screen follows the
-  tree's selection. `f` filters the tree with a CEL query (the query language of
-  `tyr list`), keeping the items above the matches as dimmed context.
+  tree's selection.
 - **`2` Audit:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
   `Enter` goes on to its links to fix it.
+- **`3` Review** (only with `vcs:` in the model): the items added, modified and removed since
+  a version (`b` chooses it; by default the last commit), then the items downstream of them
+  to look at again. `d` shows what changed in the selected item.
 
 The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an
-error and `!` one with a gap or warning; a required link an item lacks is named in the pane
-where it would be.
+error, `!` one with a gap or warning and `~` one changed since the Review's version; a
+required link an item lacks is named in the pane where it would be.
+
+`f` filters the tree: by type, by status, items with a problem, items changed, or a CEL query
+you write (the query language of `tyr list`). The TUI notices files changed on disk (by your
+editor, a pull, an agent) and rescans within a few seconds.
 
 **`space`** opens the actions for the focused item: set a field (from its allowed values),
 add or remove a link, new child or sibling, mark obsolete or bring back, open in your editor,
@@ -405,7 +411,7 @@ stack. The footer shows the keys of the current view, and `?` all of them.
 
 | Key | Action |
 |---|---|
-| `1` `2` | perspective: Browse, Audit |
+| `1` `2` `3` | perspective: Browse, Audit, Review (Review needs `vcs:`) |
 | `space` | actions for the focused item |
 | `↑` `↓` / `k` `j` | select in the active pane |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
@@ -415,7 +421,7 @@ stack. The footer shows the keys of the current view, and `?` all of them.
 | `/` | fuzzy search over keys, titles and text |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
 | `e` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) |
-| `t` / `m` / `f` `F` / `o` | show or hide the tree / trace or files / filter, remove filter / show obsolete items |
+| `t` / `m` / `f` `F` / `o` | show or hide the tree / trace or files / filter (quick filters or a query), remove filter / show obsolete items |
 | `s` / `v` / `PgUp` `PgDn` | horizontal or vertical split / text rendered or plain / scroll the text |
 | `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them (needs `vcs:`) |
 | `d` | diff: what changed in the focused item, old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` older and newer version (needs `vcs:`) |

@@ -233,3 +233,33 @@ The Audit perspective shall list what `tyr check` finds in groups, each with a h
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="dc67c49e-2d0c-435c-a4af-e4bf91b135c5" type="sw-req" status="implemented">
+```
+
+### Review perspective
+
+When the model names a version control system, the TUI shall offer a third perspective, Review, listing the items added, modified and removed since a base version (by default the last commit), then the items downstream of them to look at again with the link they were reached by. Moving through it shall pass over the headings and focus each item the project still has; a key shall show what changed in the selected item since the base, and another shall choose the base. Its tab shall count the changed items, and items changed since the base shall be marked ~ where items are listed, unless a problem mark says more. Without version control the Review tab, its key's hint and the history keys' hints shall not be shown, and the key shall say why there is no Review; with version control but no commit yet, the Review shall say so.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-17</tyr-field>
+<tyr-link type="refines" target="a5aae8ef-8761-47d6-8e41-152bf9fc5f9d"/>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fe1a4069-a220-495a-91fa-aefa0cf84f19" type="sw-req" status="implemented">
+```
+
+### Quick filters and files changed on disk
+
+The filter key shall offer ready-made filters of the tree, each with the number of items it keeps: by type, by status, items with a problem, and with version control items changed since the Review's base; beside them a way to write a query and, when a filter is set, to remove it. The tree pane shall say what it is filtered by. While no dialog is open, the TUI shall notice that the model or a file holding items changed on disk, or that a file was added beside them, rescan within a few seconds and say so.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-18</tyr-field>
+<tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```

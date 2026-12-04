@@ -230,7 +230,7 @@ As an engineer, I need tyr to open an item in the editor I use, at the line wher
 
 ### Know what a change affects
 
-As an engineer changing requirements or tests, I need to see which items a change added, modified or removed and every item that depends on them, and the history of one item, so that I know what to review again. Projects that keep their requirements outside version control must still work.
+As an engineer changing requirements or tests, I need to see which items a change added, modified or removed and every item that depends on them, and the history of one item, so that I know what to review again. Projects that keep their requirements outside version control must still work, and are offered only what needs no history.
 
 ```xml tyr
 <tyr-field name="key">STK-18</tyr-field>

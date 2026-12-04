@@ -1,0 +1,156 @@
+//! The Review perspective: the items a change added, modified or removed since a base
+//! version, and the items downstream of them to look at again, from `api::history::impact`.
+//! It exists only when the model names a version control system.
+
+use std::collections::HashSet;
+
+use tyr_core::api::ItemSummary;
+use tyr_core::api::Workspace;
+use tyr_core::api::history::{self, Change, ImpactArgs};
+
+/// A row of the Review pane.
+#[derive(Debug, Clone)]
+pub enum Row {
+    Group {
+        label: String,
+        count: usize,
+    },
+    Item {
+        item: ItemSummary,
+        /// The item in the project now; none for a removed one.
+        local: Option<usize>,
+        /// Why it is listed, for an affected item: `via SW-1 (refines)`.
+        note: String,
+    },
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Review {
+    /// The version compared with; `None` for the last commit.
+    pub base: Option<String>,
+    pub rows: Vec<Row>,
+    /// Ids of the items added or modified, for the mark beside them.
+    pub changed: HashSet<String>,
+    /// Why there is nothing to show, when the comparison failed.
+    pub error: Option<String>,
+    pub selected: usize,
+}
+
+impl Review {
+    /// Compare the working tree with `base` (the last commit when `None`), within `paths`.
+    pub fn compute(ws: &Workspace, base: Option<String>, paths: &[String]) -> Review {
+        let mut r = Review {
+            base: base.clone(),
+            ..Review::default()
+        };
+        let args = ImpactArgs {
+            base,
+            head: None,
+            paths: paths.to_vec(),
+        };
+        let res = match history::impact(ws, &args) {
+            Ok(res) => res,
+            Err(e) => {
+                // Without a base given, the last commit is missing: there is none yet.
+                r.error = Some(match (e.kind, &r.base) {
+                    (tyr_core::ErrorKind::NotFound, None) => {
+                        "no commits yet: nothing to compare with".into()
+                    }
+                    _ => e.message,
+                });
+                return r;
+            }
+        };
+        let local = |id: &str| ws.graph().by_id.get(id).copied();
+        for (change, label) in [
+            (Change::Added, "Added"),
+            (Change::Modified, "Modified"),
+            (Change::Removed, "Removed"),
+        ] {
+            let items: Vec<_> = res.changed.iter().filter(|c| c.change == change).collect();
+            if items.is_empty() {
+                continue;
+            }
+            r.rows.push(Row::Group {
+                label: label.into(),
+                count: items.len(),
+            });
+            for c in items {
+                if change != Change::Removed {
+                    r.changed.insert(c.item.id.clone());
+                }
+                r.rows.push(Row::Item {
+                    local: local(&c.item.id).filter(|_| change != Change::Removed),
+                    item: c.item.clone(),
+                    note: String::new(),
+                });
+            }
+        }
+        if !res.affected.is_empty() {
+            r.rows.push(Row::Group {
+                label: "To review again: downstream of the changes".into(),
+                count: res.affected.len(),
+            });
+            for a in res.affected {
+                r.rows.push(Row::Item {
+                    local: local(&a.item.id),
+                    note: format!("via {} ({})", a.via, a.link),
+                    item: a.item,
+                });
+            }
+        }
+        r.selected = r.first_item().unwrap_or(0);
+        r
+    }
+
+    fn first_item(&self) -> Option<usize> {
+        self.rows.iter().position(|r| matches!(r, Row::Item { .. }))
+    }
+
+    /// The number of items added, modified or removed.
+    pub fn changes(&self) -> usize {
+        let mut n = 0;
+        let mut counting = false;
+        for r in &self.rows {
+            match r {
+                Row::Group { label, .. } => counting = !label.starts_with("To review again"),
+                Row::Item { .. } if counting => n += 1,
+                Row::Item { .. } => {}
+            }
+        }
+        n
+    }
+
+    /// Move the selection by `by` rows, passing over headings.
+    pub fn step(&mut self, by: isize) {
+        let n = self.rows.len();
+        if n == 0 {
+            return;
+        }
+        let mut k = self.selected;
+        let mut left = by.unsigned_abs();
+        while left > 0 {
+            let next = if by > 0 {
+                (k + 1..n).find(|&i| matches!(self.rows[i], Row::Item { .. }))
+            } else {
+                (0..k)
+                    .rev()
+                    .find(|&i| matches!(self.rows[i], Row::Item { .. }))
+            };
+            match next {
+                Some(i) => k = i,
+                None => break,
+            }
+            left -= 1;
+        }
+        self.selected = k;
+    }
+
+    /// The selected item: its summary and its index in the project, if it is there.
+    pub fn current(&self) -> Option<(&ItemSummary, Option<usize>)> {
+        match self.rows.get(self.selected)? {
+            Row::Item { item, local, .. } => Some((item, *local)),
+            Row::Group { .. } => None,
+        }
+    }
+}

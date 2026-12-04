@@ -87,6 +87,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         Mode::Browse | Mode::Log(_) | Mode::Diff(_) => {}
         Mode::Help => draw_help(f, app, area),
         Mode::Actions(m) => draw_actions(f, area, m),
+        Mode::QuickFilter(p) => draw_picker(f, area, p),
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
@@ -142,6 +143,18 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             },
         ),
     ];
+    let mut tabs = tabs.to_vec();
+    if let Some(r) = &app.review {
+        let n = r.changes();
+        tabs.push((
+            Perspective::Review,
+            if n == 0 {
+                "3 Review".to_string()
+            } else {
+                format!("3 Review ({n})")
+            },
+        ));
+    }
     for (p, label) in tabs {
         let style = if app.perspective == p {
             Style::new()
@@ -268,15 +281,18 @@ fn mark_span(app: &App, r: tyr_core::graph::ItemRef) -> Option<Span<'static>> {
     if !r.is_local() {
         return None;
     }
-    match app.audit.mark(r.item)? {
-        audit::Mark::Error => Some(Span::styled(
-            "✗",
-            Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
-        )),
-        audit::Mark::Gap => Some(Span::styled(
-            "!",
-            Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
-        )),
+    let bold = |c: Color| Style::new().fg(c).add_modifier(Modifier::BOLD);
+    match app.audit.mark(r.item) {
+        Some(audit::Mark::Error) => Some(Span::styled("✗", bold(Color::Red))),
+        Some(audit::Mark::Gap) => Some(Span::styled("!", bold(Color::Yellow))),
+        // Changed since the Review's base, when there is nothing worse to say.
+        None => {
+            let id = &app.ws.project().items[r.item].id;
+            app.review
+                .as_ref()
+                .filter(|rv| rv.changed.contains(id))
+                .map(|_| Span::styled("~", bold(ACCENT)))
+        }
     }
 }
 
@@ -486,9 +502,90 @@ fn draw_audit(f: &mut Frame, app: &App, area: Rect) {
     f.render_stateful_widget(list, area, &mut state);
 }
 
+/// The Review pane: the items changed since the base, and those to look at again.
+fn draw_review(f: &mut Frame, app: &App, area: Rect) {
+    let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
+    let faint = Style::new().fg(Color::DarkGray);
+    let Some(r) = &app.review else {
+        return;
+    };
+    let base = r.base.as_deref().unwrap_or("the last commit");
+    let b = block(format!(" Review: changes since {base} (b) "), active);
+    if let Some(e) = &r.error {
+        let p = Paragraph::new(Line::styled(
+            format!(" {e}"),
+            Style::new().fg(Color::Yellow),
+        ))
+        .wrap(Wrap { trim: false })
+        .block(b);
+        f.render_widget(p, area);
+        return;
+    }
+    if r.rows.is_empty() {
+        let p = Paragraph::new(vec![
+            Line::styled(format!(" No item changed since {base}."), faint),
+            Line::styled(" Press b to compare with another version.", faint),
+        ])
+        .wrap(Wrap { trim: false })
+        .block(b);
+        f.render_widget(p, area);
+        return;
+    }
+    let width = (b.inner(area).width as usize).saturating_sub(1);
+    let p = app.ws.project();
+    let heading = Style::new().fg(ACCENT).add_modifier(Modifier::BOLD);
+    let lines: Vec<ListItem> = r
+        .rows
+        .iter()
+        .map(|line| match line {
+            super::review::Row::Group { label, count } => ListItem::new(row(
+                vec![Span::styled(label.clone(), heading)],
+                vec![Span::styled(count.to_string(), Style::new().fg(ACCENT))],
+                width,
+            )),
+            super::review::Row::Item { item, local, note } => {
+                let mut left = vec![Span::raw("  ")];
+                match local {
+                    Some(i) => {
+                        let it = &p.items[*i];
+                        left.extend(name_spans(item_key(p, it), it, false, false));
+                    }
+                    // Removed: as it was.
+                    None => {
+                        if let Some(k) = &item.key {
+                            left.push(Span::styled(format!("{k} "), faint));
+                        }
+                        left.push(Span::styled(item.title.clone(), faint));
+                    }
+                }
+                let right = if note.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Span::styled(note.clone(), faint)]
+                };
+                ListItem::new(row(left, right, width))
+            }
+        })
+        .collect();
+    let list = List::new(lines)
+        .block(b)
+        .highlight_style(if active {
+            Style::new()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::BOLD)
+        })
+        .highlight_symbol(if active { "▶" } else { " " });
+    let mut state = ListState::default().with_selected(Some(r.selected));
+    f.render_stateful_widget(list, area, &mut state);
+}
+
 fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
-    if app.perspective == Perspective::Audit {
-        return draw_audit(f, app, area);
+    match app.perspective {
+        Perspective::Audit => return draw_audit(f, app, area),
+        Perspective::Review => return draw_review(f, app, area),
+        Perspective::Browse => {}
     }
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let mut title = vec![
@@ -523,8 +620,8 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
     if !app.scope.is_all() {
         heads.push((" in ", app.scope.labels().join(", ")));
     }
-    if let Some(q) = &app.filter {
-        heads.push((" filter ", q.clone()));
+    if let Some(q) = app.filter_label() {
+        heads.push((" filter ", q));
     }
     let area = if heads.is_empty() || !app.tree.filtered() {
         area
@@ -1025,6 +1122,18 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ],
         };
         key_hints(keys, width)
+    } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Review {
+        key_hints(
+            &[
+                ("↑↓", "item"),
+                ("d", "diff"),
+                ("b", "base"),
+                ("enter", "to its links"),
+                ("space", "actions"),
+                ("1", "browse"),
+            ],
+            width,
+        )
     } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Audit {
         key_hints(
             &[
@@ -1059,7 +1168,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ("2", "audit"),
         ];
         if vcs {
-            keys.extend([("L", "log"), ("d", "diff")]);
+            keys.extend([("3", "review"), ("L", "log"), ("d", "diff")]);
         }
         keys.extend([
             ("a", "link"),
@@ -1254,8 +1363,13 @@ const HELP: &[(&str, &str)] = &[
   2             Audit: what check finds, grouped: errors, gaps (links a rule
                 requires and an item lacks), warnings; ↑↓ goes from problem to
                 problem with the item beside it, enter goes to its links
-                The rest of the screen and every key work the same in both.
-                ✗ marks an item with an error, ! one with a gap or warning.",
+  3             Review (with vcs: in the model): the items added, modified or
+                removed since a version (b chooses it; default: the last commit),
+                then the items downstream of them to look at again; d shows what
+                changed in the selected item
+                The rest of the screen and every key work the same in each.
+                ✗ marks an item with an error, ! one with a gap or warning,
+                ~ one changed since the Review's version.",
     ),
     (
         "Tree (left pane)",
@@ -1270,7 +1384,9 @@ const HELP: &[(&str, &str)] = &[
     (
         "Filter (CEL query, as in tyr list)",
         "\
-  f             filter the tree, e.g. type == \"sw-req\" && status == \"draft\";
+  f             filter the tree: by type, by status, items with a problem, items
+                changed, or a query you write, e.g.
+                type == \"sw-req\" && status == \"draft\";
                 matches keep the items above them as dimmed context
   F             clear the filter",
     ),

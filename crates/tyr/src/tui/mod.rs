@@ -6,6 +6,7 @@ pub mod diff;
 pub mod fuzzy;
 pub mod log;
 pub mod markdown;
+pub mod review;
 pub mod tree;
 pub mod ui;
 pub mod view;
@@ -61,6 +62,11 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
     app.fit(terminal.size()?.width);
     loop {
         terminal.draw(|f| ui::draw(f, app))?;
+        // Wake now and then to notice files changed on disk (an editor, a pull, an agent).
+        if !event::poll(std::time::Duration::from_secs(2))? {
+            app.files_changed();
+            continue;
+        }
         // Windows reports key releases too; act on presses only.
         let Event::Key(key) = event::read()? else {
             continue;
@@ -1147,6 +1153,188 @@ mod tests {
         assert!(screen(&app, 160, 30).contains("No problems."));
     }
 
+    /// <tyr-item id="e57c656d-9b42-465f-a7e6-7f60de51afb5" type="unittest">
+    /// Review, only with version control: without it there is no tab and 3 says why;
+    /// with it the tab counts the changed items, the pane lists them and those to review
+    /// again, the selection focuses each item, d shows its diff since the base, b chooses
+    /// another base, changed items are marked ~; with no commit yet it says so.
+    /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"/>
+    /// </tyr-item>
+    #[test]
+    fn review_perspective() {
+        use super::app::Perspective;
+        use super::diff::Versions;
+        // Without version control.
+        let (_d, mut app) = example();
+        assert!(app.review.is_none());
+        let s = screen(&app, 160, 30);
+        assert!(!s.lines().next().unwrap().contains("Review"), "{s}");
+        assert!(!footer(&app, 200, 30).contains("3 review"));
+        app.handle_key(key(KeyCode::Char('3')));
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert!(
+            app.status.contains("needs version control"),
+            "{}",
+            app.status
+        );
+
+        // With version control: SYS-BRK-1 changed in "Second", and again uncommitted.
+        let Some((d, mut app)) = with_history() else {
+            return;
+        };
+        let head = screen(&app, 160, 30).lines().next().unwrap().to_string();
+        assert!(head.contains("3 Review (1)"), "{head}");
+        assert!(footer(&app, 200, 30).contains("3 review"));
+        app.handle_key(key(KeyCode::Char('3')));
+        assert_eq!(app.perspective, Perspective::Review);
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        let s = screen(&app, 160, 30);
+        assert!(
+            s.contains("Review: changes since the last commit (b)"),
+            "{s}"
+        );
+        assert!(
+            s.contains("Modified") && s.contains("To review again"),
+            "{s}"
+        );
+        assert!(s.contains("via SYS-BRK-1 (refines)"), "{s}");
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(focused_key(&app), "SW-BRK-1");
+        // The changed item is marked ~ in the lists.
+        let s = screen(&app, 200, 30);
+        let up = s
+            .lines()
+            .find(|l| l.contains("SYS-BRK-1 Brake on"))
+            .unwrap();
+        assert!(up.trim_end().ends_with("~│") || up.contains(" ~"), "{s}");
+        // d: what changed in the item since the base.
+        app.handle_key(key(KeyCode::Home));
+        assert_eq!(app.handle_key(key(KeyCode::Char('d'))), Action::Load);
+        app.load();
+        assert_eq!(diff_of(&app).versions, Versions::WorkingTree);
+        app.handle_key(key(KeyCode::Esc));
+        assert_eq!(app.perspective, Perspective::Review, "back where it was");
+
+        // b: since the first commit, both commits' changes count.
+        app.handle_key(key(KeyCode::Char('b')));
+        answer(&mut app, "HEAD~1");
+        assert!(
+            app.status.contains("1 item changed since HEAD~1"),
+            "{}",
+            app.status
+        );
+        assert!(screen(&app, 160, 30).contains("changes since HEAD~1"));
+        app.handle_key(key(KeyCode::Char('d')));
+        app.load();
+        assert_eq!(
+            diff_of(&app).versions,
+            Versions::Range {
+                base: "HEAD~1".into(),
+                head: None
+            }
+        );
+        app.handle_key(key(KeyCode::Esc));
+        app.handle_key(key(KeyCode::Char('b')));
+        answer(&mut app, "nope");
+        assert!(app.status.contains("unknown revision"), "{}", app.status);
+        assert!(
+            screen(&app, 160, 30).contains("changes since HEAD~1"),
+            "kept"
+        );
+
+        // A repository without a commit yet.
+        let _ = d;
+        let (e, _) = example();
+        let p = e.path();
+        let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+        std::fs::write(p.join("tyr-model.yaml"), model + "vcs: git\n").unwrap();
+        assert!(git(p, &["init", "-q"]));
+        let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, None).unwrap();
+        app.handle_key(key(KeyCode::Char('3')));
+        assert!(screen(&app, 160, 30).contains("no commits yet"));
+    }
+
+    /// <tyr-item id="18e80b7f-a5fc-4f62-b6f3-c31be122ec78" type="unittest">
+    /// Quick filters: f offers a query, types and statuses with counts, items with a
+    /// problem and items changed; each filters the tree, which says by what; the filter is
+    /// removed from the same list. Files changed on disk are rescanned, and nothing happens
+    /// while a dialog is open or nothing changed.
+    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"/>
+    /// </tyr-item>
+    #[test]
+    fn quick_filters_and_rescan() {
+        let (d, mut app) = broken();
+        let pick = |app: &mut App, text: &str| {
+            app.handle_key(key(KeyCode::Char('f')));
+            assert!(matches!(app.mode, Mode::QuickFilter(_)));
+            typed(app, text);
+            app.handle_key(key(KeyCode::Enter));
+        };
+        app.handle_key(key(KeyCode::Char('f')));
+        let Mode::QuickFilter(p) = &app.mode else {
+            panic!()
+        };
+        let labels: Vec<&str> = p.options.iter().map(|o| o.label.as_str()).collect();
+        assert!(labels[0].starts_with("Write a query"), "{labels:?}");
+        assert!(labels.contains(&"Items with a problem (2)"), "{labels:?}");
+        assert!(labels.contains(&"Type: sw_req (2)"), "{labels:?}");
+        assert!(labels.contains(&"status: draft (1)"), "{labels:?}");
+        assert!(
+            !labels.iter().any(|l| l.starts_with("Changed")),
+            "no vcs: {labels:?}"
+        );
+        assert!(!labels.contains(&"Remove the filter"));
+        app.handle_key(key(KeyCode::Esc));
+
+        pick(&mut app, "problem");
+        assert_eq!(app.tree.match_count(), Some(2));
+        assert!(screen(&app, 160, 30).contains("filter items with a problem"));
+        pick(&mut app, "Type: sw");
+        assert_eq!(app.filter.as_deref(), Some("type == \"sw_req\""));
+        assert!(app.quick.is_none());
+        assert_eq!(app.tree.match_count(), Some(2));
+        pick(&mut app, "status: draft");
+        assert_eq!(app.tree.match_count(), Some(1));
+        pick(&mut app, "Remove");
+        assert!(app.filter.is_none() && app.tree.match_count().is_none());
+        pick(&mut app, "Write");
+        assert!(matches!(app.mode, Mode::Filter(_)));
+        app.handle_key(key(KeyCode::Esc));
+
+        // Files changed on disk: rescanned when no dialog is open.
+        assert!(!app.files_changed(), "nothing changed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let sys = d.path().join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&sys)
+            .unwrap()
+            .replace("status=\"maybe\"", "status=\"review\"");
+        std::fs::write(&sys, text).unwrap();
+        // Make sure the time stamp moves, also on coarse file systems.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&sys)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        app.handle_key(key(KeyCode::Char('?')));
+        assert!(!app.files_changed(), "not while a dialog is open");
+        app.handle_key(key(KeyCode::Char('x')));
+        assert!(app.files_changed());
+        assert_eq!(app.status, "files changed on disk: rescanned");
+        assert_eq!(app.audit.count(super::audit::Kind::Error), 0);
+        assert!(!app.files_changed(), "once");
+
+        // With version control, items changed can be picked.
+        let Some((_e, mut app)) = with_history() else {
+            return;
+        };
+        pick(&mut app, "Changed since");
+        assert_eq!(app.tree.match_count(), Some(1));
+        assert!(screen(&app, 160, 30).contains("filter changed since the last commit"));
+    }
+
     fn focused_key(app: &App) -> String {
         let s = app.ws.summary_ref(app.focus.unwrap());
         s.key.unwrap_or(s.title)
@@ -1665,6 +1853,8 @@ mod tests {
         let (_d, mut app) = example();
         let all = tree_labels(&app).len();
         app.handle_key(key(KeyCode::Char('f')));
+        // The first quick filter: write a query.
+        app.handle_key(key(KeyCode::Enter));
         typed(&mut app, "type == \"sw_req\" && key == \"SW-BRK-2\"");
         app.handle_key(key(KeyCode::Enter));
         assert!(matches!(app.mode, Mode::Browse));
@@ -1690,6 +1880,8 @@ mod tests {
 
         // A broken query keeps the prompt open with the error; Esc leaves the filter as is.
         app.handle_key(key(KeyCode::Char('f')));
+        // The first quick filter: write a query.
+        app.handle_key(key(KeyCode::Enter));
         typed(&mut app, " &&");
         app.handle_key(key(KeyCode::Enter));
         match &app.mode {
@@ -1706,6 +1898,8 @@ mod tests {
 
         // A query with no matches says so.
         app.handle_key(key(KeyCode::Char('f')));
+        // The first quick filter: write a query.
+        app.handle_key(key(KeyCode::Enter));
         app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
         typed(&mut app, "key == \"nope\"");
         app.handle_key(key(KeyCode::Enter));
@@ -1714,6 +1908,8 @@ mod tests {
 
         // ↑ recalls earlier queries, newest first.
         app.handle_key(key(KeyCode::Char('f')));
+        // The first quick filter: write a query.
+        app.handle_key(key(KeyCode::Enter));
         app.handle_key(key(KeyCode::Up));
         app.handle_key(key(KeyCode::Up));
         match &app.mode {
