@@ -29,8 +29,8 @@ vcs: none
 #     extensions: [.cpp, .cc, .h]
 #     comment: "///"         # comment style of new items (default: as in the file, else //)
 #   - name: markdown
-#     tags: hidden           # write plain tags instead of `code spans` that GitLab and
-#                            # GitHub show when rendering (default: visible)
+#     tags: hidden           # write plain tags, hidden when GitLab and GitHub render the
+#                            # file (default: fenced, in ```xml tyr blocks they show)
 
 # Reusable field types: string, int, float, bool, enum, pattern.
 field_types:

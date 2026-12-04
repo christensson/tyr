@@ -160,7 +160,7 @@ impl Format for CommentFormat {
     }
 
     fn views(&self, text: &str) -> Views {
-        markdown_views(comments_only(&self.spec, text), usize::MAX)
+        markdown_views(comments_only(&self.spec, text), usize::MAX, false)
     }
 
     fn comments(&self) -> Option<&CommentSpec> {

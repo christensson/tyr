@@ -190,6 +190,92 @@ fn edits_round_trip_in_every_format() {
     assert!(runs >= 40, "{runs}");
 }
 
+/// <tyr-item id="09a4d77a-6b1d-4b03-808e-33c5e4ecc487" type="unittest">
+/// In Markdown, with `tags: fenced` and `tags: hidden`, create, create after, unlink and link
+/// round-trip with CRLF kept, write the tags in the model's style, and leave `check` clean.
+/// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"/>
+/// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+/// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+/// </tyr-item>
+#[test]
+fn markdown_edits_round_trip_in_both_tag_styles() {
+    for style in ["fenced", "hidden"] {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        let text = MODEL.replace(
+            "files:\n",
+            &format!("files:\n  - {{name: markdown, tags: {style}}}\n"),
+        );
+        std::fs::write(dir.join("tyr-model.yaml"), text).unwrap();
+        let req = op(
+            dir,
+            "create",
+            json!({"type": "req", "file": "r.md", "title": "R"}),
+        )
+        .unwrap();
+        let req = req["id"].as_str().unwrap().to_string();
+        let path = dir.join("i.md");
+        std::fs::write(&path, "# Impl\r\n\r\nIntro.\r\n").unwrap();
+        let created = op(
+            dir,
+            "create",
+            json!({"type": "impl", "file": "i.md", "title": "T", "link": [format!("implements={req}")]}),
+        )
+        .unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        let after_create = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !after_create.replace("\r\n", "").contains('\n'),
+            "{style}: CRLF kept"
+        );
+        let line = created["line"].as_u64().unwrap() as usize;
+        assert!(
+            after_create
+                .lines()
+                .nth(line - 1)
+                .unwrap()
+                .starts_with("<tyr-item id="),
+            "{style}"
+        );
+        assert_eq!(
+            after_create.contains("```xml tyr"),
+            style == "fenced",
+            "{style}: {after_create}"
+        );
+        assert!(!after_create.contains("`<"), "{style}: no code spans");
+        let after = op(
+            dir,
+            "create",
+            json!({"type": "impl", "after": id, "title": "U"}),
+        )
+        .unwrap();
+        let show = op(dir, "show", json!({"item": after["id"]})).unwrap();
+        assert_eq!(show["title"], "U", "{style}");
+        let check = op(dir, "check", json!({})).unwrap();
+        assert_eq!(check["ok"], true, "{style}: {check}");
+        assert_eq!(check["warnings"], 0, "{style}: {check}");
+        std::fs::write(&path, &after_create).unwrap();
+        let show = op(dir, "show", json!({"item": id})).unwrap();
+        assert_eq!(show["title"], "T", "{style}: {after_create}");
+        assert!(
+            show["data"].as_str().unwrap().starts_with("### T\n"),
+            "{style}: {show}"
+        );
+        let link = json!({"from": id, "to": req});
+        op(dir, "unlink", link.clone()).unwrap();
+        assert!(
+            !std::fs::read_to_string(&path).unwrap().contains(&req),
+            "{style}"
+        );
+        op(dir, "link", link).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            after_create,
+            "{style}"
+        );
+    }
+}
+
 fn round_trip(dir: &Path, what: &str, f: &dyn Format, ext: &str, style: &CommentStyle) {
     let req = op(
         dir,

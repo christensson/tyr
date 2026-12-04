@@ -1,51 +1,58 @@
 # Software requirements: file formats
 
-`<tyr-item id="0781995f-0aa2-4c75-9b0b-b27dac824628" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="0781995f-0aa2-4c75-9b0b-b27dac824628" type="sw-req" status="implemented">
+```
 
 ### One format interface
 
 tyr shall read and write every file format through one interface that gives the file's scan and data views, byte-aligned with the file, and how new tags are laid out; every registered format shall pass the same conformance tests (offsets and line endings kept, tags in comments found and in string literals ignored, edits round-trip).
 
-`<tyr-field name="key">SW-FMT-1</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-FMT-1</tyr-field>
+<tyr-link type="refines" target="7b99f779-e7f9-415f-bc23-00e01d848a05"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="7b99f779-e7f9-415f-bc23-00e01d848a05"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="987ccdba-1c4d-4dc8-a183-51b9bbe9833f" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="987ccdba-1c4d-4dc8-a183-51b9bbe9833f" type="sw-req" status="implemented">
+```
 
 ### Built-in comment languages
 
 tyr shall have built-in comment formats for markdown, cpp, c, py, js, ts, rust, java, go, csharp, kotlin, swift, shell, yaml, toml, sql and lua, each defined by its comment markers and string-literal rules.
 
-`<tyr-field name="key">SW-FMT-2</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-FMT-2</tyr-field>
+<tyr-link type="refines" target="7b99f779-e7f9-415f-bc23-00e01d848a05"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="7b99f779-e7f9-415f-bc23-00e01d848a05"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="48fc231b-f20e-4fac-aa00-41744680c545" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="48fc231b-f20e-4fac-aa00-41744680c545" type="sw-req" status="implemented">
+```
 
 ### Comment formats declared in the model
 
 A file type in the model shall be able to declare a comment format with `comments:` (line markers, block marker pairs, quote characters), instead of `syntax:`; tyr shall read and write items in such files, and report a model error for an invalid declaration.
 
-`<tyr-field name="key">SW-FMT-3</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-FMT-3</tyr-field>
+<tyr-link type="refines" target="7b99f779-e7f9-415f-bc23-00e01d848a05"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="7b99f779-e7f9-415f-bc23-00e01d848a05"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="77f37c01-2445-45ce-874b-d3bd59ce5253" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="77f37c01-2445-45ce-874b-d3bd59ce5253" type="sw-req" status="implemented">
+```
 
 ### Comment style of new items
 
 tyr shall write new items into every comment format, in line comments (`//`, `///`, `#`) or in a block comment (`/* … */`, with ` * ` continuation lines where the language uses them). The style shall be, in this order: the one a file type sets with `comment:` in the model; else the style of the items already in the file (the anchor item, or the file's last item); else the format's primary style, which is its first line comment. Inside a block comment that stays open after the anchor item, a new item shall continue that comment. Comment markers, doc-comment markers and continuation stars shall not be part of an item's text.
 
-`<tyr-field name="key">SW-FMT-4</tyr-field>`
-
-`<tyr-link type="refines" target="7b99f779-e7f9-415f-bc23-00e01d848a05"/>`
-
-`<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>`
-
-`</tyr-item>`
+```xml tyr
+<tyr-field name="key">SW-FMT-4</tyr-field>
+<tyr-link type="refines" target="7b99f779-e7f9-415f-bc23-00e01d848a05"/>
+<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
+</tyr-item>
+```

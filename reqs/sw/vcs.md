@@ -1,49 +1,57 @@
 # Software requirements: version control
 
-`<tyr-item id="b3159d90-1ad6-4bfe-b206-039018dfd8c8" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="b3159d90-1ad6-4bfe-b206-039018dfd8c8" type="sw-req" status="implemented">
+```
 
 ### Version control in the model
 
 tyr shall use version control only when the model sets `vcs: git`, shall work without it otherwise, and `tyr init` shall set `vcs: git` when the project directory is inside a git repository.
 
-`<tyr-field name="key">SW-VCS-1</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-VCS-1</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="3f17f373-2016-43c0-b2c0-37ca165fcff6" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="3f17f373-2016-43c0-b2c0-37ca165fcff6" type="sw-req" status="implemented">
+```
 
 ### Impact of a change
 
 `tyr impact` shall list the items added, modified (a changed line inside the item, or moved to another file) or removed between two versions, by default the last commit and the working tree including files not committed yet, limited to paths when given, and every item downstream of them or linking to a removed one, nearest first.
 
-`<tyr-field name="key">SW-VCS-2</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-VCS-2</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="913dddf3-1468-464f-b49e-7a8fe91f86e2" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="913dddf3-1468-464f-b49e-7a8fe91f86e2" type="sw-req" status="implemented">
+```
 
 ### History of an item
 
 `tyr log` shall list the commits that changed an item, newest first, following the item by its tags when lines above it move, and shall say when the item has uncommitted changes.
 
-`<tyr-field name="key">SW-VCS-3</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-VCS-3</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="9ec8ab73-e917-4fb4-9e1f-05e3c0e289a9" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="9ec8ab73-e917-4fb4-9e1f-05e3c0e289a9" type="sw-req" status="implemented">
+```
 
 ### Clear errors without version control
 
 `impact` and `log` shall fail with a not-allowed error that says how to set `vcs:` when the model has none or the project is not in such a repository, and with a not-found error when the program cannot be run.
 
-`<tyr-field name="key">SW-VCS-4</tyr-field>`
-
-`<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>`
-
-`</tyr-item>`
+```xml tyr
+<tyr-field name="key">SW-VCS-4</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```

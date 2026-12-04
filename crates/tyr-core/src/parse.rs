@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use crate::diagnostic::Code;
 use crate::formats::{Views, clean_block};
+use crate::model::WrittenStyle;
 
 #[derive(Debug, Clone)]
 pub struct RawLink {
@@ -47,8 +48,25 @@ impl RawItem {
     }
 
     /// Whether the item is written with visible tags (its open tag is a `code span`).
-    pub fn visible(&self, text: &str) -> bool {
-        text[..self.open.start].ends_with('`')
+    /// How the item's tags are written: in tag blocks, as code spans, plain, or mixed.
+    /// `views` are the file's views (for its tag blocks).
+    pub fn written_style(&self, text: &str, views: &Views) -> WrittenStyle {
+        let mut style = None;
+        for r in self.tag_spans() {
+            let s = if views.in_tag_block(r.start) {
+                WrittenStyle::Fenced
+            } else if text[..r.start].ends_with('`') {
+                WrittenStyle::Spans
+            } else {
+                WrittenStyle::Hidden
+            };
+            match style {
+                None => style = Some(s),
+                Some(prev) if prev != s => return WrittenStyle::Mixed,
+                _ => {}
+            }
+        }
+        style.unwrap_or(WrittenStyle::Hidden)
     }
 
     /// The tag spans of the item: open tag, fields, links and close tag, in file order.
@@ -505,23 +523,46 @@ Some text with <b>html</b> and a < b.
     }
 
     /// <tyr-item id="88431bc0-565f-4199-9c15-b95c7a1ce76d" type="unittest">
-    /// Visible and plain tags parse to the same item.
+    /// Fenced, code-span and plain tags parse to the same item, and the style is told apart.
     /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
     /// </tyr-item>
     #[test]
-    fn visible_and_hidden_tags_parse_alike() {
+    fn fenced_spans_and_hidden_tags_parse_alike() {
         let hidden = "<tyr-item id=\"a\" type=\"r\" x=\"1\">\n\n### Title\n\nText.\n\n<tyr-field name=\"key\">K-1</tyr-field>\n<tyr-link type=\"refines\" target=\"b\"/>\n\n</tyr-item>\n";
-        let visible = "`<tyr-item id=\"a\" type=\"r\" x=\"1\">`\n\n### Title\n\nText.\n\n`<tyr-field name=\"key\">K-1</tyr-field>`\n\n`<tyr-link type=\"refines\" target=\"b\"/>`\n\n`</tyr-item>`\n";
-        let (h, v) = (p("markdown", hidden), p("markdown", visible));
-        assert!(h.issues.is_empty() && v.issues.is_empty());
-        let (h, v) = (&h.items[0], &v.items[0]);
-        assert_eq!(h.attrs, v.attrs);
-        assert_eq!(h.data, v.data);
-        assert_eq!(v.data, "### Title\n\nText.");
-        assert_eq!(v.fields[0].value, "K-1");
-        assert_eq!(v.links[0].target.as_deref(), Some("b"));
-        assert!(!h.visible(hidden) && v.visible(visible));
-        assert!(h.convertible(hidden) && v.convertible(visible));
+        let spans = "`<tyr-item id=\"a\" type=\"r\" x=\"1\">`\n\n### Title\n\nText.\n\n`<tyr-field name=\"key\">K-1</tyr-field>`\n\n`<tyr-link type=\"refines\" target=\"b\"/>`\n\n`</tyr-item>`\n";
+        let fenced = "```xml tyr\n<tyr-item id=\"a\" type=\"r\" x=\"1\">\n```\n\n### Title\n\nText.\n\n```xml tyr\n<tyr-field name=\"key\">K-1</tyr-field>\n<tyr-link type=\"refines\" target=\"b\"/>\n</tyr-item>\n```\n";
+        let views = |t: &str| crate::formats::views("markdown", t);
+        let mut styles = Vec::new();
+        for t in [hidden, spans, fenced] {
+            let r = p("markdown", t);
+            assert!(r.issues.is_empty(), "{:?}", r.issues);
+            let it = &r.items[0];
+            assert_eq!(it.attrs[2], ("x".to_string(), "1".to_string()));
+            assert_eq!(it.data, "### Title\n\nText.", "{t}");
+            assert_eq!(it.fields[0].value, "K-1");
+            assert_eq!(it.links[0].target.as_deref(), Some("b"));
+            assert!(it.convertible(t));
+            styles.push(it.written_style(t, &views(t)));
+        }
+        assert_eq!(
+            styles,
+            [
+                WrittenStyle::Hidden,
+                WrittenStyle::Spans,
+                WrittenStyle::Fenced
+            ]
+        );
+        // A mix of styles in one item.
+        let mixed = fenced.replace(
+            "```xml tyr\n<tyr-item id=\"a\" type=\"r\" x=\"1\">\n```",
+            "`<tyr-item id=\"a\" type=\"r\" x=\"1\">`",
+        );
+        let r = p("markdown", &mixed);
+        assert_eq!(
+            r.items[0].written_style(&mixed, &views(&mixed)),
+            WrittenStyle::Mixed
+        );
     }
 
     /// <tyr-item id="3d14ca37-ae95-44f4-bc09-83f5abd6532a" type="unittest">

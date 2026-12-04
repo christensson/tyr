@@ -3,192 +3,249 @@
 What users of tyr need from it. Each is refined into software requirements under
 [reqs/sw](../sw/); `tyr trace STK-1 --down` shows how.
 
-`<tyr-item id="8d410291-9ddc-4162-81ee-253e15455d05" type="stakeholder-req" priority="must">`
+```xml tyr
+<tyr-item id="8d410291-9ddc-4162-81ee-253e15455d05" type="stakeholder-req" priority="must">
+```
 
 ### Requirements as plain text
 
 As a developer, I need requirements kept as plain text files in a directory tree next to the code, so that they are reviewed, versioned and branched with it. The tool must not depend on any version control system.
 
-`<tyr-field name="key">STK-1</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-1</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="7c68df1d-fe11-4310-8201-ef50f4e48e35" type="stakeholder-req" priority="must">`
+```xml tyr
+<tyr-item id="7c68df1d-fe11-4310-8201-ef50f4e48e35" type="stakeholder-req" priority="must">
+```
 
 ### Project-defined information model
 
 As a project lead, I need to define which item types, link types, typed fields and file types my project uses, so that requirements follow our process rather than the tool's.
 
-`<tyr-field name="key">STK-2</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-2</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="909cbe54-5fcc-400a-889b-a514d2688fec" type="stakeholder-req" priority="must">`
+```xml tyr
+<tyr-item id="909cbe54-5fcc-400a-889b-a514d2688fec" type="stakeholder-req" priority="must">
+```
 
 ### Items in documents and in code
 
-As a developer, I need to write items in Markdown documents and in source-code comments, so that tests and code can carry their own trace information.
+As a developer, I need to write items in Markdown documents and in source-code comments, so that tests and code can carry their own trace information, and so that rendered Markdown shows the tags of an item together, apart from its text.
 
-`<tyr-field name="key">STK-3</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-3</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1" type="stakeholder-req" priority="must">`
+```xml tyr
+<tyr-item id="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1" type="stakeholder-req" priority="must">
+```
 
 ### Consistency and coverage checks
 
 As a quality engineer, I need the tool to check every item against the model and report missing traces, so that gaps are found before a release and can be gated in CI.
 
-`<tyr-field name="key">STK-4</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-4</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="674845e2-4c38-4bb7-931f-958517e1ea45" type="stakeholder-req" priority="must">`
+```xml tyr
+<tyr-item id="674845e2-4c38-4bb7-931f-958517e1ea45" type="stakeholder-req" priority="must">
+```
 
 ### Find, query and trace
 
 As an engineer, I need to find items by type, field values, text and relations, and to follow traces upstream and downstream, so that I can answer impact and coverage questions.
 
-`<tyr-field name="key">STK-5</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-5</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="ccc039ea-499d-4a31-930f-4c00d32f008a" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="ccc039ea-499d-4a31-930f-4c00d32f008a" type="stakeholder-req" priority="should">
+```
 
 ### Author items from templates
 
 As a requirements author, I need new items created from per-type templates with ids assigned for me, so that items are consistent and I never hand-write ids.
 
-`<tyr-field name="key">STK-6</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-6</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="d739c7d3-d42f-422d-ad67-923035ecc220" type="stakeholder-req" priority="must">`
+```xml tyr
+<tyr-item id="d739c7d3-d42f-422d-ad67-923035ecc220" type="stakeholder-req" priority="must">
+```
 
 ### Safe link maintenance
 
 As a requirements author, I need to add and remove links between items with the model enforced, without the tool disturbing the rest of the file.
 
-`<tyr-field name="key">STK-7</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-7</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="af979238-beb2-4673-84dc-cd7b065ad57a" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="af979238-beb2-4673-84dc-cd7b065ad57a" type="stakeholder-req" priority="should">
+```
 
 ### Interactive browsing
 
 As an engineer, I need an interactive terminal view to see the whole project as a tree, walk traces, search items, read their text, and create and link items, so that I can explore a project without composing queries.
 
-`<tyr-field name="key">STK-8</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-8</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="40883d24-fb3c-4280-aba0-78cd400d3a38" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="40883d24-fb3c-4280-aba0-78cd400d3a38" type="stakeholder-req" priority="should">
+```
 
 ### AI assistant access
 
 As a developer using an AI assistant, I need the tool's commands available to the assistant over MCP, with a read-only mode, so that it can analyse and, when allowed, edit requirements.
 
-`<tyr-field name="key">STK-9</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-9</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="aed44a15-5f40-4c70-bbe5-7dda0442dee5" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="aed44a15-5f40-4c70-bbe5-7dda0442dee5" type="stakeholder-req" priority="should">
+```
 
 ### Scriptable and convenient command line
 
 As a developer, I need machine-readable output for scripts and CI, and tab completion of commands, types and items, so that the tool is fast to use by hand and by machine.
 
-`<tyr-field name="key">STK-10</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-10</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="109e6501-506e-4302-8bc1-c8d47aaefb21" type="stakeholder-req" priority="must">`
+```xml tyr
+<tyr-item id="109e6501-506e-4302-8bc1-c8d47aaefb21" type="stakeholder-req" priority="must">
+```
 
 ### Linux, macOS and Windows
 
 As a team member, I need the tool to work the same on Linux, macOS and Windows, so that everyone in a mixed team can use it on the same repository.
 
-`<tyr-field name="key">STK-11</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-11</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="395de277-7eab-4559-88c5-5ad8f7e91057" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="395de277-7eab-4559-88c5-5ad8f7e91057" type="stakeholder-req" priority="should">
+```
 
 ### New frontends without changing the core
 
 As a maintainer, I need the requirements data available to new kinds of clients, such as a REST service or another user interface, through one library interface, so that a new frontend is added without changing how requirements are read, checked or edited.
 
-`<tyr-field name="key">STK-12</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-12</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="7b99f779-e7f9-415f-bc23-00e01d848a05" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="7b99f779-e7f9-415f-bc23-00e01d848a05" type="stakeholder-req" priority="should">
+```
 
 ### New file formats without changing the core
 
 As a team member, I need requirements in the file formats my project uses, including languages tyr does not know yet, so that adding a format is a small, local change (a line of model configuration, or one format in the code) rather than a change to how items are read, checked and edited.
 
-`<tyr-field name="key">STK-13</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-13</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="acc761f7-21e4-4b98-8df6-4fffcbc03e47" type="stakeholder-req" priority="could">`
+```xml tyr
+<tyr-item id="acc761f7-21e4-4b98-8df6-4fffcbc03e47" type="stakeholder-req" priority="could">
+```
 
 ### Visible performance
 
 As a team member with a large repository, I need to see how long the tool takes to read and index the project, so that I can judge whether it is fast enough to run on every save and in CI, and notice when it gets slower.
 
-`<tyr-field name="key">STK-14</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-14</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="c3e1e257-7392-40df-9d7b-b79eeb3b70c8" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="c3e1e257-7392-40df-9d7b-b79eeb3b70c8" type="stakeholder-req" priority="should">
+```
 
 ### Requirements worded as obligations
 
 As a quality engineer, I need the tool to flag requirements that are not worded as obligations (no shall, should or must, or no title), with the words configurable per item type, so that vague statements are found before review and the check can gate CI.
 
-`<tyr-field name="key">STK-15</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-15</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="1c844f94-13c8-4104-8dc8-6e7737e0a6d1" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="1c844f94-13c8-4104-8dc8-6e7737e0a6d1" type="stakeholder-req" priority="should">
+```
 
 ### Work on one part of a project
 
 As an engineer working in one area of a large project, I need to list, count and check only the items in a directory or file, from wherever I am in the project, so that I see what concerns my part (and can gate a commit on the files it touches) while links to the rest of the project still count.
 
-`<tyr-field name="key">STK-16</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-16</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="d3b1b04c-5c19-47d1-92fd-4309759e8c53" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="d3b1b04c-5c19-47d1-92fd-4309759e8c53" type="stakeholder-req" priority="should">
+```
 
 ### Edit items in my own editor
 
 As an engineer, I need tyr to open an item in the editor I use, at the line where the item starts, from the command line and from the terminal UI, on Linux, macOS, Windows and WSL, so that writing the text of a requirement happens where I am fastest.
 
-`<tyr-field name="key">STK-17</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-17</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="e7cc73b7-6fb0-4eee-b8bf-de1466866a31" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="e7cc73b7-6fb0-4eee-b8bf-de1466866a31" type="stakeholder-req" priority="should">
+```
 
 ### Know what a change affects
 
 As an engineer changing requirements or tests, I need to see which items a change added, modified or removed and every item that depends on them, and the history of one item, so that I know what to review again. Projects that keep their requirements outside version control must still work.
 
-`<tyr-field name="key">STK-18</tyr-field>`
+```xml tyr
+<tyr-field name="key">STK-18</tyr-field>
+</tyr-item>
+```
 
-`</tyr-item>`
-
-`<tyr-item id="71c12c16-0c9c-4ca2-a4a9-cf2666f8a773" type="stakeholder-req" priority="should">`
+```xml tyr
+<tyr-item id="71c12c16-0c9c-4ca2-a4a9-cf2666f8a773" type="stakeholder-req" priority="should">
+```
 
 ### Retire requirements without deleting them
 
 As a requirements engineer, I need to retire an item while keeping its text, key and links, so that its history and references stay valid and its key is never reused, while everyday listings, counts and coverage only show the items that still apply.
 
-`<tyr-field name="key">STK-19</tyr-field>`
-
-`</tyr-item>`
+```xml tyr
+<tyr-field name="key">STK-19</tyr-field>
+</tyr-item>
+```

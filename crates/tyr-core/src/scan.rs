@@ -1,6 +1,7 @@
 //! Walk the project, parse every relevant file and build the item list.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -9,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
-use crate::model::{MODEL_NAMES, Model};
+use crate::model::{MODEL_NAMES, Model, WrittenStyle};
 use crate::parse::{self, RawItem};
 
 #[derive(Debug, Clone, Serialize)]
@@ -60,9 +61,9 @@ pub struct Item {
     pub data: String,
     pub title: String,
     pub terminated: bool,
-    /// For a Markdown item whose tags can be rewritten: whether they are visible (code
-    /// spans) rather than plain. `None` for other items.
-    pub visible_tags: Option<bool>,
+    /// For a Markdown item whose tags can be rewritten: how they are written. `None` for
+    /// other items.
+    pub tag_style: Option<WrittenStyle>,
     /// Shortest unique prefix of the id (at least 8 characters), set after the scan.
     pub short: String,
 }
@@ -277,9 +278,40 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             title,
             terminated: raw.close.is_some(),
             // Only Markdown items have a tag style; check.rs compares it with the model.
-            visible_tags: (ft.is_markdown() && raw.convertible(text)).then(|| raw.visible(text)),
+            tag_style: (ft.is_markdown() && raw.convertible(text))
+                .then(|| raw.written_style(text, &views)),
             short: String::new(),
         });
+    }
+    // Only tags belong in an `xml tyr` block: report the first other text in each.
+    let tags: Vec<Range<usize>> = parsed.items.iter().flat_map(|r| r.tag_spans()).collect();
+    for block in &views.tag_blocks {
+        let mut pos = block.start;
+        let stray = loop {
+            let next = tags
+                .iter()
+                .filter(|t| t.end > pos && t.start < block.end)
+                .min_by_key(|t| t.start);
+            let gap_end = next.map_or(block.end, |t| t.start.max(pos));
+            if let Some(o) = text[pos..gap_end].find(|c: char| !c.is_whitespace()) {
+                break Some(pos + o);
+            }
+            match next {
+                Some(t) => pos = t.end.max(pos),
+                None => break None,
+            }
+        };
+        if let Some(o) = stray {
+            let (line, col) = idx.pos(text, o);
+            diagnostics.push(Diagnostic {
+                file: rel.to_string(),
+                line,
+                col,
+                severity: Severity::Warning,
+                code: Code::TextInTagBlock,
+                message: "only tyr tags belong in an ```xml tyr block; rendered Markdown shows this text as code".into(),
+            });
+        }
     }
     Some(FileScan {
         items,

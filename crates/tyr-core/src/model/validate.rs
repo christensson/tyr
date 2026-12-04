@@ -249,11 +249,12 @@ impl Model {
                 Some(_) if !format.layout().markdown => {
                     bail!(Model, "files '{}': 'tags' only applies to markdown", f.name)
                 }
-                Some("visible") => TagStyle::Visible,
+                // `visible` is the name from before fenced tags, which replaced code spans.
+                Some("fenced" | "visible") => TagStyle::Fenced,
                 Some("hidden") => TagStyle::Hidden,
                 Some(other) => bail!(
                     Model,
-                    "files '{}': unknown tags '{other}' (expected visible or hidden)",
+                    "files '{}': unknown tags '{other}' (expected fenced or hidden)",
                     f.name
                 ),
             };

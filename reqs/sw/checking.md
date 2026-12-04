@@ -1,89 +1,101 @@
 # Software requirements: checking
 
-`<tyr-item id="4501c9cd-14c4-4059-952f-e9c84516d537" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="4501c9cd-14c4-4059-952f-e9c84516d537" type="sw-req" status="implemented">
+```
 
 ### Validation
 
 `tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors.
 
-`<tyr-field name="key">SW-CHECK-1</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CHECK-1</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe" type="sw-req" status="implemented">
+```
 
 ### Assign missing ids
 
 `tyr check --fix` shall give every item without an id a new UUIDv4 before checking.
 
-`<tyr-field name="key">SW-CHECK-2</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CHECK-2</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="164b5713-a9c1-40d3-a3e1-5405c81ffa03" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="164b5713-a9c1-40d3-a3e1-5405c81ffa03" type="sw-req" status="implemented">
+```
 
 ### Coverage statistics
 
 `tyr stats` shall report item and link counts per type and, for every required-link rule, the share of items that satisfy it and the items that do not.
 
-`<tyr-field name="key">SW-CHECK-3</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CHECK-3</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="eaecbcee-e22d-431b-8830-4f63abd2814f" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="eaecbcee-e22d-431b-8830-4f63abd2814f" type="sw-req" status="implemented">
+```
 
 ### Tag style check and rewrite
 
-`tyr check` shall warn about Markdown items whose tags are not in the style the model asks for, and `tyr check --fix` shall rewrite them in that style without changing any item's id, fields, links or text.
+`tyr check` shall warn about Markdown items whose tags are not in the style the model asks for, including items written as code spans or in a mix of styles, and `tyr check --fix` shall rewrite them in that style without changing any item's id, fields, links or text.
 
-`<tyr-field name="key">SW-CHECK-4</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CHECK-4</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>`
-
-`<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="5fdfffaf-15fb-4009-a19d-654e1d2aed0f" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="5fdfffaf-15fb-4009-a19d-654e1d2aed0f" type="sw-req" status="implemented">
+```
 
 ### Documented diagnostic codes
 
 Every diagnostic shall carry a stable code (such as `dangling-link`) that scripts may match on, and `docs/diagnostics.md` shall list every code with a one-sentence explanation.
 
-`<tyr-field name="key">SW-CHECK-5</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CHECK-5</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="6585ef0e-aa78-43b8-b446-bbe3e3dd481a" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="6585ef0e-aa78-43b8-b446-bbe3e3dd481a" type="sw-req" status="implemented">
+```
 
 ### Load time in statistics
 
 `tyr stats` shall report how long loading the project took, in total and per phase (finding and validating the model, scanning files and parsing items, building the link graph), with the number of files and bytes scanned, as text and as `timing` in JSON.
 
-`<tyr-field name="key">SW-CHECK-6</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CHECK-6</tyr-field>
+<tyr-link type="refines" target="acc761f7-21e4-4b98-8df6-4fffcbc03e47"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="acc761f7-21e4-4b98-8df6-4fffcbc03e47"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="ef293417-dbed-49b5-9b27-48318f77792a" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="ef293417-dbed-49b5-9b27-48318f77792a" type="sw-req" status="implemented">
+```
 
 ### Strict wording check
 
 `tyr check --strict` (and the `check` operation with `strict`) shall also report, as errors, every item without a title (`missing-title`) and every item whose type lists `required_words` in the model but whose text contains none of them as a whole word, ignoring case (`missing-required-word`, naming the words). Without `--strict` these rules shall not run. The model shall refuse an empty `required_words` list and entries that are not single words.
 
-`<tyr-field name="key">SW-CHECK-7</tyr-field>`
-
-`<tyr-link type="refines" target="c3e1e257-7392-40df-9d7b-b79eeb3b70c8"/>`
-
-`<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>`
-
-`</tyr-item>`
+```xml tyr
+<tyr-field name="key">SW-CHECK-7</tyr-field>
+<tyr-link type="refines" target="c3e1e257-7392-40df-9d7b-b79eeb3b70c8"/>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

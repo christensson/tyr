@@ -104,7 +104,10 @@ flowchart LR
 3. The file type's `Format` produces two views with the same byte length as the file: the
    scan view, where tags are searched for, and the data view, where item text is read.
    Everything outside comments (for source code) or inside code spans and fences (for
-   Markdown) is blanked, so offsets, lines and columns stay those of the file.
+   Markdown) is blanked, so offsets, lines and columns stay those of the file. Markdown
+   fences with the info string `xml tyr` (tag blocks) are the exception: their content is
+   scanned, and only their fence lines are blanked, in both views See
+   [ADR 0008](adr/0008-fenced-markdown-tags.md).
 4. `parse` finds the tags; `scan_text` turns them into `Item`s and file-level diagnostics.
 5. `Graph::new` resolves links; `check`, `stats`, `query` and `trace` work on the graph.
 

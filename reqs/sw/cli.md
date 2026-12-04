@@ -1,66 +1,74 @@
 # Software requirements: command line
 
-`<tyr-item id="63192457-75ca-4ffd-9ff7-91138bca2a03" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="63192457-75ca-4ffd-9ff7-91138bca2a03" type="sw-req" status="implemented">
+```
 
 ### JSON output
 
 Every read command shall print JSON with `--format json`.
 
-`<tyr-field name="key">SW-CLI-1</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CLI-1</tyr-field>
+<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="9eb86eac-40df-4597-9106-bfd00a214602" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="9eb86eac-40df-4597-9106-bfd00a214602" type="sw-req" status="implemented">
+```
 
 ### Tab completion
 
 `tyr completions SHELL` shall enable completion for bash, zsh, fish, PowerShell and elvish, with item types, link types allowed from the given item, field names and values, and item keys and ids taken from the current project.
 
-`<tyr-field name="key">SW-CLI-2</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CLI-2</tyr-field>
+<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="ee4189ca-9c06-4259-a743-3780a580ef75" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="ee4189ca-9c06-4259-a743-3780a580ef75" type="sw-req" status="implemented">
+```
 
 ### Paths and query on the command line
 
 `tyr list`, `tyr stats`, `tyr check` and `tyr tui` shall take PATH arguments relative to the current directory, so that `tyr list .` lists the items below it; without PATH they shall cover the whole project. `tyr list` and `tyr tui` shall take the CEL query with `-q`/`--query`, never as a positional argument. A positional argument that does not exist but looks like a query shall fail with a message that shows the same query with `-q`. With a scope, text output shall say what it covers (`Scope …`, `ok: … in reqs/sw/`, `No items in …`).
 
-`<tyr-field name="key">SW-CLI-3</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CLI-3</tyr-field>
+<tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>
+<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>`
-
-`<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="b9a83248-5b50-412d-a7bf-33bd136f1219" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="b9a83248-5b50-412d-a7bf-33bd136f1219" type="sw-req" status="implemented">
+```
 
 ### User configuration and editor
 
 tyr shall read the user's settings from `tyr-config.yml` (a missing file means defaults; an invalid one is an error naming the file). Its `editor.command`, a string split into words with quotes or a list of words and never run through a shell, shall be the editor, with `{file}`, `{line}` and `{column}` replaced; without `{file}` the file shall be appended, with the line for editors tyr knows (vi, vim, nvim, nano, emacs, VS Code, Helix, Sublime, Zed, Notepad++ and others). Without the setting, `$VISUAL`, then `$EDITOR`, then vi (notepad on Windows) shall be used. `tyr config` shall show the file's place, whether it exists and the editor with its source; `tyr config --init` shall write a commented file, refusing to overwrite one.
 
-`<tyr-field name="key">SW-CLI-4</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-CLI-4</tyr-field>
+<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="25751a1c-737f-4248-8754-db20be3db25a" type="sw-req" status="implemented">`
+```xml tyr
+<tyr-item id="25751a1c-737f-4248-8754-db20be3db25a" type="sw-req" status="implemented">
+```
 
 ### Open an item in the editor
 
 `tyr edit ITEM`, `tyr create --edit` and `e` in the TUI shall open the item's file in the configured editor at the line and column where the item starts, wait for the editor, and then report the file's problems (CLI) or rescan (TUI).
 
-`<tyr-field name="key">SW-CLI-5</tyr-field>`
-
-`<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>`
-
-`<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>`
-
-`</tyr-item>`
+```xml tyr
+<tyr-field name="key">SW-CLI-5</tyr-field>
+<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```
 

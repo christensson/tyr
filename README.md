@@ -49,20 +49,22 @@ comment above every test. Run `tyr stats` or `tyr trace STK-4 --down` in a check
 
 ## Items
 
-```markdown
-`<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D" status="approved">`
+````markdown
+```xml tyr
+<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D" status="approved">
+```
 
 ### Pedal to actuator latency
 
 When the pedal sensor reports a press, the brake software shall command the actuator
 within 10 ms.
 
-`<tyr-field name="key">SW-BRK-1</tyr-field>`
-
-`<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>`
-
-`</tyr-item>`
+```xml tyr
+<tyr-field name="key">SW-BRK-1</tyr-field>
+<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>
+</tyr-item>
 ```
+````
 
 - `id` is a UUID, assigned by `tyr create` (or by `tyr check --fix` for items written by hand).
 - `type` is an item type from the model.
@@ -80,27 +82,33 @@ within 10 ms.
 - The item's **text** is everything else inside it. Its **title** is its first Markdown
   heading (`### …`, or a line underlined with `===`/`---`), else its first line; this holds
   in source comments too. A model can take titles from elsewhere with `title:` (below).
-- In Markdown, each tag is written as `inline code` alone on its line (a **visible tag**), so
-  that GitLab, GitHub and other renderers show it; a plain tag would be dropped as unknown
-  HTML. tyr separates tag lines with blank lines so each renders on a line of its own.
-- Other tags inside fenced code blocks and `inline code` are ignored, in Markdown files and
-  in source comments alike, so documentation can show examples: `` `<tyr-item>` `` inside a
-  sentence is an example, the same code span alone on a line is a tag.
+- In Markdown, tags are written in **tag blocks**: fenced code blocks whose info string is
+  `xml tyr`. GitLab, GitHub and other renderers show them as highlighted XML, with all of an
+  item's fields and links together in one block; a plain tag would be dropped as unknown
+  HTML. tyr writes one block with the opening tag above the item's text and one with the
+  fields, links and closing tag below it. The fence lines are not part of the item's text,
+  and only tags belong inside a block (`text-in-tag-block` warns otherwise).
+- Any other fenced code block, and `inline code`, is an example, in Markdown files and in
+  source comments alike, so documentation can show tags without making items. An `xml tyr`
+  block only holds tags in Markdown files, not in source comments.
+- Tags written as `inline code` alone on their line, as tyr did before tag blocks, are still
+  read; `tyr check` reports them (`tag-style`) and `tyr check --fix` moves them into blocks.
 
 #### Plain tags in Markdown
 
-Plain tags (`<tyr-item …>` without backticks) are always read. To have tyr write them, and
+Plain tags (`<tyr-item …>` without a tag block) are always read. To have tyr write them, and
 have the item tags hidden when the Markdown is rendered, set `tags: hidden` on the markdown
 file type:
 
 ```yaml
 files:
   - name: markdown
-    tags: hidden      # default: visible
+    tags: hidden      # default: fenced
 ```
 
-`tyr check` warns (`tag-style`) about items written in the other style, and
-`tyr check --fix` rewrites them; ids, fields, links and text stay as they are. In plain
+`tyr check` warns (`tag-style`) about items not written in the model's style (the other
+style, code spans, or a mix), and `tyr check --fix` rewrites them; ids, fields, links, text
+and any attributes tyr does not know stay as they are. In plain
 form, keep a blank line after the opening tag and before `</tyr-item>`, or the text inside
 will not render as Markdown.
 
@@ -119,7 +127,7 @@ Built-in formats (the `syntax` of a file type, and the name of its built-in file
 
 | Format | Extensions | Comments |
 |---|---|---|
-| `markdown` | .md | the whole file is text; code blocks and code spans are examples |
+| `markdown` | .md | the whole file is text; code blocks and code spans are examples, except `xml tyr` blocks |
 | `cpp` | .cpp .cc .cxx .h .hpp | `//`, `/* */` |
 | `c` | .c | `//`, `/* */` |
 | `py` | .py | `#` |
@@ -172,7 +180,7 @@ files:
       block: [["/*", "*/"]]   # optional [open, close] pairs
       strings: ['"']      # optional quote characters ('"', "'", '"""') of string literals
   - name: markdown
-    tags: hidden         # markdown only: plain tags instead of visible ones (default)
+    tags: hidden         # markdown only: plain tags instead of `xml tyr` blocks (fenced, the default)
 
 # Reusable field types.
 field_types:
@@ -447,7 +455,8 @@ enum values, and item keys and ids come from the project you are in.
 `create`, `link`, `unlink` and `check --fix` re-read the file they change, keep its line
 endings (LF or CRLF), byte-order mark, indentation and comment style, check that the result
 parses back to the intended change, and replace the file atomically. A link is written in
-the style (visible or plain) of the item it is added to.
+the style of the item it is added to: into the tag block of its closing tag, or as a plain
+tag.
 
 ## Development
 

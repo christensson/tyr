@@ -1,6 +1,8 @@
 # Software requirements: braking
 
-`<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D" status="approved" latency_ms="10">`
+```xml tyr
+<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req" asil="D" status="approved" latency_ms="10">
+```
 
 ### Pedal to actuator latency
 
@@ -11,31 +13,36 @@ within 10 ms.
 // The command path is: sensor ISR -> filter -> actuator queue.
 ```
 
-`<tyr-field name="key">SW-BRK-1</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-BRK-1</tyr-field>
+<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="53f01fb8-6050-41b0-82f1-4868135b4f67" type="sw_req" asil="B" status="draft">`
+```xml tyr
+<tyr-item id="53f01fb8-6050-41b0-82f1-4868135b4f67" type="sw_req" asil="B" status="draft">
+```
 
 ### Brake light output
 
 While the actuator command is active, the brake software shall drive the brake light
 output high.
 
-`<tyr-field name="key">SW-BRK-2</tyr-field>`
+```xml tyr
+<tyr-field name="key">SW-BRK-2</tyr-field>
+<tyr-link type="refines" target="90d90628-8b5a-426d-8caf-9f707e50f4ff"/>
+</tyr-item>
+```
 
-`<tyr-link type="refines" target="90d90628-8b5a-426d-8caf-9f707e50f4ff"/>`
-
-`</tyr-item>`
-
-`<tyr-item id="224333b9-bdf5-41b8-bbc1-6192cb586315" type="note">`
+```xml tyr
+<tyr-item id="224333b9-bdf5-41b8-bbc1-6192cb586315" type="note">
+```
 
 ### Sensor filtering
 
 The pedal sensor is filtered with a 3-sample median before use.
 
-`<tyr-link type="relates" target="8b8e724f-75cb-4fca-b665-e6c6a4643fa8"/>`
-
-`</tyr-item>`
+```xml tyr
+<tyr-link type="relates" target="8b8e724f-75cb-4fca-b665-e6c6a4643fa8"/>
+</tyr-item>
+```

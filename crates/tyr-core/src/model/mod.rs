@@ -90,17 +90,41 @@ impl FileType {
 /// How tags are written in Markdown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TagStyle {
-    /// Each tag is a code span on its own line, so rendered Markdown (GitLab, GitHub) shows it.
+    /// Tags in code fences with the info string `xml tyr`, one line each, grouped: rendered
+    /// Markdown (GitLab, GitHub) shows an item's tags together as highlighted code.
     #[default]
-    Visible,
+    Fenced,
     /// Plain tags, which renderers drop as unknown HTML.
     Hidden,
+}
+
+/// How an item's tags are actually written in a Markdown file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrittenStyle {
+    /// Every tag in a tag block (`xml tyr` fence).
+    Fenced,
+    /// Every tag a code span alone on its line (the style before fences).
+    Spans,
+    /// Every tag plain.
+    Hidden,
+    /// Tags in more than one of these styles.
+    Mixed,
+}
+
+impl WrittenStyle {
+    /// Whether this is how `want` writes tags.
+    pub fn is(self, want: TagStyle) -> bool {
+        matches!(
+            (self, want),
+            (WrittenStyle::Fenced, TagStyle::Fenced) | (WrittenStyle::Hidden, TagStyle::Hidden)
+        )
+    }
 }
 
 impl TagStyle {
     pub fn name(self) -> &'static str {
         match self {
-            TagStyle::Visible => "visible",
+            TagStyle::Fenced => "fenced",
             TagStyle::Hidden => "hidden",
         }
     }
@@ -681,7 +705,10 @@ items:
     #[test]
     fn tag_styles() {
         let m = load("items:\n  - name: a\n").unwrap();
-        assert_eq!(m.file_type("markdown").unwrap().tags, TagStyle::Visible);
+        assert_eq!(m.file_type("markdown").unwrap().tags, TagStyle::Fenced);
+        // `visible`, the name before fences, means fenced.
+        let m = load("files:\n  - {name: markdown, tags: visible}\nitems:\n  - name: a\n").unwrap();
+        assert_eq!(m.file_type("markdown").unwrap().tags, TagStyle::Fenced);
         // Overriding a built-in inherits its syntax and extensions.
         let m = load("files:\n  - {name: markdown, tags: hidden}\nitems:\n  - name: a\n").unwrap();
         let md = m.file_type("markdown").unwrap();

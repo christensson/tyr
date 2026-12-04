@@ -347,16 +347,14 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 Severity::Warning,
                 Code::TagStyle,
                 match tags {
-                    TagStyle::Visible => {
-                        "tags are plain, so rendered Markdown does not show them; \
-                        `tyr check --fix` writes them as `code spans` (files: tags: visible)"
+                    TagStyle::Fenced => {
+                        "tags are not in ```xml tyr blocks, so rendered Markdown does not \
+                        show them together; `tyr check --fix` rewrites them (files: tags: fenced)"
                             .into()
                     }
-                    TagStyle::Hidden => {
-                        "tags are `code spans`, but the model asks for plain tags; \
+                    TagStyle::Hidden => "tags are visible, but the model asks for plain tags; \
                         `tyr check --fix` rewrites them (files: tags: hidden)"
-                            .into()
-                    }
+                        .into(),
                 },
             ));
         }
@@ -511,8 +509,8 @@ pub fn coverage_where(
 /// The tag style the model asks for, if the item is written in the other one.
 pub fn wrong_tag_style(project: &Project, it: &Item) -> Option<TagStyle> {
     let want = project.model.file_type(&it.file_type)?.tags;
-    let visible = it.visible_tags?;
-    (visible != (want == TagStyle::Visible)).then_some(want)
+    let written = it.tag_style?;
+    (!written.is(want)).then_some(want)
 }
 
 /// Indices of items that have no id.
@@ -524,4 +522,62 @@ pub fn items_without_id(project: &Project) -> Vec<usize> {
         .filter(|(_, it)| it.raw_id.is_none())
         .map(|(i, _)| i)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::api::{Access, Workspace};
+    use crate::diagnostic::Code;
+
+    /// <tyr-item id="537554dc-d9d5-41c6-b2c1-ce7682530734" type="unittest">
+    /// With `tags: fenced`, code-span and mixed items get `tag-style`; text in an `xml tyr`
+    /// block that is not a tag gets `text-in-tag-block`; fenced items get neither.
+    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"/>
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+    /// </tyr-item>
+    #[test]
+    fn tag_style_and_text_in_tag_block() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+        let text = r#"`<tyr-item id="11111111-1111-4111-8111-111111111111" type="req">`
+
+Spans.
+
+`</tyr-item>`
+
+```xml tyr
+<tyr-item id="22222222-2222-4222-8222-222222222222" type="req">
+```
+
+Mixed.
+
+</tyr-item>
+
+```xml tyr
+<tyr-item id="33333333-3333-4333-8333-333333333333" type="req">
+```
+
+Fenced.
+
+```xml tyr
+  note: this is not a tag
+</tyr-item>
+```
+"#;
+        std::fs::write(d.path().join("r.md"), text).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let found: Vec<(Code, usize, usize)> = super::check(ws.project(), ws.graph())
+            .into_iter()
+            .map(|d| (d.code, d.line, d.col))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Code::TagStyle, 1, 2),
+                (Code::TagStyle, 8, 1),
+                (Code::TextInTagBlock, 22, 3),
+            ],
+            "{found:?}"
+        );
+    }
 }

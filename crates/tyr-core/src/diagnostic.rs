@@ -59,7 +59,8 @@ codes! {
     UnterminatedNode = "unterminated-node": "A <tyr-link> or <tyr-field> is neither self-closing nor closed.",
     OutsideItem = "outside-item": "A <tyr-link> or <tyr-field> is not inside an item.",
     UnterminatedItem = "unterminated-item": "An item has no closing tag.",
-    TagStyle = "tag-style": "An item in Markdown uses the other tag style than the model's `tags` setting; `tyr check --fix` rewrites it.",
+    TextInTagBlock = "text-in-tag-block": "An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block.",
+    TagStyle = "tag-style": "An item in Markdown is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it.",
     // Ids and types
     MissingId = "missing-id": "An item has no id; `tyr check --fix` assigns one.",
     InvalidId = "invalid-id": "An item's id is not a UUID.",

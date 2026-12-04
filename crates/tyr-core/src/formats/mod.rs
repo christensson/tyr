@@ -8,7 +8,8 @@
 //!
 //! There are two kinds of formats:
 //!
-//! - [`MarkdownFormat`]: the whole file is text; code blocks and code spans are examples.
+//! - [`MarkdownFormat`]: the whole file is text; code blocks and code spans are examples,
+//!   except `xml tyr` blocks, which hold tags.
 //! - [`CommentFormat`]: only comments are text. It is driven by a [`CommentSpec`] table
 //!   (comment markers and string-literal rules), so a new comment-based language is a few
 //!   lines of data: built in ([`comment::builtin_specs`]) or declared in `tyr-model.yaml`
@@ -26,7 +27,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 pub use comment::{BlockComment, CommentFormat, CommentSpec, LineComment, StringRule};
-pub use markdown::{MarkdownFormat, markdown_title};
+pub use markdown::{MarkdownFormat, is_tag_block_info, markdown_title, tag_block_fence};
 
 /// The two views of a file that the tag parser works on.
 pub struct Views {
@@ -34,13 +35,23 @@ pub struct Views {
     pub scan: String,
     /// Where item data and field text are read from.
     pub data: String,
+    /// Content ranges of tag blocks (Markdown fences with the info string `xml tyr`), whose
+    /// tags are real; empty for other formats.
+    pub tag_blocks: Vec<std::ops::Range<usize>>,
+}
+
+impl Views {
+    /// Whether `offset` lies in a tag block.
+    pub fn in_tag_block(&self, offset: usize) -> bool {
+        self.tag_blocks.iter().any(|r| r.contains(&offset))
+    }
 }
 
 /// How tyr writes new tags into a file of a format.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     /// Items are document text that follows Markdown block rules: blank lines around tags so
-    /// that content between them renders, and the visible (code-span) tag style.
+    /// that content between them renders, and tags in `xml tyr` blocks unless `tags: hidden`.
     pub markdown: bool,
     /// The comment style new items are written in when nothing else decides it (the model's
     /// `comment` setting, or the style of items already in the file). `None` for documents.
@@ -225,16 +236,18 @@ pub fn clean_title(s: &str) -> String {
 /// comment text with markers blanked). Tags inside code spans and fenced blocks are examples,
 /// not items; `max_fence_indent` is 3 for Markdown files and unlimited for comment text,
 /// whose indentation includes the blanked comment markers.
-pub(crate) fn markdown_views(data: String, max_fence_indent: usize) -> Views {
-    let (scan, delimiters) = markdown::mask_markdown_code(&data, max_fence_indent);
-    // The backticks around a visible tag are not part of the item's text either.
+pub(crate) fn markdown_views(data: String, max_fence_indent: usize, tag_blocks: bool) -> Views {
+    let m = markdown::mask_markdown_code(&data, max_fence_indent, tag_blocks);
+    // The backticks around a visible tag, and the fence lines of a tag block, are not part
+    // of the item's text either.
     let mut keep = vec![true; data.len()];
-    for r in delimiters {
+    for r in m.delimiters {
         keep[r].iter_mut().for_each(|k| *k = false);
     }
     Views {
-        scan,
+        scan: m.scan,
         data: apply_mask(&data, &keep),
+        tag_blocks: m.tag_blocks,
     }
 }
 

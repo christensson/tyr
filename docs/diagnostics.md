@@ -14,7 +14,8 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `unterminated-node` | A &lt;tyr-link> or &lt;tyr-field> is neither self-closing nor closed. |
 | `outside-item` | A &lt;tyr-link> or &lt;tyr-field> is not inside an item. |
 | `unterminated-item` | An item has no closing tag. |
-| `tag-style` | An item in Markdown uses the other tag style than the model's `tags` setting; `tyr check --fix` rewrites it. |
+| `text-in-tag-block` | An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block. |
+| `tag-style` | An item in Markdown is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it. |
 | `missing-id` | An item has no id; `tyr check --fix` assigns one. |
 | `invalid-id` | An item's id is not a UUID. |
 | `duplicate-id` | Two items have the same id. |

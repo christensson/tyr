@@ -23,7 +23,7 @@ impl Format for MarkdownFormat {
     }
 
     fn views(&self, text: &str) -> Views {
-        markdown_views(text.to_string(), 3)
+        markdown_views(text.to_string(), 3, true)
     }
 
     fn layout(&self) -> Layout {
@@ -97,18 +97,44 @@ pub fn markdown_title(data: &str) -> Option<String> {
     first_line_title(data)
 }
 
-/// Returns the masked text and the byte ranges of the backtick delimiters (with padding) of
-/// visible tags, whose content is kept. `max_fence_indent` is 3 for Markdown files; comment
-/// views pass `usize::MAX`, since there the indentation includes the blanked comment markers.
-pub(super) fn mask_markdown_code(
-    text: &str,
-    max_fence_indent: usize,
-) -> (String, Vec<Range<usize>>) {
+/// Where tyr tags may stand in Markdown text, besides plain text.
+pub(super) struct Masked {
+    /// The text with code blanked out.
+    pub scan: String,
+    /// Byte ranges that belong to no item's text: the backticks (with padding) around a
+    /// visible tag, and the fence lines of tag blocks.
+    pub delimiters: Vec<Range<usize>>,
+    /// The content of tag blocks (fences with the info string `xml tyr`), between their
+    /// fence lines.
+    pub tag_blocks: Vec<Range<usize>>,
+}
+
+/// Whether a fence's info string marks a tag block: `xml` first, then `tyr` among the
+/// other words (case-insensitive), so renderers highlight the tags as XML.
+pub fn is_tag_block_info(info: &str) -> bool {
+    let mut words = info.split_whitespace();
+    words.next().is_some_and(|w| w.eq_ignore_ascii_case("xml"))
+        && words.any(|w| w.eq_ignore_ascii_case("tyr"))
+}
+
+/// The opening line of a tag block, as tyr writes it, for a fence of `n` backticks.
+pub fn tag_block_fence(n: usize) -> String {
+    format!("{}xml tyr", "`".repeat(n))
+}
+
+/// Mask code: fenced blocks and code spans are examples, not items. Kept are visible tags
+/// (a code span alone on its line holding a tag) and, with `tag_blocks`, the content of
+/// fences whose info string is `xml tyr`. `max_fence_indent` is 3 for Markdown files;
+/// comment views pass `usize::MAX`, since there the indentation includes the blanked comment
+/// markers.
+pub(super) fn mask_markdown_code(text: &str, max_fence_indent: usize, tag_blocks: bool) -> Masked {
     let bytes = text.as_bytes();
     let mut keep = vec![true; bytes.len()];
     let mut pos = 0;
-    let mut fence: Option<(u8, usize)> = None; // (char, length)
+    // (char, length, is a tag block, where its content starts)
+    let mut fence: Option<(u8, usize, bool, usize)> = None;
     let mut delimiters = Vec::new();
+    let mut blocks = Vec::new();
     while pos < bytes.len() {
         let end = memchr_nl(bytes, pos);
         let line = &text[pos..end];
@@ -129,12 +155,16 @@ pub(super) fn mask_markdown_code(
         match (fence, fence_here) {
             (None, Some(f)) => {
                 // An opening backtick fence may not contain backticks in its info string.
-                let info = &trimmed[f.1..];
+                let info = trimmed[f.1..].trim_end_matches('\r');
                 if f.0 == b'`' && info.contains('`') {
                     mask_inline_code(bytes, pos, end, &mut keep, &mut delimiters);
                 } else {
-                    fence = Some(f);
+                    let tags = tag_blocks && is_tag_block_info(info);
+                    fence = Some((f.0, f.1, tags, (end + 1).min(bytes.len())));
                     keep[pos..end].iter_mut().for_each(|k| *k = false);
+                    if tags {
+                        delimiters.push(pos..end);
+                    }
                 }
             }
             (Some(open), Some(close))
@@ -144,13 +174,26 @@ pub(super) fn mask_markdown_code(
             {
                 fence = None;
                 keep[pos..end].iter_mut().for_each(|k| *k = false);
+                if open.2 {
+                    delimiters.push(pos..end);
+                    blocks.push(open.3..pos);
+                }
             }
+            (Some((_, _, true, _)), _) => {}
             (Some(_), _) => keep[pos..end].iter_mut().for_each(|k| *k = false),
             (None, None) => mask_inline_code(bytes, pos, end, &mut keep, &mut delimiters),
         }
         pos = end + 1;
     }
-    (apply_mask(text, &keep), delimiters)
+    // An unclosed fence runs to the end of the text.
+    if let Some((_, _, true, start)) = fence {
+        blocks.push(start..bytes.len());
+    }
+    Masked {
+        scan: apply_mask(text, &keep),
+        delimiters,
+        tag_blocks: blocks,
+    }
 }
 
 /// Mask `code spans` within one line. A span opened by N backticks closes at the next run of
@@ -296,5 +339,64 @@ mod tests {
         assert!(v.data.starts_with(" <tyr-item"));
         assert!(v.data.contains("`<tyr-link/>`"));
         assert!(v.data.contains("`</tyr-item>` text"));
+    }
+
+    /// <tyr-item id="41488c8c-1a0e-4b71-8ee4-77b2d78f2c9b" type="unittest">
+    /// An `xml tyr` block is scanned and its fence lines are not item data; other fences,
+    /// tilde and longer ones included, stay examples.
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+    /// </tyr-item>
+    #[test]
+    fn tag_blocks_are_scanned() {
+        let t = "```xml tyr\n<tyr-item id=\"x\">\n```\n\nText\n\n```xml\n<a/>\n```\n```\n<b/>\n```\n\
+                 ~~~~ XML other TYR\n<tyr-link/>\n~~~\n~~~~~\n````xml tyr\n<c/>\n````\n";
+        let v = views("markdown", t);
+        assert_eq!((v.scan.len(), v.data.len()), (t.len(), t.len()));
+        for kept in ["<tyr-item id=\"x\">", "Text", "<tyr-link/>", "<c/>"] {
+            assert!(v.scan.contains(kept), "{kept}: {}", v.scan);
+        }
+        assert!(!v.scan.contains("<a/>") && !v.scan.contains("<b/>"));
+        // Fence lines are masked; a shorter fence inside a block is content, not its end.
+        assert!(!v.scan.contains("```xml") && !v.scan.contains("~~~~"));
+        // The fence lines are gone from the data view; other fences stay as text.
+        assert!(!v.data.contains("xml tyr") && !v.data.contains("TYR"));
+        assert!(v.data.contains("```xml\n<a/>"));
+        let blocks: Vec<&str> = v.tag_blocks.iter().map(|r| &t[r.clone()]).collect();
+        assert_eq!(
+            blocks,
+            ["<tyr-item id=\"x\">\n", "<tyr-link/>\n~~~\n", "<c/>\n"]
+        );
+        assert!(v.in_tag_block(t.find("<c/>").unwrap()));
+        assert!(!v.in_tag_block(t.find("Text").unwrap()));
+    }
+
+    /// <tyr-item id="14f13c43-d56d-4077-aaf3-82c037bf1c49" type="unittest">
+    /// An unclosed `xml tyr` block runs to the end of the file, also with CRLF line endings.
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+    /// <tyr-link type="verifies" target="31d12a9c-2409-44c7-90c2-3c47a4949c24"/>
+    /// </tyr-item>
+    #[test]
+    fn unclosed_tag_block_and_crlf() {
+        let t = "a\r\n```xml tyr\r\n<tyr-field/>\r\n```\r\nb\r\n```XML  Tyr\r\n<tyr-link/>\r\n";
+        let v = views("markdown", t);
+        assert_eq!(v.scan.len(), t.len());
+        assert!(v.scan.contains("<tyr-field/>\r\n") && v.scan.contains("<tyr-link/>\r\n"));
+        assert!(!v.data.contains("```"));
+        assert_eq!(v.tag_blocks.last().unwrap().end, t.len());
+        assert_eq!(v.tag_blocks.len(), 2);
+    }
+
+    /// <tyr-item id="ab945d12-ab40-4d9a-8481-125ea448fcc4" type="unittest">
+    /// An `xml tyr` fence in a Rust doc comment is an example, not a tag block.
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+    /// </tyr-item>
+    #[test]
+    fn tag_blocks_only_in_markdown() {
+        let t = "/// ```xml tyr\n/// <tyr-item id=\"x\">\n/// ```\nfn f() {}\n";
+        let v = views("rust", t);
+        assert!(!v.scan.contains("<tyr-item"));
+        assert!(v.tag_blocks.is_empty());
     }
 }

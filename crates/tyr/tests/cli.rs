@@ -505,18 +505,12 @@ fn completion() {
 fn tag_style_warning_and_fix() {
     let d = example();
     let f = "requirements/system/brake.md";
-    let visible = read(d.path(), f);
-    // Plain tags are flagged and `check --fix` makes them visible again.
-    let plain: String = visible
+    let fenced = read(d.path(), f);
+    // Plain tags are flagged and `check --fix` puts them in `xml tyr` blocks again.
+    let plain: String = fenced
         .lines()
-        .map(
-            |l| match l.strip_prefix('`').and_then(|l| l.strip_suffix('`')) {
-                Some(tag) if tag.starts_with("<tyr-") || tag.starts_with("</tyr-") => {
-                    format!("{tag}\n")
-                }
-                _ => format!("{l}\n"),
-            },
-        )
+        .filter(|l| !matches!(*l, "```xml tyr" | "```"))
+        .map(|l| format!("{l}\n"))
         .collect();
     std::fs::write(d.path().join(f), &plain).unwrap();
     let r = tyr(d.path(), &["check"]);
@@ -533,9 +527,35 @@ fn tag_style_warning_and_fix() {
         r.stdout
     );
     assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
-    assert_eq!(read(d.path(), f), visible);
+    assert_eq!(read(d.path(), f), fenced);
 
-    // With `tags: hidden` the visible tags are flagged instead, and new items are plain.
+    // Tags written as code spans, by tyr before fences, are flagged and rewritten as fences.
+    let spans = plain
+        .lines()
+        .map(|l| {
+            if l.starts_with("<tyr-") || l.starts_with("</tyr-") {
+                format!("`{l}`\n\n")
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect::<String>()
+        .replace("\n\n\n", "\n\n")
+        .trim_end()
+        .to_string()
+        + "\n";
+    std::fs::write(d.path().join(f), &spans).unwrap();
+    let r = tyr(d.path(), &["check"]);
+    assert!(
+        r.stdout.contains("brake.md:6:2: warning[tag-style]:"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+    assert_eq!(read(d.path(), f), fenced);
+
+    // With `tags: hidden` the fenced tags are flagged instead, and new items are plain.
     let model = read(d.path(), "tyr-model.yaml");
     std::fs::write(
         d.path().join("tyr-model.yaml"),
@@ -687,7 +707,7 @@ fn check_strict_wording() {
     std::fs::write(&f, t).unwrap();
     std::fs::write(
         path(d.path(), "requirements/note.md"),
-        "`<tyr-item id=\"44444444-2222-4333-8444-555555555555\" type=\"note\">`\n\n`</tyr-item>`\n",
+        "```xml tyr\n<tyr-item id=\"44444444-2222-4333-8444-555555555555\" type=\"note\">\n</tyr-item>\n```\n",
     )
     .unwrap();
     assert_eq!(tyr(d.path(), &["check"]).code, 0);
@@ -845,7 +865,7 @@ fn editor_from_user_config() {
     let file = d.path().join("requirements/software/brake-sw.md");
     assert_eq!(
         std::fs::read_to_string(&log).unwrap(),
-        format!("{} +20 c2\n", file.display())
+        format!("{} +23 c1\n", file.display())
     );
     assert!(out.contains("ok: 3 items"), "{out}");
 
@@ -853,7 +873,7 @@ fn editor_from_user_config() {
     assert_eq!(code, 0, "{out}");
     let last = std::fs::read_to_string(&log).unwrap();
     assert!(
-        last.ends_with(&format!("{} +1 c1\n", d.path().join("notes.md").display())),
+        last.ends_with(&format!("{} +2 c1\n", d.path().join("notes.md").display())),
         "{last}"
     );
 
@@ -1061,8 +1081,8 @@ fn impact_and_log_with_git() {
     );
     std::fs::write(p.join("requirements/system/brake.md"), sys).unwrap();
     let sw = read(p, "requirements/software/brake-sw.md");
-    let a = sw.find("`<tyr-item id=\"53f01fb8").unwrap();
-    let b = a + sw[a..].find("`</tyr-item>`").unwrap() + "`</tyr-item>`".len();
+    let a = sw.find("```xml tyr\n<tyr-item id=\"53f01fb8").unwrap();
+    let b = a + sw[a..].find("</tyr-item>\n```\n").unwrap() + "</tyr-item>\n```\n".len();
     std::fs::write(
         p.join("requirements/software/brake-sw.md"),
         format!("{}{}", &sw[..a], &sw[b..]),
