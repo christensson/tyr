@@ -150,6 +150,11 @@ impl Tree {
         }
     }
 
+    /// Whether item `i` matches the filter (every item does without one).
+    pub fn is_match(&self, i: usize) -> bool {
+        self.filter.as_ref().is_none_or(|f| f.matches.contains(&i))
+    }
+
     pub fn filtered(&self) -> bool {
         self.filter.is_some()
     }

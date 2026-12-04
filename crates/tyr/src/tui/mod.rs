@@ -3,6 +3,7 @@
 pub mod app;
 pub mod audit;
 pub mod diff;
+pub mod document;
 pub mod fuzzy;
 pub mod log;
 pub mod markdown;
@@ -2066,7 +2067,7 @@ mod tests {
         assert!(text.contains("select in the active pane"));
         // The help scrolls with the arrows and closes on any other key.
         assert!(!text.contains("scroll this help"));
-        for _ in 0..80 {
+        for _ in 0..200 {
             app.handle_key(key(KeyCode::Down));
         }
         assert!(matches!(app.mode, Mode::Help));
@@ -2443,5 +2444,242 @@ mod tests {
         app.handle_key(key(KeyCode::Char('o')));
         assert!(!shown(&app));
         assert!(app.down.iter().all(|e| app.ws.item_ref(e.item).id != id));
+    }
+
+    /// The key of the focused item.
+    fn focus_key(app: &App) -> String {
+        app.focus
+            .map(|r| focused_key_of(app, r))
+            .unwrap_or_default()
+    }
+
+    /// Where `needle` starts on the screen: (row, column).
+    fn pos(screen: &str, needle: &str) -> Option<(usize, usize)> {
+        screen
+            .lines()
+            .enumerate()
+            .find_map(|(y, l)| l.find(needle).map(|x| (y, l[..x].chars().count())))
+    }
+
+    /// <tyr-item id="b0839896-4bc6-4f31-a827-1370c8f735ee" type="unittest">
+    /// The Document perspective shares the focus: `4` opens the file of the item focused in
+    /// Browse and scrolls it into view, selected, with its layout's fields in the margins
+    /// and no tag; the item selected in the document is the focus in Browse (selected in
+    /// the tree) and in Audit, and back in Document.
+    /// <tyr-link type="verifies" target="4d106c83-307a-4953-b54e-bcde1ed145cc"/>
+    /// </tyr-item>
+    #[test]
+    fn document_shares_the_focus() {
+        use super::app::Perspective;
+        let (_d, mut app) = example();
+        app.focus_key_for_test("SYS-BRK-2");
+        press(&mut app, KeyCode::Char('4'));
+        assert_eq!(app.perspective, Perspective::Document);
+        assert_eq!(app.pane, Pane::Doc);
+        let s = screen(&app, 130, 16);
+        assert!(s.contains("requirements/system/brake.md"), "{s}");
+        assert!(s.contains("sys-spec (paths)"), "{s}");
+        // Scrolled to it on a short screen: its key in the margin, the asil before it.
+        assert!(s.contains("SYS-BRK-2 ▌"), "{s}");
+        assert!(s.contains("▌ asil B"), "{s}");
+        assert!(!s.contains("tyr-item") && !s.contains("```"), "{s}");
+        assert_eq!(focus_key(&app), "SYS-BRK-2");
+
+        // Select the item above, then go to Browse: it is the focus there.
+        press(&mut app, KeyCode::Up);
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        press(&mut app, KeyCode::Char('1'));
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        assert_eq!(
+            app.tree.selected().and_then(|r| r.item()),
+            app.local_focus()
+        );
+        // Through Audit and back.
+        press(&mut app, KeyCode::Char('2'));
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        press(&mut app, KeyCode::Char('4'));
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('2'));
+        assert_eq!(focus_key(&app), "SYS-BRK-2");
+
+        // An item in another file opens that file.
+        app.focus_key_for_test("SW-BRK-2");
+        press(&mut app, KeyCode::Char('4'));
+        let s = screen(&app, 130, 30);
+        assert!(s.contains("requirements/software/brake-sw.md"), "{s}");
+        assert!(s.contains("SW-BRK-2 ▌"), "{s}");
+    }
+
+    /// <tyr-item id="2038f0ab-47d2-4e4f-9916-2de983e042e9" type="unittest">
+    /// Moving in a document: ↑↓ by item with a message past the last, PgDn and Ctrl+↓ by
+    /// page and line, Home; ← → walking into other documents and Backspace back; the
+    /// outline selecting a heading's item and opening a file; a click selecting an item
+    /// and a second one going to its links; Tab through the panes; the footer and the help.
+    /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"/>
+    /// </tyr-item>
+    #[test]
+    fn document_navigation() {
+        use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+        let (_d, mut app) = example();
+        press(&mut app, KeyCode::Char('4'));
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        let _ = screen(&app, 130, 30);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(focus_key(&app), "SYS-BRK-2");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(focus_key(&app), "SYS-BRK-2");
+        assert!(app.status.contains("last item"), "{}", app.status);
+        press(&mut app, KeyCode::Home);
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+
+        // Scrolling by page and by line moves the text, not the selection.
+        let scroll = |app: &App| app.doc.as_ref().unwrap().scroll;
+        let _ = screen(&app, 130, 16);
+        let top = scroll(&app);
+        press(&mut app, KeyCode::PageDown);
+        assert!(scroll(&app) > top);
+        let paged = scroll(&app);
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
+        assert_eq!(scroll(&app), paged - 1);
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+
+        // Walk downstream into another document, and come back.
+        press(&mut app, KeyCode::Right);
+        assert_eq!(focus_key(&app), "SW-BRK-1");
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/software/brake-sw.md"
+        );
+        assert_eq!(app.pane, Pane::Doc);
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/system/brake.md"
+        );
+        // Upstream into the customer project's document.
+        press(&mut app, KeyCode::Left);
+        assert_eq!(focus_key(&app), "CUS-BRK-1");
+        let s = screen(&app, 130, 30);
+        assert!(s.contains("CUS-BRK-1"), "{s}");
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+
+        // The outline: the item rows select, a file row opens its document.
+        press(&mut app, KeyCode::BackTab);
+        assert_eq!(app.pane, Pane::Tree);
+        let rows = app.outline();
+        let sel = app.doc.as_ref().unwrap().outline_sel;
+        assert!(
+            matches!(rows[sel], super::document::OutlineRow::Item(_)),
+            "{rows:?}"
+        );
+        press(&mut app, KeyCode::Down);
+        assert_eq!(focus_key(&app), "SYS-BRK-2");
+        press(&mut app, KeyCode::Home);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/software/brake-sw.md"
+        );
+        // Tab: outline, document, upstream, downstream.
+        let mut panes = Vec::new();
+        for _ in 0..4 {
+            press(&mut app, KeyCode::Tab);
+            panes.push(app.pane);
+        }
+        assert_eq!(panes, [Pane::Doc, Pane::Lists, Pane::Lists, Pane::Tree]);
+
+        // A click on an item selects it; a second click goes to its links.
+        press(&mut app, KeyCode::Tab);
+        let s = screen(&app, 130, 60);
+        let (y, x) = pos(&s, "SW-BRK-2 ▌").expect(&s);
+        let (y, x) = (y as u16, x as u16 + 2);
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.handle_mouse(click);
+        assert_eq!(focus_key(&app), "SW-BRK-2");
+        assert_eq!(app.pane, Pane::Doc);
+        let _ = screen(&app, 130, 60);
+        app.handle_mouse(click);
+        assert_eq!(app.pane, Pane::Lists);
+
+        // The footer and the help.
+        while app.pane != Pane::Doc {
+            press(&mut app, KeyCode::Tab);
+        }
+        let f = footer(&app, 160, 30);
+        for k in [
+            "↑↓ item",
+            "pgup pgdn scroll",
+            "i items only",
+            "v plain",
+            "? help",
+        ] {
+            assert!(f.contains(k), "{k}: {f}");
+        }
+        press(&mut app, KeyCode::Char('?'));
+        let s = screen(&app, 130, 40);
+        assert!(s.contains("Document") && s.contains("items only"), "{s}");
+    }
+
+    /// <tyr-item id="ee7344ee-bafc-489e-bb31-c18b8271c5b6" type="unittest">
+    /// `i` hides the text outside items and `v` shows the items as written, without tags;
+    /// the Item pane shows every field and both link lists; under 100 columns beside the
+    /// outline it goes below the document, and `s` puts it beside; a narrow screen draws.
+    /// <tyr-link type="verifies" target="a4f6201f-9509-47e6-8c39-f57cf253d2c9"/>
+    /// </tyr-item>
+    #[test]
+    fn document_items_only_and_item_pane() {
+        let (_d, mut app) = example();
+        press(&mut app, KeyCode::Char('4'));
+        let s = screen(&app, 200, 40);
+        assert!(s.contains("This document holds"), "{s}");
+        // Beside on a wide screen: fields and links.
+        for t in [
+            "asil: D",
+            "standard: ISO 26262",
+            "Upstream (2)",
+            "Downstream (2)",
+            "SW-BRK-1",
+        ] {
+            assert!(s.contains(t), "{t}: {s}");
+        }
+        let beside = |s: &str| {
+            let (doc, item) = (
+                pos(s, "SYS-BRK-1 ▌").unwrap(),
+                pos(s, "SYS-BRK-1 · sys_req").unwrap(),
+            );
+            assert!(item.0 > doc.0 || item.1 > doc.1 + 40, "{s}");
+            item.1 > doc.1 + 40
+        };
+        assert!(beside(&s));
+        press(&mut app, KeyCode::Char('i'));
+        let s = screen(&app, 200, 40);
+        assert!(
+            !s.contains("This document holds") && s.contains("items only (i)"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Char('v'));
+        let s = screen(&app, 200, 40);
+        assert!(
+            s.contains("### Brake light") && s.contains("plain (v)"),
+            "{s}"
+        );
+        assert!(!s.contains("tyr-item") && !s.contains("tyr-field"), "{s}");
+
+        // Below at 130 columns; `s` puts it beside.
+        let s = screen(&app, 130, 40);
+        assert!(!beside(&s));
+        press(&mut app, KeyCode::Char('s'));
+        assert!(beside(&screen(&app, 130, 40)));
+        let s = screen(&app, 60, 20);
+        assert!(s.contains("Document"), "{s}");
     }
 }

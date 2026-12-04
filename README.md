@@ -23,7 +23,7 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
   (`check`, `stats`), [queries](#queries), the next free key for new items.
 - **Change impact and history** (with git): [`impact`, `log -p` and `diff`](#version-control),
   by field, link and word.
-- **A terminal UI:** [Browse, Audit and Review](#terminal-ui) perspectives, an actions menu,
+- **A terminal UI:** [Browse, Audit, Review and Document](#terminal-ui) perspectives, an actions menu,
   links that open in your browser, mouse and keyboard.
 - **Several projects:** [link into another tyr project](#several-projects), in the same
   repository or another one, with git worktrees and several agents at once.
@@ -481,8 +481,8 @@ a pane below (or beside it: press `s`). Upstream and downstream follow each link
 stand at the right edge. `tyr tui ITEM` starts on an item; `tyr show ITEM --tui` does the
 same.
 
-The left pane shows one of three **perspectives**; the item, its links, its text and every
-key stay the same in each:
+The left pane shows one of four **perspectives**; the focused item, its links and every key
+stay the same in each:
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
   their downstream items below) or by files (`m`). The rest of the screen follows the
@@ -493,6 +493,15 @@ key stay the same in each:
 - **`3` Review** (only with `vcs:` in the model): the items added, modified and removed since
   a version (`b` picks it from the log, or lets you type one; by default the last commit), then the items downstream of them
   to look at again. `d` shows what changed in the selected item.
+- **`4` Document:** the focused item's file read as a document: its headings and text, and
+  each item marked with a bar in the margin, the fields of the document's
+  [layout](#the-model-tyr-modelyaml) beside it, and no tyr tag. The left pane outlines the
+  files and the open one's headings and items; a pane beside the document (below it under
+  100 columns; `s` switches) shows the selected item's fields and its upstream and
+  downstream items. `↑` `↓` go from item to item, `PgUp` `PgDn` scroll a page and
+  `Ctrl+↑` `Ctrl+↓` a line, `←` `→` walk to a linked item, opening its document, and `i`
+  hides the text outside items. The item selected in the document is the focused item when
+  you switch back.
 
 The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an
 error, `!` one with a gap or warning and `~` one changed since the Review's version; a
@@ -531,7 +540,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` | perspective: Browse, Audit, Review (Review needs `vcs:`) |
+| `1` `2` `3` `4` | perspective: Browse, Audit, Review (needs `vcs:`), Document |
 | `space` | actions for the focused item |
 | `↑` `↓` / `k` `j` | select in the active pane |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
@@ -548,6 +557,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `d` | diff: what changed in the focused item, old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` or `←` `→` older and newer version (needs `vcs:`) |
 | `r` / `P` | rescan / show the external projects |
 | `u` | open a link of the focused item in your browser (several: pick one); a click on it does the same |
+| `i` / `Ctrl+↑` `Ctrl+↓` | in Document: hide or show the text outside items / scroll a line |
 | `M` | mouse on / off |
 | `Esc` `q` | back one level; `q` quits when browsing |
 | `?` | help, starting with the keys of the current view |

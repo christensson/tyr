@@ -353,3 +353,46 @@ The Markdown view shall show math and diagrams, which GitHub and GitLab draw and
 <tyr-link type="refines" target="fc8860fa-29bc-4b25-a43d-0899e019d18e"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4d106c83-307a-4953-b54e-bcde1ed145cc" type="sw-req" status="implemented">
+```
+
+### Document perspective
+
+The TUI shall have a perspective `4 Document` that shows one file as a document: the text outside items, rendered as Markdown (or, in a source file, as dim code), and each item with a coloured bar in its margin, the selected one bright with its left margin reversed, and never a tyr tag or a block holding only tags. The fields of the layout chosen for the document shall be shown where the layout puts them: bare in the left margin and at the right edge of the first line, as `name value` on a line before or after the item. The left pane shall be an outline of the files with items, the open one unfolded into its headings and items in document order. The focused item shall be one state across the perspectives: switching to Document opens the file holding the focused item and scrolls that item into view, selected; switching away keeps the item selected in the document as the focused item, selected in the destination perspective.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-25</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5d2507d1-1747-4821-b09d-16751d92d72d" type="sw-req" status="implemented">
+```
+
+### Document navigation
+
+In the Document perspective ↑↓ (`k` `j`) shall select the previous or next item and scroll it into view, Home and End the first and last; PgUp and PgDn shall scroll a page and Ctrl+↑↓ a line; ← → (`h` `l`) shall walk to the selected upstream or downstream item, opening its document if it is in another file, and Backspace shall come back; Enter shall go to the item's links; `v` shall switch between rendered and plain text; Tab shall cycle outline, document, upstream and downstream. In the outline ↑↓ shall select a row, scrolling the document to that heading or item, and Enter on a file shall open it. A click on an item shall select it, a second click go to its links, and the wheel shall scroll. The footer and the help shall name these keys, the help showing its Document section first in this perspective.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-26</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a4f6201f-9509-47e6-8c39-f57cf253d2c9" type="sw-req" status="implemented">
+```
+
+### Items only and the Item pane
+
+In the Document perspective `i` shall hide or show the text outside items. Hidden obsolete items shall leave a dim line naming how many are hidden and the key `o` that shows them, and items an active filter does not match shall be dimmed. A pane beside the document shall show the selected item with all its fields, and its upstream and downstream links; under 100 columns beside the outline it shall go below the document, and `s` shall switch between beside and below.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-27</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+</tyr-item>
+```

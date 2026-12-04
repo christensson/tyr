@@ -52,6 +52,7 @@ pub fn draw(f: &mut Frame, app: &App) {
                 draw_log(f, v, body);
             }
         }
+        _ if app.perspective == Perspective::Document => draw_document(f, app, body),
         Split::Horizontal => {
             let [nav, data] =
                 Layout::vertical([Constraint::Percentage(45), Constraint::Percentage(55)])
@@ -157,6 +158,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             },
         ));
     }
+    tabs.push((Perspective::Document, "4 Document".to_string()));
     for (p, label) in tabs {
         let style = if app.perspective == p {
             Style::new()
@@ -606,6 +608,7 @@ fn draw_review(f: &mut Frame, app: &App, area: Rect) {
 
 fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
     match app.perspective {
+        Perspective::Document => return draw_outline(f, app, area),
         Perspective::Audit => return draw_audit(f, app, area),
         Perspective::Review => return draw_review(f, app, area),
         Perspective::Browse => {}
@@ -991,6 +994,175 @@ fn draw_data(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(para.scroll((top as u16, 0)).block(b), area);
 }
 
+/// The Document perspective beside the outline: the document, and the focused item with
+/// its links beside it (or below, on a narrow screen or with `s`).
+fn draw_document(f: &mut Frame, app: &App, area: Rect) {
+    let by_width = area.width < 100;
+    if let Some(d) = &app.doc {
+        d.below_by_width.set(by_width);
+    }
+    let below = app.doc.as_ref().and_then(|d| d.below).unwrap_or(by_width);
+    if below {
+        let [doc, rest] =
+            Layout::vertical([Constraint::Percentage(60), Constraint::Percentage(40)]).areas(area);
+        let [up, center, down] = Layout::horizontal([
+            Constraint::Percentage(33),
+            Constraint::Percentage(34),
+            Constraint::Percentage(33),
+        ])
+        .areas(rest);
+        draw_doc_text(f, app, doc);
+        draw_list(f, app, Side::Up, up);
+        draw_center(f, app, center);
+        draw_list(f, app, Side::Down, down);
+    } else {
+        let side = (area.width * 35 / 100).clamp(30, 56);
+        let [doc, rest] =
+            Layout::horizontal([Constraint::Min(30), Constraint::Length(side)]).areas(area);
+        let [center, up, down] = Layout::vertical([
+            Constraint::Percentage(50),
+            Constraint::Percentage(25),
+            Constraint::Percentage(25),
+        ])
+        .areas(rest);
+        draw_doc_text(f, app, doc);
+        draw_center(f, app, center);
+        draw_list(f, app, Side::Up, up);
+        draw_list(f, app, Side::Down, down);
+    }
+}
+
+/// The document: its text and items, each item marked in the margin.
+fn draw_doc_text(f: &mut Frame, app: &App, area: Rect) {
+    let faint = Style::new().fg(Color::DarkGray);
+    let active = app.pane == Pane::Doc && matches!(app.mode, Mode::Browse);
+    let Some(d) = &app.doc else {
+        f.render_widget(
+            Paragraph::new(" No document: no item to open one with.")
+                .block(block(" Document ", active)),
+            area,
+        );
+        return;
+    };
+    let mut title = vec![
+        Span::raw(format!(" {}  ", d.doc.file)),
+        Span::styled(
+            format!(
+                "{} (v)  {}  ",
+                if app.rendered { "rendered" } else { "plain" },
+                d.doc.layout.describe()
+            ),
+            faint,
+        ),
+    ];
+    if d.items_only {
+        title.push(Span::styled(
+            "items only (i) ",
+            Style::new().fg(Color::Yellow),
+        ));
+    }
+    let b = block(Line::from(title), active);
+    let inner = b.inner(area);
+    d.size.set((inner.width, inner.height));
+    let laid = app.doc_laid(inner.width as usize).unwrap_or_default();
+    let total = laid.lines.len();
+    let height = inner.height as usize;
+    let max = total.saturating_sub(height);
+    let top = d.scroll.min(max);
+    let b = if total > height {
+        b.title_bottom(
+            Line::styled(
+                format!(
+                    " {}–{} of {total} pgup/pgdn ",
+                    top + 1,
+                    (top + height).min(total)
+                ),
+                faint,
+            )
+            .right_aligned(),
+        )
+    } else {
+        b
+    };
+    {
+        let mut hits = app.hits.borrow_mut();
+        hits.doc = Some((inner, top));
+        hits.doc_items = laid.items.clone();
+    }
+    f.render_widget(
+        Paragraph::new(laid.lines).scroll((top as u16, 0)).block(b),
+        area,
+    );
+}
+
+/// The outline of the Document perspective: files, the open one with its headings and items.
+fn draw_outline(f: &mut Frame, app: &App, area: Rect) {
+    use super::document::OutlineRow;
+    let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
+    let faint = Style::new().fg(Color::DarkGray);
+    let b = block(" Outline ", active);
+    let width = (b.inner(area).width as usize).saturating_sub(1);
+    let rows = app.outline();
+    let p = app.ws.project();
+    let lines: Vec<ListItem> = rows
+        .iter()
+        .map(|r| match r {
+            OutlineRow::File { path, open } => ListItem::new(row(
+                vec![Span::styled(
+                    format!("{} {path}", if *open { "▾" } else { "▸" }),
+                    if *open {
+                        Style::new().add_modifier(Modifier::BOLD)
+                    } else {
+                        faint
+                    },
+                )],
+                Vec::new(),
+                width,
+            )),
+            OutlineRow::Heading { level, text, .. } => ListItem::new(row(
+                vec![Span::styled(
+                    format!("{}{text}", "  ".repeat(*level)),
+                    if *level <= 2 {
+                        Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::new().fg(ACCENT)
+                    },
+                )],
+                Vec::new(),
+                width,
+            )),
+            OutlineRow::Item(r) => {
+                let it = app.ws.item_ref(*r);
+                let key = if r.is_local() {
+                    item_key(p, it)
+                } else {
+                    app.ws.summary_ref(*r).key
+                };
+                let mut left = vec![
+                    Span::raw("   "),
+                    Span::styled("● ", Style::new().fg(ACCENT)),
+                ];
+                left.extend(name_spans(key, it, it.obsolete, false));
+                ListItem::new(row(left, Vec::new(), width))
+            }
+        })
+        .collect();
+    let list = List::new(lines)
+        .block(b)
+        .highlight_style(if active {
+            Style::new()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::BOLD)
+        })
+        .highlight_symbol(if active { "▶" } else { " " });
+    let sel = app.doc.as_ref().map_or(0, |d| d.outline_sel);
+    let mut state = ListState::default().with_selected(Some(sel));
+    f.render_stateful_widget(list, area, &mut state);
+    app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
+}
+
 /// `2026-12-03  1019174a  summary  author`, or the row of changes not committed yet.
 fn commit_row(c: Option<&tyr_core::vcs::Commit>) -> Line<'static> {
     let Some(c) = c else {
@@ -1218,6 +1390,36 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ],
         };
         key_hints(keys, width)
+    } else if app.perspective == Perspective::Document && app.pane == Pane::Tree && app.tree.visible
+    {
+        key_hints(
+            &[
+                ("↑↓", "move"),
+                ("enter", "open"),
+                ("tab", "document"),
+                ("i", "items only"),
+                ("1", "browse"),
+                ("q", "quit"),
+            ],
+            width,
+        )
+    } else if app.perspective == Perspective::Document && app.pane == Pane::Doc {
+        let items_only = app.doc.as_ref().is_some_and(|d| d.items_only);
+        with_targets(
+            app,
+            &[
+                ("↑↓", "item"),
+                ("pgup pgdn", "scroll"),
+                ("i", if items_only { "all text" } else { "items only" }),
+                ("v", if app.rendered { "plain" } else { "rendered" }),
+                ("enter", "links"),
+                ("space", "actions"),
+                ("/", "search"),
+                ("1", "browse"),
+                ("q", "quit"),
+            ],
+            width,
+        )
     } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Review {
         key_hints(
             &[
@@ -1271,41 +1473,46 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ("t", "tree"),
             ("q", "quit"),
         ]);
-        // Where ← and → go, first, when the line has room for it and some keys.
-        let name = |e: Option<&Entry>| {
-            e.map(|e| {
-                // The key, else the start of the title: what the row shows first.
-                let sum = app.ws.summary_ref(e.item);
-                sum.key.unwrap_or_else(|| {
-                    let t: String = sum.title.chars().take(24).collect();
-                    if t.chars().count() < sum.title.chars().count() {
-                        format!("{}…", t.trim_end())
-                    } else {
-                        t
-                    }
-                })
-            })
-        };
-        let mut targets = Vec::new();
-        if let Some(n) = name(app.up.get(app.sel_up)) {
-            targets.push(format!("← {n}"));
-        }
-        if let Some(n) = name(app.down.get(app.sel_down)) {
-            targets.push(format!("→ {n}"));
-        }
-        let lead = format!(" {}  ", targets.join("  "));
-        if !targets.is_empty() && width > lead.chars().count() + 40 {
-            let mut line = key_hints(&keys, width - lead.chars().count());
-            line.spans[0] = Span::styled(
-                lead,
-                Style::new().fg(Color::Blue).add_modifier(Modifier::BOLD),
-            );
-            line
-        } else {
-            key_hints(&keys, width)
-        }
+        with_targets(app, &keys, width)
     };
     f.render_widget(Paragraph::new(line), area);
+}
+
+/// Key hints led by where ← and → go, when the line has room for it and some keys.
+fn with_targets(app: &App, keys: &[(&str, &str)], width: usize) -> Line<'static> {
+    // Where ← and → go, first, when the line has room for it and some keys.
+    let name = |e: Option<&Entry>| {
+        e.map(|e| {
+            // The key, else the start of the title: what the row shows first.
+            let sum = app.ws.summary_ref(e.item);
+            sum.key.unwrap_or_else(|| {
+                let t: String = sum.title.chars().take(24).collect();
+                if t.chars().count() < sum.title.chars().count() {
+                    format!("{}…", t.trim_end())
+                } else {
+                    t
+                }
+            })
+        })
+    };
+    let mut targets = Vec::new();
+    if let Some(n) = name(app.up.get(app.sel_up)) {
+        targets.push(format!("← {n}"));
+    }
+    if let Some(n) = name(app.down.get(app.sel_down)) {
+        targets.push(format!("→ {n}"));
+    }
+    let lead = format!(" {}  ", targets.join("  "));
+    if !targets.is_empty() && width > lead.chars().count() + 40 {
+        let mut line = key_hints(keys, width - lead.chars().count());
+        line.spans[0] = Span::styled(
+            lead,
+            Style::new().fg(Color::Blue).add_modifier(Modifier::BOLD),
+        );
+        line
+    } else {
+        key_hints(keys, width)
+    }
 }
 
 /// Key hints in the order given, as many as fit in `width`, always ending in `? help` so
@@ -1502,8 +1709,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                type one; default: the last commit), then the items downstream\n",
             "                of them to look at again; d shows what changed in the selected\n",
             "                item\n",
+            "  4             Document: the focused item's file read as a document, its\n",
+            "                items marked in the margin with the fields its layout names\n",
             "\n",
-            "  The rest of the screen and every key work the same in each perspective.\n",
+            "  The focused item is the same in each perspective, and so are the keys.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
             "  since the Review's version.",
         ),
@@ -1548,6 +1757,28 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                pick one)\n",
             "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
             "                while it is on, hold Shift (Option on macOS) to select text",
+        ),
+    ),
+    (
+        "Document",
+        concat!(
+            "  ↑ ↓  k j      in the document: previous / next item, scrolled into view\n",
+            "  pgup pgdn     scroll the document a page (ctrl+↑ ctrl+↓: a line)\n",
+            "  home end      first / last item\n",
+            "  tab           next pane: outline, document, upstream, downstream\n",
+            "  ← →  h l      walk to the selected upstream / downstream item; in another\n",
+            "                file, that document opens (backspace comes back)\n",
+            "  enter         to the item's links; in the outline: open a file, or go to\n",
+            "                the document\n",
+            "  i             items only: hide or show the text around the items\n",
+            "  v             the text rendered (Markdown) or plain, without tyr's tags\n",
+            "  o             show or hide obsolete items\n",
+            "  s             the item pane beside or below the document\n",
+            "  t             show or hide the outline\n",
+            "\n",
+            "  The margin shows each item's key, its status at the right edge, and the\n",
+            "  fields its layout names before and after it: a document picks a layout\n",
+            "  of the model with <tyr-doc layout=\"…\"/>, else one whose paths match it.",
         ),
     ),
     (
@@ -1609,6 +1840,8 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         "Diff"
     } else if app.log_view().is_some() {
         "History"
+    } else if app.perspective == Perspective::Document {
+        "Document"
     } else if app.pane == Pane::Tree && app.tree.visible {
         "Tree"
     } else {

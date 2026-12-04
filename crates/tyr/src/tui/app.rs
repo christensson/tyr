@@ -13,6 +13,7 @@ use std::collections::HashSet;
 
 use super::audit::{self, Audit};
 use super::diff::{DiffView, Versions};
+use super::document::{DocView, Laid, OutlineRow, Shown};
 use super::fuzzy;
 use super::log::{LogView, Subject};
 use super::review::Review;
@@ -54,6 +55,8 @@ pub enum Perspective {
     Audit,
     /// What changed since a base version and what to look at again (with version control).
     Review,
+    /// One file read as a document, its items marked, with an outline.
+    Document,
 }
 
 /// A filter of the tree that a query cannot express.
@@ -72,6 +75,8 @@ pub enum Pane {
     Tree,
     /// The upstream and downstream lists (which one: [`App::active`]).
     Lists,
+    /// The document of the Document perspective.
+    Doc,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -261,6 +266,10 @@ pub struct Hits {
     pub text: Option<Rect>,
     /// The rows of the item pane that show a link, with its address.
     pub links: Vec<(Rect, String)>,
+    /// The document's text area and its first row shown.
+    pub doc: Option<(Rect, usize)>,
+    /// The document's items, with their first and last row.
+    pub doc_items: Vec<(ItemRef, usize, usize)>,
 }
 
 pub struct App {
@@ -318,6 +327,8 @@ pub struct App {
     pub help_scroll: u16,
     /// The view the help was opened over.
     under_help: Option<Mode>,
+    /// The document the Document perspective shows.
+    pub doc: Option<DocView>,
 }
 
 /// The neighbours of item `r` in one direction, also across projects, sorted by link
@@ -403,6 +414,7 @@ impl App {
             fitted: false,
             help_scroll: 0,
             under_help: None,
+            doc: None,
         };
         app.tree.rebuild(&app.ws);
         app.audit = Audit::compute(&app.ws);
@@ -561,6 +573,12 @@ impl App {
         self.disk = self.disk_state();
         let rows = self.audit.rows();
         self.audit_sel = Self::problem_row(&rows, self.audit_sel, false).unwrap_or(0);
+        if let Some(d) = &mut self.doc
+            && let Err(e) = d.reopen(&self.ws)
+        {
+            self.doc = None;
+            self.status = format!("{e:#}");
+        }
         match keep.and_then(|id| self.by_id(&id)) {
             Some(r) => self.set_focus_ref(r, false),
             None => {
@@ -582,6 +600,12 @@ impl App {
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
+        let a = self.handle_key_inner(key);
+        self.sync_doc();
+        a
+    }
+
+    fn handle_key_inner(&mut self, key: KeyEvent) -> Action {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Action::Quit;
         }
@@ -710,6 +734,9 @@ impl App {
 
     fn browse_key(&mut self, key: KeyEvent) -> Action {
         self.status.clear();
+        if self.perspective == Perspective::Document && self.document_key(key) {
+            return Action::None;
+        }
         if self.pane == Pane::Tree && self.tree.visible {
             let used = match self.perspective {
                 Perspective::Browse => self.tree_key(key),
@@ -718,6 +745,7 @@ impl App {
                     Some(action) => return action,
                     None => false,
                 },
+                Perspective::Document => self.outline_key(key),
             };
             if used {
                 return Action::None;
@@ -798,6 +826,7 @@ impl App {
             KeyCode::Char('1') => self.set_perspective(Perspective::Browse),
             KeyCode::Char('2') => self.set_perspective(Perspective::Audit),
             KeyCode::Char('3') => self.set_perspective(Perspective::Review),
+            KeyCode::Char('4') => self.set_perspective(Perspective::Document),
             KeyCode::Char('L') => return self.open_log(),
             KeyCode::Char(' ') => self.open_actions(),
             KeyCode::Char('d') => match self.focus {
@@ -1159,6 +1188,14 @@ impl App {
         self.tree.visible = true;
         self.pane = Pane::Tree;
         match p {
+            Perspective::Document => {
+                // The document holding the focused item, scrolled to it.
+                self.pane = Pane::Doc;
+                if let Some(d) = &mut self.doc {
+                    d.shown = None;
+                }
+                self.sync_doc();
+            }
             Perspective::Browse => {
                 self.tree.rebuild(&self.ws);
                 if let Some(f) = self.local_focus() {
@@ -1472,6 +1509,12 @@ impl App {
 
     /// A mouse click or wheel turn, by where things were drawn last.
     pub fn handle_mouse(&mut self, ev: MouseEvent) -> Action {
+        let a = self.handle_mouse_inner(ev);
+        self.sync_doc();
+        a
+    }
+
+    fn handle_mouse_inner(&mut self, ev: MouseEvent) -> Action {
         if !self.mouse || !matches!(self.mode, Mode::Browse) {
             return Action::None;
         }
@@ -1488,6 +1531,8 @@ impl App {
                     self.set_perspective(*p);
                 } else if let Some((_, url)) = hits.links.iter().find(|(r, _)| r.contains(at)) {
                     return Action::Open(url.clone());
+                } else if let Some(row) = row_in(hits.doc) {
+                    self.click_doc(row, &hits.doc_items);
                 } else if let Some(row) = row_in(hits.left) {
                     self.click_left(row);
                 } else if let Some(row) = row_in(hits.up) {
@@ -1498,6 +1543,10 @@ impl App {
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let up = ev.kind == MouseEventKind::ScrollUp;
+                if hits.doc.is_some_and(|(r, _)| r.contains(at)) {
+                    self.scroll_doc(if up { -3 } else { 3 });
+                    return Action::None;
+                }
                 if hits.text.is_some_and(|r| r.contains(at)) {
                     self.scroll = if up {
                         self.scroll.min(self.text_max.get()).saturating_sub(3)
@@ -1527,6 +1576,319 @@ impl App {
         Action::None
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Document
+
+    /// Whether the document leaves item `r` out: an obsolete one while those are hidden.
+    pub fn doc_hidden(&self, r: ItemRef) -> bool {
+        !self.tree.show_obsolete && self.ws.item_ref(r).obsolete
+    }
+
+    /// Whether an active filter does not match item `r` (dimmed in the document).
+    pub fn doc_unmatched(&self, r: ItemRef) -> bool {
+        r.is_local() && self.tree.filtered() && !self.tree.is_match(r.item)
+    }
+
+    /// The open document laid out at the width it was last drawn with.
+    pub fn doc_laid(&self, width: usize) -> Option<Laid> {
+        let d = self.doc.as_ref()?;
+        let hidden = |r| self.doc_hidden(r);
+        let unmatched = |r| self.doc_unmatched(r);
+        Some(super::document::lay_out(
+            d,
+            &Shown {
+                ws: &self.ws,
+                focus: self.focus,
+                rendered: self.rendered,
+                hidden: &hidden,
+                unmatched: &unmatched,
+            },
+            width,
+        ))
+    }
+
+    /// The outline of the open document.
+    pub fn outline(&self) -> Vec<OutlineRow> {
+        match &self.doc {
+            Some(d) => d.outline(&self.ws, &|r| self.doc_hidden(r)),
+            None => Vec::new(),
+        }
+    }
+
+    /// Keep the Document perspective on the focused item: open its file when it is in
+    /// another, scroll it into view when the focus moved, and select it in the outline.
+    pub fn sync_doc(&mut self) {
+        if self.perspective != Perspective::Document {
+            return;
+        }
+        let Some(f) = self.focus else {
+            // No item: the first file of the project, if any.
+            if self.doc.is_none()
+                && let Some(it) = self.ws.project().items.first()
+            {
+                let file = it.file.clone();
+                self.open_doc(0, &file);
+            }
+            return;
+        };
+        let file = self.ws.item_ref(f).file.clone();
+        let same = self
+            .doc
+            .as_ref()
+            .is_some_and(|d| d.project == f.project && d.doc.file == file);
+        if !same {
+            let items_only = self.doc.as_ref().is_some_and(|d| d.items_only);
+            let below = self.doc.as_ref().and_then(|d| d.below);
+            let size = self.doc.as_ref().map(|d| d.size.get());
+            self.open_doc(f.project, &file);
+            if let Some(d) = &mut self.doc {
+                d.items_only = items_only;
+                d.below = below;
+                if let Some(s) = size {
+                    d.size.set(s);
+                }
+            }
+        }
+        if self.doc.as_ref().is_some_and(|d| d.shown != Some(f)) {
+            self.scroll_to_item(f);
+            let rows = self.outline();
+            if let Some(d) = &mut self.doc {
+                d.shown = Some(f);
+                if let Some(p) = rows.iter().position(|r| *r == OutlineRow::Item(f)) {
+                    d.outline_sel = p;
+                }
+            }
+        }
+    }
+
+    fn open_doc(&mut self, project: usize, file: &str) {
+        match DocView::open(&self.ws, project, file) {
+            Ok(d) => self.doc = Some(d),
+            Err(e) => self.status = format!("{e:#}"),
+        }
+    }
+
+    /// Scroll the document so that item `r` is in view, near the top with some context
+    /// above it, unless it is in view already.
+    fn scroll_to_item(&mut self, r: ItemRef) {
+        let Some(d) = &self.doc else { return };
+        let (w, h) = d.size.get();
+        let Some(laid) = self.doc_laid(w as usize) else {
+            return;
+        };
+        let Some(&(_, start, end)) = laid.items.iter().find(|(x, _, _)| *x == r) else {
+            return;
+        };
+        let h = h.max(1) as usize;
+        let d = self.doc.as_mut().expect("open");
+        if start < d.scroll || end >= d.scroll + h {
+            d.scroll = start.saturating_sub(2);
+        }
+    }
+
+    /// Scroll the document by `by` rows, within its length.
+    fn scroll_doc(&mut self, by: isize) {
+        let Some(d) = &self.doc else { return };
+        let (w, h) = d.size.get();
+        let total = self.doc_laid(w as usize).map_or(0, |l| l.lines.len());
+        let max = total.saturating_sub(h as usize);
+        let d = self.doc.as_mut().expect("open");
+        d.scroll = d.scroll.min(max).saturating_add_signed(by).min(max);
+    }
+
+    /// The items `↑` `↓` go between: those shown that a filter does not dim.
+    fn doc_stops(&self) -> Vec<ItemRef> {
+        self.doc.as_ref().map_or(Vec::new(), |d| {
+            d.items()
+                .into_iter()
+                .filter(|&r| !self.doc_hidden(r) && !self.doc_unmatched(r))
+                .collect()
+        })
+    }
+
+    /// Keys of the Document perspective that act whatever pane is active (scrolling and
+    /// what is shown), and those of the document pane. Returns false for others.
+    fn document_key(&mut self, key: KeyEvent) -> bool {
+        let page = self
+            .doc
+            .as_ref()
+            .map_or(10, |d| d.size.get().1.saturating_sub(2).max(1) as isize);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::PageDown => self.scroll_doc(page),
+            KeyCode::PageUp => self.scroll_doc(-page),
+            KeyCode::Down if ctrl => self.scroll_doc(1),
+            KeyCode::Up if ctrl => self.scroll_doc(-1),
+            KeyCode::Char('i') => {
+                if let Some(d) = &mut self.doc {
+                    d.items_only = !d.items_only;
+                    self.status = if d.items_only {
+                        "items only: the text around them is hidden (i shows it)".into()
+                    } else {
+                        "the whole document (i shows items only)".into()
+                    };
+                    d.shown = None;
+                }
+            }
+            KeyCode::Char('s') => {
+                if let Some(d) = &mut self.doc {
+                    let now = d.below.unwrap_or(d.below_by_width.get());
+                    d.below = Some(!now);
+                    self.status = if now { "item beside" } else { "item below" }.into();
+                }
+            }
+            _ if self.pane != Pane::Doc => return false,
+            KeyCode::Up | KeyCode::Char('k') | KeyCode::Down | KeyCode::Char('j') => {
+                let stops = self.doc_stops();
+                let down = matches!(key.code, KeyCode::Down | KeyCode::Char('j'));
+                let at = self.focus.and_then(|f| stops.iter().position(|&r| r == f));
+                let to = match (at, down) {
+                    (Some(a), true) => stops.get(a + 1),
+                    (Some(a), false) => a.checked_sub(1).and_then(|a| stops.get(a)),
+                    (None, _) => stops.first(),
+                };
+                match to {
+                    Some(&r) => self.focus_only(r, false),
+                    None => {
+                        self.status = if down {
+                            "the last item"
+                        } else {
+                            "the first item"
+                        }
+                        .into()
+                    }
+                }
+            }
+            KeyCode::Home | KeyCode::End => {
+                let stops = self.doc_stops();
+                let to = if key.code == KeyCode::Home {
+                    stops.first()
+                } else {
+                    stops.last()
+                };
+                if let Some(&r) = to {
+                    self.focus_only(r, false);
+                }
+                if let Some(d) = &mut self.doc {
+                    d.scroll = if key.code == KeyCode::Home {
+                        0
+                    } else {
+                        usize::MAX
+                    };
+                }
+                self.scroll_doc(0);
+                if let Some(d) = &mut self.doc {
+                    d.shown = self.focus;
+                }
+            }
+            KeyCode::Left | KeyCode::Char('h') | KeyCode::Right | KeyCode::Char('l') => {
+                let side = if matches!(key.code, KeyCode::Left | KeyCode::Char('h')) {
+                    Side::Up
+                } else {
+                    Side::Down
+                };
+                self.walk(side);
+                // Walking scrolls the document to the item; the keys stay here.
+                self.pane = Pane::Doc;
+            }
+            KeyCode::Enter => self.pane = Pane::Lists,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Select row `row` of the outline: an item is focused, a heading scrolled to, and a
+    /// file opened when `open` (Enter, a click).
+    fn outline_select(&mut self, row: usize, open: bool) {
+        let rows = self.outline();
+        let Some(r) = rows.get(row).cloned() else {
+            return;
+        };
+        if let Some(d) = &mut self.doc {
+            d.outline_sel = row;
+        }
+        match r {
+            OutlineRow::Item(i) => {
+                if self.focus != Some(i) {
+                    self.focus_only(i, false);
+                }
+            }
+            OutlineRow::Heading { line, .. } => {
+                let Some(d) = &self.doc else { return };
+                let w = d.size.get().0 as usize;
+                let row = self.doc_laid(w).and_then(|l| {
+                    l.anchors
+                        .iter()
+                        .filter(|(at, _)| *at <= line)
+                        .map(|(_, r)| *r)
+                        .next_back()
+                });
+                if let (Some(row), Some(d)) = (row, &mut self.doc) {
+                    d.scroll = row;
+                }
+                self.scroll_doc(0);
+            }
+            OutlineRow::File { path, open: false } if open => {
+                // The file's first item, here, so that the Item pane has one.
+                match self
+                    .ws
+                    .project()
+                    .items
+                    .iter()
+                    .position(|it| it.file == path)
+                {
+                    Some(i) => self.focus_only(ItemRef::local(i), true),
+                    None => self.open_doc(0, &path),
+                }
+            }
+            OutlineRow::File { .. } => {}
+        }
+    }
+
+    /// Keys of the outline (the left pane of the Document perspective).
+    fn outline_key(&mut self, key: KeyEvent) -> bool {
+        let n = self.outline().len();
+        let sel = self
+            .doc
+            .as_ref()
+            .map_or(0, |d| d.outline_sel)
+            .min(n.saturating_sub(1));
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => self.outline_select(sel.saturating_sub(1), false),
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.outline_select((sel + 1).min(n.saturating_sub(1)), false)
+            }
+            KeyCode::Home | KeyCode::Char('g') => self.outline_select(0, false),
+            KeyCode::End | KeyCode::Char('G') => self.outline_select(n.saturating_sub(1), false),
+            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => match self.outline().get(sel) {
+                Some(OutlineRow::File { .. }) => self.outline_select(sel, true),
+                Some(OutlineRow::Item(_)) if key.code == KeyCode::Enter => self.pane = Pane::Lists,
+                _ => self.pane = Pane::Doc,
+            },
+            _ => return false,
+        }
+        true
+    }
+
+    /// A click on row `row` of the document: select the item there; a second click on the
+    /// selected one goes to its links.
+    fn click_doc(&mut self, row: usize, items: &[(ItemRef, usize, usize)]) {
+        let Some(&(r, _, _)) = items.iter().find(|(_, a, b)| (*a..=*b).contains(&row)) else {
+            self.pane = Pane::Doc;
+            return;
+        };
+        if self.focus == Some(r) && self.pane == Pane::Doc {
+            self.pane = Pane::Lists;
+        } else {
+            self.pane = Pane::Doc;
+            self.focus_only(r, false);
+            // Clicked where it is: no scrolling.
+            if let Some(d) = &mut self.doc {
+                d.shown = Some(r);
+            }
+        }
+    }
+
     /// A click on row `row` of the left pane: select it, as the arrows would.
     fn click_left(&mut self, row: usize) {
         self.pane = Pane::Tree;
@@ -1553,6 +1915,11 @@ impl App {
                 {
                     r.selected = row;
                     self.follow_review();
+                }
+            }
+            Perspective::Document => {
+                if row < self.outline().len() {
+                    self.outline_select(row, true);
                 }
             }
         }
@@ -2065,6 +2432,8 @@ impl App {
             if let Some(f) = self.local_focus() {
                 self.tree.reveal(&self.ws, f);
             }
+        } else if self.perspective == Perspective::Document {
+            self.pane = Pane::Doc;
         } else {
             self.pane = Pane::Lists;
         }
@@ -2073,13 +2442,42 @@ impl App {
     /// `Tab`: tree → upstream → downstream → tree (`Shift+Tab` goes back). Without the tree,
     /// it switches between the two lists.
     fn next_pane(&mut self, forward: bool) {
+        if self.perspective == Perspective::Document {
+            // outline → document → upstream → downstream.
+            let order = [
+                (Pane::Tree, self.active),
+                (Pane::Doc, self.active),
+                (Pane::Lists, Side::Up),
+                (Pane::Lists, Side::Down),
+            ];
+            let at = match (self.pane, self.active) {
+                (Pane::Tree, _) => 0,
+                (Pane::Doc, _) => 1,
+                (Pane::Lists, Side::Up) => 2,
+                (Pane::Lists, Side::Down) => 3,
+            };
+            let mut next = at;
+            loop {
+                next = if forward {
+                    (next + 1) % 4
+                } else {
+                    (next + 3) % 4
+                };
+                if order[next].0 != Pane::Tree || self.tree.visible {
+                    break;
+                }
+            }
+            self.pane = order[next].0;
+            self.active = order[next].1;
+            return;
+        }
         let order = [
             (Pane::Tree, Side::Up),
             (Pane::Lists, Side::Up),
             (Pane::Lists, Side::Down),
         ];
         let at = match (self.pane, self.active) {
-            (Pane::Tree, _) => 0,
+            (Pane::Tree | Pane::Doc, _) => 0,
             (Pane::Lists, Side::Up) => 1,
             (Pane::Lists, Side::Down) => 2,
         };
