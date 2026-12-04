@@ -87,7 +87,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         Mode::Browse | Mode::Log(_) | Mode::Diff(_) => {}
         Mode::Help => draw_help(f, app, area),
         Mode::Actions(m) => draw_actions(f, area, m),
-        Mode::QuickFilter(p) => draw_picker(f, area, p),
+        Mode::QuickFilter(p) | Mode::BasePicker(p) => draw_picker(f, area, p),
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
@@ -1127,7 +1127,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             &[
                 ("↑↓", "item"),
                 ("d", "diff"),
-                ("b", "base"),
+                ("b", "base from the log"),
                 ("enter", "to its links"),
                 ("space", "actions"),
                 ("1", "browse"),
@@ -1364,7 +1364,8 @@ const HELP: &[(&str, &str)] = &[
                 requires and an item lacks), warnings; ↑↓ goes from problem to
                 problem with the item beside it, enter goes to its links
   3             Review (with vcs: in the model): the items added, modified or
-                removed since a version (b chooses it; default: the last commit),
+                removed since a version (b picks it from the log, or lets you type
+                one; default: the last commit),
                 then the items downstream of them to look at again; d shows what
                 changed in the selected item
                 The rest of the screen and every key work the same in each.

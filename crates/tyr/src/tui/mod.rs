@@ -1156,8 +1156,9 @@ mod tests {
     /// <tyr-item id="e57c656d-9b42-465f-a7e6-7f60de51afb5" type="unittest">
     /// Review, only with version control: without it there is no tab and 3 says why;
     /// with it the tab counts the changed items, the pane lists them and those to review
-    /// again, the selection focuses each item, d shows its diff since the base, b chooses
-    /// another base, changed items are marked ~; with no commit yet it says so.
+    /// again, the selection focuses each item, d shows its diff since the base, b picks
+    /// another base from the log (the current one marked, filtered as typed) or lets one
+    /// be typed, changed items are marked ~; with no commit yet it says so.
     /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"/>
     /// </tyr-item>
     #[test]
@@ -1215,32 +1216,77 @@ mod tests {
         app.handle_key(key(KeyCode::Esc));
         assert_eq!(app.perspective, Perspective::Review, "back where it was");
 
-        // b: since the first commit, both commits' changes count.
-        app.handle_key(key(KeyCode::Char('b')));
+        // b: the versions from the log, the current one marked and selected.
+        let base_picker = |app: &mut App| {
+            assert_eq!(app.handle_key(key(KeyCode::Char('b'))), Action::Load);
+            app.load();
+            match &app.mode {
+                Mode::BasePicker(p) => p.clone(),
+                _ => panic!("no base picker: {}", app.status),
+            }
+        };
+        let p = base_picker(&mut app);
+        let labels: Vec<&str> = p.options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels.len(), 4, "{labels:?}");
+        assert_eq!(labels[0], "● the last commit  (now)");
+        assert!(labels[1].contains("  Second  tyr  1 item"), "{labels:?}");
+        assert!(labels[2].contains("  First  tyr  "), "{labels:?}");
+        assert!(
+            labels[3].contains("Type a branch, tag or commit"),
+            "{labels:?}"
+        );
+        assert_eq!(p.current().unwrap().value, "");
+        let first = p.options[2].value.clone();
+        assert_eq!(first.len(), 8);
+        let s = screen(&app, 160, 30);
+        assert!(s.contains("Review the changes since (4/4)"), "{s}");
+        // Since the first commit, both commits' changes count.
+        typed(&mut app, "First");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.status, format!("1 item changed since {first}"));
+        assert!(screen(&app, 160, 30).contains(&format!("changes since {first}")));
+        // The chosen version is marked the next time.
+        let p = base_picker(&mut app);
+        assert!(
+            p.current().unwrap().label.starts_with("● ") && p.current().unwrap().value == first
+        );
+        app.handle_key(key(KeyCode::Esc));
+        app.handle_key(key(KeyCode::Char('d')));
+        app.load();
+        assert_eq!(
+            diff_of(&app).versions,
+            Versions::Range {
+                base: first.clone(),
+                head: None
+            }
+        );
+        app.handle_key(key(KeyCode::Esc));
+        // A version typed in: a revision the log does not list, or an unknown one.
+        base_picker(&mut app);
+        typed(&mut app, "type a");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Wizard(_)));
         answer(&mut app, "HEAD~1");
         assert!(
             app.status.contains("1 item changed since HEAD~1"),
             "{}",
             app.status
         );
-        assert!(screen(&app, 160, 30).contains("changes since HEAD~1"));
-        app.handle_key(key(KeyCode::Char('d')));
-        app.load();
-        assert_eq!(
-            diff_of(&app).versions,
-            Versions::Range {
-                base: "HEAD~1".into(),
-                head: None
-            }
-        );
-        app.handle_key(key(KeyCode::Esc));
-        app.handle_key(key(KeyCode::Char('b')));
+        base_picker(&mut app);
+        typed(&mut app, "type");
+        app.handle_key(key(KeyCode::Enter));
         answer(&mut app, "nope");
         assert!(app.status.contains("unknown revision"), "{}", app.status);
         assert!(
             screen(&app, 160, 30).contains("changes since HEAD~1"),
             "kept"
         );
+        // Back to the last commit.
+        base_picker(&mut app);
+        typed(&mut app, "last commit");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(screen(&app, 160, 30).contains("changes since the last commit"));
 
         // A repository without a commit yet.
         let _ = d;

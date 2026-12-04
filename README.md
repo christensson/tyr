@@ -387,7 +387,7 @@ key stay the same in each:
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
   `Enter` goes on to its links to fix it.
 - **`3` Review** (only with `vcs:` in the model): the items added, modified and removed since
-  a version (`b` chooses it; by default the last commit), then the items downstream of them
+  a version (`b` picks it from the log, or lets you type one; by default the last commit), then the items downstream of them
   to look at again. `d` shows what changed in the selected item.
 
 The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an

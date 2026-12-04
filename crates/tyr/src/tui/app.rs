@@ -25,6 +25,13 @@ use tyr_core::query::Query;
 const NO_VCS: &str =
     "Review needs version control: add `vcs: git` to the model to compare versions";
 
+/// The title of the base picker.
+const BASE_TITLE: &str = "Review the changes since";
+/// The base picker's value for typing a version.
+const TYPE_BASE: &str = "\u{1}type";
+/// The most commits the base picker lists.
+const BASE_COMMITS: usize = 100;
+
 /// Why nothing can be changed in this session.
 const READ_ONLY: &str = "read-only session (started with --readonly)";
 
@@ -213,6 +220,8 @@ pub enum Mode {
     Actions(ActionsMenu),
     /// The quick filters of the tree, and the way to a query.
     QuickFilter(Picker),
+    /// The versions the Review can compare with, from the log (empty while it is read).
+    BasePicker(Picker),
     Help,
 }
 
@@ -565,6 +574,24 @@ impl App {
             Mode::Log(v) => self.log_key(v, key),
             Mode::Diff(v) => self.diff_key(v, key),
             Mode::Actions(m) => self.actions_key(m, key),
+            Mode::BasePicker(mut p) => {
+                match key.code {
+                    KeyCode::Esc => {}
+                    KeyCode::Enter => {
+                        if let Some(o) = p.current() {
+                            let v = o.value.clone();
+                            self.choose_base(&v);
+                        } else {
+                            self.mode = Mode::BasePicker(p);
+                        }
+                    }
+                    _ => {
+                        picker_key(&mut p, key);
+                        self.mode = Mode::BasePicker(p);
+                    }
+                }
+                Action::None
+            }
             Mode::QuickFilter(mut p) => {
                 match key.code {
                     KeyCode::Esc => {}
@@ -811,6 +838,17 @@ impl App {
                 Err(e) => {
                     self.status = e.message;
                     self.mode = Mode::Browse;
+                }
+            },
+            Mode::BasePicker(p) if p.options.is_empty() => match self.base_options() {
+                Ok(picker) => {
+                    self.status.clear();
+                    self.mode = Mode::BasePicker(picker);
+                }
+                Err(e) => {
+                    self.status =
+                        format!("cannot read the history ({}): type a version", e.message);
+                    self.type_base();
                 }
             },
             Mode::Diff(v) if v.loading => match v.load(&self.ws) {
@@ -1139,24 +1177,122 @@ impl App {
                 return Some(self.comparing(v));
             }
             // Compare with another version.
+            // Pick the version to compare with from the log.
             KeyCode::Char('b') => {
-                let w = Wizard {
-                    kind: WizardKind::ReviewBase,
-                    origin: String::new(),
-                    answers: Vec::new(),
-                    prompt: Prompt::Input(Input {
-                        title: "Review the changes since".into(),
-                        hint: "a branch, tag or commit; empty: the last commit".into(),
-                        value: r.base.clone().unwrap_or_default(),
-                    }),
-                };
-                self.mode = Mode::Wizard(w);
-                return Some(Action::None);
+                self.status = "reading history…".into();
+                self.mode = Mode::BasePicker(Picker::new(BASE_TITLE, Vec::new()));
+                return Some(Action::Load);
             }
             _ => return None,
         }
         self.follow_review();
         Some(Action::None)
+    }
+
+    /// The versions the Review can compare with: the last commit, the commits that changed
+    /// items in its scope (newest first), and a way to type one; the current one marked
+    /// and selected.
+    fn base_options(&self) -> tyr_core::Result<Picker> {
+        let log = tyr_core::api::history::log(
+            &self.ws,
+            &tyr_core::api::history::LogArgs {
+                paths: self.scope_paths.clone(),
+                limit: Some(BASE_COMMITS),
+                ..Default::default()
+            },
+        )?;
+        let base = self.review.as_ref().and_then(|r| r.base.clone());
+        let is_base = |id: &str| match &base {
+            None => id.is_empty(),
+            Some(b) => !id.is_empty() && (id.starts_with(b.as_str()) || b.starts_with(id)),
+        };
+        let mark = |now: bool| if now { "● " } else { "  " };
+        let now = |now: bool| if now { "  (now)" } else { "" };
+        let mut options = vec![Opt {
+            label: format!(
+                "{}the last commit{}",
+                mark(base.is_none()),
+                now(base.is_none())
+            ),
+            search: "the last commit".into(),
+            value: String::new(),
+        }];
+        for c in &log.commits {
+            let id = &c.commit.id[..c.commit.id.len().min(8)];
+            let date = &c.commit.date[..c.commit.date.len().min(10)];
+            let n = c.changed.len();
+            let here = is_base(&c.commit.id);
+            let text = format!(
+                "{id}  {date}  {}  {}  {n} item{}",
+                c.commit.summary,
+                c.commit.author,
+                if n == 1 { "" } else { "s" }
+            );
+            options.push(Opt {
+                label: format!("{}{text}{}", mark(here), now(here)),
+                search: text,
+                value: id.to_string(),
+            });
+        }
+        options.push(Opt {
+            label: "  Type a branch, tag or commit…".into(),
+            search: "type a branch tag or commit".into(),
+            value: TYPE_BASE.into(),
+        });
+        let mut p = Picker::new(BASE_TITLE, options);
+        if let Some(k) = p.options.iter().position(|o| o.label.starts_with('●')) {
+            p.selected = p.filtered.iter().position(|&i| i == k).unwrap_or(0);
+        }
+        Ok(p)
+    }
+
+    /// Use the version chosen in the base picker.
+    fn choose_base(&mut self, value: &str) {
+        if value == TYPE_BASE {
+            self.type_base();
+            return;
+        }
+        let base = Some(value.to_string()).filter(|v| !v.is_empty());
+        self.status = match self.set_review_base(base) {
+            Ok(msg) => msg,
+            Err(e) => format!("error: {e:#}"),
+        };
+    }
+
+    /// Ask for a version to compare with, typed in.
+    fn type_base(&mut self) {
+        let w = Wizard {
+            kind: WizardKind::ReviewBase,
+            origin: String::new(),
+            answers: Vec::new(),
+            prompt: Prompt::Input(Input {
+                title: "Review the changes since".into(),
+                hint: "a branch, tag or commit; empty: the last commit".into(),
+                value: self
+                    .review
+                    .as_ref()
+                    .and_then(|r| r.base.clone())
+                    .unwrap_or_default(),
+            }),
+        };
+        self.mode = Mode::Wizard(w);
+    }
+
+    /// Compare the Review with `base` (the last commit when `None`). On failure the
+    /// Review stays as it was.
+    fn set_review_base(&mut self, base: Option<String>) -> Result<String> {
+        let r = Review::compute(&self.ws, base.clone(), &self.scope_paths);
+        if let Some(e) = &r.error {
+            anyhow::bail!("{e}");
+        }
+        let n = r.changes();
+        self.review = Some(r);
+        self.follow_review();
+        Ok(format!(
+            "{n} item{} changed since {}",
+            if n == 1 { "" } else { "s" },
+            base.as_deref().unwrap_or("the last commit")
+        ))
     }
 
     /// Focus the item of the selected Review row, when the project has it.
@@ -2328,18 +2464,7 @@ impl App {
             }
             WizardKind::ReviewBase => {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());
-                let r = Review::compute(&self.ws, base.clone(), &self.scope_paths);
-                if let Some(e) = &r.error {
-                    anyhow::bail!("{e}");
-                }
-                let n = r.changes();
-                self.review = Some(r);
-                self.follow_review();
-                return Ok(format!(
-                    "{n} item{} changed since {}",
-                    if n == 1 { "" } else { "s" },
-                    base.as_deref().unwrap_or("the last commit")
-                ));
+                return self.set_review_base(base);
             }
             _ => {}
         }
