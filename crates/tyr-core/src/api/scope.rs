@@ -71,10 +71,12 @@ impl Scope {
     /// project (`InvalidInput`) and for one that does not exist (`NotFound`).
     pub fn resolve(ws: &Workspace, paths: &[String]) -> Result<Scope> {
         let root = &ws.project().model.root;
-        Scope::resolve_in(root, ws.cwd(), paths)
+        Scope::resolve_in(root, &ws.bases(), paths)
     }
 
-    pub fn resolve_in(root: &Path, cwd: &Path, paths: &[String]) -> Result<Scope> {
+    /// Resolve `paths` against `bases`, in order: a path is taken under the first base
+    /// where it exists (a pattern: where it falls inside the project).
+    pub fn resolve_in(root: &Path, bases: &[&Path], paths: &[String]) -> Result<Scope> {
         let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         let mut scope = Scope::default();
         for raw in paths {
@@ -82,10 +84,19 @@ impl Scope {
             if raw.is_empty() {
                 continue;
             }
-            let joined = lexical(&cwd.join(raw));
             if has_glob(raw) {
                 // Make the pattern project-relative: the part before the first glob
                 // character is a path like any other.
+                // Under the first base where the directory before the first glob
+                // character exists, else the first base.
+                let fixed = &raw[..raw.find(['*', '?', '[', '{']).unwrap_or(raw.len())];
+                let dir = &fixed[..fixed.rfind(['/', '\\']).map_or(0, |i| i + 1)];
+                let base = bases
+                    .iter()
+                    .find(|b| b.join(dir).is_dir())
+                    .or(bases.first())
+                    .ok_or_else(|| outside(raw, root))?;
+                let joined = lexical(&base.join(raw));
                 let rel = joined
                     .strip_prefix(&canon_root)
                     .or_else(|_| joined.strip_prefix(root))
@@ -101,13 +112,16 @@ impl Scope {
                 scope.labels.push(pattern);
                 continue;
             }
-            let target = joined.canonicalize().map_err(|_| {
-                err!(
-                    NotFound,
-                    "no file or directory '{raw}' (paths are relative to {})",
-                    cwd.display()
-                )
-            })?;
+            let target = bases
+                .iter()
+                .find_map(|b| lexical(&b.join(raw)).canonicalize().ok())
+                .ok_or_else(|| {
+                    err!(
+                        NotFound,
+                        "no file or directory '{raw}' ({})",
+                        relative_to(bases)
+                    )
+                })?;
             let rel = target
                 .strip_prefix(&canon_root)
                 .map_err(|_| outside(raw, root))?;
@@ -182,6 +196,12 @@ impl Scope {
     }
 }
 
+/// What relative paths are relative to: "paths are relative to A, or to B".
+pub fn relative_to(bases: &[&Path]) -> String {
+    let names: Vec<String> = bases.iter().map(|b| b.display().to_string()).collect();
+    format!("paths are relative to {}", names.join(", or to "))
+}
+
 fn outside(raw: &str, root: &Path) -> crate::Error {
     err!(
         InvalidInput,
@@ -215,7 +235,7 @@ mod tests {
         let root = d.path();
         let s = |cwd: &str, p: &[&str]| {
             let paths: Vec<String> = p.iter().map(|s| s.to_string()).collect();
-            Scope::resolve_in(root, &root.join(cwd), &paths)
+            Scope::resolve_in(root, &[&root.join(cwd)], &paths)
         };
         let sw = s("reqs", &["sw"]).unwrap();
         assert!(sw.contains("reqs/sw/a.md"));
@@ -242,6 +262,52 @@ mod tests {
         assert!(e.message.contains("outside the project"), "{e}");
     }
 
+    /// <tyr-item id="391f27fc-7cd6-41d1-99bb-6349658b888b" type="unittest">
+    /// With two bases (`-C DIR` and the starting directory): a path is taken under the
+    /// first where it exists, else under the second; a pattern under the first where it
+    /// falls inside the project; a path in neither names both.
+    /// <tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"/>
+    /// </tyr-item>
+    #[test]
+    fn scopes_with_two_bases() {
+        // The project at outer/p; outer has a file of the same name as one of the project.
+        let outer = tempfile::tempdir().unwrap();
+        let root = outer.path().join("p");
+        for f in [
+            "p/reqs/sw/a.md",
+            "p/reqs/stk.md",
+            "p/src/x.rs",
+            "reqs/stk.md",
+        ] {
+            let p = outer.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "").unwrap();
+        }
+        let s = |p: &[&str]| {
+            let paths: Vec<String> = p.iter().map(|s| s.to_string()).collect();
+            Scope::resolve_in(&root, &[&root, outer.path()], &paths)
+        };
+        // Under the project first, then under the starting directory.
+        assert_eq!(s(&["reqs/stk.md"]).unwrap().labels(), ["reqs/stk.md"]);
+        assert_eq!(s(&["./p/reqs/sw"]).unwrap().labels(), ["reqs/sw/"]);
+        let abs = root.join("src/x.rs").display().to_string();
+        assert_eq!(s(&[&abs]).unwrap().labels(), ["src/x.rs"]);
+        let g = s(&["p/reqs/**/*.md"]).unwrap();
+        assert!(g.contains("reqs/sw/a.md") && !g.contains("src/x.rs"));
+        let e = s(&["nope.md"]).unwrap_err();
+        assert!(
+            e.message.contains(&format!(
+                "paths are relative to {}, or to {}",
+                root.display(),
+                outer.path().display()
+            )),
+            "{e}"
+        );
+        // A file of the starting directory outside the project is refused.
+        let e = s(&["../reqs/stk.md"]).unwrap_err();
+        assert!(e.message.contains("outside the project"), "{e}");
+    }
+
     /// <tyr-item id="58d7dc5b-8862-4351-a318-2c951decde1e" type="unittest">
     /// A scope gives its directories and files to narrow a history search, and nothing
     /// for the whole project or when it holds a glob.
@@ -253,7 +319,7 @@ mod tests {
         let root = d.path();
         let s = |p: &[&str]| {
             let paths: Vec<String> = p.iter().map(|s| s.to_string()).collect();
-            Scope::resolve_in(root, root, &paths).unwrap()
+            Scope::resolve_in(root, &[root], &paths).unwrap()
         };
         assert_eq!(
             s(&["reqs/sw", "src/x.rs"]).literal_paths(),

@@ -93,7 +93,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let cwd = std::env::current_dir().context("cannot determine the current directory")?;
     let dir = match &cli.dir {
         Some(d) => cwd.join(d),
-        None => cwd,
+        None => cwd.clone(),
+    };
+    // With -C, a relative path not found there is looked up where tyr was started.
+    let open = |access: Access| -> Result<Workspace> {
+        Ok(
+            Workspace::open_with(&dir, access, crate::config::locations())?
+                .with_shell_dir(cwd.clone()),
+        )
     };
     let f = cli.format;
     config::set_locations(config::build_locations(
@@ -148,9 +155,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             readonly,
             no_mouse,
         } => {
-            let ws = Workspace::open_with(&dir, access(readonly), crate::config::locations())?;
+            let ws = open(access(readonly))?;
             // One argument that is not a path names the item to start on.
-            let (item, paths) = match (item_target(&ws, &targets), id) {
+            let (item, paths) = match (item_target(&ws, &targets)?, id) {
                 (Some(_), Some(_)) => {
                     bail!("give the item as an argument or with --id, not both")
                 }
@@ -170,8 +177,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if !matches!(f, Format::Text) {
                 bail!("--tui opens the terminal UI: it cannot be combined with --format");
             }
-            let ws = Workspace::open_with(&dir, access(readonly), crate::config::locations())?;
-            let Some(item) = item_target(&ws, &items) else {
+            let ws = open(access(readonly))?;
+            let Some(item) = item_target(&ws, &items)? else {
                 bail!(
                     "--tui opens one item; give one, or use `tyr tui PATH` for a part of the project"
                 );
@@ -186,8 +193,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         #[cfg(feature = "tui")]
         Command::Diff(a) if a.tui => {
             use crate::tui::diff::{DiffView, Parts, Versions};
-            let ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
-            let Some(item) = item_target(&ws, &a.targets) else {
+            let ws = open(Access::ReadWrite)?;
+            let Some(item) = item_target(&ws, &a.targets)? else {
                 // Several items: their log, from which each change is opened.
                 if a.commit.is_some() || a.base.is_some() || a.head.is_some() {
                     bail!(
@@ -269,7 +276,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         cmd => {
-            let mut ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
+            let mut ws = open(Access::ReadWrite)?;
             run_project(&mut ws, cmd, f)
         }
     }
@@ -365,18 +372,47 @@ fn layout_items(ws: &Workspace, refs: &[ItemRef]) -> Result<Vec<crate::render::L
 
 /// The item the arguments of `tyr log`, `tyr diff` and `tyr tui` name: one argument that
 /// is not an existing path and has no glob character. Whether such an item exists is for
-/// the caller to check (`tyr diff` also finds items that are gone).
-fn item_target(ws: &Workspace, targets: &[String]) -> Option<String> {
+/// the caller to check (`tyr diff` also finds items that are gone), except for one that
+/// reads like a path: it is an error, as a path that is not there, unless an item matches.
+fn item_target(ws: &Workspace, targets: &[String]) -> Result<Option<String>> {
     match targets {
-        [t] if !is_path(ws, t) => Some(t.clone()),
-        _ => None,
+        [t] if !is_path(ws, t) => {
+            if ws.resolve_any(t).is_err()
+                && let Some(e) = missing_path(ws, t)
+            {
+                return Err(e);
+            }
+            Ok(Some(t.clone()))
+        }
+        _ => Ok(None),
     }
+}
+
+/// For an `ITEM|PATH` argument that is neither, but reads like a path (with a separator,
+/// starting with `.` or `~`, or with the extension of a file type the model reads): the
+/// error that says so, naming where a relative path is looked up.
+fn missing_path(ws: &Workspace, arg: &str) -> Option<anyhow::Error> {
+    let path = std::path::Path::new(arg);
+    let looks = arg.contains(['/', '\\'])
+        || arg.starts_with(['.', '~'])
+        || ws.project().model.file_type_for(path).is_some();
+    if !looks {
+        return None;
+    }
+    let base = if path.is_absolute() {
+        String::new()
+    } else {
+        format!(" ({})", api::scope::relative_to(&ws.bases()))
+    };
+    Some(anyhow::anyhow!(
+        "no file or directory '{arg}'{base}, and no item matches it"
+    ))
 }
 
 /// Whether an `ITEM|PATH` argument is a path: it has a glob character or exists (relative
 /// to the current directory). Anything else is an item reference.
 fn is_path(ws: &Workspace, arg: &str) -> bool {
-    arg.contains(['*', '?', '[', '{']) || ws.cwd().join(arg).exists()
+    arg.contains(['*', '?', '[', '{']) || ws.locate(arg).exists()
 }
 
 /// Whether the TUI starts with the mouse on: not with --no-mouse, else as tyr-config.yml
@@ -487,7 +523,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             ..
         } => {
             let mode = show_mode(plain, rendered)?;
-            if let Some(item) = item_target(ws, &items).filter(|_| !use_layout) {
+            if let Some(item) = item_target(ws, &items)?.filter(|_| !use_layout) {
                 let r = list::show(ws, &list::ShowArgs { item })?;
                 emit(f, &r, |s| {
                     use crate::render::ShowText;
@@ -524,7 +560,13 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     }
                     found
                 } else {
-                    vec![ws.resolve_any(arg).map_err(|e| which(&e.message))?]
+                    vec![
+                        ws.resolve_any(arg)
+                            .map_err(|e| match missing_path(ws, arg) {
+                                Some(m) => which(&m.to_string()),
+                                None => which(&e.message),
+                            })?,
+                    ]
                 };
                 for r in named {
                     if !refs.contains(&r) {
@@ -622,7 +664,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Diff(a) => {
-            let item = item_target(ws, &a.targets);
+            let item = item_target(ws, &a.targets)?;
             let paths = if item.is_some() {
                 Vec::new()
             } else {
@@ -654,7 +696,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             patch,
             opts,
         } => {
-            let item = item_target(ws, &targets);
+            let item = item_target(ws, &targets)?;
             if let Some(t) = &item
                 && let Err(e) = ws.resolve_own(t, "show the history of")
             {
@@ -831,7 +873,7 @@ fn query_hint(ws: &Workspace, paths: &[String]) -> Result<()> {
         let looks_like_query = ["==", "!=", "&&", "||", "(", "\"", ">=", "<="]
             .iter()
             .any(|t| p.contains(t));
-        if looks_like_query && !ws.cwd().join(p).exists() {
+        if looks_like_query && !ws.locate(p).exists() {
             bail!(
                 "no file or directory '{p}'. To filter with a query, use -q '{}'",
                 p.replace('\'', "'\\''")

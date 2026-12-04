@@ -239,6 +239,9 @@ fn load_externals(model: &Model, locations: &Locations) -> Result<Vec<External>>
 pub struct Workspace {
     start: PathBuf,
     cwd: PathBuf,
+    /// The directory the program was started in, when `cwd` is another (`-C DIR`): a
+    /// relative path not found under `cwd` is looked up there.
+    shell: Option<PathBuf>,
     access: Access,
     locations: Locations,
     snapshot: Arc<Snapshot>,
@@ -256,6 +259,7 @@ impl Workspace {
         Ok(Workspace {
             start: start.to_path_buf(),
             cwd: start.to_path_buf(),
+            shell: None,
             access,
             snapshot: Arc::new(Snapshot::load_with(start, &locations)?),
             locations,
@@ -271,7 +275,33 @@ impl Workspace {
     /// without a working directory (MCP, REST) do.
     pub fn at_root(mut self) -> Workspace {
         self.cwd = self.project().model.root.clone();
+        self.shell = None;
         self
+    }
+
+    /// Look up a relative path not found under [`Workspace::cwd`] in `dir` too: the
+    /// directory the program was started in, when it was told to run elsewhere.
+    pub fn with_shell_dir(mut self, dir: PathBuf) -> Workspace {
+        self.shell = (dir != self.cwd).then_some(dir);
+        self
+    }
+
+    /// The directories relative paths in arguments are looked up in, in order.
+    pub fn bases(&self) -> Vec<&Path> {
+        std::iter::once(self.cwd.as_path())
+            .chain(self.shell.as_deref())
+            .collect()
+    }
+
+    /// Where the path argument `raw` is: under the first base where it exists, else under
+    /// [`Workspace::cwd`]. An absolute path is taken as it is.
+    pub fn locate(&self, raw: impl AsRef<Path>) -> PathBuf {
+        let raw = raw.as_ref();
+        self.bases()
+            .into_iter()
+            .map(|b| b.join(raw))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| self.cwd.join(raw))
     }
 
     /// Scan the project again.

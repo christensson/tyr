@@ -134,7 +134,8 @@ pub enum ProjectsAction {
     max_term_width = 100
 )]
 pub struct Cli {
-    /// Run as if tyr was started in DIR.
+    /// Run as if tyr was started in DIR. A relative path argument not found there is
+    /// looked up in the directory tyr was started in.
     #[arg(short = 'C', value_name = "DIR", global = true, value_hint = ValueHint::DirPath)]
     pub dir: Option<PathBuf>,
 

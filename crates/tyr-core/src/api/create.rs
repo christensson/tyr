@@ -80,7 +80,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             let a = ws.resolve_own(r, "insert after")?;
             let anchor = ws.item(a);
             if let Some(f) = file {
-                let p = edit::project_path(model, ws.cwd(), f)?;
+                let p = edit::project_path(model, ws.cwd(), &ws.locate(f))?;
                 if p != anchor.path {
                     bail!(
                         InvalidInput,
@@ -96,7 +96,11 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 id: anchor.id.clone(),
             })
         }
-        (None, Some(f)) => Some(Placement::Append(edit::project_path(model, ws.cwd(), f)?)),
+        (None, Some(f)) => Some(Placement::Append(edit::project_path(
+            model,
+            ws.cwd(),
+            &ws.locate(f),
+        )?)),
         (None, None) => None,
     };
     let (path, ft): (Option<PathBuf>, &FileType) = match &placement {

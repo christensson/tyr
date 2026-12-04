@@ -34,7 +34,7 @@ Every read command shall print JSON with `--format json`.
 
 ### Paths and query on the command line
 
-`tyr list`, `tyr stats`, `tyr check` and `tyr tui` shall take PATH arguments relative to the current directory, so that `tyr list .` lists the items below it; without PATH they shall cover the whole project. `tyr list` and `tyr tui` shall take the CEL query with `-q`/`--query`, never as a positional argument. A positional argument that does not exist but looks like a query shall fail with a message that shows the same query with `-q`. With a scope, text output shall say what it covers (`Scope …`, `ok: … in reqs/sw/`, `No items in …`).
+`tyr list`, `tyr stats`, `tyr check`, `tyr show` and `tyr tui` shall take PATH arguments relative to the current directory, so that `tyr list .` lists the items below it, or absolute; without PATH they shall cover the whole project. With `-C DIR` a relative PATH shall be taken relative to DIR and, when it is not there, relative to the directory tyr was started in; a PATH in neither shall fail with a message naming both. An `ITEM|PATH` argument that is neither an item nor an existing path, but reads like a path (with a separator, starting with `.` or `~`, or with the extension of a file type the model reads), shall fail with a message saying that no such file or directory exists and no item matches it. `tyr list` and `tyr tui` shall take the CEL query with `-q`/`--query`, never as a positional argument. A positional argument that does not exist but looks like a query shall fail with a message that shows the same query with `-q`. With a scope, text output shall say what it covers (`Scope …`, `ok: … in reqs/sw/`, `No items in …`).
 
 ```xml tyr
 <tyr-field name="key">SW-CLI-3</tyr-field>

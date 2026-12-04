@@ -409,7 +409,8 @@ project is always read, so links to items elsewhere resolve and count. Without P
 command covers the whole project. Before version 0.2, `tyr list` took its query as a
 positional argument; it is now `-q QUERY`.
 
-Global options: `-C DIR` (run as if started in DIR), `--format text|json` (every read
+Global options: `-C DIR` (run as if started in DIR; a relative path argument not found
+there is looked up where tyr was started), `--format text|json` (every read
 command and every change can print JSON), `--color auto|always|never` (`NO_COLOR` is
 honoured), `--project-path ID=PATH` (where an external project is, for this run) and
 `--no-externals` (do not load external projects).

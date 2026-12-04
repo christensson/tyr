@@ -3356,6 +3356,99 @@ fn show_use_layout() {
     assert_eq!(r.code, 2, "{}", r.stderr);
 }
 
+/// <tyr-item id="a0d13c47-0b07-4daf-867b-5326e281df66" type="integrationtest">
+/// With `-C DIR`, a relative path is looked up under DIR and then under the directory tyr
+/// was started in (DIR first when both have it), an absolute path is taken as it is, for
+/// `show`, `list` and `check`, also as a pattern; a path in neither names both
+/// directories, and an argument that reads like a path but is neither a path nor an item
+/// says so, while one that does not stays "no item matches".
+/// <tyr-link type="verifies" target="ee4189ca-9c06-4259-a743-3780a580ef75"/>
+/// </tyr-item>
+#[test]
+fn paths_with_dir_option() {
+    let d = example();
+    let start = d.path().parent().unwrap();
+    let run = |args: &[&str]| tyr(start, &[&["-C", "brake"], args].concat());
+    let keys = |args: &[&str]| -> Vec<String> {
+        let r = run(args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+            .lines()
+            .filter_map(|l| l.strip_prefix("━━ "))
+            .map(|l| l.split("  ").next().unwrap().to_string())
+            .collect()
+    };
+    let sw = ["SW-BRK-1", "SW-BRK-2", "224333b9"];
+    // A decoy of the same name where tyr was started: DIR wins.
+    std::fs::create_dir_all(start.join("requirements/software")).unwrap();
+    std::fs::write(
+        start.join("requirements/software/brake-sw.md"),
+        "No items.\n",
+    )
+    .unwrap();
+    assert_eq!(keys(&["show", "requirements/software/brake-sw.md"]), sw);
+    assert_eq!(
+        keys(&["show", "./brake/requirements/software/brake-sw.md"]),
+        sw
+    );
+    let abs = d.path().join("requirements/software/brake-sw.md");
+    assert_eq!(keys(&["show", abs.to_str().unwrap()]), sw);
+    assert_eq!(keys(&["show", "brake/requirements/software/*.md"]), sw);
+
+    let r = run(&["list", "brake/requirements/software"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("SW-BRK-2") && !r.stdout.contains("SYS-BRK-1"),
+        "{}",
+        r.stdout
+    );
+    let r = run(&["check", "brake/requirements/software"]);
+    assert!(
+        r.stdout.contains("in requirements/software/"),
+        "{}",
+        r.stdout
+    );
+
+    // Found nowhere.
+    let r = run(&["list", "nope"]);
+    assert_ne!(r.code, 0);
+    let dirs = format!(
+        "paths are relative to {}, or to {}",
+        d.path().display(),
+        start.display()
+    );
+    assert!(r.stderr.contains(&dirs), "{}", r.stderr);
+    let r = run(&["show", "./missing.md"]);
+    assert!(
+        r.stderr.contains(&format!(
+            "no file or directory './missing.md' ({dirs}), and no item matches it"
+        )),
+        "{}",
+        r.stderr
+    );
+    let r = run(&["show", "/nonexistent/requirements/markdown.md"]);
+    assert!(
+        r.stderr.contains(
+            "no file or directory '/nonexistent/requirements/markdown.md', and no item matches it"
+        ),
+        "{}",
+        r.stderr
+    );
+    let r = run(&["show", "SW-BRK-1", "sub/missing.md"]);
+    assert!(
+        r.stderr
+            .contains("and no item matches it (argument 2 of 2)"),
+        "{}",
+        r.stderr
+    );
+    let r = run(&["show", "NOPE-1"]);
+    assert!(
+        r.stderr.contains("no item matches 'NOPE-1'"),
+        "{}",
+        r.stderr
+    );
+}
+
 /// <tyr-item id="b9c1bc86-c9a4-4111-a4d1-2f352b6c715e" type="integrationtest">
 /// `tyr show PATH` shows the items of a file, a directory or a glob in file order and
 /// then the order in the file, mixed with item references and each once; any path gives
@@ -3413,7 +3506,11 @@ fn show_paths() {
             &["show", "../brake-customer-reqs"][..],
             "is outside the project",
         ),
-        (&["show", "nope/x.md"][..], "no item matches 'nope/x.md'"),
+        (
+            &["show", "nope/x.md"][..],
+            "no file or directory 'nope/x.md' (paths are relative to ",
+        ),
+        (&["show", "nope"][..], "no item matches 'nope'"),
     ] {
         let r = tyr(p, args);
         assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
