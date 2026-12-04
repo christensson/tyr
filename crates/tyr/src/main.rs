@@ -20,7 +20,7 @@ mod tui;
 use crate::cli::{Cli, ColorArg, Command, Format};
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
-use tyr_core::model::{MODEL_NAMES, Model, STARTER_MODEL};
+use tyr_core::model::{MODEL_NAMES, Model, starter_model};
 
 fn main() -> ExitCode {
     // When the shell asks for completions, answer and exit before normal parsing.
@@ -176,6 +176,28 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = list::trace(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
+        Command::Impact { base, head, paths } => {
+            query_hint(ws, &paths)?;
+            let r = history::impact(
+                ws,
+                &history::ImpactArgs {
+                    base: Some(base),
+                    head,
+                    paths,
+                },
+            )?;
+            emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Log { item, limit } => {
+            let r = history::log(
+                ws,
+                &history::LogArgs {
+                    item,
+                    limit: Some(limit),
+                },
+            )?;
+            emit(f, &r, |s| r.text(s))?;
+        }
         Command::Create(a) => {
             let args = create::CreateArgs {
                 item_type: a.item_type,
@@ -310,9 +332,12 @@ fn init(dir: &Path, force: bool) -> Result<ExitCode> {
         .next()
         .unwrap_or_else(|| dir.join(MODEL_NAMES[0]));
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    std::fs::write(&path, STARTER_MODEL)
-        .with_context(|| format!("cannot write {}", path.display()))?;
+    let text = starter_model(dir);
+    std::fs::write(&path, &text).with_context(|| format!("cannot write {}", path.display()))?;
     let mut msg = format!("created {}\n", path.display());
+    if text.contains("\nvcs: git\n") {
+        msg.push_str("found a git repository: set `vcs: git` for `tyr impact` and `tyr log`\n");
+    }
     if let Some(p) = parent {
         msg.push_str(&format!(
             "note: this directory was part of the project at {}; it is now a separate project\n",

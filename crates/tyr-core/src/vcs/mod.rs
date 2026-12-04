@@ -1,0 +1,177 @@
+//! Version control, optional and behind a trait.
+//!
+//! tyr reads and writes plain files and works without any version control. Features that
+//! need history (`impact`, `log`) go through [`Vcs`], chosen by the model's `vcs:` setting:
+//! nothing outside this module runs a VCS command or knows which one is used. Git is the
+//! only backend today; another (Mercurial, Perforce, a server) is one more implementation
+//! of the trait and one more name in [`VcsKind`]. See `docs/adr/0007-optional-vcs-layer.md`.
+
+use std::path::Path;
+
+use crate::model::Model;
+use crate::{Result, bail};
+
+mod git;
+
+pub use git::{Git, parse_diff};
+
+/// The version control systems tyr can use, as named in the model's `vcs:` setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VcsKind {
+    Git,
+}
+
+impl VcsKind {
+    /// Every name `vcs:` accepts; `none` means no version control.
+    pub const NAMES: &[&str] = &["git", "none"];
+
+    /// `Ok(None)` for `none`.
+    pub fn parse(name: &str) -> std::result::Result<Option<VcsKind>, String> {
+        match name {
+            "git" => Ok(Some(VcsKind::Git)),
+            "none" => Ok(None),
+            other => Err(format!(
+                "unknown vcs '{other}'; expected one of: {}",
+                VcsKind::NAMES.join(", ")
+            )),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            VcsKind::Git => "git",
+        }
+    }
+}
+
+/// How a file changed between two versions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileStatus {
+    Added,
+    Modified,
+    Deleted,
+}
+
+/// Lines that changed, as in a unified diff with no context: `old_len` lines from
+/// `old_start` were replaced by `new_len` lines from `new_start` (1-based). A length of 0
+/// means the change sits just after that line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hunk {
+    pub old_start: usize,
+    pub old_len: usize,
+    pub new_start: usize,
+    pub new_len: usize,
+}
+
+impl Hunk {
+    /// Whether the change touches lines `first..=last` of the new version.
+    pub fn touches(&self, first: usize, last: usize) -> bool {
+        if self.new_len == 0 {
+            // Lines removed after `new_start`: inside the range if it continues past there.
+            first <= self.new_start && self.new_start < last
+        } else {
+            self.new_start <= last && first < self.new_start + self.new_len
+        }
+    }
+}
+
+/// One changed file, project-relative and `/`-separated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChange {
+    pub path: String,
+    pub status: FileStatus,
+    pub hunks: Vec<Hunk>,
+}
+
+/// A commit (or the equivalent unit of another VCS).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+pub struct Commit {
+    pub id: String,
+    pub author: String,
+    /// ISO 8601.
+    pub date: String,
+    pub summary: String,
+}
+
+/// What tyr needs from a version control system. Paths are project-relative.
+pub trait Vcs {
+    /// The backend's name, as in the model.
+    fn name(&self) -> &'static str;
+    /// Files changed between `base` and `head`; `None` for `head` means the working tree,
+    /// with files not under version control yet counted as added.
+    fn changed(&self, base: &str, head: Option<&str>) -> Result<Vec<FileChange>>;
+    /// A file's text at a revision (`None` for the working tree); `None` when it did not
+    /// exist there.
+    fn read_at(&self, rev: Option<&str>, path: &str) -> Result<Option<String>>;
+    /// The commits, newest first, that changed the item with this id in `path`, following
+    /// the item when lines above it move.
+    fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>>;
+}
+
+/// The model's VCS for the project at `root`. Fails with `NotAllowed` when the model has no
+/// `vcs:` setting or the project is not in such a repository.
+pub fn open(model: &Model, root: &Path) -> Result<Box<dyn Vcs>> {
+    match model.vcs {
+        None => bail!(
+            NotAllowed,
+            "the model has no version control set; add `vcs: git` to {} to use history",
+            model.model_path.display()
+        ),
+        Some(VcsKind::Git) => Ok(Box::new(Git::open(root)?)),
+    }
+}
+
+/// The VCS whose repository holds `root`, by its metadata directory, without running any
+/// program. Used by `tyr init` to fill in `vcs:`.
+pub fn detect(root: &Path) -> Option<VcsKind> {
+    let root = std::path::absolute(root).ok()?;
+    root.ancestors()
+        .any(|d| d.join(".git").exists())
+        .then_some(VcsKind::Git)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="2fc72ad7-0105-46ee-9483-b09541bf777f" type="unittest">
+    /// A hunk touches an item when its new lines overlap the item's lines, or when lines
+    /// removed inside the item leave a gap there.
+    /// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
+    /// </tyr-item>
+    #[test]
+    fn hunk_overlap() {
+        let h = |new_start, new_len| Hunk {
+            old_start: 1,
+            old_len: 1,
+            new_start,
+            new_len,
+        };
+        assert!(h(5, 1).touches(5, 9));
+        assert!(h(9, 3).touches(5, 9));
+        assert!(h(3, 3).touches(5, 9));
+        assert!(!h(10, 2).touches(5, 9));
+        assert!(!h(2, 3).touches(5, 9));
+        // Removed after line 6: inside an item on lines 5..=9; after its last line: not.
+        assert!(h(6, 0).touches(5, 9));
+        assert!(!h(9, 0).touches(5, 9));
+        assert!(!h(4, 0).touches(5, 9));
+    }
+
+    /// <tyr-item id="53b10069-7bc3-478c-b7b3-2a870d1fa2ce" type="unittest">
+    /// `vcs:` accepts git and none; a repository is detected by its metadata directory.
+    /// <tyr-link type="verifies" target="b3159d90-1ad6-4bfe-b206-039018dfd8c8"/>
+    /// </tyr-item>
+    #[test]
+    fn vcs_names_and_detection() {
+        assert_eq!(VcsKind::parse("git"), Ok(Some(VcsKind::Git)));
+        assert_eq!(VcsKind::parse("none"), Ok(None));
+        assert!(VcsKind::parse("svn").unwrap_err().contains("git, none"));
+        let d = tempfile::tempdir().unwrap();
+        let sub = d.path().join("a/b");
+        std::fs::create_dir_all(&sub).unwrap();
+        assert_eq!(detect(&sub), None);
+        std::fs::create_dir(d.path().join(".git")).unwrap();
+        assert_eq!(detect(&sub), Some(VcsKind::Git));
+    }
+}

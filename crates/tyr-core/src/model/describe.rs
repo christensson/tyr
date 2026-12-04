@@ -98,6 +98,10 @@ impl Model {
                 flags.join(", ")
             ));
         }
+        s.push_str(&format!(
+            "Version control: {}\n",
+            m.vcs.map_or("none", |v| v.name())
+        ));
         s
     }
 
@@ -105,6 +109,7 @@ impl Model {
         json!({
             "name": self.name,
             "root": self.root.to_string_lossy(),
+            "vcs": self.vcs.map(|v| v.name()),
             "files": self.files.iter().map(|f| {
                 let mut v = json!({
                     "name": f.name, "syntax": f.format.name(), "extensions": f.extensions,

@@ -287,6 +287,8 @@ pub struct Model {
     pub files: Vec<FileType>,
     pub items: Vec<ItemType>,
     pub links: Vec<LinkRule>,
+    /// The version control `impact` and `log` use; `None` without one (see [`crate::vcs`]).
+    pub vcs: Option<crate::vcs::VcsKind>,
 }
 
 mod describe;
@@ -294,7 +296,7 @@ mod raw;
 mod starter;
 mod validate;
 
-pub use starter::STARTER_MODEL;
+pub use starter::{STARTER_MODEL, starter_model};
 
 impl Model {
     /// Walk up from `start` until a model file is found.

@@ -148,6 +148,32 @@ pub enum Command {
     /// Show the tree of items upstream and downstream of an item.
     Trace(TraceCli),
 
+    /// List the items a change added, modified or removed, and every item downstream of
+    /// them. Needs `vcs: git` in the model.
+    #[command(after_help = IMPACT_HELP)]
+    Impact {
+        /// The version to compare with.
+        #[arg(long, value_name = "REV", default_value = "HEAD")]
+        base: String,
+        /// The changed version [default: the working tree, with files not committed yet].
+        #[arg(long, value_name = "REV")]
+        head: Option<String>,
+        /// Only changes in these files or directories (relative to the current directory;
+        /// globs allowed). Affected items elsewhere are still listed.
+        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+        paths: Vec<String>,
+    },
+
+    /// Show the commits that changed an item, newest first. Needs `vcs: git` in the model.
+    Log {
+        /// Item id, unique id prefix, or unique field value.
+        #[arg(add = ArgValueCompleter::new(complete::items))]
+        item: String,
+        /// At most this many commits.
+        #[arg(short = 'n', long, value_name = "N", default_value_t = 20)]
+        limit: usize,
+    },
+
     /// Create a new item from its type's template.
     #[command(after_help = CREATE_HELP)]
     Create(CreateCli),
@@ -195,7 +221,7 @@ pub enum Command {
 
     /// Run as an MCP server on stdin/stdout, exposing tyr's commands as tools.
     Mcp {
-        /// Only expose read tools (model, check, stats, list, show, trace).
+        /// Only expose read tools (model, check, stats, list, show, trace, impact, log).
         #[arg(long)]
         readonly: bool,
     },
@@ -255,7 +281,19 @@ Examples:
 
 const CREATE_HELP: &str = "\
 Without FILE and --after, the item is printed instead of written, for pasting.
-Templates use MiniJinja (Jinja2) syntax with id, type, title, fields and file.";
+Templates use MiniJinja (Jinja2) syntax with id, type, title, fields, file and text.";
+
+const IMPACT_HELP: &str = "\
+An item changed when a changed line is inside it, it moved to another file, or it is new or
+gone. Affected items are found by following links downstream (the direction `tyr trace`
+shows), nearest first; items that link to a removed item are affected too.
+
+Examples:
+  tyr impact                     uncommitted changes
+  tyr impact --base main         everything this branch changed
+  tyr impact --base v1.0 --head v1.1 reqs/
+
+Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
 
 const COMPLETIONS_HELP: &str = "\
 Enable completion by adding one line to your shell's startup file:

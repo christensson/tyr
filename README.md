@@ -149,6 +149,7 @@ contain their own model (a separate project).
 ```yaml
 name: Brake controller
 version: 1
+vcs: git              # optional: git or none (default); `tyr impact` and `tyr log` need git
 
 # File types. Every built-in format has a built-in file type of the same name (see the
 # table above). List one here only to change a built-in one (same name; unlisted keys are
@@ -237,6 +238,8 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr show ITEM` | Fields, text, and links in both directions. |
 | `tyr edit ITEM` | Open the item in your editor at its line, then check its file. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]…` | Tree of upstream and downstream items. |
+| `tyr impact [--base REV] [--head REV] [PATH…]` | Items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first: what to review after a change. Needs `vcs: git`. |
+| `tyr log ITEM [-n N]` | Commits that changed an item, newest first, and whether it has uncommitted changes. Needs `vcs: git`. |
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link, written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
@@ -353,10 +356,29 @@ plain text.
 | `?` | help |
 | `q` | quit |
 
+## Version control
+
+tyr reads and writes plain files and works without version control. Set `vcs: git` in the
+model (`tyr init` does when it finds a git repository) for the history commands:
+
+```sh
+tyr impact                   # what my uncommitted changes touch, and what depends on it
+tyr impact --base main       # the same for the whole branch, e.g. in a merge request
+tyr impact --base main reqs/ # only changes under reqs/
+tyr log SW-FMT-1             # when SW-FMT-1 changed
+```
+
+An item is modified when a changed line is inside it or it moved to another file. Affected
+items are everything downstream of the changed ones (the direction `tyr trace` shows), plus
+items that link to a removed one. tyr runs the `git` program found on `PATH` (`git.exe` on
+Windows) and never commits. Other version control systems can be added behind the same
+interface (see `docs/architecture.md`).
+
 ## MCP server
 
 `tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants:
-`tyr_model`, `tyr_check`, `tyr_stats`, `tyr_list`, `tyr_show`, `tyr_trace`, and the write
+`tyr_model`, `tyr_check`, `tyr_stats`, `tyr_list`, `tyr_show`, `tyr_trace`, `tyr_impact`,
+`tyr_log`, and the write
 tools `tyr_create`, `tyr_link`, `tyr_unlink`, `tyr_assign_ids`. The tools are generated from
 tyr's operations registry, with the schemas `tyr schema` prints. With `--readonly` only the
 read tools are offered and write calls fail. Every call rescans the project; write tools

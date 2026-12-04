@@ -1,10 +1,24 @@
 //! The model written by `tyr init`.
 
+/// The starter model for a project at `dir`: `vcs: git` when `dir` is in a git repository.
+pub fn starter_model(dir: &std::path::Path) -> String {
+    match crate::vcs::detect(dir) {
+        Some(kind) => {
+            STARTER_MODEL.replacen("\nvcs: none\n", &format!("\nvcs: {}\n", kind.name()), 1)
+        }
+        None => STARTER_MODEL.to_string(),
+    }
+}
+
 /// Starter model written by `tyr init`.
 pub const STARTER_MODEL: &str = r#"# tyr model: defines which items, fields and links this project may contain.
 # Everything below this directory is scanned. See `tyr --help`.
 name: My project
 version: 1
+
+# Version control holding the project, used by `tyr impact` and `tyr log`: git or none.
+# tyr itself only reads and writes files; it never commits.
+vcs: none
 
 # File types. Built-in defaults exist for markdown (.md) and many languages (cpp, c, py,
 # js, ts, rust, java, go, csharp, kotlin, swift, shell, yaml, toml, sql, lua); list an

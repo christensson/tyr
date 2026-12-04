@@ -48,6 +48,8 @@ pub struct Item {
     pub file_type: String,
     pub line: usize,
     pub col: usize,
+    /// The line of the closing tag (or of the item's last text when it has none).
+    pub end_line: usize,
     pub raw_fields: Vec<RawFieldValue>,
     /// Typed field values (string when the model does not know the field or the value is
     /// invalid).
@@ -243,6 +245,10 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             file_type: ft.name.clone(),
             line,
             col,
+            end_line: idx
+                .pos(text, raw.close.as_ref().map_or(raw.body.end, |c| c.start))
+                .0
+                .max(line),
             raw_fields,
             fields,
             links,

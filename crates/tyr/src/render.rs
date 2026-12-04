@@ -6,6 +6,7 @@ use anstyle::{AnsiColor, Style};
 use tyr_core::api::ItemSummary;
 use tyr_core::api::check::CheckResult;
 use tyr_core::api::create::CreateResult;
+use tyr_core::api::history::{Change, ImpactResult, LogResult};
 use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::stats::StatsResult;
@@ -335,6 +336,82 @@ impl Text for TraceResult {
         };
         section(&mut out, "upstream", &self.upstream);
         section(&mut out, "downstream", &self.downstream);
+        out
+    }
+}
+
+impl Text for ImpactResult {
+    fn text(&self, s: &Styles) -> String {
+        let head = if self.head == "working tree" {
+            "the working tree".to_string()
+        } else {
+            self.head.clone()
+        };
+        let mut out = String::new();
+        if !self.scope.is_empty() {
+            out.push_str(&format!("{} {}\n", s.bold("Scope:"), self.scope.join(", ")));
+        }
+        if self.changed.is_empty() {
+            out.push_str(&format!("No item changed from {} to {head}.\n", self.base));
+            return out;
+        }
+        out.push_str(&format!(
+            "{}\n",
+            s.bold(&format!("Changed from {} to {head}", self.base))
+        ));
+        for c in &self.changed {
+            let what = match c.change {
+                Change::Added => s.ok("added   "),
+                Change::Modified => s.warn("modified"),
+                Change::Removed => s.err("removed "),
+            };
+            out.push_str(&format!(
+                "  {what}  {}  {}\n",
+                c.item.one_line(s),
+                s.dim(&format!("{}:{}", c.item.file, c.item.line))
+            ));
+        }
+        out.push_str(&format!(
+            "{}\n",
+            s.bold("Affected, downstream (links away)")
+        ));
+        if self.affected.is_empty() {
+            out.push_str(&format!("  {}\n", s.dim("(none)")));
+        }
+        for a in &self.affected {
+            out.push_str(&format!(
+                "  {}  {}  {}\n",
+                a.distance,
+                a.item.one_line(s),
+                s.dim(&format!("{} {}", s.link(&a.link), a.via))
+            ));
+        }
+        out
+    }
+}
+
+impl Text for LogResult {
+    fn text(&self, s: &Styles) -> String {
+        let mut out = format!(
+            "{}  {}\n",
+            self.item.one_line(s),
+            s.dim(&format!("{}:{}", self.item.file, self.item.line))
+        );
+        if self.uncommitted {
+            out.push_str(&format!("  {}\n", s.warn("uncommitted changes")));
+        }
+        if self.commits.is_empty() && !self.uncommitted {
+            out.push_str(&format!("  {}\n", s.dim("(no commits)")));
+        }
+        for c in &self.commits {
+            out.push_str(&format!(
+                "  {}  {}  {}  {}\n",
+                s.id(&c.id[..c.id.len().min(8)]),
+                s.dim(&c.date[..c.date.len().min(10)]),
+                c.summary,
+                s.dim(&c.author)
+            ));
+        }
         out
     }
 }

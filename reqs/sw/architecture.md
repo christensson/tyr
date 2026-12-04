@@ -83,3 +83,17 @@ The `list`, `stats` and `check` operations shall accept `paths`: files, director
 `<tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>`
 
 `</tyr-item>`
+
+`<tyr-item id="b4120430-c8e9-4653-b507-1af81f6a7b01" type="sw-req" status="implemented">`
+
+### Version control behind one interface
+
+The core shall reach version control only through one trait in its `vcs` module, so that another system is one more implementation, and the git backend shall run the `git` program with project-relative paths so it works on Linux, macOS, Windows and WSL.
+
+`<tyr-field name="key">SW-ARCH-8</tyr-field>`
+
+`<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>`
+
+`<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>`
+
+`</tyr-item>`

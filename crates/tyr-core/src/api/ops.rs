@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::check::{CheckArgs, CheckResult};
 use super::create::{CreateArgs, CreateResult};
+use super::history::{ImpactArgs, ImpactResult, LogArgs, LogResult};
 use super::link::{LinkArgs, LinkResult};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
 use super::stats::{StatsArgs, StatsResult};
@@ -80,6 +81,8 @@ pub enum Output {
     List(ListResult),
     Show(ShowResult),
     Trace(TraceResult),
+    Impact(ImpactResult),
+    Log(LogResult),
     Create(CreateResult),
     Link(LinkResult),
     Unlink(LinkResult),
@@ -95,6 +98,8 @@ impl Output {
             Output::List(r) => j(r),
             Output::Show(r) => j(r),
             Output::Trace(r) => j(r),
+            Output::Impact(r) => j(r),
+            Output::Log(r) => j(r),
             Output::Create(r) => j(r),
             Output::Link(r) | Output::Unlink(r) => j(r),
         }
@@ -133,7 +138,7 @@ fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
 
 /// All operations, in a stable order.
 pub fn operations() -> Vec<Operation> {
-    use super::{check, create, link, list, stats};
+    use super::{check, create, history, link, list, stats};
     vec![
         Operation {
             name: "model",
@@ -201,6 +206,24 @@ pub fn operations() -> Vec<Operation> {
             args_schema: schema::<TraceArgs>,
             result_schema: schema::<TraceResult>,
             run: |ws, a| Ok(Output::Trace(list::trace(ws, &args(a)?)?)),
+        },
+        Operation {
+            name: "impact",
+            title: "Impact of changes",
+            description: "Items added, modified or removed between two versions (default: the last commit and the working tree), and every item downstream of them, nearest first: what to review after a change. Needs version control set in the model (`vcs: git`).",
+            kind: Kind::Read,
+            args_schema: schema::<ImpactArgs>,
+            result_schema: schema::<ImpactResult>,
+            run: |ws, a| Ok(Output::Impact(history::impact(ws, &args(a)?)?)),
+        },
+        Operation {
+            name: "log",
+            title: "Item history",
+            description: "The commits that changed an item, newest first, following it when lines above it move, and whether it has uncommitted changes. Needs version control set in the model (`vcs: git`).",
+            kind: Kind::Read,
+            args_schema: schema::<LogArgs>,
+            result_schema: schema::<LogResult>,
+            run: |ws, a| Ok(Output::Log(history::log(ws, &args(a)?)?)),
         },
         Operation {
             name: "create",
@@ -359,13 +382,21 @@ mod tests {
         let args = |name: &str| match name {
             "create" => json!({"type": "test", "file": "tests/test_x.py", "title": "X"}),
             "link" | "unlink" => json!({"from": "SW-BRK-1", "to": "SYS-BRK-2"}),
-            "show" | "trace" => json!({"item": "SW-BRK-1"}),
+            "show" | "trace" | "log" => json!({"item": "SW-BRK-1"}),
             _ => json!({}),
         };
         let mut writes = 0;
         for o in operations() {
             let r = o.run(&mut ws, args(o.name));
-            if o.kind == Kind::Read {
+            if matches!(o.name, "impact" | "log") {
+                // History needs `vcs:` in the model, which the example does not set.
+                assert_eq!(
+                    r.err().map(|e| e.kind),
+                    Some(ErrorKind::NotAllowed),
+                    "{}",
+                    o.name
+                );
+            } else if o.kind == Kind::Read {
                 assert!(r.is_ok(), "{}: {:?}", o.name, r.err());
             } else {
                 writes += 1;

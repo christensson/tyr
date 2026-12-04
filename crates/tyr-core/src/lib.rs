@@ -18,6 +18,7 @@ pub mod parse;
 pub mod query;
 pub mod scan;
 pub mod template;
+pub mod vcs;
 
 pub use error::{Context, Error, ErrorKind, Result};
 

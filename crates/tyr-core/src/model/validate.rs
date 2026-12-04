@@ -501,7 +501,13 @@ impl Model {
             });
         }
 
+        let vcs = match raw.vcs.as_deref() {
+            None => None,
+            Some(v) => crate::vcs::VcsKind::parse(v.trim()).map_err(|e| err!(Model, "vcs: {e}"))?,
+        };
+
         Ok(Model {
+            vcs,
             name: raw.name,
             root: root.to_path_buf(),
             model_path: model_path.to_path_buf(),

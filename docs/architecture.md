@@ -28,7 +28,7 @@ flowchart TB
   subgraph api["API (tyr_core::api)"]
     ws["Workspace + Snapshot\nAccess, refresh"]
     ops["Operations registry\nops.rs: name, kind, schemas, run"]
-    fns["Typed operations\ncheck, stats, list, show, trace, create, link"]
+    fns["Typed operations\ncheck, stats, list, show, trace,\nimpact, log, create, link"]
     err["Error + ErrorKind"]
   end
   subgraph domain["Domain"]
@@ -40,6 +40,7 @@ flowchart TB
     query["query.rs\nCEL"]
     edit["edit.rs\nverified text edits"]
     tmpl["template.rs"]
+    vcs["vcs/\nVcs trait, git backend\n(optional: vcs in the model)"]
   end
   subgraph formats["Formats (tyr_core::formats)"]
     reg["Registry"]
@@ -49,6 +50,7 @@ flowchart TB
   subgraph platform["Platform"]
     walk["ignore: parallel walk,\n.gitignore, .tyrignore"]
     fs["std::fs: atomic write"]
+    gitp["git program\n(only with vcs: git)"]
   end
   frontends --> api
   api --> domain
@@ -67,7 +69,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 |---|---|
 | `crates/tyr-core/src/api/mod.rs` | `Workspace` (open with `Access`, `refresh`), `Snapshot` (immutable `Project` + `Graph`), `ItemSummary`, `API_VERSION`. |
 | `crates/tyr-core/src/api/ops.rs` | The operations registry: every operation with its kind and JSON Schemas, run on JSON arguments. |
-| `crates/tyr-core/src/api/{check,stats,list,create,link}.rs` | The operations as typed functions: argument struct in, serializable result out. |
+| `crates/tyr-core/src/api/{check,stats,list,history,create,link}.rs` | The operations as typed functions: argument struct in, serializable result out. `scope.rs` limits them to paths. |
 | `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
 | `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model. |
 | `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
@@ -77,6 +79,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr-core/src/check.rs`, `diagnostic.rs` | Validation against the model; diagnostics with stable codes. |
 | `crates/tyr-core/src/query.rs` | CEL queries over items. |
 | `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites. |
+| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact` and `log` only. |
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
 | `crates/tyr/src/config.rs`, `editor.rs` | The user's `tyr-config.yml` (found per platform) and the editor command built from it; frontend settings, so not in the core. |
 | `crates/tyr/src/tui/` | Terminal UI (ratatui): app state and keys (`app.rs`), the tree pane (`tree.rs`), text visualizations (`view.rs`, `markdown.rs`), drawing (`ui.rs`). |
@@ -197,8 +200,34 @@ The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnos
 - Paths in items, diagnostics and JSON are project-relative with `/`.
 - Line endings (LF or CRLF) and a BOM are kept on edit.
 - Writes are atomic: a temporary file in the same directory, then a rename.
-- tyr does not need git; it only reads `.gitignore` files.
+- tyr does not need git: it reads `.gitignore` files, and only `impact` and `log` run git,
+  when the model sets `vcs: git` (see [Version control](#version-control-optional)).
 - CI builds and tests on Linux, macOS and Windows, and builds the slim CLI.
+
+## Version control (optional)
+
+tyr works on plain files and never needs version control. History features (`impact`,
+`log`) use the model's `vcs:` setting (`git` or `none`; absent means none) through
+`tyr_core::vcs`, and fail with `NotAllowed` and a hint when it is not set. Rules:
+
+- Nothing outside `crates/tyr-core/src/vcs/` runs a VCS command or knows which VCS is used.
+  Operations ask the `Vcs` trait for changed files with hunks, a file at a revision, and an
+  item's commits.
+- `tyr init` writes `vcs: git` when the directory is inside a git repository (a `.git`
+  directory or file above it), else `vcs: none`. Detection runs no program.
+- The git backend runs `git` (`git.exe` on Windows, from `PATH`) with `-C <project root>`,
+  paths relative to that directory (`diff --relative`, `show rev:./path`), its own diff
+  prefixes and no colour, pager or external diff, so user configuration and the platform's
+  path syntax do not matter. That makes Windows, macOS, Linux and WSL behave the same.
+- An item is followed through history by its tags (`git log -L/<id>/,/<\/tyr-item>/`), not
+  by line numbers. For change detection, `Item` carries `line` and `end_line`.
+
+### Add a version control system
+
+Implement `vcs::Vcs` (`name`, `changed`, `read_at`, `item_history`) in a new file under
+`vcs/`, add a `VcsKind` variant with its name in `VcsKind::NAMES`, open it in `vcs::open`,
+and detect it in `vcs::detect` if that is cheap. No operation changes. See
+[ADR 0007](adr/0007-optional-vcs-layer.md).
 
 ## Extension points kept open
 

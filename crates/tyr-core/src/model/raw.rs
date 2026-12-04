@@ -13,6 +13,8 @@ pub(super) struct RawModel {
     pub(super) description: Option<String>,
     #[allow(dead_code)]
     pub(super) author: Option<String>,
+    /// The version control holding the project: `git` or `none`.
+    pub(super) vcs: Option<String>,
     #[serde(default)]
     pub(super) files: Vec<RawFileType>,
     #[serde(default)]

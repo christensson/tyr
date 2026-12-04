@@ -567,7 +567,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 10);
+    assert_eq!(ops.len(), 12);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -1003,4 +1003,216 @@ fn create_next_free_key() {
         assert_eq!(r.json()["assigned"]["key"], want);
     }
     assert_eq!(tyr(p, &["check"]).code, 0);
+}
+
+/// Run git in `dir` without the user's or system's configuration; false when it fails or
+/// git is missing.
+fn git(dir: &std::path::Path, args: &[&str]) -> bool {
+    std::process::Command::new("git")
+        .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// <tyr-item id="88a8265b-ef15-4adb-981b-92a1db685344" type="integrationtest">
+/// In a git repository: `impact` lists modified, added and removed items and what lies
+/// downstream of them, between the last commit and the working tree or two commits, and
+/// limited to paths; `log` lists an item's commits and its uncommitted changes.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"/>
+/// <tyr-link type="verifies" target="b4120430-c8e9-4653-b507-1af81f6a7b01"/>
+/// </tyr-item>
+#[test]
+fn impact_and_log_with_git() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    let r = tyr(p, &["impact"]);
+    assert!(
+        r.stdout
+            .contains("No item changed from HEAD to the working tree."),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+
+    // Change SYS-BRK-1's text, remove SW-BRK-2, add a note.
+    let sys = read(p, "requirements/system/brake.md").replace(
+        "when the driver presses the brake pedal",
+        "within 100 ms of the driver pressing the brake pedal",
+    );
+    std::fs::write(p.join("requirements/system/brake.md"), sys).unwrap();
+    let sw = read(p, "requirements/software/brake-sw.md");
+    let a = sw.find("`<tyr-item id=\"53f01fb8").unwrap();
+    let b = a + sw[a..].find("`</tyr-item>`").unwrap() + "`</tyr-item>`".len();
+    std::fs::write(
+        p.join("requirements/software/brake-sw.md"),
+        format!("{}{}", &sw[..a], &sw[b..]),
+    )
+    .unwrap();
+    assert_eq!(
+        tyr(p, &["create", "note", "notes.md", "--title", "N"]).code,
+        0
+    );
+
+    let j = tyr(p, &["impact", "--format", "json"]).json();
+    let changed: Vec<(String, String)> = j["changed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let key = c["item"]["key"].as_str().or(c["item"]["title"].as_str());
+            (c["change"].as_str().unwrap().into(), key.unwrap().into())
+        })
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            ("added".into(), "N".into()),
+            ("removed".into(), "SW-BRK-2".into()),
+            ("modified".into(), "SYS-BRK-1".into()),
+        ],
+        "{j}"
+    );
+    let affected: Vec<String> = j["affected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| format!("{} {} {}", a["distance"], a["item"]["file"], a["via"]))
+        .collect();
+    assert_eq!(
+        affected,
+        [
+            "1 \"requirements/software/brake-sw.md\" \"SYS-BRK-1\"",
+            "1 \"tests/test_latency.cpp\" \"SYS-BRK-1\"",
+            "1 \"tests/test_light.py\" \"SW-BRK-2\"",
+        ],
+        "{j}"
+    );
+    // Limited to a directory, from a subdirectory.
+    let r = tyr(&p.join("requirements"), &["impact", "system"]);
+    assert!(
+        r.stdout.contains("Scope: requirements/system/"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("modified  SYS-BRK-1") && !r.stdout.contains("SW-BRK-2 "),
+        "{}",
+        r.stdout
+    );
+
+    let r = tyr(p, &["log", "SYS-BRK-1"]);
+    assert!(
+        r.stdout.contains("uncommitted changes") && r.stdout.contains("First"),
+        "{}",
+        r.stdout
+    );
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "Second"]));
+    let j = tyr(p, &["log", "SYS-BRK-1", "--format", "json"]).json();
+    let summaries: Vec<&str> = j["commits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["summary"].as_str().unwrap())
+        .collect();
+    assert_eq!(summaries, ["Second", "First"]);
+    assert_eq!(j["uncommitted"], false);
+    assert_eq!(
+        tyr(p, &["log", "SYS-BRK-2", "--format", "json"]).json()["commits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Between two commits gives the same changes.
+    let j = tyr(
+        p,
+        &[
+            "impact", "--base", "HEAD~1", "--head", "HEAD", "--format", "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["changed"].as_array().unwrap().len(), 3, "{j}");
+    assert_eq!(j["head"], "HEAD");
+    let r = tyr(p, &["impact", "--base", "nope"]);
+    assert_ne!(r.code, 0);
+    assert!(r.stderr.contains("unknown revision 'nope'"), "{}", r.stderr);
+}
+
+/// <tyr-item id="036b8c84-1311-4eed-acb4-a8d7a4a15254" type="integrationtest">
+/// Without `vcs:` in the model, or with `vcs: git` outside a repository, `impact` and
+/// `log` fail and say what to do; `init` sets `vcs: git` inside a repository only.
+/// <tyr-link type="verifies" target="9ec8ab73-e917-4fb4-9e1f-05e3c0e289a9"/>
+/// <tyr-link type="verifies" target="b3159d90-1ad6-4bfe-b206-039018dfd8c8"/>
+/// </tyr-item>
+#[test]
+fn history_needs_version_control() {
+    let d = example();
+    let p = d.path();
+    for args in [&["impact"][..], &["log", "SYS-BRK-1"][..]] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{}", r.stderr);
+        assert!(r.stderr.contains("add `vcs: git`"), "{}", r.stderr);
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let r = tyr(p, &["impact"]);
+    assert!(
+        r.stderr.contains("not inside a git work tree"),
+        "{}",
+        r.stderr
+    );
+    // git cannot be run at all.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tyr"))
+        .arg("impact")
+        .current_dir(p)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("cannot run git"), "{err}");
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        read(p, "tyr-model.yaml").replace("vcs: git", "vcs: svn"),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stderr
+            .contains("unknown vcs 'svn'; expected one of: git, none"),
+        "{}",
+        r.stderr
+    );
+
+    let e = tempfile::tempdir().unwrap();
+    assert_eq!(tyr(e.path(), &["init"]).code, 0);
+    assert!(read(e.path(), "tyr-model.yaml").contains("\nvcs: none\n"));
+    if git(e.path(), &["--version"]) {
+        let e = tempfile::tempdir().unwrap();
+        assert!(git(e.path(), &["init", "-q"]));
+        let r = tyr(e.path(), &["init"]);
+        assert!(r.stdout.contains("found a git repository"), "{}", r.stdout);
+        assert!(read(e.path(), "tyr-model.yaml").contains("\nvcs: git\n"));
+    }
 }

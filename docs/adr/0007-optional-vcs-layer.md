@@ -1,0 +1,37 @@
+# ADR 0007: Optional version control behind one trait
+
+Status: accepted (2026-12).
+
+## Context
+
+Engineers want to know what a change affects (`tyr impact`) and when an item changed
+(`tyr log`). Both need history, which today means git. But tyr's promise is plain text:
+projects keep requirements in git, in another VCS, in a document store or in no VCS at all,
+and tyr must work the same for all of them. tyr also runs natively on Windows, macOS, Linux
+and in WSL.
+
+## Decision
+
+- Version control is **optional and configured in the model**: `vcs: git` or `vcs: none`
+  (the default). Commands that need history fail with `NotAllowed` and say how to set it;
+  everything else ignores it. `tyr init` fills it in from the directory.
+- The core reaches version control **only through the `tyr_core::vcs::Vcs` trait**:
+  changed files with hunks between two versions, a file's text at a version, and the
+  commits that changed an item. Operations (`api/history.rs`) are written against the trait.
+- The git backend **runs the `git` program** rather than linking a git library: no new
+  dependency, the user's installed git (with its credential helpers, worktrees and
+  partial clones) does the work, and `git.exe` on Windows behaves like git elsewhere. It
+  passes paths relative to the project root and neutralises user settings that change
+  output (pager, colour, diff prefixes, external diffs, path quoting).
+- Items are followed through history **by their id** (`git log -L` with a regex range), so
+  moving text above an item does not lose its history.
+
+## Consequences
+
+- A new VCS is one more trait implementation and one more `vcs:` name; see
+  `docs/architecture.md`, "Add a version control system".
+- tyr never commits, stages or changes history; the VCS layer only reads.
+- Running a program costs a few milliseconds per call; `impact` runs one diff plus one
+  `show` per changed file, which is fine for interactive and CI use.
+- Suspect links (ADR 0006) need no VCS: they compare fingerprints in the files. `impact` is
+  the VCS-based complement.

@@ -172,3 +172,13 @@ As an engineer, I need tyr to open an item in the editor I use, at the line wher
 `<tyr-field name="key">STK-17</tyr-field>`
 
 `</tyr-item>`
+
+`<tyr-item id="e7cc73b7-6fb0-4eee-b8bf-de1466866a31" type="stakeholder-req" priority="should">`
+
+### Know what a change affects
+
+As an engineer changing requirements or tests, I need to see which items a change added, modified or removed and every item that depends on them, and the history of one item, so that I know what to review again. Projects that keep their requirements outside version control must still work.
+
+`<tyr-field name="key">STK-18</tyr-field>`
+
+`</tyr-item>`

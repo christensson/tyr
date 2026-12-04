@@ -2,6 +2,7 @@
 # requirements, which unit and integration tests verify. See reqs/ and `tyr stats`.
 name: tyr
 version: 1
+vcs: git
 
 field_types:
   - name: stk_key
