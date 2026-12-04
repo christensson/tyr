@@ -267,19 +267,40 @@ required words of an item, such as *shall*, inside its alerts.
 ```
 
 ```xml tyr
+<tyr-item id="7bd556cc-b503-4a73-9331-9e201801d165" type="md_req" status="approved">
+```
+
+### Footnotes
+
+A footnote shall keep a source or a rationale out of the sentence that states the
+requirement[^why], and still in reach: the reference is shown as a number, and the note
+is listed at the end of the text[^order].
+
+A reference to a note that does not exist, such as [^missing], is shown as written.
+
+[^why]: A requirement reads best as one short sentence. Where a figure comes from, such
+  as the *20 ms* of a customer contract, belongs beside it, not in it.
+[^order]: Notes are numbered in the order they are referenced, wherever they are
+  written, as on GitHub and GitLab.
+
+```xml tyr
+<tyr-field name="key">MD-14</tyr-field>
+<tyr-field name="ref">GitHub Flavored Markdown: footnotes <https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#footnotes></tyr-field>
+<tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="abb98ae7-3e10-4773-9439-ca32b1f7d73c" type="md_req" status="draft">
 ```
 
 ### What is shown as written
 
 Some Markdown has no terminal form and shall be shown as written, so that nothing is lost:
-
-- raw HTML, such as <kbd>Ctrl</kbd>+<kbd>C</kbd>;
-- footnotes, such as this one[^1].
+raw HTML, such as <kbd>Ctrl</kbd>+<kbd>C</kbd>, and the extensions only one forge knows,
+such as GitLab's `>>>` quotes and `[[_TOC_]]`.
 
 Press `v` in the TUI to see any item exactly as it is written.
-
-[^1]: Footnotes are an extension that not every renderer supports.
 
 ```xml tyr
 <tyr-field name="key">MD-11</tyr-field>

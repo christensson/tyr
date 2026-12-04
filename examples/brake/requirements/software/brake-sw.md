@@ -7,7 +7,7 @@
 ### Pedal to actuator latency
 
 When the pedal sensor reports a press, the brake software shall command the actuator
-within 10 ms.
+within 10 ms[^budget].
 
 ```c
 // The command path is: sensor ISR -> filter -> actuator queue.
@@ -21,6 +21,9 @@ within 10 ms.
 
 > [!WARNING]
 > ASIL D: a change to this budget needs a safety review.
+
+[^budget]: A small share of the 150 ms the customer allows (CUS-BRK-2), leaving the rest
+  to the actuator and the brakes.
 
 ```xml tyr
 <tyr-field name="key">SW-BRK-1</tyr-field>

@@ -1573,8 +1573,8 @@ mod tests {
     /// <tyr-item id="8051e321-13df-4a4b-9fd6-263b8270a349" type="unittest">
     /// Every requirement of the Markdown example renders without leftover markup at 80
     /// columns: no emphasis or strike markers, no backticks around inline code, no table
-    /// separator row, no link syntax; what has no terminal form (raw HTML, footnotes) is
-    /// shown as written; the table's right-aligned column ends in the same column.
+    /// separator row, no link syntax; footnotes numbered; what has no terminal form (raw
+    /// HTML) is shown as written; the table's right-aligned column ends in the same column.
     /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"/>
     /// </tyr-item>
     #[test]
@@ -1609,8 +1609,15 @@ mod tests {
         }
         let html = text("MD-11").join("\n");
         assert!(
-            html.contains("<kbd>Ctrl</kbd>") && html.contains("[^1]"),
+            html.contains("<kbd>Ctrl</kbd>") && html.contains("[[_TOC_]]"),
             "{html}"
+        );
+        let notes = text("MD-14").join("\n");
+        assert!(
+            notes.contains("requirement[1]")
+                && notes.contains("[^missing]")
+                && notes.contains("\n1. A requirement reads best"),
+            "{notes}"
         );
         assert!(
             text("MD-9")

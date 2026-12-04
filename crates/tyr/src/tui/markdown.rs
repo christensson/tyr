@@ -1,7 +1,7 @@
 //! A Markdown visualization for the text pane: headings, emphasis, code, lists, quotes,
 //! tables and rules drawn with terminal styles, wrapped to the pane's width with hanging
 //! indents. It covers the CommonMark constructs requirement texts use and the GitHub and
-//! GitLab extensions both forges share (alerts); anything it does not recognise is shown
+//! GitLab extensions both forges share (alerts, footnotes); anything it does not recognise is shown
 //! as written.
 
 use ratatui::style::{Color, Modifier, Style};
@@ -187,9 +187,153 @@ pub fn is_link(style: Style) -> bool {
     style.fg == Some(Color::Blue) && style.add_modifier.contains(Modifier::UNDERLINED)
 }
 
+thread_local! {
+    /// While [`render`] runs: the footnote labels that have a definition, with their
+    /// number (0 until first referenced).
+    static FOOTNOTES: std::cell::RefCell<Option<Vec<(String, usize)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// A footnote definition `[^label]: text` at the start of `line`: (label, text).
+fn footnote_def(line: &str) -> Option<(&str, &str)> {
+    if line.len() - line.trim_start().len() > 3 {
+        return None;
+    }
+    let rest = line.trim_start().strip_prefix("[^")?;
+    let end = rest.find("]:")?;
+    let label = &rest[..end];
+    (!label.is_empty() && !label.contains(char::is_whitespace))
+        .then(|| (label, rest[end + 2..].trim()))
+}
+
+/// The text without its footnote definitions (outside code blocks), and the definitions:
+/// (label, text with its continuation lines).
+fn take_footnotes(text: &str) -> (String, Vec<(String, String)>) {
+    let mut body = String::new();
+    let mut defs: Vec<(String, String)> = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    let mut in_def = false;
+    let lines: Vec<&str> = text.lines().collect();
+    for (k, line) in lines.iter().enumerate() {
+        if let Some((c, n)) = fence {
+            if let Some((c2, n2, rest)) = self::fence(line)
+                && c2 == c
+                && n2 >= n
+                && rest.is_empty()
+            {
+                fence = None;
+            }
+        } else if let Some((c, n, _)) = self::fence(line) {
+            fence = Some((c, n));
+            in_def = false;
+        } else if let Some((label, t)) = footnote_def(line) {
+            defs.push((label.to_string(), t.to_string()));
+            in_def = true;
+            continue;
+        } else if in_def {
+            let indented = line.starts_with("  ") || line.starts_with('\t');
+            // A blank line goes on only if an indented line follows it.
+            let next_indented = lines
+                .get(k + 1)
+                .is_some_and(|l| l.starts_with("  ") || l.starts_with('\t'));
+            if indented || (line.trim().is_empty() && next_indented) {
+                let d = &mut defs.last_mut().expect("in a definition").1;
+                d.push('\n');
+                d.push_str(line.trim());
+                continue;
+            }
+            in_def = false;
+        }
+        body.push_str(line);
+        body.push('\n');
+    }
+    (body, defs)
+}
+
+/// The number of footnote `label`, numbering it if it is referenced for the first time;
+/// `None` if it has no definition.
+fn footnote_number(label: &str) -> Option<usize> {
+    FOOTNOTES.with(|f| {
+        let mut f = f.borrow_mut();
+        let notes = f.as_mut()?;
+        let next = notes.iter().map(|(_, n)| *n).max().unwrap_or(0) + 1;
+        let (_, n) = notes.iter_mut().find(|(l, _)| l == label)?;
+        if *n == 0 {
+            *n = next;
+        }
+        Some(*n)
+    })
+}
+
 /// Render Markdown `text` as lines at most `width` columns wide (code blocks and wide
-/// tables excepted).
+/// tables excepted). Footnotes are listed at the end, in the order they are referenced.
 pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
+    if FOOTNOTES.with(|f| f.borrow().is_some()) {
+        // Inside an alert: the footnotes belong to the whole text.
+        return render_blocks(text, width);
+    }
+    let (body, defs) = take_footnotes(text);
+    if defs.is_empty() {
+        return render_blocks(text, width);
+    }
+    FOOTNOTES.with(|f| *f.borrow_mut() = Some(defs.iter().map(|(l, _)| (l.clone(), 0)).collect()));
+    let mut out = render_blocks(&body, width);
+    // Referenced notes by number, then any that are never referenced.
+    let mut order: Vec<(usize, &str)> = defs
+        .iter()
+        .filter_map(|(l, t)| footnote_number_if_used(l).map(|n| (n, t.as_str())))
+        .collect();
+    order.sort_by_key(|(n, _)| *n);
+    let mut next = order.len();
+    for (l, t) in &defs {
+        if footnote_number_if_used(l).is_none() {
+            next += 1;
+            order.push((next, t.as_str()));
+        }
+    }
+    if !out.is_empty() {
+        out.push(Line::default());
+    }
+    out.push(Line::styled("─".repeat(8.min(width)), dim()));
+    for (n, t) in order {
+        let mark = format!("{n}. ");
+        let first = vec![Span::styled(mark.clone(), Style::new().fg(ACCENT))];
+        let rest = vec![Span::raw(" ".repeat(mark.len()))];
+        // Rendered inline after the numbering of the text, so links and emphasis work.
+        out.extend(wrap(
+            inline(
+                &join_para(&t.lines().map(String::from).collect::<Vec<_>>()),
+                Style::new(),
+            ),
+            width,
+            first,
+            rest,
+        ));
+    }
+    FOOTNOTES.with(|f| *f.borrow_mut() = None);
+    out
+}
+
+/// A footnote reference `[^label]` at `i` whose label has a definition: (its number,
+/// length of the reference).
+fn footnote_ref(text: &str, i: usize) -> Option<(usize, usize)> {
+    let rest = text[i..].strip_prefix("[^")?;
+    let end = rest.find(']')?;
+    Some((footnote_number(&rest[..end])?, end + 3))
+}
+
+/// The number footnote `label` was given in the text, if it was referenced.
+fn footnote_number_if_used(label: &str) -> Option<usize> {
+    FOOTNOTES.with(|f| {
+        f.borrow()
+            .as_ref()?
+            .iter()
+            .find(|(l, n)| l == label && *n > 0)
+            .map(|(_, n)| *n)
+    })
+}
+
+fn render_blocks(text: &str, width: usize) -> Vec<Line<'static>> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<Line<'static>> = Vec::new();
     let mut para: Vec<String> = Vec::new();
@@ -620,6 +764,12 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
                     i += 1;
                 }
             },
+            b'[' if footnote_ref(text, i).is_some() => {
+                let (n, len) = footnote_ref(text, i).expect("checked");
+                flush(&mut cur, &mut out, f);
+                out.push(Span::styled(format!("[{n}]"), base.fg(ACCENT)));
+                i += len;
+            }
             b'[' => match link(text, i) {
                 Some((label, url, end)) => {
                     flush(&mut cur, &mut out, f);
@@ -933,6 +1083,44 @@ mod tests {
                 .add_modifier
                 .contains(Modifier::ITALIC)
         );
+    }
+
+    /// <tyr-item id="d6187212-034e-400f-879c-0161017555cf" type="unittest">
+    /// Footnotes: references numbered in order of first use, the definitions (with their
+    /// continuation lines and Markdown) listed at the end under a rule; a reference without
+    /// a definition stays as written, a definition without a reference is still listed,
+    /// and a definition inside a code block is code.
+    /// <tyr-link type="verifies" target="18136c26-7321-408c-929d-56444739123f"/>
+    /// </tyr-item>
+    #[test]
+    fn renders_footnotes() {
+        let md = "Brakes shall engage[^x] within a time[^iso].\n\nSee[^iso] and [^nope].\n\n> [!NOTE]\n> In a note[^x].\n\n```\n[^code]: not a note\n```\n\n[^iso]: ISO 26262,\n  part 4.\n[^x]: Very *fast*, see [the spec](http://a).\n[^unused]: Never referenced.";
+        let lines = render(md, 60);
+        let t = text(&lines);
+        assert_eq!(t[0], "Brakes shall engage[1] within a time[2].", "{t:#?}");
+        assert_eq!(find(&lines, "[1]").style.fg, Some(ACCENT));
+        assert!(t.contains(&"See[2] and [^nope].".to_string()), "{t:#?}");
+        assert!(t.contains(&"▎ In a note[1].".to_string()), "{t:#?}");
+        assert!(t.contains(&"▏ [^code]: not a note".to_string()), "{t:#?}");
+        let rule = t.iter().position(|l| l == "────────").expect("a rule");
+        assert_eq!(
+            &t[rule + 1..],
+            [
+                "1. Very fast, see the spec.",
+                "2. ISO 26262, part 4.",
+                "3. Never referenced."
+            ],
+            "{t:#?}"
+        );
+        assert!(
+            find(&lines, "fast")
+                .style
+                .add_modifier
+                .contains(Modifier::ITALIC)
+        );
+        // No footnotes: nothing added; and the state does not leak into the next text.
+        let t = text(&render("Plain [^x] text.", 60));
+        assert_eq!(t, ["Plain [^x] text."]);
     }
 
     #[test]

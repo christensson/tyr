@@ -822,8 +822,8 @@ fn check_strict_wording() {
 
     // A required word only in a note does not count, and the message says why.
     let t = std::fs::read_to_string(&f).unwrap().replacen(
-        "within 10 ms.\n",
-        "within 10 ms.\n\n> [!NOTE]\n> The actuator shall be fast.\n",
+        "within 10 ms[^budget].\n",
+        "within 10 ms[^budget].\n\n> [!NOTE]\n> The actuator shall be fast.\n",
         1,
     );
     std::fs::write(&f, t).unwrap();
@@ -966,7 +966,7 @@ fn editor_from_user_config() {
     let file = d.path().join("requirements/software/brake-sw.md");
     assert_eq!(
         std::fs::read_to_string(&log).unwrap(),
-        format!("{} +32 c1\n", file.display())
+        format!("{} +35 c1\n", file.display())
     );
     assert!(out.contains("ok: 3 items"), "{out}");
 
@@ -2122,9 +2122,9 @@ fn examples_check_clean() {
     // The Markdown specification: one requirement per feature, each refining MD-0.
     let md = root.join("markdown");
     let j = tyr(&md, &["list", "--format", "json"]).json();
-    assert_eq!(j["items"].as_array().unwrap().len(), 14);
+    assert_eq!(j["items"].as_array().unwrap().len(), 15);
     let r = tyr(&md, &["trace", "MD-0", "--down"]);
-    assert_eq!(r.stdout.matches("refines ←").count(), 13, "{}", r.stdout);
+    assert_eq!(r.stdout.matches("refines ←").count(), 14, "{}", r.stdout);
 }
 
 /// <tyr-item id="e6e1ab1e-94fb-45a2-9c3e-3dce418b8edb" type="integrationtest">

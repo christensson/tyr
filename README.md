@@ -497,8 +497,9 @@ in [your configuration](#your-configuration-tyr-configyml), starts without it.
 
 The text pane shows an item's text as Markdown, as `tyr show` does: CommonMark (headings,
 emphasis, code, lists, quotes, links, rules) and the extensions GitHub and GitLab both
-support: tables, task lists, strikethrough and alerts (`> [!NOTE]`, `[!TIP]`,
-`[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, in any case and with an optional title).
+support: tables, task lists, strikethrough, alerts (`> [!NOTE]`, `[!TIP]`,
+`[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, in any case and with an optional title) and
+footnotes (`[^1]`, listed at the end of the text).
 What has no terminal form is shown as written, and `v` shows the text exactly as written.
 `examples/markdown` shows each feature.
 
