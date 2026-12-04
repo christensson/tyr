@@ -10,7 +10,8 @@ use super::link::choose_link_type;
 use super::{Workspace, split_field};
 use crate::edit::{self, NewItem, Placement};
 use crate::graph::value_text;
-use crate::model::FileType;
+use crate::model::{FieldKind, FileType};
+use crate::scan::Project;
 use crate::template::{self, TemplateContext};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -35,6 +36,9 @@ pub struct CreateArgs {
     /// allowed.
     #[serde(default)]
     pub link: Vec<String>,
+    /// The item's text below the title, instead of the template's placeholder text.
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -46,6 +50,9 @@ pub struct CreateResult {
     /// The item text, when it was rendered without writing a file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Field values tyr chose: next free keys (`key=SW-ARCH-#`, or a missing required key).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub assigned: BTreeMap<String, String>,
 }
 
 pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
@@ -138,8 +145,14 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
 
     // Fields
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
+    let mut assigned: BTreeMap<String, String> = BTreeMap::new();
     for f in &args.field {
-        let (k, v) = split_field(f)?;
+        let (k, mut v) = split_field(f)?;
+        // `PREFIX#`: the next free number after PREFIX.
+        if let Some(prefix) = v.trim().strip_suffix('#') {
+            v = next_free(ws.project(), &k, prefix);
+            assigned.insert(k.clone(), v.clone());
+        }
         let fd = def.field(&k).ok_or_else(|| {
             err!(
                 InvalidInput,
@@ -174,6 +187,18 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         }
         if fields.insert(k.clone(), v.trim().to_string()).is_some() {
             bail!(InvalidInput, "field '{k}' is given twice");
+        }
+    }
+    // A required unique key whose pattern is a fixed prefix and a number gets the next one.
+    for fd in &def.fields {
+        if fd.required
+            && fd.unique
+            && !fields.contains_key(&fd.name)
+            && let Some(prefix) = fixed_prefix(&fd.kind)
+        {
+            let v = next_free(ws.project(), &fd.name, &prefix);
+            assigned.insert(fd.name.clone(), v.clone());
+            fields.insert(fd.name.clone(), v);
         }
     }
     let missing: Vec<String> = def
@@ -217,6 +242,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             title: &title,
             fields: &fields,
             file: &rel,
+            text: args.text.as_deref().filter(|t| !t.trim().is_empty()),
         },
     )?;
     let (node_fields, attr_fields): (Vec<_>, Vec<_>) = fields
@@ -239,6 +265,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 file: None,
                 line: None,
                 text: Some(text),
+                assigned,
             })
         }
         Some(pl) => {
@@ -248,7 +275,125 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 file: Some(model.rel_path(&p)),
                 line: Some(line),
                 text: None,
+                assigned,
             })
         }
+    }
+}
+
+/// The next free value of `field` after `prefix`: the highest number that follows `prefix`
+/// in any item's value, plus one, padded like that value (`REQ-007` → `REQ-008`). Items of
+/// every type and state count, so a number is never handed out twice.
+pub fn next_free(project: &Project, field: &str, prefix: &str) -> String {
+    let mut best: Option<(u64, usize)> = None;
+    for it in &project.items {
+        let Some(v) = it.fields.get(field).map(value_text) else {
+            continue;
+        };
+        let Some(rest) = v.strip_prefix(prefix) else {
+            continue;
+        };
+        if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        if let Ok(n) = rest.parse::<u64>()
+            && best.is_none_or(|(b, _)| n > b)
+        {
+            best = Some((n, rest.len()));
+        }
+    }
+    let (n, width) = best.map_or((1, 1), |(n, w)| (n + 1, w));
+    format!("{prefix}{n:0width$}")
+}
+
+/// The literal prefix of a pattern field of the form `PREFIX\d+` (e.g. `STK-\d+`), whose
+/// next value tyr can choose by itself.
+pub fn fixed_prefix(kind: &FieldKind) -> Option<String> {
+    let FieldKind::Pattern(re) = kind else {
+        return None;
+    };
+    let src = re.as_str().strip_prefix("^(?:")?.strip_suffix(")$")?;
+    let prefix = src
+        .strip_suffix("\\d+")
+        .or_else(|| src.strip_suffix("[0-9]+"))?;
+    let mut out = String::new();
+    let mut chars = prefix.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.push(chars.next().filter(|c| !c.is_alphanumeric())?),
+            c if c.is_alphanumeric()
+                || c == '-'
+                || c == '_'
+                || c == ' '
+                || c == '/'
+                || c == ':' =>
+            {
+                out.push(c)
+            }
+            _ => return None,
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The key to suggest for a new item's unique field: the next free value after the prefix
+/// of `like`'s value (a sibling), else after the most common prefix among items of the type.
+pub fn suggest_key(
+    project: &Project,
+    item_type: &str,
+    field: &str,
+    like: Option<usize>,
+) -> Option<String> {
+    let prefix_of = |v: &str| {
+        let p = v.trim_end_matches(|c: char| c.is_ascii_digit());
+        (p.len() < v.len()).then(|| p.to_string())
+    };
+    if let Some(i) = like
+        && let Some(p) = project.items[i]
+            .fields
+            .get(field)
+            .map(value_text)
+            .and_then(|v| prefix_of(&v))
+    {
+        return Some(next_free(project, field, &p));
+    }
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for it in project.items.iter().filter(|it| it.item_type == item_type) {
+        if let Some(p) = it
+            .fields
+            .get(field)
+            .map(value_text)
+            .and_then(|v| prefix_of(&v))
+        {
+            *counts.entry(p).or_default() += 1;
+        }
+    }
+    let best = counts
+        .into_iter()
+        .max_by_key(|(p, n)| (*n, std::cmp::Reverse(p.clone())))?;
+    Some(next_free(project, field, &best.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="78c09ac4-abf0-4c89-8fa2-bf81c7dc3519" type="unittest">
+    /// Only a pattern that is a fixed prefix and a number gives a prefix tyr can number
+    /// by itself; escaped punctuation counts as literal.
+    /// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"/>
+    /// </tyr-item>
+    #[test]
+    fn fixed_prefixes() {
+        let p = |src: &str| {
+            let re = regex::Regex::new(&format!("^(?:{src})$")).unwrap();
+            fixed_prefix(&FieldKind::Pattern(re))
+        };
+        assert_eq!(p(r"STK-\d+").as_deref(), Some("STK-"));
+        assert_eq!(p(r"REQ\.[0-9]+").as_deref(), Some("REQ."));
+        assert_eq!(p(r"SW-[A-Z]+-\d+"), None);
+        assert_eq!(p(r"STK-\d"), None);
+        assert_eq!(p(r"\d+"), None);
+        assert_eq!(fixed_prefix(&FieldKind::String), None);
     }
 }

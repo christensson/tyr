@@ -163,7 +163,9 @@ pub fn fields_for_create(current: &OsStr) -> Vec<CompletionCandidate> {
         "create",
         &[
             &GLOBAL_OPTS[..],
-            &["--title", "-f", "--field", "--after", "-l", "--link"],
+            &[
+                "--title", "--text", "-f", "--field", "--after", "-l", "--link",
+            ],
         ]
         .concat(),
     );
@@ -171,7 +173,28 @@ pub fn fields_for_create(current: &OsStr) -> Vec<CompletionCandidate> {
         Some(def) => def.fields.iter().collect(),
         None => m.items.iter().flat_map(|i| i.fields.iter()).collect(),
     };
-    complete_field(current, &defs)
+    let mut out = complete_field(current, &defs);
+    // Unique keys: `key=PREFIX#` for each prefix in use, which takes the next free number.
+    let cur = current.to_string_lossy();
+    if let Some((name, _)) = cur.split_once('=')
+        && defs.iter().any(|d| d.name == name && d.unique)
+        && let Some(s) = ws()
+    {
+        let mut prefixes = std::collections::BTreeSet::new();
+        for it in &s.project().items {
+            if let Some(v) = it.fields.get(name).map(tyr_core::graph::value_text) {
+                let p = v.trim_end_matches(|c: char| c.is_ascii_digit());
+                if p.len() < v.len() {
+                    prefixes.insert(p.to_string());
+                }
+            }
+        }
+        for p in prefixes {
+            let next = tyr_core::api::create::next_free(s.project(), name, &p);
+            out.push(cand(format!("{name}={p}#"), format!("next free: {next}")));
+        }
+    }
+    filter(current, out)
 }
 
 fn complete_field(
@@ -213,7 +236,9 @@ pub fn create_links(current: &OsStr) -> Vec<CompletionCandidate> {
         "create",
         &[
             &GLOBAL_OPTS[..],
-            &["--title", "-f", "--field", "--after", "-l", "--link"],
+            &[
+                "--title", "--text", "-f", "--field", "--after", "-l", "--link",
+            ],
         ]
         .concat(),
     );

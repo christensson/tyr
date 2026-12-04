@@ -874,7 +874,18 @@ impl App {
                         kind => Prompt::Input(Input {
                             title: format!("{} ({})", f.name, def.name),
                             hint: kind.describe(),
-                            value: String::new(),
+                            // A unique key: the next free one after the sibling's prefix,
+                            // else after the prefix most items of the type use.
+                            value: if f.unique {
+                                let like = match w.kind {
+                                    WizardKind::Sibling => self.origin(w),
+                                    _ => None,
+                                };
+                                create::suggest_key(self.ws.project(), &def.name, &f.name, like)
+                                    .unwrap_or_default()
+                            } else {
+                                String::new()
+                            },
                         }),
                     }));
                 }

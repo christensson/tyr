@@ -16,9 +16,35 @@
 
 ### Create validation
 
-`tyr create` shall refuse unknown types and fields, invalid or duplicate unique values, missing required fields, disallowed file types or paths, disallowed links, and files outside the project root.
+`tyr create` shall refuse unknown types and fields, invalid or duplicate unique values, missing required fields that it cannot fill in, disallowed file types or paths, disallowed links, and files outside the project root.
 
 `<tyr-field name="key">SW-CREATE-2</tyr-field>`
+
+`<tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>`
+
+`</tyr-item>`
+
+`<tyr-item id="8935eb81-07ed-49d8-a1f2-0ac7a149e479" type="sw-req" status="implemented">`
+
+### Item text at creation
+
+`tyr create` shall accept the item's text below the title, from an argument or from standard input, and place it in the template's `text` slot, or below the title line when the template has none.
+
+`<tyr-field name="key">SW-CREATE-3</tyr-field>`
+
+`<tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>`
+
+`<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>`
+
+`</tyr-item>`
+
+`<tyr-item id="36e71163-08fb-4ce4-84e1-e18b0f10597a" type="sw-req" status="implemented">`
+
+### Next free key
+
+`tyr create` shall give a field value ending in `#` the next free number after that prefix over all items, and shall fill a missing required unique field whose pattern is a fixed prefix and a number the same way; it shall report the values it chose. The TUI shall suggest the next free key when creating an item, and completion shall offer `PREFIX#` values.
+
+`<tyr-field name="key">SW-CREATE-4</tyr-field>`
 
 `<tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>`
 

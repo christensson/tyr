@@ -16,10 +16,13 @@ pub struct TemplateContext<'a> {
     pub fields: &'a BTreeMap<String, String>,
     /// Project-relative path of the file the item goes into.
     pub file: &'a str,
+    /// The item's text when given on creation (`tyr create --text`); templates can place it
+    /// with `{{ text }}`.
+    pub text: Option<&'a str>,
 }
 
-const DEFAULT_MARKDOWN: &str = "### {{ title }}\n\nTODO: describe the {{ type }}.\n";
-const DEFAULT_CODE: &str = "{{ title }}\n";
+const DEFAULT_MARKDOWN: &str = "### {{ title }}\n\n{% if text %}{{ text }}{% else %}TODO: describe the {{ type }}.{% endif %}\n";
+const DEFAULT_CODE: &str = "{{ title }}\n{% if text %}\n{{ text }}\n{% endif %}";
 
 /// Render the body of a new item: the type's template, or a built-in one.
 /// `markdown`: the file is Markdown (the built-in template then has a heading).
@@ -51,7 +54,24 @@ pub fn render(def: &ItemType, markdown: bool, ctx: &TemplateContext) -> Result<S
             "{name} must not contain <tyr-item> tags; tyr adds them around the rendered body"
         ));
     }
+    // A template that does not place the text: keep it up to the title, then the text.
+    let out = match ctx.text {
+        Some(text) if !source.contains("text") => with_text(&out, ctx.title, text),
+        _ => out,
+    };
     Ok(out)
+}
+
+/// `rendered` up to and including its first line holding `title`, then `text`.
+fn with_text(rendered: &str, title: &str, text: &str) -> String {
+    let lines: Vec<&str> = rendered.lines().collect();
+    match lines
+        .iter()
+        .position(|l| !title.is_empty() && l.contains(title))
+    {
+        Some(p) => format!("{}\n\n{}\n", lines[..=p].join("\n"), text.trim_end()),
+        None => format!("{}\n", text.trim_end()),
+    }
 }
 
 #[cfg(test)]
@@ -81,6 +101,7 @@ mod tests {
         let mut f = BTreeMap::new();
         f.insert("asil".to_string(), "B".to_string());
         let ctx = TemplateContext {
+            text: None,
             id: "x",
             item_type: "a",
             title: "Brake",
@@ -90,6 +111,7 @@ mod tests {
         let out = render(m.item_type("a").unwrap(), true, &ctx).unwrap();
         assert_eq!(out.trim_end(), "### Brake\n\nASIL B (a, r.md)");
         let ctx = TemplateContext {
+            text: None,
             item_type: "b",
             ..ctx
         };

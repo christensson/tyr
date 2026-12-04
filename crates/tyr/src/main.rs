@@ -184,6 +184,15 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 field: a.field,
                 after: a.after,
                 link: a.link,
+                text: match a.text.as_deref() {
+                    Some("-") => {
+                        let mut t = String::new();
+                        std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
+                            .context("cannot read the item text from standard input")?;
+                        Some(t)
+                    }
+                    _ => a.text,
+                },
             };
             let r = create::run(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;

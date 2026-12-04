@@ -870,3 +870,137 @@ fn editor_from_user_config() {
     );
     assert_ne!(run(&["config", "--init"]).0, 0);
 }
+
+/// <tyr-item id="6ac15646-60dd-47e2-a75d-679127ba3a78" type="integrationtest">
+/// `create --text` puts the text below the title, from an argument or from standard input,
+/// in templates with and without a `text` slot.
+/// <tyr-link type="verifies" target="8935eb81-07ed-49d8-a1f2-0ac7a149e479"/>
+/// </tyr-item>
+#[test]
+fn create_with_text() {
+    let d = example();
+    let p = d.path();
+    // The example's sw_req template has no text slot: the text follows the title line.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/new.md",
+            "--title",
+            "Hold",
+            "-f",
+            "key=SW-BRK-9",
+            "-f",
+            "asil=QM",
+            "--text",
+            "The brake shall hold.\n\nSecond.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let t = read(p, "requirements/software/new.md");
+    assert!(t.contains("### Hold\n\nThe brake shall hold."), "{t}");
+    assert!(!t.contains("When [trigger]"), "{t}");
+
+    // The built-in template has one; `-` reads standard input.
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_tyr"))
+        .args(["create", "note", "--title", "Piped", "--text", "-"])
+        .current_dir(p)
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"From standard input.\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(s.contains("### Piped\n\nFrom standard input.\n"), "{s}");
+    assert!(!s.contains("TODO"), "{s}");
+}
+
+/// <tyr-item id="e0f4d47e-69b3-469b-9e9e-7752af83be92" type="integrationtest">
+/// `PREFIX#` takes the next free number (past gaps, keeping zero padding), a missing
+/// required key with a fixed prefix is filled, the result reports both, and completion
+/// offers `PREFIX#`.
+/// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"/>
+/// </tyr-item>
+#[test]
+fn create_next_free_key() {
+    let d = example();
+    let p = d.path();
+    let new = |key: &str| {
+        tyr(
+            p,
+            &[
+                "create",
+                "sw_req",
+                "requirements/software/new.md",
+                "--title",
+                "N",
+                "-f",
+                key,
+                "-f",
+                "asil=QM",
+                "--format",
+                "json",
+            ],
+        )
+    };
+    let r = new("key=SW-BRK-#");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["assigned"]["key"], "SW-BRK-3");
+    assert_eq!(new("key=SW-BRK-010").code, 0);
+    let r = new("key=SW-BRK-#");
+    assert_eq!(r.json()["assigned"]["key"], "SW-BRK-011");
+    let r = new("key=SW-NEW-#");
+    assert_eq!(r.json()["assigned"]["key"], "SW-NEW-1");
+    // Text output names the chosen value.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/new.md",
+            "--title",
+            "N",
+            "-f",
+            "key=SW-NEW-#",
+            "-f",
+            "asil=QM",
+        ],
+    );
+    assert!(
+        r.stdout.trim_end().ends_with("key=SW-NEW-2"),
+        "{}",
+        r.stdout
+    );
+    let c = complete(p, &["tyr", "create", "sw_req", "-f", "key="]);
+    assert!(c.contains(&"key=SW-BRK-#".to_string()), "{c:?}");
+    assert!(c.contains(&"key=SW-NEW-#".to_string()), "{c:?}");
+
+    // A required unique key whose pattern is a fixed prefix and a number is filled in.
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        "items:\n  - name: req\n    files: [markdown]\n    fields:\n      - {name: key, type: {type: pattern, regex: 'REQ-\\d+'}, required: true, unique: true}\n",
+    )
+    .unwrap();
+    for want in ["REQ-1", "REQ-2"] {
+        let r = tyr(
+            p,
+            &[
+                "create", "req", "reqs.md", "--title", "R", "--format", "json",
+            ],
+        );
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert_eq!(r.json()["assigned"]["key"], want);
+    }
+    assert_eq!(tyr(p, &["check"]).code, 0);
+}

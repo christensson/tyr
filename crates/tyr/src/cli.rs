@@ -321,9 +321,14 @@ pub struct CreateCli {
     /// Title: the first line of the item's text.
     #[arg(long)]
     pub title: Option<String>,
-    /// Field value (repeatable).
+    /// Field value (repeatable). A value ending in `#` takes the next free number:
+    /// `key=SW-ARCH-#` gives SW-ARCH-8 when SW-ARCH-7 is the highest in use.
     #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_create))]
     pub field: Vec<String>,
+    /// The item's text below the title, instead of the template's placeholder. `-` reads it
+    /// from standard input.
+    #[arg(long, value_name = "TEXT")]
+    pub text: Option<String>,
     /// Insert after this item, in its file.
     #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub after: Option<String>,

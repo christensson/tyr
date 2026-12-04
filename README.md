@@ -237,7 +237,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr show ITEM` | Fields, text, and links in both directions. |
 | `tyr edit ITEM` | Open the item in your editor at its line, then check its file. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]…` | Tree of upstream and downstream items. |
-| `tyr create TYPE [FILE] [--title T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--edit` then opens it in your editor. |
+| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link, written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
 | `tyr model` | The model as tyr understands it. |
@@ -298,15 +298,24 @@ built-in variable nor a field of the model is an error, so typos are caught.
 
 Templates use [MiniJinja](https://github.com/mitsuhiko/minijinja) (Jinja2 syntax) and
 render the item's text only; tyr adds the tags, id, fields, links and comment markers.
-Variables: `id`, `type`, `title`, `fields` (map of the values given), `file`.
+Variables: `id`, `type`, `title`, `fields` (map of the values given), `file`, and `text`
+(from `tyr create --text`, else empty).
 
 ```jinja
 ### {{ title }}
 
-When [trigger], the brake software shall [response]{% if fields.latency_ms %} within {{ fields.latency_ms }} ms{% endif %}.
+{% if text %}{{ text }}{% else %}When [trigger], the brake software shall [response]{% if fields.latency_ms %} within {{ fields.latency_ms }} ms{% endif %}.{% endif %}
 ```
 
+A template that does not use `text` is kept up to its title line, and the text follows it.
 Item types without a template get a heading and a placeholder line.
+
+**Next free key.** A field value ending in `#` becomes the prefix plus the next number after
+the highest in use with that prefix, over all items, keeping zero padding (`-f key=SW-ARCH-#`
+gives `SW-ARCH-8`; `REQ-007` is followed by `REQ-008`). A required unique field whose pattern
+is a fixed prefix and a number (`STK-\d+`) is filled this way when left out. tyr prints the
+values it chose. In the TUI, the key prompt of a new item is pre-filled the same way: after
+the focused item's prefix for a sibling, else after the prefix most items of the type use.
 
 ## Terminal UI
 

@@ -60,8 +60,8 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
 mod tests {
     use super::app::{Mode, Side, Split};
     use super::*;
-    use std::path::Path;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use std::path::Path;
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
@@ -142,8 +142,10 @@ mod tests {
     }
 
     /// <tyr-item id="1cbd176b-73b1-450c-b23b-6aa012512a9f" type="unittest">
-    /// Add a link and create a child item from the TUI.
+    /// Add a link and create a child item from the TUI; the key prompt suggests the next
+    /// free key for a child and for a sibling.
     /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"/>
+    /// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"/>
     /// </tyr-item>
     #[test]
     fn add_link_and_create_child() {
@@ -190,12 +192,32 @@ mod tests {
         app.handle_key(key(KeyCode::Enter)); // file
         typed(&mut app, "Light test mode");
         app.handle_key(key(KeyCode::Enter)); // title
-        typed(&mut app, "SW-BRK-7");
+        // The key is suggested: the next free one with the prefix sw_req items use.
+        match &app.mode {
+            Mode::Wizard(w) => match &w.prompt {
+                super::app::Prompt::Input(i) => assert_eq!(i.value, "SW-BRK-3"),
+                _ => panic!("expected key input"),
+            },
+            _ => panic!("expected wizard, status {}", app.status),
+        }
         app.handle_key(key(KeyCode::Enter)); // key
         typed(&mut app, "B");
         app.handle_key(key(KeyCode::Enter)); // asil (picker)
         assert!(app.status.starts_with("created"), "{}", app.status);
-        assert_eq!(focused_key(&app), "SW-BRK-7");
+        assert_eq!(focused_key(&app), "SW-BRK-3");
+
+        // A sibling of it gets the next key after its own prefix.
+        app.handle_key(key(KeyCode::Char('n')));
+        typed(&mut app, "Light self test");
+        app.handle_key(key(KeyCode::Enter)); // title
+        match &app.mode {
+            Mode::Wizard(w) => match &w.prompt {
+                super::app::Prompt::Input(i) => assert_eq!(i.value, "SW-BRK-4"),
+                _ => panic!("expected key input"),
+            },
+            _ => panic!("expected wizard, status {}", app.status),
+        }
+        app.handle_key(key(KeyCode::Esc));
         assert!(
             app.up
                 .iter()

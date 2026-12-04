@@ -117,11 +117,18 @@ impl Text for CreateResult {
     fn text(&self, s: &Styles) -> String {
         match (&self.text, &self.file) {
             (Some(t), _) => t.clone(),
-            (None, Some(f)) => format!(
-                "{}  {}\n",
-                s.id(&self.id),
-                s.dim(&format!("{f}:{}", self.line.unwrap_or(1)))
-            ),
+            (None, Some(f)) => {
+                let assigned: String = self
+                    .assigned
+                    .iter()
+                    .map(|(k, v)| format!("  {k}={v}"))
+                    .collect();
+                format!(
+                    "{}  {}{assigned}\n",
+                    s.id(&self.id),
+                    s.dim(&format!("{f}:{}", self.line.unwrap_or(1)))
+                )
+            }
             (None, None) => format!("{}\n", self.id),
         }
     }
