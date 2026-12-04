@@ -270,7 +270,7 @@ The filter key shall offer ready-made filters of the tree, each with the number 
 
 ### Open links
 
-The TUI shall show an item's link fields with the title underlined in the link colour and the address dimmed after it. A key, an entry of the actions menu and a mouse click on the link shall open it in the user's browser; with several links the key shall let the user pick one. The browser shall be `$TYR_BROWSER` or `$BROWSER` when set, else the system's own: `xdg-open` on Linux and the BSDs, `open` on macOS, and the URL handler of `rundll32` on Windows. It shall run directly, never through a shell, detached from the terminal, and only http and https addresses shall be opened. A link that cannot be opened shall be reported on the status line.
+The TUI shall show an item's link fields as the title alone, underlined in the link colour, and the address only for a link without a title. A key, an entry of the actions menu and a mouse click on the link shall open it in the user's browser; with several links the key shall let the user pick one. The browser shall be `$TYR_BROWSER` or `$BROWSER` when set, else the system's own: `xdg-open` on Linux and the BSDs, `open` on macOS, and the URL handler of `rundll32` on Windows. It shall run directly, never through a shell, detached from the terminal, and only http and https addresses shall be opened. A link that cannot be opened shall be reported on the status line.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-19</tyr-field>

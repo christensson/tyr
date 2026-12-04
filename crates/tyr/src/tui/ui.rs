@@ -827,13 +827,13 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
             status.is_some() && status_field(project, &it.item_type).as_deref() == Some(name);
         !is_key && !is_status
     };
-    // Links: the title underlined, the address dimmed after it; they open with u or a
-    // click (see `links` below).
+    // Links: the title alone, underlined (the address when there is no title); they open
+    // with u or a click (see `links` below), so the address need not take room.
     let mut links: Vec<(usize, String)> = Vec::new();
     for (k, v) in it.fields.iter().filter(|(k, _)| shown(k)) {
         if let Some(l) = tyr_core::model::WebLink::from_json(v) {
             links.push((lines.len(), l.url.clone()));
-            let mut spans = vec![
+            let spans = vec![
                 Span::styled(format!("{k}: "), faint),
                 Span::styled(
                     l.title.clone(),
@@ -842,9 +842,6 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
                         .add_modifier(Modifier::UNDERLINED),
                 ),
             ];
-            if l.title != l.url {
-                spans.push(Span::styled(format!(" <{}>", l.url), faint));
-            }
             lines.push(Line::from(spans));
             continue;
         }

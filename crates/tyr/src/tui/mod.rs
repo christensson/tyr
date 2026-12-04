@@ -1419,7 +1419,8 @@ mod tests {
     }
 
     /// <tyr-item id="c4bc9e7d-4dda-438f-a453-b89d0faf558f" type="unittest">
-    /// Links and the mouse: the link is underlined; u opens it, or offers a pick of two;
+    /// Links and the mouse: the link's title is underlined and its address hidden, a link
+    /// without a title shows its address; u opens it, or offers a pick of two;
     /// a click on it opens it; a click on a list row selects it and a second walks; a
     /// click on a tab switches the perspective; the wheel scrolls the text; M turns the
     /// mouse off (shown in the header, clicks ignored) and on.
@@ -1450,7 +1451,8 @@ mod tests {
         let at = text.find("ISO 26262 functional").expect("the link");
         let cell = &buf.content()[text[..at].chars().count()];
         assert!(cell.modifier.contains(ratatui::style::Modifier::UNDERLINED));
-        assert!(screen(&app, 220, 30).contains(&format!("<{url}>")));
+        // The address is not shown: the link has a title.
+        assert!(!screen(&app, 220, 30).contains(url));
 
         // u opens it; the actions menu offers it.
         assert_eq!(
@@ -1552,6 +1554,16 @@ mod tests {
             app.handle_key(key(KeyCode::Enter)),
             Action::Open("https://example.com/brake".into())
         );
+        // A link without a title shows its address, underlined.
+        let text = std::fs::read_to_string(&sys).unwrap().replacen(
+            r#"spec="[Brake spec](https://example.com/brake)""#,
+            r#"spec="https://example.com/brake""#,
+            1,
+        );
+        std::fs::write(&sys, text).unwrap();
+        app.reload().unwrap();
+        app.focus_key_for_test("SYS-BRK-1");
+        assert!(screen(&app, 220, 30).contains("spec: https://example.com/brake"));
         // No links: u says so.
         app.focus_key_for_test("SW-BRK-1");
         assert_eq!(app.handle_key(key(KeyCode::Char('u'))), Action::None);

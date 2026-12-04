@@ -274,8 +274,8 @@ alone:
 
 Only `http://` and `https://` addresses are accepted. `tyr show` prints `title <address>`,
 `--format json` gives `{"title": …, "url": …}`, and queries reach both parts
-(`standard.url.contains("iso")`). The TUI underlines the title and opens the address in
-your browser with `u` or a click: `$TYR_BROWSER` or `$BROWSER` when set, else `xdg-open`
+(`standard.url.contains("iso")`). The TUI shows only the underlined title (the address
+when there is no title) and opens the address in your browser with `u` or a click: `$TYR_BROWSER` or `$BROWSER` when set, else `xdg-open`
 (Linux), `open` (macOS) or the system's URL handler (Windows).
 
 **Titles.** `title:` on an item type or a file type takes titles from a regex over the
