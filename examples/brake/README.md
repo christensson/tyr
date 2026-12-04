@@ -5,9 +5,17 @@ A small tyr project. Try, from this directory:
 ```sh
 tyr check
 tyr stats
-tyr list 'asil == "D"'
+tyr list -q 'asil == "D"'
 tyr trace SYS-BRK-1
-tyr tui --id SW-BRK-1
+tyr tui SW-BRK-1
+```
+
+`SYS-BRK-1` refers to the standard it follows with a `url` field (`standard`, see
+`tyr-model.yaml`). `tyr show SYS-BRK-1` prints it; in `tyr tui SYS-BRK-1` it is underlined,
+and `u` or a click opens it in your browser. A query can use its parts:
+
+```sh
+tyr list -q 'standard.url.contains("ISO_26262")'
 ```
 
 The customer's requirements are a second project with its own model, in

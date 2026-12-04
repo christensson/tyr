@@ -13,6 +13,7 @@ The brake controller shall apply the brakes when the driver presses the brake pe
 
 ```xml tyr
 <tyr-field name="key">SYS-BRK-1</tyr-field>
+<tyr-field name="standard">ISO 26262 functional safety <https://en.wikipedia.org/wiki/ISO_26262></tyr-field>
 <tyr-link type="satisfies" target="b87445d4-eba1-4e39-88c0-7eb57441c04c" project="tyr/brake-customer-reqs"/>
 <tyr-link type="satisfies" target="e2e3234d-4cbb-4936-83b5-cc2eb1bcea83" project="tyr/brake-customer-reqs"/>
 </tyr-item>

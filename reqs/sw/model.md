@@ -70,3 +70,18 @@ A file type or an item type in the model shall be able to set where titles come 
 </tyr-item>
 ```
 
+
+```xml tyr
+<tyr-item id="d9b4400a-fca1-413a-ac37-9f2eb8d19554" type="sw-req" status="implemented">
+```
+
+### Link fields
+
+The model shall offer a field type `url` for a link to a web page, written as `title <address>`, as a Markdown link `[title](address)` covering the whole value, as `<address>` or as the address alone, which is then its own title. Only absolute http and https addresses with a host and without blanks shall be accepted; anything else shall be an invalid value that says how to write a link. The typed value shall hold the title and the address, the text form shall be `title <address>`, and queries shall reach both parts. `url` shall be a built-in type name. A link written by tyr into a field tag shall be written as plain text and read back the same.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-6</tyr-field>
+<tyr-link type="refines" target="7becbba7-43b7-4dc4-84ec-7e9ce5177b02"/>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

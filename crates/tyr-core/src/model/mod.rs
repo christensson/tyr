@@ -136,11 +136,98 @@ impl TagStyle {
 #[derive(Debug, Clone)]
 pub enum FieldKind {
     String,
-    Int { min: Option<i64>, max: Option<i64> },
-    Float { min: Option<f64>, max: Option<f64> },
+    Int {
+        min: Option<i64>,
+        max: Option<i64>,
+    },
+    Float {
+        min: Option<f64>,
+        max: Option<f64>,
+    },
     Bool,
     Enum(Vec<String>),
     Pattern(Regex),
+    /// A link to a web page: `title <https://…>`, `[title](https://…)` or a bare address.
+    Url,
+}
+
+/// A link to a web page, as a `url` field holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebLink {
+    pub title: String,
+    /// An absolute `http://` or `https://` address.
+    pub url: String,
+}
+
+impl WebLink {
+    /// Read a link written as `title <address>`, `[title](address)`, `<address>` or a bare
+    /// address. Only absolute http and https addresses are links, so that opening one
+    /// never runs anything but a web page.
+    pub fn parse(raw: &str) -> Result<WebLink, String> {
+        let raw = raw.trim();
+        let bad = || {
+            format!(
+                "'{raw}' is not a link: write title <https://…>, [title](https://…) or https://…"
+            )
+        };
+        let (title, url) = if let Some(rest) = raw.strip_prefix('[') {
+            // A Markdown link, and nothing else.
+            let (title, after) = rest.split_once("](").ok_or_else(bad)?;
+            let url = after.strip_suffix(')').ok_or_else(bad)?;
+            (title.trim(), url.trim())
+        } else if let Some(body) = raw.strip_suffix('>') {
+            let open = body.rfind('<').ok_or_else(bad)?;
+            (body[..open].trim(), body[open + 1..].trim())
+        } else {
+            ("", raw)
+        };
+        if !WebLink::is_web_address(url) {
+            return Err(bad());
+        }
+        Ok(WebLink {
+            title: if title.is_empty() { url } else { title }.to_string(),
+            url: url.to_string(),
+        })
+    }
+
+    /// Whether `url` is an absolute http or https address with a host and no blanks.
+    pub fn is_web_address(url: &str) -> bool {
+        let rest = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"));
+        match rest {
+            Some(rest) => {
+                let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+                !host.is_empty()
+                    && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+                    && !url.contains(['<', '>', '"'])
+            }
+            None => false,
+        }
+    }
+
+    /// The typed value: `{"title": …, "url": …}`.
+    pub fn to_json(&self) -> Value {
+        json!({"title": self.title, "url": self.url})
+    }
+
+    /// Read back a typed value made by [`WebLink::to_json`].
+    pub fn from_json(v: &Value) -> Option<WebLink> {
+        let o = v.as_object()?;
+        Some(WebLink {
+            title: o.get("title")?.as_str()?.to_string(),
+            url: o.get("url")?.as_str()?.to_string(),
+        })
+    }
+
+    /// The text form: `title <address>`, or the address alone when it is its own title.
+    pub fn text(&self) -> String {
+        if self.title == self.url {
+            self.url.clone()
+        } else {
+            format!("{} <{}>", self.title, self.url)
+        }
+    }
 }
 
 impl FieldKind {
@@ -194,6 +281,7 @@ impl FieldKind {
                     ))
                 }
             }
+            FieldKind::Url => WebLink::parse(raw).map(|l| l.to_json()),
         }
     }
 
@@ -207,6 +295,7 @@ impl FieldKind {
             FieldKind::Bool => "bool".into(),
             FieldKind::Enum(v) => format!("enum [{}]", v.join(", ")),
             FieldKind::Pattern(re) => format!("pattern {}", pattern_source(re)),
+            FieldKind::Url => "url (title <https://…>, [title](https://…) or https://…)".into(),
         }
     }
 
@@ -218,6 +307,7 @@ impl FieldKind {
             FieldKind::Bool => json!({"type": "bool"}),
             FieldKind::Enum(v) => json!({"type": "enum", "values": v}),
             FieldKind::Pattern(re) => json!({"type": "pattern", "regex": pattern_source(re)}),
+            FieldKind::Url => json!({"type": "url"}),
         }
     }
 }
@@ -732,8 +822,10 @@ mod tests {
     }
 
     /// <tyr-item id="0a77d69d-daf8-4794-9d80-1e93f0286c1c" type="unittest">
-    /// Field values are parsed and validated per kind: ranges, enums, patterns.
+    /// Field values are parsed and validated per kind: ranges, enums, patterns, and links
+    /// written as title <url>, [title](url) or the address alone, http and https only.
     /// <tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
+    /// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"/>
     /// </tyr-item>
     #[test]
     fn field_kinds() {
@@ -750,6 +842,8 @@ items:
       - {name: b, type: bool}
       - {name: e, type: {type: enum, values: [x, y]}}
       - {name: n2, type: {type: enum, values: [1, 2, no]}}
+      - {name: u, type: url}
+      - {name: u2, type: {type: url}}
 "#,
         )
         .unwrap();
@@ -769,6 +863,55 @@ items:
         assert!(p("e", "z").is_err());
         assert!(p("n2", "2").is_ok());
         assert!(p("n2", "no").is_ok());
+
+        // Links: title <url>, a Markdown link, <url> or a bare address; http(s) only.
+        let iso = json!({"title": "ISO 26262", "url": "https://en.wikipedia.org/wiki/ISO_26262"});
+        assert_eq!(
+            p("u", "ISO 26262 <https://en.wikipedia.org/wiki/ISO_26262>").unwrap(),
+            iso
+        );
+        assert_eq!(
+            p(
+                "u2",
+                " [ISO 26262](https://en.wikipedia.org/wiki/ISO_26262) "
+            )
+            .unwrap(),
+            iso
+        );
+        let bare = json!({"title": "http://x.org/a?b=1#c", "url": "http://x.org/a?b=1#c"});
+        assert_eq!(p("u", "http://x.org/a?b=1#c").unwrap(), bare);
+        assert_eq!(p("u", "<http://x.org/a?b=1#c>").unwrap(), bare);
+        for bad in [
+            "see ISO 26262",
+            "www.iso.org",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "x <ftp://host/file>",
+            "https://",
+            "https://exa mple.com",
+            "intro [ISO](https://iso.org) more",
+            "[ISO](https://iso.org) more",
+            "[ISO](not a url)",
+        ] {
+            let e = p("u", bad).unwrap_err();
+            assert!(e.contains("is not a link"), "{bad}: {e}");
+        }
+        // The text form is the written form; the model describes the type as url.
+        let link = WebLink::from_json(&iso).unwrap();
+        assert_eq!(
+            link.text(),
+            "ISO 26262 <https://en.wikipedia.org/wiki/ISO_26262>"
+        );
+        assert_eq!(crate::graph::value_text(&bare), "http://x.org/a?b=1#c");
+        assert_eq!(
+            it.field("u").unwrap().kind.to_json(),
+            json!({"type": "url"})
+        );
+        assert!(it.field("u").unwrap().kind.describe().starts_with("url"));
+        // A field type of its own cannot be called url.
+        let e =
+            load("field_types:\n  - {name: url, type: string}\nitems:\n  - name: a\n").unwrap_err();
+        assert!(e.to_string().contains("built-in type name"), "{e}");
     }
 
     /// <tyr-item id="e5a9d440-6668-46ab-aa6b-3aa90c827aa6" type="unittest">

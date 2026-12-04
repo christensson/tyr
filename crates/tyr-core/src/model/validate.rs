@@ -134,14 +134,14 @@ fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
     };
     let has_range = raw.min.is_some() || raw.max.is_some();
     let kind = match raw.kind.as_str() {
-        "string" | "bool" => {
+        "string" | "bool" | "url" => {
             no(raw.values.is_some(), "values")?;
             no(has_range, "min/max")?;
             no(raw.regex.is_some(), "regex")?;
-            if raw.kind == "string" {
-                FieldKind::String
-            } else {
-                FieldKind::Bool
+            match raw.kind.as_str() {
+                "string" => FieldKind::String,
+                "url" => FieldKind::Url,
+                _ => FieldKind::Bool,
             }
         }
         "int" | "float" => {
@@ -195,7 +195,7 @@ fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
         }
         other => bail!(
             Model,
-            "{what}: unknown type '{other}' (expected string, int, float, bool, enum or pattern)"
+            "{what}: unknown type '{other}' (expected string, int, float, bool, url, enum or pattern)"
         ),
     };
     Ok(kind)
@@ -341,7 +341,8 @@ impl Model {
                 .name
                 .clone()
                 .ok_or_else(|| err!(Model, "field_types: an entry has no 'name'"))?;
-            if ["string", "int", "float", "bool", "enum", "pattern"].contains(&name.as_str()) {
+            if ["string", "int", "float", "bool", "url", "enum", "pattern"].contains(&name.as_str())
+            {
                 bail!(Model, "field_types: '{name}' is a built-in type name");
             }
             if named.iter().any(|(n, _)| *n == name) {
@@ -416,6 +417,7 @@ impl Model {
                         None => match n.as_str() {
                             "string" => FieldKind::String,
                             "bool" => FieldKind::Bool,
+                            "url" => FieldKind::Url,
                             "int" => FieldKind::Int {
                                 min: None,
                                 max: None,

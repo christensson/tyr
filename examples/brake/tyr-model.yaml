@@ -32,6 +32,9 @@ items:
       - {name: key, type: sys_key, required: true, unique: true, show: true}
       - {name: asil, type: asil, required: true}
       - {name: status, type: status}
+      # A link to a document outside the project: title <https://…>, a Markdown link
+      # [title](https://…), or the address alone. The TUI opens it with u or a click.
+      - {name: standard, type: url, show: true}
   - name: sw_req
     files: [markdown]
     paths: [requirements/software/**]

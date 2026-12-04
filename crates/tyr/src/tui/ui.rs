@@ -1,14 +1,14 @@
 //! Drawing.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap,
 };
 
-use super::app::{App, Entry, Mode, Pane, Perspective, Picker, Prompt, Side, Split};
+use super::app::{App, Entry, Hits, Mode, Pane, Perspective, Picker, Prompt, Side, Split};
 use super::audit;
 use super::diff::{self, DiffView, Versions};
 use super::log::{LogView, Subject};
@@ -21,6 +21,8 @@ const ACCENT: Color = Color::Cyan;
 
 pub fn draw(f: &mut Frame, app: &App) {
     let area = f.area();
+    // Where things are drawn, for the mouse: filled in below.
+    *app.hits.borrow_mut() = Hits::default();
     let [header, body, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(3),
@@ -87,7 +89,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         Mode::Browse | Mode::Log(_) | Mode::Diff(_) => {}
         Mode::Help => draw_help(f, app, area),
         Mode::Actions(m) => draw_actions(f, area, m),
-        Mode::QuickFilter(p) | Mode::BasePicker(p) => draw_picker(f, area, p),
+        Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) => draw_picker(f, area, p),
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
@@ -164,7 +166,13 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         } else {
             faint
         };
-        spans.push(Span::styled(format!(" {label} "), style));
+        let x = area.x + spans.iter().map(|s| s.width() as u16).sum::<u16>();
+        let tab = Span::styled(format!(" {label} "), style);
+        app.hits
+            .borrow_mut()
+            .tabs
+            .push((Rect::new(x, area.y, tab.width() as u16, 1), p));
+        spans.push(tab);
     }
     spans.push(Span::styled(" │ ", faint));
     spans.push(Span::styled(
@@ -176,6 +184,9 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             "read-only  ",
             Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
         ));
+    }
+    if !app.mouse {
+        spans.push(Span::styled("mouse off  ", faint));
     }
     // The state of the project: errors and gaps, or that there are none.
     let errors = app.audit.count(audit::Kind::Error);
@@ -429,6 +440,11 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
         .highlight_symbol(if active { "▶ " } else { "› " });
     let mut state = ListState::default().with_selected(Some(sel));
     f.render_stateful_widget(list, area, &mut state);
+    let hit = Some((area.inner(Margin::new(1, 1)), state.offset()));
+    match side {
+        Side::Up => app.hits.borrow_mut().up = hit,
+        Side::Down => app.hits.borrow_mut().down = hit,
+    }
 }
 
 /// The Audit pane: problems under group headings, each with its item.
@@ -505,6 +521,7 @@ fn draw_audit(f: &mut Frame, app: &App, area: Rect) {
         .highlight_symbol(if active { "▶" } else { " " });
     let mut state = ListState::default().with_selected(Some(app.audit_sel));
     f.render_stateful_widget(list, area, &mut state);
+    app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
 }
 
 /// The Review pane: the items changed since the base, and those to look at again.
@@ -584,6 +601,7 @@ fn draw_review(f: &mut Frame, app: &App, area: Rect) {
         .highlight_symbol(if active { "▶" } else { " " });
     let mut state = ListState::default().with_selected(Some(r.selected));
     f.render_stateful_widget(list, area, &mut state);
+    app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
 }
 
 fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
@@ -664,6 +682,7 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
 
 /// The tree's rows (or its empty state) in `area`, inside `b`.
 fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, active: bool) {
+    let rows_area = b.inner(area);
     if app.tree.rows.is_empty() {
         let msg = if app.filter.is_some() {
             " No items match. Press f to change the filter, F to clear it."
@@ -749,6 +768,7 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
         .highlight_symbol(if active { "▶" } else { " " });
     let mut state = ListState::default().with_selected(Some(app.tree.sel));
     f.render_stateful_widget(list, area, &mut state);
+    app.hits.borrow_mut().left = Some((rows_area, state.offset()));
 }
 
 fn draw_center(f: &mut Frame, app: &App, area: Rect) {
@@ -807,7 +827,27 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
             status.is_some() && status_field(project, &it.item_type).as_deref() == Some(name);
         !is_key && !is_status
     };
+    // Links: the title underlined, the address dimmed after it; they open with u or a
+    // click (see `links` below).
+    let mut links: Vec<(usize, String)> = Vec::new();
     for (k, v) in it.fields.iter().filter(|(k, _)| shown(k)) {
+        if let Some(l) = tyr_core::model::WebLink::from_json(v) {
+            links.push((lines.len(), l.url.clone()));
+            let mut spans = vec![
+                Span::styled(format!("{k}: "), faint),
+                Span::styled(
+                    l.title.clone(),
+                    Style::new()
+                        .fg(Color::Blue)
+                        .add_modifier(Modifier::UNDERLINED),
+                ),
+            ];
+            if l.title != l.url {
+                spans.push(Span::styled(format!(" <{}>", l.url), faint));
+            }
+            lines.push(Line::from(spans));
+            continue;
+        }
         lines.push(Line::from(vec![
             Span::styled(format!("{k}: "), faint),
             Span::raw(value_text(v)),
@@ -826,10 +866,63 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
             ));
         }
     }
-    let para = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .block(block(" Item ", false));
-    f.render_widget(para, area);
+    // Wrapped here, not by the paragraph, to know on which rows the links end up.
+    let b = block(" Item ", false);
+    let inner = b.inner(area);
+    let mut rows: Vec<Line> = Vec::new();
+    let mut hits = app.hits.borrow_mut();
+    for (k, line) in lines.into_iter().enumerate() {
+        let wrapped = wrap_line(line, inner.width as usize);
+        if let Some((_, url)) = links.iter().find(|(at, _)| *at == k) {
+            for r in rows.len()..rows.len() + wrapped.len() {
+                if r < inner.height as usize {
+                    let y = inner.y + r as u16;
+                    hits.links
+                        .push((Rect::new(inner.x, y, inner.width, 1), url.clone()));
+                }
+            }
+        }
+        rows.extend(wrapped);
+    }
+    f.render_widget(Paragraph::new(rows).block(b), area);
+}
+
+/// A line wrapped to `width` columns, at a blank where there is one, its styles kept.
+fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
+    let width = width.max(1);
+    let chars: Vec<(char, Style)> = line
+        .spans
+        .iter()
+        .flat_map(|s| s.content.chars().map(move |c| (c, s.style)))
+        .collect();
+    if chars.len() <= width {
+        return vec![line];
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        let mut end = (start + width).min(chars.len());
+        if end < chars.len()
+            && let Some(b) = chars[start..end].iter().rposition(|c| c.0 == ' ')
+            && b > 0
+        {
+            end = start + b + 1;
+        }
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        let mut text = String::new();
+        let mut style = chars[start].1;
+        for &(c, st) in &chars[start..end] {
+            if st != style {
+                spans.push(Span::styled(std::mem::take(&mut text), style));
+                style = st;
+            }
+            text.push(c);
+        }
+        spans.push(Span::styled(text, style));
+        out.push(Line::from(spans));
+        start = end;
+    }
+    out
 }
 
 fn draw_data(f: &mut Frame, app: &App, area: Rect) {
@@ -897,6 +990,7 @@ fn draw_data(f: &mut Frame, app: &App, area: Rect) {
     } else {
         b
     };
+    app.hits.borrow_mut().text = Some(inner);
     f.render_widget(para.scroll((top as u16, 0)).block(b), area);
 }
 
@@ -1166,12 +1260,11 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         )
     } else {
         // The most used first; history only where there is any.
-        let mut keys = vec![
-            ("space", "actions"),
-            ("⌫", "back"),
-            ("/", "search"),
-            ("2", "audit"),
-        ];
+        let mut keys = vec![("space", "actions")];
+        if !app.links().is_empty() {
+            keys.push(("u", "open link"));
+        }
+        keys.extend([("⌫", "back"), ("/", "search"), ("2", "audit")]);
         if vcs {
             keys.extend([("3", "review"), ("L", "log"), ("d", "diff")]);
         }
@@ -1445,7 +1538,10 @@ const HELP: &[(&str, &str)] = &[
   e             open the item in your editor at its line (tyr config)
   s             switch between horizontal and vertical split
   r             rescan files
-  P             show the external projects and whether they are available",
+  P             show the external projects and whether they are available
+  u             open a link of the focused item in your browser (several: pick one)
+  M             mouse on / off: click links, rows and tabs, the wheel scrolls; while
+                it is on, hold Shift (Option on macOS) to select text",
     ),
     (
         "History (needs vcs: in the model)",

@@ -1823,6 +1823,73 @@ fn set_fields() {
     assert_eq!(read(p, sw), now, "nothing written");
 }
 
+/// <tyr-item id="a8d37d91-f25b-464f-81dd-4d589aefe189" type="integrationtest">
+/// A url field in the brake example: shown as title <url> by show, with title and address
+/// in JSON, reached by a query, checked by set; --no-mouse is accepted and tyr config
+/// shows the mouse setting.
+/// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"/>
+/// <tyr-link type="verifies" target="e7316939-68fb-43d0-a114-6c54b86d6ad5"/>
+/// </tyr-item>
+#[test]
+fn url_fields() {
+    let d = example();
+    let p = d.path();
+    let url = "https://en.wikipedia.org/wiki/ISO_26262";
+    let r = tyr(p, &["show", "SYS-BRK-1"]);
+    assert!(
+        r.stdout
+            .contains(&format!("standard: ISO 26262 functional safety <{url}>")),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["show", "SYS-BRK-1", "--format", "json"]).json();
+    assert_eq!(j["fields"]["standard"]["url"], url);
+    assert_eq!(
+        j["fields"]["standard"]["title"],
+        "ISO 26262 functional safety"
+    );
+    let r = tyr(p, &["list", "-q", "standard.url.contains(\"ISO_26262\")"]);
+    assert!(
+        r.stdout.contains("SYS-BRK-1") && !r.stdout.contains("SYS-BRK-2"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(p, &["check"]).code, 0);
+    let r = tyr(p, &["set", "SYS-BRK-2", "standard=see ISO 26262"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("is not a link"), "{}", r.stderr);
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-2",
+            "standard=[ISO 26262](https://www.iso.org/standard/68388.html)",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, "requirements/system/brake.md").contains(
+        "<tyr-field name=\"standard\">[ISO 26262](https://www.iso.org/standard/68388.html)</tyr-field>"
+    ));
+    if cfg!(feature = "tui") {
+        let r = tyr(p, &["tui", "NOPE-1", "--no-mouse"]);
+        assert!(
+            r.stderr.contains("no item, file or directory"),
+            "{}",
+            r.stderr
+        );
+    }
+    let r = tyr(p, &["config"]);
+    assert!(r.stdout.contains("TUI mouse on"), "{}", r.stdout);
+    std::fs::create_dir_all(p.join(".no-user-config")).unwrap();
+    std::fs::write(
+        p.join(".no-user-config/tyr-config.yml"),
+        "tui:\n  mouse: false\n",
+    )
+    .unwrap();
+    let r = tyr(p, &["config"]);
+    assert!(r.stdout.contains("TUI mouse off"), "{}", r.stdout);
+}
+
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item

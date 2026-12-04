@@ -235,6 +235,9 @@ pub enum Command {
         /// With --tui: browse without changing any file.
         #[arg(long, requires = "tui")]
         readonly: bool,
+        /// With --tui: start without the mouse.
+        #[arg(long, requires = "tui")]
+        no_mouse: bool,
     },
 
     /// Open an item in your editor at its line (see `tyr config`), then check its file.
@@ -378,6 +381,10 @@ pub enum Command {
         /// Browse without changing any file: for reviews and audits.
         #[arg(long)]
         readonly: bool,
+        /// Start without the mouse, so that the terminal selects text as usual (M turns
+        /// it on; see `tui: mouse` in tyr-config.yml).
+        #[arg(long)]
+        no_mouse: bool,
         /// An item to start on (id, unique id prefix, or unique field value), or files and
         /// directories to limit the tree to (relative to the current directory; globs
         /// allowed). One argument that is not an existing path is taken as an item.

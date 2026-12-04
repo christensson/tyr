@@ -263,3 +263,32 @@ The filter key shall offer ready-made filters of the tree, each with the number 
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="480bbc5b-23ee-4337-b1c5-e227cfdec7ed" type="sw-req" status="implemented">
+```
+
+### Open links
+
+The TUI shall show an item's link fields with the title underlined in the link colour and the address dimmed after it. A key, an entry of the actions menu and a mouse click on the link shall open it in the user's browser; with several links the key shall let the user pick one. The browser shall be `$TYR_BROWSER` or `$BROWSER` when set, else the system's own: `xdg-open` on Linux and the BSDs, `open` on macOS, and the URL handler of `rundll32` on Windows. It shall run directly, never through a shell, detached from the terminal, and only http and https addresses shall be opened. A link that cannot be opened shall be reported on the status line.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-19</tyr-field>
+<tyr-link type="refines" target="7becbba7-43b7-4dc4-84ec-7e9ce5177b02"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="e7316939-68fb-43d0-a114-6c54b86d6ad5" type="sw-req" status="implemented">
+```
+
+### The mouse in the TUI
+
+The TUI shall take the mouse while it runs: a click on a row of the left pane or of a link list shall select it (a click on the selected link-list row walks to it), a click on a header tab shall switch the perspective, a click on a link shall open it, and the wheel shall scroll the pane under the pointer. A key shall turn the mouse off and on while the TUI runs, saying how text is selected in each state, and the header shall show when it is off. The mouse shall be on at start unless `tui: mouse: false` in the user's configuration or `--no-mouse` says otherwise, and the terminal shall get the mouse back when the TUI ends, opens the editor, or fails.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-20</tyr-field>
+<tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```

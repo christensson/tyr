@@ -3,7 +3,11 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::{Position, Rect};
+use tyr_core::model::WebLink;
 
 use std::collections::HashSet;
 
@@ -222,6 +226,8 @@ pub enum Mode {
     QuickFilter(Picker),
     /// The versions the Review can compare with, from the log (empty while it is read).
     BasePicker(Picker),
+    /// The focused item's links, to open one.
+    LinkPicker(Picker),
     Help,
 }
 
@@ -236,6 +242,25 @@ pub enum Action {
     Load,
     /// Put the text on the terminal's clipboard.
     Copy(String),
+    /// Open a web address in the browser.
+    Open(String),
+    /// Turn the terminal's mouse capture on or off.
+    Mouse(bool),
+}
+
+/// Where things were drawn, for the mouse: written by each draw.
+#[derive(Debug, Clone, Default)]
+pub struct Hits {
+    /// The header tabs.
+    pub tabs: Vec<(Rect, Perspective)>,
+    /// The rows of the left pane, and the index of the first one shown.
+    pub left: Option<(Rect, usize)>,
+    pub up: Option<(Rect, usize)>,
+    pub down: Option<(Rect, usize)>,
+    /// The text pane.
+    pub text: Option<Rect>,
+    /// The rows of the item pane that show a link, with its address.
+    pub links: Vec<(Rect, String)>,
 }
 
 pub struct App {
@@ -268,6 +293,10 @@ pub struct App {
     pub scope_paths: Vec<String>,
     /// The TUI was started on an item the user named.
     started_on_item: bool,
+    /// Whether mouse clicks and the wheel are used (`M` turns it off and on).
+    pub mouse: bool,
+    /// Where things were drawn last, for the mouse.
+    pub hits: std::cell::RefCell<Hits>,
     /// What the left pane shows.
     pub perspective: Perspective,
     /// What `tyr check` finds, computed again after every rescan.
@@ -362,6 +391,8 @@ impl App {
             filter_history: Vec::new(),
             scope_paths: Vec::new(),
             started_on_item: start.is_some(),
+            mouse: true,
+            hits: std::cell::RefCell::new(Hits::default()),
             perspective: Perspective::Browse,
             audit: Audit::default(),
             audit_sel: 0,
@@ -579,6 +610,21 @@ impl App {
             Mode::Log(v) => self.log_key(v, key),
             Mode::Diff(v) => self.diff_key(v, key),
             Mode::Actions(m) => self.actions_key(m, key),
+            Mode::LinkPicker(mut p) => match key.code {
+                KeyCode::Esc => Action::None,
+                KeyCode::Enter => match p.current() {
+                    Some(o) => Action::Open(o.value.clone()),
+                    None => {
+                        self.mode = Mode::LinkPicker(p);
+                        Action::None
+                    }
+                },
+                _ => {
+                    picker_key(&mut p, key);
+                    self.mode = Mode::LinkPicker(p);
+                    Action::None
+                }
+            },
             Mode::BasePicker(mut p) => {
                 match key.code {
                     KeyCode::Esc => {}
@@ -739,6 +785,16 @@ impl App {
                 self.mode = Mode::Search(self.item_picker("Search", None, &external))
             }
             KeyCode::Char('P') => self.status = self.projects_status(),
+            KeyCode::Char('u') => return self.open_link(),
+            KeyCode::Char('M') => {
+                self.mouse = !self.mouse;
+                self.status = if self.mouse {
+                    "mouse on: click links and rows; Shift-drag selects text".into()
+                } else {
+                    "mouse off: drag to select text; M turns it back on".into()
+                };
+                return Action::Mouse(self.mouse);
+            }
             KeyCode::Char('1') => self.set_perspective(Perspective::Browse),
             KeyCode::Char('2') => self.set_perspective(Perspective::Audit),
             KeyCode::Char('3') => self.set_perspective(Perspective::Review),
@@ -1374,6 +1430,155 @@ impl App {
         }
     }
 
+    /// The focused item's links: its url fields, by name, in the order of the model.
+    pub fn links(&self) -> Vec<(String, WebLink)> {
+        let Some(f) = self.focus else {
+            return Vec::new();
+        };
+        self.ws
+            .item_ref(f)
+            .fields
+            .iter()
+            .filter_map(|(name, v)| WebLink::from_json(v).map(|l| (name.clone(), l)))
+            .collect()
+    }
+
+    /// Open the focused item's link, or let the user pick one of several.
+    fn open_link(&mut self) -> Action {
+        let links = self.links();
+        match links.as_slice() {
+            [] => {
+                self.status = "this item has no links".into();
+                Action::None
+            }
+            [(_, l)] => Action::Open(l.url.clone()),
+            _ => {
+                let options = links
+                    .iter()
+                    .map(|(name, l)| {
+                        let label = format!("{name}: {}  {}", l.title, l.url);
+                        Opt {
+                            search: label.clone(),
+                            label,
+                            value: l.url.clone(),
+                        }
+                    })
+                    .collect();
+                self.mode = Mode::LinkPicker(Picker::new("Open a link", options));
+                Action::None
+            }
+        }
+    }
+
+    /// A mouse click or wheel turn, by where things were drawn last.
+    pub fn handle_mouse(&mut self, ev: MouseEvent) -> Action {
+        if !self.mouse || !matches!(self.mode, Mode::Browse) {
+            return Action::None;
+        }
+        let at = Position::new(ev.column, ev.row);
+        let hits = self.hits.borrow().clone();
+        let row_in = |r: Option<(Rect, usize)>| {
+            r.filter(|(rect, _)| rect.contains(at))
+                .map(|(rect, offset)| offset + (at.y - rect.y) as usize)
+        };
+        match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.status.clear();
+                if let Some((_, p)) = hits.tabs.iter().find(|(r, _)| r.contains(at)) {
+                    self.set_perspective(*p);
+                } else if let Some((_, url)) = hits.links.iter().find(|(r, _)| r.contains(at)) {
+                    return Action::Open(url.clone());
+                } else if let Some(row) = row_in(hits.left) {
+                    self.click_left(row);
+                } else if let Some(row) = row_in(hits.up) {
+                    self.click_list(Side::Up, row);
+                } else if let Some(row) = row_in(hits.down) {
+                    self.click_list(Side::Down, row);
+                }
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let up = ev.kind == MouseEventKind::ScrollUp;
+                if hits.text.is_some_and(|r| r.contains(at)) {
+                    self.scroll = if up {
+                        self.scroll.min(self.text_max.get()).saturating_sub(3)
+                    } else {
+                        self.scroll.saturating_add(3).min(self.text_max.get())
+                    };
+                    return Action::None;
+                }
+                let target = if hits.left.is_some_and(|(r, _)| r.contains(at)) {
+                    Some((Pane::Tree, self.active))
+                } else if hits.up.is_some_and(|(r, _)| r.contains(at)) {
+                    Some((Pane::Lists, Side::Up))
+                } else if hits.down.is_some_and(|(r, _)| r.contains(at)) {
+                    Some((Pane::Lists, Side::Down))
+                } else {
+                    None
+                };
+                if let Some((pane, side)) = target {
+                    self.pane = pane;
+                    self.active = side;
+                    let k = if up { KeyCode::Up } else { KeyCode::Down };
+                    return self.browse_key(KeyEvent::new(k, KeyModifiers::NONE));
+                }
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
+    /// A click on row `row` of the left pane: select it, as the arrows would.
+    fn click_left(&mut self, row: usize) {
+        self.pane = Pane::Tree;
+        match self.perspective {
+            Perspective::Browse => {
+                if row < self.tree.rows.len() {
+                    self.tree.sel = row;
+                    if let Some(i) = self.tree.selected().and_then(|r| r.item())
+                        && self.focus != Some(ItemRef::local(i))
+                    {
+                        self.focus_only(ItemRef::local(i), false);
+                    }
+                }
+            }
+            Perspective::Audit => {
+                if Audit::is_problem(&self.audit.rows(), row) {
+                    self.audit_sel = row;
+                    self.follow_audit();
+                }
+            }
+            Perspective::Review => {
+                if let Some(r) = &mut self.review
+                    && matches!(r.rows.get(row), Some(super::review::Row::Item { .. }))
+                {
+                    r.selected = row;
+                    self.follow_review();
+                }
+            }
+        }
+    }
+
+    /// A click on row `row` of a link list: select it, or walk to it when it already was.
+    fn click_list(&mut self, side: Side, row: usize) {
+        let (len, sel) = match side {
+            Side::Up => (self.up.len(), self.sel_up),
+            Side::Down => (self.down.len(), self.sel_down),
+        };
+        if row >= len {
+            return;
+        }
+        if self.pane == Pane::Lists && self.active == side && sel == row {
+            self.walk(side);
+            return;
+        }
+        self.pane = Pane::Lists;
+        self.active = side;
+        match side {
+            Side::Up => self.sel_up = row,
+            Side::Down => self.sel_down = row,
+        }
+    }
+
     /// Why the focused item cannot be changed from here, if it cannot.
     fn write_blocked(&self) -> Option<String> {
         if self.ws.access() == tyr_core::api::Access::ReadOnly {
@@ -1456,6 +1661,14 @@ impl App {
                 blocked: w(None),
             },
             MenuItem {
+                key: 'u',
+                label: "open a link".into(),
+                blocked: self
+                    .links()
+                    .is_empty()
+                    .then(|| "it has no links".to_string()),
+            },
+            MenuItem {
                 key: 'e',
                 label: "open in your editor".into(),
                 blocked: None,
@@ -1505,6 +1718,7 @@ impl App {
             return Action::None;
         }
         match c {
+            'u' => return self.open_link(),
             's' => self.start(WizardKind::SetField),
             'a' => self.start(WizardKind::Link),
             'x' => self.start(WizardKind::Unlink),

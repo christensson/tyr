@@ -314,3 +314,16 @@ As an engineer, reviewer or auditor, I need views for browsing, for reviewing wh
 <tyr-field name="key">STK-23</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="7becbba7-43b7-4dc4-84ec-7e9ce5177b02" type="stakeholder-req" priority="could">
+```
+
+### Refer to documents outside the project
+
+As an engineer, I need an item to point to a document on the web, such as the standard or regulation it follows, with a readable title, and to open that document from where I read the item, on whichever system I work on.
+
+```xml tyr
+<tyr-field name="key">STK-25</tyr-field>
+</tyr-item>
+```

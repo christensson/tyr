@@ -38,6 +38,8 @@ items:
       - {name: asil, type: string}
       - {name: owner, type: string}
       - {name: note, type: string, show: true}
+      - {name: doc, type: url, show: true}
+      - {name: spec, type: url}
 links:
   - name: implements
     from: impl
@@ -177,7 +179,9 @@ fn op(dir: &Path, name: &str, args: Value) -> crate::Result<Value> {
 /// In every format and every comment style it offers, create, link, unlink and id
 /// assignment round-trip: the new item is written in the style, its text has no comment
 /// markers, the file parses back, unlink after link restores it byte for byte, fields set,
-/// changed and removed again restore it too, and CRLF is kept.
+/// changed and removed again restore it too (a link in a field tag as plain title <url>),
+/// and CRLF is kept.
+/// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"/>
 /// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"/>
 /// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"/>
 /// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
@@ -442,6 +446,43 @@ fn set_fields_round_trip(dir: &Path, what: &str, path: &Path, id: &str, before: 
     );
     let check = op(dir, "check", json!({})).unwrap();
     assert_eq!(check["ok"], true, "{what}: {check}");
+    // Links: a node written as plain `title <url>`, an attribute escaped, both read back.
+    set(&[
+        "doc=ISO 26262 <https://en.wikipedia.org/wiki/ISO_26262>",
+        "spec=[Spec](https://example.com/a?x=1&y=2)",
+    ]);
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(
+        text.contains(
+            "<tyr-field name=\"doc\">ISO 26262 <https://en.wikipedia.org/wiki/ISO_26262></tyr-field>"
+        ),
+        "{what}: {text}"
+    );
+    assert!(
+        text.contains("spec=\"[Spec](https://example.com/a?x=1&amp;y=2)\""),
+        "{what}: {text}"
+    );
+    let show = op(dir, "show", json!({"item": id})).unwrap();
+    assert_eq!(
+        show["fields"]["doc"]["url"], "https://en.wikipedia.org/wiki/ISO_26262",
+        "{what}"
+    );
+    assert_eq!(show["fields"]["doc"]["title"], "ISO 26262", "{what}");
+    assert_eq!(
+        show["fields"]["spec"]["url"], "https://example.com/a?x=1&y=2",
+        "{what}"
+    );
+    let check = op(dir, "check", json!({})).unwrap();
+    assert_eq!(check["ok"], true, "{what}: {check}");
+    assert!(
+        op(
+            dir,
+            "set",
+            json!({"item": id, "fields": ["doc=see the standard"]})
+        )
+        .is_err()
+    );
+    set(&["doc=", "spec="]);
     set(&["owner=bob", "note=a < b & c"]);
     assert_eq!(field("owner").as_deref(), Some("bob"), "{what}");
     assert_eq!(field("note").as_deref(), Some("a < b & c"), "{what}");

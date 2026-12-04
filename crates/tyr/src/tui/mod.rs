@@ -33,8 +33,10 @@ pub fn run(
     query: Option<&str>,
     paths: &[String],
     view: Start,
+    mouse: bool,
 ) -> Result<()> {
     let mut app = App::new(ws, start)?;
+    app.mouse = mouse;
     app.set_scope(paths)?;
     if let Some(q) = query {
         app.apply_filter(q).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -53,9 +55,29 @@ pub fn run(
         }
     }
     let mut terminal = ratatui::init();
+    // ratatui restores the terminal on a panic; the mouse is given back first.
+    let restore = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        set_mouse(false);
+        restore(info);
+    }));
+    set_mouse(app.mouse);
     let result = event_loop(&mut terminal, &mut app);
+    set_mouse(false);
     ratatui::restore();
     result
+}
+
+/// Turn the terminal's mouse capture on or off. While it is on, clicks and the wheel come
+/// to the TUI, and the terminal selects text only with Shift (Option on macOS) held.
+fn set_mouse(on: bool) {
+    use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+    let mut out = std::io::stdout();
+    let _ = if on {
+        ratatui::crossterm::execute!(out, EnableMouseCapture)
+    } else {
+        ratatui::crossterm::execute!(out, DisableMouseCapture)
+    };
 }
 
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
@@ -67,25 +89,33 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             app.files_changed();
             continue;
         }
-        // Windows reports key releases too; act on presses only.
-        let Event::Key(key) = event::read()? else {
-            continue;
+        let action = match event::read()? {
+            // Windows reports key releases too; act on presses only.
+            Event::Key(key) if key.kind == KeyEventKind::Press => app.handle_key(key),
+            Event::Mouse(m) => app.handle_mouse(m),
+            _ => continue,
         };
-        if key.kind != KeyEventKind::Press {
-            continue;
-        }
-        match app.handle_key(key) {
+        match action {
             Action::None => {}
             Action::Quit => return Ok(()),
             Action::Copy(text) => copy_to_clipboard(&text),
+            Action::Mouse(on) => set_mouse(on),
+            Action::Open(url) => {
+                app.status = match crate::opener::open_url(&url) {
+                    Ok(()) => format!("opened {url}"),
+                    Err(e) => format!("error: {e:#}"),
+                };
+            }
             Action::Load => {
                 terminal.draw(|f| ui::draw(f, app))?;
                 app.load();
             }
             Action::Edit(path, line, col) => {
+                set_mouse(false);
                 ratatui::restore();
                 let r = crate::editor::open(&path, line, col);
                 *terminal = ratatui::init();
+                set_mouse(app.mouse);
                 app.status = match r.and_then(|_| app.reload()) {
                     Ok(()) => "rescanned after editing".into(),
                     Err(e) => format!("error: {e:#}"),
@@ -863,8 +893,15 @@ mod tests {
         let m = menu(&app);
         assert_eq!(m.title, "Actions for SW-BRK-1");
         let keys: String = m.items.iter().map(|i| i.key).collect();
-        assert_eq!(keys, "saxcnoeyi");
-        assert!(m.items.iter().all(|i| i.blocked.is_none()), "{:?}", m.items);
+        assert_eq!(keys, "saxcnoueyi");
+        // All can be used but opening a link: SW-BRK-1 has none.
+        assert!(
+            m.items
+                .iter()
+                .all(|i| i.blocked.is_none() == (i.key != 'u')),
+            "{:?}",
+            m.items
+        );
         let s = screen(&app, 120, 40);
         assert!(
             s.contains("Actions for SW-BRK-1") && s.contains("s  set a field"),
@@ -1018,7 +1055,7 @@ mod tests {
             .filter(|i| i.blocked.is_some())
             .map(|i| i.key)
             .collect();
-        assert_eq!(blocked, "saxcno");
+        assert_eq!(blocked, "saxcnou", "u: no links");
         assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
         app.handle_key(key(KeyCode::Esc));
         app.handle_key(key(KeyCode::Char('a')));
@@ -1379,6 +1416,146 @@ mod tests {
         pick(&mut app, "Changed since");
         assert_eq!(app.tree.match_count(), Some(1));
         assert!(screen(&app, 160, 30).contains("filter changed since the last commit"));
+    }
+
+    /// <tyr-item id="c4bc9e7d-4dda-438f-a453-b89d0faf558f" type="unittest">
+    /// Links and the mouse: the link is underlined; u opens it, or offers a pick of two;
+    /// a click on it opens it; a click on a list row selects it and a second walks; a
+    /// click on a tab switches the perspective; the wheel scrolls the text; M turns the
+    /// mouse off (shown in the header, clicks ignored) and on.
+    /// <tyr-link type="verifies" target="480bbc5b-23ee-4337-b1c5-e227cfdec7ed"/>
+    /// <tyr-link type="verifies" target="e7316939-68fb-43d0-a114-6c54b86d6ad5"/>
+    /// </tyr-item>
+    #[test]
+    fn links_and_mouse() {
+        use super::app::Perspective;
+        use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+        let mouse = |kind, column, row| MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        let click = |x, y| mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+        let url = "https://en.wikipedia.org/wiki/ISO_26262";
+        let (d, mut app) = example();
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+
+        // Underlined, with the address after it.
+        let backend = ratatui::backend::TestBackend::new(160, 30);
+        let mut term = ratatui::Terminal::new(backend).unwrap();
+        term.draw(|f| ui::draw(f, &app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+        let at = text.find("ISO 26262 functional").expect("the link");
+        let cell = &buf.content()[text[..at].chars().count()];
+        assert!(cell.modifier.contains(ratatui::style::Modifier::UNDERLINED));
+        assert!(screen(&app, 220, 30).contains(&format!("<{url}>")));
+
+        // u opens it; the actions menu offers it.
+        assert_eq!(
+            app.handle_key(key(KeyCode::Char('u'))),
+            Action::Open(url.into())
+        );
+        app.handle_key(key(KeyCode::Char(' ')));
+        assert_eq!(
+            app.handle_key(key(KeyCode::Char('u'))),
+            Action::Open(url.into())
+        );
+        assert!(footer(&app, 200, 30).contains("u open link"));
+
+        // A click on it opens it.
+        let hits = app.hits.borrow().clone();
+        let (r, u) = hits.links.first().expect("a link drawn").clone();
+        assert_eq!(u, url);
+        assert_eq!(
+            app.handle_mouse(click(r.x + 2, r.y)),
+            Action::Open(url.into())
+        );
+
+        // A list row: selected by a click, walked to by a second.
+        let (down, offset) = hits.down.unwrap();
+        assert_eq!(offset, 0);
+        app.handle_mouse(click(down.x + 3, down.y + 1));
+        assert_eq!(
+            (app.pane, app.active, app.sel_down),
+            (Pane::Lists, Side::Down, 1)
+        );
+        app.handle_mouse(click(down.x + 3, down.y + 1));
+        assert_ne!(focused_key(&app), "SYS-BRK-1");
+        // A tab.
+        screen(&app, 160, 30);
+        let tab = app.hits.borrow().tabs[1];
+        assert_eq!(tab.1, Perspective::Audit);
+        app.handle_mouse(click(tab.0.x + 1, tab.0.y));
+        assert_eq!(app.perspective, Perspective::Audit);
+        app.handle_key(key(KeyCode::Char('1')));
+        // The wheel over the text.
+        app.focus_key_for_test("SW-BRK-1");
+        screen(&app, 160, 14);
+        let text_area = app.hits.borrow().text.unwrap();
+        app.handle_mouse(mouse(
+            MouseEventKind::ScrollDown,
+            text_area.x + 1,
+            text_area.y,
+        ));
+        assert!(app.scroll > 0);
+
+        // M: off, shown, clicks ignored; on again.
+        assert_eq!(
+            app.handle_key(key(KeyCode::Char('M'))),
+            Action::Mouse(false)
+        );
+        assert!(app.status.contains("drag to select text"), "{}", app.status);
+        assert!(
+            screen(&app, 160, 30)
+                .lines()
+                .next()
+                .unwrap()
+                .contains("mouse off")
+        );
+        let tab = app.hits.borrow().tabs[1];
+        assert_eq!(app.handle_mouse(click(tab.0.x + 1, tab.0.y)), Action::None);
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert_eq!(app.handle_key(key(KeyCode::Char('M'))), Action::Mouse(true));
+        assert!(
+            !screen(&app, 160, 30)
+                .lines()
+                .next()
+                .unwrap()
+                .contains("mouse off")
+        );
+
+        // Two links: u offers a pick.
+        let model = d.path().join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap().replace(
+            "      - {name: standard, type: url, show: true}\n",
+            "      - {name: standard, type: url, show: true}\n      - {name: spec, type: url}\n",
+        );
+        std::fs::write(&model, text).unwrap();
+        let sys = d.path().join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&sys).unwrap().replacen(
+            r#"status="approved""#,
+            r#"status="approved" spec="[Brake spec](https://example.com/brake)""#,
+            1,
+        );
+        std::fs::write(&sys, text).unwrap();
+        app.reload().unwrap();
+        app.focus_key_for_test("SYS-BRK-1");
+        assert_eq!(app.handle_key(key(KeyCode::Char('u'))), Action::None);
+        let Mode::LinkPicker(p) = &app.mode else {
+            panic!("no link picker")
+        };
+        assert_eq!(p.options.len(), 2);
+        typed(&mut app, "brake");
+        assert_eq!(
+            app.handle_key(key(KeyCode::Enter)),
+            Action::Open("https://example.com/brake".into())
+        );
+        // No links: u says so.
+        app.focus_key_for_test("SW-BRK-1");
+        assert_eq!(app.handle_key(key(KeyCode::Char('u'))), Action::None);
+        assert_eq!(app.status, "this item has no links");
     }
 
     fn focused_key(app: &App) -> String {

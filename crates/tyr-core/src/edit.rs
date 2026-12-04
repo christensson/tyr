@@ -1519,9 +1519,10 @@ pub fn set_field(
     if current.as_deref() == value {
         return Ok(false);
     }
-    // A value that would not read back as text in a node goes in its value attribute.
+    // A value that would not read back as text in a node goes in its value attribute; a
+    // link such as `title <https://…>` reads back as it is.
     let node_tag = |v: &str| {
-        if v.contains(['<', '&']) {
+        if v.contains('&') || v.contains("</") || v.contains("<tyr") {
             format!(
                 "<tyr-field name=\"{}\" value=\"{}\"/>",
                 escape_attr(name),

@@ -446,6 +446,9 @@ fn describe(it: &Item) -> String {
 
 /// A field value as plain text (strings without quotes).
 pub fn value_text(v: &serde_json::Value) -> String {
+    if let Some(link) = crate::model::WebLink::from_json(v) {
+        return link.text();
+    }
     match v {
         serde_json::Value::String(s) => s.clone(),
         other => other.to_string(),

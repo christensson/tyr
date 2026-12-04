@@ -15,6 +15,8 @@ mod editor;
 mod logo;
 #[cfg(feature = "mcp")]
 mod mcp;
+#[cfg(feature = "tui")]
+mod opener;
 mod render;
 #[cfg(feature = "tui")]
 mod tui;
@@ -137,6 +139,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             query,
             targets,
             readonly,
+            no_mouse,
         } => {
             let ws = Workspace::open_with(&dir, access(readonly), crate::config::locations())?;
             // One argument that is not a path names the item to start on.
@@ -147,19 +150,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 (Some(t), None) => (Some(t), Vec::new()),
                 (None, id) => (id, targets),
             };
-            start_tui(ws, item.as_deref(), query.as_deref(), &paths)
+            start_tui(ws, item.as_deref(), query.as_deref(), &paths, no_mouse)
         }
         #[cfg(feature = "tui")]
         Command::Show {
             item,
             tui: true,
             readonly,
+            no_mouse,
         } => {
             if !matches!(f, Format::Text) {
                 bail!("--tui opens the terminal UI: it cannot be combined with --format");
             }
             let ws = Workspace::open_with(&dir, access(readonly), crate::config::locations())?;
-            start_tui(ws, Some(&item), None, &[])
+            start_tui(ws, Some(&item), None, &[], no_mouse)
         }
         #[cfg(not(feature = "tui"))]
         Command::Tui { .. } | Command::Show { tui: true, .. } => {
@@ -177,7 +181,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     );
                 }
                 query_hint(&ws, &a.targets)?;
-                crate::tui::run(ws, None, None, &a.targets, crate::tui::Start::ProjectLog)?;
+                crate::tui::run(
+                    ws,
+                    None,
+                    None,
+                    &a.targets,
+                    crate::tui::Start::ProjectLog,
+                    tui_mouse(false),
+                )?;
                 return Ok(ExitCode::SUCCESS);
             };
             let versions = match (a.commit, a.base, a.head) {
@@ -224,6 +235,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 None,
                 &[],
                 crate::tui::Start::Diff(Box::new(v)),
+                tui_mouse(false),
             )?;
             Ok(ExitCode::SUCCESS)
         }
@@ -287,6 +299,13 @@ fn item_target(ws: &Workspace, targets: &[String]) -> Option<String> {
     }
 }
 
+/// Whether the TUI starts with the mouse on: not with --no-mouse, else as tyr-config.yml
+/// says (on by default).
+#[cfg(feature = "tui")]
+fn tui_mouse(no_mouse: bool) -> bool {
+    !no_mouse && config::load().map_or(true, |(c, _)| c.tui.mouse())
+}
+
 /// Read-only when asked for, else read-write.
 #[cfg(feature = "tui")]
 fn access(readonly: bool) -> Access {
@@ -305,6 +324,7 @@ fn start_tui(
     item: Option<&str>,
     query: Option<&str>,
     paths: &[String],
+    no_mouse: bool,
 ) -> Result<ExitCode> {
     if let Some(t) = item
         && let Err(e) = ws.resolve_any(t)
@@ -318,7 +338,14 @@ fn start_tui(
         .into());
     }
     query_hint(&ws, paths)?;
-    crate::tui::run(ws, item, query, paths, crate::tui::Start::Browse)?;
+    crate::tui::run(
+        ws,
+        item,
+        query,
+        paths,
+        crate::tui::Start::Browse,
+        tui_mouse(no_mouse),
+    )?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -595,13 +622,14 @@ fn config_command(init: bool, f: Format) -> Result<ExitCode> {
         out(&format!("created {}\n", p.display()))?;
         return Ok(ExitCode::SUCCESS);
     }
-    let (_, _) = config::load()?;
+    let (cfg, _) = config::load()?;
     let ed = editor::Editor::current()?;
     let exists = path.as_ref().is_some_and(|p| p.exists());
     let v = serde_json::json!({
         "path": path.as_ref().map(|p| p.to_string_lossy()),
         "exists": exists,
         "editor": {"command": ed.words, "source": ed.source},
+        "tui": {"mouse": cfg.tui.mouse()},
     });
     emit(f, &v, |s| {
         let place = match &path {
@@ -614,11 +642,13 @@ fn config_command(init: bool, f: Format) -> Result<ExitCode> {
             None => s.dim("(no location: HOME and APPDATA are not set)"),
         };
         format!(
-            "{} {place}\n{} {}  {}\n",
+            "{} {place}\n{} {}  {}\n{} {}\n",
             s.bold("Config"),
             s.bold("Editor"),
             ed.words.join(" "),
-            s.dim(&format!("(from {})", ed.source))
+            s.dim(&format!("(from {})", ed.source)),
+            s.bold("TUI mouse"),
+            if cfg.tui.mouse() { "on" } else { "off" }
         )
     })?;
     Ok(ExitCode::SUCCESS)

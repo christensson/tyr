@@ -85,6 +85,12 @@ editor:
   # In WSL: give {file} as a Windows path (wslpath -w) to Windows editors.
   # auto: for programs ending in .exe; always; never.
   # windows_paths: auto
+
+tui:
+  # Whether the terminal UI starts with the mouse on: click links and rows, the wheel
+  # scrolls. While it is on, hold Shift (Option on macOS) to select text with the mouse.
+  # M turns it on and off while the TUI runs; tyr tui --no-mouse starts without it.
+  # mouse: true
 "#;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -93,6 +99,22 @@ pub struct Config {
     /// `editor:` with only comments below it reads as null: the defaults.
     #[serde(default, deserialize_with = "null_is_default")]
     pub editor: EditorConfig,
+    #[serde(default, deserialize_with = "null_is_default")]
+    pub tui: TuiConfig,
+}
+
+/// `tui:` settings.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TuiConfig {
+    /// Whether the TUI starts with the mouse on (default: true).
+    pub mouse: Option<bool>,
+}
+
+impl TuiConfig {
+    pub fn mouse(&self) -> bool {
+        self.mouse.unwrap_or(true)
+    }
 }
 
 fn null_is_default<'de, D, T>(d: D) -> std::result::Result<T, D::Error>
@@ -366,6 +388,10 @@ mod tests {
         );
         assert_eq!(c.editor.windows_paths, WindowsPaths::Never);
         assert!(parse(TEMPLATE).unwrap().editor.command.is_none());
+        // tui: mouse, on unless set off.
+        assert!(parse(TEMPLATE).unwrap().tui.mouse());
+        assert!(!parse("tui:\n  mouse: false\n").unwrap().tui.mouse());
+        assert!(parse("tui:\n  mice: false\n").is_err());
         assert!(parse("editor:\n  comand: vi\n").is_err());
         assert!(parse("editor:\n  command: ''\n").is_err());
     }

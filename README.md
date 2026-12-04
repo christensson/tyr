@@ -242,7 +242,9 @@ items:
       - name: latency_ms
         type: {type: float, min: 0}       # one-off type, defined inline
       - name: notes
-        type: string                      # string, int, float or bool need no definition
+        type: string                      # string, int, float, bool or url need no definition
+      - name: standard
+        type: url                         # a link: title <https://…> (see "Links" below)
   - name: sys_req
     files: [markdown]
   - name: test
@@ -261,6 +263,20 @@ links:
   - name: relates          # no from/to: allowed between any two items
     direction: down
 ```
+
+**Links.** A field of type `url` points to a web page, such as the standard an item follows.
+Write it as `title <address>`, as a Markdown link `[title](address)`, or as the address
+alone:
+
+```xml
+<tyr-field name="standard">ISO 26262 functional safety <https://en.wikipedia.org/wiki/ISO_26262></tyr-field>
+```
+
+Only `http://` and `https://` addresses are accepted. `tyr show` prints `title <address>`,
+`--format json` gives `{"title": …, "url": …}`, and queries reach both parts
+(`standard.url.contains("iso")`). The TUI underlines the title and opens the address in
+your browser with `u` or a click: `$TYR_BROWSER` or `$BROWSER` when set, else `xdg-open`
+(Linux), `open` (macOS) or the system's URL handler (Windows).
 
 **Titles.** `title:` on an item type or a file type takes titles from a regex over the
 item's text (multi-line mode; group `title`, else the first group) or, on item types, from
@@ -409,6 +425,12 @@ allows, and open them in your editor; they are not changed from here.
 On a terminal under 120 columns the tree starts hidden (`t` shows it); under 80 the panes
 stack. The footer shows the keys of the current view, and `?` all of them.
 
+The mouse works too: click a row to select it (a selected link-list row: to walk there), a
+tab to switch the perspective, a link to open it; the wheel scrolls the pane under the
+pointer. While the TUI has the mouse, hold Shift (Option on macOS) to select text, or press
+`M` to give the mouse back to the terminal. `tyr tui --no-mouse`, or `tui: {mouse: false}`
+in [your configuration](#your-configuration-tyr-configyml), starts without it.
+
 | Key | Action |
 |---|---|
 | `1` `2` `3` | perspective: Browse, Audit, Review (Review needs `vcs:`) |
@@ -427,6 +449,8 @@ stack. The footer shows the keys of the current view, and `?` all of them.
 | `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them (needs `vcs:`) |
 | `d` | diff: what changed in the focused item, old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` or `←` `→` older and newer version (needs `vcs:`) |
 | `r` / `P` | rescan / show the external projects |
+| `u` | open a link of the focused item in your browser (several: pick one); a click on it does the same |
+| `M` | mouse on / off |
 | `Esc` `q` | back one level; `q` quits when browsing |
 | `?` | help, starting with the keys of the current view |
 
@@ -561,14 +585,16 @@ claude mcp add tyr-ro -- tyr -C /path/to/project mcp --readonly
 
 ## Your configuration: `tyr-config.yml`
 
-Settings that belong to you rather than to a project live in `tyr-config.yml`. For now it
-sets the editor that `tyr edit`, `tyr create --edit` and `e` in the TUI open at the item's
-line:
+Settings that belong to you rather than to a project live in `tyr-config.yml`: the editor
+that `tyr edit`, `tyr create --edit` and `e` in the TUI open at the item's line, and whether
+the TUI starts with the mouse on:
 
 ```yaml
 editor:
   command: code --wait --goto {file}:{line}:{column}   # or: nvim +{line} {file}
   windows_paths: auto      # WSL: Windows editors (.exe) get Windows paths; always | never
+tui:
+  mouse: true              # the TUI starts with the mouse on (M toggles it while it runs)
 ```
 
 `{file}`, `{line}` and `{column}` are filled in; without `{file}` the file is appended
@@ -583,7 +609,7 @@ would, or given as a list, and runs without a shell. Without the setting tyr use
 | macOS | `~/.config/tyr/tyr-config.yml` if it exists, else `~/Library/Application Support/tyr/tyr-config.yml` |
 | Windows | `%APPDATA%\tyr\tyr-config.yml` |
 
-`tyr config` shows the place and the editor in use; `tyr config --init` writes a commented
+`tyr config` shows the place, the editor in use and the mouse setting; `tyr config --init` writes a commented
 file there.
 
 ## Tab completion
