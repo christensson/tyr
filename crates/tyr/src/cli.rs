@@ -7,10 +7,10 @@ use clap_complete::engine::ArgValueCompleter;
 
 use crate::complete;
 
-const ABOUT: &str = "Type Your Requirements: requirements management in plain text files";
+const ABOUT: &str = "Requirements management in plain text files";
 
 const LONG_ABOUT: &str = "\
-Type Your Requirements: requirements management in plain text files.
+Requirements management in plain text files.
 
 Requirements are <tyr-item> nodes in Markdown files and in comments of source files.
 A tyr-model.yaml (or .tyr-model.yaml) at the project root defines which item types,
@@ -111,6 +111,43 @@ pub struct Cli {
 
     #[command(subcommand)]
     pub command: Command,
+}
+
+impl Cli {
+    /// The command line with the logo above the top-level help (not above the help of a
+    /// subcommand). `color` is what `--color` asked for, when it did: clap prints the
+    /// help before tyr sees the option.
+    pub fn command_with_logo(color: Option<ColorArg>) -> clap::Command {
+        use clap::CommandFactory;
+        let logo = crate::logo::logo(crate::logo::unicode_locale());
+        let cmd = Cli::command().before_help(logo.trim_end().to_string());
+        match color {
+            Some(ColorArg::Always) => cmd.color(clap::ColorChoice::Always),
+            Some(ColorArg::Never) => cmd.color(clap::ColorChoice::Never),
+            Some(ColorArg::Auto) | None => cmd,
+        }
+    }
+
+    /// What `--color` asks for in `args`, by a plain look at them (`--color X` and
+    /// `--color=X`); the last one wins, as in clap.
+    pub fn color_in(args: &[String]) -> Option<ColorArg> {
+        let mut found = None;
+        let mut it = args.iter();
+        while let Some(a) = it.next() {
+            let value = match a.strip_prefix("--color") {
+                Some("") => it.next().map(String::as_str),
+                Some(rest) => rest.strip_prefix('='),
+                None => None,
+            };
+            found = match value {
+                Some("always") => Some(ColorArg::Always),
+                Some("never") => Some(ColorArg::Never),
+                Some("auto") => Some(ColorArg::Auto),
+                _ => found,
+            };
+        }
+        found
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

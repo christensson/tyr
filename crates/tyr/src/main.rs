@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use clap::{CommandFactory, Parser};
+use clap::{CommandFactory, FromArgMatches};
 use clap_complete::env::{CompleteEnv, Shells};
 use serde::Serialize;
 
@@ -12,6 +12,7 @@ mod complete;
 mod config;
 mod difftext;
 mod editor;
+mod logo;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod render;
@@ -27,7 +28,12 @@ fn main() -> ExitCode {
     // When the shell asks for completions, answer and exit before normal parsing.
     CompleteEnv::with_factory(Cli::command).complete();
 
-    let cli = Cli::parse();
+    let args: Vec<String> = std::env::args().collect();
+    let matches = Cli::command_with_logo(Cli::color_in(&args)).get_matches();
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(e) => e.exit(),
+    };
     anstream::ColorChoice::write_global(match cli.color {
         ColorArg::Auto => anstream::ColorChoice::Auto,
         ColorArg::Always => anstream::ColorChoice::Always,

@@ -1669,6 +1669,82 @@ fn tui_on_item_refusals() {
     );
 }
 
+/// <tyr-item id="c54a9559-3102-4b88-97e3-f7dc9956d3ae" type="integrationtest">
+/// The logo stands above the top-level help, for `tyr` alone, `--help` and `-h`: without
+/// colour codes when piped or with `--color never`, with them for `--color always`, in
+/// ASCII when the locale is not UTF-8; not above a subcommand's help, with `--version`
+/// or in an error.
+/// <tyr-link type="verifies" target="f07d5a75-15d9-4744-bfb8-86a2c3bcac42"/>
+/// </tyr-item>
+#[test]
+fn logo_above_help() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let version = env!("CARGO_PKG_VERSION");
+    let utf8 = [("LC_ALL", "en_US.UTF-8")];
+    let unicode =
+        format!("    ╱│╲\n   ╱ │ ╲    tyr  {version}\n     │      Type Your Requirements\n\n");
+    let ascii =
+        format!("    /|\\\n   / | \\    tyr  {version}\n     |      Type Your Requirements\n\n");
+    for args in [
+        &[][..],
+        &["--help"],
+        &["-h"],
+        &["--color", "never", "--help"],
+    ] {
+        let r = tyr_env(p, args, &utf8);
+        // Without a command the help goes to the error stream.
+        let out = if r.stdout.is_empty() {
+            &r.stderr
+        } else {
+            &r.stdout
+        };
+        assert!(out.starts_with(&unicode), "{args:?}: {out}");
+        assert!(!out.contains('\x1b'), "{args:?}: {out}");
+        assert!(
+            out.contains("Requirements management in plain text files"),
+            "{out}"
+        );
+        assert!(out.contains("Usage: tyr"), "{out}");
+    }
+    for locale in ["C", "POSIX", "en_US.ISO-8859-1"] {
+        let r = tyr_env(p, &["--help"], &[("LC_ALL", locale)]);
+        if cfg!(unix) {
+            assert!(r.stdout.starts_with(&ascii), "{locale}: {}", r.stdout);
+        }
+    }
+    // LC_ALL wins over LANG.
+    let r = tyr_env(
+        p,
+        &["--help"],
+        &[("LC_ALL", ""), ("LC_CTYPE", ""), ("LANG", "sv_SE.utf8")],
+    );
+    assert!(r.stdout.starts_with(&unicode), "{}", r.stdout);
+
+    let r = tyr_env(p, &["--color", "always", "--help"], &utf8);
+    assert!(
+        r.stdout.contains("\x1b[") && r.stdout.contains('╱'),
+        "{}",
+        r.stdout
+    );
+    let r = tyr_env(p, &["--color=always", "-h"], &utf8);
+    assert!(r.stdout.contains("\x1b["), "{}", r.stdout);
+
+    // Not where it would be in the way.
+    for args in [&["check", "--help"][..], &["--version"], &["log", "-h"]] {
+        let r = tyr_env(p, args, &utf8);
+        assert_eq!(r.code, 0, "{args:?}");
+        assert!(
+            !r.stdout.contains('╱') && !r.stdout.contains("Type Your"),
+            "{args:?}: {}",
+            r.stdout
+        );
+    }
+    let r = tyr_env(p, &["nope"], &utf8);
+    assert_eq!(r.code, 2);
+    assert!(!r.stderr.contains('╱'), "{}", r.stderr);
+}
+
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item

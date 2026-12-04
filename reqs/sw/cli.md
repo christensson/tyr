@@ -101,3 +101,17 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f07d5a75-15d9-4744-bfb8-86a2c3bcac42" type="sw-req" status="implemented">
+```
+
+### Logo above the help
+
+`tyr` without a command, `tyr --help` and `tyr -h` shall show a three-line logo above the help: Tyr's rune drawn as two arms meeting the top of a stem, with the name `tyr`, the version and the words Type Your Requirements beside it. The logo shall be drawn with line-drawing characters when the locale's character set is UTF-8 and in ASCII otherwise, and shall be coloured as other output is: not when the output is not a terminal, nor with `NO_COLOR` or `--color never`, and always with `--color always`. The help of a subcommand, `--version` and error messages shall not show it.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-8</tyr-field>
+<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>
+</tyr-item>
+```

@@ -1,5 +1,11 @@
 # tyr: Type Your Requirements
 
+```
+    ╱│╲
+   ╱ │ ╲    tyr
+     │      Type Your Requirements
+```
+
 `tyr` manages requirements as plain text. Requirements, tests and other items are
 `<tyr-item>` nodes in Markdown files and in source-code comments, next to the code
 they describe. A model file at the project root says which item types, fields and links
