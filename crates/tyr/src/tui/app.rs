@@ -7,6 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use std::collections::HashSet;
 
+use super::diff::{DiffView, Versions};
 use super::fuzzy;
 use super::log::{LogView, Subject};
 use super::tree::Tree;
@@ -152,6 +153,8 @@ pub enum Mode {
     Filter(FilterPrompt),
     /// The history of an item or of the project.
     Log(LogView),
+    /// What changed in an item between two versions.
+    Diff(Box<DiffView>),
     Help,
 }
 
@@ -441,12 +444,13 @@ impl App {
                     self.mode = self.under_help.take().unwrap_or(Mode::Browse);
                 } else {
                     // The help is short: no need to know its length here.
-                    self.help_scroll = self.help_scroll.saturating_add_signed(by).min(60);
+                    self.help_scroll = self.help_scroll.saturating_add_signed(by).min(200);
                     self.mode = Mode::Help;
                 }
                 Action::None
             }
             Mode::Log(v) => self.log_key(v, key),
+            Mode::Diff(v) => self.diff_key(v, key),
             Mode::Search(mut p) => {
                 match key.code {
                     KeyCode::Esc => {}
@@ -549,6 +553,18 @@ impl App {
             }
             KeyCode::Char('P') => self.status = self.projects_status(),
             KeyCode::Char('L') => return self.open_log(),
+            KeyCode::Char('d') => match self.focus {
+                Some(f) => {
+                    // An external item is refused when the comparison is read, by name.
+                    let s = self.ws.summary_ref(f);
+                    let item = match (f.is_local(), &s.project) {
+                        (false, Some(p)) => format!("{p}:{}", s.id),
+                        _ => s.id,
+                    };
+                    return self.comparing(DiffView::new(item, Versions::WorkingTree));
+                }
+                None => self.status = "no item to compare".into(),
+            },
             KeyCode::Char('f') => {
                 self.mode = Mode::Filter(FilterPrompt {
                     value: self.filter.clone().unwrap_or_default(),
@@ -627,19 +643,112 @@ impl App {
 
     /// Read what the current view waits for. On failure the view closes with the reason.
     pub fn load(&mut self) {
-        let Mode::Log(v) = &mut self.mode else {
-            return;
-        };
-        if !v.loading {
-            return;
+        match &mut self.mode {
+            Mode::Log(v) if v.loading => match v.load(&self.ws, &self.scope_paths) {
+                Ok(()) => self.status.clear(),
+                Err(e) => {
+                    self.status = e.message;
+                    self.mode = Mode::Browse;
+                }
+            },
+            Mode::Diff(v) if v.loading => match v.load(&self.ws) {
+                Ok(()) => self.status.clear(),
+                Err(e) => {
+                    self.status = e.message;
+                    // Back to where the diff was opened from.
+                    self.mode = match v.back.take() {
+                        Some(log) => Mode::Log(*log),
+                        None => Mode::Browse,
+                    };
+                }
+            },
+            _ => {}
         }
-        match v.load(&self.ws, &self.scope_paths) {
-            Ok(()) => self.status.clear(),
-            Err(e) => {
-                self.status = e.message;
-                self.mode = Mode::Browse;
+    }
+
+    /// The diff view, when it is shown (also under the help).
+    pub fn diff_view(&self) -> Option<&DiffView> {
+        match (&self.mode, &self.under_help) {
+            (Mode::Diff(v), _) | (Mode::Help, Some(Mode::Diff(v))) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Show `v` and have it compared after the next draw.
+    pub fn comparing(&mut self, mut v: DiffView) -> Action {
+        v.loading = true;
+        self.status = "comparing…".into();
+        self.mode = Mode::Diff(Box::new(v));
+        Action::Load
+    }
+
+    /// Open the log of all items in the tree's scope (`tyr diff PATH… --tui`).
+    pub fn open_project_log(&mut self) -> Action {
+        let item = self
+            .focus
+            .filter(|f| f.is_local())
+            .map(|f| self.ws.item_ref(f).id.clone());
+        self.reading(LogView::new(Subject::Project, item))
+    }
+
+    fn diff_key(&mut self, mut v: Box<DiffView>, key: KeyEvent) -> Action {
+        self.status.clear();
+        let page = 10;
+        match key.code {
+            KeyCode::Char('q') => return Action::Quit,
+            KeyCode::Esc => {
+                // Back to where the diff was opened from.
+                if let Some(log) = v.back.take() {
+                    self.mode = Mode::Log(*log);
+                }
+                return Action::None;
             }
+            KeyCode::Char('?') => {
+                self.under_help = Some(Mode::Diff(v));
+                self.mode = Mode::Help;
+                return Action::None;
+            }
+            KeyCode::Up | KeyCode::Char('k') => v.scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => v.scroll_by(1),
+            KeyCode::PageUp => v.scroll_by(-page),
+            KeyCode::PageDown | KeyCode::Char(' ') => v.scroll_by(page),
+            KeyCode::Home | KeyCode::Char('g') => v.scroll = 0,
+            KeyCode::End | KeyCode::Char('G') => v.scroll_by(i32::from(u16::MAX)),
+            KeyCode::Char('n') => {
+                if !v.jump(true) {
+                    self.status = "no change further down".into();
+                }
+            }
+            KeyCode::Char('p') => {
+                if !v.jump(false) {
+                    self.status = "no change further up".into();
+                }
+            }
+            KeyCode::Char('s') => {
+                let side = !v.is_side_by_side(v.seen.get().0);
+                v.side_by_side = Some(side);
+                v.scroll = 0;
+                self.status = if side { "side by side" } else { "inline" }.into();
+            }
+            KeyCode::Char('w') => {
+                v.ignore_whitespace = !v.ignore_whitespace;
+                return self.comparing(*v);
+            }
+            KeyCode::Char('f') => v.show.fields = !v.show.fields,
+            KeyCode::Char('l') => v.show.links = !v.show.links,
+            KeyCode::Char('t') => v.show.text = !v.show.text,
+            KeyCode::Char('<') | KeyCode::Char(',') | KeyCode::Char('>') | KeyCode::Char('.') => {
+                let older = matches!(key.code, KeyCode::Char('<') | KeyCode::Char(','));
+                match v.step(&self.ws, older) {
+                    Ok(None) => return self.comparing(*v),
+                    Ok(Some(why)) => self.status = why,
+                    Err(e) => self.status = e.message,
+                }
+            }
+            _ => {}
         }
+        self.mode = Mode::Diff(v);
+        Action::None
     }
 
     fn log_key(&mut self, mut v: LogView, key: KeyEvent) -> Action {
@@ -690,6 +799,49 @@ impl App {
                     v.selected = v.rows.len().saturating_sub(1);
                     v.item_sel = 0;
                 }
+            }
+            // The focused item's log: a commit's change, or two marked versions.
+            KeyCode::Enter | KeyCode::Char('d') if matches!(v.subject, Subject::Item(_)) => {
+                if let (Subject::Item(id), Some(row)) = (&v.subject, v.current()) {
+                    let versions = match &row.commit {
+                        Some(c) => Versions::Commit(c.id.clone()),
+                        None => Versions::WorkingTree,
+                    };
+                    let mut d = DiffView::new(id.clone(), versions);
+                    d.back = Some(Box::new(v));
+                    return self.comparing(d);
+                }
+            }
+            KeyCode::Char(' ') if matches!(v.subject, Subject::Item(_)) => {
+                if let Some((base, head)) = v.mark_or_pair() {
+                    let Subject::Item(id) = &v.subject else {
+                        unreachable!("checked by the guard")
+                    };
+                    let mut d = DiffView::new(id.clone(), Versions::Range { base, head });
+                    d.back = Some(Box::new(v));
+                    return self.comparing(d);
+                }
+                self.status = match v.mark {
+                    Some(_) => "marked: press space on another version to compare the two",
+                    None => "mark removed",
+                }
+                .into();
+            }
+            // All items: what the commit changed in the selected item.
+            KeyCode::Char('d') => {
+                let n = v.current().map_or(0, |r| r.changed.len());
+                if n > 0 && (v.in_items || n == 1) {
+                    let row = &v.rows[v.selected];
+                    let item = row.changed[v.item_sel.min(n - 1)].item.id.clone();
+                    let versions = match &row.commit {
+                        Some(c) => Versions::Commit(c.id.clone()),
+                        None => Versions::WorkingTree,
+                    };
+                    let mut d = DiffView::new(item, versions);
+                    d.back = Some(Box::new(v));
+                    return self.comparing(d);
+                }
+                self.status = "select one of the commit's items first (→)".into();
             }
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
                 let n = v.current().map_or(0, |r| r.changed.len());

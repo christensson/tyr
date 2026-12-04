@@ -129,11 +129,83 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Tui { id, query, paths } => {
             let ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
             query_hint(&ws, &paths)?;
-            crate::tui::run(ws, id.as_deref(), query.as_deref(), &paths)?;
+            crate::tui::run(
+                ws,
+                id.as_deref(),
+                query.as_deref(),
+                &paths,
+                crate::tui::Start::Browse,
+            )?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(feature = "tui"))]
         Command::Tui { .. } => bail!("this tyr was built without the terminal UI (feature 'tui')"),
+        #[cfg(feature = "tui")]
+        Command::Diff(a) if a.tui => {
+            use crate::tui::diff::{DiffView, Parts, Versions};
+            let ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
+            let Some(item) = diff_item(&ws, &a.targets) else {
+                // Several items: their log, from which each change is opened.
+                if a.commit.is_some() || a.base.is_some() || a.head.is_some() {
+                    bail!(
+                        "--tui with versions needs one item; without an item it shows the log of the items changed, where each change can be opened"
+                    );
+                }
+                query_hint(&ws, &a.targets)?;
+                crate::tui::run(ws, None, None, &a.targets, crate::tui::Start::ProjectLog)?;
+                return Ok(ExitCode::SUCCESS);
+            };
+            let versions = match (a.commit, a.base, a.head) {
+                (Some(c), _, _) => Versions::Commit(c),
+                (None, None, None) => Versions::WorkingTree,
+                (None, base, head) => Versions::Range {
+                    // The last commit, as `tyr diff` without --base.
+                    base: match base {
+                        Some(b) => b,
+                        None => tyr_core::vcs::open(&ws.project().model, &ws.project().model.root)?
+                            .head()
+                            .to_string(),
+                    },
+                    head,
+                },
+            };
+            let mut v = DiffView::new(item.clone(), versions);
+            v.fields = a.fields;
+            v.ignore_whitespace = a.ignore_whitespace;
+            v.side_by_side = match a.style {
+                None => None,
+                Some(DiffStyle::SideBySide) => Some(true),
+                Some(DiffStyle::Unified | DiffStyle::Words) => Some(false),
+            };
+            if !a.only.is_empty() {
+                let has = |p: &str| a.only.iter().any(|o| o == p);
+                v.show = Parts {
+                    fields: has("fields") || !v.fields.is_empty(),
+                    links: has("links"),
+                    text: has("text"),
+                };
+            } else if !v.fields.is_empty() {
+                v.show = Parts {
+                    fields: true,
+                    links: false,
+                    text: false,
+                };
+            }
+            // Start on the item when the project still has it.
+            let focus = ws.resolve_any(&item).is_ok().then_some(item);
+            crate::tui::run(
+                ws,
+                focus.as_deref(),
+                None,
+                &[],
+                crate::tui::Start::Diff(Box::new(v)),
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(not(feature = "tui"))]
+        Command::Diff(a) if a.tui => {
+            bail!("this tyr was built without the terminal UI (feature 'tui')")
+        }
         Command::Model => {
             let m = Model::discover(&dir)?;
             emit(f, &m.to_json(), |_| m.describe())?;
@@ -149,6 +221,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let mut ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
             run_project(&mut ws, cmd, f)
         }
+    }
+}
+
+/// The item `tyr diff`'s arguments name: one argument that is not a path, also for an item
+/// that is gone from the project.
+fn diff_item(ws: &Workspace, targets: &[String]) -> Option<String> {
+    match targets {
+        [t] if !t.contains(['*', '?', '[', '{']) && !ws.cwd().join(t).exists() => Some(t.clone()),
+        _ => None,
     }
 }
 
@@ -252,13 +333,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Diff(a) => {
-            // One argument that is not a path names an item, also one that is gone.
-            let item = match a.targets.as_slice() {
-                [t] if !t.contains(['*', '?', '[', '{']) && !ws.cwd().join(t).exists() => {
-                    Some(t.clone())
-                }
-                _ => None,
-            };
+            let item = diff_item(ws, &a.targets);
             let paths = if item.is_some() {
                 Vec::new()
             } else {
@@ -270,7 +345,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 .iter()
                 .map(|p| diff::Part::parse(p).map_err(|e| anyhow::anyhow!(e)))
                 .collect::<Result<Vec<_>>>()?;
-            let layout = match a.style {
+            let layout = match a.style.unwrap_or(DiffStyle::Unified) {
                 DiffStyle::Unified => difftext::Layout::Unified,
                 DiffStyle::SideBySide => difftext::Layout::SideBySide,
                 DiffStyle::Words => difftext::Layout::Words,

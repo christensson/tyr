@@ -45,6 +45,8 @@ pub struct LogView {
     pub more: bool,
     /// The history is still to be read (see `App::load`).
     pub loading: bool,
+    /// A row marked as one of two versions to compare.
+    pub mark: Option<usize>,
 }
 
 impl LogView {
@@ -60,6 +62,7 @@ impl LogView {
             limit: PAGE,
             more: false,
             loading: true,
+            mark: None,
         }
     }
 
@@ -98,6 +101,28 @@ impl LogView {
         self.selected = self.selected.min(self.rows.len().saturating_sub(1));
         self.loading = false;
         Ok(())
+    }
+
+    /// The revision of a row: its commit, or `None` for the working tree.
+    pub fn rev(&self, row: usize) -> Option<String> {
+        self.rows.get(row)?.commit.as_ref().map(|c| c.id.clone())
+    }
+
+    /// Mark the selected row, or with a row marked already, give the two to compare:
+    /// the older as base and the newer as head (`None`: the working tree). Marking the
+    /// marked row again removes the mark.
+    pub fn mark_or_pair(&mut self) -> Option<(String, Option<String>)> {
+        match self.mark {
+            Some(m) if m == self.selected => self.mark = None,
+            Some(m) => {
+                // Rows are newest first.
+                let (newer, older) = (m.min(self.selected), m.max(self.selected));
+                self.mark = None;
+                return Some((self.rev(older)?, self.rev(newer)));
+            }
+            None => self.mark = Some(self.selected),
+        }
+        None
     }
 
     pub fn current(&self) -> Option<&Row> {

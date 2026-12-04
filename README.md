@@ -402,7 +402,8 @@ not changed from here.
 | `v` | show the text rendered (Markdown: headings, emphasis, lists, tables, code) or plain, exactly as written |
 | `r` | rescan |
 | `P` | show the external projects and whether they are available |
-| `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` goes to a changed item, `esc` leaves (needs `vcs:` in the model) |
+| `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them, `esc` leaves (needs `vcs:` in the model) |
+| `d` | diff: what changed in the focused item (its uncommitted changes, else its last commit), old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` older and newer version, `w` ignore whitespace, `f` `l` `t` hide fields, links, text |
 | `?` | help |
 | `q` | quit |
 
@@ -421,6 +422,7 @@ tyr diff SW-FMT-1            # what my uncommitted changes did to SW-FMT-1
 tyr diff SW-FMT-1 -c 1a2b3c4 # what that commit changed in it
 tyr diff --base v1.0         # every item changed since v1.0, part by part
 tyr diff reqs/ --base v1.0 --only text --style words
+tyr diff SW-FMT-1 --tui      # the same in the terminal UI, side by side
 ```
 
 An item is modified when a changed line is inside it or it moved to another file. Affected

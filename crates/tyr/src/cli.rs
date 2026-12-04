@@ -398,6 +398,8 @@ Examples:
   tyr diff --base v1.0                  every item changed since v1.0
   tyr diff reqs/ --base v1.0 --head v1.1 --only text --style words
   tyr diff REQ-BRK-10 --base main --field status
+  tyr diff REQ-BRK-10 --tui             side by side in the terminal UI; < and > step
+                                        through its versions
 
 Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
 
@@ -477,9 +479,9 @@ pub struct DiffCli {
     /// Without --only, nothing but the named fields is compared.
     #[arg(long = "field", value_name = "NAME")]
     pub fields: Vec<String>,
-    /// How the text is laid out.
-    #[arg(long, value_enum, default_value_t = DiffStyle::Unified, value_name = "STYLE")]
-    pub style: DiffStyle,
+    /// How the text is laid out [default: unified; with --tui: side-by-side].
+    #[arg(long, value_enum, value_name = "STYLE")]
+    pub style: Option<DiffStyle>,
     /// Unchanged lines shown around each change of the text.
     #[arg(short = 'U', long, value_name = "N", default_value_t = 3)]
     pub context: usize,
@@ -489,6 +491,11 @@ pub struct DiffCli {
     /// Exit with 1 when something differs, as `git diff --exit-code` does.
     #[arg(long)]
     pub exit_code: bool,
+    /// Open the diff in the terminal UI: one item side by side (inline with --style
+    /// unified); with paths or no argument, the log of the items changed there, from
+    /// which each change can be opened.
+    #[arg(long, conflicts_with = "exit_code")]
+    pub tui: bool,
 }
 
 #[derive(Args, Debug)]

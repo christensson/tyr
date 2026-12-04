@@ -1391,6 +1391,54 @@ fn diff_with_git() {
     assert_ne!(tyr(p, &["diff", "--only", "nope"]).code, 0);
 }
 
+/// <tyr-item id="e83cfc72-4d0e-4de2-bda7-305e42c9bff3" type="integrationtest">
+/// `tyr diff --tui` reports what cannot be compared as an ordinary error, without starting
+/// the terminal UI: no version control, an unknown revision or item, versions without an
+/// item, and `--exit-code`, which has no meaning there.
+/// <tyr-link type="verifies" target="1b9ae097-34d2-4877-a5f7-e55332b79d7d"/>
+/// </tyr-item>
+#[test]
+fn diff_tui_refusals() {
+    let d = example();
+    let p = d.path();
+    if cfg!(not(feature = "tui")) {
+        let r = tyr(p, &["diff", "SYS-BRK-1", "--tui"]);
+        assert_eq!(r.code, 2);
+        assert!(r.stderr.contains("without the terminal UI"), "{}", r.stderr);
+        return;
+    }
+    for args in [&["diff", "SYS-BRK-1", "--tui"][..], &["diff", "--tui"]] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(r.stderr.contains("vcs: git"), "{}", r.stderr);
+    }
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    let r = tyr(p, &["diff", "SYS-BRK-1", "-c", "nope", "--tui"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("unknown revision 'nope'"), "{}", r.stderr);
+    let r = tyr(p, &["diff", "NOPE-1", "--tui"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("no item 'NOPE-1'"), "{}", r.stderr);
+    let r = tyr(p, &["diff", "CUS-BRK-1", "--tui"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("tyr/brake-customer-reqs"), "{}", r.stderr);
+    let r = tyr(p, &["diff", "--base", "HEAD", "--tui"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("needs one item"), "{}", r.stderr);
+    assert_ne!(
+        tyr(p, &["diff", "SYS-BRK-1", "--tui", "--exit-code"]).code,
+        0
+    );
+}
+
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item

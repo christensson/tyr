@@ -72,3 +72,18 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 </tyr-item>
 ```
 
+
+```xml tyr
+<tyr-item id="1b9ae097-34d2-4877-a5f7-e55332b79d7d" type="sw-req" status="implemented">
+```
+
+### Open a diff in the TUI
+
+`tyr diff ITEM --tui` shall open the terminal UI in the diff view of that item with the versions, parts, fields and whitespace setting given, side by side unless `--style unified` or `--style words` asks for the inline layout. With paths or no argument it shall open the log view of the items changed there, from which each change can be opened, and shall refuse versions. What cannot be compared (no version control, an unknown revision or item) shall be reported as an error before the terminal UI starts, and a build without the terminal UI shall refuse the flag.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-6</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```

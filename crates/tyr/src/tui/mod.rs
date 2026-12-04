@@ -1,6 +1,7 @@
 //! `tyr tui`: browse items and walk their links.
 
 pub mod app;
+pub mod diff;
 pub mod fuzzy;
 pub mod log;
 pub mod markdown;
@@ -14,16 +15,40 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use app::{Action, App};
 use tyr_core::api::Workspace;
 
+/// The view the TUI opens in.
+pub enum Start {
+    /// The focused item between its neighbours.
+    Browse,
+    /// The diff of one item (`tyr diff ITEM --tui`).
+    Diff(Box<diff::DiffView>),
+    /// The log of all items in the scope (`tyr diff [PATH…] --tui`).
+    ProjectLog,
+}
+
 pub fn run(
     ws: Workspace,
     start: Option<&str>,
     query: Option<&str>,
     paths: &[String],
+    view: Start,
 ) -> Result<()> {
     let mut app = App::new(ws, start)?;
     app.set_scope(paths)?;
     if let Some(q) = query {
         app.apply_filter(q).map_err(|e| anyhow::anyhow!("{e}"))?;
+    }
+    // Read what the first view shows before taking over the terminal, so that a failure
+    // (no version control, an unknown revision) is an ordinary error message.
+    let opened = match view {
+        Start::Browse => None,
+        Start::Diff(v) => Some(app.comparing(*v)),
+        Start::ProjectLog => Some(app.open_project_log()),
+    };
+    if opened.is_some() {
+        app.load();
+        if matches!(app.mode, app::Mode::Browse) {
+            anyhow::bail!("{}", app.status);
+        }
     }
     let mut terminal = ratatui::init();
     let result = event_loop(&mut terminal, &mut app);
@@ -273,6 +298,299 @@ mod tests {
             "{}",
             app.status
         );
+    }
+
+    /// The example in a git repository: SYS-BRK-1 added in "First", its text and status
+    /// changed in "Second", and its text changed again without a commit. `None` when git
+    /// is missing.
+    fn with_history() -> Option<(Example, App)> {
+        let (d, mut app) = example();
+        let p = d.path().to_path_buf();
+        if !git(&p, &["--version"]) {
+            eprintln!("git is not installed: skipped");
+            return None;
+        }
+        let file = p.join("requirements/system/brake.md");
+        let edit = |from: &str, to: &str| {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.contains(from), "no '{from}'");
+            std::fs::write(&file, text.replacen(from, to, 1)).unwrap();
+        };
+        let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+        std::fs::write(p.join("tyr-model.yaml"), model + "vcs: git\n").unwrap();
+        assert!(git(&p, &["init", "-q"]));
+        assert!(git(&p, &["add", "-A"]));
+        assert!(git(&p, &["commit", "-qm", "First"]));
+        edit("when the driver presses", "as soon as the driver presses");
+        edit(
+            r#"asil="D" status="approved""#,
+            r#"asil="D" status="review""#,
+        );
+        assert!(git(&p, &["commit", "-qam", "Second"]));
+        edit("as soon as the driver presses", "once the driver presses");
+        app.reload().unwrap();
+        Some((d, app))
+    }
+
+    fn diff_of(app: &App) -> &super::diff::DiffView {
+        match &app.mode {
+            Mode::Diff(v) => v,
+            _ => panic!("not in the diff view: {}", app.status),
+        }
+    }
+
+    /// <tyr-item id="e4be3c11-ca66-49b5-9ace-75576d55e635" type="unittest">
+    /// The diff view: refused without version control and for an external item; the
+    /// focused item's uncommitted changes side by side, inline when narrow or chosen;
+    /// stepping to older and newer versions; the last commit for an item with no
+    /// uncommitted change; hiding parts, ignoring whitespace, jumping between changes;
+    /// help and back.
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// </tyr-item>
+    #[test]
+    fn diff_view() {
+        use super::diff::Versions;
+        let (_d, mut app) = example();
+        press(&mut app, KeyCode::Char('d'));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert!(app.status.contains("no version control"), "{}", app.status);
+        let Some((_d, mut app)) = with_history() else {
+            return;
+        };
+
+        // Uncommitted changes of the focused item, side by side on a wide screen.
+        press(&mut app, KeyCode::Char('d'));
+        assert_eq!(diff_of(&app).versions, Versions::WorkingTree);
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("Diff: uncommitted changes") && s.contains("side by side (s)"),
+            "{s}"
+        );
+        assert!(
+            s.contains("modified  SYS-BRK-1") && s.contains("working tree"),
+            "{s}"
+        );
+        let row = s
+            .lines()
+            .find(|l| l.contains("as soon as the driver presses"))
+            .unwrap_or_else(|| panic!("{s}"));
+        let (left, right) = row.split_once(" │ ").unwrap();
+        assert!(left.contains("- The brake controller"), "{row}");
+        assert!(
+            right.contains("+ The brake controller") && right.contains("once the driver"),
+            "{row}"
+        );
+        assert!(!s.contains("Fields"), "no field changed: {s}");
+        // The changed words stand out on both sides.
+        let v = diff_of(&app);
+        let drawn = super::diff::lines(v, 150);
+        use ratatui::style::Modifier;
+        let marked: Vec<String> = drawn
+            .lines
+            .iter()
+            .flat_map(|l| l.spans.iter())
+            .filter(|sp| sp.style.add_modifier.contains(Modifier::REVERSED))
+            .map(|sp| sp.content.trim().to_string())
+            .collect();
+        assert_eq!(marked, ["as soon as", "once"]);
+
+        // Inline when narrow, or when chosen.
+        let s = screen(&app, 80, 40);
+        assert!(s.contains("inline (s)") && !s.contains(" │ "), "{s}");
+        assert!(
+            s.contains("- The brake controller") && s.contains("+ The brake controller"),
+            "{s}"
+        );
+        screen(&app, 160, 40);
+        press(&mut app, KeyCode::Char('s'));
+        assert_eq!(diff_of(&app).side_by_side, Some(false));
+        assert!(screen(&app, 160, 40).contains("inline (s)"));
+        press(&mut app, KeyCode::Char('s'));
+        assert!(screen(&app, 160, 40).contains("side by side (s)"));
+
+        // Older versions: the second commit also changed a field; the first added it.
+        press(&mut app, KeyCode::Char('<'));
+        assert!(matches!(diff_of(&app).versions, Versions::Commit(_)));
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("Diff: commit ") && s.contains("Second"), "{s}");
+        assert!(
+            s.contains("Fields") && s.contains("~ status: approved → review"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Char('f'));
+        let s = screen(&app, 160, 40);
+        assert!(
+            !s.contains("~ status") && s.contains("hidden: fields"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Char('f'));
+        press(&mut app, KeyCode::Char('<'));
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("added  SYS-BRK-1") && s.contains("+ satisfies → CUS-BRK-1"),
+            "{s}"
+        );
+        assert!(s.contains("[tyr/brake-customer-reqs]"), "{s}");
+        press(&mut app, KeyCode::Char('<'));
+        assert!(app.status.contains("oldest"), "{}", app.status);
+        press(&mut app, KeyCode::Char('>'));
+        press(&mut app, KeyCode::Char('>'));
+        assert_eq!(diff_of(&app).versions, Versions::WorkingTree);
+        press(&mut app, KeyCode::Char('>'));
+        assert!(app.status.contains("newest"), "{}", app.status);
+
+        // Jump between changes and scroll, within what is drawn.
+        screen(&app, 160, 8);
+        assert!(diff_of(&app).seen.get().1 > 0);
+        press(&mut app, KeyCode::Char('n'));
+        let at = diff_of(&app).scroll;
+        assert!(at > 0);
+        press(&mut app, KeyCode::Char('n'));
+        assert!(
+            app.status.contains("no change further down"),
+            "{}",
+            app.status
+        );
+        press(&mut app, KeyCode::End);
+        assert_eq!(diff_of(&app).scroll, diff_of(&app).seen.get().1);
+        press(&mut app, KeyCode::Char('p'));
+        assert!(diff_of(&app).scroll <= at);
+        press(&mut app, KeyCode::Home);
+        assert_eq!(diff_of(&app).scroll, 0);
+
+        // Whitespace is ignored on request; help opens over the view.
+        press(&mut app, KeyCode::Char('w'));
+        assert!(diff_of(&app).ignore_whitespace);
+        assert!(screen(&app, 160, 40).contains("whitespace ignored"));
+        press(&mut app, KeyCode::Char('?'));
+        assert!(matches!(app.mode, Mode::Help));
+        press(&mut app, KeyCode::Char('x'));
+        assert!(matches!(app.mode, Mode::Diff(_)));
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.mode, Mode::Browse));
+
+        // No uncommitted change: the last commit that changed the item.
+        app.focus_key_for_test("SW-BRK-1");
+        press(&mut app, KeyCode::Char('d'));
+        let v = diff_of(&app);
+        assert!(matches!(v.versions, Versions::Commit(_)));
+        assert!(v.note.contains("no uncommitted changes"), "{}", v.note);
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("added  SW-BRK-1") && s.contains("First"), "{s}");
+        assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
+
+        // An item of another project is compared there.
+        app.mode = Mode::Browse;
+        app.focus_key_for_test("CUS-BRK-1");
+        press(&mut app, KeyCode::Char('d'));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert!(
+            app.status.contains("tyr/brake-customer-reqs"),
+            "{}",
+            app.status
+        );
+    }
+
+    /// <tyr-item id="832fe3dc-597e-467f-bb55-8b7b186710a0" type="unittest">
+    /// From the log view to the diff and back: a commit's change to the item, the
+    /// uncommitted changes, two marked versions with the older as base, a mark removed,
+    /// and in the log of all items the change a commit made to one of its items.
+    /// <tyr-link type="verifies" target="495db402-f27f-4187-9e2b-09ca68984f35"/>
+    /// </tyr-item>
+    #[test]
+    fn log_selects_versions() {
+        use super::diff::Versions;
+        use super::log::Subject;
+        let Some((_d, mut app)) = with_history() else {
+            return;
+        };
+        let log_of = |app: &App| match &app.mode {
+            Mode::Log(v) => v.clone(),
+            _ => panic!("not in the log view: {}", app.status),
+        };
+        press(&mut app, KeyCode::Char('L'));
+        let log = log_of(&app);
+        assert_eq!(log.rows.len(), 3);
+        let second = log.rev(1).unwrap();
+        let first = log.rev(2).unwrap();
+
+        // Enter: the uncommitted changes, then one commit; esc returns to the log.
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(diff_of(&app).versions, Versions::WorkingTree);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(log_of(&app).selected, 0);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('d'));
+        assert_eq!(diff_of(&app).versions, Versions::Commit(second.clone()));
+        assert!(screen(&app, 160, 40).contains("~ status: approved → review"));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(log_of(&app).selected, 1);
+
+        // Two marked versions, in either order: the older is the base.
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(log_of(&app).mark, Some(1));
+        assert!(app.status.contains("marked"), "{}", app.status);
+        assert!(screen(&app, 160, 30).contains("● "));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(
+            diff_of(&app).versions,
+            Versions::Range {
+                base: first.clone(),
+                head: Some(second.clone()),
+            }
+        );
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("Diff: two versions") && s.contains("First"),
+            "{s}"
+        );
+        assert!(s.contains("~ status: approved → review"), "{s}");
+        press(&mut app, KeyCode::Char('<'));
+        assert!(app.status.contains("two chosen versions"), "{}", app.status);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(log_of(&app).mark, None);
+        // The first commit against the working tree.
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Home);
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(
+            diff_of(&app).versions,
+            Versions::Range {
+                base: first,
+                head: None,
+            }
+        );
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("working tree") && s.contains("once the driver"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Esc);
+        // Marking the marked row again removes the mark.
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(log_of(&app).mark, None);
+        assert!(app.status.contains("mark removed"), "{}", app.status);
+
+        // All items: the change a commit made to one of its items.
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(log_of(&app).subject, Subject::Project);
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(log_of(&app).mark, None, "marking is for one item's log");
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('d'));
+        assert_eq!(diff_of(&app).versions, Versions::Commit(second));
+        assert!(screen(&app, 160, 40).contains("modified  SYS-BRK-1"));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(log_of(&app).subject, Subject::Project);
+        // A commit with several items: one of them is chosen first.
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('d'));
+        assert!(app.status.contains("select one"), "{}", app.status);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Char('d'));
+        assert!(screen(&app, 160, 40).contains("added  "));
     }
 
     fn focused_key(app: &App) -> String {

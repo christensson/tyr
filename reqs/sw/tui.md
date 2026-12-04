@@ -143,3 +143,33 @@ A key in the TUI shall show the keys of every view. The help shall scroll when i
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3572b5d0-e9e7-4f7f-b226-98bb95250f08" type="sw-req" status="implemented">
+```
+
+### Diff of an item in the TUI
+
+When the model names a version control system, a key in the TUI shall show what changed in the focused item: its changes not committed yet, or, when there are none, what the last commit that changed it did, with a note saying so. The view shall name the two versions and show changed fields, added and removed links, and the whole text with the old version left and the new right, rows aligned, long lines wrapped and changed words marked. A key shall switch to an inline layout with old lines over new ones, which shall also be the start layout on a narrow terminal. Keys shall scroll, jump to the next and previous change, step to the next older and newer version of the item, ignore whitespace, and hide or show fields, links and text. Leaving the view shall return to where it was opened. Without version control, or for an item of an external project, the key shall say why nothing is compared.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-11</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="495db402-f27f-4187-9e2b-09ca68984f35" type="sw-req" status="implemented">
+```
+
+### Choosing versions in the log view
+
+In the log view of one item, a key shall open the diff of what the selected commit changed in the item, or of the changes not committed yet. Another key shall mark a version; marking a second one shall open the diff between the two, the older as the old version whichever was marked first, and marking the marked version again shall remove the mark. The marked row shall be shown as marked. In the log view of all items, a key shall open the diff of what the selected commit changed in the selected item. Leaving the diff shall return to the log view as it was.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-12</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```

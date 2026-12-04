@@ -45,7 +45,7 @@ fn add() -> Style {
 }
 
 /// `a1b2c3d4 2026-11-02 Summary`, or the version's label.
-fn version(v: &Version) -> String {
+pub fn version(v: &Version) -> String {
     match &v.commit {
         Some(c) => format!(
             "{} {} {}",

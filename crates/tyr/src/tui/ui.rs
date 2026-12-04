@@ -9,6 +9,7 @@ use ratatui::widgets::{
 };
 
 use super::app::{App, Entry, Mode, Pane, Picker, Prompt, Side, Split};
+use super::diff::{self, DiffView, Versions};
 use super::log::{LogView, Subject};
 use super::tree::RowKind;
 use super::view;
@@ -27,7 +28,11 @@ pub fn draw(f: &mut Frame, app: &App) {
     .areas(area);
 
     draw_header(f, app, header);
-    let body = if app.tree.visible {
+    // A diff takes the whole width: two texts side by side need it.
+    let body = if let Some(v) = app.diff_view() {
+        draw_diff(f, v, body);
+        Rect::default()
+    } else if app.tree.visible {
         // A third of the width, within reason, so titles stay readable on both sides.
         let w = (body.width * 3 / 10).clamp(24.min(body.width), 48);
         let [tree, rest] =
@@ -38,6 +43,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         body
     };
     match app.split {
+        _ if app.diff_view().is_some() => {}
         _ if app.log_view().is_some() => {
             if let Some(v) = app.log_view() {
                 draw_log(f, v, body);
@@ -77,7 +83,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     draw_footer(f, app, footer);
 
     match &app.mode {
-        Mode::Browse | Mode::Log(_) => {}
+        Mode::Browse | Mode::Log(_) | Mode::Diff(_) => {}
         Mode::Help => draw_help(f, area, app.help_scroll),
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
@@ -522,7 +528,15 @@ fn draw_log(f: &mut Frame, v: &LogView, area: Rect) {
         let mut rows: Vec<ListItem> = v
             .rows
             .iter()
-            .map(|r| ListItem::new(commit_row(r.commit.as_ref())))
+            .enumerate()
+            .map(|(i, r)| {
+                let mut line = commit_row(r.commit.as_ref());
+                // A version marked to be compared with another.
+                let mark = if v.mark == Some(i) { "● " } else { "  " };
+                line.spans
+                    .insert(0, Span::styled(mark, Style::new().fg(ACCENT)));
+                ListItem::new(line)
+            })
             .collect();
         if v.more {
             rows.push(ListItem::new(Line::styled(
@@ -587,9 +601,71 @@ fn draw_log(f: &mut Frame, v: &LogView, area: Rect) {
     f.render_stateful_widget(l, items, &mut state);
 }
 
+/// The diff view: one item between two versions.
+fn draw_diff(f: &mut Frame, v: &DiffView, area: Rect) {
+    let b = block("", true);
+    let inner = b.inner(area);
+    let side = v.is_side_by_side(inner.width);
+    let what = match &v.versions {
+        Versions::WorkingTree => "uncommitted changes".to_string(),
+        Versions::Commit(c) => format!("commit {}", &c[..c.len().min(8)]),
+        Versions::Range { .. } => "two versions".to_string(),
+    };
+    let mut title = vec![
+        Span::raw(format!(" Diff: {what}  ")),
+        Span::styled(
+            format!("{} (s) ", if side { "side by side" } else { "inline" }),
+            Style::new().fg(Color::DarkGray),
+        ),
+    ];
+    if v.ignore_whitespace {
+        title.push(Span::styled(
+            "whitespace ignored (w) ",
+            Style::new().fg(Color::Yellow),
+        ));
+    }
+    let hidden: Vec<&str> = [
+        (v.show.fields, "fields"),
+        (v.show.links, "links"),
+        (v.show.text, "text"),
+    ]
+    .iter()
+    .filter(|(shown, _)| !shown)
+    .map(|(_, name)| *name)
+    .collect();
+    if !hidden.is_empty() {
+        title.push(Span::styled(
+            format!("hidden: {} ", hidden.join(", ")),
+            Style::new().fg(Color::Yellow),
+        ));
+    }
+    let b = b.title(Line::from(title));
+    let drawn = diff::lines(v, inner.width);
+    let max = (drawn.lines.len() as u16).saturating_sub(inner.height);
+    v.seen.set((inner.width, max));
+    f.render_widget(
+        Paragraph::new(drawn.lines)
+            .scroll((v.scroll.min(max), 0))
+            .block(b),
+        area,
+    );
+}
+
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let line = if !app.status.is_empty() {
         Line::styled(format!(" {}", app.status), Style::new().fg(Color::Yellow))
+    } else if app.diff_view().is_some() {
+        key_hints(&[
+            ("↑↓", "scroll"),
+            ("n p", "next/previous change"),
+            ("< >", "older/newer version"),
+            ("s", "side by side/inline"),
+            ("w", "whitespace"),
+            ("f l t", "fields/links/text"),
+            ("?", "help"),
+            ("esc", "back"),
+            ("q", "quit"),
+        ])
     } else if let Some(v) = app.log_view() {
         let other = match v.subject {
             Subject::Item(_) => "all items",
@@ -599,6 +675,10 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         if v.subject == Subject::Project {
             keys.push(("→", "items"));
             keys.push(("enter", "go to item"));
+            keys.push(("d", "diff of item"));
+        } else {
+            keys.push(("enter", "diff"));
+            keys.push(("space", "mark two versions"));
         }
         if v.more {
             keys.push(("↓ at end", "older commits"));
@@ -779,8 +859,21 @@ Actions
 History (needs vcs: in the model)
   L             log of the focused item: the commits that changed it
   tab           in the log: switch between this item and all items
+  enter d       in the log of an item: what the selected commit changed in it
+  space         in the log of an item: mark a version; on a second one, compare the two
   → enter       in the log of all items: to the commit's items, and to an item
+  d             in the log of all items: what the commit changed in the selected item
   esc           leave the log
+
+Diff (needs vcs: in the model)
+  d             what changed in the focused item: its uncommitted changes, else the
+                last commit that changed it
+  s             old and new side by side, or inline
+  n p           next / previous change
+  < >           the next older / newer version of the item
+  w             ignore changes in whitespace only
+  f l t         hide or show fields, links, text
+  esc           back to where the diff was opened
 
 Items of external projects are marked ↗ and [project id]. They can be walked to, searched,
 linked to and opened in the editor, but not changed from here.
@@ -789,7 +882,7 @@ Upstream and downstream follow each link type's direction in the model.
 → means the link is written in this item, ← that it is written in the other.
 
 ↑ ↓ scroll this help; any other key closes it";
-    let r = popup(area, 80, 46);
+    let r = popup(area, 84, 60);
     f.render_widget(Clear, r);
     // Never scroll past the last line.
     let lines = text.lines().count() as u16;
