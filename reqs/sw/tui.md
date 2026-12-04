@@ -324,3 +324,18 @@ The Markdown view shall show footnotes as GitHub and GitLab do: a reference `[^l
 <tyr-link type="refines" target="fc8860fa-29bc-4b25-a43d-0899e019d18e"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="bbd3e950-da7a-4ddb-b17c-029215dbca32" type="sw-req" status="implemented">
+```
+
+### Bare web addresses
+
+The Markdown view shall show a web address written without brackets, starting with `https://`, `http://` or `www.` at the start of a word or after `(`, `*`, `_` or `~`, as a link to that address, as GitHub and GitLab do: underlined and clickable like a bracketed address, ending at a space or `<`, without the punctuation that ends a sentence or an unbalanced closing parenthesis; `www.` addresses open with `http://`. Addresses in code stay code.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-23</tyr-field>
+<tyr-link type="refines" target="fc8860fa-29bc-4b25-a43d-0899e019d18e"/>
+<tyr-link type="refines" target="7becbba7-43b7-4dc4-84ec-7e9ce5177b02"/>
+</tyr-item>
+```

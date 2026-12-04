@@ -1,7 +1,7 @@
 //! A Markdown visualization for the text pane: headings, emphasis, code, lists, quotes,
 //! tables and rules drawn with terminal styles, wrapped to the pane's width with hanging
 //! indents. It covers the CommonMark constructs requirement texts use and the GitHub and
-//! GitLab extensions both forges share (alerts, footnotes); anything it does not recognise is shown
+//! GitLab extensions both forges share (alerts, footnotes, bare web addresses); anything it does not recognise is shown
 //! as written.
 
 use ratatui::style::{Color, Modifier, Style};
@@ -791,6 +791,27 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
                     i += 1;
                 }
             },
+            b'h' | b'w'
+                if prev_char(i).is_none_or(|p| p.is_whitespace() || "*_~(".contains(p))
+                    && bare_url(&text[i..]).is_some() =>
+            {
+                let n = bare_url(&text[i..]).expect("checked");
+                let shown = &text[i..i + n];
+                let url = if shown.starts_with("www.") {
+                    format!("http://{shown}")
+                } else {
+                    shown.to_string()
+                };
+                flush(&mut cur, &mut out, f);
+                note_link(shown, &url);
+                out.push(Span::styled(
+                    shown.to_string(),
+                    f.style(base)
+                        .fg(Color::Blue)
+                        .add_modifier(Modifier::UNDERLINED),
+                ));
+                i += n;
+            }
             b'<' if text[i + 1..].starts_with("http") => match text[i..].find('>') {
                 Some(e) => {
                     flush(&mut cur, &mut out, f);
@@ -817,6 +838,37 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     }
     flush(&mut cur, &mut out, f);
     out
+}
+
+/// The length of a bare web address at the start of `text`, as GitHub and GitLab find
+/// them: `https://`, `http://` or `www.` and a name, up to a space or `<`, without the
+/// punctuation that ends a sentence or an unbalanced closing parenthesis.
+fn bare_url(text: &str) -> Option<usize> {
+    let prefix = ["https://", "http://", "www."]
+        .iter()
+        .find(|p| text.starts_with(*p))?;
+    if !text[prefix.len()..]
+        .chars()
+        .next()
+        .is_some_and(char::is_alphanumeric)
+    {
+        return None;
+    }
+    let mut end = text
+        .find(|c: char| c.is_whitespace() || c == '<')
+        .unwrap_or(text.len());
+    loop {
+        let u = &text[..end];
+        let last = u.chars().next_back()?;
+        if "?!.,:*_~'\"".contains(last)
+            || (last == ')' && u.matches(')').count() > u.matches('(').count())
+        {
+            end -= last.len_utf8();
+        } else {
+            break;
+        }
+    }
+    (end > prefix.len()).then_some(end)
 }
 
 /// A link `[label](url)` starting at `start` (the `[`): (label, url, index after it).
@@ -1121,6 +1173,43 @@ mod tests {
         // No footnotes: nothing added; and the state does not leak into the next text.
         let t = text(&render("Plain [^x] text.", 60));
         assert_eq!(t, ["Plain [^x] text."]);
+    }
+
+    /// <tyr-item id="92378bea-0f70-4203-bd31-30eeebc24826" type="unittest">
+    /// Bare web addresses are links, without trailing punctuation or an unbalanced
+    /// parenthesis, also in emphasis; `www.` opens with `http://`; addresses in code, in
+    /// the middle of a word or without a name stay text.
+    /// <tyr-link type="verifies" target="bbd3e950-da7a-4ddb-b17c-029215dbca32"/>
+    /// </tyr-item>
+    #[test]
+    fn bare_web_addresses() {
+        assert_eq!(bare_url("https://a.b/c."), Some(13));
+        assert_eq!(bare_url("https://a.b/(c)"), Some(15));
+        assert_eq!(bare_url("https://a.b/c)."), Some(13));
+        assert_eq!(bare_url("www.a.b, more"), Some(7));
+        assert_eq!(bare_url("http://a<b"), Some(8));
+        assert_eq!(bare_url("https:// x"), None);
+        assert_eq!(bare_url("www."), None);
+        assert_eq!(bare_url("when"), None);
+        let md = "See https://a.b/c. Or (www.d.e) and **https://f.g** but `https://h.i` and xhttps://j.k stay.";
+        let (lines, links) = render_links(md, 200);
+        assert_eq!(
+            links,
+            [
+                ("https://a.b/c".to_string(), "https://a.b/c".to_string()),
+                ("www.d.e".to_string(), "http://www.d.e".to_string()),
+                ("https://f.g".to_string(), "https://f.g".to_string()),
+            ]
+        );
+        assert!(is_link(find(&lines, "https://a.b/c").style));
+        let bold = find(&lines, "https://f.g").style;
+        assert!(is_link(bold) && bold.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(
+            text(&lines),
+            [
+                "See https://a.b/c. Or (www.d.e) and https://f.g but https://h.i and xhttps://j.k stay."
+            ]
+        );
     }
 
     #[test]

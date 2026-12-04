@@ -499,7 +499,8 @@ The text pane shows an item's text as Markdown, as `tyr show` does: CommonMark (
 emphasis, code, lists, quotes, links, rules) and the extensions GitHub and GitLab both
 support: tables, task lists, strikethrough, alerts (`> [!NOTE]`, `[!TIP]`,
 `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, in any case and with an optional title) and
-footnotes (`[^1]`, listed at the end of the text).
+footnotes (`[^1]`, listed at the end of the text) and bare web addresses
+(`https://…`, `www.…`) as links.
 What has no terminal form is shown as written, and `v` shows the text exactly as written.
 `examples/markdown` shows each feature.
 

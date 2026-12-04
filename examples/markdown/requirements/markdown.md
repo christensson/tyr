@@ -291,6 +291,24 @@ A reference to a note that does not exist, such as [^missing], is shown as writt
 ```
 
 ```xml tyr
+<tyr-item id="6f7fd088-d3e7-452a-ac04-60f6ca27117c" type="md_req" status="approved">
+```
+
+### Bare addresses
+
+A web address written as it is, such as https://spec.commonmark.org/0.31.2/, shall be a
+link too, as on GitHub and GitLab, and so shall www.commonmark.org. The full stop after
+an address, or the parenthesis around one (see https://github.github.com/gfm/), is not
+part of it, and an address in code, such as `https://example.com`, stays code.
+
+```xml tyr
+<tyr-field name="key">MD-15</tyr-field>
+<tyr-field name="ref">GitHub Flavored Markdown: extended autolinks <https://github.github.com/gfm/#autolinks-extension-></tyr-field>
+<tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="abb98ae7-3e10-4773-9439-ca32b1f7d73c" type="md_req" status="draft">
 ```
 
