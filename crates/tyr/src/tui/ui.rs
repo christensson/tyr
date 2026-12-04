@@ -1469,108 +1469,123 @@ fn draw_input(
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(b), r);
 }
 
-/// The help's sections: a heading, and its lines.
-const HELP: &[(&str, &str)] = &[
+/// The help's sections: a heading, and its lines. Each line starts with its own indent:
+/// a key line has its key at column 2 and its description at column 16.
+pub(super) const HELP: &[(&str, &str)] = &[
     (
         "Browse",
-        "\
-  ↑ ↓  k j      select in the active pane
-  tab           next pane: tree, upstream, downstream (shift+tab: back)
-  ← →  h l      walk to the selected upstream / downstream item
-  enter         walk to the selected item of the active list; in a left pane
-                (tree, Audit, Review): go to the item's links
-  home end      first / last item of the active list
-                The footer shows where ← and → go; the list that is not active
-                marks its selection with ›.
-  backspace     back to the previous item (also alt+←); alt+→ forward again
-  pgup pgdn     scroll the text
-  v             show the text rendered (Markdown) or plain
-  esc q         back one level; q quits when browsing",
+        concat!(
+            "  ↑ ↓  k j      select in the active pane\n",
+            "  tab           next pane: tree, upstream, downstream (shift+tab: back)\n",
+            "  ← →  h l      walk to the selected upstream / downstream item\n",
+            "  enter         walk to the selected item of the active list; in a left pane\n",
+            "                (tree, Audit, Review): go to the item's links\n",
+            "  home end      first / last item of the active list\n",
+            "  backspace     back to the previous item (also alt+←); alt+→ forward again\n",
+            "  pgup pgdn     scroll the text\n",
+            "  v             show the text rendered (Markdown) or plain\n",
+            "  esc q         back one level; q quits when browsing\n",
+            "\n",
+            "  The footer shows where ← and → go; the list that is not active marks its\n",
+            "  selection with ›.",
+        ),
     ),
     (
         "Perspectives",
-        "\
-  1             Browse: the tree of all items in the left pane
-  2             Audit: what check finds, grouped: errors, gaps (links a rule
-                requires and an item lacks), warnings; ↑↓ goes from problem to
-                problem with the item beside it, enter goes to its links
-  3             Review (with vcs: in the model): the items added, modified or
-                removed since a version (b picks it from the log, or lets you type
-                one; default: the last commit),
-                then the items downstream of them to look at again; d shows what
-                changed in the selected item
-                The rest of the screen and every key work the same in each.
-                ✗ marks an item with an error, ! one with a gap or warning,
-                ~ one changed since the Review's version.",
+        concat!(
+            "  1             Browse: the tree of all items in the left pane\n",
+            "  2             Audit: what check finds, grouped: errors, gaps (links a rule\n",
+            "                requires and an item lacks), warnings; ↑↓ goes from problem to\n",
+            "                problem with the item beside it, enter goes to its links\n",
+            "  3             Review (with vcs: in the model): the items added, modified or\n",
+            "                removed since a version (b picks it from the log, or lets you\n",
+            "                type one; default: the last commit), then the items downstream\n",
+            "                of them to look at again; d shows what changed in the selected\n",
+            "                item\n",
+            "\n",
+            "  The rest of the screen and every key work the same in each perspective.\n",
+            "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
+            "  since the Review's version.",
+        ),
     ),
     (
         "Tree (left pane)",
-        "\
-  t             show / hide the tree
-  ← →  h l      fold / unfold; on a folded row ← goes to the parent
-  enter         to the item's links (a folder row: fold or unfold)
-  g G           first / last row
-  m             tree by trace (top-level items first) or by files
-  o             show / hide obsolete items (here, in the lists and in search)",
+        concat!(
+            "  t             show / hide the tree\n",
+            "  ← →  h l      fold / unfold; on a folded row ← goes to the parent\n",
+            "  enter         to the item's links (a folder row: fold or unfold)\n",
+            "  g G           first / last row\n",
+            "  m             tree by trace (top-level items first) or by files\n",
+            "  o             show / hide obsolete items (here, in the lists and in search)",
+        ),
     ),
     (
         "Filter (CEL query, as in tyr list)",
-        "\
-  f             filter the tree: by type, by status, items with a problem, items
-                changed, or a query you write, e.g.
-                type == \"sw-req\" && status == \"draft\";
-                matches keep the items above them as dimmed context
-  F             clear the filter",
+        concat!(
+            "  f             filter the tree: by type, by status, items with a problem,\n",
+            "                items changed, or a query you write, e.g.\n",
+            "                type == \"sw-req\" && status == \"draft\";\n",
+            "                matches keep the items above them as dimmed context\n",
+            "  F             clear the filter",
+        ),
     ),
     (
         "Actions",
-        "\
-  space         actions for the focused item: set a field, add or remove a link, new
-                child or sibling, mark obsolete or bring back, open in the editor,
-                copy its key or id; what cannot be done says why
-  /             fuzzy search all items
-  a             add a link from this item
-  c             create a new item downstream of this one
-  n             create a sibling after this one (same type, same upstream links)
-  e             open the item in your editor at its line (tyr config)
-  s             switch between horizontal and vertical split
-  r             rescan files
-  P             show the external projects and whether they are available
-  u             open a link of the focused item in your browser (several: pick one)
-  M             mouse on / off: click links, rows and tabs, the wheel scrolls; while
-                it is on, hold Shift (Option on macOS) to select text",
+        concat!(
+            "  space         actions for the focused item: set a field, add or remove a\n",
+            "                link, new child or sibling, mark obsolete or bring back, open\n",
+            "                in the editor, copy its key or id; what cannot be done says why\n",
+            "  /             fuzzy search all items\n",
+            "  a             add a link from this item\n",
+            "  c             create a new item downstream of this one\n",
+            "  n             create a sibling after this one (same type, same upstream\n",
+            "                links)\n",
+            "  e             open the item in your editor at its line (tyr config)\n",
+            "  s             switch between horizontal and vertical split\n",
+            "  r             rescan files\n",
+            "  P             show the external projects and whether they are available\n",
+            "  u             open a link of the focused item in your browser (several:\n",
+            "                pick one)\n",
+            "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
+            "                while it is on, hold Shift (Option on macOS) to select text",
+        ),
     ),
     (
         "History (needs vcs: in the model)",
-        "\
-  L             log of the focused item: the commits that changed it
-  tab           in the log: switch between this item and all items
-  enter d       in the log of an item: what the selected commit changed in it
-  space         in the log of an item: mark a version; on a second one, compare the two
-  → enter       in the log of all items: to the commit's items, and to an item
-  d             in the log of all items: what the commit changed in the selected item
-  esc q         leave the log",
+        concat!(
+            "  L             log of the focused item: the commits that changed it\n",
+            "  tab           in the log: switch between this item and all items\n",
+            "  enter d       in the log of an item: what the selected commit changed in it\n",
+            "  space         in the log of an item: mark a version; on a second one,\n",
+            "                compare the two\n",
+            "  → enter       in the log of all items: to the commit's items, and to an item\n",
+            "  d             in the log of all items: what the commit changed in the\n",
+            "                selected item\n",
+            "  esc q         leave the log",
+        ),
     ),
     (
         "Diff (needs vcs: in the model)",
-        "\
-  d             what changed in the focused item: its uncommitted changes, else the
-                last commit that changed it
-  s             old and new side by side, or inline
-  n p           next / previous change
-  < >  ← →      the next older / newer version of the item
-  w             ignore changes in whitespace only
-  f l t         hide or show fields, links, text
-  esc q         back to where the diff was opened",
+        concat!(
+            "  d             what changed in the focused item: its uncommitted changes,\n",
+            "                else the last commit that changed it\n",
+            "  s             old and new side by side, or inline\n",
+            "  n p           next / previous change\n",
+            "  < >  ← →      the next older / newer version of the item\n",
+            "  w             ignore changes in whitespace only\n",
+            "  f l t         hide or show fields, links, text\n",
+            "  esc q         back to where the diff was opened",
+        ),
     ),
     (
         "About the panes",
-        "\
-  Items of external projects are marked ↗ and [project id]. They can be walked to,
-  searched, linked to and opened in the editor, but not changed from here.
-  Upstream and downstream follow each link type's direction in the model.
-  → means the link is written in this item, ← that it is written in the other.
-  The status shown beside an item is its field called status, when it has one.",
+        concat!(
+            "  Items of external projects are marked ↗ and [project id]. They can be walked\n",
+            "  to, searched, linked to and opened in the editor, but not changed from here.\n",
+            "  Upstream and downstream follow each link type's direction in the model.\n",
+            "  → means the link is written in this item, ← that it is written in the other.\n",
+            "  The status shown beside an item is its field called status, when it has one.",
+        ),
     ),
 ];
 

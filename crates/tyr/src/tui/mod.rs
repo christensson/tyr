@@ -1938,12 +1938,28 @@ mod tests {
 
     /// <tyr-item id="2bfa7be6-cb70-4c74-a205-c3f4c60ebdbf" type="unittest">
     /// The screen renders the focused item with upstream and downstream panels; the help
-    /// opens over it, scrolls and closes.
+    /// opens over it, scrolls and closes. In every help section each line under the title
+    /// is indented by two, fits in 80 columns, and a key line has its description at
+    /// column 16.
     /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"/>
     /// <tyr-link type="verifies" target="47ef61f4-655a-4953-9a68-5259639568ca"/>
     /// </tyr-item>
     #[test]
     fn renders() {
+        for (section, body) in ui::HELP {
+            for line in body.lines().filter(|l| !l.is_empty()) {
+                assert!(line.starts_with("  "), "{section}: not indented: {line:?}");
+                assert!(line.chars().count() <= 80, "{section}: too long: {line:?}");
+                // A key line: the key from column 2, the description at column 16.
+                let chars: Vec<char> = line.chars().collect();
+                let continued = line.starts_with("                ");
+                if !continued && chars.len() > 16 && chars[14..16] == [' ', ' '] {
+                    assert!(chars[2] != ' ' && chars[16] != ' ', "{section}: {line:?}");
+                }
+            }
+            // In the help as shown, the section starts with its title.
+            assert!(ui::help_text(section).starts_with(&format!("{section}\n  ")));
+        }
         let (_d, mut app) = example();
         let backend = ratatui::backend::TestBackend::new(120, 30);
         let mut term = ratatui::Terminal::new(backend).unwrap();
