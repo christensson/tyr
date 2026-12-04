@@ -136,7 +136,7 @@ When the model names a version control system, a key in the TUI shall open a log
 
 ### Key help in the TUI
 
-A key in the TUI shall show the keys of every view. The help shall scroll when it does not fit the terminal, and closing it shall return to the view it was opened from.
+A key in the TUI shall show the keys of every view, those of the view it was opened from first. The help shall scroll when it does not fit the terminal, and closing it shall return to the view it was opened from.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-10</tyr-field>
@@ -170,6 +170,21 @@ In the log view of one item, a key shall open the diff of what the selected comm
 ```xml tyr
 <tyr-field name="key">SW-TUI-12</tyr-field>
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2679cf3d-2f60-48ac-a023-964983bb1a24" type="sw-req" status="implemented">
+```
+
+### Readable panes and keys that can be found
+
+The TUI shall show in every row an item's key and title first, cut with an ellipsis where the pane is too narrow, and at the right edge its status (its field called status) and, in the upstream and downstream lists, the link type with an arrow telling which item the link is written in; the status shall give way first and the right edge entirely on a row too narrow for both. An item's short id shall be shown in a row only when it has neither key nor title. The item pane shall show key, type and status on one line, then the title once and the other fields; the file, line and short id shall head the text pane, which shall tell which lines it shows when the text does not fit. The header shall name the project by its id, else its name, else its directory. The footer shall show only the keys of the current view that fit the width, the most used first, and always end with the key for help; history keys shall be hinted only when the model names a version control system. Esc and q shall go back one level in every view, and q shall quit only from browsing. The active pane shall be marked by a bold title as well as by colour. On a terminal under 120 columns the tree shall start hidden, and under 80 columns the panes shall start stacked; the user's own choices shall not be overridden later.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-13</tyr-field>
+<tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```

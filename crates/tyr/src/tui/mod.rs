@@ -57,6 +57,7 @@ pub fn run(
 }
 
 fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
+    app.fit(terminal.size()?.width);
     loop {
         terminal.draw(|f| ui::draw(f, app))?;
         // Windows reports key releases too; act on presses only.
@@ -88,7 +89,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::app::{Mode, Side, Split};
+    use super::app::{Mode, Pane, Side, Split};
     use super::*;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use std::path::Path;
@@ -477,10 +478,12 @@ mod tests {
         assert!(v.note.contains("no uncommitted changes"), "{}", v.note);
         let s = screen(&app, 160, 40);
         assert!(s.contains("added  SW-BRK-1") && s.contains("First"), "{s}");
+        // q goes back one level, as Esc does; it quits only from browsing.
+        assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::None);
+        assert!(matches!(app.mode, Mode::Browse));
         assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
 
         // An item of another project is compared there.
-        app.mode = Mode::Browse;
         app.focus_key_for_test("CUS-BRK-1");
         press(&mut app, KeyCode::Char('d'));
         assert!(matches!(app.mode, Mode::Browse));
@@ -666,6 +669,122 @@ mod tests {
         assert!(it.file.starts_with("requirements/software/"), "{}", it.file);
     }
 
+    /// The bottom line of a screen drawn at `w`×`h`.
+    fn footer(app: &App, w: u16, h: u16) -> String {
+        screen(app, w, h)
+            .lines()
+            .last()
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    /// <tyr-item id="2abd6bda-f7a9-422c-8905-c29219e70762" type="unittest">
+    /// Rows, panes and keys at 80, 110 and 140 columns: keys never cut, titles cut with an
+    /// ellipsis, status and link type at the right edge giving way in narrow panes, the
+    /// item pane without the key twice or the long id, the file and short id heading the
+    /// text with its scroll position, the footer ending in the help key at every width and
+    /// hinting history only with version control, q and Esc going back before q quits,
+    /// the layout chosen by width once, and the help opening on the current view.
+    /// <tyr-link type="verifies" target="2679cf3d-2f60-48ac-a023-964983bb1a24"/>
+    /// <tyr-link type="verifies" target="47ef61f4-655a-4953-9a68-5259639568ca"/>
+    /// </tyr-item>
+    #[test]
+    fn readable_at_every_width() {
+        for (w, h) in [(80, 24), (110, 30), (140, 36)] {
+            // As the TUI starts: the layout chosen for the width.
+            let (_d, mut app) = example();
+            app.fit(w);
+            let s = screen(&app, w, h);
+            let foot = footer(&app, w, h);
+            assert!(foot.trim_end().ends_with("? help"), "{w}: {foot}");
+            assert!(
+                !foot.contains(" L ") && !foot.contains(" d diff"),
+                "no vcs: {foot}"
+            );
+            // The header names the project by its id.
+            assert!(
+                s.lines().next().unwrap().contains("tyr/brake-example"),
+                "{s}"
+            );
+            // Keys are whole; the item pane has key, type and status on one line.
+            assert!(s.contains("SW-BRK-1 "), "{w}: {s}");
+            assert!(s.contains("SYS-BRK-1 · sys_req ·"), "{w}: {s}");
+            assert!(s.contains("approved"), "{w}: {s}");
+            assert!(!s.contains("key: SYS-BRK-1"), "{s}");
+            assert!(!s.contains("7712bd70-d5e9"), "the long id: {s}");
+            assert!(
+                s.contains("requirements/system/brake.md:7  7712bd70"),
+                "{w}: {s}"
+            );
+            assert!(s.contains("asil: D"), "{s}");
+        }
+        let (_d, mut app) = example();
+        // Wide: the status and the link type at the right edge of the lists.
+        let s = screen(&app, 200, 30);
+        assert!(s.contains("approved  ← refines"), "{s}");
+        // A pane too narrow for the title shows its start with an ellipsis.
+        let s = screen(&app, 100, 24);
+        assert!(s.contains('…'), "{s}");
+
+        // A long text says which lines are shown, and pgdn stops at its end.
+        app.focus_key_for_test("SW-BRK-1");
+        let s = screen(&app, 140, 14);
+        assert!(s.contains(" of ") && s.contains("pgup/pgdn"), "{s}");
+        for _ in 0..20 {
+            app.handle_key(key(KeyCode::PageDown));
+        }
+        assert_eq!(app.scroll, app.text_max.get());
+
+        // The layout for the width is chosen once.
+        let (_d, mut app) = example();
+        app.fit(90);
+        assert!(!app.tree.visible && app.split == Split::Horizontal);
+        app.fit(200);
+        assert!(!app.tree.visible, "chosen once");
+        let (_d, mut app) = example();
+        app.fit(70);
+        assert_eq!(app.split, Split::Vertical);
+        let (_d, mut app) = example();
+        app.fit(140);
+        assert!(app.tree.visible);
+
+        // The help opens on the view it was opened from.
+        assert!(ui::help_text("Browse").starts_with("Browse\n"));
+        assert!(ui::help_text("Diff").starts_with("Diff (needs vcs"));
+        assert!(ui::help_text("History").starts_with("History"));
+        app.pane = Pane::Tree;
+        app.handle_key(key(KeyCode::Char('?')));
+        assert!(screen(&app, 140, 60).contains("Help ─"));
+        let s = screen(&app, 140, 60);
+        let tree = s.find("Tree (left pane)").unwrap();
+        let browse = s.find("Browse\n").or_else(|| s.find("Browse ")).unwrap();
+        assert!(tree < browse, "{s}");
+        app.handle_key(key(KeyCode::Char('x')));
+
+        // q goes back from the log; it quits only from browsing.
+        assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
+    }
+
+    /// <tyr-item id="26bf7a78-ad3c-4efe-9c00-ac632ad35083" type="unittest">
+    /// With version control the footer hints the log and the diff, and q leaves the log
+    /// instead of quitting.
+    /// <tyr-link type="verifies" target="2679cf3d-2f60-48ac-a023-964983bb1a24"/>
+    /// </tyr-item>
+    #[test]
+    fn history_hints_with_vcs() {
+        let Some((_d, mut app)) = with_history() else {
+            return;
+        };
+        app.pane = Pane::Lists;
+        let foot = footer(&app, 140, 36);
+        assert!(foot.contains("L log") && foot.contains("d diff"), "{foot}");
+        app.handle_key(key(KeyCode::Char('L')));
+        app.load();
+        assert!(matches!(app.mode, Mode::Log(_)));
+        assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::None);
+        assert!(matches!(app.mode, Mode::Browse));
+    }
+
     fn focused_key(app: &App) -> String {
         let s = app.ws.summary_ref(app.focus.unwrap());
         s.key.unwrap_or(s.title)
@@ -711,11 +830,12 @@ mod tests {
         assert!(app.up.iter().all(|e| !e.item.is_local() && e.outgoing));
         let shown = screen(&app, 240, 40);
         assert!(
-            shown.contains("satisfies → ↗ CUS-BRK-1 Braking on demand  [tyr/brake-"),
+            shown.contains("↗ CUS-BRK-1 Braking on demand  [tyr/brake-"),
             "{shown}"
         );
-        // A narrow pane still shows the mark.
-        assert!(screen(&app, 120, 40).contains("satisfies → ↗ CUS-BRK-1"));
+        assert!(shown.contains("→ satisfies"), "{shown}");
+        // A narrow pane still shows the mark and the key.
+        assert!(screen(&app, 120, 40).contains("↗ CUS-BRK-1"));
 
         // Walk up into the other project and back down.
         app.handle_key(key(KeyCode::Left));
@@ -963,7 +1083,8 @@ mod tests {
             "Downstream (2)",
             "SYS-BRK-1",
             "Brake on pedal press",
-            "refines ← SW-BRK-1",
+            // A narrow pane keeps the key and cuts the title.
+            "SW-BRK-1 P",
         ] {
             assert!(text.contains(want), "missing {want}");
         }
@@ -1135,7 +1256,7 @@ mod tests {
         eprintln!("{s}");
         assert!(s.contains("Tree by trace"), "{s}");
         assert!(s.contains("▾ SYS-BRK-1"), "{s}");
-        assert!(s.contains("←→ fold/unfold"), "{s}");
+        assert!(s.contains("←→ fold"), "{s}");
     }
 
     /// <tyr-item id="10165b51-e7c5-4c8e-8fd6-c331794cb745" type="unittest">

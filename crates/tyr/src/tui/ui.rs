@@ -84,7 +84,7 @@ pub fn draw(f: &mut Frame, app: &App) {
 
     match &app.mode {
         Mode::Browse | Mode::Log(_) | Mode::Diff(_) => {}
-        Mode::Help => draw_help(f, area, app.help_scroll),
+        Mode::Help => draw_help(f, app, area),
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
@@ -103,7 +103,19 @@ pub fn draw(f: &mut Frame, app: &App) {
 
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let p = &app.ws.project();
-    let name = p.model.name.clone().unwrap_or_else(|| "tyr".into());
+    // The project by its id, else its name, else its directory: never just "tyr" twice.
+    let name = p
+        .model
+        .id
+        .clone()
+        .or_else(|| p.model.name.clone())
+        .or_else(|| {
+            p.model
+                .root
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+        })
+        .unwrap_or_default();
     let line = Line::from(vec![
         Span::styled(
             " tyr ",
@@ -112,7 +124,10 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
                 .bg(ACCENT)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::raw(format!(" {name}  ")),
+        Span::styled(
+            format!(" {name}  "),
+            Style::new().add_modifier(Modifier::BOLD),
+        ),
         Span::styled(
             format!("{} items  {}", p.items.len(), p.model.root.display()),
             Style::new().fg(Color::DarkGray),
@@ -124,54 +139,145 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
 fn block(title: impl Into<Line<'static>>, active: bool) -> Block<'static> {
     let b = Block::default()
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .title(title);
+        .border_type(BorderType::Rounded);
     if active {
-        b.border_style(Style::new().fg(ACCENT))
+        // Not by colour alone: the active pane's title is bold too.
+        b.title(title.into().patch_style(Modifier::BOLD))
+            .border_style(Style::new().fg(ACCENT))
     } else {
-        b.border_style(Style::new().fg(Color::DarkGray))
+        b.title(title)
+            .border_style(Style::new().fg(Color::DarkGray))
     }
 }
 
-fn entry_line(app: &App, e: &Entry) -> Line<'static> {
-    let sum = app.ws.summary_ref(e.item);
-    let it = app.ws.item_ref(e.item);
-    let key = sum.key.clone();
-    // The arrow shows which item the link is written in.
-    let arrow = if e.outgoing { "→" } else { "←" };
-    let mut spans = vec![Span::styled(
-        format!("{} {arrow} ", e.link),
-        Style::new().fg(Color::Blue),
-    )];
-    // An item of another project: marked first, where a narrow pane still shows it, and
-    // named in full after the title.
-    if sum.project.is_some() {
-        spans.push(Span::styled("↗ ", Style::new().fg(Color::DarkGray)));
+fn chars(spans: &[Span]) -> usize {
+    spans.iter().map(|s| s.content.chars().count()).sum()
+}
+
+/// A row of `width` columns: `left`, cut with `…` when it is too long, and `right` at the
+/// right edge. On a row too narrow for both, `right` is left out.
+fn row(mut left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -> Line<'static> {
+    let r = chars(&right);
+    // The left part matters more: the right one is shown only with room for both.
+    let right = if r > 0 && width >= r + 16 {
+        right
+    } else {
+        Vec::new()
+    };
+    let r = chars(&right);
+    let room = width.saturating_sub(if r > 0 { r + 1 } else { 0 });
+    if chars(&left) > room {
+        let mut used = 0;
+        let mut kept: Vec<Span<'static>> = Vec::new();
+        for sp in left {
+            let n = sp.content.chars().count();
+            if used + n < room {
+                used += n;
+                kept.push(sp);
+            } else {
+                let take = room.saturating_sub(used + 1);
+                let text: String = sp.content.chars().take(take).collect();
+                kept.push(Span::styled(format!("{text}…"), sp.style));
+                break;
+            }
+        }
+        left = kept;
     }
+    if r > 0 {
+        let pad = width.saturating_sub(chars(&left) + r);
+        left.push(Span::raw(" ".repeat(pad)));
+        left.extend(right);
+    }
+    Line::from(left)
+}
+
+/// The name of the field shown as an item's status: its type's field called `status`.
+fn status_field(project: &tyr_core::scan::Project, item_type: &str) -> Option<String> {
+    let def = project.model.item_type(item_type)?;
+    def.fields
+        .iter()
+        .find(|f| f.name.eq_ignore_ascii_case("status"))
+        .map(|f| f.name.clone())
+}
+
+/// An item's status, when its type has a `status` field and the item sets it.
+fn status_of(project: &tyr_core::scan::Project, it: &tyr_core::scan::Item) -> Option<String> {
+    let name = status_field(project, &it.item_type)?;
+    it.fields.get(&name).map(value_text)
+}
+
+/// What an item is called in a row: its key and title, else its title, else its short id.
+fn name_spans(
+    key: Option<String>,
+    it: &tyr_core::scan::Item,
+    dim: bool,
+    bold: bool,
+) -> Vec<Span<'static>> {
+    let faint = Style::new().fg(Color::DarkGray);
+    let mut title = if dim { faint } else { Style::new() };
+    if bold {
+        title = title.add_modifier(Modifier::BOLD);
+    }
+    let mut spans = Vec::new();
     match key {
         Some(k) => spans.push(Span::styled(
             format!("{k} "),
-            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+            if dim {
+                faint
+            } else {
+                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+            },
         )),
-        None => spans.push(Span::styled(
-            format!("{} ", it.short_id()),
-            Style::new().fg(Color::Yellow),
+        // An id says nothing to a reader: shown only for an item with no title either.
+        None if it.title.trim().is_empty() => spans.push(Span::styled(
+            it.short_id().to_string(),
+            if dim {
+                faint
+            } else {
+                Style::new().fg(Color::Yellow)
+            },
         )),
+        None => {}
     }
+    spans.push(Span::styled(it.title.clone(), title));
     if it.obsolete {
-        let dim = Style::new().fg(Color::DarkGray);
-        spans.push(Span::styled(it.title.clone(), dim));
-        spans.push(Span::styled(" (obsolete)", dim));
-    } else {
-        spans.push(Span::raw(it.title.clone()));
+        spans.push(Span::styled(" (obsolete)", faint));
     }
+    spans
+}
+
+fn entry_line(app: &App, e: &Entry, width: usize) -> Line<'static> {
+    let sum = app.ws.summary_ref(e.item);
+    let it = app.ws.item_ref(e.item);
+    let snap = app.ws.snapshot();
+    let world = snap.world();
+    let faint = Style::new().fg(Color::DarkGray);
+    let mut left = Vec::new();
+    // An item of another project: marked first, where a narrow pane still shows it, and
+    // named in full after the title.
+    if sum.project.is_some() {
+        left.push(Span::styled("↗ ", faint));
+    }
+    left.extend(name_spans(sum.key.clone(), it, it.obsolete, false));
     if let Some(p) = &sum.project {
-        spans.push(Span::styled(
-            format!("  [{p}]"),
-            Style::new().fg(Color::DarkGray),
-        ));
+        left.push(Span::styled(format!("  [{p}]"), faint));
     }
-    Line::from(spans)
+    // At the right edge: the status, then the link with an arrow showing which item it is
+    // written in (→ in the focused item, ← in the other).
+    let arrow = if e.outgoing { "→" } else { "←" };
+    let link = Span::styled(format!("{arrow} {}", e.link), Style::new().fg(Color::Blue));
+    let status = world
+        .member(e.item.project)
+        .and_then(|m| status_of(m.project, it));
+    // In a narrow pane the status gives way first, so that the link type stays.
+    let mut right = Vec::new();
+    if let Some(st) = status
+        && width >= chars(std::slice::from_ref(&link)) + st.chars().count() + 24
+    {
+        right.push(Span::styled(format!("{st}  "), faint));
+    }
+    right.push(link);
+    row(left, right, width)
 }
 
 fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
@@ -187,9 +293,11 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
         f.render_widget(p, area);
         return;
     }
+    // Inside the border, after the selection mark.
+    let width = (area.width as usize).saturating_sub(4);
     let items: Vec<ListItem> = entries
         .iter()
-        .map(|e| ListItem::new(entry_line(app, e)))
+        .map(|e| ListItem::new(entry_line(app, e, width)))
         .collect();
     let list = List::new(items)
         .block(block(title, active))
@@ -294,6 +402,8 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
     }
     let p = app.ws.project();
     let guide = Style::new().fg(Color::DarkGray);
+    // Inside the block, after the selection mark.
+    let width = (b.inner(area).width as usize).saturating_sub(1);
     let rows: Vec<ListItem> = app
         .tree
         .rows
@@ -309,6 +419,7 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                 Span::styled(r.guides.clone(), guide),
                 Span::styled(marker, Style::new().fg(ACCENT)),
             ];
+            let mut right = Vec::new();
             match &r.kind {
                 RowKind::Item { item, cycle, .. } => {
                     let it = &p.items[*item];
@@ -316,38 +427,16 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                     // Context for a filter's matches is dimmed, and so are obsolete items;
                     // the matches read as usual.
                     let dim = r.context || it.obsolete;
-                    match item_key(p, it) {
-                        Some(k) => spans.push(Span::styled(
-                            format!("{k} "),
-                            if dim {
-                                guide
-                            } else {
-                                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
-                            },
-                        )),
-                        None => spans.push(Span::styled(
-                            format!("{} ", it.short_id()),
-                            if dim {
-                                guide
-                            } else {
-                                Style::new().fg(Color::Yellow)
-                            },
-                        )),
-                    }
-                    let title = if dim { guide } else { Style::new() };
-                    spans.push(Span::styled(
-                        it.title.clone(),
-                        if here {
-                            title.add_modifier(Modifier::BOLD)
-                        } else {
-                            title
-                        },
-                    ));
-                    if it.obsolete {
-                        spans.push(Span::styled(" (obsolete)", guide));
-                    }
+                    spans.extend(name_spans(item_key(p, it), it, dim, here));
                     if *cycle {
                         spans.push(Span::styled(" ↺ cycle", guide));
+                    }
+                    // The status only where the title keeps room enough to be read.
+                    if let Some(st) = status_of(p, it) {
+                        let left = chars(&spans);
+                        if width > left.min(r.guides.chars().count() + 30) + st.chars().count() {
+                            right.push(Span::styled(st, guide));
+                        }
                     }
                 }
                 RowKind::Dir(d) => {
@@ -363,7 +452,7 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                     spans.push(Span::styled(format!(" {items}"), guide));
                 }
             }
-            ListItem::new(Line::from(spans))
+            ListItem::new(row(spans, right, width))
         })
         .collect();
     let list = List::new(rows)
@@ -390,18 +479,29 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
     };
     let it = app.ws.item_ref(i);
     let sum = app.ws.summary_ref(i);
+    let snap = app.ws.snapshot();
+    let world = snap.world();
+    let project = world.member(i.project).unwrap_or(world.own()).project;
+    let faint = Style::new().fg(Color::DarkGray);
     let mut lines = Vec::new();
+    // What it is: key and type, with the status when it has one.
     let mut head = Vec::new();
     if let Some(k) = sum.key.clone() {
         head.push(Span::styled(
-            format!("{k}  "),
+            k,
             Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
         ));
+        head.push(Span::styled(" · ", faint));
     }
     head.push(Span::styled(
         it.item_type.clone(),
         Style::new().fg(Color::Magenta),
     ));
+    let status = status_of(project, it);
+    if let Some(st) = &status {
+        head.push(Span::styled(" · ", faint));
+        head.push(Span::styled(st.clone(), Style::new().fg(Color::Green)));
+    }
     if it.obsolete {
         head.push(Span::styled("  obsolete", Style::new().fg(Color::Yellow)));
     }
@@ -410,20 +510,24 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
         it.title.clone(),
         Style::new().add_modifier(Modifier::BOLD),
     )));
-    lines.push(Line::styled(it.id.clone(), Style::new().fg(Color::Yellow)));
-    lines.push(Line::styled(
-        it.location(),
-        Style::new().fg(Color::DarkGray),
-    ));
     if let Some(p) = &sum.project {
         lines.push(Line::styled(
             format!("in project {p} (read-only here)"),
             Style::new().fg(Color::Yellow),
         ));
     }
-    for (k, v) in &it.fields {
+    // The other fields: the key and the status are in the heading already.
+    let def = project.model.item_type(&it.item_type);
+    let shown = |name: &str| {
+        let f = def.and_then(|d: &tyr_core::model::ItemType| d.field(name));
+        let is_key = f.is_some_and(|f| f.unique) && sum.key.is_some();
+        let is_status =
+            status.is_some() && status_field(project, &it.item_type).as_deref() == Some(name);
+        !is_key && !is_status
+    };
+    for (k, v) in it.fields.iter().filter(|(k, _)| shown(k)) {
         lines.push(Line::from(vec![
-            Span::styled(format!("{k}: "), Style::new().fg(Color::DarkGray)),
+            Span::styled(format!("{k}: "), faint),
             Span::raw(value_text(v)),
         ]));
     }
@@ -444,19 +548,61 @@ fn draw_data(f: &mut Frame, app: &App, area: Rect) {
         Some(v) => format!("rendered {}", v.name()),
         None => "plain text".to_string(),
     };
+    let faint = Style::new().fg(Color::DarkGray);
+    // Where the item is and its id: needed now and then, so out of the item pane's way.
     let title = Line::from(vec![
-        Span::raw(format!(" {}  ", it.file)),
-        Span::styled(format!("{mode} (v) "), Style::new().fg(Color::DarkGray)),
+        Span::raw(format!(" {}:{}  ", it.file, it.line)),
+        Span::styled(
+            format!("{}  ", it.short_id()),
+            Style::new().fg(Color::Yellow),
+        ),
+        Span::styled(format!("{mode} (v) "), faint),
     ]);
     let b = block(title, false);
     let inner = b.inner(area);
-    let para = match view {
+    let width = inner.width.max(1) as usize;
+    let (para, total) = match view {
         // A visualization wraps to the width itself (hanging indents, tables).
-        Some(v) => Paragraph::new(v.render(&it.data, inner.width)),
-        // Plain text: exactly as tyr read it.
-        None => Paragraph::new(it.data.clone()).wrap(Wrap { trim: false }),
+        Some(v) => {
+            let lines = v.render(&it.data, inner.width);
+            let n = lines.len();
+            (Paragraph::new(lines), n)
+        }
+        // Plain text: exactly as tyr read it. Its height is estimated from the width.
+        None => {
+            let n = it
+                .data
+                .lines()
+                .map(|l| l.chars().count().div_ceil(width).max(1))
+                .sum();
+            (
+                Paragraph::new(it.data.clone()).wrap(Wrap { trim: false }),
+                n,
+            )
+        }
     };
-    f.render_widget(para.scroll((app.scroll, 0)).block(b), area);
+    let height = inner.height as usize;
+    let max = total.saturating_sub(height);
+    app.text_max.set(max as u16);
+    let top = (app.scroll as usize).min(max);
+    // Say so when the text does not fit: which lines are shown, and where there is more.
+    let b = if total > height {
+        let more = match (top > 0, top < max) {
+            (true, true) => "↑↓",
+            (true, false) => "↑",
+            (false, _) => "↓",
+        };
+        b.title_bottom(
+            Line::styled(
+                format!(" {}–{} of {total} {more} pgup/pgdn ", top + 1, top + height),
+                faint,
+            )
+            .right_aligned(),
+        )
+    } else {
+        b
+    };
+    f.render_widget(para.scroll((top as u16, 0)).block(b), area);
 }
 
 /// `2026-12-03  1019174a  summary  author`, or the row of changes not committed yet.
@@ -652,79 +798,88 @@ fn draw_diff(f: &mut Frame, v: &DiffView, area: Rect) {
 }
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
+    let width = area.width as usize;
+    let vcs = app.ws.project().model.vcs.is_some();
     let line = if !app.status.is_empty() {
         Line::styled(format!(" {}", app.status), Style::new().fg(Color::Yellow))
     } else if app.diff_view().is_some() {
-        key_hints(&[
-            ("↑↓", "scroll"),
-            ("n p", "next/previous change"),
-            ("< >", "older/newer version"),
-            ("s", "side by side/inline"),
-            ("w", "whitespace"),
-            ("f l t", "fields/links/text"),
-            ("?", "help"),
-            ("esc", "back"),
-            ("q", "quit"),
-        ])
+        key_hints(
+            &[
+                ("↑↓", "scroll"),
+                ("n p", "next/prev change"),
+                ("< >", "older/newer"),
+                ("s", "side by side/inline"),
+                ("esc", "back"),
+            ],
+            width,
+        )
     } else if let Some(v) = app.log_view() {
-        let other = match v.subject {
-            Subject::Item(_) => "all items",
-            Subject::Project => "this item",
+        let keys: &[(&str, &str)] = match v.subject {
+            Subject::Item(_) => &[
+                ("↑↓", "select"),
+                ("enter", "diff"),
+                ("space", "mark two to compare"),
+                ("tab", "all items"),
+                ("esc", "back"),
+            ],
+            Subject::Project => &[
+                ("↑↓", "select"),
+                ("→", "items"),
+                ("enter", "go to item"),
+                ("d", "diff"),
+                ("tab", "this item"),
+                ("esc", "back"),
+            ],
         };
-        let mut keys = vec![("↑↓", "select"), ("tab", other)];
-        if v.subject == Subject::Project {
-            keys.push(("→", "items"));
-            keys.push(("enter", "go to item"));
-            keys.push(("d", "diff of item"));
-        } else {
-            keys.push(("enter", "diff"));
-            keys.push(("space", "mark two versions"));
-        }
-        if v.more {
-            keys.push(("↓ at end", "older commits"));
-        }
-        keys.extend([("?", "help"), ("esc", "back")]);
-        key_hints(&keys)
+        key_hints(keys, width)
     } else if app.pane == Pane::Tree && app.tree.visible {
-        key_hints(&[
-            ("↑↓", "move"),
-            ("←→", "fold/unfold"),
-            ("enter", "toggle"),
-            ("m", "trace/files"),
-            ("f", "filter"),
-            ("o", "obsolete"),
-            ("tab", "pane"),
-            ("t", "hide tree"),
-            ("/", "search"),
-            ("?", "help"),
-            ("q", "quit"),
-        ])
+        key_hints(
+            &[
+                ("↑↓", "move"),
+                ("←→", "fold"),
+                ("/", "search"),
+                ("f", "filter"),
+                ("m", "trace/files"),
+                ("tab", "links"),
+                ("q", "quit"),
+            ],
+            width,
+        )
     } else {
-        let keys = [
-            ("↑↓", "select"),
+        // The most used first; history only where there is any.
+        let mut keys = vec![
             ("←→", "walk"),
-            ("tab", "pane"),
-            ("⌫", "back"),
             ("/", "search"),
-            ("?", "help"),
-            ("f", "filter"),
             ("a", "link"),
-            ("c", "child"),
-            ("n", "sibling"),
-            ("e", "edit"),
-            ("s", "split"),
-            ("t", "tree"),
-            ("v", "plain/rendered"),
-            ("q", "quit"),
+            ("c", "new child"),
         ];
-        key_hints(&keys)
+        if vcs {
+            keys.extend([("L", "log"), ("d", "diff")]);
+        }
+        keys.extend([("e", "edit"), ("t", "tree"), ("q", "quit")]);
+        key_hints(&keys, width)
     };
     f.render_widget(Paragraph::new(line), area);
 }
 
-fn key_hints(keys: &[(&str, &str)]) -> Line<'static> {
+/// Key hints in the order given, as many as fit in `width`, always ending in `? help` so
+/// that the rest can be found.
+fn key_hints(keys: &[(&str, &str)], width: usize) -> Line<'static> {
+    let len = |k: &str, d: &str| k.chars().count() + d.chars().count() + 3;
+    let help = len("?", "help");
+    let mut room = width.saturating_sub(1 + help);
+    let mut shown: Vec<(&str, &str)> = Vec::new();
+    for &(k, d) in keys {
+        let n = len(k, d);
+        if n > room {
+            break;
+        }
+        room -= n;
+        shown.push((k, d));
+    }
+    shown.push(("?", "help"));
     let mut spans = vec![Span::raw(" ")];
-    for (k, d) in keys {
+    for (k, d) in shown {
         spans.push(Span::styled(
             k.to_string(),
             Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
@@ -821,9 +976,11 @@ fn draw_input(
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(b), r);
 }
 
-fn draw_help(f: &mut Frame, area: Rect, scroll: u16) {
-    let text = "\
-Browse
+/// The help's sections: a heading, and its lines.
+const HELP: &[(&str, &str)] = &[
+    (
+        "Browse",
+        "\
   ↑ ↓  k j      select in the active pane
   tab           next pane: tree, upstream, downstream (shift+tab: back)
   ← →  h l      walk to the selected upstream / downstream item
@@ -831,21 +988,28 @@ Browse
   backspace     back to the previous item
   pgup pgdn     scroll the text
   v             show the text rendered (Markdown) or plain
-
-Tree (left pane)
+  esc q         back one level; q quits when browsing",
+    ),
+    (
+        "Tree (left pane)",
+        "\
   t             show / hide the tree
   ← →  h l      fold / unfold; on a folded row ← goes to the parent
   enter space   fold or unfold
   g G           first / last row
   m             tree by trace (top-level items first) or by files
-  o             show / hide obsolete items (here, in the lists and in search)
-
-Filter (CEL query, as in tyr list)
+  o             show / hide obsolete items (here, in the lists and in search)",
+    ),
+    (
+        "Filter (CEL query, as in tyr list)",
+        "\
   f             filter the tree, e.g. type == \"sw-req\" && status == \"draft\";
                 matches keep the items above them as dimmed context
-  F             clear the filter
-
-Actions
+  F             clear the filter",
+    ),
+    (
+        "Actions",
+        "\
   /             fuzzy search all items
   a             add a link from this item
   c             create a new item downstream of this one
@@ -853,19 +1017,22 @@ Actions
   e             open the item in your editor at its line (tyr config)
   s             switch between horizontal and vertical split
   r             rescan files
-  P             show the external projects and whether they are available
-  q             quit
-
-History (needs vcs: in the model)
+  P             show the external projects and whether they are available",
+    ),
+    (
+        "History (needs vcs: in the model)",
+        "\
   L             log of the focused item: the commits that changed it
   tab           in the log: switch between this item and all items
   enter d       in the log of an item: what the selected commit changed in it
   space         in the log of an item: mark a version; on a second one, compare the two
   → enter       in the log of all items: to the commit's items, and to an item
   d             in the log of all items: what the commit changed in the selected item
-  esc           leave the log
-
-Diff (needs vcs: in the model)
+  esc q         leave the log",
+    ),
+    (
+        "Diff (needs vcs: in the model)",
+        "\
   d             what changed in the focused item: its uncommitted changes, else the
                 last commit that changed it
   s             old and new side by side, or inline
@@ -873,20 +1040,52 @@ Diff (needs vcs: in the model)
   < >           the next older / newer version of the item
   w             ignore changes in whitespace only
   f l t         hide or show fields, links, text
-  esc           back to where the diff was opened
+  esc q         back to where the diff was opened",
+    ),
+    (
+        "About the panes",
+        "\
+  Items of external projects are marked ↗ and [project id]. They can be walked to,
+  searched, linked to and opened in the editor, but not changed from here.
+  Upstream and downstream follow each link type's direction in the model.
+  → means the link is written in this item, ← that it is written in the other.
+  The status shown beside an item is its field called status, when it has one.",
+    ),
+];
 
-Items of external projects are marked ↗ and [project id]. They can be walked to, searched,
-linked to and opened in the editor, but not changed from here.
+/// The help text, with the section of the view it was opened from first.
+pub fn help_text(first: &str) -> String {
+    let mut sections: Vec<&(&str, &str)> = HELP.iter().collect();
+    if let Some(i) = sections.iter().position(|(h, _)| h.starts_with(first)) {
+        let s = sections.remove(i);
+        sections.insert(0, s);
+    }
+    let mut out = String::new();
+    for (h, body) in sections {
+        out.push_str(&format!("{h}\n{body}\n\n"));
+    }
+    out.push_str("↑ ↓ scroll this help; any other key closes it");
+    out
+}
 
-Upstream and downstream follow each link type's direction in the model.
-→ means the link is written in this item, ← that it is written in the other.
-
-↑ ↓ scroll this help; any other key closes it";
+fn draw_help(f: &mut Frame, app: &App, area: Rect) {
+    let first = if app.diff_view().is_some() {
+        "Diff"
+    } else if app.log_view().is_some() {
+        "History"
+    } else if app.pane == Pane::Tree && app.tree.visible {
+        "Tree"
+    } else {
+        "Browse"
+    };
+    let text = help_text(first);
     let r = popup(area, 84, 60);
     f.render_widget(Clear, r);
     // Never scroll past the last line.
     let lines = text.lines().count() as u16;
-    let scroll = scroll.min(lines.saturating_sub(r.height.saturating_sub(2)));
+    let scroll = app
+        .help_scroll
+        .min(lines.saturating_sub(r.height.saturating_sub(2)));
     f.render_widget(
         Paragraph::new(text)
             .scroll((scroll, 0))

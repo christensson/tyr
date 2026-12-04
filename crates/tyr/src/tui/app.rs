@@ -197,6 +197,10 @@ pub struct App {
     pub scope_paths: Vec<String>,
     /// The TUI was started on an item the user named.
     started_on_item: bool,
+    /// How far the text pane can scroll, as last drawn.
+    pub text_max: std::cell::Cell<u16>,
+    /// The layout for the terminal's width has been chosen (see [`App::fit`]).
+    fitted: bool,
     /// How far the help is scrolled.
     pub help_scroll: u16,
     /// The view the help was opened over.
@@ -273,6 +277,8 @@ impl App {
             filter_history: Vec::new(),
             scope_paths: Vec::new(),
             started_on_item: start.is_some(),
+            text_max: std::cell::Cell::new(0),
+            fitted: false,
             help_scroll: 0,
             under_help: None,
         };
@@ -541,8 +547,12 @@ impl App {
                 Some(id) => self.focus_id(&id, false),
                 None => self.status = "no earlier item".into(),
             },
-            KeyCode::PageDown => self.scroll = self.scroll.saturating_add(10),
-            KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(10),
+            KeyCode::PageDown => {
+                self.scroll = self.scroll.saturating_add(10).min(self.text_max.get())
+            }
+            KeyCode::PageUp => {
+                self.scroll = self.scroll.min(self.text_max.get()).saturating_sub(10)
+            }
             KeyCode::Char('s') => {
                 self.split = match self.split {
                     Split::Horizontal => Split::Vertical,
@@ -629,6 +639,25 @@ impl App {
         self.set_focus_ref(f, false);
     }
 
+    /// Choose the layout for a terminal `width` columns wide, once, before the first draw:
+    /// under 120 columns the tree starts hidden, under 80 the split is vertical. The user's
+    /// own choices (t, s) are not overridden afterwards.
+    pub fn fit(&mut self, width: u16) {
+        if self.fitted {
+            return;
+        }
+        self.fitted = true;
+        if width < 120 {
+            self.tree.visible = false;
+            if self.pane == Pane::Tree {
+                self.pane = Pane::Lists;
+            }
+        }
+        if width < 80 {
+            self.split = Split::Vertical;
+        }
+    }
+
     /// The log view, when it is shown (also under the help).
     pub fn log_view(&self) -> Option<&LogView> {
         match (&self.mode, &self.under_help) {
@@ -698,9 +727,8 @@ impl App {
         self.status.clear();
         let page = 10;
         match key.code {
-            KeyCode::Char('q') => return Action::Quit,
-            KeyCode::Esc => {
-                // Back to where the diff was opened from.
+            // Back to where the diff was opened from; `q` quits only from browsing.
+            KeyCode::Esc | KeyCode::Char('q') => {
                 if let Some(log) = v.back.take() {
                     self.mode = Mode::Log(*log);
                 }

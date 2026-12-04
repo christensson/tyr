@@ -275,3 +275,16 @@ As a reviewer of requirements, I need to see what changed in an item between two
 <tyr-field name="key">STK-21</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3d28c959-d035-4f38-bca1-cc1893d9ed6b" type="stakeholder-req" priority="should">
+```
+
+### Everyday work within reach in the terminal UI
+
+As a requirements engineer, I need the tasks I do every day to be found in the terminal UI without reading the manual, and the screen to stay readable on a small terminal, so that I work in it instead of beside it.
+
+```xml tyr
+<tyr-field name="key">STK-22</tyr-field>
+</tyr-item>
+```
