@@ -584,6 +584,77 @@ impl Model {
             });
         }
 
+        // Layouts of the document view.
+        let mut layouts: Vec<DocLayout> = Vec::new();
+        for l in raw.layouts {
+            let what = format!("layouts '{}'", l.name);
+            if !is_name(&l.name) {
+                bail!(
+                    Model,
+                    "{what}: not a valid name (letters, digits, '_', '-', '.')"
+                );
+            }
+            if layouts.iter().any(|x| x.name == l.name) {
+                bail!(Model, "{what}: defined twice");
+            }
+            let paths = l.paths.into_vec();
+            let path_set = if paths.is_empty() {
+                None
+            } else {
+                let mut b = GlobSetBuilder::new();
+                for p in &paths {
+                    b.add(Glob::new(p).map_err(|e| err!(Model, "{what}: invalid path glob: {e}"))?);
+                }
+                Some(b.build().map_err(|e| err!(Model, "{what}: {e}"))?)
+            };
+            let mut by_type = BTreeMap::new();
+            for (ty, r) in l.items {
+                let types: Vec<&ItemType> = if ty == "*" {
+                    items.iter().collect()
+                } else {
+                    match items.iter().find(|i| i.name == ty) {
+                        Some(i) => vec![i],
+                        None => bail!(Model, "{what}: unknown item type '{ty}'"),
+                    }
+                };
+                for (place, names) in [
+                    ("left", &r.left),
+                    ("right", &r.right),
+                    ("before", &r.before),
+                    ("after", &r.after),
+                ] {
+                    for n in names {
+                        if !types.iter().any(|t| t.field(n).is_some()) {
+                            bail!(
+                                Model,
+                                "{what}: {ty}: {place}: '{n}' is not a field of {}",
+                                if ty == "*" {
+                                    "any item type".to_string()
+                                } else {
+                                    format!("'{ty}'")
+                                }
+                            );
+                        }
+                    }
+                }
+                by_type.insert(
+                    ty,
+                    ItemLayout {
+                        left: r.left,
+                        right: r.right,
+                        before: r.before,
+                        after: r.after,
+                    },
+                );
+            }
+            layouts.push(DocLayout {
+                name: l.name,
+                paths,
+                path_set,
+                items: by_type,
+            });
+        }
+
         let vcs = match raw.vcs.as_deref() {
             None => None,
             Some(v) => crate::vcs::VcsKind::parse(v.trim()).map_err(|e| err!(Model, "vcs: {e}"))?,
@@ -599,6 +670,7 @@ impl Model {
             files,
             items,
             links,
+            layouts,
         })
     }
 }

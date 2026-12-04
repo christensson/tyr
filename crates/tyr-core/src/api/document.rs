@@ -1,0 +1,247 @@
+//! A file read as a document: the text outside items and the items, in file order, without
+//! any tyr tag, and the layout the document view shows its items with.
+
+use crate::formats::Views;
+use crate::model::LayoutChoice;
+use crate::scan::{LineIndex, Project};
+use crate::{Result, bail};
+
+/// One file as a document.
+#[derive(Debug, Clone)]
+pub struct Document {
+    /// Project-relative path.
+    pub file: String,
+    /// The layout its items are shown with, and why.
+    pub layout: LayoutChoice,
+    /// Whether the file is Markdown (else the text outside items is code).
+    pub markdown: bool,
+    pub parts: Vec<Part>,
+}
+
+/// A part of a document, in file order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    /// Text outside every item, with the tags (and the blocks holding them) taken out. Its
+    /// first line is line `line` of the file (1-based).
+    Text { line: usize, text: String },
+    /// An item, by its index in the project's items.
+    Item { index: usize },
+}
+
+/// The document of `file` (project-relative) of `project`, read from disk.
+pub fn document(project: &Project, file: &str) -> Result<Document> {
+    let model = &project.model;
+    let path = model.root.join(file);
+    let Some(ft) = model.file_type_for(&path) else {
+        bail!(NotFound, "'{file}' is not a file type the model reads");
+    };
+    let text = match crate::scan::read_text(&path) {
+        Ok(Some(t)) => t,
+        Ok(None) => bail!(InvalidInput, "'{file}' is not valid UTF-8"),
+        Err(e) => bail!(NotFound, "cannot read '{file}': {e}"),
+    };
+    let views = ft.format.views(&text);
+    let Some(scan) = crate::scan::scan_text(model, &path, file, &text) else {
+        bail!(NotFound, "'{file}' is not a file type the model reads");
+    };
+    let idx = LineIndex::new(&text);
+    let line_of = |offset: usize| idx.pos(&text, offset).0;
+    let lines: Vec<&str> = text.lines().collect();
+    // What each line holds: None for text, Some(Some(k)) for item k, Some(None) for a tag
+    // that is no item's (the document's `<tyr-doc>`).
+    let mut owner: Vec<Option<Option<usize>>> = vec![None; lines.len() + 1];
+    let mut mark = |from: usize, to: usize, who: Option<usize>| {
+        for o in owner
+            .iter_mut()
+            .take(to.min(lines.len()) + 1)
+            .skip(from.max(1))
+        {
+            if o.is_none() {
+                *o = Some(who);
+            }
+        }
+    };
+    for raw in &scan.raw {
+        let line = line_of(raw.open.start);
+        let Some(index) = project
+            .items
+            .iter()
+            .position(|it| it.file == file && it.line == line)
+        else {
+            continue;
+        };
+        let end = raw.close.as_ref().map_or(raw.body.end, |c| c.end);
+        let (from, to) = widen(&views, &text, raw.open.start, end.max(raw.open.end));
+        mark(line_of(from), line_of(to), Some(index));
+    }
+    if let Some(doc) = &scan.doc {
+        let (from, to) = widen(&views, &text, doc.span.start, doc.span.end);
+        mark(line_of(from), line_of(to), None);
+    }
+    let mut parts = Vec::new();
+    let mut pending: Vec<(usize, &str)> = Vec::new();
+    let flush = |pending: &mut Vec<(usize, &str)>, parts: &mut Vec<Part>| {
+        let first = pending.iter().position(|(_, l)| !l.trim().is_empty());
+        let last = pending.iter().rposition(|(_, l)| !l.trim().is_empty());
+        if let (Some(a), Some(b)) = (first, last) {
+            parts.push(Part::Text {
+                line: pending[a].0,
+                text: pending[a..=b]
+                    .iter()
+                    .map(|(_, l)| *l)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            });
+        }
+        pending.clear();
+    };
+    let mut last_item = None;
+    for (k, l) in lines.iter().enumerate() {
+        let n = k + 1;
+        match owner[n] {
+            None => pending.push((n, l)),
+            Some(Some(i)) => {
+                flush(&mut pending, &mut parts);
+                if last_item != Some(i) {
+                    parts.push(Part::Item { index: i });
+                    last_item = Some(i);
+                }
+            }
+            Some(None) => flush(&mut pending, &mut parts),
+        }
+    }
+    flush(&mut pending, &mut parts);
+    Ok(Document {
+        file: file.to_string(),
+        layout: model.layout_choice(file, scan.doc.as_ref().and_then(|d| d.layout.as_deref())),
+        markdown: ft.is_markdown(),
+        parts,
+    })
+}
+
+/// The range `start..end` widened to the fence lines of the tag blocks it starts and ends
+/// in, so that a block's fences go with its tags.
+fn widen(views: &Views, text: &str, start: usize, end: usize) -> (usize, usize) {
+    let block = |o: usize| views.tag_blocks.iter().find(|b| b.contains(&o)).cloned();
+    let from = match block(start) {
+        // The opening fence is the line before the block's content.
+        Some(b) => text[..b.start.saturating_sub(1)]
+            .rfind('\n')
+            .map_or(0, |p| p + 1),
+        None => start,
+    };
+    let to = match block(end.saturating_sub(1)) {
+        // The closing fence is the line at the block's end.
+        Some(b) if b.end < text.len() => b.end,
+        Some(_) => text.len().saturating_sub(1),
+        None => end.saturating_sub(1),
+    };
+    (from, to.max(from))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project(files: &[(&str, &str)], model: &str) -> (tempfile::TempDir, Project) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+        for (f, t) in files {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        }
+        let p = Project::load(d.path()).unwrap();
+        (d, p)
+    }
+
+    const MODEL: &str = "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: status, type: {type: enum, values: [draft, done]}}\nlayouts:\n  - name: spec\n    paths: [specs/**]\n    items:\n      req: {left: [key], after: [status]}\n  - name: other\n    items:\n      \"*\": {right: [key]}\n";
+
+    const DOC: &str = "# Spec\n\nIntro text.\n\n```xml tyr\n<tyr-doc layout=\"other\"/>\n```\n\n## Part\n\n```xml tyr\n<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\" key=\"R-1\">\n```\n\n### First\n\nThe system shall work.\n\n```xml tyr\n</tyr-item>\n```\n\nBetween.\n\n<tyr-item id=\"22222222-2222-4222-8222-222222222222\" type=\"req\" key=\"R-2\">\n\n### Second\n\n</tyr-item>\n\nEnd.\n";
+
+    /// <tyr-item id="5f0e8a3e-6b8c-4f5e-9a51-2d7f3c1b9e40" type="unittest">
+    /// A document is its text outside items and its items, in file order, with no tag, no
+    /// tag block and no `<tyr-doc>` left; its layout is the one its tag names, else the
+    /// first whose paths match, else the built-in one.
+    /// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"/>
+    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
+    /// </tyr-item>
+    #[test]
+    fn parts_and_layout() {
+        let (_d, p) = project(
+            &[
+                ("specs/a.md", DOC),
+                (
+                    "other/b.md",
+                    &DOC.replace("```xml tyr\n<tyr-doc layout=\"other\"/>\n```\n\n", ""),
+                ),
+            ],
+            MODEL,
+        );
+        let d = document(&p, "specs/a.md").unwrap();
+        assert_eq!(d.layout, LayoutChoice::Tag("other".into()));
+        assert!(d.markdown);
+        let shown: Vec<String> = d
+            .parts
+            .iter()
+            .map(|x| match x {
+                Part::Text { line, text } => format!("{line}: {text}"),
+                Part::Item { index } => format!("item {}", p.items[*index].fields["key"]),
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "1: # Spec\n\nIntro text.",
+                "9: ## Part",
+                "item \"R-1\"",
+                "23: Between.",
+                "item \"R-2\"",
+                "31: End."
+            ]
+        );
+        let all = format!("{shown:?}");
+        assert!(!all.contains("tyr-") && !all.contains("```"), "{all}");
+
+        // Without a tag: the paths decide; elsewhere: the built-in layout.
+        let (_d, p) = project(
+            &[
+                (
+                    "specs/a.md",
+                    &DOC.replace("```xml tyr\n<tyr-doc layout=\"other\"/>\n```\n\n", ""),
+                ),
+                ("other/b.md", "Text.\n"),
+            ],
+            MODEL,
+        );
+        assert_eq!(
+            document(&p, "specs/a.md").unwrap().layout,
+            LayoutChoice::Paths("spec".into())
+        );
+        let b = document(&p, "other/b.md").unwrap();
+        assert_eq!(b.layout, LayoutChoice::Builtin);
+        assert_eq!(
+            b.parts,
+            [Part::Text {
+                line: 1,
+                text: "Text.".into()
+            }]
+        );
+        assert!(document(&p, "missing.md").is_err());
+
+        // The rules for an item type under each choice.
+        let m = &p.model;
+        let spec = m.item_layout(&LayoutChoice::Paths("spec".into()), "req");
+        assert_eq!(
+            (spec.left, spec.after),
+            (vec!["key".to_string()], vec!["status".to_string()])
+        );
+        let other = m.item_layout(&LayoutChoice::Tag("other".into()), "req");
+        assert_eq!(other.right, ["key"]);
+        let builtin = m.item_layout(&LayoutChoice::Builtin, "req");
+        assert_eq!(
+            (builtin.left, builtin.right),
+            (vec!["key".to_string()], vec!["status".to_string()])
+        );
+    }
+}

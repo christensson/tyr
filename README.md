@@ -288,6 +288,16 @@ links:
     require_incoming: true # every sw_req and sys_req needs at least one incoming verifies link
   - name: relates          # no from/to: allowed between any two items
     direction: down
+
+layouts:                   # optional: how the TUI's document view (4) shows items
+  - name: sw-spec
+    paths: [requirements/software/**]  # the default for documents here
+    items:                 # by item type; "*" for any other type
+      sw_req:
+        left: [key]        # left margin, first line
+        right: [status]    # right edge, first line
+        before: []         # a line above the item's text
+        after: [priority]  # a line below it
 ```
 
 **Links.** A field of type `url` points to a web page, such as the standard an item follows.
@@ -308,6 +318,20 @@ when there is no title) and opens the address in your browser with `u` or a clic
 item's text (multi-line mode; group `title`, else the first group) or, on item types, from
 a field: `title: {regex: '@brief\s+(.+)'}`, `title: {field: name}`. The item type's
 setting wins; when it finds nothing, the first heading or line is used.
+
+**Layouts.** The document view shows a file as a document, with each item's fields
+beside it as its layout says. A document names its layout with a `<tyr-doc>` tag, in a
+block of its own outside every item:
+
+````markdown
+```xml tyr
+<tyr-doc layout="sw-spec"/>
+```
+````
+
+Without one, the first layout whose `paths` match the file applies, else a built-in one:
+the item's key on the left and its status on the right. `tyr check` reports a layout the
+model does not define (`unknown-layout`) and a misplaced tag (`misplaced-doc-tag`).
 
 Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and `obsolete` are
 reserved.

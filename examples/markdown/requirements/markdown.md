@@ -2,7 +2,12 @@
 
 This specification describes how tyr shows the text of requirements written in Markdown.
 Each requirement is written in the syntax it describes. Open it with `tyr tui` to see
-every one rendered, and press `v` to compare with the text as written.
+every one rendered, and press `v` to compare with the text as written. Press `4` to read it
+as a document, with each requirement's key, status and reference beside it.
+
+```xml tyr
+<tyr-doc layout="spec"/>
+```
 
 ```xml tyr
 <tyr-item id="0fd83804-3dd4-490e-8ed1-b7bf01ecb808" type="md_req" status="approved">

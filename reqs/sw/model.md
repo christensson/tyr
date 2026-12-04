@@ -85,3 +85,18 @@ The model shall offer a field type `url` for a link to a web page, written as `t
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="5a3e391c-1d42-4539-882e-a48699479e60" type="sw-req" status="implemented">
+```
+
+### Layouts of the document view
+
+The model shall accept `layouts:`, each with a unique name, optional `paths` globs, and by item type (or `"*"` for any other type) the fields to show in the left margin, at the right edge, before and after an item in the document view. The model shall refuse an unknown item type, a field the type (or, for `"*"`, any type) does not have, and an invalid glob. A document uses the layout its `<tyr-doc>` names, else the first whose paths match it, else a built-in one: the key on the left and the status on the right. `tyr model` shall list the layouts.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-7</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

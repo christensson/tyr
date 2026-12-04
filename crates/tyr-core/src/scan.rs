@@ -137,6 +137,8 @@ impl LineIndex {
 pub struct FileScan {
     pub items: Vec<Item>,
     pub raw: Vec<RawItem>,
+    /// The document's `<tyr-doc>` tag, if it has one.
+    pub doc: Option<crate::parse::RawDoc>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -317,7 +319,8 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         }
     }
     // Only tags belong in an `xml tyr` block: report the first other text in each.
-    let tags: Vec<Range<usize>> = parsed.items.iter().flat_map(|r| r.tag_spans()).collect();
+    let mut tags: Vec<Range<usize>> = parsed.items.iter().flat_map(|r| r.tag_spans()).collect();
+    tags.extend(parsed.doc.iter().map(|d| d.span.clone()));
     for block in &views.tag_blocks {
         let mut pos = block.start;
         let stray = loop {
@@ -346,9 +349,46 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             });
         }
     }
+    if let Some(doc) = &parsed.doc {
+        let (line, col) = idx.pos(text, doc.span.start);
+        let problem = match doc.layout.as_deref() {
+            None => Some((
+                Code::MisplacedDocTag,
+                "<tyr-doc> needs layout=\"…\", the layout of the document view it uses".to_string(),
+            )),
+            Some(l) if model.layout(l).is_none() => Some((
+                Code::UnknownLayout,
+                if model.layouts.is_empty() {
+                    format!("layout '{l}' is not defined: the model has no layouts")
+                } else {
+                    format!(
+                        "layout '{l}' is not defined (the model has: {})",
+                        model
+                            .layouts
+                            .iter()
+                            .map(|x| x.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                },
+            )),
+            Some(_) => None,
+        };
+        if let Some((code, message)) = problem {
+            diagnostics.push(Diagnostic {
+                file: rel.to_string(),
+                line,
+                col,
+                severity: Severity::Error,
+                code,
+                message,
+            });
+        }
+    }
     Some(FileScan {
         items,
         raw: parsed.items,
+        doc: parsed.doc,
         diagnostics,
     })
 }

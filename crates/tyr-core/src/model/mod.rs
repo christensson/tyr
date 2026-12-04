@@ -477,6 +477,63 @@ pub struct Model {
     pub links: Vec<LinkRule>,
     /// The version control `impact` and `log` use; `None` without one (see [`crate::vcs`]).
     pub vcs: Option<crate::vcs::VcsKind>,
+    /// How the document view shows items (`layouts:`), in model order.
+    pub layouts: Vec<DocLayout>,
+}
+
+/// Where the document view shows an item's fields: in the left margin and at the right
+/// edge of its first line, and on a line before and after its text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItemLayout {
+    pub left: Vec<String>,
+    pub right: Vec<String>,
+    pub before: Vec<String>,
+    pub after: Vec<String>,
+}
+
+/// A named set of [`ItemLayout`]s by item type (`layouts:` in the model). A document picks
+/// one with `<tyr-doc layout="…"/>`; otherwise the first whose `paths` match it applies.
+#[derive(Debug, Clone)]
+pub struct DocLayout {
+    pub name: String,
+    pub paths: Vec<String>,
+    path_set: Option<GlobSet>,
+    /// By item type; `"*"` for any type not listed.
+    pub items: BTreeMap<String, ItemLayout>,
+}
+
+impl DocLayout {
+    /// Whether this layout is the default for the project-relative `file`.
+    pub fn applies_to(&self, file: &str) -> bool {
+        self.path_set.as_ref().is_some_and(|set| set.is_match(file))
+    }
+
+    /// The rules for an item type: its own, else those for `"*"`.
+    pub fn for_type(&self, item_type: &str) -> Option<&ItemLayout> {
+        self.items.get(item_type).or_else(|| self.items.get("*"))
+    }
+}
+
+/// Which layout a document uses, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LayoutChoice {
+    /// Named by the document's `<tyr-doc layout="…"/>`.
+    Tag(String),
+    /// The first layout whose `paths` match the document.
+    Paths(String),
+    /// None applies: the built-in one.
+    Builtin,
+}
+
+impl LayoutChoice {
+    /// The layout's name and where it comes from, for display: `sw-spec (tyr-doc)`.
+    pub fn describe(&self) -> String {
+        match self {
+            LayoutChoice::Tag(n) => format!("{n} (tyr-doc)"),
+            LayoutChoice::Paths(n) => format!("{n} (paths)"),
+            LayoutChoice::Builtin => "default layout".into(),
+        }
+    }
 }
 
 mod describe;
@@ -487,6 +544,53 @@ mod validate;
 pub use starter::{STARTER_MODEL, starter_model};
 
 impl Model {
+    pub fn layout(&self, name: &str) -> Option<&DocLayout> {
+        self.layouts.iter().find(|l| l.name == name)
+    }
+
+    /// The layout of a document: the one its tag names (if the model has it), else the
+    /// first whose paths match the file, else the built-in one.
+    pub fn layout_choice(&self, file: &str, tag: Option<&str>) -> LayoutChoice {
+        if let Some(t) = tag
+            && self.layout(t).is_some()
+        {
+            return LayoutChoice::Tag(t.to_string());
+        }
+        match self.layouts.iter().find(|l| l.applies_to(file)) {
+            Some(l) => LayoutChoice::Paths(l.name.clone()),
+            None => LayoutChoice::Builtin,
+        }
+    }
+
+    /// Where the document view shows the fields of an item type under a layout: the
+    /// layout's rules for the type (or for `"*"`), else the built-in ones: the type's
+    /// first unique field (its key) on the left, `status` on the right if it has one.
+    pub fn item_layout(&self, choice: &LayoutChoice, item_type: &str) -> ItemLayout {
+        let named = match choice {
+            LayoutChoice::Tag(n) | LayoutChoice::Paths(n) => self.layout(n),
+            LayoutChoice::Builtin => None,
+        };
+        if let Some(l) = named.and_then(|l| l.for_type(item_type)) {
+            return l.clone();
+        }
+        let Some(def) = self.item_type(item_type) else {
+            return ItemLayout::default();
+        };
+        ItemLayout {
+            left: def
+                .fields
+                .iter()
+                .find(|f| f.unique)
+                .map(|f| vec![f.name.clone()])
+                .unwrap_or_default(),
+            right: def
+                .field("status")
+                .map(|f| vec![f.name.clone()])
+                .unwrap_or_default(),
+            ..ItemLayout::default()
+        }
+    }
+
     /// Walk up from `start` until a model file is found.
     pub fn find(start: &Path) -> Result<PathBuf> {
         let start = std::path::absolute(start)
@@ -640,6 +744,52 @@ mod tests {
 
     fn load(text: &str) -> Result<Model> {
         Model::from_str(text, Path::new("/proj"), Path::new("/proj/tyr-model.yaml"))
+    }
+
+    /// <tyr-item id="f8bbafdb-c634-4b7b-9a89-b0b729c31f65" type="unittest">
+    /// Layouts: an unknown item type, a field no type has for `"*"`, a bad glob and a name
+    /// used twice are refused; paths pick the first matching layout.
+    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
+    /// </tyr-item>
+    #[test]
+    fn layouts() {
+        let base = "items:\n  - name: a\n    fields:\n      - {name: k, type: string}\n";
+        let err = |l: &str| {
+            load(&format!("{base}layouts:\n{l}"))
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(
+            err("  - name: x\n    items:\n      b: {left: [k]}\n")
+                .contains("layouts 'x': unknown item type 'b'")
+        );
+        assert!(
+            err("  - name: x\n    items:\n      \"*\": {after: [z]}\n")
+                .contains("'z' is not a field of any item type")
+        );
+        assert!(err("  - name: x\n    paths: ['a[']\n").contains("invalid path glob"));
+        assert!(err("  - name: x\n  - name: x\n").contains("layouts 'x': defined twice"));
+        assert!(err("  - name: x\n    items:\n      a: {middle: [k]}\n").contains("middle"));
+        let m = load(&format!(
+            "{base}layouts:\n  - name: x\n    paths: [docs/**]\n  - name: y\n    paths: ['**']\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            m.layout_choice("docs/a.md", None),
+            LayoutChoice::Paths("x".into())
+        );
+        assert_eq!(
+            m.layout_choice("b.md", None),
+            LayoutChoice::Paths("y".into())
+        );
+        assert_eq!(
+            m.layout_choice("b.md", Some("x")),
+            LayoutChoice::Tag("x".into())
+        );
+        assert_eq!(
+            m.layout_choice("b.md", Some("nope")),
+            LayoutChoice::Paths("y".into())
+        );
     }
 
     /// <tyr-item id="dfaf4cdd-b44c-4628-8802-ba2d24261903" type="unittest">

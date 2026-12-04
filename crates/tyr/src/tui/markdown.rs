@@ -8,7 +8,7 @@
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use tyr_core::markdown::alert;
+use tyr_core::markdown::{alert, fence, heading};
 use tyr_core::scan::Item;
 
 use super::view::Visualization;
@@ -76,38 +76,6 @@ fn is_rule(line: &str) -> bool {
         && (t.chars().all(|c| c == '-')
             || t.chars().all(|c| c == '*')
             || t.chars().all(|c| c == '_'))
-}
-
-fn heading(line: &str) -> Option<(usize, &str)> {
-    let t = line.trim_start();
-    if line.len() - t.len() > 3 {
-        return None;
-    }
-    let level = t.bytes().take_while(|&b| b == b'#').count();
-    if !(1..=6).contains(&level) {
-        return None;
-    }
-    let rest = &t[level..];
-    if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
-        return None;
-    }
-    // Optional closing hashes.
-    let rest = rest.trim();
-    let rest = rest.trim_end_matches('#').trim_end();
-    Some((level, rest))
-}
-
-fn fence(line: &str) -> Option<(char, usize, &str)> {
-    let t = line.trim_start();
-    if line.len() - t.len() > 3 {
-        return None;
-    }
-    let c = t.chars().next()?;
-    if c != '`' && c != '~' {
-        return None;
-    }
-    let n = t.chars().take_while(|&x| x == c).count();
-    (n >= 3).then(|| (c, n, t[n..].trim()))
 }
 
 fn table_row(line: &str) -> Option<Vec<String>> {

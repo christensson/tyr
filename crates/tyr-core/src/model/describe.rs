@@ -113,6 +113,29 @@ impl Model {
                 flags.join(", ")
             ));
         }
+        if !m.layouts.is_empty() {
+            s.push_str("layouts (document view):\n");
+            for l in &m.layouts {
+                s.push_str(&format!("  {}", l.name));
+                if !l.paths.is_empty() {
+                    s.push_str(&format!("  default under {}", l.paths.join(", ")));
+                }
+                s.push('\n');
+                for (ty, r) in &l.items {
+                    let places: Vec<String> = [
+                        ("left", &r.left),
+                        ("right", &r.right),
+                        ("before", &r.before),
+                        ("after", &r.after),
+                    ]
+                    .iter()
+                    .filter(|(_, v)| !v.is_empty())
+                    .map(|(p, v)| format!("{p}: {}", v.join(", ")))
+                    .collect();
+                    s.push_str(&format!("    {ty}: {}\n", places.join("; ")));
+                }
+            }
+        }
         s.push_str(&format!(
             "Version control: {}\n",
             m.vcs.map_or("none", |v| v.name())
@@ -163,6 +186,13 @@ impl Model {
                     o.insert("show".into(), json!(f.show));
                     v
                 }).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "layouts": self.layouts.iter().map(|l| json!({
+                "name": l.name,
+                "paths": l.paths,
+                "items": l.items.iter().map(|(ty, r)| (ty.clone(), json!({
+                    "left": r.left, "right": r.right, "before": r.before, "after": r.after,
+                }))).collect::<serde_json::Map<String, Value>>(),
             })).collect::<Vec<_>>(),
             "links": self.links.iter().map(|l| json!({
                 "name": l.name,

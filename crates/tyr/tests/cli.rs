@@ -3315,3 +3315,92 @@ fn show_paths() {
         assert!(r.stderr.contains("tyr tui PATH"), "{}", r.stderr);
     }
 }
+
+/// <tyr-item id="373e9f09-285e-4bcf-ad92-d73d9a5d63cb" type="integrationtest">
+/// Layouts of the document view: `tyr model` lists them, `tyr check` reports a
+/// `<tyr-doc>` naming an unknown layout or written in the wrong place, and `check --fix`
+/// leaves a `<tyr-doc>` block as written while it rewrites item tags.
+/// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
+/// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"/>
+/// </tyr-item>
+#[test]
+fn layouts_and_doc_tag() {
+    let d = example();
+    let p = d.path();
+    let model = path(p, "tyr-model.yaml");
+    let m = read(p, "tyr-model.yaml");
+    let r = tyr(p, &["model"]);
+    assert!(
+        r.stdout.contains(
+            "layouts (document view):\n  sw-spec  default under requirements/software/**\n"
+        ),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["model", "--format", "json"]).json();
+    assert_eq!(j["layouts"][0]["items"]["sw_req"]["left"][0], "key", "{j}");
+
+    // A document naming a layout, one naming none the model has, a misplaced tag.
+    let doc = "# Notes\n\n```xml tyr\n<tyr-doc layout=\"sw-spec\"/>\n```\n\nText.\n";
+    std::fs::write(path(p, "requirements/notes.md"), doc).unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains("0 warnings"),
+        "a tag in its block is no stray text: {}",
+        r.stdout
+    );
+    std::fs::write(
+        path(p, "requirements/notes.md"),
+        doc.replace("sw-spec", "nope"),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains("notes.md:4:1: error[unknown-layout]: layout 'nope' is not defined (the model has: sw-spec, sys-spec)"),
+        "{}",
+        r.stdout
+    );
+    std::fs::write(
+        path(p, "requirements/notes.md"),
+        format!("{doc}\n<tyr-doc layout=\"sw-spec\"/>\n<tyr-doc layout=\"sw-spec\" x=\"1\"/>\n"),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(
+        r.stdout.matches("error[misplaced-doc-tag]").count(),
+        2,
+        "{}",
+        r.stdout
+    );
+
+    // Rewriting item tags leaves the document's tag as written.
+    std::fs::write(path(p, "requirements/notes.md"), doc).unwrap();
+    let f = "requirements/system/brake.md";
+    let fenced = read(p, f);
+    let plain: String = fenced
+        .lines()
+        .filter(|l| !matches!(*l, "```xml tyr" | "```"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(path(p, f), format!("{doc}{plain}")).unwrap();
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(
+        r.stdout.contains("rewrote the tags of 2 items"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(read(p, f), format!("{doc}{fenced}"));
+
+    // The model refuses a layout field an item type does not have.
+    std::fs::write(&model, m.replace("left: [key]", "left: [nope]")).unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr
+            .contains("layouts 'sw-spec': sw_req: left: 'nope' is not a field of 'sw_req'"),
+        "{}",
+        r.stderr
+    );
+}

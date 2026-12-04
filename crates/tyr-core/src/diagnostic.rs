@@ -61,6 +61,8 @@ codes! {
     UnterminatedItem = "unterminated-item": "An item has no closing tag.",
     TextInTagBlock = "text-in-tag-block": "An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block.",
     LongTag = "long-tag": "An opening tag has a line longer than its file type's `line_width`; `tyr check --fix` puts each attribute after id and type on a line of its own.",
+    MisplacedDocTag = "misplaced-doc-tag": "A <tyr-doc> is inside an item, written twice in a document, not self-closing, or has an attribute other than layout.",
+    UnknownLayout = "unknown-layout": "A <tyr-doc> names a layout that the model does not define under `layouts`.",
     TagStyle = "tag-style": "An item in Markdown is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it.",
     // Ids and types
     MissingId = "missing-id": "An item has no id; `tyr check --fix` assigns one.",

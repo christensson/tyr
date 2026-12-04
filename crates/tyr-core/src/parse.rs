@@ -104,9 +104,19 @@ pub struct ParseIssue {
     pub message: String,
 }
 
+/// A `<tyr-doc …/>` tag: settings for the document it is written in.
+#[derive(Debug, Clone)]
+pub struct RawDoc {
+    /// The layout of the document view it names (`layout="…"`).
+    pub layout: Option<String>,
+    pub span: Range<usize>,
+}
+
 #[derive(Debug, Default)]
 pub struct Parsed {
     pub items: Vec<RawItem>,
+    /// The document's `<tyr-doc>` tag; only the first one counts.
+    pub doc: Option<RawDoc>,
     pub issues: Vec<ParseIssue>,
 }
 
@@ -115,6 +125,7 @@ enum TagName {
     Item,
     Link,
     Field,
+    Doc,
 }
 
 #[derive(Debug)]
@@ -144,6 +155,8 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
             Some((TagName::Link, 8))
         } else if rest.starts_with("tyr-field") {
             Some((TagName::Field, 9))
+        } else if rest.starts_with("tyr-doc") {
+            Some((TagName::Doc, 7))
         } else {
             None
         };
@@ -448,6 +461,46 @@ pub fn parse(views: &Views) -> Parsed {
                     });
                 }
             }
+            (TagName::Doc, false) => {
+                let misplaced = |msg: String| ParseIssue {
+                    offset: tag.span.start,
+                    code: Code::MisplacedDocTag,
+                    message: msg,
+                };
+                if cur.is_some() {
+                    out.issues.push(misplaced(
+                        "<tyr-doc> inside an item; it belongs to the document, outside every item"
+                            .into(),
+                    ));
+                } else if out.doc.is_some() {
+                    out.issues.push(misplaced(
+                        "a second <tyr-doc> in this document; keep one".into(),
+                    ));
+                } else if !tag.self_closing {
+                    out.issues.push(misplaced(
+                        "<tyr-doc> is written self-closing: <tyr-doc layout=\"…\"/>".into(),
+                    ));
+                } else if let Some((k, _)) = tag.attrs.iter().find(|(k, _)| k != "layout") {
+                    out.issues.push(misplaced(format!(
+                        "<tyr-doc> has no attribute '{k}' (it takes layout)"
+                    )));
+                } else {
+                    out.doc = Some(RawDoc {
+                        layout: tag
+                            .attrs
+                            .iter()
+                            .find(|(k, _)| k == "layout")
+                            .map(|(_, v)| v.clone()),
+                        span: tag.span.clone(),
+                    });
+                }
+            }
+            (TagName::Doc, true) => issue(
+                &mut out,
+                tag.span.start,
+                Code::MisplacedDocTag,
+                "</tyr-doc>: <tyr-doc> is written self-closing, with no closing tag".into(),
+            ),
             (TagName::Link | TagName::Field, true) => issue(
                 &mut out,
                 tag.span.start,

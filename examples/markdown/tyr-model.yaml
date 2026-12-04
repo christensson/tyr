@@ -30,3 +30,13 @@ links:
     from: md_req
     to: md_req
     direction: up
+
+# How the TUI's document view (`4`) shows the specification: requirements/markdown.md picks
+# this layout with <tyr-doc layout="spec"/>.
+layouts:
+  - name: spec
+    items:
+      md_req:
+        left: [key]
+        right: [status]
+        after: [ref]

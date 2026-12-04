@@ -46,6 +46,86 @@ pub fn without_alerts(text: &str) -> String {
     out
 }
 
+/// An ATX heading (`## Title`): (level, text without the hashes).
+pub fn heading(line: &str) -> Option<(usize, &str)> {
+    let t = line.trim_start();
+    if line.len() - t.len() > 3 {
+        return None;
+    }
+    let level = t.bytes().take_while(|&b| b == b'#').count();
+    if !(1..=6).contains(&level) {
+        return None;
+    }
+    let rest = &t[level..];
+    if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+    // Optional closing hashes.
+    let rest = rest.trim();
+    let rest = rest.trim_end_matches('#').trim_end();
+    Some((level, rest))
+}
+
+/// A code fence line: (fence character, its count, the info string).
+pub fn fence(line: &str) -> Option<(char, usize, &str)> {
+    let t = line.trim_start();
+    if line.len() - t.len() > 3 {
+        return None;
+    }
+    let c = t.chars().next()?;
+    if c != '`' && c != '~' {
+        return None;
+    }
+    let n = t.chars().take_while(|&x| x == c).count();
+    (n >= 3).then(|| (c, n, t[n..].trim()))
+}
+
+/// The headings of a Markdown text, ATX and setext, outside code blocks: (0-based line,
+/// level, text).
+pub fn headings(text: &str) -> Vec<(usize, usize, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    let mut in_fence: Option<(char, usize)> = None;
+    for (k, line) in lines.iter().enumerate() {
+        if let Some((c, n)) = in_fence {
+            if let Some((c2, n2, rest)) = fence(line)
+                && c2 == c
+                && n2 >= n
+                && rest.is_empty()
+            {
+                in_fence = None;
+            }
+            continue;
+        }
+        if let Some((c, n, _)) = fence(line) {
+            in_fence = Some((c, n));
+            continue;
+        }
+        if let Some((level, t)) = heading(line) {
+            out.push((k, level, t.to_string()));
+            continue;
+        }
+        // Setext: a paragraph line underlined with = or -.
+        let t = line.trim();
+        let under = if !t.is_empty() && t.chars().all(|c| c == '=') {
+            Some(1)
+        } else if t.len() >= 2 && t.chars().all(|c| c == '-') {
+            Some(2)
+        } else {
+            None
+        };
+        if let Some(level) = under
+            && k > 0
+            && !lines[k - 1].trim().is_empty()
+            && heading(lines[k - 1]).is_none()
+            && fence(lines[k - 1]).is_none()
+        {
+            out.push((k - 1, level, lines[k - 1].trim().to_string()));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

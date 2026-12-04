@@ -69,3 +69,22 @@ links:
     require_incoming: true      # every requirement is verified by at least one test
   - name: relates
     direction: down
+
+# How the TUI's document view (`4`) shows the items of each specification: which fields,
+# and where. A document can also name one with <tyr-doc layout="…"/>.
+layouts:
+  - name: sw-spec
+    paths: [requirements/software/**]
+    items:
+      sw_req:
+        left: [key]               # in the left margin
+        right: [status]           # at the right edge
+        after: [asil, latency_ms] # on a line below the text
+      "*": {right: [status]}
+  - name: sys-spec
+    paths: [requirements/system/**]
+    items:
+      sys_req:
+        left: [key]
+        right: [status]
+        before: [asil, standard]  # on a line above the text

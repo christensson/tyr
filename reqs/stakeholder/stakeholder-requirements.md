@@ -392,3 +392,16 @@ As a requirements engineer, I need the Markdown that GitHub and GitLab show, suc
 <tyr-field name="key">STK-30</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="30f11145-e2fa-4429-bb94-6d23fd815359" type="stakeholder-req" priority="should">
+```
+
+### Read requirements in their document
+
+As a reviewer or author, I need to read a specification as the document it is, its headings, prose and requirements in order, with each requirement marked and its key attributes and links beside it, and the project to say which attributes those are, so that I review requirements in context without leaving tyr.
+
+```xml tyr
+<tyr-field name="key">STK-31</tyr-field>
+</tyr-item>
+```

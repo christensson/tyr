@@ -101,4 +101,17 @@ links:
     to: [sw_req]
     direction: up
     require_incoming: true   # every sw_req needs at least one incoming `verifies` link
+
+# How the TUI's document view (`4`) shows items: which fields, and where. A document picks
+# a layout with `<tyr-doc layout="…"/>`; otherwise the first whose paths match it applies,
+# else the key on the left and the status on the right.
+# layouts:
+#   - name: spec
+#     paths: [requirements/**]   # optional: the default for documents here
+#     items:                     # by item type; "*" for any other
+#       sw_req:
+#         left: [key]            # left margin, first line
+#         right: [status]        # right edge, first line
+#         after: [priority]      # a line below the text (also: before)
+#       "*": {left: [key]}
 "#;

@@ -28,6 +28,34 @@ pub(super) struct RawModel {
     pub(super) items: Vec<RawItem>,
     #[serde(default)]
     pub(super) links: Vec<RawLink>,
+    /// How the document view shows items: which fields, where.
+    #[serde(default)]
+    pub(super) layouts: Vec<RawLayout>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawLayout {
+    pub(super) name: String,
+    /// The documents this layout is the default for, unless they name another.
+    #[serde(default)]
+    pub(super) paths: OneOrMany,
+    /// By item type, or `"*"` for any other type.
+    #[serde(default)]
+    pub(super) items: std::collections::BTreeMap<String, RawItemLayout>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawItemLayout {
+    #[serde(default)]
+    pub(super) left: Vec<String>,
+    #[serde(default)]
+    pub(super) right: Vec<String>,
+    #[serde(default)]
+    pub(super) before: Vec<String>,
+    #[serde(default)]
+    pub(super) after: Vec<String>,
 }
 
 #[derive(Deserialize)]
