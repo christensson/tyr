@@ -1426,3 +1426,67 @@ fn obsolete_items_still_checked() {
     let r = tyr(p, &["check"]);
     assert!(r.stderr.contains("the name is reserved"), "{}", r.stderr);
 }
+
+/// <tyr-item id="c9f15082-fa39-4b93-b99a-d95ea1a2390a" type="integrationtest">
+/// With `line_width` set, `check` reports a long opening tag, `check --fix` wraps it, and
+/// `create` writes new items wrapped.
+/// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
+/// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+/// </tyr-item>
+#[test]
+fn long_tags_wrapped() {
+    let d = example();
+    let model = read(d.path(), "tyr-model.yaml");
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        format!("files:\n  - {{name: markdown, line_width: 80}}\n{model}"),
+    )
+    .unwrap();
+    let f = "requirements/software/brake-sw.md";
+    let r = tyr(d.path(), &["check"]);
+    assert!(
+        r.stdout.contains("brake-sw.md:4:1: warning[long-tag]:"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(d.path(), &["check", "--fix"]);
+    assert!(
+        r.stdout
+            .contains("brake-sw.md: wrapped 2 long opening tags")
+            && r.stdout.contains("brake.md: wrapped 2 long opening tags"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+    assert!(read(d.path(), f).contains(
+        "```xml tyr\n<tyr-item id=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\" type=\"sw_req\"\n  asil=\"D\"\n  status=\"approved\"\n  latency_ms=\"10\">\n```\n"
+    ));
+    let r = tyr(
+        d.path(),
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "--title",
+            "N",
+            "-f",
+            "key=SW-BRK-#",
+            "-f",
+            "asil=B",
+            "-f",
+            "status=draft",
+            "-f",
+            "latency_ms=20",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let t = read(d.path(), f);
+    let open = t.rfind("<tyr-item").unwrap();
+    assert!(t[open..].lines().nth(1).unwrap().starts_with("  "), "{t}");
+    let tag = &t[open..open + t[open..].find('>').unwrap()];
+    assert!(
+        tag.lines().count() > 1 && tag.lines().all(|l| l.chars().count() <= 80),
+        "{t}"
+    );
+    assert!(tyr(d.path(), &["check"]).stdout.contains("0 warnings"));
+}

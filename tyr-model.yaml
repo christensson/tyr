@@ -4,6 +4,11 @@ name: tyr
 version: 1
 vcs: git
 
+# Wrap opening tags longer than 100 characters, one attribute per line.
+files:
+  - name: markdown
+    line_width: 100
+
 field_types:
   - name: stk_key
     type: pattern

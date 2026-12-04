@@ -94,6 +94,28 @@ within 10 ms.
 - Tags written as `inline code` alone on their line, as tyr did before tag blocks, are still
   read; `tyr check` reports them (`tag-style`) and `tyr check --fix` moves them into blocks.
 
+#### Long opening tags
+
+An opening tag may span lines. With `line_width: N` on a file type, tyr writes an opening
+tag that would be longer than N characters with id and type on the first line and every
+other attribute on a line of its own:
+
+```xml
+<tyr-item id="8b8e724f-75cb-4fca-b665-e6c6a4643fa8" type="sw_req"
+  asil="D"
+  status="approved"
+  latency_ms="10">
+```
+
+The width counts the whole line, comment marker included (a tab counts as one character).
+In source comments, each continuation line takes the comment's prefix: `//   asil="D"`
+for line comments (also after code on the tag's line), ` *   asil="D"` in a `/* */` or
+`/** */` comment, and the indentation alone in other block comments. In Markdown list
+items, the continuation lines keep the item's indentation. `tyr check` warns (`long-tag`)
+about existing tags with a longer line, and `tyr check --fix` wraps them, copying every
+attribute as written. Marking an item obsolete keeps the layout. A first line of about 60
+characters (the id and type) is unavoidable, so useful widths start at 80.
+
 #### Plain tags in Markdown
 
 Plain tags (`<tyr-item …>` without a tag block) are always read. To have tyr write them, and
@@ -181,6 +203,7 @@ files:
       strings: ['"']      # optional quote characters ('"', "'", '"""') of string literals
   - name: markdown
     tags: hidden         # markdown only: plain tags instead of `xml tyr` blocks (fenced, the default)
+    line_width: 100      # any file type: wrap longer opening tags (see "Long opening tags")
 
 # Reusable field types.
 field_types:

@@ -25,8 +25,195 @@ struct Doc {
     styles: Vec<CommentStyle>,
     explicit: Option<CommentStyle>,
     tags: TagStyle,
+    /// The file type's `line_width`, for opening tags.
+    line_width: Option<usize>,
     nl: &'static str,
     parsed: FileScan,
+}
+
+/// A file's text with its scan view and its format's comment styles: what the line helpers
+/// need, for edits (through [`Doc`]) and for `scan_text`, which has no `Doc`.
+pub(crate) struct TextLines<'a> {
+    pub text: &'a str,
+    pub scan: &'a str,
+    pub styles: &'a [CommentStyle],
+}
+
+impl TextLines<'_> {
+    /// (line start, offset of the first content character on that line, as seen in the scan
+    /// view) for the line holding `offset`.
+    pub(crate) fn line_info(&self, offset: usize) -> (usize, usize) {
+        let ls = self.text[..offset].rfind('\n').map(|p| p + 1).unwrap_or(0);
+        let first = self.scan[ls..offset]
+            .find(|c: char| !c.is_whitespace() && c != '\u{feff}')
+            .map(|p| ls + p)
+            .unwrap_or(offset);
+        (ls, first)
+    }
+
+    /// Text before the content on the line holding `offset`: indentation and comment marker.
+    pub(crate) fn prefix_at(&self, offset: usize) -> String {
+        let (ls, first) = self.line_info(offset);
+        self.prefix(ls, first)
+    }
+
+    /// The prefix `text[ls..first]`, without a byte-order mark or the opening backtick of a
+    /// visible tag (blank in the scan view, so `line_info` skips it).
+    pub(crate) fn prefix(&self, ls: usize, first: usize) -> String {
+        self.text[ls..first]
+            .trim_start_matches('\u{feff}')
+            .trim_end_matches('`')
+            .to_string()
+    }
+
+    /// The comment style of the comment holding `offset`, if any: a line comment whose marker
+    /// is the whole prefix of the line, or the block comment opened last before `offset` and
+    /// not closed since.
+    pub(crate) fn style_at(&self, offset: usize) -> Option<CommentStyle> {
+        let prefix = self.prefix_at(offset);
+        let p = prefix.trim();
+        if let Some(s) = self
+            .styles
+            .iter()
+            .find(|s| matches!(s, CommentStyle::Line { marker } if marker == p))
+        {
+            return Some(s.clone());
+        }
+        let before = &self.text[..offset];
+        self.styles
+            .iter()
+            .filter_map(|s| match s {
+                CommentStyle::Block { open, close, .. } => {
+                    let at = before.rfind(open.as_str())?;
+                    (!before[at + open.len()..].contains(close.as_str())).then_some((
+                        at,
+                        open.len(),
+                        s,
+                    ))
+                }
+                CommentStyle::Line { .. } => None,
+            })
+            // The nearest opener; at the same place the longest (`/**` rather than `/*`).
+            .max_by_key(|(at, len, _)| (*at, *len))
+            .map(|(_, _, s)| s.clone())
+    }
+}
+
+impl TextLines<'_> {
+    /// What starts each continuation line of a wrapped opening tag at `open`, before the two
+    /// spaces of the wrap: it follows the comment style, never copying code or a block
+    /// opener that precedes the tag on its line.
+    pub(crate) fn continuation_prefix(&self, open: usize) -> String {
+        // All of the text before the tag on its line: indentation, a comment marker, code,
+        // or a Markdown list marker (which `line_info` would count as content).
+        let ls = self.text[..open].rfind('\n').map_or(0, |p| p + 1);
+        let raw = self.prefix(ls, open);
+        let indent: String = raw
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
+        let p = raw.trim();
+        match self.style_at(open) {
+            Some(CommentStyle::Line { marker }) => {
+                line_prefix(&indent, Some(&CommentStyle::Line { marker }))
+            }
+            Some(style @ CommentStyle::Block { star: true, .. }) => {
+                if p == "*" {
+                    raw
+                } else {
+                    line_prefix(&indent, Some(&style))
+                }
+            }
+            Some(CommentStyle::Block { star: false, .. }) => indent,
+            None => {
+                // A line comment after code: the longest marker the prefix ends with.
+                let marker = self
+                    .styles
+                    .iter()
+                    .filter_map(|s| match s {
+                        CommentStyle::Line { marker } if p.ends_with(marker.as_str()) => {
+                            Some(marker)
+                        }
+                        _ => None,
+                    })
+                    .max_by_key(|m| m.len());
+                match marker {
+                    Some(m) => format!("{indent}{m} "),
+                    // Document text (Markdown): keep blockquote markers, blank out list
+                    // markers and other text, so the continuation stays in the same block.
+                    None => raw
+                        .chars()
+                        .map(|c| {
+                            if c == '>' || c.is_whitespace() {
+                                c
+                            } else {
+                                ' '
+                            }
+                        })
+                        .collect(),
+                }
+            }
+        }
+    }
+
+    /// The edit that wraps the opening tag at `open` to `width`, or `None` when no line it
+    /// covers is longer than `width` or wrapping would not change it. Attributes are copied
+    /// as written.
+    pub(crate) fn wrap_edit(
+        &self,
+        open: Range<usize>,
+        width: usize,
+        nl: &str,
+    ) -> Option<(Range<usize>, String)> {
+        self.layout_edit(open, width, nl, false)
+    }
+
+    /// Like [`Self::wrap_edit`]; with `force`, also when no line is too long, so that a
+    /// wrapped tag that fits on one line goes back to one line.
+    pub(crate) fn layout_edit(
+        &self,
+        open: Range<usize>,
+        width: usize,
+        nl: &str,
+        force: bool,
+    ) -> Option<(Range<usize>, String)> {
+        let ls = self.text[..open.start]
+            .rfind('\n')
+            .map(|p| p + 1)
+            .unwrap_or(0);
+        let le = self.text[open.end..]
+            .find('\n')
+            .map(|p| open.end + p)
+            .unwrap_or(self.text.len());
+        let too_long = self.text[ls..le]
+            .split('\n')
+            .any(|l| l.trim_end_matches('\r').chars().count() > width);
+        if !too_long && !force {
+            return None;
+        }
+        let (attrs, end_at) = crate::parse::attr_spans(self.scan, open.clone())?;
+        if attrs
+            .iter()
+            .any(|a| self.text[a.span.clone()].contains('\n'))
+        {
+            return None;
+        }
+        let tag = &self.scan[open.clone()];
+        let name_len = tag.find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')?;
+        let written: Vec<(String, String)> = attrs
+            .iter()
+            .map(|a| (a.name.clone(), self.text[a.span.clone()].to_string()))
+            .collect();
+        let first_avail = width.saturating_sub(self.text[ls..open.start].chars().count());
+        let lines = wrap_open_tag(
+            &tag[..name_len],
+            &written,
+            &self.text[end_at..open.end],
+            Some(first_avail),
+        );
+        let new = lines.join(&format!("{nl}{}", self.continuation_prefix(open.start)));
+        (new != self.text[open.clone()]).then_some((open, new))
+    }
 }
 
 impl Doc {
@@ -66,6 +253,7 @@ impl Doc {
             styles: ft.format.comment_styles(),
             explicit: ft.comment.clone(),
             tags,
+            line_width: ft.line_width,
             parsed,
         })
     }
@@ -87,62 +275,29 @@ impl Doc {
         Ok(&self.parsed.raw[idx])
     }
 
-    /// (line start, offset of the first content character on that line, as seen in the scan
-    /// view) for the line holding `offset`.
-    fn line_info(&self, offset: usize) -> (usize, usize) {
-        let ls = self.text[..offset].rfind('\n').map(|p| p + 1).unwrap_or(0);
-        let first = self.scan_view[ls..offset]
-            .find(|c: char| !c.is_whitespace() && c != '\u{feff}')
-            .map(|p| ls + p)
-            .unwrap_or(offset);
-        (ls, first)
-    }
-
-    /// Text before the content on the line holding `offset`: indentation and comment marker.
-    fn prefix_at(&self, offset: usize) -> String {
-        let (ls, first) = self.line_info(offset);
-        self.prefix(ls, first)
-    }
-
-    /// The prefix `text[ls..first]`, without a byte-order mark or the opening backtick of a
-    /// visible tag (blank in the scan view, so `line_info` skips it).
-    fn prefix(&self, ls: usize, first: usize) -> String {
-        self.text[ls..first]
-            .trim_start_matches('\u{feff}')
-            .trim_end_matches('`')
-            .to_string()
-    }
-
-    /// The comment style of the comment holding `offset`, if any: a line comment whose marker
-    /// is the whole prefix of the line, or the block comment opened last before `offset` and
-    /// not closed since.
-    fn style_at(&self, offset: usize) -> Option<CommentStyle> {
-        let prefix = self.prefix_at(offset);
-        let p = prefix.trim();
-        if let Some(s) = self
-            .styles
-            .iter()
-            .find(|s| matches!(s, CommentStyle::Line { marker } if marker == p))
-        {
-            return Some(s.clone());
+    /// The text, scan view and comment styles, for the line helpers of [`TextLines`].
+    fn lines(&self) -> TextLines<'_> {
+        TextLines {
+            text: &self.text,
+            scan: &self.scan_view,
+            styles: &self.styles,
         }
-        let before = &self.text[..offset];
-        self.styles
-            .iter()
-            .filter_map(|s| match s {
-                CommentStyle::Block { open, close, .. } => {
-                    let at = before.rfind(open.as_str())?;
-                    (!before[at + open.len()..].contains(close.as_str())).then_some((
-                        at,
-                        open.len(),
-                        s,
-                    ))
-                }
-                CommentStyle::Line { .. } => None,
-            })
-            // The nearest opener; at the same place the longest (`/**` rather than `/*`).
-            .max_by_key(|(at, len, _)| (*at, *len))
-            .map(|(_, _, s)| s.clone())
+    }
+
+    fn line_info(&self, offset: usize) -> (usize, usize) {
+        self.lines().line_info(offset)
+    }
+
+    fn prefix_at(&self, offset: usize) -> String {
+        self.lines().prefix_at(offset)
+    }
+
+    fn prefix(&self, ls: usize, first: usize) -> String {
+        self.lines().prefix(ls, first)
+    }
+
+    fn style_at(&self, offset: usize) -> Option<CommentStyle> {
+        self.lines().style_at(offset)
     }
 
     /// The style for a new comment: the model's, else that of the item at `near` (an open
@@ -326,17 +481,28 @@ pub fn link_tag(link_type: &str, target: &str) -> String {
     )
 }
 
-/// The lines of a new item, without prefix or line endings.
-pub fn item_lines(layout: &Layout, tags: TagStyle, item: &NewItem) -> Vec<String> {
-    let mut open = format!(
-        "<tyr-item id=\"{}\" type=\"{}\"",
-        escape_attr(&item.id),
-        escape_attr(item.item_type)
-    );
+/// The lines of a new item, without prefix or line endings. The opening tag is wrapped when
+/// it is longer than `first_avail` (the line width less the prefix the caller adds).
+pub fn item_lines(
+    layout: &Layout,
+    tags: TagStyle,
+    item: &NewItem,
+    first_avail: Option<usize>,
+) -> Vec<String> {
+    let mut attrs = vec![
+        (
+            "id".to_string(),
+            format!("id=\"{}\"", escape_attr(&item.id)),
+        ),
+        (
+            "type".to_string(),
+            format!("type=\"{}\"", escape_attr(item.item_type)),
+        ),
+    ];
     for (k, v) in &item.attr_fields {
-        open.push_str(&format!(" {k}=\"{}\"", escape_attr(v)));
+        attrs.push((k.clone(), format!("{k}=\"{}\"", escape_attr(v))));
     }
-    open.push('>');
+    let open = wrap_open_tag("<tyr-item", &attrs, ">", first_avail);
 
     let md = layout.markdown;
     let mut nodes: Vec<String> = item
@@ -349,14 +515,14 @@ pub fn item_lines(layout: &Layout, tags: TagStyle, item: &NewItem) -> Vec<String
     let body = item.body.trim_end().lines().map(str::to_string);
     if md && tags == TagStyle::Fenced {
         // The open tag in one tag block above the text, the other tags in one below it.
-        let mut lines = tag_block(&[open]);
+        let mut lines = tag_block(&open);
         lines.push(String::new());
         lines.extend(body);
         lines.push(String::new());
         lines.extend(tag_block(&nodes));
         return lines;
     }
-    let mut lines = vec![open];
+    let mut lines = open;
     if md {
         // CommonMark only renders Markdown inside an HTML block after a blank line.
         lines.push(String::new());
@@ -406,6 +572,58 @@ fn join_lines(lines: &[String], prefix: &str, nl: &str) -> String {
     s
 }
 
+/// What starts each line of a comment in `style` (or of document text without one), indented
+/// by `indent`.
+pub(crate) fn line_prefix(indent: &str, style: Option<&CommentStyle>) -> String {
+    match style {
+        None | Some(CommentStyle::Block { star: false, .. }) => indent.to_string(),
+        Some(CommentStyle::Line { marker }) => format!("{indent}{marker} "),
+        Some(CommentStyle::Block { star: true, .. }) => format!("{indent} * "),
+    }
+}
+
+/// The room for a new item's first line: `width` less the line prefix tyr writes before it.
+fn avail(width: Option<usize>, indent: &str, style: Option<&CommentStyle>) -> Option<usize> {
+    width.map(|w| w.saturating_sub(line_prefix(indent, style).chars().count()))
+}
+
+/// The lines of an opening tag: one line when it fits in `first_avail` (or when that is
+/// `None`), else the name with `id` and `type` on the first line and every other attribute
+/// on a line of its own, indented two spaces, the last one followed by `end` (`>` or `/>`).
+/// `attrs` are (name, as written) in written order. Lines carry no prefix.
+pub(crate) fn wrap_open_tag(
+    name: &str,
+    attrs: &[(String, String)],
+    end: &str,
+    first_avail: Option<usize>,
+) -> Vec<String> {
+    let first_line = |n: &str| n == "id" || n == "type";
+    let joined = |keep: &dyn Fn(&str) -> bool| -> String {
+        attrs
+            .iter()
+            .filter(|(n, _)| keep(n))
+            .map(|(_, w)| format!(" {w}"))
+            .collect()
+    };
+    let one = format!("{name}{}{end}", joined(&|_| true));
+    let rest: Vec<&str> = attrs
+        .iter()
+        .filter(|(n, _)| !first_line(n))
+        .map(|(_, w)| w.as_str())
+        .collect();
+    match first_avail {
+        Some(w) if one.chars().count() > w && !rest.is_empty() => {
+            let mut lines = vec![format!("{name}{}", joined(&first_line))];
+            for (i, w) in rest.iter().enumerate() {
+                let last = if i + 1 == rest.len() { end } else { "" };
+                lines.push(format!("  {w}{last}"));
+            }
+            lines
+        }
+        _ => vec![one],
+    }
+}
+
 /// `lines` as a new comment (or as document text without a style), indented by `indent`.
 /// Returns the text and the number of lines before the first of `lines`.
 pub fn comment_block(
@@ -414,16 +632,14 @@ pub fn comment_block(
     style: Option<&CommentStyle>,
     nl: &str,
 ) -> (String, usize) {
+    let cont = line_prefix(indent, style);
     match style {
-        None => (join_lines(lines, indent, nl), 0),
-        Some(CommentStyle::Line { marker }) => {
-            (join_lines(lines, &format!("{indent}{marker} "), nl), 0)
-        }
+        None | Some(CommentStyle::Line { .. }) => (join_lines(lines, &cont, nl), 0),
         Some(CommentStyle::Block { open, close, star }) => {
-            let (cont, end) = if *star {
-                (format!("{indent} * "), format!("{indent} {close}"))
+            let end = if *star {
+                format!("{indent} {close}")
             } else {
-                (indent.to_string(), format!("{indent}{close}"))
+                format!("{indent}{close}")
             };
             (
                 format!(
@@ -442,7 +658,12 @@ pub fn render_item(ft: &FileType, item: &NewItem) -> String {
     let layout = ft.layout();
     let style = ft.comment.clone().or(layout.comment.clone());
     comment_block(
-        &item_lines(&layout, ft.tags, item),
+        &item_lines(
+            &layout,
+            ft.tags,
+            item,
+            avail(ft.line_width, "", style.as_ref()),
+        ),
         "",
         style.as_ref(),
         "\n",
@@ -496,7 +717,12 @@ pub fn insert_item(
                 }
             }
             let (block, _) = comment_block(
-                &item_lines(&ft.layout(), ft.tags, item),
+                &item_lines(
+                    &ft.layout(),
+                    ft.tags,
+                    item,
+                    avail(ft.line_width, "", style.as_ref()),
+                ),
                 "",
                 style.as_ref(),
                 nl,
@@ -524,7 +750,6 @@ pub fn insert_item(
             })?;
             let le = doc.item_end(&close);
             let nl = doc.nl;
-            let lines = item_lines(&doc.layout, doc.tags, item);
             let anchor_style = doc.style_at(anchor.open.start);
             // A block comment that stays open after the anchor is continued with the prefix
             // of the anchor's close tag line; otherwise the new item gets a comment of its own.
@@ -560,6 +785,12 @@ pub fn insert_item(
                 // The anchor ends the file without a final newline.
                 (le, format!("{nl}{blank}"))
             };
+            let lines = item_lines(
+                &doc.layout,
+                doc.tags,
+                item,
+                avail(doc.line_width, &prefix, style.as_ref()),
+            );
             let (body, _) = comment_block(&lines, &prefix, style.as_ref(), nl);
             let mut out = doc.text.clone();
             out.insert_str(at, &format!("{lead}{body}"));
@@ -866,26 +1097,72 @@ pub fn convert_tags(model: &Model, path: &Path) -> Result<usize> {
 
     // The items must read back exactly as before, only in the other style.
     let check = Doc::from_text(model, path, out.clone())?;
-    let same = |a: &FileScan, b: &FileScan| {
-        a.items.len() == b.items.len()
-            && a.items.iter().zip(&b.items).all(|(x, y)| {
-                x.raw_id == y.raw_id
-                    && x.item_type == y.item_type
-                    && x.data == y.data
-                    && x.raw_fields
-                        .iter()
-                        .map(|f| (&f.name, &f.value, f.node))
-                        .eq(y.raw_fields.iter().map(|f| (&f.name, &f.value, f.node)))
-                    && x.links
-                        .iter()
-                        .map(|l| (&l.link_type, &l.target))
-                        .eq(y.links.iter().map(|l| (&l.link_type, &l.target)))
-            })
-    };
-    if !same(&doc.parsed, &check.parsed) || check.parsed.raw.iter().any(|r| off(&check, r)) {
+    if !same_items(&doc.parsed, &check.parsed) || check.parsed.raw.iter().any(|r| off(&check, r)) {
         bail!(
             Internal,
             "internal error: rewriting the tags of {} did not read back the same items",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(count)
+}
+
+/// Whether two scans of a file hold the same items: ids, types, text, fields (as written)
+/// and links, in order.
+fn same_items(a: &FileScan, b: &FileScan) -> bool {
+    a.items.len() == b.items.len()
+        && a.items.iter().zip(&b.items).all(|(x, y)| {
+            x.raw_id == y.raw_id
+                && x.item_type == y.item_type
+                && x.obsolete == y.obsolete
+                && x.data == y.data
+                && x.raw_fields
+                    .iter()
+                    .map(|f| (&f.name, &f.value, f.node))
+                    .eq(y.raw_fields.iter().map(|f| (&f.name, &f.value, f.node)))
+                && x.links
+                    .iter()
+                    .map(|l| (&l.link_type, &l.target))
+                    .eq(y.links.iter().map(|l| (&l.link_type, &l.target)))
+        })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Long opening tags
+
+/// Wrap every opening tag in the file that has a line longer than the file type's
+/// `line_width`: id and type on the first line, every other attribute on a line of its own,
+/// in the comment style the tag is in. Attributes stay as written. Returns the number of
+/// tags wrapped.
+pub fn wrap_long_tags(model: &Model, path: &Path) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    let Some(width) = doc.line_width else {
+        return Ok(0);
+    };
+    let lines = doc.lines();
+    let edits: Vec<(Range<usize>, String)> = doc
+        .parsed
+        .raw
+        .iter()
+        .filter_map(|raw| lines.wrap_edit(raw.open.clone(), width, doc.nl))
+        .collect();
+    if edits.is_empty() {
+        return Ok(0);
+    }
+    let count = edits.len();
+    let out = apply_edits(&doc.text, edits);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let still = check.parsed.raw.iter().any(|raw| {
+        check
+            .lines()
+            .wrap_edit(raw.open.clone(), width, check.nl)
+            .is_some()
+    });
+    if !same_items(&doc.parsed, &check.parsed) || still {
+        bail!(
+            Internal,
+            "internal error: wrapping the opening tags of {} did not read back the same items",
             path.display()
         );
     }
@@ -931,12 +1208,35 @@ fn wrap_group(doc: &Doc, group: &[Range<usize>]) -> (Range<usize>, String) {
     let ls = text[..first.start].rfind('\n').map(|p| p + 1).unwrap_or(0);
     let le = doc.line_end(last.end);
     let before = &text[ls..first.start];
-    let indent: String = before
-        .trim_start_matches('\u{feff}')
-        .chars()
-        .take_while(|c| *c == ' ' || *c == '\t')
+    // In a list item, the block goes on the lines after the marker, lined up with the item's
+    // content (`- ` → two spaces), so it stays in the item; tyr reads a fence only at the
+    // start of a line.
+    let container = is_container_prefix(before.trim_start_matches('\u{feff}'));
+    let indent: String = if container {
+        doc.lines().continuation_prefix(first.start)
+    } else {
+        before
+            .trim_start_matches('\u{feff}')
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect()
+    };
+    // One line per tag line: a wrapped opening tag keeps its continuation lines, less the
+    // group's indentation, which the block adds back.
+    let tags: Vec<String> = group
+        .iter()
+        .flat_map(|r| {
+            text[r.clone()].split('\n').enumerate().map(|(i, l)| {
+                let l = l.trim_end_matches('\r');
+                if i == 0 {
+                    l
+                } else {
+                    l.strip_prefix(indent.as_str()).unwrap_or(l)
+                }
+                .to_string()
+            })
+        })
         .collect();
-    let tags: Vec<String> = group.iter().map(|r| text[r.clone()].to_string()).collect();
     let block: Vec<String> = tag_block(&tags)
         .into_iter()
         .map(|l| format!("{indent}{l}"))
@@ -948,7 +1248,10 @@ fn wrap_group(doc: &Doc, group: &[Range<usize>]) -> (Range<usize>, String) {
         .unwrap_or("");
     let next_line = text.get(le + 1..).and_then(|t| t.split('\n').next());
     let mut rep = String::new();
-    let start = if before.trim_start_matches('\u{feff}').trim().is_empty() {
+    let start = if container {
+        rep.push_str(nl);
+        ls + before.trim_end().len()
+    } else if before.trim_start_matches('\u{feff}').trim().is_empty() {
         if ls > 0 && !prev_line.trim().is_empty() {
             rep.push_str(nl);
         }
@@ -974,6 +1277,16 @@ fn wrap_group(doc: &Doc, group: &[Range<usize>]) -> (Range<usize>, String) {
         last.end + (after.len() - after.trim_start().len())
     };
     (start..end, rep)
+}
+
+/// Whether `before` (the text before a tag on its line) is one Markdown list marker (`-`,
+/// `*`, `+`, `1.`, `1)`) whose content starts within three columns, where tyr still reads a
+/// fence. Blockquotes are not containers here: tyr does not read fences inside them.
+fn is_container_prefix(before: &str) -> bool {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^(?:[-*+]|\d[.)]) {1,2}$").expect("valid regex")
+    });
+    RE.is_match(before)
 }
 
 /// The edit that turns the visible tag at `span` back into a plain tag.
@@ -1025,32 +1338,58 @@ pub fn set_obsolete(model: &Model, path: &Path, id: &str, obsolete: bool) -> Res
     let doc = Doc::load(model, path)?;
     let raw = doc.item(id)?;
     let open = raw.open.clone();
-    let tag = &doc.text[open.clone()];
-    // The attribute as written: ` obsolete="…"` or with single quotes.
-    let re = regex::Regex::new(r#"\s+obsolete\s*=\s*("[^"]*"|'[^']*')"#).expect("valid regex");
-    let current = re.find(tag);
+    let (attrs, _) = crate::parse::attr_spans(&doc.scan_view, open.clone()).ok_or_else(|| {
+        err!(
+            Internal,
+            "internal error: cannot read the opening tag of {}",
+            crate::scan::short_id(id)
+        )
+    })?;
+    let current = attrs.iter().find(|a| a.name == "obsolete");
+    let wrapped = doc.text[open.clone()].contains('\n');
     let mut out = doc.text.clone();
     match (current, obsolete) {
-        (Some(m), true) => {
-            if raw.attr("obsolete").map(str::trim) == Some("true") {
+        (Some(a), true) => {
+            if a.value.trim() == "true" {
                 return Ok(false);
             }
-            out.replace_range(
-                open.start + m.start()..open.start + m.end(),
-                " obsolete=\"true\"",
-            );
+            out.replace_range(a.span.clone(), "obsolete=\"true\"");
         }
-        (Some(m), false) => out.replace_range(open.start + m.start()..open.start + m.end(), ""),
+        (Some(a), false) => {
+            // With the whitespace before it, which in a wrapped tag holds a line break and
+            // the comment marker of its line (blank in the scan view).
+            let start = doc.scan_view[..a.span.start].trim_end().len();
+            out.replace_range(start..a.span.end, "");
+        }
         (None, true) => {
-            // Before the `>` (or `/>`) that ends the open tag.
-            let end = tag
-                .trim_end_matches('>')
-                .trim_end_matches('/')
-                .trim_end()
-                .len();
-            out.insert_str(open.start + end, " obsolete=\"true\"");
+            // After the last attribute: on a line of its own in a wrapped tag.
+            let at = attrs
+                .last()
+                .map_or(open.start + "<tyr-item".len(), |a| a.span.end);
+            let insert = if wrapped {
+                format!(
+                    "{}{}  obsolete=\"true\"",
+                    doc.nl,
+                    doc.lines().continuation_prefix(open.start)
+                )
+            } else {
+                " obsolete=\"true\"".to_string()
+            };
+            out.insert_str(at, &insert);
         }
         (None, false) => return Ok(false),
+    }
+    // With a line width, the tag is laid out again: wrapped when it grew too long, back on
+    // one line when it fits again.
+    if let Some(width) = doc.line_width {
+        let grown = Doc::from_text(model, path, out.clone())?;
+        let raw = grown.item(id)?;
+        if let Some((r, t)) = grown
+            .lines()
+            .layout_edit(raw.open.clone(), width, grown.nl, true)
+        {
+            out.replace_range(r, &t);
+        }
     }
     let check = Doc::from_text(model, path, out.clone())?;
     let back = check.item(id)?;
@@ -1666,5 +2005,189 @@ B text.
         assert!(plain.contains(r#"fp="k1"/>"#) && plain.contains(r#"x-note="keep">"#));
         assert_eq!(convert_tags(&fenced, &p).unwrap(), 2);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
+    }
+
+    fn wide_item(id: &str) -> NewItem<'_> {
+        NewItem {
+            id: id.into(),
+            item_type: "req",
+            body: "Title".into(),
+            attr_fields: vec![
+                ("status".into(), "approved".into()),
+                ("asil".into(), "D".into()),
+                ("owner".into(), "someone".into()),
+            ],
+            node_fields: vec![],
+            links: vec![],
+        }
+    }
+
+    /// <tyr-item id="9a90c5d7-25d7-476a-a730-d4dbeb3fd2fc" type="unittest">
+    /// `item_lines` wraps an opening tag longer than the room it has, keeps one that fits on
+    /// one line, and keeps one with only id and type on one line whatever its length.
+    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+    /// </tyr-item>
+    #[test]
+    fn item_lines_wrap_the_opening_tag() {
+        let md = Layout {
+            markdown: true,
+            comment: None,
+        };
+        let lines = item_lines(&md, TagStyle::Fenced, &wide_item(A), Some(60));
+        assert_eq!(
+            lines[..6],
+            [
+                "```xml tyr".to_string(),
+                format!("<tyr-item id=\"{A}\" type=\"req\""),
+                "  status=\"approved\"".into(),
+                "  asil=\"D\"".into(),
+                "  owner=\"someone\">".into(),
+                "```".into(),
+            ]
+        );
+        let one = item_lines(&md, TagStyle::Hidden, &wide_item(A), Some(200));
+        assert!(one[0].ends_with("owner=\"someone\">"), "{one:?}");
+        assert!(item_lines(&md, TagStyle::Hidden, &wide_item(A), None)[0].ends_with('>'));
+        let bare = NewItem {
+            attr_fields: vec![],
+            ..wide_item(A)
+        };
+        assert_eq!(
+            item_lines(&md, TagStyle::Hidden, &bare, Some(40))[0],
+            format!("<tyr-item id=\"{A}\" type=\"req\">")
+        );
+        // In a comment, the line prefix comes off the room: `// ` leaves 77 of 80.
+        let style = CommentStyle::Line {
+            marker: "//".into(),
+        };
+        let (text, _) = comment_block(
+            &item_lines(
+                &md,
+                TagStyle::Hidden,
+                &wide_item(A),
+                avail(Some(80), "", Some(&style)),
+            ),
+            "",
+            Some(&style),
+            "\n",
+        );
+        assert!(
+            text.starts_with(&format!(
+                "// <tyr-item id=\"{A}\" type=\"req\"\n//   status=\"approved\"\n"
+            )),
+            "{text}"
+        );
+        assert!(text.lines().all(|l| l.chars().count() <= 80), "{text}");
+    }
+
+    fn width_model(dir: &Path, extra: &str) -> Model {
+        let yaml = format!(
+            "files:\n  - {{name: markdown, line_width: 80{extra}}}\n  - {{name: rust, line_width: 80}}\n{MODEL}"
+        );
+        Model::from_str(&yaml, dir, &dir.join("tyr-model.yaml")).unwrap()
+    }
+
+    /// <tyr-item id="e76942c1-a794-4890-a64f-266abdbc3807" type="unittest">
+    /// `obsolete` goes on a line of its own in a wrapped tag, wraps a one-line tag it makes
+    /// too long, and undoing it gives back the file byte for byte; in Markdown and in `//`.
+    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+    /// </tyr-item>
+    #[test]
+    fn obsolete_keeps_the_wrapped_layout() {
+        let d = tempfile::tempdir().unwrap();
+        let m = width_model(d.path(), "");
+        for (file, short) in [("reqs.md", false), ("t.rs", false), ("reqs.md", true)] {
+            let p = d.path().join(file);
+            std::fs::write(&p, "").unwrap();
+            let it = if short {
+                NewItem {
+                    attr_fields: vec![("asil".into(), "D".into())],
+                    ..wide_item(B)
+                }
+            } else {
+                wide_item(A)
+            };
+            let id = it.id.clone();
+            insert_item(&m, &Placement::Append(p.clone()), &it).unwrap();
+            let before = std::fs::read_to_string(&p).unwrap();
+            assert!(set_obsolete(&m, &p, &id, true).unwrap());
+            let t = std::fs::read_to_string(&p).unwrap();
+            let marked = if file == "t.rs" {
+                "\n//   obsolete=\"true\">"
+            } else {
+                "\n  obsolete=\"true\">"
+            };
+            assert!(t.contains(marked), "{file} {short}: {t}");
+            assert!(t.lines().all(|l| l.chars().count() <= 80), "{t}");
+            assert!(set_obsolete(&m, &p, &id, false).unwrap());
+            assert_eq!(
+                std::fs::read_to_string(&p).unwrap(),
+                before,
+                "{file} {short}"
+            );
+        }
+    }
+
+    /// <tyr-item id="9b7d88ec-7877-4f04-b933-086dacf21bf9" type="unittest">
+    /// `wrap_long_tags` keeps attributes as written (quotes, unknown ones), and conversion
+    /// moves a wrapped tag of a list item between plain and fenced, staying in the item.
+    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
+    /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"/>
+    /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"/>
+    /// </tyr-item>
+    #[test]
+    fn wrap_long_tags_and_convert_wrapped() {
+        let d = tempfile::tempdir().unwrap();
+        let (fenced, hidden) = (
+            width_model(d.path(), ""),
+            width_model(d.path(), ", tags: hidden"),
+        );
+        let p = d.path().join("reqs.md");
+        let long = format!(
+            "- <tyr-item id=\"{A}\" type=\"req\" asil='D' x-fp=\"k1\" note=\"a &amp; b\">\n\n  Text.\n\n  </tyr-item>\n"
+        );
+        std::fs::write(&p, &long).unwrap();
+        assert_eq!(wrap_long_tags(&hidden, &p).unwrap(), 1);
+        let plain = format!(
+            "- <tyr-item id=\"{A}\" type=\"req\"\n    asil='D'\n    x-fp=\"k1\"\n    note=\"a &amp; b\">\n\n  Text.\n\n  </tyr-item>\n"
+        );
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), plain);
+        assert_eq!(wrap_long_tags(&hidden, &p).unwrap(), 0);
+        assert_eq!(convert_tags(&fenced, &p).unwrap(), 1);
+        let block = format!(
+            "-\n  ```xml tyr\n  <tyr-item id=\"{A}\" type=\"req\"\n    asil='D'\n    x-fp=\"k1\"\n    note=\"a &amp; b\">\n  ```\n\n  Text.\n\n  ```xml tyr\n  </tyr-item>\n  ```\n"
+        );
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), block);
+        assert_eq!(wrap_long_tags(&fenced, &p).unwrap(), 0);
+    }
+
+    /// <tyr-item id="f87da57d-071b-4dd5-aa3a-3da1730c2c3c" type="unittest">
+    /// Wrapping follows the comment, not the text before the tag: after code it repeats only
+    /// the marker, on a `/**` line it continues with ` * `, and indentation is kept; CRLF too.
+    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
+    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+    /// </tyr-item>
+    #[test]
+    fn wrap_after_code_and_on_block_opener() {
+        let d = tempfile::tempdir().unwrap();
+        let m = width_model(d.path(), "");
+        let p = d.path().join("t.rs");
+        let attrs = "status=\"approved\" asil=\"D\" owner=\"someone\"";
+        let text = format!(
+            "let x = 1; // <tyr-item id=\"{A}\" type=\"req\" {attrs}>\n// A\n// </tyr-item>\n\
+             \x20   /** <tyr-item id=\"{B}\" type=\"req\" {attrs}>\n     * B\n     * </tyr-item> */\n\
+             \x20   /// <tyr-item id=\"{C}\" type=\"req\" {attrs}>\n    /// C\n    /// </tyr-item>\n"
+        )
+        .replace('\n', "\r\n");
+        std::fs::write(&p, &text).unwrap();
+        assert_eq!(wrap_long_tags(&m, &p).unwrap(), 3);
+        let want = format!(
+            "let x = 1; // <tyr-item id=\"{A}\" type=\"req\"\n//   status=\"approved\"\n//   asil=\"D\"\n//   owner=\"someone\">\n// A\n// </tyr-item>\n\
+             \x20   /** <tyr-item id=\"{B}\" type=\"req\"\n     *   status=\"approved\"\n     *   asil=\"D\"\n     *   owner=\"someone\">\n     * B\n     * </tyr-item> */\n\
+             \x20   /// <tyr-item id=\"{C}\" type=\"req\"\n    ///   status=\"approved\"\n    ///   asil=\"D\"\n    ///   owner=\"someone\">\n    /// C\n    /// </tyr-item>\n"
+        )
+        .replace('\n', "\r\n");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
+        assert_eq!(wrap_long_tags(&m, &p).unwrap(), 0);
     }
 }

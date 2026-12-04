@@ -32,6 +32,9 @@ pub struct FileType {
     pub comment: Option<CommentStyle>,
     /// Where items in these files take their title from, instead of the format's default.
     pub title: Option<TitleSource>,
+    /// The longest line an opening tag may have (in chars, the whole line including any
+    /// comment marker); a longer one is wrapped one attribute per line. `None`: never wrap.
+    pub line_width: Option<usize>,
 }
 
 /// Where an item's title comes from, when the model says (`title:` of a file or item type).
@@ -695,6 +698,27 @@ items:
         assert!(p("e", "z").is_err());
         assert!(p("n2", "2").is_ok());
         assert!(p("n2", "no").is_ok());
+    }
+
+    /// <tyr-item id="929dd6bd-9784-4357-8f76-1d6d16e60b3c" type="unittest">
+    /// `line_width` on any file type: read, 0 for off, too small rejected, and shown.
+    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+    /// </tyr-item>
+    #[test]
+    fn line_width_setting() {
+        let m = load("items:\n  - name: a\n").unwrap();
+        assert_eq!(m.file_type("markdown").unwrap().line_width, None);
+        let m = load(
+            "files:\n  - {name: markdown, line_width: 100}\n  - {name: py, line_width: 0}\nitems:\n  - name: a\n",
+        )
+        .unwrap();
+        assert_eq!(m.file_type("markdown").unwrap().line_width, Some(100));
+        assert_eq!(m.file_type("py").unwrap().line_width, None);
+        assert_eq!(m.to_json()["files"][0]["line_width"], 100);
+        assert!(m.describe().contains("line width 100"), "{}", m.describe());
+        let bad = "files:\n  - {name: cpp, line_width: 20}\nitems:\n  - name: a\n";
+        assert!(load(bad).unwrap_err().to_string().contains("too small"));
     }
 
     /// <tyr-item id="78b0a5e9-2ebd-469b-9ba6-0191fb0745af" type="unittest">

@@ -283,6 +283,31 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             short: String::new(),
         });
     }
+    // Opening tags longer than the file type's line width.
+    if let Some(width) = ft.line_width {
+        let styles = ft.format.comment_styles();
+        let lines = crate::edit::TextLines {
+            text,
+            scan: &views.scan,
+            styles: &styles,
+        };
+        let nl = crate::edit::line_ending(text);
+        for raw in &parsed.items {
+            if lines.wrap_edit(raw.open.clone(), width, nl).is_some() {
+                let (line, col) = idx.pos(text, raw.open.start);
+                diagnostics.push(Diagnostic {
+                    file: rel.to_string(),
+                    line,
+                    col,
+                    severity: Severity::Warning,
+                    code: Code::LongTag,
+                    message: format!(
+                        "the opening tag is longer than line_width ({width}); `tyr check --fix` puts each attribute on a line of its own"
+                    ),
+                });
+            }
+        }
+    }
     // Only tags belong in an `xml tyr` block: report the first other text in each.
     let tags: Vec<Range<usize>> = parsed.items.iter().flat_map(|r| r.tag_spans()).collect();
     for block in &views.tag_blocks {

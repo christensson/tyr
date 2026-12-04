@@ -36,6 +36,9 @@ pub struct Fixed {
     /// Items whose tags were rewritten to the model's tag style.
     #[serde(skip_serializing_if = "is_zero")]
     pub restyled: usize,
+    /// Opening tags wrapped to the file type's `line_width`.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rewrapped: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -77,6 +80,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     file: rel,
                     ids,
                     restyled: 0,
+                    rewrapped: 0,
                 });
             }
         }
@@ -101,10 +105,40 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     file: rel,
                     ids: Vec::new(),
                     restyled: n,
+                    rewrapped: 0,
                 }),
             }
         }
         if !fixed.is_empty() {
+            ws.refresh()?;
+        }
+        // Long opening tags, after restyling, which may have moved them into tag blocks.
+        let long: std::collections::BTreeSet<String> = ws
+            .project()
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == crate::diagnostic::Code::LongTag && scope.contains(&d.file))
+            .map(|d| d.file.clone())
+            .collect();
+        let mut rewrapped_any = false;
+        for rel in long {
+            let path = ws.project().model.root.join(&rel);
+            let n = crate::edit::wrap_long_tags(&ws.project().model, &path)?;
+            if n == 0 {
+                continue;
+            }
+            rewrapped_any = true;
+            match fixed.iter_mut().find(|f| f.file == rel) {
+                Some(f) => f.rewrapped = n,
+                None => fixed.push(Fixed {
+                    file: rel,
+                    ids: Vec::new(),
+                    restyled: 0,
+                    rewrapped: n,
+                }),
+            }
+        }
+        if rewrapped_any {
             ws.refresh()?;
         }
     }

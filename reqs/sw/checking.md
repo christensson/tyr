@@ -99,3 +99,18 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="88b5b780-e7e1-4b82-87aa-5d69ef1bee14" type="sw-req" status="implemented">
+```
+
+### Long opening tags
+
+`tyr check` shall warn (`long-tag`) about an opening tag with a line longer than its file type's `line_width`, and `tyr check --fix` shall wrap it in the layout of new items, copying every attribute as written and changing no item's id, fields, links or text.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-8</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
+</tyr-item>
+```

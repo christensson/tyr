@@ -11,6 +11,10 @@ use super::*;
 use crate::formats::{BlockComment, CommentFormat, CommentSpec, LineComment, Registry, StringRule};
 use crate::{Result, bail, err};
 
+/// The smallest `line_width`, to catch typos. An opening tag's first line, with a UUID id and
+/// the type, is about 60 characters, so useful widths start at 80.
+const MIN_LINE_WIDTH: usize = 40;
+
 fn builtin_files(registry: &Registry) -> Vec<FileType> {
     registry
         .all()
@@ -22,6 +26,7 @@ fn builtin_files(registry: &Registry) -> Vec<FileType> {
             tags: TagStyle::default(),
             comment: None,
             title: None,
+            line_width: None,
         })
         .collect()
 }
@@ -258,6 +263,16 @@ impl Model {
                     f.name
                 ),
             };
+            let line_width = match f.line_width {
+                None => builtin.as_ref().and_then(|b| b.line_width),
+                Some(0) => None,
+                Some(w) if w < MIN_LINE_WIDTH => bail!(
+                    Model,
+                    "files '{}': line_width {w} is too small (at least {MIN_LINE_WIDTH}, or 0 for off)",
+                    f.name
+                ),
+                Some(w) => Some(w),
+            };
             let extensions: Vec<String> = raw_ext
                 .iter()
                 .map(|e| {
@@ -311,6 +326,7 @@ impl Model {
                 tags,
                 comment,
                 title,
+                line_width,
             };
             match files.iter_mut().find(|x| x.name == ft.name) {
                 Some(existing) => *existing = ft,

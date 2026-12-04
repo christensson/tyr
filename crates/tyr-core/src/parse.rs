@@ -79,13 +79,19 @@ impl RawItem {
         spans
     }
 
-    /// Whether the item's tags can be rewritten as visible tags: each must fit on one line.
+    /// Whether the item's tags can be rewritten in another style: it is terminated, each tag
+    /// but the opening one (which may be wrapped) fits on one line, and no tag is in a
+    /// Markdown blockquote, where tyr does not read fences.
     pub fn convertible(&self, text: &str) -> bool {
+        let quoted = |r: &Range<usize>| {
+            let ls = text[..r.start].rfind('\n').map_or(0, |p| p + 1);
+            text[ls..r.start].trim_start().starts_with('>')
+        };
         self.close.is_some()
             && self
                 .tag_spans()
                 .iter()
-                .all(|r| !text[r.clone()].contains('\n'))
+                .all(|r| !quoted(r) && (*r == self.open || !text[r.clone()].contains('\n')))
     }
 }
 
@@ -179,9 +185,40 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
 type Attrs = Vec<(String, String)>;
 
 /// Parse attributes up to `>` or `/>`. Returns (attrs, self_closing, end offset).
-fn parse_tag_rest(s: &str, mut i: usize, closing: bool) -> Result<(Attrs, bool, usize), String> {
+fn parse_tag_rest(s: &str, i: usize, closing: bool) -> Result<(Attrs, bool, usize), String> {
+    let (attrs, self_closing, end) = parse_attrs(s, i, closing)?;
+    Ok((
+        attrs.into_iter().map(|a| (a.name, a.value)).collect(),
+        self_closing,
+        end,
+    ))
+}
+
+/// One attribute of a tag, with where it is written.
+#[derive(Debug, Clone)]
+pub struct AttrSpan {
+    pub name: String,
+    pub value: String,
+    /// `name="value"` as written, from the name to the closing quote.
+    pub span: Range<usize>,
+}
+
+/// The attributes of the opening tag at `open` in `scan` (a scan view, or plain text), with
+/// their source ranges, and where its final `>` or `/>` starts. `None` if it does not parse.
+pub fn attr_spans(scan: &str, open: Range<usize>) -> Option<(Vec<AttrSpan>, usize)> {
+    let tag = &scan[open.clone()];
+    let name_end = tag.find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')?;
+    let (attrs, self_closing, end) = parse_attrs(scan, open.start + name_end, false).ok()?;
+    (end == open.end).then_some((attrs, end - if self_closing { 2 } else { 1 }))
+}
+
+fn parse_attrs(
+    s: &str,
+    mut i: usize,
+    closing: bool,
+) -> Result<(Vec<AttrSpan>, bool, usize), String> {
     let b = s.as_bytes();
-    let mut attrs = Vec::new();
+    let mut attrs: Vec<AttrSpan> = Vec::new();
     loop {
         while i < b.len() && b[i].is_ascii_whitespace() {
             i += 1;
@@ -222,10 +259,14 @@ fn parse_tag_rest(s: &str, mut i: usize, closing: bool) -> Result<(Attrs, bool, 
                     .find(q as char)
                     .map(|p| vstart + p)
                     .ok_or_else(|| format!("the value of attribute '{name}' is not terminated"))?;
-                if attrs.iter().any(|(k, _)| *k == name) {
+                if attrs.iter().any(|a| a.name == name) {
                     return Err(format!("attribute '{name}' is given twice"));
                 }
-                attrs.push((name, decode_entities(&s[vstart..vend])));
+                attrs.push(AttrSpan {
+                    name,
+                    value: decode_entities(&s[vstart..vend]),
+                    span: start..vend + 1,
+                });
                 i = vend + 1;
             }
             Some(_) => {
@@ -603,5 +644,27 @@ Some text with <b>html</b> and a < b.
         );
         assert_eq!(r.items[0].attr("note"), Some("a & \"b\""));
         assert_eq!(escape_attr("a & \"b\""), "a &amp; &quot;b&quot;");
+    }
+
+    /// <tyr-item id="2153ba9c-0c23-4f16-9404-e014cf210bd7" type="unittest">
+    /// Attribute spans cover each attribute as written, across lines and quote styles.
+    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
+    /// </tyr-item>
+    #[test]
+    fn attribute_spans() {
+        let t = "x <tyr-item id=\"a\" type='r'\n   note=\"a &amp; b\"  x-fp = \"1\" > y";
+        let open = t.find('<').unwrap()..t.find('>').unwrap() + 1;
+        let (attrs, end) = attr_spans(t, open.clone()).unwrap();
+        let written: Vec<&str> = attrs.iter().map(|a| &t[a.span.clone()]).collect();
+        assert_eq!(
+            written,
+            ["id=\"a\"", "type='r'", "note=\"a &amp; b\"", "x-fp = \"1\""]
+        );
+        assert_eq!(attrs[2].value, "a & b");
+        assert_eq!(&t[end..open.end], ">");
+        let s = "<tyr-item id=\"a\"/>";
+        let (_, end) = attr_spans(s, 0..s.len()).unwrap();
+        assert_eq!(&s[end..], "/>");
+        assert!(attr_spans("<tyr-item id=a>", 0..15).is_none());
     }
 }

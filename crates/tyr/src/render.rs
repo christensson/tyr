@@ -165,6 +165,14 @@ impl Text for CheckResult {
                     plural(f.restyled)
                 ));
             }
+            if f.rewrapped > 0 {
+                out.push_str(&format!(
+                    "{}: wrapped {} long opening tag{}\n",
+                    f.file,
+                    f.rewrapped,
+                    plural(f.rewrapped)
+                ));
+            }
         }
         for d in &self.diagnostics {
             let sev = match d.severity {

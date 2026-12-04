@@ -35,7 +35,7 @@ As a project lead, I need to define which item types, link types, typed fields a
 
 ### Items in documents and in code
 
-As a developer, I need to write items in Markdown documents and in source-code comments, so that tests and code can carry their own trace information, and so that rendered Markdown shows the tags of an item together, apart from its text.
+As a developer, I need to write items in Markdown documents and in source-code comments, so that tests and code can carry their own trace information, and so that rendered Markdown shows the tags of an item together, apart from its text, and so that tags stay readable in narrow views and diffs.
 
 ```xml tyr
 <tyr-field name="key">STK-3</tyr-field>

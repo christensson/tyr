@@ -43,3 +43,21 @@ Rejected alternatives:
   unchanged, which `tyr list --format json` before and after confirms.
 - An unclosed tag block runs to the end of the file, as in CommonMark. The item inside it
   then reports `unterminated-item` as usual.
+
+## Addendum: long opening tags
+
+An item with several attribute fields gives an opening tag well past 100 characters.
+
+- `line_width` on a file type (off by default) sets the longest line for an opening tag.
+  tyr writes a longer one with id and type on the first line and each other attribute on
+  a line of its own, indented two spaces. A change to one field then touches one line of
+  a diff.
+- The continuation prefix follows the comment style, not the text before the tag: a line
+  comment repeats its marker (never code before it), a starred block its ` * `, other
+  blocks only indentation, and a Markdown list item its content indentation. One helper
+  serves new items and rewraps, so both agree in every built-in and declared format.
+- `check` warns `long-tag` and `check --fix` wraps, copying attributes as written. Every
+  rewrite is read back and refused if any item changes.
+- Items in Markdown blockquotes are not restyled or wrapped into blocks: tyr reads no
+  fences inside blockquotes.
+

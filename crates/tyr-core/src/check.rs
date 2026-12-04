@@ -580,4 +580,70 @@ Fenced.
             "{found:?}"
         );
     }
+
+    /// <tyr-item id="1272096c-54e1-4dcf-8e4f-701ea0d6e7cc" type="unittest">
+    /// `long-tag` for an opening tag past `line_width`, not for one within it, not for one
+    /// with only id and type, and not without the setting; a hand-wrapped tag in the wrong
+    /// style still gets `tag-style`.
+    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
+    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"/>
+    /// </tyr-item>
+    #[test]
+    fn long_tags() {
+        let d = tempfile::tempdir().unwrap();
+        let text = r#"<tyr-item id="11111111-1111-4111-8111-111111111111" type="req" note="a fairly long note">
+
+Long.
+
+</tyr-item>
+
+<tyr-item id="22222222-2222-4222-8222-222222222222" type="req" note="short">
+
+Short.
+
+</tyr-item>
+
+<tyr-item id="33333333-3333-4333-8333-333333333333" type="req-with-a-very-long-type-name">
+
+Bare.
+
+</tyr-item>
+
+<tyr-item id="44444444-4444-4444-8444-444444444444" type="req"
+  note="wrapped by hand">
+
+Wrapped.
+
+</tyr-item>
+"#;
+        std::fs::write(d.path().join("r.md"), text).unwrap();
+        let codes = |model: &str| -> Vec<(Code, usize)> {
+            std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+            let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+            super::check(ws.project(), ws.graph())
+                .into_iter()
+                .filter(|d| d.code != Code::UnknownItemType && d.code != Code::UnknownField)
+                .map(|d| (d.code, d.line))
+                .collect()
+        };
+        let items = "items:\n  - name: req\n    fields: [{name: note, type: string}]\n";
+        assert_eq!(
+            codes(&format!(
+                "files:\n  - {{name: markdown, line_width: 80}}\n{items}"
+            )),
+            [
+                (Code::LongTag, 1),
+                (Code::TagStyle, 1),
+                (Code::TagStyle, 7),
+                (Code::TagStyle, 13),
+                (Code::TagStyle, 19)
+            ]
+        );
+        assert_eq!(
+            codes(&format!(
+                "files:\n  - {{name: markdown, tags: hidden}}\n{items}"
+            )),
+            []
+        );
+    }
 }

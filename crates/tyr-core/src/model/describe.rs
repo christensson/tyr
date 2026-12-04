@@ -24,6 +24,9 @@ impl Model {
             if let Some(t) = &f.title {
                 tags.push_str(&format!(", title from {}", t.describe()));
             }
+            if let Some(w) = f.line_width {
+                tags.push_str(&format!(", line width {w}"));
+            }
             s.push_str(&format!(
                 "  {} ({}{tags}): {}\n",
                 f.name,
@@ -122,6 +125,9 @@ impl Model {
                 }
                 if let Some(t) = &f.title {
                     v["title"] = t.to_json();
+                }
+                if let Some(w) = f.line_width {
+                    v["line_width"] = json!(w);
                 }
                 v
             }).collect::<Vec<_>>(),

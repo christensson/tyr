@@ -23,10 +23,20 @@ files:
   - name: css
     extensions: [.css]
     comments: {block: [["/*", "*/"]], strings: ['"', "'"]}
+  - name: htmlish
+    extensions: [.hx]
+    comments: {block: [["<!--", "-->"]]}
+  - name: asm
+    extensions: [.asm]
+    comments: {line: [";"]}
 items:
   - name: req
     files: [markdown]
   - name: impl
+    fields:
+      - {name: status, type: string}
+      - {name: asil, type: string}
+      - {name: owner, type: string}
 links:
   - name: implements
     from: impl
@@ -40,13 +50,16 @@ fn model(dir: &Path) -> Model {
 
 /// The conformance model with file type `name` writing new items in comment style `style`.
 fn model_with_style(dir: &Path, name: &str, style: &str) -> Model {
-    let set = format!("\n    comment: '{style}'");
-    let text = if ["vhdl", "css"].contains(&name) {
-        let decl = format!(
-            "  - name: {name}\n    extensions: [.{}]\n",
-            if name == "vhdl" { "vhd" } else { "css" }
-        );
-        let at = MODEL.find(&decl).unwrap() + decl.len();
+    model_with(dir, name, &format!("comment: '{style}'"))
+}
+
+/// The conformance model with `setting` (`key: value`) added to file type `name`.
+fn model_with(dir: &Path, name: &str, setting: &str) -> Model {
+    let set = format!("\n    {setting}");
+    let decl = format!("  - name: {name}\n    extensions: ");
+    let text = if let Some(at) = MODEL.find(&decl) {
+        // A declared format: after its extensions line.
+        let at = at + decl.len();
         let eol = at + MODEL[at..].find('\n').unwrap();
         format!("{}{set}{}", &MODEL[..eol], &MODEL[eol..])
     } else {
@@ -274,6 +287,119 @@ fn markdown_edits_round_trip_in_both_tag_styles() {
             "{style}"
         );
     }
+}
+
+/// <tyr-item id="5a288dd1-24a5-4756-b285-c52c94b3425d" type="unittest">
+/// In every format and comment style, built in or declared (`--`, `;`, `/* */`, `<!-- -->`):
+/// a tag tyr writes past `line_width` is wrapped with the style's line prefix and reads back;
+/// `obsolete` and its undo give back the file byte for byte; a one-line tag written without
+/// the setting gets `long-tag`, and `check --fix` wraps it the way `create` does.
+/// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+/// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
+/// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
+/// </tyr-item>
+#[test]
+fn wrapped_tags_in_every_format() {
+    let base = tempfile::tempdir().unwrap();
+    let mut runs = 0;
+    for (name, f, ext) in file_types(&model(base.path())) {
+        if name == "markdown" {
+            continue;
+        }
+        for style in f.comment_styles() {
+            let what = format!("{name} {}", style.name());
+            let d = tempfile::tempdir().unwrap();
+            let dir = d.path();
+            let file = format!("impl{ext}");
+            let path = dir.join(&file);
+            let s = sample(f.as_ref(), f.comments());
+            let header = format!("{}\r\ncode\r\n", (s.comment)("header"));
+            let fields = json!([
+                "status=approved",
+                "asil=D",
+                "owner=someone-with-a-long-name"
+            ]);
+            let create = |after: Option<&str>| {
+                let mut args = json!({"type": "impl", "title": "T", "field": fields});
+                match after {
+                    Some(a) => args["after"] = json!(a),
+                    None => args["file"] = json!(file),
+                }
+                op(dir, "create", args).unwrap_or_else(|e| panic!("{what}: {e}"))
+            };
+
+            // Without a line width: one line; with it, the check asks for a wrap.
+            model_with_style(dir, &name, style.name());
+            std::fs::write(&path, &header).unwrap();
+            let id = create(None)["id"].as_str().unwrap().to_string();
+            let one_line = std::fs::read_to_string(&path).unwrap();
+            let open_line = one_line.lines().find(|l| l.contains("<tyr-item")).unwrap();
+            assert!(
+                open_line.contains("owner=\"someone-with-a-long-name\"")
+                    && open_line.contains("status="),
+                "{what}: {one_line}"
+            );
+            let listed = op(dir, "list", json!({"full": true})).unwrap();
+            let set = format!("comment: '{}'\n    line_width: 80", style.name());
+            model_with(dir, &name, &set);
+            let check = op(dir, "check", json!({})).unwrap();
+            assert_eq!(check["warnings"], 1, "{what}: {check}");
+            assert_eq!(check["diagnostics"][0]["code"], "long-tag", "{what}");
+            let fixed = op(dir, "assign_ids", json!({})).unwrap();
+            assert_eq!(fixed["warnings"], 0, "{what}: {fixed}");
+            let wrapped = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                !wrapped.replace("\r\n", "").contains('\n'),
+                "{what}: CRLF kept"
+            );
+            assert!(
+                wrapped.lines().all(|l| l.chars().count() <= 80),
+                "{what}: {wrapped}"
+            );
+            let mut again = op(dir, "list", json!({"full": true})).unwrap();
+            again["items"][0]["line"] = listed["items"][0]["line"].clone();
+            assert_eq!(again["items"], listed["items"], "{what}");
+
+            // `create` writes the same layout as the fix.
+            std::fs::write(&path, &header).unwrap();
+            let created = create(None);
+            let new_id = created["id"].as_str().unwrap();
+            let written = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(written.replace(new_id, &id), wrapped, "{what}");
+            let line = created["line"].as_u64().unwrap() as usize;
+            assert!(
+                written
+                    .lines()
+                    .nth(line - 1)
+                    .unwrap()
+                    .contains("<tyr-item id="),
+                "{what}"
+            );
+            let show = op(dir, "show", json!({"item": new_id})).unwrap();
+            assert_eq!(
+                show["fields"]["owner"], "someone-with-a-long-name",
+                "{what}: {show}"
+            );
+            assert_eq!(show["data"], "T", "{what}: {written}");
+
+            // `obsolete` and back: the same bytes; a second item after it is wrapped too.
+            op(dir, "obsolete", json!({"item": new_id})).unwrap();
+            let marked = std::fs::read_to_string(&path).unwrap();
+            assert!(marked.contains("obsolete=\"true\""), "{what}");
+            assert!(
+                marked.lines().all(|l| l.chars().count() <= 80),
+                "{what}: {marked}"
+            );
+            op(dir, "obsolete", json!({"item": new_id, "undo": true})).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), written, "{what}");
+            create(Some(new_id));
+            let check = op(dir, "check", json!({})).unwrap();
+            assert_eq!(check["warnings"], 0, "{what}: {check}");
+            assert_eq!(check["ok"], true, "{what}: {check}");
+            runs += 1;
+        }
+    }
+    assert!(runs >= 40, "{runs}");
 }
 
 fn round_trip(dir: &Path, what: &str, f: &dyn Format, ext: &str, style: &CommentStyle) {

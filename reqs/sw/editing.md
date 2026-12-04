@@ -128,3 +128,18 @@ With `tags: fenced`, tyr shall write a new Markdown item with one `xml tyr` bloc
 </tyr-item>
 ```
 
+```xml tyr
+<tyr-item id="81c935ff-cacb-4019-a063-b4d5159bfa36" type="sw-req" status="implemented">
+```
+
+### Wrapped opening tags
+
+When a file type sets `line_width`, tyr shall write an opening tag that would be longer than that many characters (the whole line, comment marker included) with id and type on its first line and every other attribute on a line of its own, indented two spaces, in every format and comment style: a line comment repeats its marker, a starred block comment its ` * `, a Markdown list item its content indentation. Marking an item obsolete and undoing it shall keep the tag in that layout.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-4</tyr-field>
+<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
+<tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+</tyr-item>
+```
+

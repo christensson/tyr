@@ -33,6 +33,8 @@ pub(super) struct RawFileType {
     pub(super) syntax: Option<String>,
     pub(super) extensions: Option<Vec<String>>,
     pub(super) tags: Option<String>,
+    /// Longest line for an opening tag tyr writes; longer ones are wrapped. 0 means off.
+    pub(super) line_width: Option<usize>,
     /// A comment-based format declared in the model, instead of `syntax`.
     pub(super) comments: Option<RawComments>,
     /// The comment style new items are written in (`//`, `///`, `/*`, `/**`).
