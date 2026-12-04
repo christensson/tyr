@@ -219,9 +219,9 @@ impl DiffResult {
 }
 
 /// Which parts to compare, from `only` and `fields`.
-struct Selection<'a> {
-    only: &'a [Part],
-    fields: &'a [String],
+pub(super) struct Selection<'a> {
+    pub(super) only: &'a [Part],
+    pub(super) fields: &'a [String],
 }
 
 impl Selection<'_> {
@@ -239,24 +239,14 @@ impl Selection<'_> {
     }
 
     /// Whether every part is compared in full.
-    fn everything(&self) -> bool {
+    pub(super) fn everything(&self) -> bool {
         self.only.is_empty() && self.fields.is_empty()
     }
 }
 
-pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
-    let project = ws.project();
-    let model = &project.model;
-    if args.item.is_some() && !args.paths.is_empty() {
-        bail!(InvalidInput, "give an item or paths, not both");
-    }
-    if args.commit.is_some() && (args.base.is_some() || args.head.is_some()) {
-        bail!(
-            InvalidInput,
-            "give a commit, or a base and a head version, not both"
-        );
-    }
-    for f in &args.fields {
+/// Fail with `InvalidInput` for a field name the model does not have.
+pub(super) fn check_fields(model: &crate::model::Model, fields: &[String]) -> Result<()> {
+    for f in fields {
         let known = matches!(f.as_str(), "type" | "obsolete")
             || model.items.iter().any(|t| t.field(f).is_some());
         if !known {
@@ -274,6 +264,22 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
             );
         }
     }
+    Ok(())
+}
+
+pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
+    let project = ws.project();
+    let model = &project.model;
+    if args.item.is_some() && !args.paths.is_empty() {
+        bail!(InvalidInput, "give an item or paths, not both");
+    }
+    if args.commit.is_some() && (args.base.is_some() || args.head.is_some()) {
+        bail!(
+            InvalidInput,
+            "give a commit, or a base and a head version, not both"
+        );
+    }
+    check_fields(model, &args.fields)?;
     let scope = Scope::resolve(ws, &args.paths)?;
     let vcs = vcs::open(model, &model.root)?;
     // The item named, when the project has it now. One that is gone is looked up in the
@@ -327,18 +333,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                 head.label
             ),
         },
-        (None, None) => {
-            let ids: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
-            ids.into_iter()
-                .filter(|id| {
-                    [&now, &before]
-                        .iter()
-                        .filter_map(|m| m.get(*id))
-                        .any(|(it, _)| scope.contains(&it.file))
-                })
-                .cloned()
-                .collect()
-        }
+        (None, None) => ids_in(&before, &now, &scope),
     };
 
     let sel = Selection {
@@ -351,30 +346,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     };
     let working_tree = matches!(at.1, At::WorkingTree);
     let single = args.item.is_some();
-    let mut items = Vec::new();
-    for id in &ids {
-        let d = match (before.get(id), now.get(id)) {
-            // Its file did not change: neither did the item.
-            (None, None) => match ws.graph().by_id.get(id) {
-                Some(&i) => unchanged(ws.summary(i)),
-                None => continue,
-            },
-            (old, new) => {
-                let mut d = compare(ws, old, new, &sel, &opts);
-                if working_tree
-                    && d.change != ItemChange::Removed
-                    && let Some(&i) = ws.graph().by_id.get(id)
-                {
-                    d.item = ws.summary(i);
-                }
-                d
-            }
-        };
-        if single || d.change != ItemChange::Unchanged {
-            items.push(d);
-        }
-    }
-    items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
+    let items = item_diffs(ws, &before, &now, &ids, &sel, &opts, working_tree, single);
 
     let mut last_change = None;
     // Only when everything was compared: otherwise there may be changes not looked at.
@@ -401,6 +373,62 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         items,
         last_change,
     })
+}
+
+/// The ids of the items in the two versions of the changed files that are in `scope` in
+/// either version.
+pub(super) fn ids_in(before: &ItemsById, now: &ItemsById, scope: &Scope) -> Vec<String> {
+    let ids: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
+    ids.into_iter()
+        .filter(|id| {
+            [now, before]
+                .iter()
+                .filter_map(|m| m.get(*id))
+                .any(|(it, _)| scope.contains(&it.file))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The diffs of the items `ids` between the two versions of the changed files, by file
+/// and line. Unchanged items are left out unless `keep_unchanged`. For the working tree,
+/// items are summarised as the project has them now.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn item_diffs(
+    ws: &Workspace,
+    before: &ItemsById,
+    now: &ItemsById,
+    ids: &[String],
+    sel: &Selection,
+    opts: &Options,
+    working_tree: bool,
+    keep_unchanged: bool,
+) -> Vec<ItemDiff> {
+    let mut items = Vec::new();
+    for id in ids {
+        let d = match (before.get(id), now.get(id)) {
+            // Its file did not change: neither did the item.
+            (None, None) => match ws.graph().by_id.get(id) {
+                Some(&i) => unchanged(ws.summary(i)),
+                None => continue,
+            },
+            (old, new) => {
+                let mut d = compare(ws, old, new, sel, opts);
+                if working_tree
+                    && d.change != ItemChange::Removed
+                    && let Some(&i) = ws.graph().by_id.get(id)
+                {
+                    d.item = ws.summary(i);
+                }
+                d
+            }
+        };
+        if keep_unchanged || d.change != ItemChange::Unchanged {
+            items.push(d);
+        }
+    }
+    items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
+    items
 }
 
 /// The id of the item `reference` names among the items of the two versions: by id, by a
@@ -971,5 +999,185 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(e.kind, ErrorKind::NotFound);
+    }
+
+    /// <tyr-item id="802c7203-a7f0-47a8-ace3-110ffd5412af" type="unittest">
+    /// A log with diffs: an item's log gives the item's diff for each commit and for the
+    /// uncommitted changes; the project's log gives a diff for each item a commit
+    /// changed, the same as `diff` for that commit; limiting the comparison leaves out
+    /// the commits that changed nothing compared and still finds as many as asked for;
+    /// without diffs the log carries none.
+    /// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"/>
+    /// </tyr-item>
+    #[test]
+    fn log_with_diffs() {
+        use crate::api::history::{LogArgs, log};
+        if Command::new("git").arg("--version").output().is_err() {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for name in ["brake", "brake-customer-reqs"] {
+            copy(&examples.join(name), &tmp.path().join(name));
+        }
+        let root = tmp.path().join("brake");
+        let p = root.as_path();
+        let sys = "requirements/system/brake.md";
+        edit(
+            p,
+            "tyr-model.yaml",
+            "version: 1\n",
+            "version: 1\nvcs: git\n",
+        );
+        git(p, &["init", "-q"]);
+        git(p, &["add", "-A"]);
+        git(p, &["commit", "-qm", "First"]);
+        // Second: the text. Third: the status. Fourth: the text again. Then uncommitted:
+        // the status.
+        edit(
+            p,
+            sys,
+            "when the driver presses",
+            "as soon as the driver presses",
+        );
+        git(p, &["commit", "-qam", "Second"]);
+        edit(
+            p,
+            sys,
+            r#"asil="D" status="approved""#,
+            r#"asil="D" status="review""#,
+        );
+        git(p, &["commit", "-qam", "Third"]);
+        edit(
+            p,
+            sys,
+            "as soon as the driver presses",
+            "once the driver presses",
+        );
+        git(p, &["commit", "-qam", "Fourth"]);
+        edit(
+            p,
+            sys,
+            r#"asil="D" status="review""#,
+            r#"asil="D" status="draft""#,
+        );
+
+        let ws = Workspace::open(p, Access::ReadOnly).unwrap();
+        let item = || LogArgs {
+            item: Some("SYS-BRK-1".into()),
+            ..LogArgs::default()
+        };
+        let names = |r: &crate::api::history::LogResult| -> Vec<String> {
+            r.commits.iter().map(|c| c.commit.summary.clone()).collect()
+        };
+
+        // Without diffs: none are computed.
+        let r = log(&ws, &item()).unwrap();
+        assert_eq!(names(&r), ["Fourth", "Third", "Second", "First"]);
+        assert!(r.working_tree_diffs.is_empty());
+        assert!(r.commits.iter().all(|c| c.diffs.is_empty()));
+        assert_eq!(r.uncommitted, Some(true));
+
+        // The item's log with diffs.
+        let r = log(
+            &ws,
+            &LogArgs {
+                patch: true,
+                ..item()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&r), ["Fourth", "Third", "Second", "First"]);
+        let wt = &r.working_tree_diffs;
+        assert_eq!(wt.len(), 1);
+        assert_eq!(wt[0].fields[0].new.as_deref(), Some("draft"));
+        assert!(r.commits.iter().all(|c| c.diffs.len() == 1));
+        let fourth = &r.commits[0].diffs[0];
+        assert!(fourth.fields.is_empty() && fourth.text.is_some());
+        let third = &r.commits[1].diffs[0];
+        assert!(third.text.is_none());
+        assert_eq!(third.fields[0].old.as_deref(), Some("approved"));
+        assert_eq!(r.commits[3].diffs[0].change, ItemChange::Added);
+        // The same as `diff` for that commit.
+        let d = diff(
+            &ws,
+            &DiffArgs {
+                item: Some("SYS-BRK-1".into()),
+                commit: Some(r.commits[1].commit.id.clone()),
+                ..DiffArgs::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(d.items[0].fields, third.fields);
+
+        // Only the status: the commits that changed the text are left out, and the limit
+        // counts those shown. A diff option alone implies the diffs.
+        let status = || LogArgs {
+            fields: vec!["status".into()],
+            ..item()
+        };
+        assert!(status().with_diffs());
+        let r = log(&ws, &status()).unwrap();
+        assert_eq!(names(&r), ["Third", "First"]);
+        assert_eq!(r.uncommitted, Some(true));
+        let r = log(
+            &ws,
+            &LogArgs {
+                limit: Some(1),
+                only: vec![Part::Text],
+                ..item()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&r), ["Fourth"]);
+        assert!(r.working_tree_diffs.is_empty());
+        assert_eq!(r.uncommitted, Some(false), "no text is uncommitted");
+        let e = log(
+            &ws,
+            &LogArgs {
+                fields: vec!["nope".into()],
+                ..item()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::InvalidInput);
+
+        // The project's log: a diff for each item a commit changed.
+        let r = log(
+            &ws,
+            &LogArgs {
+                patch: true,
+                ..LogArgs::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&r), ["Fourth", "Third", "Second", "First"]);
+        assert_eq!(r.working_tree.len(), 1);
+        assert_eq!(r.working_tree_diffs.len(), 1);
+        for c in &r.commits {
+            let changed: Vec<&str> = c.changed.iter().map(|c| c.item.id.as_str()).collect();
+            let diffed: Vec<&str> = c.diffs.iter().map(|d| d.item.id.as_str()).collect();
+            assert_eq!(changed, diffed, "{}", c.commit.summary);
+        }
+        assert!(r.commits[3].diffs.len() >= 5);
+        let r = log(
+            &ws,
+            &LogArgs {
+                only: vec![Part::Links],
+                paths: vec!["requirements/system".into()],
+                ..LogArgs::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&r), ["First"]);
+        assert!(r.working_tree.is_empty());
+        assert_eq!(r.commits[0].changed.len(), 2);
+        assert!(
+            r.commits[0]
+                .diffs
+                .iter()
+                .all(|d| d.text.is_none() && !d.links.is_empty())
+        );
     }
 }

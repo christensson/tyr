@@ -236,6 +236,7 @@ pub enum Command {
     ///
     /// With no argument, or with paths: the commits that changed items there, each with
     /// those items, after the items changed and not committed yet.
+    #[command(after_help = LOG_HELP)]
     Log {
         /// An item (id, unique id prefix, or unique field value), or files and directories
         /// (relative to the current directory; globs allowed). An argument that is not an
@@ -245,6 +246,14 @@ pub enum Command {
         /// At most this many commits.
         #[arg(short = 'n', long, value_name = "N", default_value_t = 20)]
         limit: usize,
+        /// Under each commit, show what it changed, as `tyr diff -c` does: fields, links
+        /// and text of the item, or of each item the commit changed. The options below
+        /// imply it; with --only or --field, commits that changed nothing in those parts
+        /// are left out.
+        #[arg(short = 'p', long)]
+        patch: bool,
+        #[command(flatten)]
+        opts: DiffOpts,
     },
 
     /// Show what changed in items between two versions: fields, links and text.
@@ -387,6 +396,19 @@ Examples:
 
 Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
 
+const LOG_HELP: &str = "\
+With -p each commit is a rule across the screen, and what it changed stands below it
+behind a gutter (│), so every line shows which commit and item it belongs to.
+
+Examples:
+  tyr log REQ-BRK-10                    the commits that changed it
+  tyr log REQ-BRK-10 -p                 and what each of them changed in it
+  tyr log REQ-BRK-10 --field status     only the commits that changed its status
+  tyr log reqs/ -p -n 5 --style words   the last 5 commits that changed items in reqs/
+  tyr --color always log -p | less -R   read a long log in a pager
+
+Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
+
 const DIFF_HELP: &str = "\
 An item is compared part by part: its fields by name, its links (added and removed), and
 its text line by line with the changed words marked. tyr compares the items itself, so the
@@ -456,6 +478,38 @@ pub enum DiffStyle {
     Words,
 }
 
+/// What is compared and how it is shown: the same for `tyr diff` and `tyr log -p`.
+#[derive(Args, Debug, Default)]
+pub struct DiffOpts {
+    /// Compare only these parts: fields, links, text (several separated by commas).
+    #[arg(long, value_name = "PART", value_delimiter = ',', value_parser = ["fields", "links", "text"])]
+    pub only: Vec<String>,
+    /// Compare only this field (repeatable; `type` and `obsolete` count as fields).
+    /// Without --only, nothing but the named fields is compared.
+    #[arg(long = "field", value_name = "NAME")]
+    pub fields: Vec<String>,
+    /// How the text is laid out [default: unified; for `tyr diff --tui`: side-by-side].
+    #[arg(long, value_enum, value_name = "STYLE")]
+    pub style: Option<DiffStyle>,
+    /// Unchanged lines shown around each change of the text [default: 3].
+    #[arg(short = 'U', long, value_name = "N")]
+    pub context: Option<usize>,
+    /// Ignore changes in whitespace only, such as a paragraph wrapped differently.
+    #[arg(short = 'w', long)]
+    pub ignore_whitespace: bool,
+}
+
+impl DiffOpts {
+    /// Whether any of the options was given.
+    pub fn any(&self) -> bool {
+        !self.only.is_empty()
+            || !self.fields.is_empty()
+            || self.style.is_some()
+            || self.context.is_some()
+            || self.ignore_whitespace
+    }
+}
+
 #[derive(Args, Debug)]
 pub struct DiffCli {
     /// An item (id, unique id prefix, or unique field value), or files and directories
@@ -472,22 +526,8 @@ pub struct DiffCli {
     /// What this commit changed: the version before it against it.
     #[arg(short = 'c', long, value_name = "REV", conflicts_with_all = ["base", "head"])]
     pub commit: Option<String>,
-    /// Compare only these parts: fields, links, text (several separated by commas).
-    #[arg(long, value_name = "PART", value_delimiter = ',', value_parser = ["fields", "links", "text"])]
-    pub only: Vec<String>,
-    /// Compare only this field (repeatable; `type` and `obsolete` count as fields).
-    /// Without --only, nothing but the named fields is compared.
-    #[arg(long = "field", value_name = "NAME")]
-    pub fields: Vec<String>,
-    /// How the text is laid out [default: unified; with --tui: side-by-side].
-    #[arg(long, value_enum, value_name = "STYLE")]
-    pub style: Option<DiffStyle>,
-    /// Unchanged lines shown around each change of the text.
-    #[arg(short = 'U', long, value_name = "N", default_value_t = 3)]
-    pub context: usize,
-    /// Ignore changes in whitespace only, such as a paragraph wrapped differently.
-    #[arg(short = 'w', long)]
-    pub ignore_whitespace: bool,
+    #[command(flatten)]
+    pub opts: DiffOpts,
     /// Exit with 1 when something differs, as `git diff --exit-code` does.
     #[arg(long)]
     pub exit_code: bool,

@@ -279,7 +279,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr obsolete ITEM [--undo]` | Mark an item obsolete, or active again; lists the active items that still link to it. |
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first: what to review after a change. Needs `vcs: git`. |
 | `tyr projects [--all]` | This project and the external projects its model names, with where each was found or why it is unavailable. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](#several-projects). |
-| `tyr log [ITEM \| PATH…] [-n N]` | Commits that changed an item, newest first, and whether it has uncommitted changes. Without an item, or with paths: the commits that changed items in the project or under the paths, each with those items, after uncommitted changes. Needs `vcs: git`. |
+| `tyr log [ITEM \| PATH…] [-n N] [-p]` | Commits that changed an item, newest first, and whether it has uncommitted changes. Without an item, or with paths: the commits that changed items in the project or under the paths, each with those items, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. Needs `vcs: git`. |
 | `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV]` | What changed in an item between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value, links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-w` ignores whitespace. Needs `vcs: git`. |
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link, written into FROM. |
@@ -418,6 +418,8 @@ tyr impact --base main       # the same for the whole branch, e.g. in a merge re
 tyr impact --base main reqs/ # only changes under reqs/
 tyr log SW-FMT-1             # when SW-FMT-1 changed
 tyr log reqs/sw -n 5         # the last 5 commits that changed items under reqs/sw
+tyr log SW-FMT-1 -p          # the same history with what each commit changed in it
+tyr log SW-FMT-1 --field status  # only the commits that changed its status
 tyr diff SW-FMT-1            # what my uncommitted changes did to SW-FMT-1
 tyr diff SW-FMT-1 -c 1a2b3c4 # what that commit changed in it
 tyr diff --base v1.0         # every item changed since v1.0, part by part

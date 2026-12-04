@@ -1439,6 +1439,184 @@ fn diff_tui_refusals() {
     );
 }
 
+/// <tyr-item id="2fa0aca6-b9e1-4194-9048-5203a2eb01ca" type="integrationtest">
+/// `tyr log -p`: each commit as a rule with the item's diff behind a gutter, for an item
+/// and for paths; the uncommitted changes first; the diff options imply `-p` and filter
+/// the commits; the layouts of `tyr diff`; JSON with the diffs; `tyr log` without `-p`
+/// as before.
+/// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"/>
+/// </tyr-item>
+#[test]
+fn log_with_diffs() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    let file = "requirements/system/brake.md";
+    let edit = |from: &str, to: &str| {
+        let text = read(p, file);
+        assert!(text.contains(from), "no '{from}'");
+        std::fs::write(p.join(file), text.replacen(from, to, 1)).unwrap();
+    };
+    edit("when the driver presses", "as soon as the driver presses");
+    assert!(git(p, &["commit", "-q", "-am", "Second"]));
+    edit(
+        r#"asil="D" status="approved""#,
+        r#"asil="D" status="review""#,
+    );
+    assert!(git(p, &["commit", "-q", "-am", "Third"]));
+    edit("as soon as the driver presses", "once the driver presses");
+
+    // Without -p: as before.
+    let plain = tyr(p, &["log", "SYS-BRK-1"]);
+    let lines: Vec<&str> = plain.stdout.lines().collect();
+    assert_eq!(lines.len(), 5, "{}", plain.stdout);
+    assert!(lines[0].starts_with("SYS-BRK-1 "), "{}", plain.stdout);
+    assert_eq!(lines[1], "  uncommitted changes");
+    assert!(
+        lines[2].ends_with("  Third  tyr") && lines[2].starts_with("  "),
+        "{}",
+        plain.stdout
+    );
+    assert!(!plain.stdout.contains('━') && !plain.stdout.contains('│'));
+
+    // An item's log with diffs.
+    let r = tyr(p, &["log", "SYS-BRK-1", "-p"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let out = &r.stdout;
+    let rules: Vec<&str> = out.lines().filter(|l| l.starts_with("━━ ")).collect();
+    assert_eq!(rules.len(), 4, "{out}");
+    assert!(rules[0].starts_with("━━ not committed yet ━━"), "{out}");
+    assert!(
+        rules[1].contains("  Third  tyr ━━") && rules[1].chars().count() == 80,
+        "{out}"
+    );
+    assert!(rules[3].contains("  First  tyr ━━"), "{out}");
+    // Each rule follows an empty line, and the diff lines stand behind the gutter.
+    assert!(out.contains("\n\n━━ not committed yet"), "{out}");
+    let third = out.split("━━ ").nth(2).unwrap();
+    assert!(
+        third.contains("\n  modified  SYS-BRK-1 ")
+            && third.contains("\n  │ fields\n  │ ~ status: approved → review\n"),
+        "{third}"
+    );
+    assert!(!third.contains("│ text"), "{third}");
+    let second = out.split("━━ ").nth(3).unwrap();
+    assert!(
+        second.contains("\n  │ text\n  │ @@ -1,3 +1,3 @@\n")
+            && second.contains("\n  │ -The brake controller shall apply the brakes when")
+            && second.contains("\n  │ +The brake controller shall apply the brakes as soon as"),
+        "{second}"
+    );
+    assert!(
+        out.split("━━ ")
+            .nth(4)
+            .unwrap()
+            .contains("\n  added     SYS-BRK-1 "),
+        "{out}"
+    );
+    for line in out.lines().skip(1).filter(|l| !l.is_empty()) {
+        assert!(
+            line.starts_with("━━ ") || line.starts_with("  │") || line.starts_with("  "),
+            "{line}"
+        );
+    }
+
+    // The diff options imply -p and filter the commits; -n counts those shown.
+    let r = tyr(p, &["log", "SYS-BRK-1", "--field", "status"]);
+    let rules: Vec<&str> = r.stdout.lines().filter(|l| l.starts_with("━━ ")).collect();
+    assert_eq!(rules.len(), 2, "{}", r.stdout);
+    assert!(
+        rules[0].contains("  Third  ") && rules[1].contains("  First  "),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["log", "SYS-BRK-1", "--only", "text", "-n", "2"]);
+    let rules: Vec<&str> = r.stdout.lines().filter(|l| l.starts_with("━━ ")).collect();
+    assert_eq!(rules.len(), 3, "{}", r.stdout);
+    assert!(
+        rules[0].contains("not committed yet") && rules[2].contains("  First  "),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["log", "SYS-BRK-1", "--style", "words", "-n", "1"]);
+    assert!(
+        r.stdout.contains(
+            "  │ The brake controller shall apply the brakes [-as soon as-] {+once+} the driver"
+        ),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["log", "SYS-BRK-1", "-U", "0", "-n", "1"]);
+    assert!(r.stdout.contains("│ @@ -3,1 +3,1 @@"), "{}", r.stdout);
+    let r = tyr(
+        p,
+        &[
+            "log",
+            "SYS-BRK-1",
+            "-p",
+            "--style",
+            "side-by-side",
+            "-n",
+            "1",
+        ],
+    );
+    assert!(
+        r.stdout
+            .lines()
+            .any(|l| l.starts_with("  │ - The brake controller") && l.contains(" │ + The brake")),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["log", "SYS-BRK-1", "--field", "nope"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("no field 'nope'"), "{}", r.stderr);
+
+    // Paths and the whole project.
+    let r = tyr(p, &["log", "requirements/system", "-p", "-n", "1"]);
+    let out = &r.stdout;
+    assert!(
+        out.starts_with("Scope: requirements/system/\n\n━━ not committed yet"),
+        "{out}"
+    );
+    assert_eq!(
+        out.lines().filter(|l| l.starts_with("━━ ")).count(),
+        2,
+        "{out}"
+    );
+    assert!(out.contains("  Third  tyr ━━"), "{out}");
+    let r = tyr(p, &["log", "-p"]);
+    let first = r.stdout.split("━━ ").last().unwrap().to_string();
+    assert!(
+        first.contains("  added     SW-BRK-1 ") && first.contains("  added     SYS-BRK-2 "),
+        "{first}"
+    );
+    assert!(first.contains("  │ + satisfies → CUS-BRK-3"), "{first}");
+    let r = tyr(p, &["log", "requirements/software", "--field", "status"]);
+    assert_eq!(
+        r.stdout.lines().filter(|l| l.starts_with("━━ ")).count(),
+        1,
+        "{}",
+        r.stdout
+    );
+
+    // JSON carries the diffs.
+    let j = tyr(p, &["log", "SYS-BRK-1", "-p", "--format", "json"]).json();
+    assert_eq!(j["working_tree_diffs"][0]["change"], "modified");
+    assert_eq!(j["commits"][0]["summary"], "Third");
+    assert_eq!(j["commits"][0]["diffs"][0]["fields"][0]["new"], "review");
+    let j = tyr(p, &["log", "SYS-BRK-1", "--format", "json"]).json();
+    assert!(j.get("working_tree_diffs").is_none());
+    assert!(j["commits"][0].get("diffs").is_none());
+}
+
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item

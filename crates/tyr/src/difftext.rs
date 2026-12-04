@@ -4,7 +4,9 @@
 
 use anstyle::{AnsiColor, Style};
 use tyr_core::api::diff::{DiffResult, ItemChange, ItemDiff, LinkChange, TextDiff, Version};
+use tyr_core::api::history::{CommitLog, LogStart};
 use tyr_core::diff::{Hunk, Line, Op, Seg, words};
+use tyr_core::vcs::Commit;
 
 use crate::render::{OneLine, Styles, Text};
 
@@ -19,6 +21,7 @@ pub enum Layout {
     Words,
 }
 
+#[derive(Clone, Copy)]
 pub struct DiffText<'a> {
     pub layout: Layout,
     /// The width to fill, for the side-by-side layout.
@@ -102,6 +105,74 @@ impl DiffText<'_> {
         for d in &r.items {
             out.push('\n');
             self.item(&mut out, d);
+        }
+        out
+    }
+
+    /// An item's diff as it stands under a commit of the log: its item line indented,
+    /// and everything below it behind a gutter, so that every line shows it is part of
+    /// that item's change.
+    pub fn under_commit(&self, d: &ItemDiff) -> String {
+        let inner = DiffText {
+            width: self.width.saturating_sub(4),
+            ..*self
+        };
+        let mut body = String::new();
+        inner.item(&mut body, d);
+        let gutter = self.styles.dim("│");
+        let mut out = String::new();
+        for (i, line) in body.lines().enumerate() {
+            let line = if i == 0 {
+                format!("  {line}")
+            } else {
+                format!("  {gutter} {line}")
+            };
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+        out
+    }
+
+    /// The start of a log with diffs: the item or the scope, then the changes not
+    /// committed yet under a rule of their own.
+    pub fn log_start(&self, start: &LogStart, rule_width: Option<usize>) -> String {
+        let s = self.styles;
+        let mut out = String::new();
+        if let Some(item) = &start.item {
+            out.push_str(&format!(
+                "{}  {}\n",
+                item.one_line(s),
+                s.dim(&format!("{}:{}", item.file, item.line))
+            ));
+        }
+        if !start.scope.is_empty() {
+            out.push_str(&format!(
+                "{} {}\n",
+                s.bold("Scope:"),
+                start.scope.join(", ")
+            ));
+        }
+        if !start.working_tree_diffs.is_empty() {
+            out.push_str(&format!("\n{}\n", rule(None, rule_width, s)));
+            for d in &start.working_tree_diffs {
+                out.push_str(&self.under_commit(d));
+            }
+        }
+        out
+    }
+
+    /// One commit of a log with diffs: its rule, then what it changed.
+    pub fn log_commit(&self, c: &CommitLog, rule_width: Option<usize>) -> String {
+        let s = self.styles;
+        let mut out = format!("\n{}\n", rule(Some(&c.commit), rule_width, s));
+        if c.diffs.is_empty() {
+            out.push_str(&format!(
+                "  {}\n",
+                s.dim("(nothing in the item's fields, links or text changed)")
+            ));
+        }
+        for d in &c.diffs {
+            out.push_str(&self.under_commit(d));
         }
         out
     }
@@ -285,6 +356,46 @@ impl DiffText<'_> {
     }
 }
 
+/// A commit as a rule across the width, the strongest line of a log with diffs:
+/// `━━ 7a6c5efe  2026-12-04  Summary  Author ━━━━━`. Without a commit: the changes not
+/// committed yet. On a terminal (`width` given) a summary too long for it is cut.
+pub fn rule(c: Option<&Commit>, width: Option<usize>, s: &Styles) -> String {
+    // Not on a terminal: nothing is cut, and the rule is at least 80 wide.
+    let (width, cut) = (width.unwrap_or(80).max(24), width.is_some());
+    let Some(c) = c else {
+        let label = "not committed yet";
+        let fill = width.saturating_sub(label.chars().count() + 4).max(2);
+        return format!(
+            "{} {} {}",
+            s.bold("━━"),
+            s.warn(label),
+            s.bold(&"━".repeat(fill))
+        );
+    };
+    let id = &c.id[..c.id.len().min(8)];
+    let date = &c.date[..c.date.len().min(10)];
+    // "━━ id  date  summary  author ━━": everything but the summary has a fixed length.
+    let fixed =
+        3 + id.chars().count() + 2 + date.chars().count() + 2 + 2 + c.author.chars().count() + 3;
+    let summary = if cut {
+        crate::render::truncate(&c.summary, width.saturating_sub(fixed).max(8))
+    } else {
+        c.summary.clone()
+    };
+    let fill = width
+        .saturating_sub(fixed - 2 + summary.chars().count())
+        .max(2);
+    format!(
+        "{} {}  {}  {}  {} {}",
+        s.bold("━━"),
+        s.id(id),
+        s.dim(date),
+        s.bold(&summary),
+        s.dim(&c.author),
+        s.bold(&"━".repeat(fill))
+    )
+}
+
 /// A line as pieces: its marked segments, or the whole line as one unmarked piece.
 pub fn pieces(l: &Line) -> Vec<(bool, String)> {
     let tabs = |t: &str| t.replace('\t', "    ");
@@ -422,5 +533,98 @@ mod tests {
         let long = [(false, "x".repeat(25))];
         assert_eq!(wrap(&long, 10).len(), 3);
         assert_eq!(wrap(&[], 10), vec![Vec::new()]);
+    }
+
+    /// <tyr-item id="ce740ca7-2d6a-428c-bd5b-67899240d02c" type="unittest">
+    /// A log with diffs as text: each commit is a rule across the width with its id,
+    /// date, summary and author, its summary cut on a terminal and whole otherwise; the
+    /// changes not committed yet have a rule of their own; every line of an item's diff
+    /// stands behind a gutter under the item's line.
+    /// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"/>
+    /// </tyr-item>
+    #[test]
+    fn rule_and_gutter() {
+        use tyr_core::api::ItemSummary;
+        use tyr_core::api::diff::FieldDiff;
+        let s = Styles::PLAIN;
+        let c = Commit {
+            id: "0123456789abcdef".into(),
+            author: "Ann".into(),
+            date: "2026-12-04T10:00:00+01:00".into(),
+            summary: "A summary that goes on for quite a while and then some more".into(),
+        };
+        let r = rule(Some(&c), Some(60), &s);
+        assert_eq!(r.chars().count(), 60, "{r}");
+        assert!(
+            r.starts_with("━━ 01234567  2026-12-04  A summary that"),
+            "{r}"
+        );
+        assert!(r.contains("…  Ann ━━"), "{r}");
+        let r = rule(Some(&c), Some(120), &s);
+        assert_eq!(r.chars().count(), 120);
+        assert!(r.contains("and then some more  Ann ━━━"), "{r}");
+        // Piped: the whole summary, however long.
+        let long = Commit {
+            summary: "x".repeat(100),
+            ..c.clone()
+        };
+        let r = rule(Some(&long), None, &s);
+        assert!(r.contains(&"x".repeat(100)) && r.ends_with("━━"), "{r}");
+        let short = Commit {
+            summary: "Short".into(),
+            ..c.clone()
+        };
+        assert_eq!(rule(Some(&short), None, &s).chars().count(), 80);
+        let r = rule(None, Some(40), &s);
+        assert!(r.starts_with("━━ not committed yet ━━"), "{r}");
+        assert_eq!(r.chars().count(), 40);
+
+        let d = ItemDiff {
+            item: ItemSummary {
+                id: "id".into(),
+                short_id: "1a2b3c4d".into(),
+                key: Some("REQ-1".into()),
+                item_type: "req".into(),
+                title: "Title".into(),
+                file: "a.md".into(),
+                line: 3,
+                obsolete: false,
+                project: None,
+            },
+            change: ItemChange::Modified,
+            moved: None,
+            formatting_only: false,
+            fields: vec![FieldDiff {
+                name: "status".into(),
+                old: Some("draft".into()),
+                new: Some("approved".into()),
+            }],
+            links: Vec::new(),
+            text: Some(TextDiff {
+                old: "one\n".into(),
+                new: "two\n".into(),
+                hunks: tyr_core::diff::hunks("one\n", "two\n", &Default::default()),
+            }),
+        };
+        let text = DiffText {
+            layout: Layout::Unified,
+            width: 80,
+            marks: true,
+            styles: &s,
+        };
+        let out = text.under_commit(&d);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "  modified  REQ-1 1a2b3c4d req  Title  a.md:3");
+        assert_eq!(
+            lines[1..],
+            [
+                "  │ fields",
+                "  │ ~ status: draft → approved",
+                "  │ text",
+                "  │ @@ -1,1 +1,1 @@",
+                "  │ -one",
+                "  │ +two",
+            ]
+        );
     }
 }

@@ -6,7 +6,7 @@ use anstyle::{AnsiColor, Style};
 use tyr_core::api::ItemSummary;
 use tyr_core::api::check::CheckResult;
 use tyr_core::api::create::CreateResult;
-use tyr_core::api::history::{Change, ChangedItem, CommitLog, ImpactResult, LogResult};
+use tyr_core::api::history::{Change, ChangedItem, CommitLog, ImpactResult, LogResult, LogStart};
 use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
@@ -551,56 +551,92 @@ fn commit_line(c: &Commit, s: &Styles) -> String {
 
 impl Text for LogResult {
     fn text(&self, s: &Styles) -> String {
-        let mut out = String::new();
-        if let Some(item) = &self.item {
-            out.push_str(&format!(
-                "{}  {}\n",
-                item.one_line(s),
-                s.dim(&format!("{}:{}", item.file, item.line))
-            ));
-            let uncommitted = self.uncommitted == Some(true);
-            if uncommitted {
-                out.push_str(&format!("  {}\n", s.warn("uncommitted changes")));
-            }
-            if self.commits.is_empty() && !uncommitted {
-                out.push_str(&format!("  {}\n", s.dim("(no commits)")));
-            }
-            for c in &self.commits {
-                out.push_str(&format!("  {}", commit_line(&c.commit, s)));
-            }
-            return out;
-        }
-        if self.working_tree.is_empty() && self.commits.is_empty() {
-            return log_start_text(&self.scope, &[], s) + LOG_EMPTY;
-        }
-        out.push_str(&log_start_text(&self.scope, &self.working_tree, s));
+        let start = LogStart {
+            vcs: self.vcs.clone(),
+            item: self.item.clone(),
+            uncommitted: self.uncommitted,
+            scope: self.scope.clone(),
+            working_tree: self.working_tree.clone(),
+            working_tree_diffs: self.working_tree_diffs.clone(),
+        };
+        let for_item = self.item.is_some();
+        let nothing = self.commits.is_empty()
+            && self.working_tree.is_empty()
+            && self.working_tree_diffs.is_empty()
+            && self.uncommitted != Some(true);
+        // With diffs: the layout of `tyr log -p`, unified.
+        let diffs =
+            !self.working_tree_diffs.is_empty() || self.commits.iter().any(|c| !c.diffs.is_empty());
+        let text = crate::difftext::DiffText {
+            layout: crate::difftext::Layout::Unified,
+            width: 120,
+            marks: false,
+            styles: s,
+        };
+        let mut out = if diffs {
+            text.log_start(&start, None)
+        } else {
+            log_start_text(&start, s)
+        };
         for c in &self.commits {
-            out.push_str(&commit_log_text(c, s));
+            out.push_str(&if diffs {
+                text.log_commit(c, None)
+            } else {
+                commit_log_text(c, for_item, s)
+            });
+        }
+        if nothing {
+            out.push_str(&log_empty_text(for_item, s));
         }
         out
     }
 }
 
-/// What the project log prints when nothing changed an item.
-pub const LOG_EMPTY: &str = "No commit changed an item.\n";
-
-/// The start of the project log: its scope and the uncommitted item changes.
-pub fn log_start_text(scope: &[String], working_tree: &[ChangedItem], s: &Styles) -> String {
-    let mut out = String::new();
-    if !scope.is_empty() {
-        out.push_str(&format!("{} {}\n", s.bold("Scope:"), scope.join(", ")));
+/// What a log prints when it has no commit and nothing uncommitted.
+pub fn log_empty_text(for_item: bool, s: &Styles) -> String {
+    if for_item {
+        format!("  {}\n", s.dim("(no commits)"))
+    } else {
+        "No commit changed an item.\n".to_string()
     }
-    if !working_tree.is_empty() {
+}
+
+/// The start of a log: the item with whether it has uncommitted changes, or the scope
+/// and the items changed and not committed yet.
+pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
+    let mut out = String::new();
+    if let Some(item) = &start.item {
+        out.push_str(&format!(
+            "{}  {}\n",
+            item.one_line(s),
+            s.dim(&format!("{}:{}", item.file, item.line))
+        ));
+        if start.uncommitted == Some(true) {
+            out.push_str(&format!("  {}\n", s.warn("uncommitted changes")));
+        }
+        return out;
+    }
+    if !start.scope.is_empty() {
+        out.push_str(&format!(
+            "{} {}\n",
+            s.bold("Scope:"),
+            start.scope.join(", ")
+        ));
+    }
+    if !start.working_tree.is_empty() {
         out.push_str(&format!("{}\n", s.warn("uncommitted")));
-        for c in working_tree {
+        for c in &start.working_tree {
             out.push_str(&changed_line(c, s));
         }
     }
     out
 }
 
-/// One commit of the project log, with the items it changed.
-pub fn commit_log_text(c: &CommitLog, s: &Styles) -> String {
+/// One commit of a log: indented under its item, or with the items it changed.
+pub fn commit_log_text(c: &CommitLog, for_item: bool, s: &Styles) -> String {
+    if for_item {
+        return format!("  {}", commit_line(&c.commit, s));
+    }
     let mut out = commit_line(&c.commit, s);
     for ch in &c.changed {
         out.push_str(&changed_line(ch, s));

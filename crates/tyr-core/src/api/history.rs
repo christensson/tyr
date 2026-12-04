@@ -6,8 +6,10 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
+use super::diff::{ItemDiff, Part, Selection, check_fields, item_diffs};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
+use crate::diff::Options;
 use crate::model::{Direction, MODEL_NAMES, Model};
 use crate::scan::{Item, scan_text};
 use crate::vcs::{self, Commit, FileChange, FileStatus, Vcs};
@@ -255,16 +257,28 @@ fn diff_items(
     changes: &[FileChange],
     scope: &Scope,
 ) -> Result<Vec<ChangedItem>> {
-    let project = ws.project();
     let working_tree = matches!(at.1, At::WorkingTree);
-    let (before, now) = versions(&project.model, vcs, cache, at, changes)?;
+    let (before, now) = versions(&ws.project().model, vcs, cache, at, changes)?;
+    Ok(classify(ws, &before, &now, working_tree, scope))
+}
+
+/// The items added, modified or removed between the two versions of changed files, in
+/// `scope`, by file and line.
+fn classify(
+    ws: &Workspace,
+    before: &ItemsById,
+    now: &ItemsById,
+    working_tree: bool,
+    scope: &Scope,
+) -> Vec<ChangedItem> {
+    let project = ws.project();
     let graph = ws.graph();
     let summary = |it: &Item| match graph.by_id.get(&it.id) {
         Some(&i) if working_tree => ws.summary(i),
         _ => ItemSummary::new(project, it),
     };
     let mut changed = Vec::new();
-    for (id, (it, v)) in &now {
+    for (id, (it, v)) in now {
         let change = match before.get(id) {
             None => Change::Added,
             Some((b, bv))
@@ -281,7 +295,7 @@ fn diff_items(
             });
         }
     }
-    for (id, (b, _)) in &before {
+    for (id, (b, _)) in before {
         // Gone from the changed files and, for the working tree, from the whole project.
         let still_there = now.contains_key(id) || (working_tree && graph.by_id.contains_key(id));
         if !still_there && scope.contains(&b.file) {
@@ -292,7 +306,7 @@ fn diff_items(
         }
     }
     changed.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
-    Ok(changed)
+    changed
 }
 
 /// Breadth-first downstream of the changed items in the current project.
@@ -374,39 +388,82 @@ fn affected(ws: &Workspace, changed: &[ChangedItem]) -> Vec<AffectedItem> {
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct LogArgs {
-    /// Item id, unique id prefix, or value of a unique field. Without it: the commits that
-    /// changed items in the project, or in `paths`.
+    /// One item: its id, unique id prefix, or unique field value. Without it: the items
+    /// of the project, or of `paths`.
     #[serde(default)]
     pub item: Option<String>,
-    /// Without `item`: only items in these files or directories (relative to the current
-    /// directory; for MCP, to the project root; globs allowed).
+    /// Only items in these files or directories (globs allowed). Not with `item`.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// At most this many commits, newest first (default 20).
+    /// At most this many commits. Default: 20.
     #[serde(default)]
     pub limit: Option<usize>,
+    /// With each commit, the diff of what it changed in the item or items, as `diff`
+    /// gives it. Implied by the diff options below.
+    #[serde(default)]
+    pub patch: bool,
+    /// Diff only these parts, and leave out commits that changed nothing in them.
+    #[serde(default)]
+    pub only: Vec<Part>,
+    /// Diff only these fields (`type` and `obsolete` count as fields), and leave out
+    /// commits that changed none of them.
+    #[serde(default)]
+    pub fields: Vec<String>,
+    /// Unchanged lines to show around each change of the text. Default: 3.
+    #[serde(default)]
+    pub context: Option<usize>,
+    /// Ignore changes in whitespace only.
+    #[serde(default)]
+    pub ignore_whitespace: bool,
 }
 
-/// One item's history (`item` and `uncommitted` set), or the history of the items in the
-/// project or some paths (each commit with the items it `changed`).
+impl LogArgs {
+    /// Whether each commit comes with its diff: asked for, or implied by a diff option.
+    pub fn with_diffs(&self) -> bool {
+        self.patch
+            || !self.only.is_empty()
+            || !self.fields.is_empty()
+            || self.context.is_some()
+            || self.ignore_whitespace
+    }
+
+    fn selection(&self) -> Selection<'_> {
+        Selection {
+            only: &self.only,
+            fields: &self.fields,
+        }
+    }
+
+    fn options(&self) -> Options {
+        Options {
+            context: self.context.unwrap_or(3),
+            ignore_whitespace: self.ignore_whitespace,
+        }
+    }
+
+    /// Whether commits are left out for changing nothing that is compared.
+    fn filters(&self) -> bool {
+        !self.selection().everything() || self.ignore_whitespace
+    }
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct LogResult {
-    /// The item, when one was asked for.
+    /// The item, for an item's log.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<ItemSummary>,
     pub vcs: String,
-    /// With an item: it has changes in the working tree that are not committed.
+    /// For an item's log: whether it has changes not committed yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uncommitted: Option<bool>,
-    /// Without an item: the paths the log was limited to, project-relative; empty for the
-    /// whole project.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scope: Vec<String>,
-    /// Without an item: items changed in the working tree and not committed yet.
+    /// For the project's log: the items changed and not committed yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub working_tree: Vec<ChangedItem>,
-    /// Newest first. Without an item: the commits that added, modified or removed items,
-    /// without merges.
+    /// With diffs: what the changes not committed yet are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub working_tree_diffs: Vec<ItemDiff>,
     pub commits: Vec<CommitLog>,
 }
 
@@ -414,20 +471,108 @@ pub struct LogResult {
 pub struct CommitLog {
     #[serde(flatten)]
     pub commit: Commit,
-    /// Without an item: the items the commit changed, as they were in it.
+    /// For the project's log: the items the commit changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<ChangedItem>,
+    /// With diffs: what the commit changed in the item, or in each item it changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diffs: Vec<ItemDiff>,
+}
+
+/// The start of a log, before its commits.
+#[derive(Debug, Clone)]
+pub struct LogStart {
+    pub vcs: String,
+    pub item: Option<ItemSummary>,
+    pub uncommitted: Option<bool>,
+    pub scope: Vec<String>,
+    pub working_tree: Vec<ChangedItem>,
+    pub working_tree_diffs: Vec<ItemDiff>,
+}
+
+/// What [`log_each`] hands over, in order: the start, then each commit.
+#[derive(Debug, Clone)]
+pub enum LogEvent {
+    Start(Box<LogStart>),
+    Commit(CommitLog),
 }
 
 pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
+    let mut result = None;
+    log_each(ws, args, |e| {
+        match e {
+            LogEvent::Start(s) => {
+                result = Some(LogResult {
+                    item: s.item,
+                    vcs: s.vcs,
+                    uncommitted: s.uncommitted,
+                    scope: s.scope,
+                    working_tree: s.working_tree,
+                    working_tree_diffs: s.working_tree_diffs,
+                    commits: Vec::new(),
+                })
+            }
+            LogEvent::Commit(c) => {
+                if let Some(r) = &mut result {
+                    r.commits.push(c)
+                }
+            }
+        }
+        Ok(true)
+    })?;
+    result.ok_or_else(|| crate::err!(Internal, "the log did not start"))
+}
+
+/// The log of an item, or of the project or `paths`, handed to `on` piece by piece as it
+/// is read: the start, then each commit, newest first. `on` returns false to stop; no
+/// more history is read then, nor once `limit` commits are found.
+pub fn log_each(
+    ws: &Workspace,
+    args: &LogArgs,
+    on: impl FnMut(LogEvent) -> Result<bool>,
+) -> Result<()> {
+    check_fields(&ws.project().model, &args.fields)?;
     match &args.item {
         Some(_) if !args.paths.is_empty() => bail!(InvalidInput, "give an item or paths, not both"),
-        Some(item) => item_log(ws, item, args.limit),
-        None => project_log(ws, args),
+        Some(item) => item_log_each(ws, item, args, on),
+        None => project_log_each(ws, args, on),
     }
 }
 
-fn item_log(ws: &Workspace, item: &str, limit: Option<usize>) -> Result<LogResult> {
+/// The diff of the item `id` between the two versions of `changes`; none when nothing
+/// compared differs.
+fn item_diff(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    args: &LogArgs,
+    at: (At, At),
+    changes: Vec<FileChange>,
+    id: &str,
+) -> Result<Vec<ItemDiff>> {
+    let model = &ws.project().model;
+    let changes: Vec<FileChange> = changes
+        .into_iter()
+        .filter(|c| in_project(model, &c.path))
+        .collect();
+    let (before, now) = versions(model, vcs, &mut ScanCache::default(), at, &changes)?;
+    Ok(item_diffs(
+        ws,
+        &before,
+        &now,
+        &[id.to_string()],
+        &args.selection(),
+        &args.options(),
+        matches!(at.1, At::WorkingTree),
+        false,
+    ))
+}
+
+fn item_log_each(
+    ws: &Workspace,
+    item: &str,
+    args: &LogArgs,
+    mut on: impl FnMut(LogEvent) -> Result<bool>,
+) -> Result<()> {
     let i = ws.resolve_own(item, "show the history of")?;
     let it = ws.item(i);
     let model = &ws.project().model;
@@ -438,74 +583,68 @@ fn item_log(ws: &Workspace, item: &str, limit: Option<usize>) -> Result<LogResul
             "the item has no id; run `tyr check --fix` first"
         );
     };
-    let limit = limit.unwrap_or(20);
-    let commits = vcs.item_history(&it.file, id, limit)?;
-    let uncommitted = vcs.changed(vcs.head(), None).map_or(true, |cs| {
+    let limit = args.limit.unwrap_or(20).max(1);
+    let diffs = args.with_diffs();
+
+    // Without a first commit there is nothing to compare with: all of it is uncommitted.
+    let changes = vcs.changed(vcs.head(), None);
+    let mut uncommitted = changes.as_ref().map_or(true, |cs| {
         cs.iter().any(|c| {
             c.path == it.file
                 && (c.status == FileStatus::Added
                     || c.hunks.iter().any(|h| h.touches(it.line, it.end_line)))
         })
     });
-    Ok(LogResult {
-        item: Some(ws.summary(i)),
+    let mut working_tree_diffs = Vec::new();
+    if diffs && let Ok(changes) = changes {
+        let at = (At::Rev(vcs.head()), At::WorkingTree);
+        working_tree_diffs = item_diff(ws, vcs.as_ref(), args, at, changes, &it.id)?;
+        // What is shown as uncommitted is what the diff shows.
+        uncommitted = !working_tree_diffs.is_empty();
+    }
+    if !on(LogEvent::Start(Box::new(LogStart {
         vcs: vcs.name().to_string(),
+        item: Some(ws.summary(i)),
         uncommitted: Some(uncommitted),
         scope: Vec::new(),
         working_tree: Vec::new(),
-        commits: commits
-            .into_iter()
-            .map(|commit| CommitLog {
-                commit,
-                changed: Vec::new(),
-            })
-            .collect(),
-    })
-}
+        working_tree_diffs,
+    })))? {
+        return Ok(());
+    }
 
-/// What [`project_log_each`] reports, in order: `Start` once, then each commit found.
-#[derive(Debug, Clone)]
-pub enum LogEvent {
-    Start {
-        vcs: String,
-        /// The paths the log is limited to, project-relative; empty for the whole project.
-        scope: Vec<String>,
-        /// Items changed in the working tree and not committed yet.
-        working_tree: Vec<ChangedItem>,
-    },
-    Commit(CommitLog),
-}
-
-fn project_log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
-    let mut result = LogResult {
-        item: None,
-        vcs: String::new(),
-        uncommitted: None,
-        scope: Vec::new(),
-        working_tree: Vec::new(),
-        commits: Vec::new(),
+    // Commits that changed nothing compared are left out, so more than `limit` may have
+    // to be looked at.
+    let read = if diffs && args.filters() {
+        limit.max(1000)
+    } else {
+        limit
     };
-    project_log_each(ws, args, |e| {
-        match e {
-            LogEvent::Start {
-                vcs,
-                scope,
-                working_tree,
-            } => {
-                result.vcs = vcs;
-                result.scope = scope;
-                result.working_tree = working_tree;
+    let mut found = 0;
+    for commit in vcs.item_history(&it.file, id, read)? {
+        let mut entry = CommitLog {
+            commit,
+            changed: Vec::new(),
+            diffs: Vec::new(),
+        };
+        if diffs {
+            let cc = vcs.show(&entry.commit.id)?;
+            // Both versions come from the changes' content handles.
+            let at = (At::Nowhere, At::Nowhere);
+            entry.diffs = item_diff(ws, vcs.as_ref(), args, at, cc.files, &it.id)?;
+            if entry.diffs.is_empty() && args.filters() {
+                continue;
             }
-            LogEvent::Commit(c) => result.commits.push(c),
         }
-        Ok(true)
-    })?;
-    Ok(result)
+        found += 1;
+        if !on(LogEvent::Commit(entry))? || found == limit {
+            break;
+        }
+    }
+    Ok(())
 }
 
-/// The history of the items in the project, or in `args.paths`, reported to `on` as it is
-/// found: frontends can show each commit while older history is still being read. `on`
-/// returns false to stop early (and no more history is read). `args.item` is ignored.
+/// The project's log, or that of `args.paths`, piece by piece (see [`log_each`]).
 pub fn project_log_each(
     ws: &Workspace,
     args: &LogArgs,
@@ -515,26 +654,56 @@ pub fn project_log_each(
     let scope = Scope::resolve(ws, &args.paths)?;
     let vcs = vcs::open(model, &model.root)?;
     let limit = args.limit.unwrap_or(20).max(1);
+    let diffs = args.with_diffs();
     // Every changed file of the project, not only those in scope, so that an item moved
     // into the scope from elsewhere shows as modified, as in `impact`.
     let relevant = |c: &FileChange| in_project(model, &c.path);
     let mut cache = ScanCache::default();
+    // The items a change touched, and with diffs what it did to each. With diffs, an
+    // item counts as changed only when its diff shows something.
+    let changed_in = |cache: &mut ScanCache,
+                      at: (At, At),
+                      files: &[FileChange]|
+     -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
+        let working_tree = matches!(at.1, At::WorkingTree);
+        let (before, now) = versions(model, vcs.as_ref(), cache, at, files)?;
+        let mut changed = classify(ws, &before, &now, working_tree, &scope);
+        if !diffs {
+            return Ok((changed, Vec::new()));
+        }
+        let ids: Vec<String> = changed.iter().map(|c| c.item.id.clone()).collect();
+        let found = item_diffs(
+            ws,
+            &before,
+            &now,
+            &ids,
+            &args.selection(),
+            &args.options(),
+            working_tree,
+            false,
+        );
+        changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
+        Ok((changed, found))
+    };
 
     // Without a first commit there is nothing to compare the working tree with.
-    let working_tree = match vcs.changed(vcs.head(), None) {
+    let (working_tree, working_tree_diffs) = match vcs.changed(vcs.head(), None) {
         Ok(changes) => {
             let changes: Vec<FileChange> = changes.into_iter().filter(|c| relevant(c)).collect();
             let at = (At::Rev(vcs.head()), At::WorkingTree);
-            diff_items(ws, vcs.as_ref(), &mut cache, at, &changes, &scope)?
+            changed_in(&mut cache, at, &changes)?
         }
-        Err(e) if e.kind == crate::ErrorKind::NotFound => Vec::new(),
+        Err(e) if e.kind == crate::ErrorKind::NotFound => (Vec::new(), Vec::new()),
         Err(e) => return Err(e),
     };
-    if !on(LogEvent::Start {
+    if !on(LogEvent::Start(Box::new(LogStart {
         vcs: vcs.name().to_string(),
+        item: None,
+        uncommitted: None,
         scope: scope.labels().to_vec(),
         working_tree,
-    })? {
+        working_tree_diffs,
+    })))? {
         return Ok(());
     }
 
@@ -549,13 +718,14 @@ pub fn project_log_each(
         cache.next_generation();
         // Both versions come from the changes' content handles.
         let at = (At::Nowhere, At::Nowhere);
-        let changed = diff_items(ws, vcs.as_ref(), &mut cache, at, &files, &scope)?;
+        let (changed, diffs) = changed_in(&mut cache, at, &files)?;
         if changed.is_empty() {
             continue;
         }
         let more = on(LogEvent::Commit(CommitLog {
             commit: cc.commit,
             changed,
+            diffs,
         }))?;
         found += 1;
         if !more || found == limit {

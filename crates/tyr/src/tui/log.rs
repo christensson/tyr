@@ -71,13 +71,13 @@ impl LogView {
         let args = match &self.subject {
             Subject::Item(id) => LogArgs {
                 item: Some(id.clone()),
-                paths: Vec::new(),
                 limit: Some(self.limit),
+                ..LogArgs::default()
             },
             Subject::Project => LogArgs {
-                item: None,
                 paths: paths.to_vec(),
                 limit: Some(self.limit),
+                ..LogArgs::default()
             },
         };
         let r = history::log(ws, &args)?;

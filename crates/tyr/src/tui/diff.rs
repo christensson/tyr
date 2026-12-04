@@ -153,8 +153,8 @@ impl DiffView {
                 ws,
                 &LogArgs {
                     item: Some(self.item.clone()),
-                    paths: Vec::new(),
                     limit: Some(500),
+                    ..LogArgs::default()
                 },
             )?;
             let mut steps: Vec<Option<Commit>> = Vec::new();

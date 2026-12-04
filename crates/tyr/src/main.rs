@@ -170,15 +170,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 },
             };
             let mut v = DiffView::new(item.clone(), versions);
-            v.fields = a.fields;
-            v.ignore_whitespace = a.ignore_whitespace;
-            v.side_by_side = match a.style {
+            v.fields = a.opts.fields.clone();
+            v.ignore_whitespace = a.opts.ignore_whitespace;
+            v.side_by_side = match a.opts.style {
                 None => None,
                 Some(DiffStyle::SideBySide) => Some(true),
                 Some(DiffStyle::Unified | DiffStyle::Words) => Some(false),
             };
-            if !a.only.is_empty() {
-                let has = |p: &str| a.only.iter().any(|o| o == p);
+            if !a.opts.only.is_empty() {
+                let has = |p: &str| a.opts.only.iter().any(|o| o == p);
                 v.show = Parts {
                     fields: has("fields") || !v.fields.is_empty(),
                     links: has("links"),
@@ -221,6 +221,34 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let mut ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
             run_project(&mut ws, cmd, f)
         }
+    }
+}
+
+/// The parts `--only` names.
+fn diff_parts(only: &[String]) -> Result<Vec<api::diff::Part>> {
+    only.iter()
+        .map(|p| api::diff::Part::parse(p).map_err(|e| anyhow::anyhow!(e)))
+        .collect()
+}
+
+/// How diffs are written, from the options `tyr diff` and `tyr log -p` share. `width` is
+/// the terminal's, when the output goes to one.
+fn diff_text<'a>(
+    opts: &cli::DiffOpts,
+    width: Option<usize>,
+    styles: &'a Styles,
+) -> difftext::DiffText<'a> {
+    // Without colour, removed and added words need marks to be told apart.
+    let coloured = anstream::AutoStream::choice(&std::io::stdout()) != anstream::ColorChoice::Never;
+    difftext::DiffText {
+        layout: match opts.style.unwrap_or(DiffStyle::Unified) {
+            DiffStyle::Unified => difftext::Layout::Unified,
+            DiffStyle::SideBySide => difftext::Layout::SideBySide,
+            DiffStyle::Words => difftext::Layout::Words,
+        },
+        width: width.unwrap_or(160),
+        marks: !coloured,
+        styles,
     }
 }
 
@@ -340,16 +368,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 query_hint(ws, &a.targets)?;
                 a.targets
             };
-            let only = a
-                .only
-                .iter()
-                .map(|p| diff::Part::parse(p).map_err(|e| anyhow::anyhow!(e)))
-                .collect::<Result<Vec<_>>>()?;
-            let layout = match a.style.unwrap_or(DiffStyle::Unified) {
-                DiffStyle::Unified => difftext::Layout::Unified,
-                DiffStyle::SideBySide => difftext::Layout::SideBySide,
-                DiffStyle::Words => difftext::Layout::Words,
-            };
+            let only = diff_parts(&a.opts.only)?;
             let args = diff::DiffArgs {
                 item,
                 paths,
@@ -357,28 +376,23 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 head: a.head,
                 commit: a.commit,
                 only,
-                fields: a.fields,
-                context: Some(a.context),
-                ignore_whitespace: a.ignore_whitespace,
+                fields: a.opts.fields.clone(),
+                context: a.opts.context,
+                ignore_whitespace: a.opts.ignore_whitespace,
             };
             let r = diff::diff(ws, &args)?;
-            // Without colour, removed and added words need marks to be told apart.
-            let coloured =
-                anstream::AutoStream::choice(&std::io::stdout()) != anstream::ColorChoice::Never;
-            emit(f, &r, |s| {
-                difftext::DiffText {
-                    layout,
-                    width: crate::render::terminal_width().unwrap_or(160),
-                    marks: !coloured,
-                    styles: s,
-                }
-                .render(&r)
-            })?;
+            let width = crate::render::terminal_width();
+            emit(f, &r, |s| diff_text(&a.opts, width, s).render(&r))?;
             if a.exit_code && r.differs() {
                 return Ok(ExitCode::from(1));
             }
         }
-        Command::Log { targets, limit } => {
+        Command::Log {
+            targets,
+            limit,
+            patch,
+            opts,
+        } => {
             // One argument that is not a path names an item.
             let item = match targets.as_slice() {
                 [t] if !t.contains(['*', '?', '[', '{']) && !ws.cwd().join(t).exists() => {
@@ -403,38 +417,54 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 query_hint(ws, &targets)?;
                 targets
             };
+            // The diff options imply the diffs.
+            let patch = patch || opts.any();
             let args = history::LogArgs {
                 item,
                 paths,
                 limit: Some(limit),
+                patch,
+                only: diff_parts(&opts.only)?,
+                fields: opts.fields.clone(),
+                context: opts.context,
+                ignore_whitespace: opts.ignore_whitespace,
             };
-            if args.item.is_none() && matches!(f, Format::Text) {
-                // Print each commit as it is found.
-                let s = Styles { color: true };
-                let mut any = false;
-                history::project_log_each(ws, &args, |e| {
-                    let text = match e {
-                        history::LogEvent::Start {
-                            scope,
-                            working_tree,
-                            ..
-                        } => {
-                            any = !working_tree.is_empty();
-                            crate::render::log_start_text(&scope, &working_tree, &s)
-                        }
-                        history::LogEvent::Commit(c) => {
-                            any = true;
-                            crate::render::commit_log_text(&c, &s)
-                        }
-                    };
-                    out_more(&text)
-                })?;
-                if !any {
-                    out(crate::render::LOG_EMPTY)?;
-                }
-            } else {
+            if !matches!(f, Format::Text) {
                 let r = history::log(ws, &args)?;
                 emit(f, &r, |s| r.text(s))?;
+                return Ok(ExitCode::SUCCESS);
+            }
+            // Print each commit as it is found.
+            let s = Styles { color: true };
+            let width = crate::render::terminal_width();
+            let text = diff_text(&opts, width, &s);
+            let for_item = args.item.is_some();
+            let mut any = false;
+            history::log_each(ws, &args, |e| {
+                let piece = match e {
+                    history::LogEvent::Start(start) => {
+                        any = !start.working_tree.is_empty()
+                            || !start.working_tree_diffs.is_empty()
+                            || start.uncommitted == Some(true);
+                        if patch {
+                            text.log_start(&start, width)
+                        } else {
+                            crate::render::log_start_text(&start, &s)
+                        }
+                    }
+                    history::LogEvent::Commit(c) => {
+                        any = true;
+                        if patch {
+                            text.log_commit(&c, width)
+                        } else {
+                            crate::render::commit_log_text(&c, for_item, &s)
+                        }
+                    }
+                };
+                out_more(&piece)
+            })?;
+            if !any {
+                out(&crate::render::log_empty_text(for_item, &s))?;
             }
         }
         Command::Create(a) => {

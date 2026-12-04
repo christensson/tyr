@@ -125,3 +125,18 @@ The version control layer shall give, for a revision, its commit and the files t
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="5dcfb12d-9802-40e9-833c-8d870dc318b7" type="sw-req" status="implemented">
+```
+
+### Log with diffs
+
+`tyr log -p` shall show under each commit what it changed, as `tyr diff` gives it for that commit: for an item's log the item, for the project or paths each item the commit changed there, and the changes not committed yet first. The options of `tyr diff` for parts, fields, layout, context lines and whitespace shall apply and shall imply `-p`. When the comparison is limited to parts or fields, or ignores whitespace, commits that changed nothing compared shall be left out, and `-n` shall count the commits shown. In the text format each commit shall be a rule across the width holding its id, date, summary and author, cut to the terminal's width and whole when the output is not a terminal; the changes not committed yet shall have a rule of their own; and every line of an item's diff shall stand behind a gutter under the item's line. Each commit shall be printed as soon as it is ready, for an item's log too. The `log` operation shall carry the diffs in its result when asked.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-10</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+</tyr-item>
+```
