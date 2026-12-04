@@ -110,5 +110,6 @@ The core shall reach version control only through one trait in its `vcs` module,
 <tyr-field name="key">SW-ARCH-8</tyr-field>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 <tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
+<tyr-link type="refines" target="2e60b1cf-22cd-424a-bd6c-6b04215401d7"/>
 </tyr-item>
 ```

@@ -11,6 +11,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 ```xml tyr
 <tyr-field name="key">SW-VCS-1</tyr-field>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="2e60b1cf-22cd-424a-bd6c-6b04215401d7"/>
 </tyr-item>
 ```
 
@@ -53,6 +54,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 ```xml tyr
 <tyr-field name="key">SW-VCS-4</tyr-field>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="2e60b1cf-22cd-424a-bd6c-6b04215401d7"/>
 </tyr-item>
 ```
 
@@ -67,6 +69,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 ```xml tyr
 <tyr-field name="key">SW-VCS-5</tyr-field>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```
 
@@ -123,6 +126,7 @@ The version control layer shall give, for a revision, its commit and the files t
 ```xml tyr
 <tyr-field name="key">SW-VCS-9</tyr-field>
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="2e60b1cf-22cd-424a-bd6c-6b04215401d7"/>
 </tyr-item>
 ```
 
@@ -138,5 +142,6 @@ The version control layer shall give, for a revision, its commit and the files t
 <tyr-field name="key">SW-VCS-10</tyr-field>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```

@@ -85,9 +85,9 @@ As a requirements author, I need new items created from per-type templates with 
 <tyr-item id="d739c7d3-d42f-422d-ad67-923035ecc220" type="stakeholder-req" priority="must">
 ```
 
-### Safe link maintenance
+### Safe, minimal edits
 
-As a requirements author, I need to add and remove links between items with the model enforced, without the tool disturbing the rest of the file.
+As a requirements author, I need every change tyr makes (links added and removed, fields set, items created or retired) to follow the model and to touch only what it changes, keeping every attribute and the rest of the file as written, so that a review shows the real change and nothing else.
 
 ```xml tyr
 <tyr-field name="key">STK-7</tyr-field>
@@ -308,7 +308,7 @@ As a requirements author, I need to change a field such as an item's status, rem
 
 ### Work by task
 
-As an engineer, reviewer or auditor, I need views for browsing, for reviewing what changed and for auditing problems and coverage gaps, that work the same way, so that I see what my task needs without composing queries.
+As an engineer, reviewer or auditor, I need views for browsing, for reviewing what changed and for auditing problems and coverage gaps, that work the same way, so that I see what my task needs without composing queries, and to review or audit without any risk of changing files.
 
 ```xml tyr
 <tyr-field name="key">STK-23</tyr-field>
@@ -325,5 +325,57 @@ As an engineer, I need an item to point to a document on the web, such as the st
 
 ```xml tyr
 <tyr-field name="key">STK-25</tyr-field>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="e92bda7f-9c13-4714-8460-6db775b52847" type="stakeholder-req" priority="should">
+```
+
+### Learn tyr quickly
+
+As a new user, I need the tool to tell me what it can do and how, in its help, its examples and its documentation, and I need that documentation to match the tool, so that I can start without asking someone.
+
+```xml tyr
+<tyr-field name="key">STK-26</tyr-field>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2e60b1cf-22cd-424a-bd6c-6b04215401d7" type="stakeholder-req" priority="should">
+```
+
+### Not tied to one version control system
+
+As a team, I need tyr to work without version control and to use ours, which may not be git, through one replaceable part, so that adopting tyr does not dictate our tools.
+
+```xml tyr
+<tyr-field name="key">STK-27</tyr-field>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="00d893c4-0eab-4b60-9df2-2e80f6a3dc15" type="stakeholder-req" priority="should">
+```
+
+### Responsive on large projects and long histories
+
+As a user of a large repository, I need answers to start at once and to cost little when I only want the first part of them, such as the last commits, so that I keep using the tool on every change.
+
+```xml tyr
+<tyr-field name="key">STK-28</tyr-field>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="98752fb9-17eb-42cb-908c-897b84769f30" type="stakeholder-req" priority="should">
+```
+
+### Work alongside other tools and agents
+
+As an engineer working with an editor, version control and AI agents on the same files, I need tyr to notice changes others make, to work in several checkouts at once, and to make edits that merge cleanly, so that people and agents can work in parallel.
+
+```xml tyr
+<tyr-field name="key">STK-29</tyr-field>
 </tyr-item>
 ```

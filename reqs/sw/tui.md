@@ -141,6 +141,7 @@ A key in the TUI shall show the keys of every view, those of the view it was ope
 ```xml tyr
 <tyr-field name="key">SW-TUI-10</tyr-field>
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+<tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
 </tyr-item>
 ```
 
@@ -261,6 +262,7 @@ The filter key shall offer ready-made filters of the tree, each with the number 
 <tyr-field name="key">SW-TUI-18</tyr-field>
 <tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+<tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
 </tyr-item>
 ```
 
@@ -275,6 +277,7 @@ The TUI shall show an item's link fields as the title alone, underlined in the l
 ```xml tyr
 <tyr-field name="key">SW-TUI-19</tyr-field>
 <tyr-link type="refines" target="7becbba7-43b7-4dc4-84ec-7e9ce5177b02"/>
+<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
 </tyr-item>
 ```
 

@@ -96,6 +96,7 @@ Every edit shall keep the file's line endings, indentation and comment markers, 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-1</tyr-field>
 <tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+<tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
 </tyr-item>
 ```
 
@@ -155,6 +156,5 @@ The `set` operation, `tyr set ITEM NAME=VALUE…` and the MCP tool `tyr_set` sha
 ```xml tyr
 <tyr-field name="key">SW-EDIT-5</tyr-field>
 <tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
-<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>
 </tyr-item>
 ```

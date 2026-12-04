@@ -25,6 +25,7 @@ An external project's directory shall be taken from the first source that names 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-2</tyr-field>
 <tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+<tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
 </tyr-item>
 ```
 

@@ -112,7 +112,7 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 
 ```xml tyr
 <tyr-field name="key">SW-CLI-8</tyr-field>
-<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>
+<tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
 </tyr-item>
 ```
 
@@ -127,5 +127,6 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 ```xml tyr
 <tyr-field name="key">SW-CLI-9</tyr-field>
 <tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
+<tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
 </tyr-item>
 ```
