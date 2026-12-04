@@ -2122,9 +2122,9 @@ fn examples_check_clean() {
     // The Markdown specification: one requirement per feature, each refining MD-0.
     let md = root.join("markdown");
     let j = tyr(&md, &["list", "--format", "json"]).json();
-    assert_eq!(j["items"].as_array().unwrap().len(), 16);
+    assert_eq!(j["items"].as_array().unwrap().len(), 18);
     let r = tyr(&md, &["trace", "MD-0", "--down"]);
-    assert_eq!(r.stdout.matches("refines ←").count(), 15, "{}", r.stdout);
+    assert_eq!(r.stdout.matches("refines ←").count(), 17, "{}", r.stdout);
 }
 
 /// <tyr-item id="e6e1ab1e-94fb-45a2-9c3e-3dce418b8edb" type="integrationtest">

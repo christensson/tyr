@@ -309,6 +309,55 @@ part of it, and an address in code, such as `https://example.com`, stays code.
 ```
 
 ```xml tyr
+<tyr-item id="4c3f1d73-61fe-498d-b263-3510fe7d1ad8" type="md_req" status="approved">
+```
+
+### Math
+
+A formula, such as the stopping distance $d = v^2 / (2a)$ or, in GitLab's form,
+$`t_{react} \le 150`$ ms, shall be shown as its source in the code colour, since a
+terminal cannot typeset it. A price such as $5 or $10 is not a formula. A block of math
+is shown as written and labelled:
+
+$$
+t_{total} = t_{sensor} + t_{filter} + t_{actuator}
+$$
+
+```math
+a_{max} = \mu g
+```
+
+```xml tyr
+<tyr-field name="key">MD-16</tyr-field>
+<tyr-field name="ref">GitLab Flavored Markdown: math equations <https://docs.gitlab.com/user/markdown/#math-equations></tyr-field>
+<tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="098245c8-ac43-4215-97e7-e60bcfc5e470" type="md_req" status="approved">
+```
+
+### Diagrams
+
+A diagram written as Mermaid or PlantUML shall be shown as its source, labelled as a
+diagram that GitHub or GitLab draws, so that the reader knows a picture exists:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Released
+    Released --> Pressed: pedal down
+    Pressed --> Released: pedal up
+```
+
+```xml tyr
+<tyr-field name="key">MD-17</tyr-field>
+<tyr-field name="ref">GitLab Flavored Markdown: diagrams and flowcharts <https://docs.gitlab.com/user/markdown/#diagrams-and-flowcharts></tyr-field>
+<tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="abb98ae7-3e10-4773-9439-ca32b1f7d73c" type="md_req" status="draft">
 ```
 

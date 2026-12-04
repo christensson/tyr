@@ -1,7 +1,8 @@
 //! A Markdown visualization for the text pane: headings, emphasis, code, lists, quotes,
 //! tables and rules drawn with terminal styles, wrapped to the pane's width with hanging
 //! indents. It covers the CommonMark constructs requirement texts use and the GitHub and
-//! GitLab extensions both forges share (alerts, footnotes, bare web addresses); anything it does not recognise is shown
+//! GitLab extensions both forges share (alerts, footnotes, bare web addresses; math and
+//! diagrams as their source, labelled); anything it does not recognise is shown
 //! as written.
 
 use ratatui::style::{Color, Modifier, Style};
@@ -356,7 +357,7 @@ fn render_blocks(text: &str, width: usize) -> Vec<Line<'static>> {
         if let Some((c, n, info)) = fence(line) {
             flush(&mut para, &mut out);
             if !info.is_empty() {
-                out.push(Line::styled(format!("  {info}"), dim()));
+                out.push(Line::styled(format!("  {}", fence_label(info)), dim()));
             }
             i += 1;
             while i < lines.len() {
@@ -367,6 +368,21 @@ fn render_blocks(text: &str, width: usize) -> Vec<Line<'static>> {
                 {
                     break;
                 }
+                out.push(Line::from(vec![
+                    Span::styled("▏ ", dim()),
+                    Span::styled(lines[i].to_string(), code_style()),
+                ]));
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        // A `$$` math block: shown as written, like ```math.
+        if line.trim() == "$$" && lines[i + 1..].iter().any(|l| l.trim() == "$$") {
+            flush(&mut para, &mut out);
+            out.push(Line::styled(format!("  {}", fence_label("math")), dim()));
+            i += 1;
+            while lines[i].trim() != "$$" {
                 out.push(Line::from(vec![
                     Span::styled("▏ ", dim()),
                     Span::styled(lines[i].to_string(), code_style()),
@@ -791,6 +807,15 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
                     i += 1;
                 }
             },
+            b'$' if inline_math(&text[i..]).is_some() => {
+                let (formula, n) = inline_math(&text[i..]).expect("checked");
+                flush(&mut cur, &mut out, f);
+                out.push(Span::styled(
+                    formula.to_string(),
+                    base.patch(code_style()).add_modifier(Modifier::ITALIC),
+                ));
+                i += n;
+            }
             b'h' | b'w'
                 if prev_char(i).is_none_or(|p| p.is_whitespace() || "*_~(".contains(p))
                     && bare_url(&text[i..]).is_some() =>
@@ -838,6 +863,48 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     }
     flush(&mut cur, &mut out, f);
     out
+}
+
+/// The label above a code block: its info string, saying for math and diagrams that the
+/// source is shown where GitHub and GitLab draw it.
+fn fence_label(info: &str) -> String {
+    match info.split_whitespace().next().unwrap_or("") {
+        "math" => "math (source)".to_string(),
+        "mermaid" => "mermaid diagram (source; GitHub and GitLab draw it)".to_string(),
+        "plantuml" => "plantuml diagram (source; GitLab draws it)".to_string(),
+        _ => info.to_string(),
+    }
+}
+
+/// Inline math at the start of `text` (a `$`), as GitHub and GitLab find it: `$…$` with no
+/// space inside either `$` and no digit after the closing one, the closing one being the
+/// next `$`, or GitLab's ``$`…`$``.
+/// Gives (the formula, length with the delimiters).
+fn inline_math(text: &str) -> Option<(&str, usize)> {
+    if let Some(rest) = text.strip_prefix("$`") {
+        let end = rest.find("`$")?;
+        return (end > 0).then(|| (&rest[..end], end + 4));
+    }
+    let rest = text.strip_prefix('$')?;
+    if rest.starts_with(|c: char| c.is_whitespace() || c == '$') {
+        return None;
+    }
+    let b = rest.as_bytes();
+    let mut j = 0;
+    while j < b.len() {
+        match b[j] {
+            b'\\' => j += 1,
+            // The next `$` closes the formula, or the `$` was not math.
+            b'$' => {
+                let closes = !(b[j - 1] as char).is_whitespace()
+                    && !b.get(j + 1).is_some_and(u8::is_ascii_digit);
+                return closes.then(|| (&rest[..j], j + 2));
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    None
 }
 
 /// The length of a bare web address at the start of `text`, as GitHub and GitLab find
@@ -1210,6 +1277,47 @@ mod tests {
                 "See https://a.b/c. Or (www.d.e) and https://f.g but https://h.i and xhttps://j.k stay."
             ]
         );
+    }
+
+    /// <tyr-item id="981fba2e-0688-4217-ae1f-908807b5d4ee" type="unittest">
+    /// Math is shown as its source without delimiters, in code colour and italic, by the
+    /// dollar rules that keep prices text; `$$` and ```math blocks, and Mermaid and
+    /// PlantUML diagrams, are code blocks labelled as source.
+    /// <tyr-link type="verifies" target="888cb8d6-80bd-45eb-ac2d-1073be2d751d"/>
+    /// </tyr-item>
+    #[test]
+    fn math_and_diagrams() {
+        assert_eq!(inline_math("$a+b$ x"), Some(("a+b", 5)));
+        assert_eq!(inline_math("$`a $ b`$"), Some(("a $ b", 9)));
+        assert_eq!(inline_math("$ a$"), None);
+        assert_eq!(inline_math("$a $"), None);
+        assert_eq!(inline_math("$5 and $10"), None);
+        assert_eq!(inline_math("$$"), None);
+        let md = "The time $t_{brake} \\le 150$ ms, costing $5 and $10, or $`x^2`$.\n\n$$\nt = d / v\n$$\n\n```math\na^2\n```\n\n```mermaid\nstateDiagram-v2\n```\n\n```plantuml\n@startuml\n```";
+        let lines = render(md, 200);
+        let t = text(&lines);
+        assert_eq!(
+            t[0],
+            "The time t_{brake} \\le 150 ms, costing $5 and $10, or x^2."
+        );
+        let m = find(&lines, "t_{brake}").style;
+        assert_eq!(m.fg, Some(Color::Yellow));
+        assert!(m.add_modifier.contains(Modifier::ITALIC));
+        let label = |l: &str| {
+            t.iter()
+                .position(|x| x == l)
+                .unwrap_or_else(|| panic!("{l}: {t:#?}"))
+        };
+        let a = label("  math (source)");
+        assert_eq!(t[a + 1], "▏ t = d / v");
+        assert!(
+            t.iter().filter(|l| *l == "  math (source)").count() == 2,
+            "{t:#?}"
+        );
+        let d = label("  mermaid diagram (source; GitHub and GitLab draw it)");
+        assert_eq!(t[d + 1], "▏ stateDiagram-v2");
+        label("  plantuml diagram (source; GitLab draws it)");
+        assert!(!t.iter().any(|l| l.contains("$$")), "{t:#?}");
     }
 
     #[test]

@@ -500,7 +500,8 @@ emphasis, code, lists, quotes, links, rules) and the extensions GitHub and GitLa
 support: tables, task lists, strikethrough, alerts (`> [!NOTE]`, `[!TIP]`,
 `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, in any case and with an optional title) and
 footnotes (`[^1]`, listed at the end of the text) and bare web addresses
-(`https://…`, `www.…`) as links.
+(`https://…`, `www.…`) as links. Math (`$…$`, `$$`, ```` ```math ````) and Mermaid or
+PlantUML diagrams, which the forges draw, are shown as their source, labelled.
 What has no terminal form is shown as written, and `v` shows the text exactly as written.
 `examples/markdown` shows each feature.
 

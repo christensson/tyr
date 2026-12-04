@@ -62,7 +62,7 @@ The TUI shall add links from the focused item and create child and sibling items
 
 ### Text visualizations
 
-The text pane of `tyr tui` shall show an item's text either as plain text, exactly as read, or rendered by the first visualization that applies to the item, toggled with `v` and named in the pane title. Visualizations shall be pluggable (one interface, one list); the first one shall render Markdown (headings, emphasis, code, links, lists, quotes, alerts, footnotes, tables, rules) as styled text wrapped to the pane's width.
+The text pane of `tyr tui` shall show an item's text either as plain text, exactly as read, or rendered by the first visualization that applies to the item, toggled with `v` and named in the pane title. Visualizations shall be pluggable (one interface, one list); the first one shall render Markdown (headings, emphasis, code, links, lists, quotes, alerts, footnotes, tables, rules, math and diagrams as source) as styled text wrapped to the pane's width.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-5</tyr-field>
@@ -337,5 +337,19 @@ The Markdown view shall show a web address written without brackets, starting wi
 <tyr-field name="key">SW-TUI-23</tyr-field>
 <tyr-link type="refines" target="fc8860fa-29bc-4b25-a43d-0899e019d18e"/>
 <tyr-link type="refines" target="7becbba7-43b7-4dc4-84ec-7e9ce5177b02"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="888cb8d6-80bd-45eb-ac2d-1073be2d751d" type="sw-req" status="implemented">
+```
+
+### Math and diagrams
+
+The Markdown view shall show math and diagrams, which GitHub and GitLab draw and a terminal cannot, as their source, marked: inline math (`$…$` with no space inside either `$` and no digit after the closing one, or GitLab's ``$`…`$``) without its delimiters, in the code colour and italic, so that prices such as $5 and $10 stay text; `$$` blocks and ```` ```math ```` blocks as code labelled `math (source)`; ```` ```mermaid ```` and ```` ```plantuml ```` blocks as code labelled as a diagram whose source is shown, naming which forge draws it.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-24</tyr-field>
+<tyr-link type="refines" target="fc8860fa-29bc-4b25-a43d-0899e019d18e"/>
 </tyr-item>
 ```
