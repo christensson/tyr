@@ -48,3 +48,15 @@ tyr shall refuse a model with unknown keys, unknown references, invalid types, r
 
 `</tyr-item>`
 
+`<tyr-item id="b9200e18-02dc-49a5-954d-1a727beb29ca" type="sw-req" status="implemented">`
+
+### Configurable title source
+
+A file type or an item type in the model shall be able to set where titles come from with `title:`: a regex whose group `title` (or first group) is matched against the item's text in multi-line mode, or (for item types) a field whose value is the title. The item type's setting shall win over the file type's, and when the configured source finds nothing the format's default shall apply. A regex that does not compile or has no group, an unknown field, or a field source on a file type shall be model errors.
+
+`<tyr-field name="key">SW-MODEL-5</tyr-field>`
+
+`<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>`
+
+`</tyr-item>`
+

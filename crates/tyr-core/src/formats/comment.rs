@@ -167,6 +167,11 @@ impl Format for CommentFormat {
         Some(&self.spec)
     }
 
+    /// Comment text is read as Markdown, so its first heading is the title.
+    fn title(&self, data: &str) -> Option<String> {
+        super::markdown_title(data)
+    }
+
     fn layout(&self) -> Layout {
         Layout {
             markdown: false,

@@ -13,11 +13,17 @@ impl Model {
         s.push_str(&format!("model: {}\n", m.model_path.display()));
         s.push_str("files:\n");
         for f in m.scanned_file_types() {
-            let tags = if f.is_markdown() {
+            let mut tags = if f.is_markdown() {
                 format!(", tags {}", f.tags.name())
             } else {
                 String::new()
             };
+            if let Some(c) = &f.comment {
+                tags.push_str(&format!(", comment {}", c.name()));
+            }
+            if let Some(t) = &f.title {
+                tags.push_str(&format!(", title from {}", t.describe()));
+            }
             s.push_str(&format!(
                 "  {} ({}{tags}): {}\n",
                 f.name,
@@ -36,6 +42,9 @@ impl Model {
             }
             if let Some(t) = &i.template {
                 s.push_str(&format!("  template {}", m.rel_path(t)));
+            }
+            if let Some(t) = &i.title {
+                s.push_str(&format!("  title from {}", t.describe()));
             }
             s.push('\n');
             for f in &i.fields {
@@ -103,10 +112,17 @@ impl Model {
                 if f.is_markdown() {
                     v["tags"] = json!(f.tags.name());
                 }
+                if let Some(c) = &f.comment {
+                    v["comment"] = json!(c.name());
+                }
+                if let Some(t) = &f.title {
+                    v["title"] = t.to_json();
+                }
                 v
             }).collect::<Vec<_>>(),
             "items": self.items.iter().map(|i| json!({
                 "name": i.name,
+                "title": i.title.as_ref().map(TitleSource::to_json),
                 "files": i.files,
                 "paths": i.paths,
                 "template": i.template.as_ref().map(|t| self.rel_path(t)),

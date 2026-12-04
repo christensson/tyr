@@ -97,3 +97,15 @@ In Markdown, tyr shall also read a tag written as a code span that is alone on i
 `<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>`
 
 `</tyr-item>`
+
+`<tyr-item id="0803e489-969c-45b5-8a62-42f15333469e" type="sw-req" status="implemented">`
+
+### Title of an item
+
+tyr shall give every item a title taken from its text, as the item's format defines it: in Markdown files and in comments (whose text tyr reads as Markdown) the first heading in the item (ATX or setext, not inside a code fence), else the first non-empty line. Emphasis markers and link syntax shall be removed from the title; code spans shall be kept as written.
+
+`<tyr-field name="key">SW-PARSE-5</tyr-field>`
+
+`<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>`
+
+`</tyr-item>`

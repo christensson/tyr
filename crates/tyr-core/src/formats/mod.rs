@@ -26,7 +26,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 pub use comment::{BlockComment, CommentFormat, CommentSpec, LineComment, StringRule};
-pub use markdown::MarkdownFormat;
+pub use markdown::{MarkdownFormat, markdown_title};
 
 /// The two views of a file that the tag parser works on.
 pub struct Views {
@@ -87,6 +87,11 @@ pub trait Format: Send + Sync + Debug {
     fn comments(&self) -> Option<&CommentSpec> {
         None
     }
+    /// The title of an item from its text (tags excluded). By default the first non-empty
+    /// line, without inline Markdown.
+    fn title(&self, data: &str) -> Option<String> {
+        first_line_title(data)
+    }
     /// The comment styles new items can be written in; the first is the primary one.
     fn comment_styles(&self) -> Vec<CommentStyle> {
         self.comments().map(CommentSpec::styles).unwrap_or_default()
@@ -136,6 +141,84 @@ impl Registry {
     pub fn names(&self) -> Vec<&str> {
         self.formats.iter().map(|f| f.name()).collect()
     }
+}
+
+/// The first non-empty line of `data`, without leading `#`s and inline Markdown.
+pub fn first_line_title(data: &str) -> Option<String> {
+    data.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(|l| clean_title(l.trim_start_matches('#')))
+        .filter(|t| !t.is_empty())
+}
+
+/// A title as plain text: emphasis markers removed, links and images reduced to their text,
+/// whitespace collapsed. Code spans are kept with their backticks, since titles often name
+/// commands; inside them nothing is removed. `*` and `_` between two letters or digits stay
+/// (`snake_case`, `2*3`).
+pub fn clean_title(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            '`' => {
+                // Copy a code span unchanged.
+                let close = chars[i + 1..].iter().position(|&x| x == '`');
+                match close {
+                    Some(n) => {
+                        out.extend(&chars[i..=i + 1 + n]);
+                        i += n + 2;
+                    }
+                    None => {
+                        out.push(c);
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            '!' if chars.get(i + 1) == Some(&'[') => {}
+            '[' => {}
+            ']' if chars.get(i + 1) == Some(&'(') => {
+                // Skip the link destination.
+                let mut depth = 0;
+                i += 1;
+                while i < chars.len() {
+                    match chars[i] {
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+            }
+            ']' => {}
+            '*' | '_' => {
+                let mut j = i;
+                while j < chars.len() && chars[j] == c {
+                    j += 1;
+                }
+                let before = i.checked_sub(1).map(|k| chars[k]);
+                let after = chars.get(j).copied();
+                if before.is_some_and(char::is_alphanumeric)
+                    && after.is_some_and(char::is_alphanumeric)
+                {
+                    out.extend(&chars[i..j]);
+                }
+                i = j;
+                continue;
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Views of Markdown-like text: `data` is the text that counts (the whole file, or only
@@ -260,5 +343,39 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), len, "duplicate format names");
+    }
+
+    /// <tyr-item id="e4d5c232-0f32-41b4-87b5-8a6b1fd48338" type="unittest">
+    /// Markdown and comment items take their first heading as title (ATX or setext, not in a
+    /// code fence), else their first line; emphasis and link syntax are removed, code spans
+    /// kept.
+    /// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"/>
+    /// </tyr-item>
+    #[test]
+    fn titles() {
+        let md = |t: &str| markdown_title(t).unwrap_or_default();
+        assert_eq!(md("### Browse traces ###\n\ntext"), "Browse traces");
+        assert_eq!(md("Intro text.\n\n## The *real* title\n"), "The real title");
+        assert_eq!(md("Setext title\n===\n\nx"), "Setext title");
+        assert_eq!(md("para\n\nSub\n---\n"), "Sub");
+        assert_eq!(md("```\n# not a title\n```\n# Title"), "Title");
+        assert_eq!(
+            md("No heading, **bold** [link](http://x) `a_b`"),
+            "No heading, bold link `a_b`"
+        );
+        assert_eq!(md("#hashtag line"), "hashtag line");
+        assert_eq!(md("# C# and snake_case"), "C# and snake_case");
+        assert_eq!(md("\n\n"), "");
+        assert_eq!(clean_title("![alt](i.png)  __x__  2*3"), "alt x 2*3");
+
+        let rust = Registry::builtin().get("rust").unwrap();
+        assert_eq!(
+            rust.title("Line one\n# Heading").as_deref(),
+            Some("Heading")
+        );
+        assert_eq!(
+            rust.title("Line one\nline two").as_deref(),
+            Some("Line one")
+        );
     }
 }

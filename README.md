@@ -71,7 +71,9 @@ within 10 ms.
   readers of the rendered Markdown should see.
 - **Links** are `<tyr-link type="…" target="ID"/>` inside the source item. A link may also
   have a body (`<tyr-link …>text</tyr-link>`), for example a readable Markdown link.
-- The item's **text** is everything else inside it; its first line is the **title**.
+- The item's **text** is everything else inside it. Its **title** is its first Markdown
+  heading (`### …`, or a line underlined with `===`/`---`), else its first line; this holds
+  in source comments too. A model can take titles from elsewhere with `title:` (below).
 - In Markdown, each tag is written as `inline code` alone on its line (a **visible tag**), so
   that GitLab, GitHub and other renderers show it; a plain tag would be dropped as unknown
   HTML. tyr separates tag lines with blank lines so each renders on a line of its own.
@@ -183,6 +185,7 @@ items:
     files: [markdown]                     # file types it may live in (default: any)
     paths: [requirements/software/**]     # optional globs, relative to the model file
     template: templates/sw_req.md.j2      # optional, relative to the model file
+    title: {regex: '^Summary:\s*(.+)$'}   # optional: where titles come from (see below)
     fields:
       - name: key
         type: sw_key
@@ -213,6 +216,11 @@ links:
   - name: relates          # no from/to: allowed between any two items
     direction: down
 ```
+
+**Titles.** `title:` on an item type or a file type takes titles from a regex over the
+item's text (multi-line mode; group `title`, else the first group) or, on item types, from
+a field: `title: {regex: '@brief\s+(.+)'}`, `title: {field: name}`. The item type's
+setting wins; when it finds nothing, the first heading or line is used.
 
 Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields` and `links` are reserved.
 YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.

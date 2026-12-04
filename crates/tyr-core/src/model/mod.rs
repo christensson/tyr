@@ -1,5 +1,6 @@
 //! The tyr model: which file types, item types, fields and links a project allows.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -29,6 +30,50 @@ pub struct FileType {
     /// The comment style for new items set in the model. Without it, tyr uses the style of
     /// the items already in the file, then the format's primary style.
     pub comment: Option<CommentStyle>,
+    /// Where items in these files take their title from, instead of the format's default.
+    pub title: Option<TitleSource>,
+}
+
+/// Where an item's title comes from, when the model says (`title:` of a file or item type).
+#[derive(Debug, Clone)]
+pub enum TitleSource {
+    /// The first match in the item's text (multi-line mode): group `title`, else group 1.
+    Regex(Regex),
+    /// The value of a field.
+    Field(String),
+}
+
+impl TitleSource {
+    /// `regex '…'` or `field name`, for `tyr model`.
+    pub fn describe(&self) -> String {
+        match self {
+            TitleSource::Regex(re) => format!("regex '{}'", re.as_str()),
+            TitleSource::Field(f) => format!("field {f}"),
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        match self {
+            TitleSource::Regex(re) => json!({"regex": re.as_str()}),
+            TitleSource::Field(f) => json!({"field": f}),
+        }
+    }
+
+    /// The title by this source, if it finds a non-empty one.
+    pub fn title(&self, data: &str, fields: &BTreeMap<String, Value>) -> Option<String> {
+        let t = match self {
+            TitleSource::Regex(re) => {
+                let c = re.captures(data)?;
+                c.name("title").or_else(|| c.get(1))?.as_str().to_string()
+            }
+            TitleSource::Field(f) => match fields.get(f)? {
+                Value::String(s) => s.clone(),
+                v => v.to_string(),
+            },
+        };
+        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!t.is_empty()).then_some(t)
+    }
 }
 
 impl FileType {
@@ -182,6 +227,8 @@ pub struct ItemType {
     /// Absolute path of the template, if one is configured.
     pub template: Option<PathBuf>,
     pub fields: Vec<FieldDef>,
+    /// Where items of this type take their title from; wins over the file type's.
+    pub title: Option<TitleSource>,
 }
 
 impl ItemType {
@@ -473,6 +520,53 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("only applies to comment formats"), "{e}");
+    }
+
+    /// <tyr-item id="0d26772d-bfbd-4494-a486-3951107a04fe" type="unittest">
+    /// `title:` takes titles from a regex or a field; the item type's setting wins over the
+    /// file type's, a source that finds nothing falls back to the format, and mistakes are
+    /// model errors.
+    /// <tyr-link type="verifies" target="b9200e18-02dc-49a5-954d-1a727beb29ca"/>
+    /// </tyr-item>
+    #[test]
+    fn title_sources() {
+        let m = load(
+            "files:\n  - name: markdown\n    title: {regex: '^Summary:\\s*(?P<title>.+)$'}\nitems:\n  - name: req\n    fields:\n      - {name: name, type: string}\n  - name: hazard\n    title: {field: name}\n    fields:\n      - {name: name, type: string}\n  - name: t\n    files: [rust]\n    title: {regex: '@brief (.+)'}\n",
+        )
+        .unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let titles = |file: &str, text: &str| -> Vec<String> {
+            let path = d.path().join(file);
+            crate::scan::scan_text(&m, &path, file, text)
+                .unwrap()
+                .items
+                .iter()
+                .map(|i| i.title.clone())
+                .collect()
+        };
+        let md = "<tyr-item id=\"a\" type=\"req\" name=\"N\">\n\n# Heading\n\nSummary:  The  summary\n\n</tyr-item>\n\
+                  <tyr-item id=\"b\" type=\"req\">\n\n# Heading\n\n</tyr-item>\n\
+                  <tyr-item id=\"c\" type=\"hazard\" name=\"Brake fails\">\n\nSummary: s\n\n</tyr-item>\n\
+                  <tyr-item id=\"d\" type=\"hazard\">\n\n# Fallback\n\n</tyr-item>\n";
+        assert_eq!(
+            titles("r.md", md),
+            ["The summary", "Heading", "Brake fails", "Fallback"]
+        );
+        let rs =
+            "/// <tyr-item id=\"e\" type=\"t\">\n/// Runs. @brief Brief title\n/// </tyr-item>\n";
+        assert_eq!(titles("t.rs", rs), ["Brief title"]);
+
+        let err = |yaml: &str| load(yaml).unwrap_err().to_string();
+        let e = err("items:\n  - name: a\n    title: {regex: '('}\n");
+        assert!(e.contains("title: invalid regex"), "{e}");
+        let e = err("items:\n  - name: a\n    title: {regex: 'no group'}\n");
+        assert!(e.contains("needs a group"), "{e}");
+        let e = err("items:\n  - name: a\n    title: {field: x}\n");
+        assert!(e.contains("unknown field 'x'"), "{e}");
+        let e = err("files:\n  - name: rust\n    title: {field: x}\nitems:\n  - name: a\n");
+        assert!(e.contains("only allowed on item types"), "{e}");
+        let e = err("items:\n  - name: a\n    title: {}\n");
+        assert!(e.contains("either 'regex' or 'field'"), "{e}");
     }
 
     /// <tyr-item id="f7192825-c3a5-4c55-9377-b523c3be7d7e" type="unittest">

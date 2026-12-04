@@ -226,12 +226,12 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             fields.insert(f.name.clone(), v);
         }
 
-        let title = raw
-            .data
-            .lines()
-            .map(str::trim)
-            .find(|l| !l.is_empty())
-            .map(|l| l.trim_start_matches('#').trim().to_string())
+        // The item type's title source, else the file type's, else the format's default.
+        let title = it_def
+            .and_then(|d| d.title.as_ref())
+            .or(ft.title.as_ref())
+            .and_then(|src| src.title(&raw.data, &fields))
+            .or_else(|| ft.format.title(&raw.data))
             .unwrap_or_default();
 
         items.push(Item {

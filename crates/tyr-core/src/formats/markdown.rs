@@ -6,7 +6,9 @@
 
 use std::ops::Range;
 
-use super::{Format, Layout, Views, apply_mask, markdown_views, memchr_nl};
+use super::{
+    Format, Layout, Views, apply_mask, clean_title, first_line_title, markdown_views, memchr_nl,
+};
 
 #[derive(Debug)]
 pub struct MarkdownFormat;
@@ -30,6 +32,69 @@ impl Format for MarkdownFormat {
             comment: None,
         }
     }
+
+    fn title(&self, data: &str) -> Option<String> {
+        markdown_title(data)
+    }
+}
+
+/// The title of Markdown text: its first heading, ATX (`### Title`) or setext (a line
+/// underlined with `===` or `---`), outside code fences; else its first non-empty line.
+pub fn markdown_title(data: &str) -> Option<String> {
+    let mut fence: Option<(char, usize)> = None;
+    let mut prev: Option<&str> = None;
+    for line in data.lines() {
+        let t = line.trim_end();
+        let indent = t.len() - t.trim_start().len();
+        let body = t.trim_start();
+        // Fences open and close with three or more of the same character.
+        let run = |c: char| body.chars().take_while(|&x| x == c).count();
+        if let Some((c, n)) = fence {
+            if indent <= 3 && run(c) >= n && body.trim_start_matches(c).trim().is_empty() {
+                fence = None;
+            }
+            prev = None;
+            continue;
+        }
+        if indent <= 3 {
+            for c in ['`', '~'] {
+                if run(c) >= 3 {
+                    fence = Some((c, run(c)));
+                }
+            }
+            if fence.is_some() {
+                prev = None;
+                continue;
+            }
+            let hashes = run('#');
+            if (1..=6).contains(&hashes) {
+                let rest = &body[hashes..];
+                if rest.is_empty() || rest.starts_with([' ', '\t']) {
+                    // A closing run of `#`s preceded by a space is not part of the heading.
+                    let mut text = rest.trim();
+                    let stripped = text.trim_end_matches('#');
+                    if stripped.is_empty() || stripped.ends_with([' ', '\t']) {
+                        text = stripped.trim_end();
+                    }
+                    let title = clean_title(text);
+                    if !title.is_empty() {
+                        return Some(title);
+                    }
+                }
+            }
+            let underline = |c: char| !body.is_empty() && body.chars().all(|x| x == c);
+            if let Some(p) = prev
+                && (underline('=') || underline('-'))
+            {
+                let title = clean_title(p.trim());
+                if !title.is_empty() {
+                    return Some(title);
+                }
+            }
+        }
+        prev = (!body.is_empty()).then_some(t);
+    }
+    first_line_title(data)
 }
 
 /// Returns the masked text and the byte ranges of the backtick delimiters (with padding) of

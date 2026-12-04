@@ -104,8 +104,9 @@ fn file_types(m: &Model) -> Vec<(String, Arc<dyn Format>, String)> {
 
 /// <tyr-item id="78132af9-a07f-49ac-b4f8-ced40c76dd1b" type="unittest">
 /// Every format keeps views byte-aligned with the file (LF and CRLF), finds tags in comments
-/// and ignores tags in string literals.
+/// and ignores tags in string literals; every format gives items a title.
 /// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"/>
+/// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"/>
 /// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"/>
 /// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
 /// </tyr-item>
@@ -148,6 +149,7 @@ fn views_of_every_format() {
                 v.scan
             );
             assert!(!f.layout().markdown || name == "markdown");
+            assert_eq!(f.title("Title\n\nmore").as_deref(), Some("Title"), "{name}");
         }
     }
 }

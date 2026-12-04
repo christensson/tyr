@@ -21,6 +21,7 @@ fn builtin_files(registry: &Registry) -> Vec<FileType> {
             extensions: f.default_extensions(),
             tags: TagStyle::default(),
             comment: None,
+            title: None,
         })
         .collect()
 }
@@ -67,6 +68,44 @@ fn comment_spec(name: &str, c: &RawComments) -> Result<CommentSpec> {
             .collect(),
         strings,
     })
+}
+
+/// A `title:` setting. `fields` are the item type's field names; `None` for a file type,
+/// where a field source is not allowed.
+fn title_source(raw: &RawTitle, what: &str, fields: Option<&[FieldDef]>) -> Result<TitleSource> {
+    match (&raw.regex, &raw.field) {
+        (Some(_), Some(_)) | (None, None) => {
+            bail!(Model, "{what}: title: give either 'regex' or 'field'")
+        }
+        (Some(src), None) => {
+            let re = regex::RegexBuilder::new(src)
+                .multi_line(true)
+                .build()
+                .map_err(|e| err!(Model, "{what}: title: invalid regex: {e}"))?;
+            if re.captures_len() < 2 && !re.capture_names().any(|n| n == Some("title")) {
+                bail!(
+                    Model,
+                    "{what}: title: the regex needs a group for the title: (?P<title>…) or (…)"
+                );
+            }
+            Ok(TitleSource::Regex(re))
+        }
+        (None, Some(f)) => match fields {
+            None => bail!(
+                Model,
+                "{what}: title: 'field' is only allowed on item types (files have no fields)"
+            ),
+            Some(defs) if !defs.iter().any(|d| d.name == *f) => bail!(
+                Model,
+                "{what}: title: unknown field '{f}' (the item type has: {})",
+                defs.iter()
+                    .map(|d| d.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Some(_) => Ok(TitleSource::Field(f.clone())),
+        },
+    }
 }
 
 fn is_name(s: &str) -> bool {
@@ -260,12 +299,17 @@ impl Model {
                     })?)
                     }
                 };
+            let title = match &f.title {
+                Some(t) => Some(title_source(t, &format!("files '{}'", f.name), None)?),
+                None => builtin.as_ref().and_then(|b| b.title.clone()),
+            };
             let ft = FileType {
                 name: f.name,
                 format,
                 extensions,
                 tags,
                 comment,
+                title,
             };
             match files.iter_mut().find(|x| x.name == ft.name) {
                 Some(existing) => *existing = ft,
@@ -379,6 +423,11 @@ impl Model {
                     show: f.show,
                 });
             }
+            let title = it
+                .title
+                .as_ref()
+                .map(|t| title_source(t, &format!("items '{}'", it.name), Some(&fields)))
+                .transpose()?;
             items.push(ItemType {
                 name: it.name,
                 files: item_files,
@@ -386,6 +435,7 @@ impl Model {
                 path_set,
                 template,
                 fields,
+                title,
             });
         }
         if items.is_empty() {

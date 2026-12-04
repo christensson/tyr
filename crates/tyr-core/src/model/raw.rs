@@ -35,6 +35,16 @@ pub(super) struct RawFileType {
     pub(super) comments: Option<RawComments>,
     /// The comment style new items are written in (`//`, `///`, `/*`, `/**`).
     pub(super) comment: Option<String>,
+    /// Where items in these files take their title from.
+    pub(super) title: Option<RawTitle>,
+}
+
+/// `title: {regex: …}` or `title: {field: …}`.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawTitle {
+    pub(super) regex: Option<String>,
+    pub(super) field: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -120,6 +130,7 @@ pub(super) struct RawItem {
     pub(super) template: Option<String>,
     #[serde(default)]
     pub(super) fields: Vec<RawField>,
+    pub(super) title: Option<RawTitle>,
 }
 
 #[derive(Deserialize)]
