@@ -68,7 +68,9 @@ tyr check                    # reports that REQ-SW-1 has no test verifying it ye
 tyr tui
 ```
 
-`examples/brake` is a small complete project to try the commands on.
+`examples/brake` is a small complete project to try the commands on, and
+`examples/markdown` a specification of how tyr shows Markdown, each requirement written in
+the syntax it describes.
 
 tyr's own requirements are managed with tyr: the [model](tyr-model.yaml) at the repository
 root, stakeholder requirements in [reqs/stakeholder](reqs/stakeholder/), software

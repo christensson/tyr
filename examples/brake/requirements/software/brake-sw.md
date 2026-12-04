@@ -13,6 +13,12 @@ within 10 ms.
 // The command path is: sensor ISR -> filter -> actuator queue.
 ```
 
+| Step | Budget (ms) |
+|:-----|------------:|
+| sensor ISR | 1 |
+| filter | 3 |
+| actuator queue | 6 |
+
 ```xml tyr
 <tyr-field name="key">SW-BRK-1</tyr-field>
 <tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>

@@ -1,0 +1,31 @@
+# Example: Markdown in tyr
+
+A short specification of how tyr shows requirements written in Markdown. Each requirement
+is written in the syntax it describes: the table requirement contains a table, the list
+requirement is a list, and so on. Try, from this directory:
+
+```sh
+tyr check --strict
+tyr tui MD-7          # the table, rendered; v shows the text as written, u opens its ref
+tyr show MD-7         # the text as written
+tyr trace MD-0 --down # every feature requirement refines MD-0
+tyr list -q 'status == "draft"'
+```
+
+| Requirement | Shows |
+|---|---|
+| MD-0 | the need they all refine: Markdown shown readably, nothing lost |
+| MD-1 | headings, and where an item's title comes from |
+| MD-2 | emphasis and strikethrough |
+| MD-3 | inline code and code blocks |
+| MD-4, MD-5 | bullet, numbered and task lists |
+| MD-6 | quotes |
+| MD-7 | tables with column alignment |
+| MD-8 | links and autolinks |
+| MD-9 | images, shown by their description |
+| MD-10 | rules and hard line breaks |
+| MD-11 | what is shown as written: raw HTML, footnotes |
+| MD-12 | tags in code are examples, not items |
+
+The `ref` field of each requirement is a link field (`type: url`) to the section of the
+CommonMark or GitHub Flavored Markdown specification it follows.

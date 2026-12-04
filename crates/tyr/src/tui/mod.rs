@@ -1570,6 +1570,72 @@ mod tests {
         assert_eq!(app.status, "this item has no links");
     }
 
+    /// <tyr-item id="8051e321-13df-4a4b-9fd6-263b8270a349" type="unittest">
+    /// Every requirement of the Markdown example renders without leftover markup at 80
+    /// columns: no emphasis or strike markers, no backticks around inline code, no table
+    /// separator row, no link syntax; what has no terminal form (raw HTML, footnotes) is
+    /// shown as written; the table's right-aligned column ends in the same column.
+    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"/>
+    /// </tyr-item>
+    #[test]
+    fn markdown_example_renders() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/markdown");
+        let ws = Workspace::open(&root, tyr_core::api::Access::ReadOnly).unwrap();
+        let text = |key: &str| -> Vec<String> {
+            let i = ws.resolve(key).unwrap();
+            super::markdown::render(&ws.item(i).data, 80)
+                .iter()
+                .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+                .collect()
+        };
+        for it in &ws.project().items {
+            let key = it.fields["key"].as_str().unwrap().to_string();
+            // Code blocks are shown as written: leave them out of the checks.
+            let lines: Vec<String> = text(&key)
+                .into_iter()
+                .filter(|l| !l.starts_with('▏'))
+                .collect();
+            let all = lines.join("\n");
+            assert!(
+                lines.iter().all(|l| l.chars().count() <= 80),
+                "{key}: {all}"
+            );
+            for marker in ["**", "~~", "](", "|---", "|:--", "- [x]"] {
+                assert!(!all.contains(marker), "{key}: {marker:?} left in {all}");
+            }
+            if key != "MD-12" {
+                assert!(!all.contains('`'), "{key}: a backtick left in {all}");
+            }
+        }
+        let html = text("MD-11").join("\n");
+        assert!(
+            html.contains("<kbd>Ctrl</kbd>") && html.contains("[^1]"),
+            "{html}"
+        );
+        assert!(
+            text("MD-9")
+                .join("\n")
+                .contains("[image: Block diagram of the brake controller]")
+        );
+        assert!(
+            text("MD-10")
+                .iter()
+                .any(|l| l == "keeps its line break, so that an address or a short verse")
+        );
+        // The right-aligned budget column ends in the same column on every row.
+        let table: Vec<String> = text("MD-7")
+            .into_iter()
+            .filter(|l| l.contains('│'))
+            .collect();
+        assert_eq!(table.len(), 4, "{table:?}");
+        let ends: Vec<usize> = table.iter().map(|l| l.chars().count()).collect();
+        assert!(ends.windows(2).all(|w| w[0] == w[1]), "{table:?}");
+        assert!(
+            table[1].trim_end().ends_with(" 2") && table[3].ends_with("100"),
+            "{table:?}"
+        );
+    }
+
     fn focused_key(app: &App) -> String {
         let s = app.ws.summary_ref(app.focus.unwrap());
         s.key.unwrap_or(s.title)

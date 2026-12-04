@@ -25,7 +25,10 @@ The brake controller shall apply the brakes when the driver presses the brake pe
 
 ### Brake light
 
-The brake controller shall switch on the brake light while the brakes are applied.
+The brake controller **shall** switch on the brake light while the brakes are applied:
+
+- while the pedal is pressed;
+- when the controller brakes on its own, such as in an emergency stop.
 
 ```xml tyr
 <tyr-field name="key">SYS-BRK-2</tyr-field>

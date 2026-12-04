@@ -28,3 +28,8 @@ tyr list --project brake-customer-reqs # the customer's requirements
 tyr trace SW-BRK-1 --up                # up to the customer requirement
 tyr show CUS-BRK-2                     # a customer requirement and what satisfies it
 ```
+
+Item texts are ordinary Markdown: `SW-BRK-1` holds a table and `SYS-BRK-2` a list, which
+`tyr tui` renders (`v` shows the text as written). [`../markdown`](../markdown) is a
+specification of how tyr shows Markdown, each requirement written in the syntax it
+describes.

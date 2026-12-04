@@ -1,0 +1,32 @@
+# Example tyr model: a short specification of how tyr shows Markdown. Every requirement
+# is written in the syntax it describes; open it with `tyr tui` to see each one rendered.
+name: Markdown in tyr
+version: 1
+id: tyr/markdown-example
+
+field_types:
+  - name: md_key
+    type: pattern
+    regex: 'MD-\d+'
+  - name: status
+    type: enum
+    values: [draft, approved]
+
+items:
+  - name: md_req
+    files: [markdown]
+    paths: [requirements/**]
+    fields:
+      - {name: key, type: md_key, required: true, unique: true, show: true}
+      - {name: status, type: status, required: true}
+      # The section of the CommonMark (or GitHub Flavored Markdown) specification it
+      # follows: `u` or a click opens it in the TUI.
+      - {name: ref, type: url, show: true}
+
+links:
+  # A requirement that details another: each feature requirement refines MD-0, how
+  # Markdown is shown at all.
+  - name: refines
+    from: md_req
+    to: md_req
+    direction: up

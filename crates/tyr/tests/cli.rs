@@ -865,7 +865,7 @@ fn editor_from_user_config() {
     let file = d.path().join("requirements/software/brake-sw.md");
     assert_eq!(
         std::fs::read_to_string(&log).unwrap(),
-        format!("{} +23 c1\n", file.display())
+        format!("{} +29 c1\n", file.display())
     );
     assert!(out.contains("ok: 3 items"), "{out}");
 
@@ -1989,6 +1989,41 @@ fn readme_follows_help() {
             );
         }
     }
+}
+
+/// <tyr-item id="28057120-115f-4bb6-92f7-5fe2b39e52d4" type="integrationtest">
+/// Every example under `examples/` checks clean with `--strict`, has a README, and the
+/// expected examples are there: the two brake projects and the Markdown specification.
+/// <tyr-link type="verifies" target="0ea71a82-b8e0-41f7-92c9-7a619c85f6de"/>
+/// </tyr-item>
+#[test]
+fn examples_check_clean() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut names = Vec::new();
+    for e in std::fs::read_dir(&root).unwrap() {
+        let dir = e.unwrap().path();
+        if !dir.join("tyr-model.yaml").is_file() {
+            continue;
+        }
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(dir.join("README.md").is_file(), "{name}: no README");
+        let r = tyr(&dir, &["check", "--strict"]);
+        assert_eq!(r.code, 0, "{name}: {}{}", r.stdout, r.stderr);
+        assert!(
+            r.stdout.contains("0 errors, 0 warnings"),
+            "{name}: {}",
+            r.stdout
+        );
+        names.push(name);
+    }
+    names.sort();
+    assert_eq!(names, ["brake", "brake-customer-reqs", "markdown"]);
+    // The Markdown specification: one requirement per feature, each refining MD-0.
+    let md = root.join("markdown");
+    let j = tyr(&md, &["list", "--format", "json"]).json();
+    assert_eq!(j["items"].as_array().unwrap().len(), 13);
+    let r = tyr(&md, &["trace", "MD-0", "--down"]);
+    assert_eq!(r.stdout.matches("refines ←").count(), 12, "{}", r.stdout);
 }
 
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
