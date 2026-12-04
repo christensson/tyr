@@ -18,21 +18,67 @@ fields and links are allowed. tyr finds it by walking up from the current direct
 and scans everything below it.
 
 Items are referred to by full id, by a unique id prefix, or by the value of a unique
-field such as a requirement key (REQ-BRK-10).";
+field such as a requirement key (SW-BRK-1).";
 
 const AFTER_HELP: &str = "\
-Examples:
-  tyr init                                   create a starter tyr-model.yaml
-  tyr check                                  validate all items
-  tyr list -q 'type == \"sw_req\" && !linked_from(\"verifies\")'
-  tyr list .                                 items in this directory and below
-  tyr create sw_req docs/sw.md --title 'Brake latency' -f key=REQ-BRK-10 -l REQ-SYS-1
-  tyr link REQ-BRK-10 refines REQ-SYS-1
-  tyr trace REQ-SYS-1 --down
-  tyr tui REQ-BRK-10
+Examples (the item keys are those of examples/brake):
+  tyr init                           start a project: a commented tyr-model.yaml
+  tyr list -q 'status == \"draft\"'    find items with a CEL query
+  tyr tui SW-BRK-1                   browse from an item; space: what you can do
+  tyr check                          validate items and required links
+  tyr set SW-BRK-1 status=approved   change a field
+  tyr diff SW-BRK-1                  what changed in it since the last commit
+  tyr impact --base main             what a branch changed, and what it affects
+  tyr mcp                            serve tyr to an AI assistant
 
+`tyr <command> --help` tells more about a command.
 Tab completion: add `source <(tyr completions bash)` to ~/.bashrc
-(see `tyr completions --help` for other shells).";
+(`tyr completions --help` covers the other shells).";
+
+/// The top-level commands under headings, in the order of a working day. `tyr --help`
+/// lists them this way, and the README's Commands section follows it (a test checks both).
+pub const GROUPS: &[(&str, &[&str])] = &[
+    ("Start", &["init", "config", "completions", "help"]),
+    ("Find and read", &["list", "show", "trace", "tui"]),
+    ("Check", &["check", "stats"]),
+    (
+        "Change",
+        &["create", "set", "link", "unlink", "obsolete", "edit"],
+    ),
+    (
+        "History (needs vcs: git in the model)",
+        &["log", "diff", "impact"],
+    ),
+    ("Projects", &["projects"]),
+    ("For tools", &["model", "schema", "mcp"]),
+];
+
+/// The summary of clap's own `help` command, which is added when the help is built.
+const HELP_SUMMARY: &str = "Show this help, or the help of a command";
+
+/// The top-level commands as [`GROUPS`] orders them, with their one-line summaries.
+pub fn grouped_commands(cmd: &clap::Command) -> String {
+    let heading = anstyle::Style::new().bold().underline();
+    let name = anstyle::Style::new().bold();
+    let width = GROUPS
+        .iter()
+        .flat_map(|(_, names)| names.iter().map(|n| n.len()))
+        .max()
+        .unwrap_or(0);
+    let mut out = String::new();
+    for (title, names) in GROUPS {
+        out.push_str(&format!("{heading}{title}:{heading:#}\n"));
+        for n in *names {
+            let summary = match cmd.find_subcommand(n) {
+                Some(sub) => sub.get_about().map(|a| a.to_string()).unwrap_or_default(),
+                None => HELP_SUMMARY.to_string(),
+            };
+            out.push_str(&format!("  {name}{n:<width$}{name:#}  {summary}\n"));
+        }
+        out.push('\n');
+    }
+    out
+}
 
 const PROJECTS_HELP: &str = "\
 A model names the projects it links into by id, under `externals`. Where a project is
@@ -92,12 +138,15 @@ pub struct Cli {
     #[arg(short = 'C', value_name = "DIR", global = true, value_hint = ValueHint::DirPath)]
     pub dir: Option<PathBuf>,
 
-    /// Output format of read commands.
+    /// Output format.
+    ///
+    /// Every read command and every change can print JSON.
     #[arg(long, value_enum, global = true, default_value_t = Format::Text)]
     pub format: Format,
 
-    /// Where an external project is, for this run: its id and directory. May be repeated;
-    /// wins over every other source (see `tyr projects --help`).
+    /// Where an external project is, for this run (repeatable).
+    ///
+    /// Its id and directory. Wins over every other source (see `tyr projects --help`).
     #[arg(long, value_name = "ID=PATH", global = true)]
     pub project_path: Vec<String>,
 
@@ -120,7 +169,16 @@ impl Cli {
     pub fn command_with_logo(color: Option<ColorArg>) -> clap::Command {
         use clap::CommandFactory;
         let logo = crate::logo::logo(crate::logo::unicode_locale());
-        let cmd = Cli::command().before_help(logo.trim_end().to_string());
+        let cmd = Cli::command();
+        // clap lists commands in one flat list: the command part is ours, grouped.
+        let heading = anstyle::Style::new().bold().underline();
+        let template = format!(
+            "{{before-help}}{{about-with-newline}}\n{{usage-heading}} {{usage}}\n\n{}{heading}Options:{heading:#}\n{{options}}{{after-help}}",
+            grouped_commands(&cmd)
+        );
+        let cmd = cmd
+            .before_help(logo.trim_end().to_string())
+            .help_template(template);
         match color {
             Some(ColorArg::Always) => cmd.color(clap::ColorChoice::Always),
             Some(ColorArg::Never) => cmd.color(clap::ColorChoice::Never),
@@ -186,14 +244,19 @@ impl ShellArg {
 
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Create a starter tyr-model.yaml in the current directory.
+    /// Create a starter tyr-model.yaml here.
+    ///
+    /// In the current directory, commented, with `vcs: git` when it is in a git repository.
     Init {
         /// Overwrite an existing model file.
         #[arg(long)]
         force: bool,
     },
 
-    /// Validate all items against the model. Exits with status 1 when there are errors.
+    /// Validate items against the model.
+    ///
+    /// Fields, links and the coverage the link rules require. Exits with status 1 when
+    /// there are errors.
     Check {
         /// Give a new UUIDv4 to every item that has no id, then check.
         #[arg(long)]
@@ -212,7 +275,10 @@ pub enum Command {
         paths: Vec<String>,
     },
 
-    /// Show counts per item and link type, coverage of required links, and load time.
+    /// Show counts, coverage and load time.
+    ///
+    /// Counts per item and link type, coverage of each required link with the items that
+    /// lack it, and the load time per phase.
     Stats {
         /// Only count items in these files or directories (relative to the current
         /// directory; globs allowed).
@@ -220,11 +286,13 @@ pub enum Command {
         paths: Vec<String>,
     },
 
-    /// List items, optionally limited to paths and filtered by a CEL query and flags.
+    /// List items, by path, query or field.
+    ///
+    /// Optionally limited to paths and filtered by a CEL query and flags.
     #[command(after_help = LIST_HELP)]
     List(ListCli),
 
-    /// Show one item: fields, text and links in both directions.
+    /// Show an item: fields, text and links both ways.
     Show {
         /// Item id, unique id prefix, or unique field value.
         #[arg(add = ArgValueCompleter::new(complete::items))]
@@ -240,18 +308,22 @@ pub enum Command {
         no_mouse: bool,
     },
 
-    /// Open an item in your editor at its line (see `tyr config`), then check its file.
+    /// Open an item in your editor, then check its file.
+    ///
+    /// At the item's line, in the editor `tyr config` shows.
     Edit {
         /// Item id, unique id prefix, or unique field value.
         #[arg(add = ArgValueCompleter::new(complete::items))]
         item: String,
     },
 
-    /// Show the tree of items upstream and downstream of an item.
+    /// Show the tree upstream and downstream of an item.
     Trace(TraceCli),
 
-    /// List the items a change added, modified or removed, and every item downstream of
-    /// them. Needs `vcs: git` in the model.
+    /// Show changed items and what depends on them.
+    ///
+    /// The items a change added, modified or removed, and every item downstream of them.
+    /// Needs `vcs: git` in the model.
     #[command(after_help = IMPACT_HELP)]
     Impact {
         /// The version to compare with [default: the last commit].
@@ -266,8 +338,9 @@ pub enum Command {
         paths: Vec<String>,
     },
 
-    /// List this project and the external projects it may link into, with where each was
-    /// found. Subcommands record where projects are on this machine.
+    /// Show this project and the projects it links into.
+    ///
+    /// With where each was found. Subcommands record where projects are on this machine.
     #[command(after_help = PROJECTS_HELP)]
     Projects {
         /// Also list projects the location files know that this project does not use.
@@ -277,7 +350,9 @@ pub enum Command {
         action: Option<ProjectsAction>,
     },
 
-    /// Show the commits that changed an item, or items in the project or in paths, newest
+    /// Show the commits that changed items.
+    ///
+    /// The commits that changed an item, or items in the project or in paths, newest
     /// first. Needs `vcs: git` in the model.
     ///
     /// With no argument, or with paths: the commits that changed items there, each with
@@ -302,7 +377,9 @@ pub enum Command {
         opts: DiffOpts,
     },
 
-    /// Show what changed in items between two versions: fields, links and text. Needs
+    /// Show what changed in items: fields, links, text.
+    ///
+    /// Between two versions, by default the last commit and the working tree. Needs
     /// `vcs: git` in the model.
     ///
     /// With an item: that item. With paths, or with no argument: every item that changed
@@ -310,11 +387,11 @@ pub enum Command {
     #[command(after_help = DIFF_HELP)]
     Diff(DiffCli),
 
-    /// Create a new item from its type's template.
+    /// Create an item from its type's template.
     #[command(after_help = CREATE_HELP)]
     Create(CreateCli),
 
-    /// Add a link from one item to another: FROM [LINKTYPE] TO.
+    /// Add a link: FROM [LINKTYPE] TO.
     ///
     /// The link is written into FROM. LINKTYPE may be left out when the model allows only
     /// one link type between the two items' types.
@@ -324,16 +401,18 @@ pub enum Command {
         args: Vec<String>,
     },
 
-    /// Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed.
+    /// Remove a link: FROM [LINKTYPE] TO.
+    ///
+    /// Without LINKTYPE, links of every type are removed.
     Unlink {
         /// FROM [LINKTYPE] TO
         #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::unlink_args))]
         args: Vec<String>,
     },
 
-    /// Change fields of an item: NAME=VALUE, an empty value removes the field.
+    /// Change fields of an item: NAME=VALUE.
     ///
-    /// Values are checked against the model before anything is written; the field keeps
+    /// An empty value removes the field. Values are checked against the model before anything is written; the field keeps
     /// the way it is written, and the rest of the file stays as it is.
     #[command(after_help = SET_HELP)]
     Set {
@@ -345,8 +424,11 @@ pub enum Command {
         fields: Vec<String>,
     },
 
-    /// Mark an item obsolete: kept with its id, key and links, but left out of listings,
-    /// stats and coverage by default, and still checked.
+    /// Retire an item, or bring it back.
+    ///
+    /// An obsolete item keeps its id, key and links, so references and history stay
+    /// valid, but it is left out of listings, stats and coverage by default. It is still
+    /// checked.
     Obsolete {
         /// Item id, unique id prefix, or unique field value.
         #[arg(add = ArgValueCompleter::new(complete::items))]
@@ -359,14 +441,16 @@ pub enum Command {
     /// Print the model as tyr understands it.
     Model,
 
-    /// Print the operations of tyr's API with the JSON Schemas of their arguments and
-    /// results (what `--format json`, the MCP tools and other frontends exchange).
+    /// Print the JSON Schemas of tyr's operations.
+    ///
+    /// The operations of tyr's API with the schemas of their arguments and results: what
+    /// `--format json`, the MCP tools and other frontends exchange.
     Schema {
         /// Only this operation.
         operation: Option<String>,
     },
 
-    /// Browse items and their links in a terminal UI.
+    /// Browse and edit items in a terminal UI.
     ///
     /// With an item: start with it focused, shown with its text and links and selected
     /// in the tree. With paths: limit the tree to them.
@@ -392,14 +476,19 @@ pub enum Command {
         targets: Vec<String>,
     },
 
-    /// Run as an MCP server on stdin/stdout, exposing tyr's commands as tools.
+    /// Serve tyr's commands as MCP tools on stdin/stdout.
+    ///
+    /// For AI assistants. With --readonly only the read tools are offered.
     Mcp {
         /// Only expose read tools (model, check, stats, list, show, trace, impact, log, diff).
         #[arg(long)]
         readonly: bool,
     },
 
-    /// Show where your tyr-config.yml is and the editor tyr will use.
+    /// Show your tyr-config.yml and the settings in use.
+    ///
+    /// Where tyr-config.yml is, the editor tyr will use, and whether the TUI starts with
+    /// the mouse on.
     #[command(after_help = CONFIG_HELP)]
     Config {
         /// Write a commented tyr-config.yml there (refused if one exists).
@@ -407,7 +496,7 @@ pub enum Command {
         init: bool,
     },
 
-    /// Print the shell script that enables tab completion.
+    /// Print a shell script for tab completion.
     #[command(after_help = COMPLETIONS_HELP)]
     Completions {
         /// Shell to enable completion for.

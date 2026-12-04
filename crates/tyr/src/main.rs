@@ -31,6 +31,12 @@ fn main() -> ExitCode {
     CompleteEnv::with_factory(Cli::command).complete();
 
     let args: Vec<String> = std::env::args().collect();
+    // `tyr` alone asks what tyr can do: the short help, on stdout, and no error.
+    if args.len() == 1 {
+        let mut cmd = Cli::command_with_logo(None);
+        let _ = cmd.print_help();
+        return ExitCode::SUCCESS;
+    }
     let matches = Cli::command_with_logo(Cli::color_in(&args)).get_matches();
     let cli = match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,
@@ -733,6 +739,36 @@ fn completions(shell: &str) -> Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
+
+    /// <tyr-item id="808d7e28-c7b4-4360-b069-ecbe7b41c0ef" type="unittest">
+    /// Every command is under exactly one heading of the top-level help, and every summary
+    /// is one line of at most 60 characters starting with a capital letter.
+    /// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"/>
+    /// </tyr-item>
+    #[test]
+    fn commands_grouped_and_short() {
+        let cmd = crate::cli::Cli::command();
+        let grouped: Vec<&str> = crate::cli::GROUPS
+            .iter()
+            .flat_map(|(_, names)| names.iter().copied())
+            .collect();
+        for sub in cmd.get_subcommands() {
+            let name = sub.get_name();
+            let n = grouped.iter().filter(|g| **g == name).count();
+            assert_eq!(n, 1, "`{name}` is under {n} headings");
+            let about = sub.get_about().map(|a| a.to_string()).unwrap_or_default();
+            assert!(!about.is_empty() && about.len() <= 60, "{name}: '{about}'");
+            assert!(!about.contains('\n'), "{name}: one line");
+            assert!(
+                about.chars().next().unwrap().is_uppercase(),
+                "{name}: '{about}'"
+            );
+        }
+        // Only clap's own help command is grouped without being one of ours.
+        for g in grouped {
+            assert!(g == "help" || cmd.find_subcommand(g).is_some(), "{g}");
+        }
+    }
 
     /// <tyr-item id="17576f1a-93af-4701-8e96-cdfd771fff44" type="unittest">
     /// Every operation of the core registry has a CLI subcommand.

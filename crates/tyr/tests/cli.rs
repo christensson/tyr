@@ -1890,6 +1890,47 @@ fn url_fields() {
     assert!(r.stdout.contains("TUI mouse off"), "{}", r.stdout);
 }
 
+/// <tyr-item id="ccae6d46-7b71-4f54-9ba0-d8342875636e" type="integrationtest">
+/// `tyr` alone prints the short help on standard output and succeeds; it and `tyr --help`
+/// list the commands under the headings in their order, each command once, and end with
+/// examples.
+/// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"/>
+/// </tyr-item>
+#[test]
+fn top_level_help() {
+    let d = tempfile::tempdir().unwrap();
+    let headings = [
+        "Start:",
+        "Find and read:",
+        "Check:",
+        "Change:",
+        "History (needs vcs: git in the model):",
+        "Projects:",
+        "For tools:",
+        "Options:",
+        "Examples",
+    ];
+    for args in [&[][..], &["--help"], &["-h"]] {
+        let r = tyr(d.path(), args);
+        assert_eq!(r.code, 0, "{args:?}");
+        assert!(r.stderr.is_empty(), "{args:?}: {}", r.stderr);
+        let out = &r.stdout;
+        let mut at = 0;
+        for h in headings {
+            let found = out[at..]
+                .find(&format!("\n{h}"))
+                .unwrap_or_else(|| panic!("{args:?}: no {h} after {at}: {out}"));
+            at += found + 1;
+        }
+        let changes = &out[out.find("\nChange:").unwrap()..out.find("\nHistory").unwrap()];
+        for c in ["create", "set", "link", "unlink", "obsolete", "edit"] {
+            assert!(changes.contains(&format!("\n  {c} ")), "{c}: {changes}");
+        }
+        assert_eq!(out.matches("\n  tui ").count(), 1, "{out}");
+        assert!(out.contains("tyr set SW-BRK-1 status=approved"), "{out}");
+    }
+}
+
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item
