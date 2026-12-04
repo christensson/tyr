@@ -425,6 +425,16 @@ pub struct Coverage {
 }
 
 pub fn coverage(project: &Project, graph: &Graph) -> Vec<Coverage> {
+    coverage_where(project, graph, &|_| true)
+}
+
+/// Coverage counting only the items `keep` accepts (by index) as subjects of the rules;
+/// links to and from other items still count.
+pub fn coverage_where(
+    project: &Project,
+    graph: &Graph,
+    keep: &dyn Fn(usize) -> bool,
+) -> Vec<Coverage> {
     let model = &project.model;
     let items = &project.items;
     let mut out = Vec::new();
@@ -445,7 +455,7 @@ pub fn coverage(project: &Project, graph: &Graph) -> Vec<Coverage> {
             let mut total = 0;
             let mut missing = Vec::new();
             for (i, it) in items.iter().enumerate() {
-                if !applies(&it.item_type) {
+                if !applies(&it.item_type) || !keep(i) {
                     continue;
                 }
                 total += 1;

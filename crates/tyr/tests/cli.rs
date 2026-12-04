@@ -86,20 +86,23 @@ fn list_filters_and_queries() {
             })
             .collect()
     };
-    assert_eq!(keys(&["asil == \"D\""]), ["SW-BRK-1", "SYS-BRK-1"]);
+    assert_eq!(keys(&["-q", "asil == \"D\""]), ["SW-BRK-1", "SYS-BRK-1"]);
     assert_eq!(keys(&["-f", "status=draft"]), ["SW-BRK-2"]);
     assert_eq!(keys(&["-t", "sw_req", "-f", "latency_ms"]), ["SW-BRK-1"]);
-    assert_eq!(keys(&["latency_ms < 20.0"]), ["SW-BRK-1"]);
-    assert_eq!(keys(&["reaches(\"SYS-BRK-1\", \"refines\")"]), ["SW-BRK-1"]);
+    assert_eq!(keys(&["-q", "latency_ms < 20.0"]), ["SW-BRK-1"]);
+    assert_eq!(
+        keys(&["-q", "reaches(\"SYS-BRK-1\", \"refines\")"]),
+        ["SW-BRK-1"]
+    );
     assert_eq!(
         keys(&["--linked-to", "SW-BRK-1", "-t", "sys_req"]),
         ["SYS-BRK-1"]
     );
     assert_eq!(
-        keys(&["type == \"sw_req\" && !linked_from(\"relates\")"]),
+        keys(&["-q", "type == \"sw_req\" && !linked_from(\"relates\")"]),
         ["SW-BRK-2"]
     );
-    let bad = tyr(d.path(), &["list", "type =="]);
+    let bad = tyr(d.path(), &["list", "-q", "type =="]);
     assert_eq!(bad.code, 2);
     assert!(bad.stderr.contains("invalid query"));
     let bad = tyr(d.path(), &["list", "-t", "nope"]);
@@ -709,5 +712,88 @@ fn check_strict_wording() {
     assert!(
         text.contains("the text has none of the words shall, must"),
         "{text}"
+    );
+}
+
+/// <tyr-item id="fcbfb35d-6770-4c09-ad3a-4d2b71e2d494" type="integrationtest">
+/// From a subdirectory, PATHs limit list, stats and check to files and directories there
+/// (globs too), while links to items elsewhere still count; the query is `-q`, and a
+/// positional argument that reads like a query gets a hint.
+/// <tyr-link type="verifies" target="ee4189ca-9c06-4259-a743-3780a580ef75"/>
+/// <tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"/>
+/// </tyr-item>
+#[test]
+fn paths_limit_commands() {
+    let d = example();
+    let sw = path(d.path(), "requirements/software");
+    let keys = |dir: &std::path::Path, args: &[&str]| -> Vec<String> {
+        let mut a = vec!["list", "--format", "json"];
+        a.extend_from_slice(args);
+        let r = tyr(dir, &a);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.json()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["key"].as_str().unwrap_or("-").to_string())
+            .collect()
+    };
+    assert_eq!(keys(&sw, &["."]), ["SW-BRK-1", "SW-BRK-2", "-"]);
+    assert_eq!(
+        keys(&sw, &["brake-sw.md", "-q", "status == \"draft\""]),
+        ["SW-BRK-2"]
+    );
+    assert_eq!(keys(&sw, &["../system"]), ["SYS-BRK-1", "SYS-BRK-2"]);
+    assert_eq!(keys(&sw, &["../**/*.md"]).len(), 5);
+    assert_eq!(keys(&sw, &[]).len(), 8);
+    let none = tyr(&sw, &["list", "-q", "key == \"x\"", "."]);
+    assert_eq!(none.stdout, "No items in requirements/software/\n");
+
+    // Stats: counts and coverage of the scope; refines to system requirements count.
+    let s = tyr(&sw, &["stats", "."]).stdout;
+    assert!(
+        s.starts_with("Scope requirements/software/ (3 of 8 items)\nItems 3\n"),
+        "{s}"
+    );
+    assert!(s.contains("sw_req → refines to sys_req: 2/2 (100%)"), "{s}");
+    let j = tyr(&sw, &["stats", "--format", "json", "../system"]).json();
+    assert_eq!(
+        j["scope"]["paths"],
+        serde_json::json!(["requirements/system/"])
+    );
+    assert_eq!(j["items"], 2);
+
+    // Check reports only the scope's problems, and its exit code follows.
+    std::fs::write(
+        path(d.path(), "requirements/system/bad.md"),
+        "`<tyr-item type=\"sys_req\" asil=\"A\" key=\"SYS-X-1\">`\n\nX\n\n`</tyr-item>`\n",
+    )
+    .unwrap();
+    let r = tyr(&sw, &["check", "."]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains("in requirements/software/;"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(&sw, &["check"]).code, 1);
+    assert_eq!(tyr(&sw, &["check", "../system"]).code, 1);
+
+    // Errors: missing path, outside the project, and a query given as a path.
+    let r = tyr(&sw, &["list", "nope"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("no file or directory 'nope'"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(&sw, &["stats", "../../.."]);
+    assert!(r.stderr.contains("is outside the project"), "{}", r.stderr);
+    let r = tyr(&sw, &["list", "asil == \"D\""]);
+    assert!(
+        r.stderr
+            .contains("To filter with a query, use -q 'asil == \"D\"'"),
+        "{}",
+        r.stderr
     );
 }

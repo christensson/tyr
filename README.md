@@ -231,9 +231,9 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | Command | Does |
 |---|---|
 | `tyr init` | Create a starter `tyr-model.yaml` in the current directory. |
-| `tyr check [--fix] [--strict]` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one and rewrites Markdown tags in the model's tag style. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text. |
-| `tyr stats` | Counts per item and link type, coverage of each `require_*` rule with the uncovered items, and the load time per phase (model, scan, index) with the bytes scanned. |
-| `tyr list [QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full]` | List items. Flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. |
+| `tyr check [--fix] [--strict] [PATH]…` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one and rewrites Markdown tags in the model's tag style. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text. With PATHs, only problems there are reported (and fixed). |
+| `tyr stats [PATH]…` | Counts per item and link type, coverage of each `require_*` rule with the uncovered items, and the load time per phase (model, scan, index) with the bytes scanned. |
+| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [PATH]…` | List items. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. |
 | `tyr show ITEM` | Fields, text, and links in both directions. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]…` | Tree of upstream and downstream items. |
 | `tyr create TYPE [FILE] [--title T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]…` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. |
@@ -241,9 +241,16 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
 | `tyr model` | The model as tyr understands it. |
 | `tyr schema [OPERATION]` | The operations of tyr's API with the JSON Schemas of their arguments and results: what `--format json`, the MCP tools and other frontends exchange. |
-| `tyr tui [--id ITEM]` | Terminal UI. |
+| `tyr tui [--id ITEM] [-q QUERY] [PATH]…` | Terminal UI, optionally with the tree limited to PATHs and filtered by QUERY. |
 | `tyr mcp [--readonly]` | MCP server on stdin/stdout. |
 | `tyr completions SHELL` | Shell completion script. |
+
+**Paths.** `list`, `stats`, `check` and `tui` take PATHs: files or directories relative
+to the current directory (`tyr list .` lists what is below it), or globs such as
+`'reqs/**/*.md'`, which tyr matches itself (Windows shells do not expand them). The whole
+project is always read, so links to items elsewhere resolve and count. Without PATH, a
+command covers the whole project. Before version 0.2, `tyr list` took its query as a
+positional argument; it is now `-q QUERY`.
 
 Global options: `-C DIR` (run as if started in DIR), `--format text|json` (every read
 command, and create/link/unlink, can emit JSON), `--color auto|always|never` (`NO_COLOR` is
@@ -260,7 +267,7 @@ of `refines`).
 
 ### Queries
 
-`tyr list` takes a [CEL](https://cel.dev) expression. Per item:
+`tyr list -q` (and `f` in the TUI) takes a [CEL](https://cel.dev) expression. Per item:
 
 | Name | Value |
 |---|---|
@@ -274,11 +281,12 @@ of `refines`).
 | `links_to(link)`, `linked_from(link)` | has an outgoing / incoming link of this type |
 
 ```sh
-tyr list 'type == "sw_req" && asil in ["C", "D"]'
-tyr list 'has(fields.priority) && priority >= 3'
-tyr list 'data.contains("brake")'
-tyr list 'type == "sw_req" && !linked_from("verifies")'   # unverified requirements
-tyr list 'reaches("SYS-BRK-1", "refines")'                # everything refining SYS-BRK-1
+tyr list -q 'type == "sw_req" && asil in ["C", "D"]'
+tyr list -q 'has(fields.priority) && priority >= 3'
+tyr list -q 'data.contains("brake")'
+tyr list -q 'type == "sw_req" && !linked_from("verifies")'   # unverified requirements
+tyr list -q 'reaches("SYS-BRK-1", "refines")'                # everything refining SYS-BRK-1
+tyr list -q 'status == "draft"' requirements/software       # only below that directory
 ```
 
 An item that lacks a field used in the query does not match. A name that is neither a

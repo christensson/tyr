@@ -30,12 +30,25 @@ pub trait OneLine {
 impl Text for StatsResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
-        out.push_str(&format!(
-            "{} {} in {} files\n",
-            s.bold("Items"),
-            self.items,
-            self.files_scanned
-        ));
+        if let Some(sc) = &self.scope {
+            out.push_str(&format!(
+                "{} {} ({} of {} items)\n",
+                s.bold("Scope"),
+                sc.paths.join(", "),
+                sc.items,
+                sc.items_total
+            ));
+        }
+        if self.scope.is_some() {
+            out.push_str(&format!("{} {}\n", s.bold("Items"), self.items));
+        } else {
+            out.push_str(&format!(
+                "{} {} in {} files\n",
+                s.bold("Items"),
+                self.items,
+                self.files_scanned
+            ));
+        }
         let w = self
             .items_by_type
             .keys()
@@ -150,14 +163,16 @@ impl Text for CheckResult {
         } else {
             s.err("failed")
         };
+        let place = match &self.scope {
+            Some(paths) => paths.join(", "),
+            None => format!("{} file{}", self.files_scanned, plural(self.files_scanned)),
+        };
         out.push_str(&format!(
-            "{status}: {} item{}, {} link{} in {} file{}; {} error{}, {} warning{}\n",
+            "{status}: {} item{}, {} link{} in {place}; {} error{}, {} warning{}\n",
             self.items,
             plural(self.items),
             self.links,
             plural(self.links),
-            self.files_scanned,
-            plural(self.files_scanned),
             self.errors,
             plural(self.errors),
             self.warnings,
@@ -190,6 +205,11 @@ impl LinkText for LinkResult {
 
 impl Text for ListResult {
     fn text(&self, s: &Styles) -> String {
+        if self.items.is_empty()
+            && let Some(paths) = &self.scope
+        {
+            return format!("No items in {}\n", paths.join(", "));
+        }
         let rows: Vec<&tyr_core::api::ItemSummary> =
             self.items.iter().map(|i| &i.summary).collect();
         let width = |t: &str| t.chars().count();

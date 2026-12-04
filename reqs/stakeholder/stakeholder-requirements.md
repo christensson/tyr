@@ -152,3 +152,13 @@ As a quality engineer, I need the tool to flag requirements that are not worded 
 `<tyr-field name="key">STK-15</tyr-field>`
 
 `</tyr-item>`
+
+`<tyr-item id="1c844f94-13c8-4104-8dc8-6e7737e0a6d1" type="stakeholder-req" priority="should">`
+
+### Work on one part of a project
+
+As an engineer working in one area of a large project, I need to list, count and check only the items in a directory or file, from wherever I am in the project, so that I see what concerns my part (and can gate a commit on the files it touches) while links to the rest of the project still count.
+
+`<tyr-field name="key">STK-16</tyr-field>`
+
+`</tyr-item>`

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use crate::{Result, bail};
 use serde::{Deserialize, Serialize};
 
+use super::scope::Scope;
 use super::{ItemSummary, Workspace, split_field};
 use crate::graph::{Edge, value_text};
 use crate::model::Direction;
@@ -33,11 +34,18 @@ pub struct ListArgs {
     /// everything (`show` adds incoming links).
     #[serde(default)]
     pub full: bool,
+    /// Only items in these files or directories (or matching these globs), relative to the
+    /// current directory (for MCP: the project root).
+    #[serde(default)]
+    pub paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ListResult {
     pub items: Vec<ListItem>,
+    /// The paths that limited the list, project-relative, when any did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -92,10 +100,12 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         Some(r) => Some(ws.resolve(r)?),
         None => None,
     };
+    let scope = Scope::resolve(ws, &args.paths)?;
     let mut candidates: Vec<usize> = (0..p.items.len())
         .filter(|&i| {
             let it = &p.items[i];
-            (args.types.is_empty() || args.types.contains(&it.item_type))
+            scope.contains(&it.file)
+                && (args.types.is_empty() || args.types.contains(&it.item_type))
                 && fields.iter().all(|(k, v)| match (it.fields.get(k), v) {
                     (Some(have), Some(want)) => value_text(have) == *want,
                     (Some(_), None) => true,
@@ -113,6 +123,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         candidates = Query::compile(q)?.filter(p, ws.graph(), &candidates)?;
     }
     Ok(ListResult {
+        scope: (!scope.is_all()).then(|| scope.labels().to_vec()),
         items: candidates
             .into_iter()
             .map(|i| {

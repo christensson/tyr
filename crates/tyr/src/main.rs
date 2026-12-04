@@ -78,8 +78,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
         #[cfg(not(feature = "mcp"))]
         Command::Mcp { .. } => bail!("this tyr was built without the MCP server (feature 'mcp')"),
         #[cfg(feature = "tui")]
-        Command::Tui { id } => {
-            crate::tui::run(Workspace::open(&dir, Access::ReadWrite)?, id.as_deref())?;
+        Command::Tui { id, query, paths } => {
+            let ws = Workspace::open(&dir, Access::ReadWrite)?;
+            query_hint(&ws, &paths)?;
+            crate::tui::run(ws, id.as_deref(), query.as_deref(), &paths)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(feature = "tui"))]
@@ -105,8 +107,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
 fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> {
     use api::*;
     match cmd {
-        Command::Check { fix, strict } => {
-            let r = check::run(ws, &check::CheckArgs { fix, strict })?;
+        Command::Check { fix, strict, paths } => {
+            query_hint(ws, &paths)?;
+            let r = check::run(ws, &check::CheckArgs { fix, strict, paths })?;
             emit(f, &r, |s| r.text(s))?;
             return Ok(if r.ok {
                 ExitCode::SUCCESS
@@ -114,17 +117,20 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 ExitCode::from(1)
             });
         }
-        Command::Stats => {
-            let r = stats::run(ws, &stats::StatsArgs {})?;
+        Command::Stats { paths } => {
+            query_hint(ws, &paths)?;
+            let r = stats::run(ws, &stats::StatsArgs { paths })?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::List(a) => {
+            query_hint(ws, &a.paths)?;
             let args = list::ListArgs {
                 query: a.query,
                 types: a.types,
                 field: a.field,
                 linked_to: a.linked_to,
                 full: a.full,
+                paths: a.paths,
             };
             let r = list::list(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
@@ -174,6 +180,24 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Positional arguments are paths. One that does not exist but reads like a query was
+/// probably meant as one (before 0.2, `tyr list QUERY` took it positionally): say how to
+/// give it.
+fn query_hint(ws: &Workspace, paths: &[String]) -> Result<()> {
+    for p in paths {
+        let looks_like_query = ["==", "!=", "&&", "||", "(", "\"", ">=", "<="]
+            .iter()
+            .any(|t| p.contains(t));
+        if looks_like_query && !ws.cwd().join(p).exists() {
+            bail!(
+                "no file or directory '{p}'. To filter with a query, use -q '{}'",
+                p.replace('\'', "'\\''")
+            );
+        }
+    }
+    Ok(())
 }
 
 fn init(dir: &Path, force: bool) -> Result<ExitCode> {

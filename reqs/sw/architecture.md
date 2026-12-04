@@ -71,3 +71,15 @@ Every operation result shall be a JSON object, identical from the CLI's `--forma
 `<tyr-link type="refines" target="395de277-7eab-4559-88c5-5ad8f7e91057"/>`
 
 `</tyr-item>`
+
+`<tyr-item id="c1643eb7-8b15-46b6-ae18-ed1b2d884960" type="sw-req" status="implemented">`
+
+### Operations limited to paths
+
+The `list`, `stats` and `check` operations shall accept `paths`: files, directories (everything below them, matched by whole path components) or globs (`*` within a directory, `**` across), relative to the workspace's directory (the user's current directory for the CLI, the project root for MCP) or absolute. They shall then report only items, counts, coverage subjects and diagnostics in those files, while reading the whole project so that links across the boundary resolve and count; `check` with `fix` shall change only files in scope. A path outside the project shall fail with `invalid-input`, a missing one with `not-found`; results shall name the scope.
+
+`<tyr-field name="key">SW-ARCH-7</tyr-field>`
+
+`<tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>`
+
+`</tyr-item>`

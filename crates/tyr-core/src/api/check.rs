@@ -6,6 +6,7 @@ use crate::Result;
 use serde::{Deserialize, Serialize};
 
 use super::Workspace;
+use super::scope::Scope;
 use crate::diagnostic::{Diagnostic, Severity};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -20,6 +21,11 @@ pub struct CheckArgs {
     /// `required_words` in the model contain one of those words.
     #[serde(default)]
     pub strict: bool,
+    /// Only report diagnostics in these files or directories (or matching these globs),
+    /// relative to the current directory (for MCP: the project root); `fix` only changes
+    /// files there. Model errors are always reported.
+    #[serde(default)]
+    pub paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -47,16 +53,22 @@ pub struct CheckResult {
     pub diagnostics: Vec<Diagnostic>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fixed: Vec<Fixed>,
+    /// The paths that limited the check, project-relative, when any did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Vec<String>>,
 }
 
 pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
+    let scope = Scope::resolve(ws, &args.paths)?;
     let mut fixed = Vec::new();
     if args.fix {
         ws.require_write("assign ids")?;
         let mut files: BTreeMap<String, std::path::PathBuf> = BTreeMap::new();
         for i in crate::check::items_without_id(ws.project()) {
             let it = ws.item(i);
-            files.insert(it.file.clone(), it.path.clone());
+            if scope.contains(&it.file) {
+                files.insert(it.file.clone(), it.path.clone());
+            }
         }
         for (rel, path) in files {
             let ids = crate::edit::assign_ids(&ws.project().model, &path)?;
@@ -72,7 +84,10 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             .project()
             .items
             .iter()
-            .filter(|it| crate::check::wrong_tag_style(ws.project(), it).is_some())
+            .filter(|it| {
+                scope.contains(&it.file)
+                    && crate::check::wrong_tag_style(ws.project(), it).is_some()
+            })
             .map(|it| (it.file.clone(), it.path.clone()))
             .collect();
         for (rel, path) in restyle {
@@ -98,6 +113,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         diagnostics.extend(crate::check::strict(ws.project()));
         crate::diagnostic::sort_diagnostics(&mut diagnostics);
     }
+    diagnostics.retain(|d| scope.contains(&d.file));
     let errors = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Error)
@@ -105,11 +121,23 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     Ok(CheckResult {
         ok: errors == 0,
         files_scanned: ws.project().files_scanned,
-        items: ws.project().items.len(),
-        links: ws.project().items.iter().map(|i| i.links.len()).sum(),
+        items: ws
+            .project()
+            .items
+            .iter()
+            .filter(|i| scope.contains(&i.file))
+            .count(),
+        links: ws
+            .project()
+            .items
+            .iter()
+            .filter(|i| scope.contains(&i.file))
+            .map(|i| i.links.len())
+            .sum(),
         errors,
         warnings: diagnostics.len() - errors,
         diagnostics,
         fixed,
+        scope: (!scope.is_all()).then(|| scope.labels().to_vec()),
     })
 }

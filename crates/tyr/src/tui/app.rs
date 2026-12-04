@@ -11,6 +11,7 @@ use super::fuzzy;
 use super::tree::Tree;
 use tyr_core::api::create::CreateArgs;
 use tyr_core::api::link::LinkArgs;
+use tyr_core::api::scope::Scope;
 use tyr_core::api::{Workspace, create, link};
 use tyr_core::graph::item_key;
 use tyr_core::model::{Direction, FieldKind};
@@ -178,6 +179,8 @@ pub struct App {
     pub rendered: bool,
     /// The CEL query the tree is filtered by.
     pub filter: Option<String>,
+    /// The paths the tree is limited to (`tyr tui PATH…`).
+    pub scope: Scope,
     /// Queries used in this session, oldest first.
     pub filter_history: Vec<String>,
 }
@@ -228,6 +231,7 @@ impl App {
             pane: Pane::Lists,
             rendered: true,
             filter: None,
+            scope: Scope::all(),
             filter_history: Vec::new(),
         };
         app.tree.rebuild(&app.ws);
@@ -525,16 +529,31 @@ impl App {
         self.mode = Mode::Filter(fp);
     }
 
-    /// The items the current filter matches, or `None` without a filter.
+    /// The items the scope and the filter let through, or `None` when neither is set.
     fn filter_matches(&self) -> std::result::Result<Option<HashSet<usize>>, String> {
-        let Some(q) = &self.filter else {
+        if self.filter.is_none() && self.scope.is_all() {
             return Ok(None);
-        };
-        let all: Vec<usize> = (0..self.ws.project().items.len()).collect();
-        let found = Query::compile(q)
-            .and_then(|q| q.filter(self.ws.project(), self.ws.graph(), &all))
-            .map_err(|e| e.message)?;
+        }
+        let p = self.ws.project();
+        let mut found: Vec<usize> = (0..p.items.len())
+            .filter(|&i| self.scope.contains(&p.items[i].file))
+            .collect();
+        if let Some(q) = &self.filter {
+            found = Query::compile(q)
+                .and_then(|q| q.filter(p, self.ws.graph(), &found))
+                .map_err(|e| e.message)?;
+        }
         Ok(Some(found.into_iter().collect()))
+    }
+
+    /// Limit the tree to `paths` (relative to the workspace's directory).
+    pub fn set_scope(&mut self, paths: &[String]) -> Result<()> {
+        self.scope = Scope::resolve(&self.ws, paths)?;
+        self.refilter().map_err(|e| anyhow::anyhow!(e))?;
+        if let Some(i) = self.tree.selected().and_then(|r| r.item()) {
+            self.focus_only(i, false);
+        }
+        Ok(())
     }
 
     /// Recompute the tree's filter from the app's settings.
@@ -545,7 +564,7 @@ impl App {
     }
 
     /// Filter the tree by the CEL query `q`. On error nothing changes.
-    fn apply_filter(&mut self, q: &str) -> std::result::Result<(), String> {
+    pub fn apply_filter(&mut self, q: &str) -> std::result::Result<(), String> {
         let old = self.filter.replace(q.to_string());
         if let Err(e) = self.refilter() {
             self.filter = old;
@@ -571,7 +590,8 @@ impl App {
 
     fn clear_filter(&mut self) {
         self.filter = None;
-        self.tree.set_filter(&self.ws, None);
+        // The scope, if any, stays.
+        let _ = self.refilter();
         if let Some(f) = self.focus {
             self.tree.reveal(&self.ws, f);
         }

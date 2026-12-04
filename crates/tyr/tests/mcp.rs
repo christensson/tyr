@@ -124,7 +124,11 @@ fn read_write_server() {
 
     // tyr_list returns the same items as `tyr list --format json`.
     let r = c.call("tyr_list", json!({"query": "asil == \"D\""}));
-    let cli = tyr(d.path(), &["list", "asil == \"D\"", "--format", "json"]).json();
+    let cli = tyr(
+        d.path(),
+        &["list", "-q", "asil == \"D\"", "--format", "json"],
+    )
+    .json();
     assert_eq!(r["structuredContent"], cli);
     assert!(
         r["content"][0]["text"]
@@ -132,6 +136,22 @@ fn read_write_server() {
             .unwrap()
             .contains("SW-BRK-1")
     );
+
+    // Paths are relative to the project root.
+    let r = c.call("tyr_list", json!({"paths": ["requirements/system"]}));
+    let keys: Vec<&str> = r["structuredContent"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["SYS-BRK-1", "SYS-BRK-2"], "{r}");
+    assert_eq!(
+        r["structuredContent"]["scope"],
+        json!(["requirements/system/"])
+    );
+    let r = c.call("tyr_stats", json!({"paths": ["nope"]}));
+    assert_eq!(r["isError"], true, "{r}");
 
     let r = c.call("tyr_create", json!({"type": "test", "file": "tests/test_new.py", "title": "New", "link": ["verifies=SW-BRK-2"]}));
     assert_eq!(r["isError"], false, "{r}");

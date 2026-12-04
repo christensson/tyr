@@ -73,3 +73,17 @@ The TUI shall filter the tree pane by a CEL query, the query language of `tyr li
 `<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>`
 
 `</tyr-item>`
+
+`<tyr-item id="e0b748a7-d4e0-430e-982a-3eda14725ac9" type="sw-req" status="implemented">`
+
+### Tree limited to paths
+
+`tyr tui PATH…` shall limit the tree to the items in those paths, and `tyr tui -q QUERY` shall start with that filter; scope and filter combine, the tree shall show the scope above its rows, and removing the filter shall keep the scope.
+
+`<tyr-field name="key">SW-TUI-7</tyr-field>`
+
+`<tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>`
+
+`<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>`
+
+`</tyr-item>`

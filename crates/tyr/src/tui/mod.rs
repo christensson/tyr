@@ -15,8 +15,17 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use app::{Action, App};
 use tyr_core::api::Workspace;
 
-pub fn run(ws: Workspace, start: Option<&str>) -> Result<()> {
+pub fn run(
+    ws: Workspace,
+    start: Option<&str>,
+    query: Option<&str>,
+    paths: &[String],
+) -> Result<()> {
     let mut app = App::new(ws, start)?;
+    app.set_scope(paths)?;
+    if let Some(q) = query {
+        app.apply_filter(q).map_err(|e| anyhow::anyhow!("{e}"))?;
+    }
     let mut terminal = ratatui::init();
     let result = event_loop(&mut terminal, &mut app);
     ratatui::restore();
@@ -546,5 +555,36 @@ mod tests {
         app.handle_key(key(KeyCode::Char('F')));
         assert_eq!(app.tree.match_count(), None);
         assert_eq!(app.filter, None);
+    }
+
+    /// <tyr-item id="083ad7c3-d770-4aa3-96e3-d0cae570c9ed" type="unittest">
+    /// `tyr tui PATH` limits the tree to those files, shown above the rows; a filter
+    /// combines with the scope, and removing the filter keeps the scope.
+    /// <tyr-link type="verifies" target="e0b748a7-d4e0-430e-982a-3eda14725ac9"/>
+    /// </tyr-item>
+    #[test]
+    fn tree_scope() {
+        let (d, mut app) = example();
+        app.set_scope(&[d
+            .path()
+            .join("requirements/software")
+            .to_string_lossy()
+            .into_owned()])
+            .unwrap();
+        assert_eq!(app.tree.match_count(), Some(3));
+        app.handle_key(key(KeyCode::Char('m')));
+        let files = tree_labels(&app);
+        assert!(
+            files
+                .iter()
+                .all(|l| !l.contains("system") && !l.contains("tests")),
+            "{files:?}"
+        );
+        assert!(screen(&app, 120, 30).contains("in requirements/software/"));
+        app.apply_filter("status == \"draft\"").unwrap();
+        assert_eq!(app.tree.match_count(), Some(1));
+        app.handle_key(key(KeyCode::Char('F')));
+        assert_eq!(app.tree.match_count(), Some(3));
+        assert!(app.set_scope(&["nope".into()]).is_err());
     }
 }

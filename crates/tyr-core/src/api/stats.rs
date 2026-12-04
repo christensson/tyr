@@ -5,10 +5,26 @@ use std::collections::BTreeMap;
 use crate::Result;
 use serde::{Deserialize, Serialize};
 
+use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
-pub struct StatsArgs {}
+pub struct StatsArgs {
+    /// Only count items in these files or directories (or matching these globs), relative to
+    /// the current directory (for MCP: the project root). Links to items elsewhere count.
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+/// The part of the project a result covers, when it is not all of it.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ScopeInfo {
+    /// Project-relative paths (`reqs/sw/`, `src/a.rs`, `reqs/**/*.md`).
+    pub paths: Vec<String>,
+    /// Items in scope, and in the whole project.
+    pub items: usize,
+    pub items_total: usize,
+}
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct RuleCoverage {
@@ -33,6 +49,9 @@ pub struct StatsResult {
     pub coverage: Vec<RuleCoverage>,
     /// How long reading and indexing the project took for this result.
     pub timing: Timing,
+    /// Present when paths limited the counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<ScopeInfo>,
 }
 
 /// Load time of the project, in milliseconds, by phase.
@@ -62,17 +81,21 @@ impl Timing {
     }
 }
 
-pub fn run(ws: &Workspace, _args: &StatsArgs) -> Result<StatsResult> {
+pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
     let p = &ws.project();
+    let scope = Scope::resolve(ws, &args.paths)?;
     let mut items_by_type = BTreeMap::new();
     let mut links_by_type = BTreeMap::new();
-    for it in &p.items {
+    let mut in_scope = 0;
+    for it in p.items.iter().filter(|it| scope.contains(&it.file)) {
+        in_scope += 1;
         *items_by_type.entry(it.item_type.clone()).or_insert(0) += 1;
         for l in &it.links {
             *links_by_type.entry(l.link_type.clone()).or_insert(0) += 1;
         }
     }
-    let coverage = crate::check::coverage(p, ws.graph())
+    let keep = |i: usize| scope.contains(&p.items[i].file);
+    let coverage = crate::check::coverage_where(p, ws.graph(), &keep)
         .into_iter()
         .map(|c| {
             let covered = c.total - c.missing.len();
@@ -109,11 +132,16 @@ pub fn run(ws: &Workspace, _args: &StatsArgs) -> Result<StatsResult> {
         .collect();
     Ok(StatsResult {
         files_scanned: p.files_scanned,
-        items: p.items.len(),
+        items: in_scope,
         items_by_type,
         links: links_by_type.values().sum(),
         links_by_type,
         coverage,
         timing: Timing::new(&ws.snapshot().timing, p.bytes_scanned),
+        scope: (!scope.is_all()).then(|| ScopeInfo {
+            paths: scope.labels().to_vec(),
+            items: in_scope,
+            items_total: p.items.len(),
+        }),
     })
 }

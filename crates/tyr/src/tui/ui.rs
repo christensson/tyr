@@ -197,31 +197,44 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
     let title = Line::from(title);
     // With a filter, its query heads the pane (cut to the width), above the rows.
     let outer = block(title.clone(), active);
-    let area = match &app.filter {
-        Some(q) if app.tree.filtered() => {
-            let inner = outer.inner(area);
-            f.render_widget(outer, area);
-            let [head, rest] =
-                Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
-            let room = (head.width as usize).saturating_sub(9).max(1);
-            let q = if q.chars().count() > room {
-                format!(
-                    "{}…",
-                    q.chars().take(room.saturating_sub(1)).collect::<String>()
-                )
-            } else {
-                q.clone()
-            };
-            f.render_widget(
-                Paragraph::new(Line::from(vec![
-                    Span::styled(" filter ", Style::new().fg(Color::DarkGray)),
-                    Span::styled(q, Style::new().fg(ACCENT)),
-                ])),
-                head,
-            );
-            return draw_tree_rows(f, app, rest, Block::new(), active);
-        }
-        _ => area,
+    // With a scope or a filter, they head the pane (cut to the width), above the rows.
+    let mut heads: Vec<(&str, String)> = Vec::new();
+    if !app.scope.is_all() {
+        heads.push((" in ", app.scope.labels().join(", ")));
+    }
+    if let Some(q) = &app.filter {
+        heads.push((" filter ", q.clone()));
+    }
+    let area = if heads.is_empty() || !app.tree.filtered() {
+        area
+    } else {
+        let inner = outer.clone().inner(area);
+        f.render_widget(outer, area);
+        let [head, rest] =
+            Layout::vertical([Constraint::Length(heads.len() as u16), Constraint::Min(0)])
+                .areas(inner);
+        let lines: Vec<Line> = heads
+            .into_iter()
+            .map(|(label, text)| {
+                let room = (head.width as usize).saturating_sub(label.len()).max(1);
+                let text = if text.chars().count() > room {
+                    format!(
+                        "{}…",
+                        text.chars()
+                            .take(room.saturating_sub(1))
+                            .collect::<String>()
+                    )
+                } else {
+                    text
+                };
+                Line::from(vec![
+                    Span::styled(label, Style::new().fg(Color::DarkGray)),
+                    Span::styled(text, Style::new().fg(ACCENT)),
+                ])
+            })
+            .collect();
+        f.render_widget(Paragraph::new(lines), head);
+        return draw_tree_rows(f, app, rest, Block::new(), active);
     };
     draw_tree_rows(f, app, area, outer, active);
 }
@@ -229,8 +242,10 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
 /// The tree's rows (or its empty state) in `area`, inside `b`.
 fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, active: bool) {
     if app.tree.rows.is_empty() {
-        let msg = if app.tree.filtered() {
+        let msg = if app.filter.is_some() {
             " No items match. Press f to change the filter, F to clear it."
+        } else if app.tree.filtered() {
+            " No items here."
         } else {
             " No items yet. Press c to create one."
         };

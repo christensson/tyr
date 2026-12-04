@@ -24,7 +24,8 @@ const AFTER_HELP: &str = "\
 Examples:
   tyr init                                   create a starter tyr-model.yaml
   tyr check                                  validate all items
-  tyr list 'type == \"sw_req\" && !linked_from(\"verifies\")'
+  tyr list -q 'type == \"sw_req\" && !linked_from(\"verifies\")'
+  tyr list .                                 items in this directory and below
   tyr create sw_req docs/sw.md --title 'Brake latency' -f key=REQ-BRK-10 -l REQ-SYS-1
   tyr link REQ-BRK-10 refines REQ-SYS-1
   tyr trace REQ-SYS-1 --down
@@ -112,12 +113,21 @@ pub enum Command {
         /// `required_words` in the model (e.g. shall, should, must) use one of them.
         #[arg(long)]
         strict: bool,
+        /// Only report problems in these files or directories (relative to the current
+        /// directory; globs allowed). The whole project is still read, so links resolve.
+        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+        paths: Vec<String>,
     },
 
     /// Show counts per item and link type, coverage of required links, and load time.
-    Stats,
+    Stats {
+        /// Only count items in these files or directories (relative to the current
+        /// directory; globs allowed).
+        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+        paths: Vec<String>,
+    },
 
-    /// List items, optionally filtered by a CEL query and flags.
+    /// List items, optionally limited to paths and filtered by a CEL query and flags.
     #[command(after_help = LIST_HELP)]
     List(ListCli),
 
@@ -167,6 +177,13 @@ pub enum Command {
         /// Start focused on this item.
         #[arg(long, add = ArgValueCompleter::new(complete::items))]
         id: Option<String>,
+        /// Start with the tree filtered by this CEL query (see `tyr list --help`).
+        #[arg(short = 'q', long, value_name = "QUERY")]
+        query: Option<String>,
+        /// Limit the tree to items in these files or directories (relative to the current
+        /// directory; globs allowed).
+        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+        paths: Vec<String>,
     },
 
     /// Run as an MCP server on stdin/stdout, exposing tyr's commands as tools.
@@ -197,12 +214,17 @@ Query language (CEL, https://cel.dev). Per item:
   linked_from(link)           has an incoming link of this type
 An item for which the query cannot be evaluated (e.g. it lacks a field) does not match.
 
+PATH limits the list to items in those files or directories, relative to the current
+directory; a glob such as 'reqs/**/*.md' is matched by tyr. Without PATH: the whole project.
+
 Examples:
-  tyr list 'type == \"sw_req\" && asil in [\"C\", \"D\"]'
-  tyr list 'has(fields.priority) && priority >= 3'
-  tyr list 'data.contains(\"brake\")'
-  tyr list 'reaches(\"REQ-SYS-1\", \"refines\")'
-  tyr list -t sw_req -f status=draft";
+  tyr list .                                   items in this directory and below
+  tyr list -q 'type == \"sw_req\" && asil in [\"C\", \"D\"]'
+  tyr list -q 'status == \"draft\"' reqs/sw
+  tyr list -q 'has(fields.priority) && priority >= 3'
+  tyr list -q 'data.contains(\"brake\")'
+  tyr list -q 'reaches(\"REQ-SYS-1\", \"refines\")'
+  tyr list -t sw_req -f status=draft requirements/software/brake.md";
 
 const CREATE_HELP: &str = "\
 Without FILE and --after, the item is printed instead of written, for pasting.
@@ -221,8 +243,13 @@ keys come from the project you are in.";
 
 #[derive(Args, Debug)]
 pub struct ListCli {
-    /// CEL expression; see below.
+    /// Only items matching this CEL expression; see below.
+    #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
+    /// Only items in these files or directories (relative to the current directory; globs
+    /// allowed).
+    #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub paths: Vec<String>,
     /// Only items of this type (repeatable).
     #[arg(short = 't', long = "type", value_name = "TYPE", add = ArgValueCompleter::new(complete::item_types))]
     pub types: Vec<String>,

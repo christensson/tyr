@@ -24,3 +24,17 @@ Every read command shall print JSON with `--format json`.
 
 `</tyr-item>`
 
+`<tyr-item id="ee4189ca-9c06-4259-a743-3780a580ef75" type="sw-req" status="implemented">`
+
+### Paths and query on the command line
+
+`tyr list`, `tyr stats`, `tyr check` and `tyr tui` shall take PATH arguments relative to the current directory, so that `tyr list .` lists the items below it; without PATH they shall cover the whole project. `tyr list` and `tyr tui` shall take the CEL query with `-q`/`--query`, never as a positional argument. A positional argument that does not exist but looks like a query shall fail with a message that shows the same query with `-q`. With a scope, text output shall say what it covers (`Scope …`, `ok: … in reqs/sw/`, `No items in …`).
+
+`<tyr-field name="key">SW-CLI-3</tyr-field>`
+
+`<tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>`
+
+`<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>`
+
+`</tyr-item>`
+
