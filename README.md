@@ -415,16 +415,17 @@ stack. The footer shows the keys of the current view, and `?` all of them.
 | `space` | actions for the focused item |
 | `↑` `↓` / `k` `j` | select in the active pane |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
-| `←` `→` / `h` `l` | walk to the selected upstream / downstream item; in the tree: fold / unfold |
-| `Enter` | walk to the selected item of the active list; in the tree: fold or unfold |
-| `Backspace` | back to the previous item |
+| `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
+| `Enter` | walk to the selected item of the active list; in the left pane (tree, Audit, Review): go to the item's links |
+| `Home` `End` | first / last item of the active list |
+| `Backspace` / `Alt+←` | back to the previous item; `Alt+→` forward again |
 | `/` | fuzzy search over keys, titles and text |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
 | `e` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) |
 | `t` / `m` / `f` `F` / `o` | show or hide the tree / trace or files / filter (quick filters or a query), remove filter / show obsolete items |
 | `s` / `v` / `PgUp` `PgDn` | horizontal or vertical split / text rendered or plain / scroll the text |
 | `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them (needs `vcs:`) |
-| `d` | diff: what changed in the focused item, old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` older and newer version (needs `vcs:`) |
+| `d` | diff: what changed in the focused item, old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` or `←` `→` older and newer version (needs `vcs:`) |
 | `r` / `P` | rescan / show the external projects |
 | `Esc` `q` | back one level; `q` quits when browsing |
 | `?` | help, starting with the keys of the current view |

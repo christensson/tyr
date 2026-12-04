@@ -243,6 +243,8 @@ pub struct App {
     /// The item shown: one of this project, or of an external one (read-only).
     pub focus: Option<ItemRef>,
     pub history: Vec<String>,
+    /// Items gone back from, for going forward again (`Alt+→`).
+    pub forward: Vec<String>,
     pub up: Vec<Entry>,
     pub down: Vec<Entry>,
     pub active: Side,
@@ -342,6 +344,7 @@ impl App {
             ws,
             focus: None,
             history: Vec::new(),
+            forward: Vec::new(),
             up: Vec::new(),
             down: Vec::new(),
             active: Side::Down,
@@ -456,6 +459,8 @@ impl App {
                 return;
             }
             self.history.push(self.ws.item_ref(f).id.clone());
+            // Going somewhere new: there is no forward any more, as in a browser.
+            self.forward.clear();
         }
         self.focus = Some(i);
         self.up = self.neighbours(i, Direction::Up);
@@ -675,6 +680,15 @@ impl App {
         match key.code {
             KeyCode::Char('q') => return Action::Quit,
             KeyCode::Char('?') => self.mode = Mode::Help,
+            KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => self.go_back(),
+            KeyCode::Right if key.modifiers.contains(KeyModifiers::ALT) => self.go_forward(),
+            KeyCode::Up
+            | KeyCode::Char('k')
+            | KeyCode::Down
+            | KeyCode::Char('j')
+            | KeyCode::Home
+            | KeyCode::End
+                if !self.lists_ready() => {}
             KeyCode::Up | KeyCode::Char('k') => {
                 let (_, sel) = self.list_mut();
                 *sel = sel.saturating_sub(1);
@@ -685,6 +699,11 @@ impl App {
                 if *sel + 1 < len {
                     *sel += 1;
                 }
+            }
+            KeyCode::Home => *self.list_mut().1 = 0,
+            KeyCode::End => {
+                let (list, sel) = self.list_mut();
+                *sel = list.len().saturating_sub(1);
             }
             KeyCode::Tab => self.next_pane(true),
             KeyCode::BackTab => self.next_pane(false),
@@ -701,10 +720,7 @@ impl App {
             KeyCode::Left | KeyCode::Char('h') => self.walk(Side::Up),
             KeyCode::Right | KeyCode::Char('l') => self.walk(Side::Down),
             KeyCode::Enter => self.walk(self.active),
-            KeyCode::Backspace => match self.history.pop() {
-                Some(id) => self.focus_id(&id, false),
-                None => self.status = "no earlier item".into(),
-            },
+            KeyCode::Backspace => self.go_back(),
             KeyCode::PageDown => {
                 self.scroll = self.scroll.saturating_add(10).min(self.text_max.get())
             }
@@ -936,8 +952,16 @@ impl App {
             KeyCode::Char('f') => v.show.fields = !v.show.fields,
             KeyCode::Char('l') => v.show.links = !v.show.links,
             KeyCode::Char('t') => v.show.text = !v.show.text,
-            KeyCode::Char('<') | KeyCode::Char(',') | KeyCode::Char('>') | KeyCode::Char('.') => {
-                let older = matches!(key.code, KeyCode::Char('<') | KeyCode::Char(','));
+            KeyCode::Char('<')
+            | KeyCode::Char(',')
+            | KeyCode::Left
+            | KeyCode::Char('>')
+            | KeyCode::Char('.')
+            | KeyCode::Right => {
+                let older = matches!(
+                    key.code,
+                    KeyCode::Char('<') | KeyCode::Char(',') | KeyCode::Left
+                );
                 match v.step(&self.ws, older) {
                     Ok(None) => return self.comparing(*v),
                     Ok(Some(why)) => self.status = why,
@@ -1520,7 +1544,14 @@ impl App {
             KeyCode::End | KeyCode::Char('G') => self.tree.last(),
             KeyCode::Right | KeyCode::Char('l') => self.tree.right(ws),
             KeyCode::Left | KeyCode::Char('h') => self.tree.left(ws),
-            KeyCode::Enter => self.tree.toggle(ws),
+            // To the item's links, as in Audit and Review; a folder row has none: it folds.
+            KeyCode::Enter => match self.tree.selected().and_then(|r| r.item()) {
+                Some(_) => {
+                    self.pane = Pane::Lists;
+                    return true;
+                }
+                None => self.tree.toggle(ws),
+            },
             KeyCode::Char('m') => {
                 self.tree
                     .switch_mode(ws, self.focus.filter(ItemRef::is_local).map(|r| r.item));
@@ -1856,6 +1887,51 @@ impl App {
     }
 
     /// Focus the selected item of one side's list.
+    /// Whether the active link list has entries for `↑` `↓`. An empty one hands the keys
+    /// to the other list; with both empty the status says so.
+    fn lists_ready(&mut self) -> bool {
+        let (here, there) = match self.active {
+            Side::Up => (&self.up, &self.down),
+            Side::Down => (&self.down, &self.up),
+        };
+        if !here.is_empty() {
+            return true;
+        }
+        if there.is_empty() {
+            self.status = "no linked items".into();
+            return false;
+        }
+        self.active = match self.active {
+            Side::Up => Side::Down,
+            Side::Down => Side::Up,
+        };
+        true
+    }
+
+    /// Back to the item before (`Backspace`, `Alt+←`).
+    fn go_back(&mut self) {
+        let Some(id) = self.history.pop() else {
+            self.status = "no earlier item".into();
+            return;
+        };
+        if let Some(now) = self.focused_id() {
+            self.forward.push(now);
+        }
+        self.focus_id(&id, false);
+    }
+
+    /// Forward again to the item gone back from (`Alt+→`).
+    fn go_forward(&mut self) {
+        let Some(id) = self.forward.pop() else {
+            self.status = "nothing to go forward to".into();
+            return;
+        };
+        if let Some(now) = self.focused_id() {
+            self.history.push(now);
+        }
+        self.focus_id(&id, false);
+    }
+
     fn walk(&mut self, side: Side) {
         let (list, sel) = match side {
             Side::Up => (&self.up, self.sel_up),
@@ -1871,8 +1947,10 @@ impl App {
         let target = e.item;
         let from = self.focus;
         self.set_focus_ref(target, true);
-        // Select where we came from on the other side, so the opposite key walks back.
+        // Select where we came from on the other side, so the opposite key walks back; the
+        // keys are now in the link lists, also when the walk started in the left pane.
         self.active = side;
+        self.pane = Pane::Lists;
         if let Some(from) = from {
             match side {
                 Side::Up => {

@@ -380,7 +380,11 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
         Side::Down => (&app.down, app.sel_down, "Downstream"),
     };
     let active = app.active == side && app.pane == Pane::Lists && matches!(app.mode, Mode::Browse);
-    let title = format!(" {name} ({}) ", entries.len());
+    // The key that walks to this side, in both splits.
+    let title = match side {
+        Side::Up => format!(" ← {name} ({}) ", entries.len()),
+        Side::Down => format!(" {name} ({}) → ", entries.len()),
+    };
     // Links a rule requires on this side and the item lacks, where they would be.
     let missing: Vec<Line> = app
         .focus
@@ -421,7 +425,8 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
         } else {
             Style::new().add_modifier(Modifier::BOLD)
         })
-        .highlight_symbol(if active { "▶ " } else { "  " });
+        // The inactive list keeps its selection visible: ← or → walks there.
+        .highlight_symbol(if active { "▶ " } else { "› " });
     let mut state = ListState::default().with_selected(Some(sel));
     f.render_stateful_widget(list, area, &mut state);
 }
@@ -1163,7 +1168,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         // The most used first; history only where there is any.
         let mut keys = vec![
             ("space", "actions"),
-            ("←→", "walk"),
+            ("⌫", "back"),
             ("/", "search"),
             ("2", "audit"),
         ];
@@ -1176,7 +1181,39 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ("t", "tree"),
             ("q", "quit"),
         ]);
-        key_hints(&keys, width)
+        // Where ← and → go, first, when the line has room for it and some keys.
+        let name = |e: Option<&Entry>| {
+            e.map(|e| {
+                // The key, else the start of the title: what the row shows first.
+                let sum = app.ws.summary_ref(e.item);
+                sum.key.unwrap_or_else(|| {
+                    let t: String = sum.title.chars().take(24).collect();
+                    if t.chars().count() < sum.title.chars().count() {
+                        format!("{}…", t.trim_end())
+                    } else {
+                        t
+                    }
+                })
+            })
+        };
+        let mut targets = Vec::new();
+        if let Some(n) = name(app.up.get(app.sel_up)) {
+            targets.push(format!("← {n}"));
+        }
+        if let Some(n) = name(app.down.get(app.sel_down)) {
+            targets.push(format!("→ {n}"));
+        }
+        let lead = format!(" {}  ", targets.join("  "));
+        if !targets.is_empty() && width > lead.chars().count() + 40 {
+            let mut line = key_hints(&keys, width - lead.chars().count());
+            line.spans[0] = Span::styled(
+                lead,
+                Style::new().fg(Color::Blue).add_modifier(Modifier::BOLD),
+            );
+            line
+        } else {
+            key_hints(&keys, width)
+        }
     };
     f.render_widget(Paragraph::new(line), area);
 }
@@ -1350,8 +1387,12 @@ const HELP: &[(&str, &str)] = &[
   ↑ ↓  k j      select in the active pane
   tab           next pane: tree, upstream, downstream (shift+tab: back)
   ← →  h l      walk to the selected upstream / downstream item
-  enter         walk to the selected item of the active list
-  backspace     back to the previous item
+  enter         walk to the selected item of the active list; in a left pane
+                (tree, Audit, Review): go to the item's links
+  home end      first / last item of the active list
+                The footer shows where ← and → go; the list that is not active
+                marks its selection with ›.
+  backspace     back to the previous item (also alt+←); alt+→ forward again
   pgup pgdn     scroll the text
   v             show the text rendered (Markdown) or plain
   esc q         back one level; q quits when browsing",
@@ -1377,7 +1418,7 @@ const HELP: &[(&str, &str)] = &[
         "\
   t             show / hide the tree
   ← →  h l      fold / unfold; on a folded row ← goes to the parent
-  enter         fold or unfold
+  enter         to the item's links (a folder row: fold or unfold)
   g G           first / last row
   m             tree by trace (top-level items first) or by files
   o             show / hide obsolete items (here, in the lists and in search)",
@@ -1424,7 +1465,7 @@ const HELP: &[(&str, &str)] = &[
                 last commit that changed it
   s             old and new side by side, or inline
   n p           next / previous change
-  < >           the next older / newer version of the item
+  < >  ← →      the next older / newer version of the item
   w             ignore changes in whitespace only
   f l t         hide or show fields, links, text
   esc q         back to where the diff was opened",

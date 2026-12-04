@@ -473,7 +473,7 @@ mod tests {
             "{s}"
         );
         assert!(s.contains("[tyr/brake-customer-reqs]"), "{s}");
-        press(&mut app, KeyCode::Char('<'));
+        press(&mut app, KeyCode::Left);
         assert!(app.status.contains("oldest"), "{}", app.status);
         press(&mut app, KeyCode::Char('>'));
         press(&mut app, KeyCode::Char('>'));
@@ -1387,11 +1387,14 @@ mod tests {
     }
 
     /// <tyr-item id="cc8ced13-6e55-4dd6-999d-e4c4995aec7e" type="unittest">
-    /// Walk to a downstream item and back.
+    /// Walk to a downstream item and back; back and forward through the items walked,
+    /// with a new walk ending the way forward; an empty list hands up and down to the
+    /// other; Home and End in a list.
     /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"/>
     /// </tyr-item>
     #[test]
     fn walk_down_and_back() {
+        let alt = |c| KeyEvent::new(c, KeyModifiers::ALT);
         let (_d, mut app) = example();
         assert_eq!(focused_key(&app), "SYS-BRK-1");
         assert_eq!(app.up.len(), 2); // the customer requirements it satisfies
@@ -1404,6 +1407,95 @@ mod tests {
         assert_eq!(focused_key(&app), "SYS-BRK-1");
         app.handle_key(key(KeyCode::Backspace));
         assert_eq!(focused_key(&app), "SW-BRK-1");
+        // Back again, then forward twice; at the end there is nothing more.
+        app.handle_key(alt(KeyCode::Left));
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        app.handle_key(alt(KeyCode::Right));
+        assert_eq!(focused_key(&app), "SW-BRK-1");
+        app.handle_key(alt(KeyCode::Right));
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        app.handle_key(alt(KeyCode::Right));
+        assert_eq!(app.status, "nothing to go forward to");
+        // A new walk ends the way forward.
+        app.handle_key(key(KeyCode::Backspace));
+        app.handle_key(key(KeyCode::Left));
+        assert!(app.forward.is_empty());
+
+        // Home and End in a list.
+        app.focus_key_for_test("SYS-BRK-1");
+        app.active = Side::Down;
+        app.handle_key(key(KeyCode::End));
+        assert_eq!(app.sel_down, 1);
+        app.handle_key(key(KeyCode::Home));
+        assert_eq!(app.sel_down, 0);
+
+        // An empty active list hands up and down to the other list.
+        app.focus_key_for_test("SW-BRK-2");
+        app.active = Side::Down;
+        app.down.clear();
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(app.active, Side::Up);
+        app.up.clear();
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(app.status, "no linked items");
+    }
+
+    /// <tyr-item id="4c2a3094-2382-4f12-91f3-c1fd664261d4" type="unittest">
+    /// Where left and right go is visible: arrows in the list titles in both layouts, the
+    /// inactive list's selection marked, the targets named in the footer. A walk from the
+    /// Audit pane moves the keys to the lists, Tab returns with its selection kept, and
+    /// Enter in the tree goes to the item's links; in the diff, left and right step
+    /// versions.
+    /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"/>
+    /// </tyr-item>
+    #[test]
+    fn navigation_targets_visible() {
+        use super::app::Perspective;
+        let (_d, mut app) = example();
+        for split in [Split::Horizontal, Split::Vertical] {
+            app.split = split;
+            let s = screen(&app, 140, 36);
+            assert!(
+                s.contains("← Upstream (2)") && s.contains("Downstream (2) →"),
+                "{s}"
+            );
+            // Active: downstream (▶); the upstream selection is still marked.
+            assert!(s.contains("› ↗ CUS-BRK-1"), "{s}");
+            assert!(s.contains("▶ SW-BRK-1"), "{s}");
+        }
+        app.split = Split::Horizontal;
+        let foot = footer(&app, 160, 36);
+        assert!(foot.starts_with(" ← CUS-BRK-1  → SW-BRK-1  "), "{foot}");
+        assert!(
+            foot.contains("⌫ back") && foot.trim_end().ends_with("? help"),
+            "{foot}"
+        );
+        app.handle_key(key(KeyCode::Down));
+        let foot = footer(&app, 160, 36);
+        assert!(
+            foot.starts_with(" ← CUS-BRK-1  → Measures the time from a…"),
+            "{foot}"
+        );
+        // Too narrow for the targets: the keys only.
+        assert!(!footer(&app, 60, 20).contains("→ "));
+
+        // Enter in the tree goes to the links; a walk from Audit moves the keys there.
+        app.pane = Pane::Tree;
+        app.tree.visible = true;
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.pane, Pane::Lists);
+        let (_e, mut app) = broken();
+        app.handle_key(key(KeyCode::Char('2')));
+        let sel = app.audit_sel;
+        assert_eq!(focused_key(&app), "SYS-BRK-2");
+        app.handle_key(key(KeyCode::Right));
+        assert_eq!(focused_key(&app), "SW-BRK-2");
+        assert_eq!((app.pane, app.active), (Pane::Lists, Side::Down));
+        app.handle_key(key(KeyCode::BackTab));
+        app.handle_key(key(KeyCode::BackTab));
+        assert_eq!(app.pane, Pane::Tree);
+        assert_eq!(app.perspective, Perspective::Audit);
+        assert_eq!(app.audit_sel, sel, "the problem stays selected");
     }
 
     /// <tyr-item id="e161c5ba-7ffa-4bc0-8f03-9e511454f025" type="unittest">
