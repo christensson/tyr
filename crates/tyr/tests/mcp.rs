@@ -114,6 +114,7 @@ fn read_write_server() {
             "tyr_link",
             "tyr_unlink",
             "tyr_obsolete",
+            "tyr_review",
             "tyr_assign_ids"
         ]
     );
@@ -201,9 +202,11 @@ fn read_write_server() {
 }
 
 /// <tyr-item id="b3b80544-249b-4d49-a1f4-8bd0d6443108" type="integrationtest">
-/// The read-only MCP server offers only read tools and refuses write calls.
+/// The read-only MCP server offers only read tools and refuses write calls, `tyr_review`
+/// among them.
 /// <tyr-link type="verifies" target="3b349e56-e393-4539-a85f-d0f388fd3743"/>
 /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"/>
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
 /// </tyr-item>
 #[test]
 fn readonly_server() {
@@ -228,6 +231,8 @@ fn readonly_server() {
     assert_eq!(r["isError"], true);
     assert_eq!(r["structuredContent"]["error"]["kind"], "read-only", "{r}");
     assert!(!d.path().join("x.md").exists());
+    let r = c.call("tyr_review", json!({"items": ["."]}));
+    assert_eq!(r["structuredContent"]["error"]["kind"], "read-only", "{r}");
     let r = c.call("tyr_model", json!({}));
     assert_eq!(r["structuredContent"]["items"][0]["name"], "sys_req");
 }

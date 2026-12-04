@@ -38,6 +38,12 @@ pub fn fingerprint(model: &Model, it: &Item) -> String {
     format!("{PREFIX}{}", &digest(model, it)[..WRITTEN])
 }
 
+/// The fingerprint of item `r` of the world, by its own project's model.
+pub fn fingerprint_in(w: &crate::graph::World, r: crate::graph::ItemRef) -> String {
+    let m = w.member(r.project).expect("a ref to a loaded project");
+    fingerprint(&m.project.model, w.item(r))
+}
+
 /// Whether `value` is a fingerprint tyr can compare: `sha256:` and 8 to 64 lower-case hex
 /// digits (a longer one, written by another tool, is compared by its first digits).
 pub fn is_fingerprint(value: &str) -> bool {

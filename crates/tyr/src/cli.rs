@@ -43,7 +43,9 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Check", &["check", "stats"]),
     (
         "Change",
-        &["create", "set", "link", "unlink", "obsolete", "edit"],
+        &[
+            "create", "set", "link", "unlink", "obsolete", "review", "edit",
+        ],
     ),
     (
         "History (needs vcs: git in the model)",
@@ -498,6 +500,30 @@ pub enum Command {
         undo: bool,
     },
 
+    /// Mark links reviewed after their targets changed.
+    ///
+    /// For link types with `review: true` in the model, each link records the fingerprint
+    /// of its target as reviewed. A link is suspect when the target changed since, and
+    /// unreviewed without a fingerprint; `tyr check` warns about both. This writes the
+    /// targets' current fingerprints on the links of the items given, or of the items in
+    /// the files and directories given (`.` for all). Without ITEM|PATH, or with --list, it
+    /// lists the links to review and changes nothing.
+    #[command(after_help = REVIEW_HELP)]
+    Review {
+        /// Items (id, unique id prefix or key) or paths (files, directories, globs).
+        #[arg(value_name = "ITEM|PATH", add = ArgValueCompleter::new(complete::items))]
+        targets: Vec<String>,
+        /// Only links of this type.
+        #[arg(long, value_name = "LINKTYPE", add = ArgValueCompleter::new(complete::link_types))]
+        link: Option<String>,
+        /// Only links to this item.
+        #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+        to: Option<String>,
+        /// List the links to review instead of marking them reviewed.
+        #[arg(long)]
+        list: bool,
+    },
+
     /// Print the model as tyr understands it.
     Model,
 
@@ -617,6 +643,17 @@ Examples:
   tyr impact --base v1.0 --head v1.1 reqs/
 
 Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
+
+const REVIEW_HELP: &str = "\
+Turn review on with `review: true` on a link type in tyr-model.yaml; `suspect: false` on a
+field leaves it out of fingerprints (a status, say). Then `tyr review .` once, to record
+the targets as they are.
+
+Examples:
+  tyr review                        List the links to review
+  tyr review SW-BRK-1               Mark SW-BRK-1's links reviewed
+  tyr review reqs/sw --to SYS-BRK-1 Only links to SYS-BRK-1 from items in reqs/sw/
+  tyr review . --link verifies      Every 'verifies' link of the project";
 
 const SET_HELP: &str = "\
 Examples:

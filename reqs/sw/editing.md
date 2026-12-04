@@ -158,3 +158,17 @@ The `set` operation, `tyr set ITEM NAME=VALUE…` and the MCP tool `tyr_set` sha
 <tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="793fbe5e-46d2-452f-97af-031b20f455b0" type="sw-req" status="implemented">
+```
+
+### Write link fingerprints
+
+For a link type with `review: true`, `tyr link`, `tyr create` and `tyr review` shall write the target's current fingerprint as the link's `reviewed` attribute: whoever links an item has reviewed it as it is. `tyr review` shall replace an existing `reviewed` attribute or add one after the link's last attribute, and shall keep every other byte of the file, other attributes on the tag included. Links of other types shall be written without the attribute. `tyr check --fix` shall never write one.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-6</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```

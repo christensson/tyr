@@ -11,6 +11,7 @@ use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
 use tyr_core::api::projects::{ProjectsResult, Role};
+use tyr_core::api::review::ReviewResult;
 use tyr_core::api::set::SetResult;
 use tyr_core::api::stats::StatsResult;
 use tyr_core::diagnostic::Severity;
@@ -347,6 +348,64 @@ impl Text for ObsoleteResult {
             for l in &self.linked_from {
                 out.push_str(&format!("  {}\n", l.one_line(s)));
             }
+        }
+        out
+    }
+}
+
+/// A link's review state as every view marks it: `(suspect)` in the warning colour,
+/// `(unreviewed)` dim.
+pub fn review_mark(s: &Styles, state: &str) -> String {
+    let mark = format!("({state})");
+    if state == "suspect" {
+        s.warn(&mark)
+    } else {
+        s.dim(&mark)
+    }
+}
+
+impl Text for ReviewResult {
+    /// Each item once, with its links below it as `tyr link` shows them, then a count.
+    fn text(&self, s: &Styles) -> String {
+        if self.links.is_empty() {
+            return "nothing to review\n".to_string();
+        }
+        let mut out = String::new();
+        let mut last: Option<&str> = None;
+        for l in &self.links {
+            if last != Some(l.item.id.as_str()) {
+                let head = if self.reviewed { "reviewed: " } else { "" };
+                out.push_str(&format!("{head}{}\n", l.item.one_line(s)));
+                last = Some(&l.item.id);
+            }
+            let mark = if self.reviewed {
+                s.dim(&format!("(was {})", l.state))
+            } else {
+                review_mark(s, &l.state)
+            };
+            out.push_str(&format!(
+                "  {} → {}  {mark}\n",
+                s.link(&l.link_type),
+                l.target.one_line(s)
+            ));
+        }
+        let n = self.links.len();
+        if self.reviewed {
+            out.push_str(&format!("reviewed {n} link{}\n", plural(n)));
+        } else {
+            let suspect = self.links.iter().filter(|l| l.state == "suspect").count();
+            let mut parts = Vec::new();
+            if suspect > 0 {
+                parts.push(format!("{suspect} suspect"));
+            }
+            if n > suspect {
+                parts.push(format!("{} unreviewed", n - suspect));
+            }
+            out.push_str(&format!(
+                "{n} link{} to review ({})\n",
+                plural(n),
+                parts.join(", ")
+            ));
         }
         out
     }

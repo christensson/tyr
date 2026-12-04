@@ -446,10 +446,19 @@ pub struct NewItem<'a> {
     pub attr_fields: Vec<(String, String)>,
     /// Fields written as visible `<tyr-field>` lines.
     pub node_fields: Vec<(String, String)>,
-    /// (link type, canonical target id)
-    pub links: Vec<(String, String)>,
-    /// Links into other projects: (link type, target id, project id).
-    pub external_links: Vec<(String, String, String)>,
+    /// Links, local and into other projects.
+    pub links: Vec<NewLink>,
+}
+
+/// A link of a new item.
+pub struct NewLink {
+    pub link_type: String,
+    /// The canonical target id.
+    pub target: String,
+    /// The id of the target's project, when it is another one.
+    pub project: Option<String>,
+    /// The target's fingerprint, for a link of a reviewed type.
+    pub reviewed: Option<String>,
 }
 
 pub enum Placement {
@@ -476,17 +485,27 @@ pub fn code_span(tag: &str) -> String {
 }
 
 pub fn link_tag(link_type: &str, target: &str) -> String {
-    link_tag_to(link_type, target, None)
+    link_tag_to(link_type, target, None, None)
 }
 
-/// A link tag; `project` is the id of the target's project when it is another one.
-pub fn link_tag_to(link_type: &str, target: &str, project: Option<&str>) -> String {
+/// A link tag; `project` is the id of the target's project when it is another one, and
+/// `reviewed` the target's fingerprint for a link of a reviewed type.
+pub fn link_tag_to(
+    link_type: &str,
+    target: &str,
+    project: Option<&str>,
+    reviewed: Option<&str>,
+) -> String {
     let project = match project {
         Some(p) => format!(" project=\"{}\"", escape_attr(p)),
         None => String::new(),
     };
+    let reviewed = match reviewed {
+        Some(r) => format!(" reviewed=\"{}\"", escape_attr(r)),
+        None => String::new(),
+    };
     format!(
-        "<tyr-link type=\"{}\" target=\"{}\"{project}/>",
+        "<tyr-link type=\"{}\" target=\"{}\"{project}{reviewed}/>",
         escape_attr(link_type),
         escape_attr(target)
     )
@@ -521,12 +540,17 @@ pub fn item_lines(
         .iter()
         .map(|(k, v)| format!("<tyr-field name=\"{}\">{v}</tyr-field>", escape_attr(k)))
         .collect();
-    nodes.extend(item.links.iter().map(|(t, target)| link_tag(t, target)));
-    nodes.extend(
-        item.external_links
-            .iter()
-            .map(|(t, target, p)| link_tag_to(t, target, Some(p))),
-    );
+    // Local links first, then links into other projects.
+    let (local, external): (Vec<&NewLink>, Vec<&NewLink>) =
+        item.links.iter().partition(|l| l.project.is_none());
+    nodes.extend(local.into_iter().chain(external).map(|l| {
+        link_tag_to(
+            &l.link_type,
+            &l.target,
+            l.project.as_deref(),
+            l.reviewed.as_deref(),
+        )
+    }));
     nodes.push("</tyr-item>".into());
     let body = item.body.trim_end().lines().map(str::to_string);
     if md && tags == TagStyle::Fenced {
@@ -833,11 +857,12 @@ pub fn add_link(
     link_type: &str,
     target: &str,
 ) -> Result<()> {
-    add_link_to(model, path, from_id, link_type, target, None)
+    add_link_to(model, path, from_id, link_type, target, None, None)
 }
 
 /// Add a link to an item; `project` is the id of the target's project when it is another
-/// one, written as the link's `project` attribute.
+/// one, written as the link's `project` attribute, and `reviewed` the target's fingerprint,
+/// written as its `reviewed` attribute.
 pub fn add_link_to(
     model: &Model,
     path: &Path,
@@ -845,6 +870,7 @@ pub fn add_link_to(
     link_type: &str,
     target: &str,
     project: Option<&str>,
+    reviewed: Option<&str>,
 ) -> Result<()> {
     let doc = Doc::load(model, path)?;
     let it = doc.item(from_id)?;
@@ -862,7 +888,7 @@ pub fn add_link_to(
             crate::scan::short_id(from_id)
         );
     }
-    let tag = link_tag_to(link_type, target, project);
+    let tag = link_tag_to(link_type, target, project, reviewed);
     // In a Markdown tag block, into the close tag's block; elsewhere after the last link.
     let fenced = doc.layout.markdown && doc.block_at(close.start).is_some();
     let place = match it.links.iter().max_by_key(|l| l.span.end) {
@@ -1469,6 +1495,76 @@ pub fn set_obsolete(model: &Model, path: &Path, id: &str, obsolete: bool) -> Res
     Ok(true)
 }
 
+/// Set the `reviewed` attribute of links of item `id`: `values` holds the index of each link
+/// among the item's links, in file order, and its new value. The attribute is replaced where
+/// the link has one, else added after its last attribute; every other byte is kept. Link
+/// tags are not wrapped, as elsewhere. Returns the number of links changed.
+pub fn set_links_reviewed(
+    model: &Model,
+    path: &Path,
+    id: &str,
+    values: &[(usize, String)],
+) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    let raw = doc.item(id)?;
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    for (index, value) in values {
+        let Some(link) = raw.links.get(*index) else {
+            bail!(
+                Internal,
+                "internal error: item {} has no link {index}",
+                crate::scan::short_id(id)
+            );
+        };
+        if link.reviewed.as_deref() == Some(value.as_str()) {
+            continue;
+        }
+        let attr = format!("reviewed=\"{}\"", escape_attr(value));
+        let (attrs, end_at) = link_attrs(&doc.scan_view, link.span.clone()).ok_or_else(|| {
+            err!(
+                Internal,
+                "internal error: cannot read a link tag of {}",
+                crate::scan::short_id(id)
+            )
+        })?;
+        match attrs.iter().find(|a| a.name == "reviewed") {
+            Some(a) => edits.push((a.span.clone(), attr)),
+            None => {
+                let at = attrs.last().map_or(end_at, |a| a.span.end);
+                edits.push((at..at, format!(" {attr}")));
+            }
+        }
+    }
+    if edits.is_empty() {
+        return Ok(0);
+    }
+    let count = edits.len();
+    let out = apply_edits(&doc.text, edits);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let back = check.item(id)?;
+    let as_set = values
+        .iter()
+        .all(|(i, v)| back.links.get(*i).and_then(|l| l.reviewed.as_deref()) == Some(v.as_str()));
+    if !as_set || !same_items(&doc.parsed, &check.parsed) {
+        bail!(
+            Internal,
+            "internal error: marking links of {} reviewed would change {} unexpectedly",
+            crate::scan::short_id(id),
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(count)
+}
+
+/// The attributes of the link tag starting `span` (which may run on to a closing tag), and
+/// where its final `>` or `/>` starts.
+fn link_attrs(scan: &str, span: Range<usize>) -> Option<(Vec<crate::parse::AttrSpan>, usize)> {
+    scan[span.clone()]
+        .match_indices('>')
+        .find_map(|(i, _)| crate::parse::attr_spans(scan, span.start..span.start + i + 1))
+}
+
 /// The text with node or attribute `span` removed: the whole line(s) when it stands alone
 /// on them, else just the span.
 fn remove_node(doc: &Doc, out: &mut String, span: Range<usize>) {
@@ -1644,8 +1740,15 @@ mod tests {
             body: "Title\n\nText.".into(),
             attr_fields: vec![("asil".into(), "B".into())],
             node_fields: vec![("key".into(), "REQ-A-1".into())],
-            links,
-            external_links: vec![],
+            links: links
+                .into_iter()
+                .map(|(link_type, target)| NewLink {
+                    link_type,
+                    target,
+                    project: None,
+                    reviewed: None,
+                })
+                .collect(),
         }
     }
 
@@ -1666,12 +1769,18 @@ mod tests {
         let m = model(d.path());
         let external =
             format!("<tyr-link type=\"refines\" target=\"{B}\" project=\"org/up-stream\"/>");
-        assert_eq!(link_tag_to("refines", B, Some("org/up-stream")), external);
-        assert_eq!(link_tag_to("refines", B, None), link_tag("refines", B));
+        assert_eq!(
+            link_tag_to("refines", B, Some("org/up-stream"), None),
+            external
+        );
+        assert_eq!(
+            link_tag_to("refines", B, None, None),
+            link_tag("refines", B)
+        );
         for (file, new_file) in [("r.md", "n.md"), ("t.py", "n.py")] {
             let p = d.path().join(file);
             insert_item(&m, &Placement::Append(p.clone()), &item(A, "req", vec![])).unwrap();
-            add_link_to(&m, &p, A, "refines", B, Some("org/up-stream")).unwrap();
+            add_link_to(&m, &p, A, "refines", B, Some("org/up-stream"), None).unwrap();
             add_link(&m, &p, A, "verifies", C).unwrap();
             let text = std::fs::read_to_string(&p).unwrap();
             assert!(text.contains(&external), "{text}");
@@ -1713,7 +1822,12 @@ mod tests {
             // A new item with a link into another project.
             let n = d.path().join(new_file);
             let mut new = item(A, "req", vec![("verifies".into(), C.into())]);
-            new.external_links = vec![("refines".into(), B.into(), "org/up-stream".into())];
+            new.links.push(NewLink {
+                link_type: "refines".into(),
+                target: B.into(),
+                project: Some("org/up-stream".into()),
+                reviewed: None,
+            });
             insert_item(&m, &Placement::Append(n.clone()), &new).unwrap();
             assert_eq!(
                 links(&n),
@@ -2120,6 +2234,56 @@ mod tests {
         assert_eq!(t.matches("obsolete=").count(), 1, "{t}");
     }
 
+    /// <tyr-item id="70ea50fb-2096-45fa-8889-c879dc18cbc3" type="unittest">
+    /// Marking links reviewed adds the attribute after the link's last attribute, replaces
+    /// one that is there, keeps every other byte (other attributes, closing tags, CRLF), and
+    /// changes nothing when the value is already written.
+    /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"/>
+    /// </tyr-item>
+    #[test]
+    fn links_marked_reviewed() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let fp = "sha256:0123456789abcdef";
+        let p = d.path().join("v.md");
+        let text = format!(
+            "`<tyr-item id=\"{A}\" type=\"req\">`\n\nText\n\n\
+             `<tyr-link type=\"refines\" target=\"{B}\" note='x'/>`\n\
+             `<tyr-link type=\"verifies\" target=\"{C}\" reviewed=\"sha256:00000000\"></tyr-link>`\n\n\
+             `</tyr-item>`\n"
+        );
+        std::fs::write(&p, &text).unwrap();
+        let values = [(0, fp.to_string()), (1, fp.to_string())];
+        assert_eq!(set_links_reviewed(&m, &p, A, &values).unwrap(), 2);
+        let t = std::fs::read_to_string(&p).unwrap();
+        let want = text
+            .replace("note='x'", &format!("note='x' reviewed=\"{fp}\""))
+            .replace("sha256:00000000", fp);
+        assert_eq!(t, want);
+        assert_eq!(set_links_reviewed(&m, &p, A, &values).unwrap(), 0);
+
+        // In a code comment with CRLF line endings, only the link named changes.
+        let p = d.path().join("t.rs");
+        let link = format!("<tyr-link type=\"verifies\" target=\"{B}\"/>");
+        let text = format!(
+            "/// <tyr-item id=\"{A}\" type=\"test\">\r\n/// Text\r\n/// {link}\r\n/// {link}\r\n/// </tyr-item>\r\nfn f() {{}}\r\n"
+        );
+        std::fs::write(&p, &text).unwrap();
+        assert_eq!(
+            set_links_reviewed(&m, &p, A, &[(1, fp.to_string())]).unwrap(),
+            1
+        );
+        let t = std::fs::read_to_string(&p).unwrap();
+        let reviewed = format!("<tyr-link type=\"verifies\" target=\"{B}\" reviewed=\"{fp}\"/>");
+        assert_eq!(
+            t,
+            format!(
+                "/// <tyr-item id=\"{A}\" type=\"test\">\r\n/// Text\r\n/// {link}\r\n/// {reviewed}\r\n/// </tyr-item>\r\nfn f() {{}}\r\n"
+            )
+        );
+        assert!(set_links_reviewed(&m, &p, A, &[(5, fp.to_string())]).is_err());
+    }
+
     /// <tyr-item id="316fb613-290d-4446-af38-5f40790506a2" type="unittest">
     /// In `xml tyr` blocks: links go into the block of the close tag, a block left empty by
     /// a removed link goes with its fences, and the result reads back the same.
@@ -2304,7 +2468,6 @@ B text.
             ],
             node_fields: vec![],
             links: vec![],
-            external_links: vec![],
         }
     }
 

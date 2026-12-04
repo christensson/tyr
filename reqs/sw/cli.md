@@ -190,3 +190,17 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 <tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="2a01040d-e22d-40b0-8840-cda5175e8f33" type="sw-req" status="implemented">
+```
+
+### Review links
+
+`tyr review ITEM|PATH…` shall mark the links of reviewed types (`review: true`) written in the items named, or in the items of the files and directories given, as reviewed by writing their targets' current fingerprints, and print one line per link it changed (`reviewed: …`) or `nothing to review`. `--link TYPE` and `--to ITEM` shall narrow the links; a `--link` type that is not reviewed shall be an error naming the reviewed types. `--list` shall list the suspect and unreviewed links (without arguments, of the whole project) and change nothing, and `tyr review` without arguments shall do the same and add a hint that ITEM|PATH marks them reviewed. In a model without a reviewed link type, the command shall refuse and say how to turn review on. An item of an external project, and a read-only workspace, shall be refused. With `--format json` it shall give the links reviewed, or listed, with their item, type, target, project and state. The MCP server shall offer the operation only in read-write mode.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-14</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```

@@ -147,6 +147,10 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         .iter()
         .any(|l| l.link_type == lt && l.target == to.id && l.project == to.project);
     if !exists {
+        // Whoever links an item of a reviewed type has reviewed the target as it is.
+        let reviewed = model
+            .reviewed_type(&lt)
+            .then(|| crate::review::fingerprint_in(&ws.snapshot().world(), to.item));
         crate::edit::add_link_to(
             model,
             &from.path,
@@ -154,6 +158,7 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
             &lt,
             &to.id,
             to.project.as_deref(),
+            reviewed.as_deref(),
         )?;
     }
     Ok(LinkResult {

@@ -31,7 +31,7 @@ items:
     fields:
       - {name: key, type: sys_key, required: true, unique: true, show: true}
       - {name: asil, type: asil, required: true}
-      - {name: status, type: status}
+      - {name: status, type: status, suspect: false}   # not in review fingerprints
       # A link to a document outside the project: title <https://…>, a Markdown link
       # [title](https://…), or the address alone. The TUI opens it with u or a click.
       - {name: standard, type: url, show: true}
@@ -42,7 +42,7 @@ items:
     fields:
       - {name: key, type: sw_key, required: true, unique: true, show: true}
       - {name: asil, type: asil, required: true}
-      - {name: status, type: status}
+      - {name: status, type: status, suspect: false}   # not in review fingerprints
       - {name: latency_ms, type: {type: float, min: 0}}
   - name: test
     files: [cpp, py, rust]
@@ -57,16 +57,19 @@ links:
     to: tyr/brake-customer-reqs:customer_req
     direction: up
     require_incoming: true
+    review: true                # each link records its target as reviewed (`tyr review`)
   - name: refines
     from: sw_req
     to: sys_req
     direction: up
     require_outgoing: true      # every software requirement refines a system requirement
+    review: true
   - name: verifies
     from: test
     to: [sw_req, sys_req]
     direction: up
     require_incoming: true      # every requirement is verified by at least one test
+    review: true
   - name: relates
     direction: down
 

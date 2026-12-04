@@ -221,7 +221,6 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
 
     // Links
     let mut links = Vec::new();
-    let mut external_links = Vec::new();
     for l in &args.link {
         let (lt, r) = match split_field(l) {
             Ok((t, r)) if model.has_link(&t) => (Some(t), r),
@@ -229,10 +228,15 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         };
         let target = super::link::resolve_target(ws, &r)?;
         let lt = choose_link_type(model, &def.name, &target.type_name, lt.as_deref())?;
-        match target.project {
-            Some(p) => external_links.push((lt, target.id, p)),
-            None => links.push((lt, target.id)),
-        }
+        let reviewed = model
+            .reviewed_type(&lt)
+            .then(|| crate::review::fingerprint_in(&ws.snapshot().world(), target.item));
+        links.push(edit::NewLink {
+            link_type: lt,
+            target: target.id,
+            project: target.project,
+            reviewed,
+        });
     }
 
     let id = edit::new_id();
@@ -262,7 +266,6 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         attr_fields,
         node_fields,
         links,
-        external_links,
     };
 
     match placement {

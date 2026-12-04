@@ -17,8 +17,8 @@ The brake controller shall apply the brakes when the driver presses the brake pe
 ```xml tyr
 <tyr-field name="key">SYS-BRK-1</tyr-field>
 <tyr-field name="standard">ISO 26262 functional safety <https://en.wikipedia.org/wiki/ISO_26262></tyr-field>
-<tyr-link type="satisfies" target="b87445d4-eba1-4e39-88c0-7eb57441c04c" project="tyr/brake-customer-reqs"/>
-<tyr-link type="satisfies" target="e2e3234d-4cbb-4936-83b5-cc2eb1bcea83" project="tyr/brake-customer-reqs"/>
+<tyr-link type="satisfies" target="b87445d4-eba1-4e39-88c0-7eb57441c04c" project="tyr/brake-customer-reqs" reviewed="sha256:f75fbf59f6576f62"/>
+<tyr-link type="satisfies" target="e2e3234d-4cbb-4936-83b5-cc2eb1bcea83" project="tyr/brake-customer-reqs" reviewed="sha256:febfa99abded34fd"/>
 </tyr-item>
 ```
 
@@ -35,6 +35,6 @@ The brake controller **shall** switch on the brake light while the brakes are ap
 
 ```xml tyr
 <tyr-field name="key">SYS-BRK-2</tyr-field>
-<tyr-link type="satisfies" target="bb96ba9b-8eb4-426b-8120-42d1808688eb" project="tyr/brake-customer-reqs"/>
+<tyr-link type="satisfies" target="bb96ba9b-8eb4-426b-8120-42d1808688eb" project="tyr/brake-customer-reqs" reviewed="sha256:b24fd237b21a9fb6"/>
 </tyr-item>
 ```

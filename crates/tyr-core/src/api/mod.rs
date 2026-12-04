@@ -17,6 +17,7 @@ pub mod list;
 pub mod obsolete;
 pub mod ops;
 pub mod projects;
+pub mod review;
 pub mod scope;
 pub mod set;
 pub mod stats;

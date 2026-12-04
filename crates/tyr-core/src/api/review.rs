@@ -1,0 +1,204 @@
+//! `tyr review`: confirm links after their targets changed (ADR 0006).
+//!
+//! Only link types with `review: true` in the model take part. A link of such a type
+//! records the fingerprint of its target as reviewed; it is *suspect* when the target has
+//! changed since, and *unreviewed* without a fingerprint. Reviewing writes the target's
+//! current fingerprint; listing writes nothing.
+
+use serde::{Deserialize, Serialize};
+
+use super::scope::Scope;
+use super::{ItemSummary, Workspace};
+use crate::graph::ItemRef;
+use crate::review::{LinkReview, fingerprint_in, link_review};
+use crate::{Result, bail};
+
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+pub struct ReviewArgs {
+    /// Items (id, unique id prefix, or unique field value) and paths (files, directories,
+    /// globs) whose links to review. Required unless `list`; `.` stands for the project.
+    #[serde(default)]
+    pub items: Vec<String>,
+    /// Only links of this type, which must be a reviewed one.
+    #[serde(default, rename = "link")]
+    pub link_type: Option<String>,
+    /// Only links to this item.
+    #[serde(default)]
+    pub to: Option<String>,
+    /// List the links that need review instead of marking them reviewed; without `items`,
+    /// of the whole project.
+    #[serde(default)]
+    pub list: bool,
+}
+
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ReviewLink {
+    /// The item the link is written in.
+    pub item: ItemSummary,
+    #[serde(rename = "type")]
+    pub link_type: String,
+    /// The link's target (with its project, for one of another project).
+    pub target: ItemSummary,
+    /// `suspect` or `unreviewed`: where the link stood before this run.
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ReviewResult {
+    /// The links that needed review: marked reviewed now, unless `list`.
+    pub links: Vec<ReviewLink>,
+    /// Whether the links were marked reviewed (false with `list`).
+    pub reviewed: bool,
+}
+
+/// The hint for a model without a reviewed link type.
+pub const OPT_IN: &str =
+    "no link type is reviewed: add `review: true` to a link type in tyr-model.yaml";
+
+/// A link that needs review: the item it is written in, its index there, its target, its
+/// state.
+struct Pending {
+    item: usize,
+    link: usize,
+    target: ItemRef,
+    state: LinkReview,
+}
+
+pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
+    let reviewed = ws.project().model.reviewed_types();
+    if reviewed.is_empty() {
+        bail!(NotAllowed, "{OPT_IN}");
+    }
+    if let Some(t) = &args.link_type
+        && !reviewed.contains(&t.as_str())
+    {
+        let known = if ws.project().model.has_link(t) {
+            format!("'{t}' links are not reviewed")
+        } else {
+            format!("no link type '{t}'")
+        };
+        bail!(
+            InvalidInput,
+            "{known}; the reviewed link types are {}",
+            reviewed.join(", ")
+        );
+    }
+    if !args.list {
+        if args.items.is_empty() {
+            bail!(
+                InvalidInput,
+                "name the items whose links to mark reviewed (ITEM|PATH, `.` for the whole project)"
+            );
+        }
+        ws.require_write("mark links reviewed")?;
+    }
+    let items = items(ws, &args.items)?;
+    let to = match &args.to {
+        Some(t) => Some(ws.resolve_any(t)?),
+        None => None,
+    };
+    let pending = pending(ws, &items, args.link_type.as_deref(), to);
+    let links = pending
+        .iter()
+        .map(|p| ReviewLink {
+            item: ws.summary(p.item),
+            link_type: ws.item(p.item).links[p.link].link_type.clone(),
+            target: ws.summary_ref(p.target),
+            state: p.state.word().unwrap_or_default().to_string(),
+        })
+        .collect();
+    if args.list || pending.is_empty() {
+        return Ok(ReviewResult {
+            links,
+            reviewed: false,
+        });
+    }
+    // One edit per item, with the fingerprints of all its links.
+    let world = ws.snapshot().world();
+    let mut by_item: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
+    for p in &pending {
+        let value = (p.link, fingerprint_in(&world, p.target));
+        match by_item.iter_mut().find(|(i, _)| *i == p.item) {
+            Some((_, v)) => v.push(value),
+            None => by_item.push((p.item, vec![value])),
+        }
+    }
+    for (i, values) in &by_item {
+        let it = ws.item(*i);
+        crate::edit::set_links_reviewed(&ws.project().model, &it.path, &it.id, values)?;
+    }
+    ws.refresh()?;
+    Ok(ReviewResult {
+        links,
+        reviewed: true,
+    })
+}
+
+/// The local items the arguments name, each once, in project order; every item without
+/// arguments. An item of another project is refused: it is reviewed in its own project.
+fn items(ws: &Workspace, args: &[String]) -> Result<Vec<usize>> {
+    let n = ws.project().items.len();
+    if args.is_empty() {
+        return Ok((0..n).collect());
+    }
+    let mut keep = vec![false; n];
+    for a in args {
+        let is_path = a.contains(['*', '?', '[', '{']) || ws.locate(a).exists();
+        if is_path {
+            let scope = Scope::resolve(ws, std::slice::from_ref(a))?;
+            for (i, it) in ws.project().items.iter().enumerate() {
+                keep[i] |= scope.contains(&it.file);
+            }
+        } else {
+            keep[ws.resolve_own(a, "review the links of")?] = true;
+        }
+    }
+    Ok((0..n).filter(|&i| keep[i]).collect())
+}
+
+/// The links of `items` that need review, in item and then link order. Links from
+/// obsolete items, dangling links and links of types that are not reviewed are left out,
+/// as `check` leaves them out.
+fn pending(
+    ws: &Workspace,
+    items: &[usize],
+    link_type: Option<&str>,
+    to: Option<ItemRef>,
+) -> Vec<Pending> {
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let model = &ws.project().model;
+    let mut out = Vec::new();
+    for &i in items {
+        let it = ws.item(i);
+        if it.obsolete {
+            continue;
+        }
+        let mut edges: Vec<_> = w
+            .edges(ItemRef::local(i))
+            .into_iter()
+            .filter(|e| e.outgoing)
+            .collect();
+        edges.sort_by_key(|e| e.link);
+        edges.dedup_by_key(|e| e.link);
+        for e in edges {
+            let link = &it.links[e.link];
+            if link_type.is_some_and(|t| t != link.link_type) || to.is_some_and(|t| t != e.other) {
+                continue;
+            }
+            let Some(m) = w.member(e.other.project) else {
+                continue;
+            };
+            let state = link_review(model, link, w.item(e.other), &m.project.model);
+            if let Some(state @ (LinkReview::Suspect | LinkReview::Unreviewed)) = state {
+                out.push(Pending {
+                    item: i,
+                    link: e.link,
+                    target: e.other,
+                    state,
+                });
+            }
+        }
+    }
+    out
+}

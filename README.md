@@ -379,6 +379,7 @@ entry starts with the command's summary from the help.
 | `tyr link FROM [LINKTYPE] TO` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
+| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
 **History (needs vcs: git in the model)**

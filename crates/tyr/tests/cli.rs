@@ -290,9 +290,18 @@ fn create_link_unlink_round_trip() {
     let r = tyr(p, &["link", &test_id, "SW-BRK-3"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(r.stdout.starts_with("linked:"));
+    // `verifies` is reviewed in the example: the link records SW-BRK-3 as it is.
+    let release = read(p, "tests/test_release.py");
     assert!(
-        read(p, "tests/test_release.py")
-            .contains(&format!("# <tyr-link type=\"verifies\" target=\"{id}\"/>"))
+        release.contains(&format!(
+            "# <tyr-link type=\"verifies\" target=\"{id}\" reviewed=\"sha256:"
+        )),
+        "{release}"
+    );
+    assert!(
+        tyr(p, &["review", "--list", &test_id])
+            .stdout
+            .contains("nothing to review")
     );
     assert!(
         tyr(p, &["link", &test_id, "SW-BRK-3"])
@@ -671,7 +680,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 16);
+    assert_eq!(ops.len(), 17);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -809,7 +818,9 @@ fn check_strict_wording() {
         codes,
         [
             ("missing-title", "requirements/note.md"),
-            ("missing-required-word", "requirements/software/brake-sw.md")
+            ("missing-required-word", "requirements/software/brake-sw.md"),
+            // The test's link was reviewed against the old wording.
+            ("suspect-link", "tests/test_latency.cpp")
         ],
         "{j}"
     );
@@ -1338,7 +1349,7 @@ fn diff_with_git() {
     );
     assert!(git(p, &["commit", "-q", "-am", "Second"]));
     edit(
-        "<tyr-link type=\"satisfies\" target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\"/>\n",
+        "<tyr-link type=\"satisfies\" target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\" reviewed=\"sha256:febfa99abded34fd\"/>\n",
         "",
     );
     let text = read(p, file);
@@ -2949,9 +2960,10 @@ fn links_into_another_project() {
         read(p, "requirements/system/brake.md")
             .contains("<tyr-link type=\"satisfies\" target=\"bb96ba9b-")
     );
+    // `satisfies` is reviewed: the link records CUS-BRK-3 as it is in its own project.
     assert!(
         read(p, "requirements/system/brake.md")
-            .contains("\" project=\"tyr/brake-customer-reqs\"/>")
+            .contains("\" project=\"tyr/brake-customer-reqs\" reviewed=\"sha256:")
     );
     assert_eq!(
         tyr(p, &["link", "SYS-BRK-2", "CUS-BRK-3", "--format", "json"]).json()["changed"],
@@ -3644,7 +3656,7 @@ fn doc_command() {
 /// </tyr-item>
 #[test]
 fn review_checks() {
-    let d = example();
+    let d = example_without_review();
     let p = d.path();
     let sw = "requirements/software/brake-sw.md";
     let doc = read(p, sw);
@@ -3890,6 +3902,142 @@ fn layouts_and_doc_tag() {
     assert!(
         r.stderr
             .contains("layouts 'sw-spec': sw_req: left: 'nope' is not a field of 'sw_req' (nor one of id, type, file, line)"),
+        "{}",
+        r.stderr
+    );
+}
+
+/// <tyr-item id="533d24db-0c34-4f16-beab-6847ee095259" type="integrationtest">
+/// `tyr review` lists suspect and unreviewed links (bare, with a hint, or with `--list`)
+/// and changes nothing; with ITEM|PATH it writes the targets' fingerprints on the links
+/// that need it, narrowed by `--link` and `--to`, after which `check` is clean and a
+/// second run has nothing to review; it gives JSON, refuses a type that is not reviewed
+/// and an item of another project, and explains how to opt in when no link type is
+/// reviewed.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"/>
+/// </tyr-item>
+#[test]
+fn review_command() {
+    let d = example();
+    let p = d.path();
+    let sys = "requirements/system/brake.md";
+    let sw = "requirements/software/brake-sw.md";
+    let ok = |args: &[&str]| -> String {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+        r.stdout
+    };
+    // The example is reviewed: nothing to do.
+    assert_eq!(ok(&["review", "--list"]), "nothing to review\n");
+
+    // SYS-BRK-1 changes: the links to it turn suspect; a status change does not count.
+    let text = read(p, sys).replace(
+        "apply the brakes when the driver presses",
+        "apply the brakes within 100 ms when the driver presses",
+    );
+    std::fs::write(path(p, sys), text).unwrap();
+    ok(&["set", "SYS-BRK-2", "status=approved"]);
+    // And SW-BRK-2's refines link loses its fingerprint.
+    let doc = read(p, sw);
+    let i = doc.find("target=\"90d90628").unwrap();
+    let a = i + doc[i..].find(" reviewed=").unwrap();
+    let b = a + doc[a..].find("\"/>").unwrap() + 1;
+    let doc = format!("{}{}", &doc[..a], &doc[b..]);
+    std::fs::write(path(p, sw), &doc).unwrap();
+    let before = (read(p, sw), read(p, "tests/test_latency.cpp"));
+
+    let r = tyr(p, &["review"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stdout,
+        "SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency\n  \
+         refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  (suspect)\n\
+         SW-BRK-2 53f01fb8 sw_req  Brake light output\n  \
+         refines → SYS-BRK-2 90d90628 sys_req  Brake light  (unreviewed)\n\
+         1cb97a70 test  Measures the time from a simulated pedal press to the actuator command and checks\n  \
+         verifies → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  (suspect)\n\
+         3 links to review (2 suspect, 1 unreviewed)\n"
+    );
+    assert!(
+        r.stderr.contains("give ITEM|PATH to mark these reviewed"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(ok(&["review", "--list"]), r.stdout);
+    assert!(!tyr(p, &["review", "--list"]).stderr.contains("hint"));
+    let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+    assert_eq!(j["reviewed"], false);
+    assert_eq!(j["links"][0]["item"]["key"], "SW-BRK-1");
+    assert_eq!(j["links"][0]["type"], "refines");
+    assert_eq!(j["links"][0]["target"]["key"], "SYS-BRK-1");
+    assert_eq!(j["links"][0]["state"], "suspect");
+    assert_eq!(j["links"][1]["state"], "unreviewed");
+    assert_eq!(before, (read(p, sw), read(p, "tests/test_latency.cpp")));
+
+    // Narrowed: by type, by target, by path.
+    let listed = |args: &[&str]| -> usize {
+        let mut a = vec!["review", "--list", "--format", "json"];
+        a.extend_from_slice(args);
+        tyr(p, &a).json()["links"].as_array().unwrap().len()
+    };
+    assert_eq!(listed(&["--link", "verifies"]), 1);
+    assert_eq!(listed(&["--to", "SYS-BRK-1"]), 2);
+    assert_eq!(listed(&["tests"]), 1);
+    assert_eq!(listed(&["SW-BRK-2"]), 1);
+
+    // Refusals.
+    for (args, msg) in [
+        (
+            &["review", "--link", "relates", "."][..],
+            "'relates' links are not reviewed; the reviewed link types are satisfies, refines, verifies",
+        ),
+        (&["review", "CUS-BRK-1"][..], "CUS-BRK-1"),
+        (
+            &["review", "./nowhere.md"][..],
+            "no file or directory './nowhere.md'",
+        ),
+    ] {
+        let r = tyr(p, args);
+        assert_ne!(r.code, 0, "{args:?}");
+        assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
+    }
+    assert_eq!(before, (read(p, sw), read(p, "tests/test_latency.cpp")));
+
+    // Mark SW-BRK-1's link to SYS-BRK-1 reviewed: one link, one attribute changed.
+    let r = ok(&["review", "SW-BRK-1", "--to", "SYS-BRK-1"]);
+    assert_eq!(
+        r,
+        "reviewed: SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency\n  \
+         refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press  (was suspect)\n\
+         reviewed 1 link\n"
+    );
+    let after = read(p, sw);
+    assert_eq!(after.lines().count(), before.0.lines().count());
+    let changed: Vec<_> = after
+        .lines()
+        .zip(before.0.lines())
+        .filter(|(a, b)| a != b)
+        .collect();
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert_eq!(ok(&["review", "SW-BRK-1"]), "nothing to review\n");
+
+    // The rest, by path, as JSON; then check is clean.
+    let j = tyr(p, &["review", ".", "--format", "json"]).json();
+    assert_eq!(j["reviewed"], true);
+    assert_eq!(j["links"].as_array().unwrap().len(), 2, "{j}");
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(ok(&["review", "."]), "nothing to review\n");
+
+    // Opt-out: no reviewed link type.
+    let d = example_without_review();
+    let r = tyr(d.path(), &["review", "."]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(
+        r.stderr.contains(
+            "no link type is reviewed: add `review: true` to a link type in tyr-model.yaml"
+        ),
         "{}",
         r.stderr
     );

@@ -29,6 +29,22 @@ tyr trace SW-BRK-1 --up                # up to the customer requirement
 tyr show CUS-BRK-2                     # a customer requirement and what satisfies it
 ```
 
+Links are reviewed: `satisfies`, `refines` and `verifies` have `review: true` in the
+model, so each link records the fingerprint of its target as it was reviewed:
+
+```xml
+<tyr-link type="refines" target="7712bd70-…" reviewed="sha256:2ffd28f07a1355b7"/>
+```
+
+Change the text of `SYS-BRK-1` and the links to it turn suspect (`status` has
+`suspect: false`, so approving an item does not):
+
+```sh
+tyr check                     # warning[suspect-link] on SW-BRK-1 and the latency test
+tyr review                    # the links to review
+tyr review SW-BRK-1           # reviewed: record SYS-BRK-1 as it is now
+```
+
 Item texts are ordinary Markdown: `SW-BRK-1` holds a table and `SYS-BRK-2` a list, which
 `tyr tui` renders (`v` shows the text as written). [`../markdown`](../markdown) is a
 specification of how tyr shows Markdown, each requirement written in the syntax it

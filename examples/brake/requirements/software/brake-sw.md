@@ -27,7 +27,7 @@ within 10 ms[^budget].
 
 ```xml tyr
 <tyr-field name="key">SW-BRK-1</tyr-field>
-<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>
+<tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6" reviewed="sha256:2ffd28f07a1355b7"/>
 </tyr-item>
 ```
 
@@ -42,7 +42,7 @@ output high.
 
 ```xml tyr
 <tyr-field name="key">SW-BRK-2</tyr-field>
-<tyr-link type="refines" target="90d90628-8b5a-426d-8caf-9f707e50f4ff"/>
+<tyr-link type="refines" target="90d90628-8b5a-426d-8caf-9f707e50f4ff" reviewed="sha256:296df5deee0445fc"/>
 </tyr-item>
 ```
 

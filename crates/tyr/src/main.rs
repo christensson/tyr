@@ -793,6 +793,34 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = obsolete::run(ws, &obsolete::ObsoleteArgs { item, undo })?;
             emit(f, &r, |s| r.text(s))?;
         }
+        Command::Review {
+            targets,
+            link,
+            to,
+            list,
+        } => {
+            for t in &targets {
+                if !is_path(ws, t)
+                    && ws.resolve_any(t).is_err()
+                    && let Some(e) = missing_path(ws, t)
+                {
+                    return Err(e);
+                }
+            }
+            // Without ITEM|PATH nothing is written: the links are listed, with a hint.
+            let bare = targets.is_empty() && !list;
+            let args = review::ReviewArgs {
+                items: targets,
+                link_type: link,
+                to,
+                list: list || bare,
+            };
+            let r = review::run(ws, &args)?;
+            emit(f, &r, |s| r.text(s))?;
+            if bare && f == Format::Text && !r.links.is_empty() {
+                eprintln!("hint: give ITEM|PATH to mark these reviewed (`tyr review .` for all)");
+            }
+        }
         Command::Impact { base, head, paths } => {
             query_hint(ws, &paths)?;
             let r = history::impact(ws, &history::ImpactArgs { base, head, paths })?;

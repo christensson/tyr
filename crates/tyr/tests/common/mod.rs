@@ -33,6 +33,40 @@ pub fn example() -> Example {
     Example { tmp, root }
 }
 
+/// The brake example without review: no `review: true` or `suspect: false` in its model,
+/// and no `reviewed` attribute on its links, as every project is before it opts in.
+pub fn example_without_review() -> Example {
+    let e = example();
+    let model = e.path().join("tyr-model.yaml");
+    let m: String = std::fs::read_to_string(&model)
+        .unwrap()
+        .lines()
+        .filter(|l| l.trim_start() != "review: true" && !l.contains("review: true  "))
+        .map(|l| match l.find(", suspect: false}") {
+            Some(i) => format!("{}}}\n", &l[..i]),
+            None => format!("{l}\n"),
+        })
+        .collect();
+    std::fs::write(&model, m).unwrap();
+    for f in [
+        "requirements/system/brake.md",
+        "requirements/software/brake-sw.md",
+        "src/lib.rs",
+        "tests/test_latency.cpp",
+        "tests/test_light.py",
+    ] {
+        let p = e.path().join(f);
+        let mut t = std::fs::read_to_string(&p).unwrap();
+        while let Some(i) = t.find(" reviewed=\"") {
+            let end = i + " reviewed=\"".len();
+            let close = end + t[end..].find('"').unwrap() + 1;
+            t.replace_range(i..close, "");
+        }
+        std::fs::write(&p, t).unwrap();
+    }
+    e
+}
+
 pub fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for e in std::fs::read_dir(from).unwrap() {
