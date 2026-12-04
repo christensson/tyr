@@ -154,13 +154,16 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "check",
             title: "Check",
-            description: "Validate every item against the model. Returns diagnostics (file, line, code, message) and counts.",
+            description: "Validate every item against the model. Returns diagnostics (file, line, code, message) and counts. With strict, also require a title on every item and, for item types with required_words in the model, one of those words in the text.",
             kind: Kind::Read,
-            args_schema: schema::<NoArgs>,
+            args_schema: schema::<CheckArgs>,
             result_schema: schema::<CheckResult>,
             run: |ws, a| {
-                let _: NoArgs = args(a)?;
-                Ok(Output::Check(check::run(ws, &CheckArgs { fix: false })?))
+                let a: CheckArgs = args(a)?;
+                Ok(Output::Check(check::run(
+                    ws,
+                    &CheckArgs { fix: false, ..a },
+                )?))
             },
         },
         Operation {
@@ -235,7 +238,13 @@ pub fn operations() -> Vec<Operation> {
             result_schema: schema::<CheckResult>,
             run: |ws, a| {
                 let _: NoArgs = args(a)?;
-                Ok(Output::Check(check::run(ws, &CheckArgs { fix: true })?))
+                Ok(Output::Check(check::run(
+                    ws,
+                    &CheckArgs {
+                        fix: true,
+                        ..CheckArgs::default()
+                    },
+                )?))
             },
         },
     ]
@@ -383,7 +392,13 @@ mod tests {
         // Without a file, create only renders the item, which is allowed.
         let c: create::CreateArgs = serde_json::from_value(json!({"type": "test"})).unwrap();
         assert!(create::run(&ws, &c).is_ok());
-        let fix = check::run(&mut ws, &CheckArgs { fix: true });
+        let fix = check::run(
+            &mut ws,
+            &CheckArgs {
+                fix: true,
+                ..CheckArgs::default()
+            },
+        );
         assert_eq!(fix.unwrap_err().kind, ErrorKind::ReadOnly);
         assert_eq!(contents(d.path()), before);
     }

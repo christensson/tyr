@@ -11,9 +11,15 @@ use crate::diagnostic::{Diagnostic, Severity};
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CheckArgs {
     /// Give a new UUIDv4 to every item that has no id, and rewrite Markdown tags in the style
-    /// the model asks for (`files: tags`), then check.
-    #[serde(default)]
+    /// the model asks for (`files: tags`), then check. Not part of the `check` operation's
+    /// arguments, which only reads: the `assign_ids` operation sets it.
+    #[serde(skip)]
+    #[schemars(skip)]
     pub fix: bool,
+    /// Also apply the wording rules: every item has a title, and items whose type lists
+    /// `required_words` in the model contain one of those words.
+    #[serde(default)]
+    pub strict: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -87,7 +93,11 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             ws.refresh()?;
         }
     }
-    let diagnostics = crate::check::check(ws.project(), ws.graph());
+    let mut diagnostics = crate::check::check(ws.project(), ws.graph());
+    if args.strict {
+        diagnostics.extend(crate::check::strict(ws.project()));
+        crate::diagnostic::sort_diagnostics(&mut diagnostics);
+    }
     let errors = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Error)

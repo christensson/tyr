@@ -142,3 +142,13 @@ As a team member with a large repository, I need to see how long the tool takes 
 `<tyr-field name="key">STK-14</tyr-field>`
 
 `</tyr-item>`
+
+`<tyr-item id="c3e1e257-7392-40df-9d7b-b79eeb3b70c8" type="stakeholder-req" priority="should">`
+
+### Requirements worded as obligations
+
+As a quality engineer, I need the tool to flag requirements that are not worded as obligations (no shall, should or must, or no title), with the words configurable per item type, so that vague statements are found before review and the check can gate CI.
+
+`<tyr-field name="key">STK-15</tyr-field>`
+
+`</tyr-item>`

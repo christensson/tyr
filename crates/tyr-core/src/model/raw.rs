@@ -131,6 +131,8 @@ pub(super) struct RawItem {
     #[serde(default)]
     pub(super) fields: Vec<RawField>,
     pub(super) title: Option<RawTitle>,
+    /// `tyr check --strict`: the text must contain one of these words.
+    pub(super) required_words: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]

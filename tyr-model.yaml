@@ -22,6 +22,7 @@ items:
     files: [markdown]
     paths: [reqs/stakeholder/**]
     template: reqs/templates/stakeholder-req.md.j2
+    required_words: [need, shall, should, must]   # `tyr check --strict`
     fields:
       - {name: key, type: stk_key, required: true, unique: true, show: true}
       - {name: priority, type: priority, required: true}
@@ -29,6 +30,7 @@ items:
     files: [markdown]
     paths: [reqs/sw/**]
     template: reqs/templates/sw-req.md.j2
+    required_words: [shall, should, must]
     fields:
       - {name: key, type: sw_key, required: true, unique: true, show: true}
       - {name: status, type: status}

@@ -367,6 +367,49 @@ fn to_text(types: &[String]) -> String {
     }
 }
 
+/// The rules only `tyr check --strict` applies: every item has a title, and the text of an
+/// item whose type lists `required_words` contains one of them as a whole word, in any case.
+pub fn strict(project: &Project) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for it in &project.items {
+        if it.title.trim().is_empty() {
+            out.push(diag(
+                it,
+                it.line,
+                it.col,
+                Severity::Error,
+                Code::MissingTitle,
+                "item has no title".into(),
+            ));
+        }
+        let Some(def) = project.model.item_type(&it.item_type) else {
+            continue;
+        };
+        if def.required_words.is_empty() {
+            continue;
+        }
+        let found = it
+            .data
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| !w.is_empty() && def.required_words.iter().any(|r| w.to_lowercase() == *r));
+        if !found {
+            out.push(diag(
+                it,
+                it.line,
+                it.col,
+                Severity::Error,
+                Code::MissingRequiredWord,
+                format!(
+                    "the text has none of the words {} (required_words of {})",
+                    def.required_words.join(", "),
+                    def.name
+                ),
+            ));
+        }
+    }
+    out
+}
+
 /// Coverage of one `require_incoming` / `require_outgoing` rule.
 #[derive(Debug, Clone)]
 pub struct Coverage {

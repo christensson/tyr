@@ -73,3 +73,17 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 `<tyr-link type="refines" target="acc761f7-21e4-4b98-8df6-4fffcbc03e47"/>`
 
 `</tyr-item>`
+
+`<tyr-item id="ef293417-dbed-49b5-9b27-48318f77792a" type="sw-req" status="implemented">`
+
+### Strict wording check
+
+`tyr check --strict` (and the `check` operation with `strict`) shall also report, as errors, every item without a title (`missing-title`) and every item whose type lists `required_words` in the model but whose text contains none of them as a whole word, ignoring case (`missing-required-word`, naming the words). Without `--strict` these rules shall not run. The model shall refuse an empty `required_words` list and entries that are not single words.
+
+`<tyr-field name="key">SW-CHECK-7</tyr-field>`
+
+`<tyr-link type="refines" target="c3e1e257-7392-40df-9d7b-b79eeb3b70c8"/>`
+
+`<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>`
+
+`</tyr-item>`

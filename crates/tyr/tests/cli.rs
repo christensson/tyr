@@ -659,3 +659,55 @@ fn stats_load_time() {
     );
     assert!(line.contains("(6 files, "), "{line}");
 }
+
+/// <tyr-item id="9ec73485-99ed-469d-9279-b2e216fffadf" type="integrationtest">
+/// `check --strict` reports items without a title and requirements without one of their
+/// type's required words; without `--strict` the same project is ok.
+/// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"/>
+/// </tyr-item>
+#[test]
+fn check_strict_wording() {
+    let d = example();
+    let model = path(d.path(), "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap().replace(
+        "    template: templates/sw_req.md.j2\n",
+        "    template: templates/sw_req.md.j2\n    required_words: [shall, Must]\n",
+    );
+    std::fs::write(&model, m).unwrap();
+    let r = tyr(d.path(), &["check", "--strict"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+
+    // A requirement worded as a wish, and a note without text.
+    let f = path(d.path(), "requirements/software/brake-sw.md");
+    let t = std::fs::read_to_string(&f).unwrap();
+    let t = t.replacen("shall", "will", 1);
+    std::fs::write(&f, t).unwrap();
+    std::fs::write(
+        path(d.path(), "requirements/note.md"),
+        "`<tyr-item id=\"44444444-2222-4333-8444-555555555555\" type=\"note\">`\n\n`</tyr-item>`\n",
+    )
+    .unwrap();
+    assert_eq!(tyr(d.path(), &["check"]).code, 0);
+    let r = tyr(d.path(), &["check", "--strict", "--format", "json"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    let j = r.json();
+    let codes: Vec<(&str, &str)> = j["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["code"].as_str().unwrap(), d["file"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            ("missing-title", "requirements/note.md"),
+            ("missing-required-word", "requirements/software/brake-sw.md")
+        ],
+        "{j}"
+    );
+    let text = tyr(d.path(), &["check", "--strict"]).stdout;
+    assert!(
+        text.contains("the text has none of the words shall, must"),
+        "{text}"
+    );
+}

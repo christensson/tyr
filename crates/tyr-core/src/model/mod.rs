@@ -229,6 +229,9 @@ pub struct ItemType {
     pub fields: Vec<FieldDef>,
     /// Where items of this type take their title from; wins over the file type's.
     pub title: Option<TitleSource>,
+    /// Words of which `tyr check --strict` requires one in the item's text (lower case),
+    /// such as `shall`, `should`, `must`. Empty: no requirement.
+    pub required_words: Vec<String>,
 }
 
 impl ItemType {
@@ -450,8 +453,9 @@ mod tests {
     }
 
     /// <tyr-item id="dfaf4cdd-b44c-4628-8802-ba2d24261903" type="unittest">
-    /// The starter model written by `tyr init` loads.
+    /// The starter model written by `tyr init` loads; `required_words` is validated.
     /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"/>
+    /// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"/>
     /// </tyr-item>
     #[test]
     fn starter_model_is_valid() {
@@ -460,6 +464,14 @@ mod tests {
         assert_eq!(m.links_between("sw_req", "sys_req"), vec!["refines"]);
         assert!(m.links_between("sys_req", "sw_req").is_empty());
         assert!(m.item_type("sw_req").unwrap().field("key").unwrap().unique);
+        assert_eq!(
+            m.item_type("sw_req").unwrap().required_words,
+            ["shall", "should", "must"]
+        );
+        let e = load("items:\n  - name: a\n    required_words: []\n").unwrap_err();
+        assert!(e.to_string().contains("give at least one word"), "{e}");
+        let e = load("items:\n  - name: a\n    required_words: [shall not]\n").unwrap_err();
+        assert!(e.to_string().contains("not a single word"), "{e}");
     }
 
     /// <tyr-item id="dff09428-2880-4a3f-97f8-db6be96bbef8" type="unittest">

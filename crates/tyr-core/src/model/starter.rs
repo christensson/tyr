@@ -6,12 +6,14 @@ pub const STARTER_MODEL: &str = r#"# tyr model: defines which items, fields and 
 name: My project
 version: 1
 
-# File types. Built-in defaults exist for markdown (.md), cpp, py, js, ts and rust;
-# list an entry here only to change one or to add a new one.
+# File types. Built-in defaults exist for markdown (.md) and many languages (cpp, c, py,
+# js, ts, rust, java, go, csharp, kotlin, swift, shell, yaml, toml, sql, lua); list an
+# entry here only to change one or to add a new one (see `tyr model`).
 # files:
 #   - name: cpp
-#     syntax: cpp            # markdown | cpp | py | js | ts | rust
+#     syntax: cpp
 #     extensions: [.cpp, .cc, .h]
+#     comment: "///"         # comment style of new items (default: as in the file, else //)
 #   - name: markdown
 #     tags: hidden           # write plain tags instead of `code spans` that GitLab and
 #                            # GitHub show when rendering (default: visible)
@@ -34,6 +36,7 @@ items:
     files: [markdown]
     # paths: [requirements/system/**]      # optional: where this item type may live
     # template: templates/sys_req.md.j2    # optional: MiniJinja template for `tyr create`
+    required_words: [shall, should, must]  # `tyr check --strict` wants one in the text
     fields:
       - name: key
         type: req_key
@@ -43,6 +46,7 @@ items:
         type: status
   - name: sw_req
     files: [markdown]
+    required_words: [shall, should, must]
     fields:
       - name: key
         type: req_key

@@ -428,6 +428,29 @@ impl Model {
                 .as_ref()
                 .map(|t| title_source(t, &format!("items '{}'", it.name), Some(&fields)))
                 .transpose()?;
+            let required_words = match &it.required_words {
+                None => Vec::new(),
+                Some(w) if w.is_empty() => bail!(
+                    Model,
+                    "items '{}': required_words: give at least one word, or leave it out",
+                    it.name
+                ),
+                Some(w) => w
+                    .iter()
+                    .map(|w| {
+                        let w = w.trim();
+                        if w.is_empty() || !w.chars().all(char::is_alphanumeric) {
+                            Err(err!(
+                                Model,
+                                "items '{}': required_words: '{w}' is not a single word",
+                                it.name
+                            ))
+                        } else {
+                            Ok(w.to_lowercase())
+                        }
+                    })
+                    .collect::<Result<Vec<_>>>()?,
+            };
             items.push(ItemType {
                 name: it.name,
                 files: item_files,
@@ -436,6 +459,7 @@ impl Model {
                 template,
                 fields,
                 title,
+                required_words,
             });
         }
         if items.is_empty() {

@@ -105,8 +105,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
 fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> {
     use api::*;
     match cmd {
-        Command::Check { fix } => {
-            let r = check::run(ws, &check::CheckArgs { fix })?;
+        Command::Check { fix, strict } => {
+            let r = check::run(ws, &check::CheckArgs { fix, strict })?;
             emit(f, &r, |s| r.text(s))?;
             return Ok(if r.ok {
                 ExitCode::SUCCESS

@@ -81,6 +81,9 @@ codes! {
     LinkNotAllowed = "link-not-allowed": "The model does not allow this link type between these item types.",
     MissingIncomingLink = "missing-incoming-link": "A link rule requires the item to have an incoming link of a type that it lacks.",
     MissingOutgoingLink = "missing-outgoing-link": "A link rule requires the item to have an outgoing link of a type that it lacks.",
+    // Wording (only with `tyr check --strict`)
+    MissingRequiredWord = "missing-required-word": "With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must).",
+    MissingTitle = "missing-title": "With --strict: the item has no title (its text is empty, or the model's title source finds nothing).",
 }
 
 impl std::fmt::Display for Code {

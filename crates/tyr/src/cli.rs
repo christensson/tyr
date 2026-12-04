@@ -108,6 +108,10 @@ pub enum Command {
         /// Give a new UUIDv4 to every item that has no id, then check.
         #[arg(long)]
         fix: bool,
+        /// Also check wording: every item has a title, and items whose type sets
+        /// `required_words` in the model (e.g. shall, should, must) use one of them.
+        #[arg(long)]
+        strict: bool,
     },
 
     /// Show counts per item and link type, coverage of required links, and load time.
