@@ -110,6 +110,7 @@ fn read_write_server() {
             "tyr_create",
             "tyr_link",
             "tyr_unlink",
+            "tyr_obsolete",
             "tyr_assign_ids"
         ]
     );

@@ -33,6 +33,10 @@ links as *suspect* until someone confirms them.
   `<tyr-link>` without a diagnostic.
 - Text normalization lives in one place (`clean_block`), which a fingerprint would use.
 - Diagnostic codes are an enum with a reference page; a `suspect-link` code fits in.
+- Marking an item obsolete (`tyr obsolete`) only adds or removes the `obsolete` attribute
+  on its open tag and leaves its links, with any attributes on them, untouched. A link to
+  an obsolete item is already reported (`link-to-obsolete`); a fingerprint would not need to
+  change for it.
 
 ## Consequences
 

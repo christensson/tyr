@@ -567,7 +567,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 12);
+    assert_eq!(ops.len(), 13);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -1215,4 +1215,194 @@ fn history_needs_version_control() {
         assert!(r.stdout.contains("found a git repository"), "{}", r.stdout);
         assert!(read(e.path(), "tyr-model.yaml").contains("\nvcs: git\n"));
     }
+}
+
+/// <tyr-item id="32dbcc8f-155b-4069-b9f9-e5e7c384129b" type="integrationtest">
+/// `tyr obsolete` retires an item and reports who still links to it; list, trace, stats
+/// and completion leave it out unless asked; show still shows it.
+/// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"/>
+/// <tyr-link type="verifies" target="2e31cd7e-ae7d-4611-a839-17b1d2e86df4"/>
+/// </tyr-item>
+#[test]
+fn obsolete_hidden_by_default() {
+    let d = example();
+    let p = d.path();
+    let j = tyr(p, &["obsolete", "SW-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["obsolete"], true);
+    assert_eq!(j["changed"], true);
+    assert_eq!(j["linked_from"][0]["file"], "tests/test_light.py");
+    assert_eq!(j["item"]["obsolete"], true);
+
+    let keys = |args: &[&str]| -> Vec<String> {
+        let mut a = vec!["list", "--format", "json"];
+        a.extend_from_slice(args);
+        tyr(p, &a).json()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["key"].as_str().map(str::to_string))
+            .collect()
+    };
+    assert_eq!(keys(&["-t", "sw_req"]), ["SW-BRK-1"]);
+    assert_eq!(
+        keys(&["-t", "sw_req", "--obsolete"]),
+        ["SW-BRK-1", "SW-BRK-2"]
+    );
+    assert_eq!(keys(&["-q", "obsolete"]), ["SW-BRK-2"]);
+    assert_eq!(
+        keys(&["-q", "!obsolete && type == \"sw_req\""]),
+        ["SW-BRK-1"]
+    );
+    let r = tyr(p, &["list", "--obsolete", "-t", "sw_req"]);
+    assert!(
+        r.stdout.contains("(obsolete) Brake light output"),
+        "{}",
+        r.stdout
+    );
+
+    let r = tyr(p, &["trace", "SYS-BRK-2", "--down"]);
+    assert!(!r.stdout.contains("SW-BRK-2"), "{}", r.stdout);
+    let r = tyr(p, &["trace", "SYS-BRK-2", "--down", "--obsolete"]);
+    assert!(
+        r.stdout
+            .contains("SW-BRK-2 53f01fb8 sw_req  Brake light output (obsolete)"),
+        "{}",
+        r.stdout
+    );
+
+    let j = tyr(p, &["stats", "--format", "json"]).json();
+    assert_eq!(
+        (j["items"].as_u64(), j["obsolete"].as_u64()),
+        (Some(7), Some(1))
+    );
+    assert_eq!(j["items_by_type"]["sw_req"], 1);
+    assert!(
+        tyr(p, &["stats"])
+            .stdout
+            .contains("and 1 obsolete, not counted")
+    );
+
+    let r = tyr(p, &["show", "SW-BRK-2"]);
+    assert_eq!(r.code, 0);
+    assert!(r.stdout.contains("(obsolete)"), "{}", r.stdout);
+
+    assert_eq!(complete(p, &["tyr", "show", "SW-BRK"]), ["SW-BRK-1"]);
+    assert_eq!(
+        complete(p, &["tyr", "obsolete", "--undo", "SW-BRK"]),
+        ["SW-BRK-1", "SW-BRK-2"]
+    );
+
+    let r = tyr(p, &["obsolete", "SW-BRK-2", "--undo"]);
+    assert!(
+        r.stdout.starts_with("active again: SW-BRK-2"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(keys(&["-t", "sw_req"]), ["SW-BRK-1", "SW-BRK-2"]);
+}
+
+/// <tyr-item id="feb828c3-1e4f-4126-a294-c97fcf72a7c1" type="integrationtest">
+/// Obsolete items are still checked (their keys stay taken), but neither need nor give
+/// coverage, and links to them are warnings; an invalid obsolete value and a field named
+/// obsolete are refused.
+/// <tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"/>
+/// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"/>
+/// </tyr-item>
+#[test]
+fn obsolete_items_still_checked() {
+    let d = example();
+    let p = d.path();
+    // A link to an obsolete item is a warning and does not count for required links.
+    assert_eq!(tyr(p, &["obsolete", "SYS-BRK-2"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("warning[link-to-obsolete]: 'refines' link to SYS-BRK-2"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("error[missing-outgoing-link]"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(p, &["obsolete", "SYS-BRK-2", "--undo"]).code, 0);
+
+    // Links from an obsolete test do not cover a requirement.
+    assert_eq!(tyr(p, &["obsolete", "4a31d54d"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("error[missing-incoming-link]"),
+        "{}",
+        r.stdout
+    );
+    let s = tyr(p, &["stats"]).stdout;
+    assert!(s.contains("verifies from test: 3/4 (75%)"), "{s}");
+    assert_eq!(tyr(p, &["obsolete", "4a31d54d", "--undo"]).code, 0);
+
+    // An obsolete item needs no links, but its key stays taken.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "--title",
+            "Old",
+            "-f",
+            "key=SW-BRK-#",
+            "-f",
+            "asil=A",
+        ],
+    );
+    assert!(r.stdout.contains("key=SW-BRK-3"), "{}", r.stdout);
+    assert_eq!(tyr(p, &["check"]).code, 1);
+    assert_eq!(tyr(p, &["obsolete", "SW-BRK-3"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "--title",
+            "New",
+            "-f",
+            "key=SW-BRK-3",
+            "-f",
+            "asil=A",
+        ],
+    );
+    assert_ne!(r.code, 0);
+    assert!(r.stderr.contains("SW-BRK-3"), "{}", r.stderr);
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "--title",
+            "New",
+            "-f",
+            "key=SW-BRK-#",
+            "-f",
+            "asil=A",
+        ],
+    );
+    assert!(r.stdout.contains("SW-BRK-4"), "{}", r.stdout);
+
+    // Invalid values and a field named obsolete.
+    let t = read(p, "requirements/software/brake-sw.md")
+        .replace("obsolete=\"true\"", "obsolete=\"yes\"");
+    std::fs::write(p.join("requirements/software/brake-sw.md"), t).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("error[invalid-obsolete]"), "{}", r.stdout);
+    let m = read(p, "tyr-model.yaml").replace(
+        "      - {name: latency_ms",
+        "      - {name: obsolete, type: string}\n      - {name: latency_ms",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), m).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(r.stderr.contains("the name is reserved"), "{}", r.stderr);
 }

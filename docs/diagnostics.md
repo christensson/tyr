@@ -22,6 +22,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `unknown-item-type` | An item's type is not defined in the model. |
 | `file-type-not-allowed` | The model does not allow this item type in this kind of file. |
 | `path-not-allowed` | The model does not allow this item type at this path. |
+| `invalid-obsolete` | An item's obsolete attribute is neither "true" nor "false". |
 | `duplicate-field` | A field is given more than once on an item. |
 | `unknown-field` | A field is not defined for the item's type. |
 | `invalid-field-value` | A field value does not match its type: not a number, out of range, not one of the enum values, or not matching the pattern. |
@@ -33,5 +34,6 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `link-not-allowed` | The model does not allow this link type between these item types. |
 | `missing-incoming-link` | A link rule requires the item to have an incoming link of a type that it lacks. |
 | `missing-outgoing-link` | A link rule requires the item to have an outgoing link of a type that it lacks. |
+| `link-to-obsolete` | An item that is not obsolete links to an obsolete one: retarget the link or remove it. Such a link does not satisfy a required-link rule. |
 | `missing-required-word` | With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must). |
 | `missing-title` | With --strict: the item has no title (its text is empty, or the model's title source finds nothing). |

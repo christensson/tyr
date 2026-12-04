@@ -557,4 +557,75 @@ mod tests {
         assert_eq!(app.tree.match_count(), Some(3));
         assert!(app.set_scope(&["nope".into()]).is_err());
     }
+
+    /// <tyr-item id="11f7ff36-0cb8-42e3-9211-ea81bd5d9399" type="unittest">
+    /// Obsolete items are left out of the tree, the link lists and search until `o` shows
+    /// them, dimmed and labelled; `o` again hides them.
+    /// <tyr-link type="verifies" target="2e31cd7e-ae7d-4611-a839-17b1d2e86df4"/>
+    /// </tyr-item>
+    #[test]
+    fn obsolete_toggle() {
+        let (d, mut app) = example();
+        let id = "53f01fb8-6050-41b0-82f1-4868135b4f67"; // SW-BRK-2
+        tyr_core::edit::set_obsolete(
+            &app.ws.project().model,
+            &d.path().join("requirements/software/brake-sw.md"),
+            id,
+            true,
+        )
+        .unwrap();
+        app.reload().unwrap();
+        let shown = |app: &App| tree_labels(app).iter().any(|l| l.trim() == "SW-BRK-2");
+        // Unfold everything so that every visible item has a row.
+        for _ in 0..3 {
+            for r in 0..app.tree.rows.len() {
+                app.tree.sel = r;
+                app.tree.right(&app.ws);
+            }
+        }
+        assert!(!shown(&app), "{:?}", tree_labels(&app));
+        app.handle_key(key(KeyCode::Char('/')));
+        typed(&mut app, "SYS-BRK-2");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.down.iter().all(|e| app.ws.item(e.item).id != id));
+        let picker = app.item_picker("Search", None);
+        assert!(picker.options.iter().all(|o| o.value != id));
+
+        app.handle_key(key(KeyCode::Char('o')));
+        assert!(
+            app.status.starts_with("showing obsolete items"),
+            "{}",
+            app.status
+        );
+        assert!(app.down.iter().any(|e| app.ws.item(e.item).id == id));
+        assert!(
+            app.item_picker("Search", None)
+                .options
+                .iter()
+                .any(|o| o.value == id)
+        );
+        for _ in 0..3 {
+            for r in 0..app.tree.rows.len() {
+                app.tree.sel = r;
+                app.tree.right(&app.ws);
+            }
+        }
+        assert!(shown(&app), "{:?}", tree_labels(&app));
+        let backend = ratatui::backend::TestBackend::new(240, 30);
+        let mut term = ratatui::Terminal::new(backend).unwrap();
+        term.draw(|f| ui::draw(f, &app)).unwrap();
+        let screen: String = term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(screen.contains("(obsolete)"), "{screen}");
+        assert!(screen.contains("with obsolete (o)"), "{screen}");
+
+        app.handle_key(key(KeyCode::Char('o')));
+        assert!(!shown(&app));
+        assert!(app.down.iter().all(|e| app.ws.item(e.item).id != id));
+    }
 }

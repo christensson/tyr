@@ -1,0 +1,64 @@
+//! `tyr obsolete`: retire an item without deleting it, or bring it back.
+//!
+//! An obsolete item keeps its id, key, fields and links, so that history and references stay
+//! valid and its key is never handed out again. Listings leave it out by default; `check`
+//! still validates it, but it neither needs nor gives coverage, and links to it from active
+//! items are reported (`link-to-obsolete`).
+
+use serde::{Deserialize, Serialize};
+
+use super::{ItemSummary, Workspace};
+use crate::{Result, bail};
+
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+pub struct ObsoleteArgs {
+    /// Item id, unique id prefix, or value of a unique field.
+    pub item: String,
+    /// Make the item active again instead.
+    #[serde(default)]
+    pub undo: bool,
+}
+
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ObsoleteResult {
+    pub item: ItemSummary,
+    /// Whether the item is obsolete now.
+    pub obsolete: bool,
+    /// False when it already was (or was not).
+    pub changed: bool,
+    /// Active items that link to it, which `check` now warns about.
+    pub linked_from: Vec<ItemSummary>,
+}
+
+pub fn run(ws: &mut Workspace, args: &ObsoleteArgs) -> Result<ObsoleteResult> {
+    ws.require_write("mark items obsolete")?;
+    let i = ws.resolve(&args.item)?;
+    let it = ws.item(i);
+    if it.id.is_empty() {
+        bail!(
+            InvalidInput,
+            "the item has no id; run `tyr check --fix` first"
+        );
+    }
+    let (id, path) = (it.id.clone(), it.path.clone());
+    let changed = crate::edit::set_obsolete(&ws.project().model, &path, &id, !args.undo)?;
+    if changed {
+        ws.refresh()?;
+    }
+    let i = ws.resolve(&id)?;
+    let linked_from = if args.undo {
+        Vec::new()
+    } else {
+        ws.graph().incoming[i]
+            .iter()
+            .filter(|e| !ws.item(e.other).obsolete)
+            .map(|e| ws.summary(e.other))
+            .collect()
+    };
+    Ok(ObsoleteResult {
+        item: ws.summary(i),
+        obsolete: ws.item(i).obsolete,
+        changed,
+        linked_from,
+    })
+}

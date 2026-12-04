@@ -247,7 +247,25 @@ impl App {
     }
 
     fn neighbours(&self, i: usize, dir: Direction) -> Vec<Entry> {
-        neighbours(&self.ws, i, dir)
+        let mut v = neighbours(&self.ws, i, dir);
+        if !self.tree.show_obsolete {
+            v.retain(|e| !self.ws.item(e.item).obsolete);
+        }
+        v
+    }
+
+    /// Show or hide obsolete items in the tree, the link panes and the pickers.
+    pub fn toggle_obsolete(&mut self) {
+        let on = !self.tree.show_obsolete;
+        self.tree.set_show_obsolete(&self.ws, on);
+        if let Some(i) = self.focus {
+            self.focus_only(i, false);
+        }
+        self.status = if on {
+            "showing obsolete items (o to hide)".into()
+        } else {
+            "obsolete items hidden (o to show)".into()
+        };
     }
 
     /// Focus item `i`, and show it in the tree.
@@ -431,6 +449,7 @@ impl App {
                     ..FilterPrompt::default()
                 })
             }
+            KeyCode::Char('o') => self.toggle_obsolete(),
             KeyCode::Char('F') => {
                 if self.filter.is_some() {
                     self.clear_filter();
@@ -683,7 +702,9 @@ impl App {
         let options = only
             .unwrap_or(&all)
             .iter()
-            .filter(|&&i| !p.items[i].id.is_empty())
+            .filter(|&&i| {
+                !p.items[i].id.is_empty() && (self.tree.show_obsolete || !p.items[i].obsolete)
+            })
             .map(|&i| {
                 let it = &p.items[i];
                 let key = item_key(p, it).unwrap_or_default();

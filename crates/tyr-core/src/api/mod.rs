@@ -12,6 +12,7 @@ pub mod create;
 pub mod history;
 pub mod link;
 pub mod list;
+pub mod obsolete;
 pub mod ops;
 pub mod scope;
 pub mod stats;
@@ -172,6 +173,9 @@ pub struct ItemSummary {
     pub title: String,
     pub file: String,
     pub line: usize,
+    /// Retired (`obsolete="true"`); omitted when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub obsolete: bool,
 }
 
 impl ItemSummary {
@@ -184,6 +188,7 @@ impl ItemSummary {
             title: it.title.clone(),
             file: it.file.clone(),
             line: it.line,
+            obsolete: it.obsolete,
         }
     }
 }

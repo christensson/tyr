@@ -36,7 +36,7 @@ vcs: none
 field_types:
   - name: status
     type: enum
-    values: [draft, approved, obsolete]
+    values: [draft, approved]   # retire items with `tyr obsolete`, not with a status
   - name: priority
     type: int
     min: 1

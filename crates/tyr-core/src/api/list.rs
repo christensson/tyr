@@ -38,6 +38,9 @@ pub struct ListArgs {
     /// current directory (for MCP: the project root).
     #[serde(default)]
     pub paths: Vec<String>,
+    /// Include obsolete items (left out by default, unless the query uses `obsolete`).
+    #[serde(default)]
+    pub obsolete: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -101,10 +104,13 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         None => None,
     };
     let scope = Scope::resolve(ws, &args.paths)?;
+    let query = args.query.as_deref().filter(|q| !q.trim().is_empty());
+    let with_obsolete = args.obsolete || query.is_some_and(mentions_obsolete);
     let mut candidates: Vec<usize> = (0..p.items.len())
         .filter(|&i| {
             let it = &p.items[i];
-            scope.contains(&it.file)
+            (with_obsolete || !it.obsolete)
+                && scope.contains(&it.file)
                 && (args.types.is_empty() || args.types.contains(&it.item_type))
                 && fields.iter().all(|(k, v)| match (it.fields.get(k), v) {
                     (Some(have), Some(want)) => value_text(have) == *want,
@@ -119,7 +125,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                 })
         })
         .collect();
-    if let Some(q) = args.query.as_deref().filter(|q| !q.trim().is_empty()) {
+    if let Some(q) = query {
         candidates = Query::compile(q)?.filter(p, ws.graph(), &candidates)?;
     }
     Ok(ListResult {
@@ -145,6 +151,16 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                 }
             })
             .collect(),
+    })
+}
+
+/// Whether a CEL query uses the `obsolete` variable (then it decides about obsolete items).
+pub fn mentions_obsolete(query: &str) -> bool {
+    let b = query.as_bytes();
+    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    query.match_indices("obsolete").any(|(i, m)| {
+        (i == 0 || !ident(b[i - 1]) && b[i - 1] != b'.' && b[i - 1] != b'"' && b[i - 1] != b'\'')
+            && b.get(i + m.len()).is_none_or(|&c| !ident(c))
     })
 }
 
@@ -230,6 +246,9 @@ pub struct TraceArgs {
     /// Only follow these link types.
     #[serde(default)]
     pub link: Vec<String>,
+    /// Also follow links to obsolete items (left out by default).
+    #[serde(default)]
+    pub obsolete: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -294,6 +313,9 @@ fn walk(
     for e in edges {
         let link = ws.graph().link_type(items, i, &e).to_string();
         if !args.link.is_empty() && !args.link.contains(&link) {
+            continue;
+        }
+        if items[e.other].obsolete && !args.obsolete {
             continue;
         }
         let cycle = path.contains(&e.other);

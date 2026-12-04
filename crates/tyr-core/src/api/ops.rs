@@ -16,6 +16,7 @@ use super::create::{CreateArgs, CreateResult};
 use super::history::{ImpactArgs, ImpactResult, LogArgs, LogResult};
 use super::link::{LinkArgs, LinkResult};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
+use super::obsolete::{ObsoleteArgs, ObsoleteResult};
 use super::stats::{StatsArgs, StatsResult};
 use super::{API_VERSION, Access, Workspace};
 use crate::{Context, ErrorKind, Result, bail};
@@ -86,6 +87,7 @@ pub enum Output {
     Create(CreateResult),
     Link(LinkResult),
     Unlink(LinkResult),
+    Obsolete(ObsoleteResult),
 }
 
 impl Output {
@@ -102,6 +104,7 @@ impl Output {
             Output::Log(r) => j(r),
             Output::Create(r) => j(r),
             Output::Link(r) | Output::Unlink(r) => j(r),
+            Output::Obsolete(r) => j(r),
         }
     }
 }
@@ -138,7 +141,7 @@ fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
 
 /// All operations, in a stable order.
 pub fn operations() -> Vec<Operation> {
-    use super::{check, create, history, link, list, stats};
+    use super::{check, create, history, link, list, obsolete, stats};
     vec![
         Operation {
             name: "model",
@@ -183,7 +186,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "list",
             title: "List items",
-            description: "List items, filtered by a CEL query and/or type, field and linked_to filters; `full` adds each item's fields, text and outgoing links. Query variables per item: id, type, file, line, title, data, key, fields (map), links (list of {type, target}), and each field name. Functions: reaches(item[, link]), reached_by(item[, link]), related(item), links_to(link), linked_from(link). Example: type == \"sw_req\" && !linked_from(\"verifies\").",
+            description: "List items, filtered by a CEL query and/or type, field and linked_to filters; `full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `obsolete` is true or the query uses the `obsolete` variable. Query variables per item: id, type, file, line, title, data, key, obsolete (bool), fields (map), links (list of {type, target}), and each field name. Functions: reaches(item[, link]), reached_by(item[, link]), related(item), links_to(link), linked_from(link). Example: type == \"sw_req\" && !linked_from(\"verifies\").",
             kind: Kind::Read,
             args_schema: schema::<ListArgs>,
             result_schema: schema::<ListResult>,
@@ -251,6 +254,15 @@ pub fn operations() -> Vec<Operation> {
             args_schema: schema::<LinkArgs>,
             result_schema: schema::<LinkResult>,
             run: |ws, a| Ok(Output::Unlink(link::unlink(ws, &args(a)?)?)),
+        },
+        Operation {
+            name: "obsolete",
+            title: "Mark obsolete",
+            description: "Retire an item without deleting it (`obsolete=\"true\"` on its tag), or make it active again with `undo`. Obsolete items keep their id, key and links, are left out of list, trace, stats and coverage by default, and are still checked. Returns the active items that still link to it.",
+            kind: Kind::Write,
+            args_schema: schema::<ObsoleteArgs>,
+            result_schema: schema::<ObsoleteResult>,
+            run: |ws, a| Ok(Output::Obsolete(obsolete::run(ws, &args(a)?)?)),
         },
         Operation {
             name: "assign_ids",
@@ -382,7 +394,7 @@ mod tests {
         let args = |name: &str| match name {
             "create" => json!({"type": "test", "file": "tests/test_x.py", "title": "X"}),
             "link" | "unlink" => json!({"from": "SW-BRK-1", "to": "SYS-BRK-2"}),
-            "show" | "trace" | "log" => json!({"item": "SW-BRK-1"}),
+            "show" | "trace" | "log" | "obsolete" => json!({"item": "SW-BRK-1"}),
             _ => json!({}),
         };
         let mut writes = 0;
@@ -408,7 +420,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(writes, 4);
+        assert_eq!(writes, 5);
         // The library functions check too, not only the registry.
         let l = link::LinkArgs {
             from: "SW-BRK-1".into(),

@@ -144,6 +144,7 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
                         title: "(missing item)".into(),
                         file: String::new(),
                         line: 0,
+                        obsolete: false,
                     },
                 )
             } else {

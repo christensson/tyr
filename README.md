@@ -66,6 +66,12 @@ within 10 ms.
 
 - `id` is a UUID, assigned by `tyr create` (or by `tyr check --fix` for items written by hand).
 - `type` is an item type from the model.
+- `obsolete="true"` retires an item without deleting it (`tyr obsolete ITEM`, undone with
+  `--undo`). It keeps its id, key and links, so references and history stay valid and the key
+  is never handed out again. `list`, `trace`, `stats`, the TUI and completion leave obsolete
+  items out unless asked (`--obsolete`, a query using `obsolete`, or `o` in the TUI). `check`
+  still validates them, but they neither need nor give coverage, and a link to one from an
+  active item is a `link-to-obsolete` warning.
 - **Fields** are any other attribute on the tag (`asil="D"`), or `<tyr-field name="…">value</tyr-field>`
   (or `<tyr-field name="…" value="…"/>`) inside the item. Use the node form for values that
   readers of the rendered Markdown should see.
@@ -224,7 +230,8 @@ item's text (multi-line mode; group `title`, else the first group) or, on item t
 a field: `title: {regex: '@brief\s+(.+)'}`, `title: {field: name}`. The item type's
 setting wins; when it finds nothing, the first heading or line is used.
 
-Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields` and `links` are reserved.
+Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and `obsolete` are
+reserved.
 YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 
 ## Commands
@@ -234,10 +241,11 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr init` | Create a starter `tyr-model.yaml` in the current directory. |
 | `tyr check [--fix] [--strict] [PATH]…` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one and rewrites Markdown tags in the model's tag style. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text. With PATHs, only problems there are reported (and fixed). |
 | `tyr stats [PATH]…` | Counts per item and link type, coverage of each `require_*` rule with the uncovered items, and the load time per phase (model, scan, index) with the bytes scanned. |
-| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [PATH]…` | List items. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. |
+| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--obsolete] [PATH]…` | List items. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. |
 | `tyr show ITEM` | Fields, text, and links in both directions. |
 | `tyr edit ITEM` | Open the item in your editor at its line, then check its file. |
-| `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]…` | Tree of upstream and downstream items. |
+| `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Tree of upstream and downstream items (obsolete ones only with `--obsolete`). |
+| `tyr obsolete ITEM [--undo]` | Mark an item obsolete, or active again; lists the active items that still link to it. |
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first: what to review after a change. Needs `vcs: git`. |
 | `tyr log ITEM [-n N]` | Commits that changed an item, newest first, and whether it has uncommitted changes. Needs `vcs: git`. |
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
@@ -278,6 +286,7 @@ of `refines`).
 |---|---|
 | `id`, `type`, `file`, `title`, `data`, `key` | strings (`key` is the item's first unique field) |
 | `line` | int |
+| `obsolete` | bool; a query that uses it also sees obsolete items |
 | `fields` | map of all fields; each field is also a variable of its own, typed by the model |
 | `links` | list of `{type, target}` |
 | `reaches(item[, link])` | a path of outgoing links leads to item |
@@ -341,6 +350,7 @@ plain text.
 | `m` in the tree | tree by trace or by files |
 | `f` | filter the tree with a CEL query (`↑` recalls earlier ones; an empty query removes the filter) |
 | `F` | remove the filter |
+| `o` | show / hide obsolete items (dimmed) in the tree, the lists and search |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item |
 | `Enter` | walk to the selected item of the active list |
 | `Backspace` | back to the previous item |
@@ -379,7 +389,7 @@ interface (see `docs/architecture.md`).
 `tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants:
 `tyr_model`, `tyr_check`, `tyr_stats`, `tyr_list`, `tyr_show`, `tyr_trace`, `tyr_impact`,
 `tyr_log`, and the write
-tools `tyr_create`, `tyr_link`, `tyr_unlink`, `tyr_assign_ids`. The tools are generated from
+tools `tyr_create`, `tyr_link`, `tyr_unlink`, `tyr_obsolete`, `tyr_assign_ids`. The tools are generated from
 tyr's operations registry, with the schemas `tyr schema` prints. With `--readonly` only the
 read tools are offered and write calls fail. Every call rescans the project; write tools
 refuse paths outside the project root. A failed call is a tool error whose structured

@@ -139,7 +139,13 @@ fn entry_line(app: &App, e: &Entry) -> Line<'static> {
             Style::new().fg(Color::Yellow),
         )),
     }
-    spans.push(Span::raw(it.title.clone()));
+    if it.obsolete {
+        let dim = Style::new().fg(Color::DarkGray);
+        spans.push(Span::styled(it.title.clone(), dim));
+        spans.push(Span::styled(" (obsolete)", dim));
+    } else {
+        spans.push(Span::raw(it.title.clone()));
+    }
     Line::from(spans)
 }
 
@@ -184,6 +190,12 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
         ),
         Span::styled(" (m) ", Style::new().fg(Color::DarkGray)),
     ];
+    if app.tree.show_obsolete {
+        title.push(Span::styled(
+            "with obsolete (o) ",
+            Style::new().fg(Color::DarkGray),
+        ));
+    }
     if let Some(n) = app.tree.match_count() {
         title.push(Span::styled(
             if n == 1 {
@@ -276,8 +288,9 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                 RowKind::Item { item, cycle, .. } => {
                     let it = &p.items[*item];
                     let here = app.focus == Some(*item);
-                    // Context for a filter's matches is dimmed; the matches read as usual.
-                    let dim = r.context;
+                    // Context for a filter's matches is dimmed, and so are obsolete items;
+                    // the matches read as usual.
+                    let dim = r.context || it.obsolete;
                     match item_key(p, it) {
                         Some(k) => spans.push(Span::styled(
                             format!("{k} "),
@@ -305,6 +318,9 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                             title
                         },
                     ));
+                    if it.obsolete {
+                        spans.push(Span::styled(" (obsolete)", guide));
+                    }
                     if *cycle {
                         spans.push(Span::styled(" ↺ cycle", guide));
                     }
@@ -361,6 +377,9 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
         it.item_type.clone(),
         Style::new().fg(Color::Magenta),
     ));
+    if it.obsolete {
+        head.push(Span::styled("  obsolete", Style::new().fg(Color::Yellow)));
+    }
     lines.push(Line::from(head));
     lines.push(Line::from(Span::styled(
         it.title.clone(),
@@ -419,6 +438,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ("enter", "toggle"),
             ("m", "trace/files"),
             ("f", "filter"),
+            ("o", "obsolete"),
             ("tab", "pane"),
             ("t", "hide tree"),
             ("/", "search"),
@@ -564,6 +584,7 @@ Tree (left pane)
   enter space   fold or unfold
   g G           first / last row
   m             tree by trace (top-level items first) or by files
+  o             show / hide obsolete items (here, in the lists and in search)
 
 Filter (CEL query, as in tyr list)
   f             filter the tree, e.g. type == \"sw-req\" && status == \"draft\";
@@ -584,7 +605,7 @@ Upstream and downstream follow each link type's direction in the model.
 → means the link is written in this item, ← that it is written in the other.
 
 press any key to close";
-    let r = popup(area, 80, 39);
+    let r = popup(area, 80, 40);
     f.render_widget(Clear, r);
     f.render_widget(Paragraph::new(text).block(block(" Help ", true)), r);
 }

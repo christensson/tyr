@@ -9,6 +9,7 @@ use tyr_core::api::create::CreateResult;
 use tyr_core::api::history::{Change, ImpactResult, LogResult};
 use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
+use tyr_core::api::obsolete::ObsoleteResult;
 use tyr_core::api::stats::StatsResult;
 use tyr_core::diagnostic::Severity;
 use tyr_core::graph::value_text;
@@ -48,6 +49,15 @@ impl Text for StatsResult {
                 s.bold("Items"),
                 self.items,
                 self.files_scanned
+            ));
+        }
+        if self.obsolete > 0 {
+            out.push_str(&format!(
+                "  {}\n",
+                s.dim(&format!(
+                    "and {} obsolete, not counted (see them with tyr list -q obsolete)",
+                    self.obsolete
+                ))
             ));
         }
         let w = self
@@ -211,6 +221,28 @@ impl LinkText for LinkResult {
     }
 }
 
+impl Text for ObsoleteResult {
+    fn text(&self, s: &Styles) -> String {
+        let what = match (self.obsolete, self.changed) {
+            (true, true) => "obsolete",
+            (true, false) => "already obsolete",
+            (false, true) => "active again",
+            (false, false) => "not obsolete",
+        };
+        let mut out = format!("{what}: {}\n", self.item.one_line(s));
+        if !self.linked_from.is_empty() {
+            out.push_str(&format!(
+                "{}\n",
+                s.warn("still linked from (retarget or remove these links):")
+            ));
+            for l in &self.linked_from {
+                out.push_str(&format!("  {}\n", l.one_line(s)));
+            }
+        }
+        out
+    }
+}
+
 impl Text for ListResult {
     fn text(&self, s: &Styles) -> String {
         if self.items.is_empty()
@@ -246,12 +278,17 @@ impl Text for ListResult {
             } else {
                 String::new()
             };
+            let full = if r.obsolete {
+                format!("(obsolete) {}", r.title)
+            } else {
+                r.title.clone()
+            };
             let title = match title_w {
                 Some(w) => {
-                    let t = truncate(&r.title, w);
+                    let t = truncate(&full, w);
                     format!("{t}{}", pad(&t, w))
                 }
-                None => r.title.clone(),
+                None => full,
             };
             out.push_str(&format!(
                 "{}{}  {key}{}{}  {title}  {}\n",
@@ -273,7 +310,16 @@ impl Text for ShowResult {
         if let Some(k) = &m.key {
             out.push_str(&format!("{}  ", s.key(k)));
         }
-        out.push_str(&format!("{}  {}\n", s.id(&m.id), s.ty(&m.item_type)));
+        out.push_str(&format!(
+            "{}  {}{}\n",
+            s.id(&m.id),
+            s.ty(&m.item_type),
+            if m.obsolete {
+                format!("  {}", s.warn("(obsolete)"))
+            } else {
+                String::new()
+            }
+        ));
         out.push_str(&format!("{}\n", s.dim(&format!("{}:{}", m.file, m.line))));
         if !self.fields.is_empty() {
             let w = self.fields.keys().map(|k| k.len()).max().unwrap_or(0);
@@ -517,10 +563,15 @@ impl OneLine for ItemSummary {
             .map(|k| format!("{} ", s.key(k)))
             .unwrap_or_default();
         format!(
-            "{key}{} {}  {}",
+            "{key}{} {}  {}{}",
             s.id(&self.short_id),
             s.ty(&self.item_type),
-            self.title
+            self.title,
+            if self.obsolete {
+                format!(" {}", s.dim("(obsolete)"))
+            } else {
+                String::new()
+            }
         )
     }
 }

@@ -6,6 +6,9 @@
 //! matches and the items above them, so that each match keeps its context; in file mode the
 //! matches and their files. Rows that are only context are marked, and everything leading to
 //! a match starts unfolded.
+//!
+//! Obsolete items are left out unless `show_obsolete` is on; an item whose only upstream
+//! items are obsolete then becomes a root.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -81,6 +84,10 @@ pub struct Tree {
     filter: Option<Filter>,
     /// Rows the user folded while a filter is on (everything else then starts unfolded).
     folded: HashSet<String>,
+    /// Show obsolete items (dimmed); off by default.
+    pub show_obsolete: bool,
+    /// Items left out: the obsolete ones unless `show_obsolete`. Computed on rebuild.
+    hidden: HashSet<usize>,
 }
 
 /// The items a filter shows.
@@ -111,6 +118,8 @@ impl Tree {
             roots: Vec::new(),
             filter: None,
             folded: HashSet::new(),
+            show_obsolete: false,
+            hidden: HashSet::new(),
         }
     }
 
@@ -121,7 +130,7 @@ impl Tree {
             let mut stack: Vec<usize> = matches.iter().copied().collect();
             while let Some(i) = stack.pop() {
                 for e in ws.graph().neighbours(ws.project(), i, Direction::Up) {
-                    if keep.insert(e.other) {
+                    if (self.show_obsolete || !ws.item(e.other).obsolete) && keep.insert(e.other) {
                         stack.push(e.other);
                     }
                 }
@@ -151,7 +160,13 @@ impl Tree {
     }
 
     fn shows(&self, i: usize) -> bool {
-        self.filter.as_ref().is_none_or(|f| f.keep.contains(&i))
+        !self.hidden.contains(&i) && self.filter.as_ref().is_none_or(|f| f.keep.contains(&i))
+    }
+
+    /// Show or hide obsolete items.
+    pub fn set_show_obsolete(&mut self, ws: &Workspace, on: bool) {
+        self.show_obsolete = on;
+        self.rebuild(ws);
     }
 
     fn is_context(&self, i: usize) -> bool {
@@ -178,9 +193,16 @@ impl Tree {
     pub fn rebuild(&mut self, ws: &Workspace) {
         let keep = self.selected().map(|r| r.key.clone());
         self.rows.clear();
+        self.hidden = if self.show_obsolete {
+            HashSet::new()
+        } else {
+            (0..ws.project().items.len())
+                .filter(|&i| ws.item(i).obsolete)
+                .collect()
+        };
         match self.mode {
             TreeMode::Trace => {
-                self.roots = trace_roots(ws);
+                self.roots = trace_roots(ws, &self.hidden);
                 let roots: Vec<usize> = self
                     .roots
                     .iter()
@@ -196,7 +218,9 @@ impl Tree {
             TreeMode::Files => {
                 let mut files: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
                 for (i, it) in ws.project().items.iter().enumerate() {
-                    if self.filter.as_ref().is_none_or(|f| f.matches.contains(&i)) {
+                    if !self.hidden.contains(&i)
+                        && self.filter.as_ref().is_none_or(|f| f.matches.contains(&i))
+                    {
                         files.entry(it.file.as_str()).or_default().push(i);
                     }
                 }
@@ -507,7 +531,7 @@ fn guide(depth: usize, guides: &str, last: bool) -> (String, String) {
 
 /// Items with no upstream link, in model type order then file order, followed by items
 /// that cannot be reached from those (upstream cycles), so every item is in the tree.
-fn trace_roots(ws: &Workspace) -> Vec<usize> {
+fn trace_roots(ws: &Workspace, hidden: &HashSet<usize>) -> Vec<usize> {
     let p = ws.project();
     let order = |i: usize| {
         let it = &p.items[i];
@@ -519,8 +543,16 @@ fn trace_roots(ws: &Workspace) -> Vec<usize> {
             .unwrap_or(usize::MAX);
         (t, it.file.clone(), it.line)
     };
+    let shown = |i: usize| !hidden.contains(&i);
     let mut roots: Vec<usize> = (0..p.items.len())
-        .filter(|&i| ws.graph().neighbours(p, i, Direction::Up).is_empty())
+        .filter(|&i| {
+            shown(i)
+                && !ws
+                    .graph()
+                    .neighbours(p, i, Direction::Up)
+                    .iter()
+                    .any(|e| shown(e.other))
+        })
         .collect();
     roots.sort_by_key(|&i| order(i));
     // Everything reachable downstream from the roots.
@@ -528,12 +560,14 @@ fn trace_roots(ws: &Workspace) -> Vec<usize> {
     let mut stack = roots.clone();
     while let Some(i) = stack.pop() {
         for e in ws.graph().neighbours(p, i, Direction::Down) {
-            if seen.insert(e.other) {
+            if shown(e.other) && seen.insert(e.other) {
                 stack.push(e.other);
             }
         }
     }
-    let mut rest: Vec<usize> = (0..p.items.len()).filter(|i| !seen.contains(i)).collect();
+    let mut rest: Vec<usize> = (0..p.items.len())
+        .filter(|&i| shown(i) && !seen.contains(&i))
+        .collect();
     rest.sort_by_key(|&i| order(i));
     // One root per unreachable cycle is enough: add them one at a time.
     for i in rest {
@@ -545,7 +579,7 @@ fn trace_roots(ws: &Workspace) -> Vec<usize> {
         let mut stack = vec![i];
         while let Some(j) = stack.pop() {
             for e in ws.graph().neighbours(p, j, Direction::Down) {
-                if seen.insert(e.other) {
+                if shown(e.other) && seen.insert(e.other) {
                     stack.push(e.other);
                 }
             }

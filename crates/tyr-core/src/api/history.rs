@@ -227,7 +227,8 @@ fn affected(ws: &Workspace, changed: &[ChangedItem]) -> Vec<AffectedItem> {
         edges.sort_by_key(|e| (items[e.other].file.clone(), items[e.other].line));
         for e in edges {
             let j = e.other;
-            if changed_ids.contains(items[j].id.as_str()) || !seen.insert(j) {
+            // Retired items need no review.
+            if items[j].obsolete || changed_ids.contains(items[j].id.as_str()) || !seen.insert(j) {
                 continue;
             }
             distance.insert(j, d + 1);

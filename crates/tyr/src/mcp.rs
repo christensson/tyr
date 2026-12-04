@@ -95,6 +95,7 @@ fn text(out: &Output) -> String {
         Output::Create(r) => r.text(&s),
         Output::Link(r) => r.text(&s, false),
         Output::Unlink(r) => r.text(&s, true),
+        Output::Obsolete(r) => r.text(&s),
     }
 }
 

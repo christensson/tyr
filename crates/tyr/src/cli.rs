@@ -195,6 +195,17 @@ pub enum Command {
         args: Vec<String>,
     },
 
+    /// Mark an item obsolete: kept with its id, key and links, but left out of listings,
+    /// stats and coverage by default, and still checked.
+    Obsolete {
+        /// Item id, unique id prefix, or unique field value.
+        #[arg(add = ArgValueCompleter::new(complete::items))]
+        item: String,
+        /// Make the item active again.
+        #[arg(long)]
+        undo: bool,
+    },
+
     /// Print the model as tyr understands it.
     Model,
 
@@ -260,6 +271,7 @@ Query language (CEL, https://cel.dev). Per item:
   id, type, file, line, title, data, key   strings (line is an int)
   fields                                   map of all fields; every field is also a variable
   links                                    list of {type, target}
+  obsolete                                 bool; using it also lists obsolete items
   reaches(item[, link])       an outgoing link path leads to item
   reached_by(item[, link])    item has an outgoing link path to this one
   related(item)               a direct link to or from item
@@ -327,6 +339,9 @@ pub struct ListCli {
     /// With --format json: include each item's fields, text and outgoing links.
     #[arg(long)]
     pub full: bool,
+    /// Include obsolete items (also included when the query uses `obsolete`).
+    #[arg(long)]
+    pub obsolete: bool,
 }
 
 #[derive(Args, Debug)]
@@ -346,6 +361,9 @@ pub struct TraceCli {
     /// Only follow this link type (repeatable).
     #[arg(long, value_name = "LINKTYPE", add = ArgValueCompleter::new(complete::link_types))]
     pub link: Vec<String>,
+    /// Also show obsolete items.
+    #[arg(long)]
+    pub obsolete: bool,
 }
 
 #[derive(Args, Debug)]

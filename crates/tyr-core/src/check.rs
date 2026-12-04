@@ -263,6 +263,21 @@ pub fn check(project: &Project, graph: &Graph) -> Vec<Diagnostic> {
                 continue;
             };
             let target = &items[t];
+            if target.obsolete && !it.obsolete {
+                out.push(diag(
+                    it,
+                    l.line,
+                    l.col,
+                    Severity::Warning,
+                    Code::LinkToObsolete,
+                    format!(
+                        "'{}' link to {}, which is obsolete",
+                        l.link_type,
+                        crate::graph::item_key(project, target)
+                            .unwrap_or_else(|| target.short_id().to_string())
+                    ),
+                ));
+            }
             if model.item_type(&it.item_type).is_none()
                 || model.item_type(&target.item_type).is_none()
             {
@@ -429,7 +444,8 @@ pub fn coverage(project: &Project, graph: &Graph) -> Vec<Coverage> {
 }
 
 /// Coverage counting only the items `keep` accepts (by index) as subjects of the rules;
-/// links to and from other items still count.
+/// links to and from other items still count. Obsolete items are never subjects, and links
+/// to or from them never count: a retired item neither needs nor gives coverage.
 pub fn coverage_where(
     project: &Project,
     graph: &Graph,
@@ -455,7 +471,7 @@ pub fn coverage_where(
             let mut total = 0;
             let mut missing = Vec::new();
             for (i, it) in items.iter().enumerate() {
-                if !applies(&it.item_type) || !keep(i) {
+                if !applies(&it.item_type) || !keep(i) || it.obsolete {
                     continue;
                 }
                 total += 1;
@@ -467,6 +483,7 @@ pub fn coverage_where(
                 let ok = edges.iter().any(|e| {
                     let other = &items[e.other];
                     graph.link_type(items, i, e) == rule.name
+                        && !other.obsolete
                         && (others.is_empty() || others.contains(&other.item_type))
                 });
                 if !ok {

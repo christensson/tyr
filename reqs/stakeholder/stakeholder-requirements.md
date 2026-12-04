@@ -182,3 +182,13 @@ As an engineer changing requirements or tests, I need to see which items a chang
 `<tyr-field name="key">STK-18</tyr-field>`
 
 `</tyr-item>`
+
+`<tyr-item id="71c12c16-0c9c-4ca2-a4a9-cf2666f8a773" type="stakeholder-req" priority="should">`
+
+### Retire requirements without deleting them
+
+As a requirements engineer, I need to retire an item while keeping its text, key and links, so that its history and references stay valid and its key is never reused, while everyday listings, counts and coverage only show the items that still apply.
+
+`<tyr-field name="key">STK-19</tyr-field>`
+
+`</tyr-item>`

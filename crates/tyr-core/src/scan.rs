@@ -51,6 +51,8 @@ pub struct Item {
     /// The line of the closing tag (or of the item's last text when it has none).
     pub end_line: usize,
     pub raw_fields: Vec<RawFieldValue>,
+    /// Retired with `obsolete="true"`: hidden from listings by default, still checked.
+    pub obsolete: bool,
     /// Typed field values (string when the model does not know the field or the value is
     /// invalid).
     pub fields: BTreeMap<String, Value>,
@@ -134,6 +136,9 @@ pub struct FileScan {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// Attributes of `<tyr-item>` that tyr itself defines; the others are fields.
+pub const BUILTIN_ATTRIBUTES: [&str; 3] = ["id", "type", "obsolete"];
+
 /// Parse one file's text. `rel` is its project-relative path.
 pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<FileScan> {
     let ft = model.file_type_for(path)?;
@@ -161,9 +166,24 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         let (line, col) = idx.pos(text, raw.open.start);
         let raw_id = raw.attr("id").map(str::to_string);
         let item_type = raw.attr("type").unwrap_or("").to_string();
+        let obsolete = match raw.attr("obsolete").map(str::trim) {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(other) => {
+                diagnostics.push(Diagnostic {
+                    file: rel.to_string(),
+                    line,
+                    col,
+                    severity: Severity::Error,
+                    code: Code::InvalidObsolete,
+                    message: format!("obsolete=\"{other}\" must be \"true\" or \"false\""),
+                });
+                false
+            }
+        };
         let mut raw_fields = Vec::new();
         for (k, v) in &raw.attrs {
-            if k != "id" && k != "type" {
+            if !BUILTIN_ATTRIBUTES.contains(&k.as_str()) {
                 raw_fields.push(RawFieldValue {
                     name: k.clone(),
                     value: v.clone(),
@@ -250,6 +270,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                 .0
                 .max(line),
             raw_fields,
+            obsolete,
             fields,
             links,
             data: raw.data.clone(),

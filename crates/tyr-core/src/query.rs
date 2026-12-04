@@ -25,8 +25,8 @@ pub struct Query {
 }
 
 /// Variables every item has.
-pub const VARIABLES: [&str; 9] = [
-    "id", "type", "file", "line", "title", "data", "key", "fields", "links",
+pub const VARIABLES: [&str; 10] = [
+    "id", "type", "file", "line", "title", "data", "key", "fields", "links", "obsolete",
 ];
 
 /// Names of functions tyr adds to CEL.
@@ -83,6 +83,7 @@ impl Query {
             ctx.add_variable_from_value("line", it.line as i64);
             ctx.add_variable_from_value("title", it.title.clone());
             ctx.add_variable_from_value("data", it.data.clone());
+            ctx.add_variable_from_value("obsolete", it.obsolete);
             ctx.add_variable_from_value("key", item_key(project, it).unwrap_or_default());
             let mut fields: HashMap<Key, Value> = HashMap::new();
             for (k, v) in &it.fields {

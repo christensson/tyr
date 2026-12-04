@@ -817,6 +817,55 @@ pub fn assign_ids(model: &Model, path: &Path) -> Result<Vec<String>> {
     Ok(ids)
 }
 
+/// Mark the item `id` obsolete (`obsolete="true"` on its open tag) or, with `obsolete`
+/// false, remove the attribute. Other attributes stay as written. Returns whether the file
+/// changed; the result is re-parsed to confirm the item reads back as intended.
+pub fn set_obsolete(model: &Model, path: &Path, id: &str, obsolete: bool) -> Result<bool> {
+    let doc = Doc::load(model, path)?;
+    let raw = doc.item(id)?;
+    let open = raw.open.clone();
+    let tag = &doc.text[open.clone()];
+    // The attribute as written: ` obsolete="…"` or with single quotes.
+    let re = regex::Regex::new(r#"\s+obsolete\s*=\s*("[^"]*"|'[^']*')"#).expect("valid regex");
+    let current = re.find(tag);
+    let mut out = doc.text.clone();
+    match (current, obsolete) {
+        (Some(m), true) => {
+            if raw.attr("obsolete").map(str::trim) == Some("true") {
+                return Ok(false);
+            }
+            out.replace_range(
+                open.start + m.start()..open.start + m.end(),
+                " obsolete=\"true\"",
+            );
+        }
+        (Some(m), false) => out.replace_range(open.start + m.start()..open.start + m.end(), ""),
+        (None, true) => {
+            // Before the `>` (or `/>`) that ends the open tag.
+            let end = tag
+                .trim_end_matches('>')
+                .trim_end_matches('/')
+                .trim_end()
+                .len();
+            out.insert_str(open.start + end, " obsolete=\"true\"");
+        }
+        (None, false) => return Ok(false),
+    }
+    let check = Doc::from_text(model, path, out.clone())?;
+    let back = check.item(id)?;
+    if (back.attr("obsolete").map(str::trim) == Some("true")) != obsolete
+        || check.parsed.items.len() != doc.parsed.items.len()
+    {
+        bail!(
+            Internal,
+            "marking {id} obsolete would change {} unexpectedly",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(true)
+}
+
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().hyphenated().to_string()
 }
@@ -1180,5 +1229,62 @@ mod tests {
         has(&r);
         add_link(&visible, &r, A, "verifies", C).unwrap();
         has(&r);
+    }
+
+    /// <tyr-item id="774846a4-c652-4ccc-8997-d6eb43b7c0f8" type="unittest">
+    /// Marking an item obsolete adds the attribute to its open tag (visible Markdown tags,
+    /// plain tags and code comments), changes nothing when repeated, keeps other attributes
+    /// and links, and undoing removes it again.
+    /// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"/>
+    /// </tyr-item>
+    #[test]
+    fn obsolete_round_trip() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let link = format!("<tyr-link type=\"refines\" target=\"{B}\" reviewed=\"x\"/>");
+        let files = [
+            (
+                "v.md",
+                format!(
+                    "`<tyr-item id=\"{A}\" type=\"req\" origin=\"x\">`\n\nText\n\n`{link}`\n\n`</tyr-item>`\n"
+                ),
+            ),
+            (
+                "p.md",
+                format!(
+                    "<tyr-item id=\"{A}\" type=\"req\" origin='x'>\n\nText\n\n{link}\n\n</tyr-item>\n"
+                ),
+            ),
+            (
+                "t.rs",
+                format!(
+                    "/// <tyr-item id=\"{A}\" type=\"test\" origin=\"x\">\r\n/// Text\r\n/// {link}\r\n/// </tyr-item>\r\nfn f() {{}}\r\n"
+                ),
+            ),
+        ];
+        for (name, text) in files {
+            let p = d.path().join(name);
+            std::fs::write(&p, &text).unwrap();
+            assert!(set_obsolete(&m, &p, A, true).unwrap(), "{name}");
+            let t = std::fs::read_to_string(&p).unwrap();
+            assert!(t.contains(" obsolete=\"true\">"), "{t}");
+            assert!(t.contains(&link) && t.contains("origin="), "{t}");
+            let scanned = scan_text(&m, &p, name, &t).unwrap();
+            assert!(scanned.items[0].obsolete, "{t}");
+            assert!(!set_obsolete(&m, &p, A, true).unwrap(), "{name}");
+            assert!(set_obsolete(&m, &p, A, false).unwrap(), "{name}");
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), text, "{name}");
+            assert!(!set_obsolete(&m, &p, A, false).unwrap(), "{name}");
+        }
+        // An explicit false is replaced, not duplicated.
+        let p = d.path().join("f.md");
+        std::fs::write(
+            &p,
+            format!("<tyr-item id=\"{A}\" type=\"req\" obsolete=\"false\">\nText\n</tyr-item>\n"),
+        )
+        .unwrap();
+        set_obsolete(&m, &p, A, true).unwrap();
+        let t = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(t.matches("obsolete=").count(), 1, "{t}");
     }
 }

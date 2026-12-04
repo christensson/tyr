@@ -42,7 +42,10 @@ pub struct RuleCoverage {
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct StatsResult {
     pub files_scanned: usize,
+    /// Items that are not obsolete; the counts and coverage are about these.
     pub items: usize,
+    /// Obsolete items, not counted elsewhere.
+    pub obsolete: usize,
     pub items_by_type: BTreeMap<String, usize>,
     pub links: usize,
     pub links_by_type: BTreeMap<String, usize>,
@@ -87,7 +90,12 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
     let mut items_by_type = BTreeMap::new();
     let mut links_by_type = BTreeMap::new();
     let mut in_scope = 0;
+    let mut obsolete = 0;
     for it in p.items.iter().filter(|it| scope.contains(&it.file)) {
+        if it.obsolete {
+            obsolete += 1;
+            continue;
+        }
         in_scope += 1;
         *items_by_type.entry(it.item_type.clone()).or_insert(0) += 1;
         for l in &it.links {
@@ -133,6 +141,7 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
     Ok(StatsResult {
         files_scanned: p.files_scanned,
         items: in_scope,
+        obsolete,
         items_by_type,
         links: links_by_type.values().sum(),
         links_by_type,
@@ -141,7 +150,7 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
         scope: (!scope.is_all()).then(|| ScopeInfo {
             paths: scope.labels().to_vec(),
             items: in_scope,
-            items_total: p.items.len(),
+            items_total: p.items.iter().filter(|it| !it.obsolete).count(),
         }),
     })
 }

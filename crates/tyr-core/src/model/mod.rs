@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 pub const MODEL_NAMES: [&str; 2] = ["tyr-model.yaml", ".tyr-model.yaml"];
 
 /// Names that cannot be used for fields because items expose them as built-in properties.
-pub const RESERVED_FIELD_NAMES: [&str; 8] = [
-    "id", "type", "file", "line", "title", "data", "fields", "links",
+pub const RESERVED_FIELD_NAMES: [&str; 9] = [
+    "id", "type", "file", "line", "title", "data", "fields", "links", "obsolete",
 ];
 
 #[derive(Debug, Clone)]

@@ -98,9 +98,12 @@ fn filter(current: &OsStr, c: Vec<CompletionCandidate>) -> Vec<CompletionCandida
 fn item_candidates(s: &Workspace, only: Option<&[usize]>) -> Vec<CompletionCandidate> {
     let mut out = Vec::new();
     let all: Vec<usize> = (0..s.project().items.len()).collect();
+    // Obsolete items only where they are asked for: `tyr obsolete`, or with `--obsolete`.
+    let words = typed_words();
+    let with_obsolete = words.iter().any(|w| w == "obsolete" || w == "--obsolete");
     for &i in only.unwrap_or(&all) {
         let sum = s.summary(i);
-        if sum.id.is_empty() {
+        if sum.id.is_empty() || (sum.obsolete && !with_obsolete) {
             continue;
         }
         let desc = format!("{} {}", sum.item_type, sum.title);

@@ -134,6 +134,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 linked_to: a.linked_to,
                 full: a.full,
                 paths: a.paths,
+                obsolete: a.obsolete,
             };
             let r = list::list(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
@@ -172,8 +173,13 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 down: a.down,
                 depth: a.depth,
                 link: a.link,
+                obsolete: a.obsolete,
             };
             let r = list::trace(ws, &args)?;
+            emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Obsolete { item, undo } => {
+            let r = obsolete::run(ws, &obsolete::ObsoleteArgs { item, undo })?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Impact { base, head, paths } => {

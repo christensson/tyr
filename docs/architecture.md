@@ -28,7 +28,7 @@ flowchart TB
   subgraph api["API (tyr_core::api)"]
     ws["Workspace + Snapshot\nAccess, refresh"]
     ops["Operations registry\nops.rs: name, kind, schemas, run"]
-    fns["Typed operations\ncheck, stats, list, show, trace,\nimpact, log, create, link"]
+    fns["Typed operations\ncheck, stats, list, show, trace,\nimpact, log, create, link, obsolete"]
     err["Error + ErrorKind"]
   end
   subgraph domain["Domain"]
@@ -69,7 +69,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 |---|---|
 | `crates/tyr-core/src/api/mod.rs` | `Workspace` (open with `Access`, `refresh`), `Snapshot` (immutable `Project` + `Graph`), `ItemSummary`, `API_VERSION`. |
 | `crates/tyr-core/src/api/ops.rs` | The operations registry: every operation with its kind and JSON Schemas, run on JSON arguments. |
-| `crates/tyr-core/src/api/{check,stats,list,history,create,link}.rs` | The operations as typed functions: argument struct in, serializable result out. `scope.rs` limits them to paths. |
+| `crates/tyr-core/src/api/{check,stats,list,history,create,link,obsolete}.rs` | The operations as typed functions: argument struct in, serializable result out. `scope.rs` limits them to paths. |
 | `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
 | `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model. |
 | `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
