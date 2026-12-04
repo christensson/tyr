@@ -38,3 +38,29 @@ Every read command shall print JSON with `--format json`.
 
 `</tyr-item>`
 
+`<tyr-item id="b9a83248-5b50-412d-a7bf-33bd136f1219" type="sw-req" status="implemented">`
+
+### User configuration and editor
+
+tyr shall read the user's settings from `tyr-config.yml` (a missing file means defaults; an invalid one is an error naming the file). Its `editor.command`, a string split into words with quotes or a list of words and never run through a shell, shall be the editor, with `{file}`, `{line}` and `{column}` replaced; without `{file}` the file shall be appended, with the line for editors tyr knows (vi, vim, nvim, nano, emacs, VS Code, Helix, Sublime, Zed, Notepad++ and others). Without the setting, `$VISUAL`, then `$EDITOR`, then vi (notepad on Windows) shall be used. `tyr config` shall show the file's place, whether it exists and the editor with its source; `tyr config --init` shall write a commented file, refusing to overwrite one.
+
+`<tyr-field name="key">SW-CLI-4</tyr-field>`
+
+`<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>`
+
+`</tyr-item>`
+
+`<tyr-item id="25751a1c-737f-4248-8754-db20be3db25a" type="sw-req" status="implemented">`
+
+### Open an item in the editor
+
+`tyr edit ITEM`, `tyr create --edit` and `e` in the TUI shall open the item's file in the configured editor at the line and column where the item starts, wait for the editor, and then report the file's problems (CLI) or rescan (TUI).
+
+`<tyr-field name="key">SW-CLI-5</tyr-field>`
+
+`<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>`
+
+`<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>`
+
+`</tyr-item>`
+

@@ -162,3 +162,13 @@ As an engineer working in one area of a large project, I need to list, count and
 `<tyr-field name="key">STK-16</tyr-field>`
 
 `</tyr-item>`
+
+`<tyr-item id="d3b1b04c-5c19-47d1-92fd-4309759e8c53" type="stakeholder-req" priority="should">`
+
+### Edit items in my own editor
+
+As an engineer, I need tyr to open an item in the editor I use, at the line where the item starts, from the command line and from the terminal UI, on Linux, macOS, Windows and WSL, so that writing the text of a requirement happens where I am fastest.
+
+`<tyr-field name="key">STK-17</tyr-field>`
+
+`</tyr-item>`

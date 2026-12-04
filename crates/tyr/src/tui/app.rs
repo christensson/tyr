@@ -156,8 +156,8 @@ pub enum Mode {
 pub enum Action {
     None,
     Quit,
-    /// Open the file in an editor at the line, then rescan.
-    Edit(PathBuf, usize),
+    /// Open the file in an editor at the line and column, then rescan.
+    Edit(PathBuf, usize, usize),
 }
 
 pub struct App {
@@ -447,7 +447,7 @@ impl App {
             KeyCode::Char('e') => {
                 if let Some(f) = self.focus {
                     let it = self.ws.item(f);
-                    return Action::Edit(it.path.clone(), it.line);
+                    return Action::Edit(it.path.clone(), it.line, it.col);
                 }
             }
             KeyCode::Char('a') => self.start(WizardKind::Link),

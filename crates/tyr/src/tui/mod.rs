@@ -7,9 +7,7 @@ pub mod tree;
 pub mod ui;
 pub mod view;
 
-use std::path::Path;
-
-use anyhow::{Context, Result};
+use anyhow::Result;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
@@ -45,9 +43,9 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         match app.handle_key(key) {
             Action::None => {}
             Action::Quit => return Ok(()),
-            Action::Edit(path, line) => {
+            Action::Edit(path, line, col) => {
                 ratatui::restore();
-                let r = open_editor(&path, line);
+                let r = crate::editor::open(&path, line, col);
                 *terminal = ratatui::init();
                 app.status = match r.and_then(|_| app.reload()) {
                     Ok(()) => "rescanned after editing".into(),
@@ -58,61 +56,11 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
     }
 }
 
-/// Open `path` at `line` in `$VISUAL` / `$EDITOR` (notepad on Windows, vi elsewhere). The
-/// command is split on whitespace and run directly, not through a shell.
-pub fn open_editor(path: &Path, line: usize) -> Result<()> {
-    let editor = std::env::var("VISUAL")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| {
-            std::env::var("EDITOR")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-        })
-        .unwrap_or_else(|| {
-            if cfg!(windows) {
-                "notepad".into()
-            } else {
-                "vi".into()
-            }
-        });
-    let mut parts = editor.split_whitespace();
-    let prog = parts.next().context("empty editor command")?;
-    let mut cmd = std::process::Command::new(prog);
-    cmd.args(parts);
-    let base = Path::new(prog)
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let p = path.to_string_lossy();
-    match base.as_str() {
-        "vi" | "vim" | "nvim" | "nano" | "emacs" | "emacsclient" | "kak" | "micro" | "joe"
-        | "mg" => {
-            cmd.arg(format!("+{line}")).arg(path);
-        }
-        "code" | "code-insiders" | "codium" | "cursor" => {
-            cmd.arg("--wait").arg("-g").arg(format!("{p}:{line}"));
-        }
-        "hx" | "helix" | "subl" | "zed" => {
-            cmd.arg(format!("{p}:{line}"));
-        }
-        _ => {
-            cmd.arg(path);
-        }
-    }
-    let status = cmd
-        .status()
-        .with_context(|| format!("cannot start editor '{prog}'"))?;
-    if !status.success() {
-        anyhow::bail!("editor exited with {status}");
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::app::{Mode, Side, Split};
     use super::*;
+    use std::path::Path;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     fn key(c: KeyCode) -> KeyEvent {

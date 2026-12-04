@@ -235,14 +235,16 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr stats [PATH]…` | Counts per item and link type, coverage of each `require_*` rule with the uncovered items, and the load time per phase (model, scan, index) with the bytes scanned. |
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [PATH]…` | List items. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. |
 | `tyr show ITEM` | Fields, text, and links in both directions. |
+| `tyr edit ITEM` | Open the item in your editor at its line, then check its file. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]…` | Tree of upstream and downstream items. |
-| `tyr create TYPE [FILE] [--title T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]…` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. |
+| `tyr create TYPE [FILE] [--title T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--edit` then opens it in your editor. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link, written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
 | `tyr model` | The model as tyr understands it. |
 | `tyr schema [OPERATION]` | The operations of tyr's API with the JSON Schemas of their arguments and results: what `--format json`, the MCP tools and other frontends exchange. |
 | `tyr tui [--id ITEM] [-q QUERY] [PATH]…` | Terminal UI, optionally with the tree limited to PATHs and filtered by QUERY. |
 | `tyr mcp [--readonly]` | MCP server on stdin/stdout. |
+| `tyr config [--init]` | Where your `tyr-config.yml` is and which editor tyr uses; `--init` writes a commented one. |
 | `tyr completions SHELL` | Shell completion script. |
 
 **Paths.** `list`, `stats`, `check` and `tui` take PATHs: files or directories relative
@@ -334,7 +336,7 @@ plain text.
 | `a` | add a link from the focused item |
 | `c` | new item downstream of the focused one (type and link from the model; placed after the last such child) |
 | `n` | new sibling after the focused item, with the same upstream links |
-| `e` | open the item in `$VISUAL` / `$EDITOR` at its line |
+| `e` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) |
 | `s` | horizontal / vertical split |
 | `PgUp` `PgDn` | scroll the text |
 | `v` | show the text rendered (Markdown: headings, emphasis, lists, tables, code) or plain, exactly as written |
@@ -358,6 +360,33 @@ For Claude Code:
 claude mcp add tyr -- tyr -C /path/to/project mcp
 claude mcp add tyr-ro -- tyr -C /path/to/project mcp --readonly
 ```
+
+## Your configuration: `tyr-config.yml`
+
+Settings that belong to you rather than to a project live in `tyr-config.yml`. For now it
+sets the editor that `tyr edit`, `tyr create --edit` and `e` in the TUI open at the item's
+line:
+
+```yaml
+editor:
+  command: code --wait --goto {file}:{line}:{column}   # or: nvim +{line} {file}
+  windows_paths: auto      # WSL: Windows editors (.exe) get Windows paths; always | never
+```
+
+`{file}`, `{line}` and `{column}` are filled in; without `{file}` the file is appended
+(with the line, for editors tyr knows). The command is split into words like a shell
+would, or given as a list, and runs without a shell. Without the setting tyr uses
+`$VISUAL`, then `$EDITOR`, then vi (notepad on Windows).
+
+| System | Place (the first that applies) |
+|---|---|
+| any | `$TYR_CONFIG` |
+| Linux, WSL | `$XDG_CONFIG_HOME/tyr/tyr-config.yml`, else `~/.config/tyr/tyr-config.yml` |
+| macOS | `~/.config/tyr/tyr-config.yml` if it exists, else `~/Library/Application Support/tyr/tyr-config.yml` |
+| Windows | `%APPDATA%\tyr\tyr-config.yml` |
+
+`tyr config` shows the place and the editor in use; `tyr config --init` writes a commented
+file there.
 
 ## Tab completion
 

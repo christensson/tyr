@@ -24,3 +24,17 @@ Paths that tyr prints, matches against globs and passes to queries shall be rela
 
 `</tyr-item>`
 
+`<tyr-item id="f0b2bfdd-bac5-47d3-9524-81c57b778bdf" type="sw-req" status="implemented">`
+
+### Configuration location per platform
+
+`tyr-config.yml` shall be found at `$TYR_CONFIG` when set; else on Windows in `%APPDATA%\tyr\`; on macOS in `$XDG_CONFIG_HOME/tyr/` or `~/.config/tyr/` when the file exists there, else `~/Library/Application Support/tyr/`; on Linux, WSL and other Unix systems in `$XDG_CONFIG_HOME/tyr/`, else `~/.config/tyr/`. In WSL, a Windows editor (a program ending in `.exe`, or any with `editor.windows_paths: always`) shall get the file as a Windows path (`wslpath -w`), unless `windows_paths: never`.
+
+`<tyr-field name="key">SW-PLAT-3</tyr-field>`
+
+`<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>`
+
+`<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>`
+
+`</tyr-item>`
+

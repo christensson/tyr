@@ -78,6 +78,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr-core/src/query.rs` | CEL queries over items. |
 | `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites. |
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
+| `crates/tyr/src/config.rs`, `editor.rs` | The user's `tyr-config.yml` (found per platform) and the editor command built from it; frontend settings, so not in the core. |
 | `crates/tyr/src/tui/` | Terminal UI (ratatui): app state and keys (`app.rs`), the tree pane (`tree.rs`), text visualizations (`view.rs`, `markdown.rs`), drawing (`ui.rs`). |
 | `crates/tyr/src/mcp.rs` | MCP server (rmcp) built from the operations registry. |
 

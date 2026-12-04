@@ -1753,6 +1753,7 @@ dependencies = [
  "ratatui",
  "rmcp",
  "serde",
+ "serde-saphyr",
  "serde_json",
  "tempfile",
  "tokio",

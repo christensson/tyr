@@ -9,6 +9,8 @@ use serde::Serialize;
 
 mod cli;
 mod complete;
+mod config;
+mod editor;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod render;
@@ -70,6 +72,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Init { force } => init(&dir, force),
         Command::Completions { shell } => completions(shell.name()),
+        Command::Config { init } => config_command(init, f),
         #[cfg(feature = "mcp")]
         Command::Mcp { readonly } => {
             crate::mcp::run(&dir, readonly)?;
@@ -139,6 +142,29 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = list::show(ws, &list::ShowArgs { item })?;
             emit(f, &r, |s| r.text(s))?;
         }
+        Command::Edit { item } => {
+            let i = ws.resolve(&item)?;
+            let (path, line, col) = {
+                let it = ws.item(i);
+                (it.path.clone(), it.line, it.col)
+            };
+            editor::open(&path, line, col)?;
+            // Report what the edit left behind in that file.
+            ws.refresh()?;
+            let r = check::run(
+                ws,
+                &check::CheckArgs {
+                    paths: vec![path.to_string_lossy().into_owned()],
+                    ..Default::default()
+                },
+            )?;
+            emit(f, &r, |s| r.text(s))?;
+            return Ok(if r.ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            });
+        }
         Command::Trace(a) => {
             let args = list::TraceArgs {
                 item: a.item,
@@ -161,6 +187,15 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             };
             let r = create::run(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
+            if a.edit {
+                match (&r.file, r.line) {
+                    (Some(file), Some(line)) => {
+                        let root = &ws.project().model.root;
+                        editor::open(&root.join(file), line, 1)?;
+                    }
+                    _ => bail!("--edit needs a FILE or --after: the item was only printed"),
+                }
+            }
         }
         Command::Link { args } => {
             let r = link::link(ws, &link::LinkArgs::from_positional(&args)?)?;
@@ -172,6 +207,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         }
         Command::Init { .. }
         | Command::Completions { .. }
+        | Command::Config { .. }
         | Command::Mcp { .. }
         | Command::Model
         | Command::Schema { .. }
@@ -179,6 +215,53 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             unreachable!("handled before loading the project")
         }
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `tyr config`: where the user's configuration is, and the editor it gives.
+fn config_command(init: bool, f: Format) -> Result<ExitCode> {
+    let path = config::path();
+    if init {
+        let Some(p) = &path else {
+            bail!("cannot tell where tyr-config.yml goes: set HOME (or APPDATA), or TYR_CONFIG");
+        };
+        if p.exists() {
+            bail!("{} already exists", p.display());
+        }
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).with_context(|| format!("cannot create {}", d.display()))?;
+        }
+        std::fs::write(p, config::TEMPLATE)
+            .with_context(|| format!("cannot write {}", p.display()))?;
+        out(&format!("created {}\n", p.display()))?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let (_, _) = config::load()?;
+    let ed = editor::Editor::current()?;
+    let exists = path.as_ref().is_some_and(|p| p.exists());
+    let v = serde_json::json!({
+        "path": path.as_ref().map(|p| p.to_string_lossy()),
+        "exists": exists,
+        "editor": {"command": ed.words, "source": ed.source},
+    });
+    emit(f, &v, |s| {
+        let place = match &path {
+            Some(p) if exists => p.display().to_string(),
+            Some(p) => format!(
+                "{} {}",
+                p.display(),
+                s.dim("(not found: defaults apply; tyr config --init writes one)")
+            ),
+            None => s.dim("(no location: HOME and APPDATA are not set)"),
+        };
+        format!(
+            "{} {place}\n{} {}  {}\n",
+            s.bold("Config"),
+            s.bold("Editor"),
+            ed.words.join(" "),
+            s.dim(&format!("(from {})", ed.source))
+        )
+    })?;
     Ok(ExitCode::SUCCESS)
 }
 

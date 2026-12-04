@@ -575,7 +575,7 @@ Actions
   a             add a link from this item
   c             create a new item downstream of this one
   n             create a sibling after this one (same type, same upstream links)
-  e             open the item in $VISUAL / $EDITOR
+  e             open the item in your editor at its line (tyr config)
   s             switch between horizontal and vertical split
   r             rescan files
   q             quit

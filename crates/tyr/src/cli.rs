@@ -138,6 +138,13 @@ pub enum Command {
         item: String,
     },
 
+    /// Open an item in your editor at its line (see `tyr config`), then check its file.
+    Edit {
+        /// Item id, unique id prefix, or unique field value.
+        #[arg(add = ArgValueCompleter::new(complete::items))]
+        item: String,
+    },
+
     /// Show the tree of items upstream and downstream of an item.
     Trace(TraceCli),
 
@@ -193,6 +200,14 @@ pub enum Command {
         readonly: bool,
     },
 
+    /// Show where your tyr-config.yml is and the editor tyr will use.
+    #[command(after_help = CONFIG_HELP)]
+    Config {
+        /// Write a commented tyr-config.yml there (refused if one exists).
+        #[arg(long)]
+        init: bool,
+    },
+
     /// Print the shell script that enables tab completion.
     #[command(after_help = COMPLETIONS_HELP)]
     Completions {
@@ -201,6 +216,18 @@ pub enum Command {
         shell: ShellArg,
     },
 }
+
+const CONFIG_HELP: &str = "\
+tyr-config.yml holds your settings (not a project's): for now, the editor that `tyr edit`,
+`tyr create --edit` and `e` in the TUI open, at the item's line. Its place:
+  $TYR_CONFIG if set, else
+  Linux, WSL   $XDG_CONFIG_HOME/tyr/ or ~/.config/tyr/
+  macOS        ~/.config/tyr/ if it exists, else ~/Library/Application Support/tyr/
+  Windows      %APPDATA%\\tyr\\
+
+Example:
+  editor:
+    command: code --wait --goto {file}:{line}:{column}";
 
 const LIST_HELP: &str = "\
 Query language (CEL, https://cel.dev). Per item:
@@ -303,4 +330,7 @@ pub struct CreateCli {
     /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).
     #[arg(short = 'l', long, value_name = "[LINKTYPE=]ITEM", add = ArgValueCompleter::new(complete::create_links))]
     pub link: Vec<String>,
+    /// Open the new item in your editor (see `tyr config`) once it is written.
+    #[arg(long)]
+    pub edit: bool,
 }

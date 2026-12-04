@@ -797,3 +797,76 @@ fn paths_limit_commands() {
         r.stderr
     );
 }
+
+/// <tyr-item id="a36dc1dd-427d-44fe-b3e3-a40e9ecd79ed" type="integrationtest">
+/// With TYR_CONFIG naming a tyr-config.yml, `tyr edit` and `tyr create --edit` run the
+/// configured editor with the item's file, line and column, and `tyr config` shows it.
+/// <tyr-link type="verifies" target="25751a1c-737f-4248-8754-db20be3db25a"/>
+/// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"/>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn editor_from_user_config() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = example();
+    let cfg_dir = tempfile::tempdir().unwrap();
+    let log = cfg_dir.path().join("args.txt");
+    let script = cfg_dir.path().join("fake-editor");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cfg = cfg_dir.path().join("tyr-config.yml");
+    std::fs::write(
+        &cfg,
+        format!(
+            "editor:\n  command: ['{}', '{{file}}', '+{{line}}', 'c{{column}}']\n",
+            script.display()
+        ),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new(EXE)
+            .args(args)
+            .current_dir(d.path())
+            .env("NO_COLOR", "1")
+            .env("TYR_CONFIG", &cfg)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    let (code, out) = run(&["edit", "SW-BRK-2"]);
+    assert_eq!(code, 0, "{out}");
+    let file = d.path().join("requirements/software/brake-sw.md");
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        format!("{} +20 c2\n", file.display())
+    );
+    assert!(out.contains("ok: 3 items"), "{out}");
+
+    let (code, out) = run(&["create", "note", "notes.md", "--title", "N", "--edit"]);
+    assert_eq!(code, 0, "{out}");
+    let last = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        last.ends_with(&format!("{} +1 c1\n", d.path().join("notes.md").display())),
+        "{last}"
+    );
+
+    let (_, out) = run(&["config"]);
+    assert!(out.contains(&format!("Config {}", cfg.display())), "{out}");
+    assert!(out.contains("(from tyr-config.yml)"), "{out}");
+    std::fs::remove_file(&cfg).unwrap();
+    let (code, out) = run(&["config", "--init"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        std::fs::read_to_string(&cfg)
+            .unwrap()
+            .contains("windows_paths")
+    );
+    assert_ne!(run(&["config", "--init"]).0, 0);
+}
