@@ -77,6 +77,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr-core/src/parse.rs` | The tag parser over a format's scan view. |
 | `crates/tyr-core/src/graph.rs` | Link graph, item resolution by id, prefix or unique field. Ids are random UUIDs ([ADR 0010](adr/0010-item-ids.md)). |
 | `crates/tyr-core/src/check.rs`, `diagnostic.rs` | Validation against the model; diagnostics with stable codes. |
+| `crates/tyr-core/src/markdown.rs` | The few Markdown rules the core needs (alerts, left out by the wording check), shared with the TUI's Markdown view. |
 | `crates/tyr-core/src/query.rs` | CEL queries over items. |
 | `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites. |
 | `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact` and `log` only. |

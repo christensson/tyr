@@ -340,7 +340,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr check [--fix] [--strict] [--require-externals] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style and wraps long tags. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
+| `tyr check [--fix] [--strict] [--require-externals] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style and wraps long tags. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
 | `tyr stats [PATH]…` | Show counts, coverage and load time: counts per item and link type, coverage of each `require_*` rule with the uncovered items, and the load time per phase (model, scan, index) with the bytes scanned. |
 
 **Change**
@@ -494,6 +494,13 @@ tab to switch the perspective, a link to open it; the wheel scrolls the pane und
 pointer. While the TUI has the mouse, hold Shift (Option on macOS) to select text, or press
 `M` to give the mouse back to the terminal. `tyr tui --no-mouse`, or `tui: {mouse: false}`
 in [your configuration](#your-configuration-tyr-configyml), starts without it.
+
+The text pane shows an item's text as Markdown, as `tyr show` does: CommonMark (headings,
+emphasis, code, lists, quotes, links, rules) and the extensions GitHub and GitLab both
+support: tables, task lists, strikethrough and alerts (`> [!NOTE]`, `[!TIP]`,
+`[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, in any case and with an optional title).
+What has no terminal form is shown as written, and `v` shows the text exactly as written.
+`examples/markdown` shows each feature.
 
 | Key | Action |
 |---|---|

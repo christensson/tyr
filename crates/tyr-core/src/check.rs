@@ -562,11 +562,17 @@ pub fn strict(project: &Project) -> Vec<Diagnostic> {
         if def.required_words.is_empty() {
             continue;
         }
-        let found = it
-            .data
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|w| !w.is_empty() && def.required_words.iter().any(|r| w.to_lowercase() == *r));
-        if !found {
+        let has_word = |text: &str| {
+            text.split(|c: char| !c.is_alphanumeric())
+                .any(|w| !w.is_empty() && def.required_words.iter().any(|r| w.to_lowercase() == *r))
+        };
+        // The obligation belongs in the item's own text, not in a note beside it.
+        if !has_word(&crate::markdown::without_alerts(&it.data)) {
+            let only_in_alert = if has_word(&it.data) {
+                " (words in a note or other alert do not count)"
+            } else {
+                ""
+            };
             out.push(diag(
                 it,
                 it.line,
@@ -574,7 +580,7 @@ pub fn strict(project: &Project) -> Vec<Diagnostic> {
                 Severity::Error,
                 Code::MissingRequiredWord,
                 format!(
-                    "the text has none of the words {} (required_words of {})",
+                    "the text has none of the words {} (required_words of {}){only_in_alert}",
                     def.required_words.join(", "),
                     def.name
                 ),

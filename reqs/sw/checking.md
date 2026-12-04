@@ -91,7 +91,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 
 ### Strict wording check
 
-`tyr check --strict` (and the `check` operation with `strict`) shall also report, as errors, every item without a title (`missing-title`) and every item whose type lists `required_words` in the model but whose text contains none of them as a whole word, ignoring case (`missing-required-word`, naming the words). Without `--strict` these rules shall not run. The model shall refuse an empty `required_words` list and entries that are not single words.
+`tyr check --strict` (and the `check` operation with `strict`) shall also report, as errors, every item without a title (`missing-title`) and every item whose type lists `required_words` in the model but whose text contains none of them as a whole word, ignoring case (`missing-required-word`, naming the words). Words inside an alert (a quote starting with `[!NOTE]` or another alert type) shall not count, since the obligation belongs in the requirement's own text, and the message shall say so when a required word occurs only there. Without `--strict` these rules shall not run. The model shall refuse an empty `required_words` list and entries that are not single words.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-7</tyr-field>

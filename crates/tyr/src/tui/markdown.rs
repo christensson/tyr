@@ -1,11 +1,13 @@
 //! A Markdown visualization for the text pane: headings, emphasis, code, lists, quotes,
 //! tables and rules drawn with terminal styles, wrapped to the pane's width with hanging
-//! indents. It covers the CommonMark constructs requirement texts use; anything it does not
-//! recognise is shown as written.
+//! indents. It covers the CommonMark constructs requirement texts use and the GitHub and
+//! GitLab extensions both forges share (alerts); anything it does not recognise is shown
+//! as written.
 
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use tyr_core::markdown::alert;
 use tyr_core::scan::Item;
 
 use super::view::Visualization;
@@ -294,6 +296,10 @@ pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
                 quote.push(t.to_string());
                 i += 1;
             }
+            if let Some((label, title)) = quote.first().and_then(|l| alert(l)) {
+                out.extend(alert_lines(label, title, &quote[1..], width));
+                continue;
+            }
             let bar = || vec![Span::styled("▎ ", Style::new().fg(ACCENT))];
             for (k, p) in quote.split(|l| l.trim().is_empty()).enumerate() {
                 if k > 0 {
@@ -357,6 +363,37 @@ pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
     flush(&mut para, &mut out);
     while out.last().is_some_and(|l| l.width() == 0) {
         out.pop();
+    }
+    out
+}
+
+/// The colour of an alert type, as GitHub and GitLab draw them.
+fn alert_color(label: &str) -> Color {
+    match label {
+        "Note" => Color::Blue,
+        "Tip" => Color::Green,
+        "Important" => Color::Magenta,
+        "Warning" => Color::Yellow,
+        _ => Color::Red,
+    }
+}
+
+/// An alert: its label (and title) in bold and the type's colour, then the body rendered
+/// as ordinary Markdown, not as a quotation, with a bar of that colour beside it all.
+fn alert_lines(label: &str, title: &str, body: &[String], width: usize) -> Vec<Line<'static>> {
+    let color = alert_color(label);
+    let bar = || vec![Span::styled("▎ ", Style::new().fg(color))];
+    let head = if title.is_empty() {
+        label.to_string()
+    } else {
+        format!("{label}: {title}")
+    };
+    let style = Style::new().fg(color).add_modifier(Modifier::BOLD);
+    let mut out = wrap(inline(&head, style), width, bar(), bar());
+    for l in render(&body.join("\n"), width.saturating_sub(2).max(10)) {
+        let mut spans = bar();
+        spans.extend(l.spans);
+        out.push(Line::from(spans));
     }
     out
 }
@@ -849,6 +886,52 @@ mod tests {
             t.join(" ")
                 .contains("snake_case_name and a_b stay plain, 2 * 3 * 4 too."),
             "{t:#?}"
+        );
+    }
+
+    /// <tyr-item id="a277fcf4-cbdb-405b-9398-8bdf2535b7be" type="unittest">
+    /// Alerts: each type in its colour, in any case, with a GitLab title, the body rendered
+    /// as Markdown (a list) and not italic, beside a bar; an unknown type stays a quote.
+    /// <tyr-link type="verifies" target="6aa6b00d-7adb-4937-ba28-cf19c78fad6d"/>
+    /// </tyr-item>
+    #[test]
+    fn renders_alerts() {
+        let md = "> [!WARNING] Safety review\n> Changes **need** a review:\n>\n> - one\n> - two\n\n> [!tip]\n> Lower case.\n\n> [!TODO]\n> Not an alert.";
+        let lines = render(md, 40);
+        let t = text(&lines);
+        assert_eq!(t[0], "▎ Warning: Safety review", "{t:#?}");
+        let head = find(&lines, "Warning: Safety review");
+        assert_eq!(head.style.fg, Some(Color::Yellow));
+        assert!(head.style.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(lines[0].spans[0].style.fg, Some(Color::Yellow));
+        assert!(
+            t.contains(&"▎ Changes need a review:".to_string()),
+            "{t:#?}"
+        );
+        assert!(t.contains(&"▎ • one".to_string()), "{t:#?}");
+        assert!(
+            !find(&lines, "a review:")
+                .style
+                .add_modifier
+                .contains(Modifier::ITALIC)
+        );
+        assert!(t.contains(&"▎ Tip".to_string()), "{t:#?}");
+        assert_eq!(find(&lines, "Tip").style.fg, Some(Color::Green));
+        for (kind, color) in [
+            ("NOTE", Color::Blue),
+            ("IMPORTANT", Color::Magenta),
+            ("CAUTION", Color::Red),
+        ] {
+            let l = render(&format!("> [!{kind}]\n> x"), 40);
+            assert_eq!(l[0].spans[1].style.fg, Some(color), "{kind}");
+        }
+        // Not an alert type: an ordinary, italic quote, shown as written.
+        assert!(t.contains(&"▎ [!TODO] Not an alert.".to_string()), "{t:#?}");
+        assert!(
+            find(&lines, "Not an alert")
+                .style
+                .add_modifier
+                .contains(Modifier::ITALIC)
         );
     }
 

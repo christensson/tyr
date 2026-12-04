@@ -12,7 +12,8 @@ every one rendered, and press `v` to compare with the text as written.
 
 The TUI shall show the Markdown text of an item styled for the terminal, with nothing
 lost: a feature without a terminal form shall be shown as written, and the text exactly
-as written shall always be one key away. The requirements below say how for each feature.
+as written shall always be one key away. It follows CommonMark and the extensions that
+GitHub and GitLab both support. The requirements below say how for each feature.
 
 ```xml tyr
 <tyr-field name="key">MD-0</tyr-field>
@@ -219,6 +220,48 @@ stays on separate lines.
 ```xml tyr
 <tyr-field name="key">MD-10</tyr-field>
 <tyr-field name="ref">CommonMark: thematic breaks <https://spec.commonmark.org/0.31.2/#thematic-breaks></tyr-field>
+<tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c30ffe8c-c7e2-46f8-b634-5cd5684b52ee" type="md_req" status="approved">
+```
+
+### Alerts
+
+A quote that starts with an alert type shall be shown as an alert: the type as a label in
+its colour, and the text beside a bar of that colour, as GitHub and GitLab show it.
+
+> [!NOTE]
+> Information the reader should notice, even when skimming.
+
+> [!TIP]
+> Advice that helps, such as running `tyr check --strict` before review.
+
+> [!IMPORTANT]
+> Something the reader needs to know to reach the goal.
+
+> [!WARNING]
+> Something that needs attention at once, to avoid trouble.
+
+> [!CAUTION]
+> The possible bad outcome of an action.
+
+GitLab also accepts the type in lower case and a title after it:
+
+> [!warning] Safety review
+> A change to an ASIL D requirement needs:
+>
+> - a review by the safety manager;
+> - an updated safety case.
+
+Text in an alert informs; it does not oblige. `tyr check --strict` does not count the
+required words of an item, such as *shall*, inside its alerts.
+
+```xml tyr
+<tyr-field name="key">MD-13</tyr-field>
+<tyr-field name="ref">GitLab Flavored Markdown: alerts <https://docs.gitlab.com/user/markdown/#alerts></tyr-field>
 <tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
 </tyr-item>
 ```

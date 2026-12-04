@@ -62,11 +62,12 @@ The TUI shall add links from the focused item and create child and sibling items
 
 ### Text visualizations
 
-The text pane of `tyr tui` shall show an item's text either as plain text, exactly as read, or rendered by the first visualization that applies to the item, toggled with `v` and named in the pane title. Visualizations shall be pluggable (one interface, one list); the first one shall render Markdown (headings, emphasis, code, links, lists, quotes, tables, rules) as styled text wrapped to the pane's width.
+The text pane of `tyr tui` shall show an item's text either as plain text, exactly as read, or rendered by the first visualization that applies to the item, toggled with `v` and named in the pane title. Visualizations shall be pluggable (one interface, one list); the first one shall render Markdown (headings, emphasis, code, links, lists, quotes, alerts, tables, rules) as styled text wrapped to the pane's width.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-5</tyr-field>
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+<tyr-link type="refines" target="fc8860fa-29bc-4b25-a43d-0899e019d18e"/>
 </tyr-item>
 ```
 
@@ -293,5 +294,19 @@ The TUI shall take the mouse while it runs: a click on a row of the left pane or
 <tyr-field name="key">SW-TUI-20</tyr-field>
 <tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6aa6b00d-7adb-4937-ba28-cf19c78fad6d" type="sw-req" status="implemented">
+```
+
+### Alerts
+
+The Markdown view shall show a quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` as an alert, as GitHub and GitLab do: the type in any case, optionally followed by a title (GitLab), shown as a bold label in the type's colour, with a bar of that colour beside the body, which is rendered as ordinary Markdown, not as a quotation. Any other quote stays a quote.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-21</tyr-field>
+<tyr-link type="refines" target="fc8860fa-29bc-4b25-a43d-0899e019d18e"/>
 </tyr-item>
 ```

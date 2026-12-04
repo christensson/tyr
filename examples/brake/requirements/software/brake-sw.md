@@ -19,6 +19,9 @@ within 10 ms.
 | filter | 3 |
 | actuator queue | 6 |
 
+> [!WARNING]
+> ASIL D: a change to this budget needs a safety review.
+
 ```xml tyr
 <tyr-field name="key">SW-BRK-1</tyr-field>
 <tyr-link type="refines" target="7712bd70-d5e9-4d9f-92a2-e1c40e5490e6"/>

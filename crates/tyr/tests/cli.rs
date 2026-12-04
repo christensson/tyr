@@ -769,7 +769,8 @@ fn stats_load_time() {
 
 /// <tyr-item id="9ec73485-99ed-469d-9279-b2e216fffadf" type="integrationtest">
 /// `check --strict` reports items without a title and requirements without one of their
-/// type's required words; without `--strict` the same project is ok.
+/// type's required words, not counting words in an alert; without `--strict` the same
+/// project is ok.
 /// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"/>
 /// </tyr-item>
 #[test]
@@ -815,6 +816,22 @@ fn check_strict_wording() {
     let text = tyr(d.path(), &["check", "--strict"]).stdout;
     assert!(
         text.contains("the text has none of the words shall, must"),
+        "{text}"
+    );
+    assert!(!text.contains("alert do not count"), "{text}");
+
+    // A required word only in a note does not count, and the message says why.
+    let t = std::fs::read_to_string(&f).unwrap().replacen(
+        "within 10 ms.\n",
+        "within 10 ms.\n\n> [!NOTE]\n> The actuator shall be fast.\n",
+        1,
+    );
+    std::fs::write(&f, t).unwrap();
+    let text = tyr(d.path(), &["check", "--strict"]).stdout;
+    assert!(
+        text.contains(
+            "shall, must (required_words of sw_req) (words in a note or other alert do not count)"
+        ),
         "{text}"
     );
 }
@@ -949,7 +966,7 @@ fn editor_from_user_config() {
     let file = d.path().join("requirements/software/brake-sw.md");
     assert_eq!(
         std::fs::read_to_string(&log).unwrap(),
-        format!("{} +29 c1\n", file.display())
+        format!("{} +32 c1\n", file.display())
     );
     assert!(out.contains("ok: 3 items"), "{out}");
 
@@ -1371,7 +1388,7 @@ fn diff_with_git() {
     let out = &r.stdout;
     assert!(out.contains("before ") && out.contains("Second\n"), "{out}");
     assert!(out.contains("~ status: approved → review"), "{out}");
-    assert!(out.contains("@@ -1,3 +1,4 @@"), "{out}");
+    assert!(out.contains("@@ -1,6 +1,7 @@"), "{out}");
     assert!(
         out.contains("\n-The brake controller shall apply the brakes when the driver presses")
             && out.contains("\n+The brake controller shall apply the brakes\n+within 100 ms"),
@@ -1594,7 +1611,7 @@ fn log_with_diffs() {
     assert!(!third.contains("│ text"), "{third}");
     let second = out.split("━━ ").nth(3).unwrap();
     assert!(
-        second.contains("\n  │ text\n  │ @@ -1,3 +1,3 @@\n")
+        second.contains("\n  │ text\n  │ @@ -1,6 +1,6 @@\n")
             && second.contains("\n  │ -The brake controller shall apply the brakes when")
             && second.contains("\n  │ +The brake controller shall apply the brakes as soon as"),
         "{second}"
@@ -2105,9 +2122,9 @@ fn examples_check_clean() {
     // The Markdown specification: one requirement per feature, each refining MD-0.
     let md = root.join("markdown");
     let j = tyr(&md, &["list", "--format", "json"]).json();
-    assert_eq!(j["items"].as_array().unwrap().len(), 13);
+    assert_eq!(j["items"].as_array().unwrap().len(), 14);
     let r = tyr(&md, &["trace", "MD-0", "--down"]);
-    assert_eq!(r.stdout.matches("refines ←").count(), 12, "{}", r.stdout);
+    assert_eq!(r.stdout.matches("refines ←").count(), 13, "{}", r.stdout);
 }
 
 /// <tyr-item id="e6e1ab1e-94fb-45a2-9c3e-3dce418b8edb" type="integrationtest">
@@ -3193,4 +3210,29 @@ fn reading_across_projects() {
         ),
         before
     );
+}
+
+/// <tyr-item id="7f3a80c5-e3aa-4267-89a5-321d387b5496" type="integrationtest">
+/// `tyr show --rendered` draws the alerts of the Markdown example by their labels, without
+/// the `[!TYPE]` markers, and the GitLab form with a lower-case type and a title.
+/// <tyr-link type="verifies" target="6aa6b00d-7adb-4937-ba28-cf19c78fad6d"/>
+/// </tyr-item>
+#[test]
+fn show_renders_alerts() {
+    if cfg!(not(feature = "tui")) {
+        return;
+    }
+    let md = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/markdown");
+    let r = tyr(&md, &["show", "MD-13", "--rendered"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let out = &r.stdout;
+    for label in ["Note", "Tip", "Important", "Warning", "Caution"] {
+        assert!(out.contains(&format!("    ▎ {label}\n")), "{label}: {out}");
+    }
+    assert!(out.contains("    ▎ Warning: Safety review\n"), "{out}");
+    assert!(
+        out.contains("    ▎ • a review by the safety manager;"),
+        "{out}"
+    );
+    assert!(!out.contains("[!"), "{out}");
 }

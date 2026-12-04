@@ -11,6 +11,9 @@ as `<tyr-item>` nodes; see the repository README.
 
 The brake controller shall apply the brakes when the driver presses the brake pedal.
 
+> [!note]
+> Rationale: drivers expect the car to slow down as soon as the pedal moves.
+
 ```xml tyr
 <tyr-field name="key">SYS-BRK-1</tyr-field>
 <tyr-field name="standard">ISO 26262 functional safety <https://en.wikipedia.org/wiki/ISO_26262></tyr-field>

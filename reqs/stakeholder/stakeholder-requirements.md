@@ -191,7 +191,7 @@ As a team member with a large repository, I need to see how long the tool takes 
 
 ### Requirements worded as obligations
 
-As a quality engineer, I need the tool to flag requirements that are not worded as obligations (no shall, should or must, or no title), with the words configurable per item type, so that vague statements are found before review and the check can gate CI.
+As a quality engineer, I need the tool to flag requirements that are not worded as obligations (no shall, should or must, or no title), with the words configurable per item type, and the obligation stated in the requirement's own text, not only in a note or warning beside it, so that vague statements are found before review and the check can gate CI.
 
 ```xml tyr
 <tyr-field name="key">STK-15</tyr-field>
@@ -377,5 +377,18 @@ As an engineer working with an editor, version control and AI agents on the same
 
 ```xml tyr
 <tyr-field name="key">STK-29</tyr-field>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fc8860fa-29bc-4b25-a43d-0899e019d18e" type="stakeholder-req" priority="should">
+```
+
+### Requirement text reads alike in tyr and on the code host
+
+As a requirements engineer, I need the Markdown that GitHub and GitLab show, such as tables, task lists, alerts, footnotes and links, to read the same in tyr, so that a requirement written once reads alike wherever it is reviewed, and notes and warnings stand apart from the obligation.
+
+```xml tyr
+<tyr-field name="key">STK-30</tyr-field>
 </tyr-item>
 ```
