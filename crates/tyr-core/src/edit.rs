@@ -862,47 +862,81 @@ pub fn add_link_to(
             crate::scan::short_id(from_id)
         );
     }
-    // Write in the item's own style, so that an edit never mixes styles in an item.
+    let tag = link_tag_to(link_type, target, project);
+    // In a Markdown tag block, into the close tag's block; elsewhere after the last link.
+    let fenced = doc.layout.markdown && doc.block_at(close.start).is_some();
+    let place = match it.links.iter().max_by_key(|l| l.span.end) {
+        Some(l) if !fenced => Place::After(l.span.clone()),
+        _ => Place::Close,
+    };
+    let out = insert_node(&doc, it, &tag, place);
+    finish_link(model, path, &doc, out, from_id, link_type, target)
+}
+
+/// Where a new node goes among an item's nodes.
+enum Place {
+    /// On the line after this node, when it ends its line.
+    After(Range<usize>),
+    /// On the line before this node, when it starts its line.
+    Before(Range<usize>),
+    /// Above the item's close tag.
+    Close,
+}
+
+/// The file's text with node `tag` (a `<tyr-link>` or `<tyr-field>`) added to item `it`
+/// at `place`, written in the item's own style, so that an edit never mixes styles in an
+/// item. A place that does not fit the layout falls back to above the close tag.
+fn insert_node(doc: &Doc, it: &crate::parse::RawItem, tag: &str, place: Place) -> String {
+    let close = it.close.clone().expect("checked by the caller");
     let nl = doc.nl;
     let mut out = doc.text.clone();
+    let visible = doc.layout.markdown && doc.text[..close.start].ends_with('`');
+    let shown = if visible {
+        code_span(tag)
+    } else {
+        tag.to_string()
+    };
+    match place {
+        Place::After(span) => {
+            let le = doc.line_end(span.end);
+            if doc.scan_view[span.end..le].trim().is_empty() {
+                let (ls, first) = doc.line_info(span.start);
+                let prefix = doc.prefix(ls, first);
+                // Visible tags are separated by a blank line.
+                let blank = if visible {
+                    format!("{nl}{}", prefix.trim_end())
+                } else {
+                    String::new()
+                };
+                out.insert_str(le, &format!("{blank}{nl}{prefix}{shown}"));
+                return out;
+            }
+        }
+        Place::Before(span) => {
+            let (ls, first) = doc.line_info(span.start);
+            if first == span.start {
+                let prefix = doc.prefix(ls, first);
+                let blank = if visible {
+                    format!("{}{nl}", prefix.trim_end())
+                } else {
+                    String::new()
+                };
+                out.insert_str(ls, &format!("{prefix}{shown}{nl}{blank}"));
+                return out;
+            }
+        }
+        Place::Close => {}
+    }
     if doc.layout.markdown && doc.block_at(close.start).is_some() {
         // In the close tag's tag block, on the line before it.
         let (ls, first) = doc.line_info(close.start);
         let indent = doc.prefix(ls, first);
-        out.insert_str(
-            close.start,
-            &format!("{}{nl}{indent}", link_tag_to(link_type, target, project)),
-        );
-        return finish_link(model, path, &doc, out, from_id, link_type, target);
+        out.insert_str(close.start, &format!("{tag}{nl}{indent}"));
+        return out;
     }
-    let visible = doc.layout.markdown && doc.text[..close.start].ends_with('`');
-    let tag = if visible {
-        code_span(&link_tag_to(link_type, target, project))
-    } else {
-        link_tag_to(link_type, target, project)
-    };
-    // 1. After the last existing link, when it sits alone at the end of its line.
-    let last_link = it.links.iter().max_by_key(|l| l.span.end);
-    let after_last = last_link.and_then(|l| {
-        let le = doc.line_end(l.span.end);
-        let (ls, first) = doc.line_info(l.span.start);
-        doc.scan_view[l.span.end..le]
-            .trim()
-            .is_empty()
-            .then(|| (le, doc.prefix(ls, first)))
-    });
     let (ls, first) = doc.line_info(close.start);
-    if let Some((le, prefix)) = after_last {
-        // Visible tags are separated by a blank line.
-        let blank = if visible {
-            format!("{nl}{}", prefix.trim_end())
-        } else {
-            String::new()
-        };
-        let insert = format!("{blank}{nl}{prefix}{tag}");
-        out.insert_str(le, &insert);
-    } else if first == close.start {
-        // 2. Above the close tag. Code-span tags go before any blank lines that precede it,
+    if first == close.start {
+        // Above the close tag. Code-span tags go before any blank lines that precede it,
         // so the blank line that sets `</tyr-item>` apart is kept; plain Markdown tags join
         // the close tag, as new items write them.
         let prefix = doc.prefix(ls, first);
@@ -926,7 +960,7 @@ pub fn add_link_to(
             }
         }
         insert.push_str(&prefix);
-        insert.push_str(&tag);
+        insert.push_str(&shown);
         insert.push_str(nl);
         if at == ls && visible {
             // No blank line before `</tyr-item>` yet: add one.
@@ -934,11 +968,11 @@ pub fn add_link_to(
         }
         out.insert_str(at, &insert);
     } else {
-        // 3. Text before the close tag on the same line: break the line.
+        // Text before the close tag on the same line: break the line.
         let prefix = doc.prefix_at(it.open.start);
-        out.insert_str(close.start, &format!("{nl}{prefix}{tag}{nl}{prefix}"));
+        out.insert_str(close.start, &format!("{nl}{prefix}{shown}{nl}{prefix}"));
     }
-    finish_link(model, path, &doc, out, from_id, link_type, target)
+    out
 }
 
 /// Check that the new link parses back, then write.
@@ -1428,6 +1462,153 @@ pub fn set_obsolete(model: &Model, path: &Path, id: &str, obsolete: bool) -> Res
         bail!(
             Internal,
             "marking {id} obsolete would change {} unexpectedly",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(true)
+}
+
+/// The text with node or attribute `span` removed: the whole line(s) when it stands alone
+/// on them, else just the span.
+fn remove_node(doc: &Doc, out: &mut String, span: Range<usize>) {
+    let (ls, first) = doc.line_info(span.start);
+    let le = doc.line_end(span.end);
+    if first == span.start && doc.scan_view[span.end..le].trim().is_empty() {
+        let end = if le < out.len() { le + 1 } else { le };
+        out.replace_range(ls..end, "");
+        if doc.layout.markdown {
+            collapse_blank_lines(out, ls);
+        }
+    } else {
+        out.replace_range(span, "");
+    }
+}
+
+/// Set field `name` of item `id` to `value`, or remove the field (`None`). A field written as
+/// an attribute stays one, and one written as a `<tyr-field>` node stays a node; a new field
+/// is written as a node when `node` is true (the model's `show`), else as an attribute.
+/// Everything else in the file stays byte for byte. Returns false when nothing changed.
+pub fn set_field(
+    model: &Model,
+    path: &Path,
+    id: &str,
+    name: &str,
+    value: Option<&str>,
+    node: bool,
+) -> Result<bool> {
+    if value.is_some_and(|v| v.contains(['\n', '\r'])) {
+        bail!(InvalidInput, "a field value is one line");
+    }
+    let doc = Doc::load(model, path)?;
+    let raw = doc.item(id)?;
+    let open = raw.open.clone();
+    let (attrs, _) = crate::parse::attr_spans(&doc.scan_view, open.clone()).ok_or_else(|| {
+        err!(
+            Internal,
+            "internal error: cannot read the opening tag of {}",
+            crate::scan::short_id(id)
+        )
+    })?;
+    let attr = attrs.iter().find(|a| a.name == name);
+    let field = raw.fields.iter().find(|f| f.name.as_deref() == Some(name));
+    let current = raw
+        .attr(name)
+        .map(str::to_string)
+        .or_else(|| field.map(|f| f.value.trim().to_string()));
+    if current.as_deref() == value {
+        return Ok(false);
+    }
+    // A value that would not read back as text in a node goes in its value attribute.
+    let node_tag = |v: &str| {
+        if v.contains(['<', '&']) {
+            format!(
+                "<tyr-field name=\"{}\" value=\"{}\"/>",
+                escape_attr(name),
+                escape_attr(v)
+            )
+        } else {
+            format!("<tyr-field name=\"{}\">{v}</tyr-field>", escape_attr(name))
+        }
+    };
+    let wrapped = doc.text[open.clone()].contains('\n');
+    let mut out = doc.text.clone();
+    let mut tag_changed = false;
+    match (attr, field, value) {
+        (Some(a), _, Some(v)) => {
+            out.replace_range(a.span.clone(), &format!("{name}=\"{}\"", escape_attr(v)));
+            tag_changed = true;
+        }
+        (Some(a), _, None) => {
+            // With the whitespace before it, which in a wrapped tag holds a line break and
+            // the comment marker of its line (blank in the scan view).
+            let start = doc.scan_view[..a.span.start].trim_end().len();
+            out.replace_range(start..a.span.end, "");
+            tag_changed = true;
+        }
+        (None, Some(f), Some(v)) => out.replace_range(f.span.clone(), &node_tag(v)),
+        (None, Some(f), None) => remove_node(&doc, &mut out, f.span.clone()),
+        (None, None, None) => return Ok(false),
+        (None, None, Some(v)) if node => {
+            if raw.close.as_ref().is_none_or(|c| c.start == c.end) {
+                bail!(
+                    NotAllowed,
+                    "item {} has no body to hold <tyr-field>; give it </tyr-item> first",
+                    crate::scan::short_id(id)
+                );
+            }
+            // After the other fields, else before the links, else above the close tag.
+            let named = raw.fields.iter().max_by_key(|f| f.span.end);
+            let place = match (named, raw.links.iter().min_by_key(|l| l.span.start)) {
+                (Some(f), _) => Place::After(f.span.clone()),
+                (None, Some(l)) => Place::Before(l.span.clone()),
+                (None, None) => Place::Close,
+            };
+            out = insert_node(&doc, raw, &node_tag(v), place);
+        }
+        (None, None, Some(v)) => {
+            // After the last attribute: on a line of its own in a wrapped tag.
+            let at = attrs
+                .last()
+                .map_or(open.start + "<tyr-item".len(), |a| a.span.end);
+            let text = format!("{name}=\"{}\"", escape_attr(v));
+            let insert = if wrapped {
+                format!(
+                    "{}{}  {text}",
+                    doc.nl,
+                    doc.lines().continuation_prefix(open.start)
+                )
+            } else {
+                format!(" {text}")
+            };
+            out.insert_str(at, &insert);
+            tag_changed = true;
+        }
+    }
+    // With a line width, a changed open tag is laid out again, as `obsolete` does.
+    if tag_changed && let Some(width) = doc.line_width {
+        let grown = Doc::from_text(model, path, out.clone())?;
+        let raw = grown.item(id)?;
+        if let Some((r, t)) = grown
+            .lines()
+            .layout_edit(raw.open.clone(), width, grown.nl, true)
+        {
+            out.replace_range(r, &t);
+        }
+    }
+    let check = Doc::from_text(model, path, out.clone())?;
+    let back = check.item(id)?;
+    let now = back.attr(name).map(str::to_string).or_else(|| {
+        back.fields
+            .iter()
+            .find(|f| f.name.as_deref() == Some(name))
+            .map(|f| f.value.trim().to_string())
+    });
+    if now.as_deref() != value || check.parsed.items.len() != doc.parsed.items.len() {
+        bail!(
+            Internal,
+            "setting field '{name}' of {} would change {} unexpectedly",
+            crate::scan::short_id(id),
             path.display()
         );
     }

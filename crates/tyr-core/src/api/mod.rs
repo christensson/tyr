@@ -17,6 +17,7 @@ pub mod obsolete;
 pub mod ops;
 pub mod projects;
 pub mod scope;
+pub mod set;
 pub mod stats;
 
 use std::path::{Path, PathBuf};

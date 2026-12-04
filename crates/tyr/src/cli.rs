@@ -325,6 +325,20 @@ pub enum Command {
         args: Vec<String>,
     },
 
+    /// Change fields of an item: NAME=VALUE, an empty value removes the field.
+    ///
+    /// Values are checked against the model before anything is written; the field keeps
+    /// the way it is written, and the rest of the file stays as it is.
+    #[command(after_help = SET_HELP)]
+    Set {
+        /// Item id, unique id prefix, or unique field value.
+        #[arg(add = ArgValueCompleter::new(complete::items))]
+        item: String,
+        /// NAME=VALUE (repeatable in one call).
+        #[arg(required = true, value_name = "NAME=VALUE")]
+        fields: Vec<String>,
+    },
+
     /// Mark an item obsolete: kept with its id, key and links, but left out of listings,
     /// stats and coverage by default, and still checked.
     Obsolete {
@@ -441,6 +455,14 @@ Examples:
   tyr impact --base v1.0 --head v1.1 reqs/
 
 Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
+
+const SET_HELP: &str = "\
+Examples:
+  tyr set REQ-BRK-10 status=approved
+  tyr set REQ-BRK-10 asil=B owner=ann
+  tyr set REQ-BRK-10 owner=               remove the field (unless it is required)
+
+`id`, `type` and `obsolete` are not fields; retire an item with `tyr obsolete`.";
 
 const LOG_HELP: &str = "\
 With -p each commit is a rule across the screen, and what it changed stands below it

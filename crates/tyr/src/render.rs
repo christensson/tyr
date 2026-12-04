@@ -11,6 +11,7 @@ use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
 use tyr_core::api::projects::{ProjectsResult, Role};
+use tyr_core::api::set::SetResult;
 use tyr_core::api::stats::StatsResult;
 use tyr_core::diagnostic::Severity;
 use tyr_core::graph::value_text;
@@ -306,6 +307,26 @@ impl LinkText for LinkResult {
             s.link(&self.link_types.join(",")),
             self.to.one_line(s)
         )
+    }
+}
+
+impl Text for SetResult {
+    fn text(&self, s: &Styles) -> String {
+        if self.changed.is_empty() {
+            return format!("unchanged: {}\n", self.item.one_line(s));
+        }
+        let mut out = format!("changed: {}\n", self.item.one_line(s));
+        for c in &self.changed {
+            let line = match (&c.old, &c.new) {
+                (Some(o), Some(n)) => format!("  {}: {} → {}", c.name, s.dim(o), s.ok(n)),
+                (None, Some(n)) => format!("  {}: {}", c.name, s.ok(&format!("+ {n}"))),
+                (Some(o), None) => format!("  {}: {}", c.name, s.err(&format!("- {o} (removed)"))),
+                (None, None) => continue,
+            };
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out
     }
 }
 

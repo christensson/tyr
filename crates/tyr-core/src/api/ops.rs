@@ -19,6 +19,7 @@ use super::link::{LinkArgs, LinkResult};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
 use super::obsolete::{ObsoleteArgs, ObsoleteResult};
 use super::projects::{ProjectsArgs, ProjectsResult};
+use super::set::{SetArgs, SetResult};
 use super::stats::{StatsArgs, StatsResult};
 use super::{API_VERSION, Access, Workspace};
 use crate::{Context, ErrorKind, Result, bail};
@@ -88,6 +89,7 @@ pub enum Output {
     Impact(ImpactResult),
     Log(LogResult),
     Diff(DiffResult),
+    Set(SetResult),
     Create(CreateResult),
     Link(LinkResult),
     Unlink(LinkResult),
@@ -108,6 +110,7 @@ impl Output {
             Output::Impact(r) => j(r),
             Output::Log(r) => j(r),
             Output::Diff(r) => j(r),
+            Output::Set(r) => j(r),
             Output::Create(r) => j(r),
             Output::Link(r) | Output::Unlink(r) => j(r),
             Output::Obsolete(r) => j(r),
@@ -260,6 +263,15 @@ pub fn operations() -> Vec<Operation> {
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateResult>,
             run: |ws, a| Ok(Output::Create(create::run(ws, &args(a)?)?)),
+        },
+        Operation {
+            name: "set",
+            title: "Set fields",
+            description: "Change fields of an item: `fields` holds name=value pairs, and an empty value removes the field. Each value is checked against the model (enumerated values, patterns, numbers, uniqueness) before anything is written, and a required field cannot be removed. A field written as an attribute stays one, a <tyr-field> stays one, and a new field is written as the model's `show` says; the rest of the file is kept byte for byte. `id`, `type` and `obsolete` are not fields (use `obsolete` to retire an item).",
+            kind: Kind::Write,
+            args_schema: schema::<SetArgs>,
+            result_schema: schema::<SetResult>,
+            run: |ws, a| Ok(Output::Set(super::set::run(ws, &args(a)?)?)),
         },
         Operation {
             name: "link",
@@ -418,6 +430,7 @@ mod tests {
         let args = |name: &str| match name {
             "create" => json!({"type": "test", "file": "tests/test_x.py", "title": "X"}),
             "link" | "unlink" => json!({"from": "SW-BRK-1", "to": "SYS-BRK-2"}),
+            "set" => json!({"item": "SW-BRK-1", "fields": ["status=draft"]}),
             "show" | "trace" | "log" | "diff" | "obsolete" => json!({"item": "SW-BRK-1"}),
             _ => json!({}),
         };
@@ -444,7 +457,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(writes, 5);
+        assert_eq!(writes, 6);
         // The library functions check too, not only the registry.
         let l = link::LinkArgs {
             from: "SW-BRK-1".into(),

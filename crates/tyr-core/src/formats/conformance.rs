@@ -37,6 +37,7 @@ items:
       - {name: status, type: string}
       - {name: asil, type: string}
       - {name: owner, type: string}
+      - {name: note, type: string, show: true}
 links:
   - name: implements
     from: impl
@@ -175,12 +176,13 @@ fn op(dir: &Path, name: &str, args: Value) -> crate::Result<Value> {
 /// <tyr-item id="d12c20bf-0023-46f5-875b-906fb1a4b49c" type="unittest">
 /// In every format and every comment style it offers, create, link, unlink and id
 /// assignment round-trip: the new item is written in the style, its text has no comment
-/// markers, the file parses back, unlink after link restores it byte for byte, and CRLF is
-/// kept.
+/// markers, the file parses back, unlink after link restores it byte for byte, fields set,
+/// changed and removed again restore it too, and CRLF is kept.
 /// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"/>
 /// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"/>
 /// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
 /// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"/>
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"/>
 /// </tyr-item>
 #[test]
 fn edits_round_trip_in_every_format() {
@@ -205,8 +207,10 @@ fn edits_round_trip_in_every_format() {
 
 /// <tyr-item id="09a4d77a-6b1d-4b03-808e-33c5e4ecc487" type="unittest">
 /// In Markdown, with `tags: fenced` and `tags: hidden`, create, create after, unlink and link
-/// round-trip with CRLF kept, write the tags in the model's style, and leave `check` clean.
+/// round-trip with CRLF kept, write the tags in the model's style, and leave `check` clean;
+/// so do fields set as attributes and as nodes, changed and removed.
 /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"/>
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"/>
 /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
 /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
 /// </tyr-item>
@@ -268,6 +272,7 @@ fn markdown_edits_round_trip_in_both_tag_styles() {
         assert_eq!(check["ok"], true, "{style}: {check}");
         assert_eq!(check["warnings"], 0, "{style}: {check}");
         std::fs::write(&path, &after_create).unwrap();
+        set_fields_round_trip(dir, style, &path, &id, &after_create);
         let show = op(dir, "show", json!({"item": id})).unwrap();
         assert_eq!(show["title"], "T", "{style}: {after_create}");
         assert!(
@@ -403,6 +408,54 @@ fn wrapped_tags_in_every_format() {
 }
 
 fn round_trip(dir: &Path, what: &str, f: &dyn Format, ext: &str, style: &CommentStyle) {
+    round_trip_inner(dir, what, f, ext, style)
+}
+
+/// `set` in the item `id` of `path` (which holds `before`): an attribute changed, added and
+/// removed, and a `<tyr-field>` node added beside the links, changed, and removed; each
+/// field reads back, and removing what was added gives back the file byte for byte.
+fn set_fields_round_trip(dir: &Path, what: &str, path: &Path, id: &str, before: &str) {
+    let set = |fields: &[&str]| {
+        op(dir, "set", json!({"item": id, "fields": fields}))
+            .unwrap_or_else(|e| panic!("{what}: {e}"))
+    };
+    let field = |name: &str| {
+        let show = op(dir, "show", json!({"item": id})).unwrap();
+        show["fields"][name].as_str().map(str::to_string)
+    };
+    let r = set(&["owner=ann", "note=hello there"]);
+    assert_eq!(r["changed"].as_array().unwrap().len(), 2, "{what}: {r}");
+    assert_eq!(field("owner").as_deref(), Some("ann"), "{what}");
+    assert_eq!(field("note").as_deref(), Some("hello there"), "{what}");
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(
+        text.contains("owner=\"ann\""),
+        "{what}: an attribute: {text}"
+    );
+    assert!(
+        text.contains("<tyr-field name=\"note\">hello there</tyr-field>"),
+        "{what}: a node: {text}"
+    );
+    assert!(
+        !text.replace("\r\n", "").contains('\n'),
+        "{what}: CRLF kept"
+    );
+    let check = op(dir, "check", json!({})).unwrap();
+    assert_eq!(check["ok"], true, "{what}: {check}");
+    set(&["owner=bob", "note=a < b & c"]);
+    assert_eq!(field("owner").as_deref(), Some("bob"), "{what}");
+    assert_eq!(field("note").as_deref(), Some("a < b & c"), "{what}");
+    let r = set(&["owner=bob"]);
+    assert_eq!(
+        r["changed"].as_array().unwrap().len(),
+        0,
+        "{what}: unchanged"
+    );
+    set(&["owner=", "note="]);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), before, "{what}");
+}
+
+fn round_trip_inner(dir: &Path, what: &str, f: &dyn Format, ext: &str, style: &CommentStyle) {
     let req = op(
         dir,
         "create",
@@ -462,6 +515,7 @@ fn round_trip(dir: &Path, what: &str, f: &dyn Format, ext: &str, style: &Comment
     let check = op(dir, "check", json!({})).unwrap();
     assert_eq!(check["ok"], true, "{what}: {check}");
     std::fs::write(&path, &after_create).unwrap();
+    set_fields_round_trip(dir, what, &path, &id, &after_create);
 
     let unlink = json!({"from": id, "to": req});
     op(dir, "unlink", unlink.clone()).unwrap();

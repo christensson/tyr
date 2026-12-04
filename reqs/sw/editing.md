@@ -143,3 +143,18 @@ When a file type sets `line_width`, tyr shall write an opening tag that would be
 </tyr-item>
 ```
 
+
+```xml tyr
+<tyr-item id="24deb66e-6331-467f-a6a2-a973afb88a1d" type="sw-req" status="implemented">
+```
+
+### Change fields
+
+The `set` operation, `tyr set ITEM NAME=VALUE…` and the MCP tool `tyr_set` shall change fields of an item; an empty value shall remove the field. Every value shall be checked against the model before anything is written: the field must belong to the item's type, its value must suit the field's type, a unique field's value must not be used by another item, and a required field cannot be removed. `id`, `type` and `obsolete` shall be refused with what to do instead. A field written as an attribute shall stay an attribute and one written as a `<tyr-field>` node shall stay a node; a new field shall be written as a node when the model's `show` says so (after the other field nodes, else before the links, else above the close tag), otherwise as an attribute. A value holding `<` or `&` shall be written so that it reads back. The rest of the file shall stay byte for byte, line endings included, and removing a field that was added shall give back the file as it was. The result shall list each field that changed with its old and new value.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-5</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+<tyr-link type="refines" target="d3b1b04c-5c19-47d1-92fd-4309759e8c53"/>
+</tyr-item>
+```

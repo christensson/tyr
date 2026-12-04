@@ -587,7 +587,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 15);
+    assert_eq!(ops.len(), 16);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -1743,6 +1743,84 @@ fn logo_above_help() {
     let r = tyr_env(p, &["nope"], &utf8);
     assert_eq!(r.code, 2);
     assert!(!r.stderr.contains('╱'), "{}", r.stderr);
+}
+
+/// <tyr-item id="e3ce78cc-7724-4143-bbea-a0ea601c62ce" type="integrationtest">
+/// `tyr set` changes, adds and removes fields as attributes and as `<tyr-field>` nodes,
+/// keeps the rest of the file, refuses what the model does not allow without writing
+/// anything, and reports in text and JSON.
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"/>
+/// </tyr-item>
+#[test]
+fn set_fields() {
+    let d = example();
+    let p = d.path();
+    let sw = "requirements/software/brake-sw.md";
+    let before = read(p, sw);
+    let r = tyr(p, &["set", "SW-BRK-1", "status=review", "latency_ms=12"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("changed: SW-BRK-1 "), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("status: approved → review"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("latency_ms: 10 → 12"), "{}", r.stdout);
+    let after = read(p, sw);
+    assert!(
+        after.contains(r#"asil="D" status="review" latency_ms="12">"#),
+        "{after}"
+    );
+    // Only that line changed.
+    let changed: Vec<(&str, &str)> = before
+        .lines()
+        .zip(after.lines())
+        .filter(|(a, b)| a != b)
+        .collect();
+    assert_eq!(changed.len(), 1, "{changed:?}");
+
+    // The key is a field node and stays one.
+    let r = tyr(p, &["set", "SW-BRK-1", "key=SW-BRK-9"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, sw).contains("<tyr-field name=\"key\">SW-BRK-9</tyr-field>"));
+    let r = tyr(p, &["show", "SW-BRK-9"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    // Removed and added back; the same value again is no change.
+    tyr(p, &["set", "SW-BRK-9", "latency_ms="]);
+    assert!(!read(p, sw).contains("latency_ms"));
+    let r = tyr(p, &["set", "SW-BRK-9", "status=review"]);
+    assert!(r.stdout.starts_with("unchanged: "), "{}", r.stdout);
+    let j = tyr(p, &["set", "SW-BRK-9", "latency_ms=5", "--format", "json"]).json();
+    assert_eq!(j["changed"][0]["name"], "latency_ms");
+    assert!(j["changed"][0].get("old").is_none());
+    assert_eq!(j["changed"][0]["new"], "5");
+    assert_eq!(tyr(p, &["check"]).code, 0);
+
+    // Refused, and nothing written.
+    let now = read(p, sw);
+    for (args, msg) in [
+        (
+            &["set", "SW-BRK-9", "status=nope"][..],
+            "not one of the allowed values",
+        ),
+        (&["set", "SW-BRK-9", "key=SW-BRK-2"], "must be unique"),
+        (&["set", "SW-BRK-9", "asil="], "required"),
+        (&["set", "SW-BRK-9", "colour=red"], "has no field 'colour'"),
+        (&["set", "SW-BRK-9", "obsolete=true"], "tyr obsolete"),
+        (&["set", "SW-BRK-9", "type=sys_req"], "not a field"),
+        (&["set", "SW-BRK-9", "latency_ms=-1"], "latency_ms"),
+        (&["set", "SW-BRK-9", "status"], "name=value"),
+        (&["set", "SW-BRK-9", "status=draft", "asil=X"], "asil"),
+        (
+            &["set", "CUS-BRK-1", "priority=must"],
+            "tyr/brake-customer-reqs",
+        ),
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
+    }
+    assert_eq!(read(p, sw), now, "nothing written");
 }
 
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">

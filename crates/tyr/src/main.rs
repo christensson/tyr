@@ -393,6 +393,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = list::trace(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
+        Command::Set { item, fields } => {
+            let r = set::run(ws, &set::SetArgs { item, fields })?;
+            emit(f, &r, |s| r.text(s))?;
+        }
         Command::Obsolete { item, undo } => {
             let r = obsolete::run(ws, &obsolete::ObsoleteArgs { item, undo })?;
             emit(f, &r, |s| r.text(s))?;

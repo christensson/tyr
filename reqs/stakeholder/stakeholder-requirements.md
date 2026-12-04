@@ -288,3 +288,16 @@ As a requirements engineer, I need the tasks I do every day to be found in the t
 <tyr-field name="key">STK-22</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="19551f03-399d-4247-a5e6-be23e42b53fc" type="stakeholder-req" priority="should">
+```
+
+### Maintain items without an editor
+
+As a requirements author, I need to change a field such as an item's status, remove a link and retire an item from tyr itself, with the model enforced and the rest of the file untouched, so that routine maintenance does not need an editor and cannot break the file.
+
+```xml tyr
+<tyr-field name="key">STK-24</tyr-field>
+</tyr-item>
+```
