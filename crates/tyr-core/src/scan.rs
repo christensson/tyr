@@ -21,6 +21,10 @@ pub struct Link {
     /// The id of the project the target is in (`project="…"`); `None` for this project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// The fingerprint of the target as last reviewed (`reviewed="sha256:…"`), for links
+    /// of a reviewed type (see [`crate::review`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewed: Option<String>,
     #[serde(skip)]
     pub line: usize,
     #[serde(skip)]
@@ -243,6 +247,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                         .as_ref()
                         .map(|p| p.trim().to_string())
                         .filter(|p| !p.is_empty()),
+                    reviewed: l.reviewed.as_ref().map(|r| r.trim().to_string()),
                     line: ll,
                     col: lc,
                 }),

@@ -1,6 +1,7 @@
-# ADR 0006: Suspect links (proposed, not built)
+# ADR 0006: Suspect links
 
-Status: proposed (2026-12). Nothing of this is built yet. New features must keep it possible.
+Status: accepted (2026-12), being built: the model settings, the fingerprint and the
+checks are in; `tyr review` and the views follow.
 
 ## Context
 
@@ -9,23 +10,30 @@ review behind it. When an upstream item's text changes, every link to it must be
 again: the downstream item may no longer satisfy the changed requirement. Tools mark such
 links as *suspect* until someone confirms them.
 
-## Decision (intended design)
+## Decision
 
-- A link records what its author reviewed: a fingerprint of the target's text,
-  `<tyr-link type="refines" target="…" reviewed="sha256:…"/>`. The fingerprint is a hash of
-  the target's cleaned text (`formats::clean_block` output, which ignores comment markers,
-  indentation and line endings) and its field values, so that reformatting does not make
-  links suspect.
-- `tyr check` reports a link whose target's fingerprint differs as `suspect-link` (a
-  warning; projects can make it an error in CI). Links without a fingerprint are not
-  suspect, so existing projects are unaffected until they opt in.
-- `tyr link --review FROM [LINKTYPE] TO` (and a TUI action) refreshes the fingerprint after
-  a review. `tyr create` and `tyr link` write a fingerprint when the model asks for it
-  (a per-link-type `review: true`).
+- Opt-in per link type: `review: true` on a link type in the model is the whole switch.
+  Without it nothing is checked, shown or written, and a `reviewed` attribute in a file is
+  kept and ignored.
+- A link records what its author reviewed: a fingerprint of the target,
+  `<tyr-link type="refines" target="…" reviewed="sha256:…"/>`: the first 16 hex digits of
+  a SHA-256 over the target's cleaned text (`formats::clean_block` output, which ignores
+  comment markers, indentation and line endings) and its field values in name order, so
+  that reformatting does not make links suspect. A field marked `suspect: false` in the
+  target's own model (such as a status) is left out. A longer fingerprint written by
+  another tool is compared by its first digits.
+- `tyr check` reports a link of a reviewed type whose target's fingerprint differs as
+  `suspect-link`, and one without a fingerprint as `unreviewed-link` (both warnings;
+  `--strict` makes CI fail on them). `check --fix` never writes a fingerprint: one asserts
+  that someone looked.
+- `tyr review ITEM|PATH… [--link TYPE] [--to ITEM]` (and a TUI action) writes the
+  current fingerprint after a review; `tyr review --list` lists what needs review. `tyr
+  create` and `tyr link` write a fingerprint for a reviewed type. (Chosen over `tyr link
+  --review`, which has no bulk form for adopting the feature.)
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the
   reporting half of this design and works without fingerprints.
 
-## Constraints on other features, kept now
+## Constraints on other features
 
 - Edits keep attributes tyr does not know, on every tag, byte for byte (SW-EDIT-2, tested
   in `edit.rs`). A fingerprint added by a later version or another tool survives.
@@ -44,6 +52,7 @@ links as *suspect* until someone confirms them.
 
 ## Consequences
 
-- When built, suspect links need no change to the file format beyond one attribute, and no
-  storage outside the files.
-- Until then, `tyr impact` covers "what does this change affect" for projects in git.
+- Suspect links need no change to the file format beyond one attribute, and no storage
+  outside the files.
+- `tyr impact` still covers "what does this change affect" for projects in git; suspect
+  links cover "what has not been confirmed since", with or without version control.

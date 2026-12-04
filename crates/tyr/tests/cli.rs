@@ -3633,6 +3633,103 @@ fn doc_command() {
     );
 }
 
+/// <tyr-item id="b0b60c0a-f0ee-4c63-95cc-7570af8b945e" type="integrationtest">
+/// Reviewed links are opt-in: without `review: true` a `reviewed` attribute is ignored and
+/// nothing is reported; with it, a link without a fingerprint is `unreviewed-link`, one
+/// whose fingerprint does not match `suspect-link`, a value that is no fingerprint a
+/// malformed tag, links of other types and from obsolete items are left alone, `tyr
+/// model` shows the settings, and `check --fix` writes no fingerprint.
+/// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
+/// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
+/// </tyr-item>
+#[test]
+fn review_checks() {
+    let d = example();
+    let p = d.path();
+    let sw = "requirements/software/brake-sw.md";
+    let doc = read(p, sw);
+    let codes = |code: &str| -> Vec<String> {
+        let r = tyr(p, &["check"]);
+        r.stdout
+            .lines()
+            .filter(|l| l.contains(&format!("[{code}]")))
+            .map(String::from)
+            .collect()
+    };
+    // Without review: true, a fingerprint is data and nothing is checked.
+    let stale = doc.replacen(
+        "<tyr-link type=\"refines\" target=",
+        "<tyr-link type=\"refines\" reviewed=\"sha256:0000000000000000\" target=",
+        1,
+    );
+    std::fs::write(path(p, sw), &stale).unwrap();
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+
+    // Opt in for refines; status is not part of fingerprints.
+    let model = read(p, "tyr-model.yaml");
+    let reviewed = model
+        .replace(
+            "    require_outgoing: true      # every",
+            "    review: true\n    require_outgoing: true      # every",
+        )
+        .replace(
+            "{name: status, type: status}",
+            "{name: status, type: status, suspect: false}",
+        );
+    assert_ne!(reviewed, model);
+    std::fs::write(path(p, "tyr-model.yaml"), &reviewed).unwrap();
+    let m = tyr(p, &["model"]).stdout;
+    assert!(
+        m.contains("refines: sw_req → sys_req (target upstream, outgoing required, reviewed)"),
+        "{m}"
+    );
+    assert!(
+        m.contains("status: enum [draft, review, approved] (not in review fingerprints)"),
+        "{m}"
+    );
+    let j = tyr(p, &["model", "--format", "json"]).json();
+    assert_eq!(j["links"][1]["review"], true, "{j}");
+
+    let suspect = codes("suspect-link");
+    assert_eq!(suspect.len(), 1, "{suspect:?}");
+    assert!(
+        suspect[0].contains(&format!("{sw}:30:1: warning[suspect-link]: 'refines' link to SYS-BRK-1 is suspect: SYS-BRK-1 changed since the link was reviewed (`tyr review SW-BRK-1 --to SYS-BRK-1`)")),
+        "{suspect:?}"
+    );
+    let unreviewed = codes("unreviewed-link");
+    assert_eq!(unreviewed.len(), 1, "{unreviewed:?}");
+    assert!(
+        unreviewed[0]
+            .contains("'refines' link to SYS-BRK-2 has not been reviewed (`tyr review SW-BRK-2`)"),
+        "{unreviewed:?}"
+    );
+    // relates is not reviewed; verifies neither.
+    assert!(!tyr(p, &["check"]).stdout.contains("'relates' link"));
+
+    // A value that is no fingerprint.
+    std::fs::write(
+        path(p, sw),
+        stale.replace("sha256:0000000000000000", "sha1:abc"),
+    )
+    .unwrap();
+    let bad = codes("malformed-tag");
+    assert!(
+        bad.len() == 1 && bad[0].contains("reviewed=\"sha1:abc\" is not a fingerprint"),
+        "{bad:?}"
+    );
+
+    // --fix writes no fingerprint.
+    std::fs::write(path(p, sw), &stale).unwrap();
+    tyr(p, &["check", "--fix"]);
+    assert_eq!(read(p, sw), stale);
+    assert_eq!(codes("unreviewed-link").len(), 1);
+
+    // From an obsolete item: nothing.
+    assert_eq!(tyr(p, &["obsolete", "SW-BRK-2"]).code, 0);
+    assert!(codes("unreviewed-link").is_empty());
+}
+
 /// <tyr-item id="b9c1bc86-c9a4-4111-a4d1-2f352b6c715e" type="integrationtest">
 /// `tyr show PATH` shows the items of a file, a directory or a glob in file order and
 /// then the order in the file, mixed with item references and each once; any path gives

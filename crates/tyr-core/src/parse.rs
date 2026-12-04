@@ -16,6 +16,8 @@ pub struct RawLink {
     pub target: Option<String>,
     /// The id of the project the target is in, for a link into another project.
     pub project: Option<String>,
+    /// The fingerprint of the target as last reviewed (`reviewed="sha256:…"`).
+    pub reviewed: Option<String>,
     /// The whole node, from `<tyr-link` to the end of its closing tag.
     pub span: Range<usize>,
 }
@@ -435,6 +437,7 @@ pub fn parse(views: &Views) -> Parsed {
                         link_type: get("type"),
                         target: get("target"),
                         project: get("project"),
+                        reviewed: get("reviewed"),
                         span: tag.span.start..end,
                     });
                 } else {

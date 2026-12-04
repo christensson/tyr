@@ -7,6 +7,68 @@ use crate::graph::{ItemRef, Member, World, value_text};
 use crate::model::TagStyle;
 use crate::scan::{Item, Project};
 
+/// For a link of a reviewed type written in `it` (of `src`) to `target` (of `dst`): a
+/// fingerprint tyr cannot read, a suspect link, or one never reviewed. Nothing for other
+/// link types, or from an obsolete item.
+fn review_diags(
+    out: &mut Vec<Diagnostic>,
+    src: &Project,
+    it: &Item,
+    l: &crate::scan::Link,
+    dst: &Project,
+    target: &Item,
+) {
+    if it.obsolete || !src.model.reviewed_type(&l.link_type) {
+        return;
+    }
+    let name = |p: &Project, x: &Item| {
+        crate::graph::item_key(p, x).unwrap_or_else(|| x.short_id().to_string())
+    };
+    let (from, to) = (name(src, it), name(dst, target));
+    if let Some(r) = &l.reviewed
+        && !crate::review::is_fingerprint(r)
+    {
+        out.push(diag(
+            it,
+            l.line,
+            l.col,
+            Severity::Error,
+            Code::MalformedTag,
+            format!(
+                "reviewed=\"{r}\" is not a fingerprint (sha256: and hex digits): review the \
+                 link again (`tyr review {from} --to {to}`)"
+            ),
+        ));
+        return;
+    }
+    match crate::review::link_review(&src.model, l, target, &dst.model) {
+        Some(crate::review::LinkReview::Suspect) => out.push(diag(
+            it,
+            l.line,
+            l.col,
+            Severity::Warning,
+            Code::SuspectLink,
+            format!(
+                "'{}' link to {to} is suspect: {to} changed since the link was reviewed \
+                 (`tyr review {from} --to {to}`)",
+                l.link_type
+            ),
+        )),
+        Some(crate::review::LinkReview::Unreviewed) => out.push(diag(
+            it,
+            l.line,
+            l.col,
+            Severity::Warning,
+            Code::UnreviewedLink,
+            format!(
+                "'{}' link to {to} has not been reviewed (`tyr review {from}`)",
+                l.link_type
+            ),
+        )),
+        _ => {}
+    }
+}
+
 fn diag(it: &Item, line: usize, col: usize, sev: Severity, code: Code, msg: String) -> Diagnostic {
     Diagnostic {
         file: it.file.clone(),
@@ -305,6 +367,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     continue;
                 };
                 let target = &m.project.items[t];
+                review_diags(&mut out, project, it, l, m.project, target);
                 if target.obsolete && !it.obsolete {
                     out.push(diag(
                         it,
@@ -360,6 +423,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 continue;
             };
             let target = &items[t];
+            review_diags(&mut out, project, it, l, project, target);
             if target.obsolete && !it.obsolete {
                 out.push(diag(
                     it,

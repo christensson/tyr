@@ -405,3 +405,16 @@ As a reviewer or author, I need to read a specification as the document it is, i
 <tyr-field name="key">STK-31</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="08570bb3-5254-4e0c-87c4-9f7e79aaa403" type="stakeholder-req" priority="should">
+```
+
+### Confirm links after their target changes
+
+As a safety engineer, I need each trace link to record that it was reviewed against its target as the target then was, and to be told when the target changes afterwards, so that links are reviewed again as safety standards (ISO 26262, IEC 62304, DO-178C) require. Projects that do not need this must not be affected by it.
+
+```xml tyr
+<tyr-field name="key">STK-32</tyr-field>
+</tyr-item>
+```

@@ -73,6 +73,9 @@ impl Model {
                 if f.show {
                     flags.push("shown");
                 }
+                if !f.suspect {
+                    flags.push("not in review fingerprints");
+                }
                 s.push_str(&format!(
                     "    {}: {}{}\n",
                     f.name,
@@ -104,6 +107,9 @@ impl Model {
             }
             if l.require_outgoing {
                 flags.push("outgoing required");
+            }
+            if l.review {
+                flags.push("reviewed");
             }
             s.push_str(&format!(
                 "  {}: {} → {} ({})\n",
@@ -184,6 +190,7 @@ impl Model {
                     o.insert("required".into(), json!(f.required));
                     o.insert("unique".into(), json!(f.unique));
                     o.insert("show".into(), json!(f.show));
+                    o.insert("suspect".into(), json!(f.suspect));
                     v
                 }).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
@@ -201,6 +208,7 @@ impl Model {
                 "direction": if l.direction == Direction::Up { "up" } else { "down" },
                 "require_incoming": l.require_incoming,
                 "require_outgoing": l.require_outgoing,
+                "review": l.review,
             })).collect::<Vec<_>>(),
         })
     }

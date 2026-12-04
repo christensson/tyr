@@ -162,6 +162,8 @@ pub(super) struct RawField {
     pub(super) unique: bool,
     #[serde(default)]
     pub(super) show: bool,
+    /// Part of the fingerprint of reviewed links (default: yes).
+    pub(super) suspect: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -193,6 +195,8 @@ pub(super) struct RawLink {
     pub(super) require_incoming: bool,
     #[serde(default)]
     pub(super) require_outgoing: bool,
+    #[serde(default)]
+    pub(super) review: bool,
 }
 
 #[derive(Deserialize)]

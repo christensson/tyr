@@ -100,3 +100,18 @@ The model shall accept `layouts:`, each with a unique name, optional `paths` glo
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3de47a3b-7f23-4153-80e3-4705e60047dc" type="sw-req" status="implemented">
+```
+
+### Reviewed link types
+
+The model shall accept `review: true` on a link type, which makes its links reviewed, and `suspect: false` on a field, which leaves the field out of the fingerprints reviewed links record of their targets. Without `review: true` on any link type, no part of the review of links shall show or change anything. `tyr model` shall show both settings.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-8</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

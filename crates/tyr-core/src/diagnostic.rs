@@ -89,6 +89,8 @@ codes! {
     UnknownProject = "unknown-project": "A link names a project (`project=\"…\"`) that the model does not list under `externals`.",
     ExternalUnavailable = "external-unavailable": "A project listed under `externals` could not be found or read, so links into it were not checked. `tyr projects` shows where it is looked for; `tyr check --require-externals` makes this an error.",
     LinkToObsolete = "link-to-obsolete": "An item that is not obsolete links to an obsolete one: retarget the link or remove it. Such a link does not satisfy a required-link rule.",
+    SuspectLink = "suspect-link": "A link of a reviewed type (`review: true`) records a fingerprint of its target that no longer matches: the target's text or fields changed since the link was reviewed. Review the link and confirm it with `tyr review`.",
+    UnreviewedLink = "unreviewed-link": "A link of a reviewed type (`review: true`) has never been reviewed: it records no fingerprint of its target. Review it and confirm it with `tyr review`.",
     // Wording (only with `tyr check --strict`)
     MissingRequiredWord = "missing-required-word": "With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must).",
     MissingTitle = "missing-title": "With --strict: the item has no title (its text is empty, or the model's title source finds nothing).",

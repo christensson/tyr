@@ -440,6 +440,7 @@ impl Model {
                     required: f.required,
                     unique: f.unique,
                     show: f.show,
+                    suspect: f.suspect.unwrap_or(true),
                 });
             }
             let title = it
@@ -581,6 +582,7 @@ impl Model {
                 direction,
                 require_incoming: l.require_incoming,
                 require_outgoing: l.require_outgoing,
+                review: l.review,
             });
         }
 

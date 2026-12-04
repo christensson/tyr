@@ -336,6 +336,9 @@ pub struct FieldDef {
     pub required: bool,
     pub unique: bool,
     pub show: bool,
+    /// Part of the fingerprint a reviewed link records of its target (`suspect: false`
+    /// leaves it out, so that changing it does not make links suspect).
+    pub suspect: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -388,6 +391,9 @@ pub struct LinkRule {
     pub direction: Direction,
     pub require_incoming: bool,
     pub require_outgoing: bool,
+    /// Links of this type are reviewed: they record a fingerprint of their target and are
+    /// suspect when it changes (`review: true`).
+    pub review: bool,
 }
 
 impl LinkRule {
@@ -698,6 +704,23 @@ impl Model {
         self.links
             .iter()
             .find(|l| l.name == name && l.allows_from(from) && l.allows_to(to))
+    }
+
+    /// Whether links named `link_type` are reviewed (`review: true` on a rule of that name).
+    pub fn reviewed_type(&self, link_type: &str) -> bool {
+        self.links.iter().any(|l| l.review && l.name == link_type)
+    }
+
+    /// The names of the reviewed link types, in model order; empty when the project does
+    /// not use reviews.
+    pub fn reviewed_types(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for l in self.links.iter().filter(|l| l.review) {
+            if !out.contains(&l.name.as_str()) {
+                out.push(&l.name);
+            }
+        }
+        out
     }
 
     /// Link names the model allows between two item types.

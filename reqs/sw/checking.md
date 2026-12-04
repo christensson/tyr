@@ -114,3 +114,18 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 <tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e" type="sw-req" status="implemented">
+```
+
+### Suspect and unreviewed links
+
+`tyr check` shall report a link of a reviewed type whose fingerprint no longer matches its target as `suspect-link`, and one without a fingerprint as `unreviewed-link`, both warnings naming the `tyr review` command that confirms the link, and a `reviewed` value that is not a fingerprint as a malformed tag. It shall report nothing for links of other types, links from obsolete items, or dangling links. `tyr check --fix` shall never write a fingerprint.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-9</tyr-field>
+<tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

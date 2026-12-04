@@ -76,6 +76,7 @@ items:
         show: true           # written as a visible <tyr-field> line by `tyr create`
       - name: status
         type: status
+        # suspect: false     # with reviewed links: a change here does not make them suspect
   - name: sw_req
     files: [markdown]
     required_words: [shall, should, must]
@@ -96,6 +97,8 @@ links:
     from: [sw_req]
     to: [sys_req]
     direction: up            # up: the target is upstream of the source (default) | down
+    # review: true           # opt-in: each link records what its target was when reviewed;
+                             # `tyr check` flags it once the target changes (`tyr review`)
   - name: verifies
     from: [test]
     to: [sw_req]
