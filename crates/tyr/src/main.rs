@@ -187,8 +187,48 @@ fn run(cli: Cli) -> Result<ExitCode> {
             start_tui(ws, Some(item), None, &[], no_mouse)
         }
         #[cfg(not(feature = "tui"))]
-        Command::Tui { .. } | Command::Show { tui: true, .. } => {
+        Command::Tui { .. } | Command::Show { tui: true, .. } | Command::Doc { tui: true, .. } => {
             bail!("this tyr was built without the terminal UI (feature 'tui')")
+        }
+        #[cfg(feature = "tui")]
+        Command::Doc {
+            path,
+            containing,
+            tui: true,
+            readonly,
+            no_mouse,
+            ..
+        } => {
+            if !matches!(f, Format::Text) {
+                bail!("--tui opens the terminal UI: it cannot be combined with --format");
+            }
+            let ws = open(access(readonly))?;
+            // The item to start on: the one named, else the first of the documents.
+            let item = match containing.as_slice() {
+                [one] => one.clone(),
+                [] => {
+                    let refs = match &path {
+                        Some(p) => items_in(&ws, p)?,
+                        None => (0..ws.project().items.len()).map(ItemRef::local).collect(),
+                    };
+                    let Some(&first) = refs.first() else {
+                        bail!(
+                            "no items in '{}': no document to open",
+                            path.as_deref().unwrap_or(".")
+                        );
+                    };
+                    ws.item_ref(first).id.clone()
+                }
+                _ => bail!("--tui opens one document; give --containing once"),
+            };
+            start_tui_in(
+                ws,
+                Some(&item),
+                None,
+                &[],
+                crate::tui::Start::Document,
+                no_mouse,
+            )
         }
         #[cfg(feature = "tui")]
         Command::Diff(a) if a.tui => {
@@ -331,6 +371,38 @@ fn show_mode(plain: bool, rendered: bool) -> Result<crate::render::TextMode> {
     }
     let width = crate::render::terminal_width().unwrap_or(80).min(120);
     Ok(TextMode::Rendered { width })
+}
+
+/// `tyr doc --containing ITEM…`: the documents holding the items, each once, in path order
+/// (this project's first, then each external project's).
+fn documents_containing(ws: &Workspace, items: &[String]) -> Result<crate::render::DocList> {
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let mut docs: Vec<(usize, api::document::DocCount)> = Vec::new();
+    for item in items {
+        let r = ws.resolve_any(item)?;
+        let it = w.item(r);
+        if docs
+            .iter()
+            .any(|(p, d)| *p == r.project && d.file == it.file)
+        {
+            continue;
+        }
+        let Some(m) = w.member(r.project) else {
+            bail!("the project of {item} is not available");
+        };
+        if let Some(mut d) = api::document::document_of(m.project, &it.file) {
+            d.project = ws.summary_ref(r).project;
+            docs.push((r.project, d));
+        }
+    }
+    docs.sort_by(|a, b| (a.0, &a.1.file).cmp(&(b.0, &b.1.file)));
+    let documents: Vec<_> = docs.into_iter().map(|(_, d)| d).collect();
+    Ok(crate::render::DocList {
+        scope: "./".into(),
+        items: documents.iter().map(|d| d.items).sum(),
+        documents,
+    })
 }
 
 /// The local items in the files a path argument covers, in the order of the scan.
@@ -477,6 +549,19 @@ fn start_tui(
     paths: &[String],
     no_mouse: bool,
 ) -> Result<ExitCode> {
+    start_tui_in(ws, item, query, paths, crate::tui::Start::Browse, no_mouse)
+}
+
+/// Start the terminal UI on `item` (checked first, for a plain error), in `view`.
+#[cfg(feature = "tui")]
+fn start_tui_in(
+    ws: Workspace,
+    item: Option<&str>,
+    query: Option<&str>,
+    paths: &[String],
+    view: crate::tui::Start,
+    no_mouse: bool,
+) -> Result<ExitCode> {
     if let Some(t) = item
         && let Err(e) = ws.resolve_any(t)
     {
@@ -489,14 +574,7 @@ fn start_tui(
         .into());
     }
     query_hint(&ws, paths)?;
-    crate::tui::run(
-        ws,
-        item,
-        query,
-        paths,
-        crate::tui::Start::Browse,
-        tui_mouse(no_mouse),
-    )?;
+    crate::tui::run(ws, item, query, paths, view, tui_mouse(no_mouse))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -532,10 +610,17 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         }
         Command::Doc {
             path,
+            containing,
             tree,
             plain,
             rendered,
+            ..
         } => {
+            if !containing.is_empty() {
+                let r = documents_containing(ws, &containing)?;
+                emit(f, &r, |s| if tree { r.tree_text(s) } else { r.text(s) })?;
+                return Ok(ExitCode::SUCCESS);
+            }
             let one_file = path
                 .as_deref()
                 .is_some_and(|p| !p.contains(['*', '?', '[', '{']) && ws.locate(p).is_file());

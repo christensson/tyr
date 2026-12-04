@@ -3455,8 +3455,10 @@ fn paths_with_dir_option() {
 /// a directory narrows both; a file shows its items as `show --use-layout` does, and
 /// refuses `--tree`; the JSON gives the scope, the files with their counts and the
 /// total; obsolete items are counted and named; a missing path and a file without items
-/// are errors.
+/// are errors. `--containing` lists the documents holding items, each once, in path
+/// order, an external one marked; `--tui` is refused where it cannot open one document.
 /// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"/>
+/// <tyr-link type="verifies" target="b3c6a763-2f37-44e9-bd63-4ae73231c97f"/>
 /// </tyr-item>
 #[test]
 fn doc_command() {
@@ -3551,6 +3553,75 @@ fn doc_command() {
         "{}",
         r.stderr
     );
+
+    // The documents holding items: each once, in path order; an external one marked.
+    assert_eq!(
+        ok(&["doc", "--containing", "SW-BRK-1"]),
+        "requirements/software/brake-sw.md  3 items\n\n3 items in 1 document\n"
+    );
+    let many = ok(&[
+        "doc",
+        "--containing",
+        "SYS-BRK-2",
+        "--containing",
+        "SW-BRK-1",
+        "--containing",
+        "SW-BRK-2",
+        "--containing",
+        "CUS-BRK-1",
+    ]);
+    assert_eq!(
+        many,
+        "requirements/software/brake-sw.md  3 items\n\
+         requirements/system/brake.md       2 items\n\
+         requirements/customer.md           3 items  in project tyr/brake-customer-reqs\n\
+         \n\
+         8 items in 3 documents\n"
+    );
+    let j = tyr(p, &["doc", "--containing", "CUS-BRK-1", "--format", "json"]).json();
+    assert_eq!(
+        j["documents"][0]["project"], "tyr/brake-customer-reqs",
+        "{j}"
+    );
+    let r = tyr(p, &["doc", "--containing", "NOPE"]);
+    assert!(
+        r.code != 0 && r.stderr.contains("no item matches 'NOPE'"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["doc", "--containing", "SW-BRK-1", "requirements"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+
+    // --tui: refused where it cannot open one document (checked before the terminal).
+    for (args, msg) in [
+        (
+            &["doc", "--tui", "--format", "json"][..],
+            "cannot be combined with --format",
+        ),
+        (
+            &[
+                "doc",
+                "--tui",
+                "--containing",
+                "SW-BRK-1",
+                "--containing",
+                "SW-BRK-2",
+            ][..],
+            "opens one document",
+        ),
+        (&["doc", "--tui", "README.md"][..], "no document to open"),
+        (&["doc", "--tui", "--tree"][..], "cannot be used with"),
+        (&["doc", "--readonly"][..], "--tui"),
+    ] {
+        let r = tyr(p, args);
+        assert_ne!(r.code, 0, "{args:?}");
+        let msg = if cfg!(feature = "tui") || msg.contains("cannot be used") || msg == "--tui" {
+            msg
+        } else {
+            "built without the terminal UI"
+        };
+        assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
+    }
 
     // Obsolete items are counted, and named.
     let r = tyr(p, &["obsolete", "SW-BRK-2"]);

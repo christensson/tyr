@@ -1201,11 +1201,14 @@ pub struct DocList {
     pub items: usize,
 }
 
-/// `3 items`, `1 item (1 obsolete)`.
+/// `3 items`, `1 item (1 obsolete)`, `2 items  in project ID`.
 fn doc_count(d: &tyr_core::api::document::DocCount) -> String {
     let mut t = count_of(d.items, "item");
     if d.obsolete > 0 {
         t.push_str(&format!(" ({} obsolete)", d.obsolete));
+    }
+    if let Some(p) = &d.project {
+        t.push_str(&format!("  in project {p}"));
     }
     t
 }

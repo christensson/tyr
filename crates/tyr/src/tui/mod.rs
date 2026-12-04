@@ -26,6 +26,27 @@ pub enum Start {
     Diff(Box<diff::DiffView>),
     /// The log of all items in the scope (`tyr diff [PATH…] --tui`).
     ProjectLog,
+    /// The focused item's document (`tyr doc --tui`).
+    Document,
+}
+
+/// Show the first view; whether it reads what it shows before the first draw.
+fn begin(app: &mut App, view: Start) -> bool {
+    match view {
+        Start::Browse => false,
+        Start::Diff(v) => {
+            app.comparing(*v);
+            true
+        }
+        Start::ProjectLog => {
+            app.open_project_log();
+            true
+        }
+        Start::Document => {
+            app.set_perspective(app::Perspective::Document);
+            false
+        }
+    }
 }
 
 pub fn run(
@@ -44,12 +65,7 @@ pub fn run(
     }
     // Read what the first view shows before taking over the terminal, so that a failure
     // (no version control, an unknown revision) is an ordinary error message.
-    let opened = match view {
-        Start::Browse => None,
-        Start::Diff(v) => Some(app.comparing(*v)),
-        Start::ProjectLog => Some(app.open_project_log()),
-    };
-    if opened.is_some() {
+    if begin(&mut app, view) {
         app.load();
         if matches!(app.mode, app::Mode::Browse) {
             anyhow::bail!("{}", app.status);
@@ -2698,5 +2714,28 @@ mod tests {
         assert!(beside(&screen(&app, 130, 40)));
         let s = screen(&app, 60, 20);
         assert!(s.contains("Document"), "{s}");
+    }
+
+    /// <tyr-item id="6cc67f2e-8243-46df-a385-52fbd04cbf81" type="unittest">
+    /// Starting in the Document perspective (`tyr doc --tui`): the start item's document is
+    /// open with that item focused and on screen, also further down a short screen.
+    /// <tyr-link type="verifies" target="b3c6a763-2f37-44e9-bd63-4ae73231c97f"/>
+    /// </tyr-item>
+    #[test]
+    fn start_in_document() {
+        use super::app::Perspective;
+        let (d, _) = example();
+        for (key, file) in [
+            ("SYS-BRK-2", "requirements/system/brake.md"),
+            ("224333b9", "requirements/software/brake-sw.md"),
+        ] {
+            let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+            let mut app = App::new(ws, Some(key)).unwrap();
+            assert!(!begin(&mut app, Start::Document));
+            assert_eq!(app.perspective, Perspective::Document);
+            assert_eq!(app.doc.as_ref().unwrap().doc.file, file);
+            let s = screen(&app, 130, 16);
+            assert!(s.contains(&format!("{key} ▌")), "{s}");
+        }
     }
 }

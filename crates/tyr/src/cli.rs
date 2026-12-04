@@ -336,15 +336,30 @@ pub enum Command {
     /// For a directory (or a pattern, or without PATH the whole project): every file with
     /// items below it, recursively, with how many items each holds; `--tree` shows them
     /// as a tree of their directories. For a file: its items as `tyr show FILE
-    /// --use-layout` shows them.
+    /// --use-layout` shows them. `--containing ITEM` lists the document holding an item;
+    /// `--tui` opens a document in the terminal UI's Document perspective.
     Doc {
         /// A directory, pattern or file (relative to the current directory; globs
         /// allowed).
         #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
         path: Option<String>,
+        /// List the document that holds ITEM (an id, unique id prefix or key);
+        /// repeatable. With --tui: open it with ITEM focused.
+        #[arg(long, value_name = "ITEM", conflicts_with = "path", add = ArgValueCompleter::new(complete::items))]
+        containing: Vec<String>,
         /// Show the documents as a tree of their directories.
         #[arg(long, conflicts_with_all = ["plain", "rendered"])]
         tree: bool,
+        /// Open the terminal UI in its Document perspective: at ITEM's document with ITEM
+        /// focused, at a FILE, or at the first document of a directory or the project.
+        #[arg(long, conflicts_with_all = ["tree", "plain", "rendered"])]
+        tui: bool,
+        /// With --tui: browse without changing any file.
+        #[arg(long, requires = "tui")]
+        readonly: bool,
+        /// With --tui: start without the mouse.
+        #[arg(long, requires = "tui")]
+        no_mouse: bool,
         /// For a file: show the text exactly as written.
         #[arg(long, conflicts_with = "rendered")]
         plain: bool,

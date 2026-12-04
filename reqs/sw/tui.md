@@ -396,3 +396,18 @@ In the Document perspective `i` shall hide or show the text outside items. Hidde
 <tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="b3c6a763-2f37-44e9-bd63-4ae73231c97f" type="sw-req" status="implemented">
+```
+
+### Open a document from the command line
+
+`tyr doc --tui` shall open the TUI in its Document perspective: at the document holding ITEM with ITEM focused, selected and scrolled into view (`--containing ITEM`), at a FILE with its first item focused, or at the first document of a directory or of the project. It shall be refused for more than one `--containing`, for a scope without items, and with `--format`, `--tree`, `--plain` or `--rendered`; `--readonly` and `--no-mouse` shall work as for `tyr tui`.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-28</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```

@@ -38,28 +38,40 @@ pub struct DocCount {
     /// Its items, obsolete ones included.
     pub items: usize,
     pub obsolete: usize,
+    /// The id of the project it belongs to, for a document of an external project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 /// The files of `project` with items that `scope` covers, in the order of the scan (by
 /// path), each with its count of items.
 pub fn documents(project: &Project, scope: &crate::api::scope::Scope) -> Vec<DocCount> {
-    let mut out: Vec<DocCount> = Vec::new();
+    let mut files: Vec<&str> = Vec::new();
     for it in project.items.iter().filter(|it| scope.contains(&it.file)) {
-        let n = match out.last_mut() {
-            Some(d) if d.file == it.file => d,
-            _ => {
-                out.push(DocCount {
-                    file: it.file.clone(),
-                    items: 0,
-                    obsolete: 0,
-                });
-                out.last_mut().unwrap()
-            }
-        };
-        n.items += 1;
-        n.obsolete += usize::from(it.obsolete);
+        if files.last() != Some(&it.file.as_str()) {
+            files.push(&it.file);
+        }
     }
-    out
+    files
+        .into_iter()
+        .filter_map(|f| document_of(project, f))
+        .collect()
+}
+
+/// The file `file` (project-relative) of `project` with its count of items, if it has
+/// any.
+pub fn document_of(project: &Project, file: &str) -> Option<DocCount> {
+    let mut d = DocCount {
+        file: file.to_string(),
+        items: 0,
+        obsolete: 0,
+        project: None,
+    };
+    for it in project.items.iter().filter(|it| it.file == file) {
+        d.items += 1;
+        d.obsolete += usize::from(it.obsolete);
+    }
+    (d.items > 0).then_some(d)
 }
 
 /// An item's values as its layout places them; names without a value are left out.
@@ -431,6 +443,7 @@ mod tests {
             file: f.into(),
             items,
             obsolete,
+            project: None,
         };
         assert_eq!(docs, [row("specs/a.md", 2, 0), row("specs/b.md", 2, 1)]);
         let a = crate::api::scope::Scope::resolve_in(
@@ -440,5 +453,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(documents(&p, &a), [row("specs/a.md", 2, 0)]);
+        assert_eq!(document_of(&p, "specs/b.md"), Some(row("specs/b.md", 2, 1)));
+        assert_eq!(document_of(&p, "c.md"), None);
     }
 }
