@@ -160,7 +160,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(feature = "tui")]
         Command::Show {
-            item,
+            items,
             tui: true,
             readonly,
             no_mouse,
@@ -169,8 +169,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if !matches!(f, Format::Text) {
                 bail!("--tui opens the terminal UI: it cannot be combined with --format");
             }
+            let [item] = items.as_slice() else {
+                bail!(
+                    "--tui opens one item; give one, or use `tyr tui PATH` for a part of the project"
+                );
+            };
             let ws = Workspace::open_with(&dir, access(readonly), crate::config::locations())?;
-            start_tui(ws, Some(&item), None, &[], no_mouse)
+            start_tui(ws, Some(item), None, &[], no_mouse)
         }
         #[cfg(not(feature = "tui"))]
         Command::Tui { .. } | Command::Show { tui: true, .. } => {
@@ -430,17 +435,60 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Show {
-            item,
+            items,
             plain,
             rendered,
             ..
         } => {
             let mode = show_mode(plain, rendered)?;
-            let r = list::show(ws, &list::ShowArgs { item })?;
-            emit(f, &r, |s| {
-                use crate::render::ShowText;
-                r.text_as(s, mode)
-            })?;
+            if let [item] = items.as_slice() {
+                let r = list::show(ws, &list::ShowArgs { item: item.clone() })?;
+                emit(f, &r, |s| {
+                    use crate::render::ShowText;
+                    r.text_as(s, mode)
+                })?;
+                return Ok(ExitCode::SUCCESS);
+            }
+            // Every reference first: a page that silently lacks one item is worse than
+            // an error.
+            let mut refs = Vec::new();
+            for (k, item) in items.iter().enumerate() {
+                let r = ws.resolve_any(item).map_err(|e| {
+                    anyhow::anyhow!(
+                        "{} (reference {} of {}); nothing shown",
+                        e.message,
+                        k + 1,
+                        items.len()
+                    )
+                })?;
+                if !refs.contains(&r) {
+                    refs.push(r);
+                }
+            }
+            let shown: Vec<list::ShowResult> =
+                refs.iter().map(|&r| list::show_ref(ws, r)).collect();
+            match f {
+                Format::Json => out(&format!(
+                    "{}\n",
+                    serde_json::to_string_pretty(&serde_json::json!({ "items": shown }))?
+                ))?,
+                Format::Text => {
+                    use crate::render::ShowText;
+                    let s = Styles { color: true };
+                    let width = crate::render::terminal_width();
+                    let mut text = String::new();
+                    for (k, r) in shown.iter().enumerate() {
+                        // A blank line between items, as in `log -p`.
+                        if k > 0 {
+                            text.push('\n');
+                        }
+                        text.push_str(&crate::difftext::item_rule(&r.summary, width, &s));
+                        text.push('\n');
+                        text.push_str(&r.text_as(&s, mode));
+                    }
+                    out(&text)?;
+                }
+            }
         }
         Command::Edit { item } => {
             // An external item can be opened too; it is changed in its own project.

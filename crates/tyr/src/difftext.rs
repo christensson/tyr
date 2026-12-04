@@ -360,9 +360,9 @@ impl DiffText<'_> {
 /// `━━ 7a6c5efe  2026-12-04  Summary  Author ━━━━━`. Without a commit: the changes not
 /// committed yet. On a terminal (`width` given) a summary too long for it is cut.
 pub fn rule(c: Option<&Commit>, width: Option<usize>, s: &Styles) -> String {
-    // Not on a terminal: nothing is cut, and the rule is at least 80 wide.
-    let (width, cut) = (width.unwrap_or(80).max(24), width.is_some());
     let Some(c) = c else {
+        // Not on a terminal: the rule is at least 80 wide.
+        let width = width.unwrap_or(80).max(24);
         let label = "not committed yet";
         let fill = width.saturating_sub(label.chars().count() + 4).max(2);
         return format!(
@@ -374,25 +374,72 @@ pub fn rule(c: Option<&Commit>, width: Option<usize>, s: &Styles) -> String {
     };
     let id = &c.id[..c.id.len().min(8)];
     let date = &c.date[..c.date.len().min(10)];
-    // "━━ id  date  summary  author ━━": everything but the summary has a fixed length.
-    let fixed =
-        3 + id.chars().count() + 2 + date.chars().count() + 2 + 2 + c.author.chars().count() + 3;
-    let summary = if cut {
-        crate::render::truncate(&c.summary, width.saturating_sub(fixed).max(8))
+    rule_with(
+        &[
+            (s.id(id), id.chars().count()),
+            (s.dim(date), date.chars().count()),
+        ],
+        &c.summary,
+        &[(s.dim(&c.author), c.author.chars().count())],
+        width,
+        s,
+    )
+}
+
+/// A rule across the width that heads one part of a longer output (a commit in
+/// `log -p`, an item in `show`): `━━ before…  title  after… ━━━━`. The parts before and
+/// after keep their length; on a terminal (`width` given) the title is cut to fit, else it
+/// is whole and the rule at least 80 wide. Each part is given styled, with its length.
+pub fn rule_with(
+    before: &[(String, usize)],
+    title: &str,
+    after: &[(String, usize)],
+    width: Option<usize>,
+    s: &Styles,
+) -> String {
+    let (width, cut) = (width.unwrap_or(80).max(24), width.is_some());
+    let parts = |p: &[(String, usize)]| p.iter().map(|(_, n)| n + 2).sum::<usize>();
+    // "━━ ", the parts with two blanks each, the title, and " ━━" at least.
+    let fixed = 3 + parts(before) + parts(after) + 3;
+    let title = if cut {
+        crate::render::truncate(title, width.saturating_sub(fixed).max(8))
     } else {
-        c.summary.clone()
+        title.to_string()
     };
     let fill = width
-        .saturating_sub(fixed - 2 + summary.chars().count())
+        .saturating_sub(fixed - 2 + title.chars().count())
         .max(2);
-    format!(
-        "{} {}  {}  {}  {} {}",
-        s.bold("━━"),
-        s.id(id),
-        s.dim(date),
-        s.bold(&summary),
-        s.dim(&c.author),
-        s.bold(&"━".repeat(fill))
+    let mut out = format!("{} ", s.bold("━━"));
+    for (styled, _) in before {
+        out.push_str(&format!("{styled}  "));
+    }
+    out.push_str(&s.bold(&title));
+    for (styled, _) in after {
+        out.push_str("  ");
+        out.push_str(styled);
+    }
+    out.push_str(&format!(" {}", s.bold(&"━".repeat(fill))));
+    out
+}
+
+/// The rule that heads an item when `tyr show` shows several: key (or short id), type,
+/// title, and the project of an item of another project.
+pub fn item_rule(it: &tyr_core::api::ItemSummary, width: Option<usize>, s: &Styles) -> String {
+    let name = it.key.clone().unwrap_or_else(|| it.short_id.clone());
+    let mut after = Vec::new();
+    if let Some(p) = &it.project {
+        let t = format!("[{p}]");
+        after.push((s.dim(&t), t.chars().count()));
+    }
+    rule_with(
+        &[
+            (s.key(&name), name.chars().count()),
+            (s.ty(&it.item_type), it.item_type.chars().count()),
+        ],
+        &it.title,
+        &after,
+        width,
+        s,
     )
 }
 
@@ -539,8 +586,10 @@ mod tests {
     /// A log with diffs as text: each commit is a rule across the width with its id,
     /// date, summary and author, its summary cut on a terminal and whole otherwise; the
     /// changes not committed yet have a rule of their own; every line of an item's diff
-    /// stands behind a gutter under the item's line.
+    /// stands behind a gutter under the item's line. The same kind of rule heads an item
+    /// in `show`: key or short id, type, title and project.
     /// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"/>
+    /// <tyr-link type="verifies" target="344b4723-eb7f-4fd5-9c60-fe31cca90fde"/>
     /// </tyr-item>
     #[test]
     fn rule_and_gutter() {
@@ -575,6 +624,35 @@ mod tests {
             ..c.clone()
         };
         assert_eq!(rule(Some(&short), None, &s).chars().count(), 80);
+        // The rule that heads an item in `show`: key, type, title, project.
+        let it = tyr_core::api::ItemSummary {
+            id: "id".into(),
+            short_id: "1a2b3c4d".into(),
+            key: Some("REQ-1".into()),
+            item_type: "req".into(),
+            title: "A title long enough to be cut on a narrow terminal".into(),
+            file: "a.md".into(),
+            line: 3,
+            obsolete: false,
+            project: Some("acme/x".into()),
+        };
+        let r = item_rule(&it, Some(60), &s);
+        assert_eq!(r.chars().count(), 60, "{r}");
+        assert!(
+            r.starts_with("━━ REQ-1  req  A title") && r.contains("…  [acme/x] ━━"),
+            "{r}"
+        );
+        let r = item_rule(&it, None, &s);
+        assert!(
+            r.contains("narrow terminal  [acme/x] ━━") && r.chars().count() == 80,
+            "{r}"
+        );
+        let no_key = tyr_core::api::ItemSummary {
+            key: None,
+            project: None,
+            ..it
+        };
+        assert!(item_rule(&no_key, None, &s).starts_with("━━ 1a2b3c4d  req  "));
         let r = rule(None, Some(40), &s);
         assert!(r.starts_with("━━ not committed yet ━━"), "{r}");
         assert_eq!(r.chars().count(), 40);

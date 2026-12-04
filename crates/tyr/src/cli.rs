@@ -292,11 +292,15 @@ pub enum Command {
     #[command(after_help = LIST_HELP)]
     List(ListCli),
 
-    /// Show an item: fields, text and links both ways.
+    /// Show items: fields, text and links both ways.
+    ///
+    /// With several items, each is headed by a rule naming it, in the order given; all
+    /// references are checked before anything is shown. With `--format json` one item is
+    /// an object, several are `{"items": [...]}`.
     Show {
-        /// Item id, unique id prefix, or unique field value.
-        #[arg(add = ArgValueCompleter::new(complete::items))]
-        item: String,
+        /// Items: ids, unique id prefixes, or unique field values.
+        #[arg(required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+        items: Vec<String>,
         /// Show the text exactly as written. By default it is rendered (as in the TUI) on
         /// a terminal, and shown as written when the output is piped.
         #[arg(long, conflicts_with = "rendered")]

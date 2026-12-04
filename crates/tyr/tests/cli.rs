@@ -2102,6 +2102,73 @@ fn show_rendered_or_plain() {
     assert!(j["data"].as_str().unwrap().contains("|:-------|"));
 }
 
+/// <tyr-item id="27ea6c56-2b0a-4bd0-8a30-2f372fe2c7f4" type="integrationtest">
+/// `tyr show` with several items: each headed by a rule naming it, in the order given and
+/// each once, also an item of another project; a reference that names nothing shows
+/// nothing and says which; one item is shown as before; JSON holds several under
+/// `items`; `--tui` takes one.
+/// <tyr-link type="verifies" target="344b4723-eb7f-4fd5-9c60-fe31cca90fde"/>
+/// </tyr-item>
+#[test]
+fn show_several_items() {
+    let d = example();
+    let p = d.path();
+    let one = tyr(p, &["show", "SW-BRK-1"]);
+    assert!(!one.stdout.contains("━━"), "{}", one.stdout);
+    let r = tyr(
+        p,
+        &["show", "SYS-BRK-1", "SW-BRK-1", "8b8e724f", "CUS-BRK-1"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let rules: Vec<&str> = r.stdout.lines().filter(|l| l.starts_with("━━ ")).collect();
+    assert_eq!(
+        rules.len(),
+        3,
+        "the same item twice is shown once: {}",
+        r.stdout
+    );
+    assert!(
+        rules[0].starts_with("━━ SYS-BRK-1  sys_req  Brake on pedal press ━"),
+        "{rules:?}"
+    );
+    assert!(rules[1].starts_with("━━ SW-BRK-1  sw_req  Pedal to actuator latency ━"));
+    assert!(
+        rules[2]
+            .contains("CUS-BRK-1  customer_req  Braking on demand  [tyr/brake-customer-reqs] ━")
+    );
+    assert!(r.stdout.starts_with("━━ SYS-BRK-1"), "{}", r.stdout);
+    // Each item's body is what `show` gives for it alone.
+    let body = r.stdout.split("━━ SW-BRK-1").nth(1).unwrap();
+    let body = &body[body.find('\n').unwrap() + 1..];
+    let body = &body[..body.find("\n━━ ").unwrap() + 1];
+    assert_eq!(format!("{body}"), format!("{}\n", one.stdout), "{body}");
+    // A reference that names nothing: nothing shown, and which one is said.
+    let r = tyr(p, &["show", "SW-BRK-1", "NOPE-1"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stdout.is_empty(), "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains("'NOPE-1' (reference 2 of 2); nothing shown"),
+        "{}",
+        r.stderr
+    );
+    let j = tyr(p, &["show", "SW-BRK-1", "SYS-BRK-1", "--format", "json"]).json();
+    let keys: Vec<&str> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["SW-BRK-1", "SYS-BRK-1"]);
+    let j = tyr(p, &["show", "SW-BRK-1", "--format", "json"]).json();
+    assert_eq!(j["key"], "SW-BRK-1", "one item: the object as before");
+    if cfg!(feature = "tui") {
+        let r = tyr(p, &["show", "SW-BRK-1", "SYS-BRK-1", "--tui"]);
+        assert_eq!(r.code, 2);
+        assert!(r.stderr.contains("--tui opens one item"), "{}", r.stderr);
+    }
+}
+
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item

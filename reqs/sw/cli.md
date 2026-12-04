@@ -144,3 +144,18 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 <tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="344b4723-eb7f-4fd5-9c60-fe31cca90fde" type="sw-req" status="implemented">
+```
+
+### Show several items
+
+`tyr show` shall take several item references and show every item they name, in the order given and each once, each headed by a rule across the width that names it (key or short id, type, title, and the project of an item of another project), the same kind of rule that heads a commit in `tyr log -p`. Every reference shall be resolved before anything is shown, and one that names no item shall be an error that says which. One item shall be shown as before, without a rule. With `--format json`, several items shall be an object holding them under `items`. `--tui` shall take one item.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-11</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+<tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
+</tyr-item>
+```
