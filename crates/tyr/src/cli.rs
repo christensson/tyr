@@ -247,6 +247,13 @@ pub enum Command {
         limit: usize,
     },
 
+    /// Show what changed in items between two versions: fields, links and text.
+    ///
+    /// With an item: that item. With paths, or with no argument: every item that changed
+    /// there. Without versions: the changes not committed yet.
+    #[command(after_help = DIFF_HELP)]
+    Diff(DiffCli),
+
     /// Create a new item from its type's template.
     #[command(after_help = CREATE_HELP)]
     Create(CreateCli),
@@ -305,7 +312,7 @@ pub enum Command {
 
     /// Run as an MCP server on stdin/stdout, exposing tyr's commands as tools.
     Mcp {
-        /// Only expose read tools (model, check, stats, list, show, trace, impact, log).
+        /// Only expose read tools (model, check, stats, list, show, trace, impact, log, diff).
         #[arg(long)]
         readonly: bool,
     },
@@ -380,6 +387,20 @@ Examples:
 
 Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
 
+const DIFF_HELP: &str = "\
+An item is compared part by part: its fields by name, its links (added and removed), and
+its text line by line with the changed words marked. tyr compares the items itself, so the
+result does not depend on the version control system.
+
+Examples:
+  tyr diff REQ-BRK-10                   its changes not committed yet
+  tyr diff REQ-BRK-10 -c 1a2b3c4        what that commit changed in it
+  tyr diff --base v1.0                  every item changed since v1.0
+  tyr diff reqs/ --base v1.0 --head v1.1 --only text --style words
+  tyr diff REQ-BRK-10 --base main --field status
+
+Version control is optional: set `vcs: git` in tyr-model.yaml to use this.";
+
 const COMPLETIONS_HELP: &str = "\
 Enable completion by adding one line to your shell's startup file:
   bash        ~/.bashrc                        source <(tyr completions bash)
@@ -419,6 +440,55 @@ pub struct ListCli {
     /// find link targets. Types, fields and the query are then that project's.
     #[arg(long, value_name = "ID")]
     pub project: Option<String>,
+}
+
+/// How `tyr diff` lays out an item's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum DiffStyle {
+    /// Removed and added lines under each other, marked - and +.
+    Unified,
+    /// The old text left, the new text right.
+    SideBySide,
+    /// One running text with removed and added words marked; a paragraph that was only
+    /// wrapped differently shows no change.
+    Words,
+}
+
+#[derive(Args, Debug)]
+pub struct DiffCli {
+    /// An item (id, unique id prefix, or unique field value), or files and directories
+    /// (relative to the current directory; globs allowed). An argument that is not an
+    /// existing path is taken as an item.
+    #[arg(value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
+    pub targets: Vec<String>,
+    /// The old version [default: the last commit].
+    #[arg(long, value_name = "REV")]
+    pub base: Option<String>,
+    /// The new version [default: the working tree].
+    #[arg(long, value_name = "REV")]
+    pub head: Option<String>,
+    /// What this commit changed: the version before it against it.
+    #[arg(short = 'c', long, value_name = "REV", conflicts_with_all = ["base", "head"])]
+    pub commit: Option<String>,
+    /// Compare only these parts: fields, links, text (several separated by commas).
+    #[arg(long, value_name = "PART", value_delimiter = ',', value_parser = ["fields", "links", "text"])]
+    pub only: Vec<String>,
+    /// Compare only this field (repeatable; `type` and `obsolete` count as fields).
+    /// Without --only, nothing but the named fields is compared.
+    #[arg(long = "field", value_name = "NAME")]
+    pub fields: Vec<String>,
+    /// How the text is laid out.
+    #[arg(long, value_enum, default_value_t = DiffStyle::Unified, value_name = "STYLE")]
+    pub style: DiffStyle,
+    /// Unchanged lines shown around each change of the text.
+    #[arg(short = 'U', long, value_name = "N", default_value_t = 3)]
+    pub context: usize,
+    /// Ignore changes in whitespace only, such as a paragraph wrapped differently.
+    #[arg(short = 'w', long)]
+    pub ignore_whitespace: bool,
+    /// Exit with 1 when something differs, as `git diff --exit-code` does.
+    #[arg(long)]
+    pub exit_code: bool,
 }
 
 #[derive(Args, Debug)]

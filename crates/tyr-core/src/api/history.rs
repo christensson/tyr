@@ -71,7 +71,7 @@ pub struct ImpactResult {
 }
 
 /// A file of the project, not of a nested project or a hidden directory.
-fn in_project(model: &Model, rel: &str) -> bool {
+pub(super) fn in_project(model: &Model, rel: &str) -> bool {
     let mut dir = model.root.clone();
     let parts: Vec<&str> = rel.split('/').collect();
     for p in &parts[..parts.len().saturating_sub(1)] {
@@ -88,7 +88,7 @@ fn in_project(model: &Model, rel: &str) -> bool {
 
 /// Where a version of a file is read from when its change carries no content handle.
 #[derive(Debug, Clone, Copy)]
-enum At<'a> {
+pub(super) enum At<'a> {
     Rev(&'a str),
     WorkingTree,
     /// Only through handles: no handle means no such version.
@@ -96,15 +96,15 @@ enum At<'a> {
 }
 
 /// A version of a file: its text and the items with an id in it.
-struct Scanned {
-    text: String,
-    items: Vec<Item>,
+pub(super) struct Scanned {
+    pub(super) text: String,
+    pub(super) items: Vec<Item>,
 }
 
 /// Scanned versions by content handle and path. History reads each version twice in a row
 /// (after a change, then before the next older one), so two generations are kept.
 #[derive(Default)]
-struct ScanCache {
+pub(super) struct ScanCache {
     current: HashMap<(String, String), Rc<Scanned>>,
     previous: HashMap<(String, String), Rc<Scanned>>,
 }
@@ -167,7 +167,7 @@ fn version(
 }
 
 /// The lines of `it` in `text`, from its opening tag to its closing tag.
-fn item_lines<'t>(text: &'t str, it: &Item) -> impl Iterator<Item = &'t str> {
+pub(super) fn item_lines<'t>(text: &'t str, it: &Item) -> impl Iterator<Item = &'t str> {
     text.split_inclusive('\n')
         .skip(it.line.saturating_sub(1))
         .take(it.end_line.saturating_sub(it.line) + 1)
@@ -207,25 +207,21 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     })
 }
 
-/// The items `changes` added, modified or removed between two versions (read from the
-/// changes' content handles, else from `at`), in `scope`, by file and line. An item is
-/// modified when its lines changed or it moved to another file. Items of the working tree
-/// are summarised as the project has them now; others as they were in that version.
-fn diff_items(
-    ws: &Workspace,
+/// The items of changed files, by id, each with the version of the file it is in.
+pub(super) type ItemsById = BTreeMap<String, (Item, Rc<Scanned>)>;
+
+/// The items of the files in `changes` before and after the change (read from the changes'
+/// content handles, else from `at`).
+pub(super) fn versions(
+    model: &Model,
     vcs: &dyn Vcs,
     cache: &mut ScanCache,
     at: (At, At),
     changes: &[FileChange],
-    scope: &Scope,
-) -> Result<Vec<ChangedItem>> {
-    let project = ws.project();
-    let model = &project.model;
+) -> Result<(ItemsById, ItemsById)> {
     let (base, head) = at;
-    let working_tree = matches!(head, At::WorkingTree);
-    // Items of the changed files in both versions, by id, with the version they are in.
-    let mut now: BTreeMap<String, (Item, Rc<Scanned>)> = BTreeMap::new();
-    let mut before: BTreeMap<String, (Item, Rc<Scanned>)> = BTreeMap::new();
+    let mut now = ItemsById::new();
+    let mut before = ItemsById::new();
     for c in changes {
         if c.status != FileStatus::Deleted
             && let Some(v) = version(model, vcs, cache, c.new.as_deref(), head, &c.path)?
@@ -244,7 +240,24 @@ fn diff_items(
             }
         }
     }
+    Ok((before, now))
+}
 
+/// The items `changes` added, modified or removed between two versions (read from the
+/// changes' content handles, else from `at`), in `scope`, by file and line. An item is
+/// modified when its lines changed or it moved to another file. Items of the working tree
+/// are summarised as the project has them now; others as they were in that version.
+fn diff_items(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    cache: &mut ScanCache,
+    at: (At, At),
+    changes: &[FileChange],
+    scope: &Scope,
+) -> Result<Vec<ChangedItem>> {
+    let project = ws.project();
+    let working_tree = matches!(at.1, At::WorkingTree);
+    let (before, now) = versions(&project.model, vcs, cache, at, changes)?;
     let graph = ws.graph();
     let summary = |it: &Item| match graph.by_id.get(&it.id) {
         Some(&i) if working_tree => ws.summary(i),

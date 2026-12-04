@@ -262,3 +262,16 @@ As a requirements engineer, I need items in one tyr project to link to items gov
 <tyr-field name="key">STK-20</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="722dc084-5082-40dd-b33b-673c7996a751" type="stakeholder-req" priority="should">
+```
+
+### See what changed in an item
+
+As a reviewer of requirements, I need to see what changed in an item between two versions (which fields got which values, which links were added or removed, and which words of its text changed) without reading the diff of whole files, for one item or for everything that changed since a baseline, so that I review the change itself.
+
+```xml tyr
+<tyr-field name="key">STK-21</tyr-field>
+</tyr-item>
+```

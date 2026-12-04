@@ -1,0 +1,975 @@
+//! `tyr diff`: what changed in items between two versions, part by part.
+//!
+//! The two versions of each file come from the model's version control (see
+//! [`crate::vcs`]); the comparison itself is tyr's own, on the scanned items: fields by
+//! name, links as a set, and the text line by line (see [`crate::diff`]). Nothing here
+//! reads a version control system's diff, so every backend gives the same result.
+
+use std::collections::BTreeSet;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::history::{At, ItemsById, ScanCache, in_project, item_lines, versions};
+use super::scope::Scope;
+use super::{ItemSummary, Workspace};
+use crate::diff::{self, Hunk, Options};
+use crate::graph::item_key;
+use crate::scan::{Item, Link, canonical_id};
+use crate::vcs::{self, Commit, FileChange};
+use crate::{ErrorKind, Result, bail};
+
+/// A part of an item that can be compared on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    /// The item's fields, its type and whether it is obsolete.
+    Fields,
+    Links,
+    Text,
+}
+
+impl Part {
+    pub const NAMES: &[&str] = &["fields", "links", "text"];
+
+    pub fn parse(name: &str) -> std::result::Result<Part, String> {
+        match name {
+            "fields" => Ok(Part::Fields),
+            "links" => Ok(Part::Links),
+            "text" => Ok(Part::Text),
+            other => Err(format!(
+                "unknown part '{other}'; expected one of: {}",
+                Part::NAMES.join(", ")
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct DiffArgs {
+    /// One item: its id, unique id prefix, or unique field value. An item that is no
+    /// longer in the project is found by its id or key in the versions compared. Without
+    /// it: every item that changed, in `paths` or in the whole project.
+    #[serde(default)]
+    pub item: Option<String>,
+    /// Only items in these files or directories (globs allowed). Not with `item`.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// The old version: a revision. Default: the last commit.
+    #[serde(default)]
+    pub base: Option<String>,
+    /// The new version: a revision. Default: the working tree.
+    #[serde(default)]
+    pub head: Option<String>,
+    /// Compare what this commit changed: the version before it with it. Not with `base`
+    /// or `head`.
+    #[serde(default)]
+    pub commit: Option<String>,
+    /// Only these parts. Default: all.
+    #[serde(default)]
+    pub only: Vec<Part>,
+    /// Only these fields (`type` and `obsolete` count as fields). Without `only`, nothing
+    /// but these fields is compared.
+    #[serde(default)]
+    pub fields: Vec<String>,
+    /// Unchanged lines to show around each change of the text. Default: 3.
+    #[serde(default)]
+    pub context: Option<usize>,
+    /// Ignore changes in whitespace only, such as a paragraph wrapped differently.
+    #[serde(default)]
+    pub ignore_whitespace: bool,
+}
+
+/// One of the two versions compared.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Version {
+    /// How to name the version: a short commit id, `working tree`, or `before <id>`.
+    pub label: String,
+    /// The commit, when the version is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<Commit>,
+}
+
+fn short(id: &str) -> &str {
+    &id[..id.len().min(8)]
+}
+
+impl Version {
+    fn of(commit: Commit) -> Version {
+        Version {
+            label: short(&commit.id).to_string(),
+            commit: Some(commit),
+        }
+    }
+
+    pub fn working_tree() -> Version {
+        Version {
+            label: "working tree".into(),
+            commit: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ItemChange {
+    /// Only in the new version.
+    Added,
+    /// In both, and something compared differs.
+    Modified,
+    /// Only in the old version.
+    Removed,
+    /// In both, and nothing compared differs.
+    Unchanged,
+}
+
+/// A field whose value differs. `old` is missing when the field was added, `new` when it
+/// was removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct FieldDiff {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkChange {
+    Added,
+    Removed,
+}
+
+/// A link that is in one version only.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct LinkDiff {
+    pub change: LinkChange,
+    #[serde(rename = "type")]
+    pub link_type: String,
+    /// The target's id as written.
+    pub target: String,
+    /// The id of the target's project, for a link into another project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The target as the project has it now, when it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<ItemSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct TextDiff {
+    /// The whole text in the old version, for frontends that lay the diff out themselves.
+    #[serde(skip)]
+    pub old: String,
+    /// The whole text in the new version.
+    #[serde(skip)]
+    pub new: String,
+    pub hunks: Vec<Hunk>,
+}
+
+/// The item was in another file in the old version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Moved {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ItemDiff {
+    /// The item in the new version; for a removed item, in the old one.
+    pub item: ItemSummary,
+    pub change: ItemChange,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<Moved>,
+    /// The item's lines differ but its fields, links and text do not: only the way it is
+    /// written changed (such as the order of attributes).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub formatting_only: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<FieldDiff>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<LinkDiff>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<TextDiff>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct DiffResult {
+    pub vcs: String,
+    pub base: Version,
+    pub head: Version,
+    /// The paths the diff was limited to; empty for one item or the whole project.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scope: Vec<String>,
+    /// For one item: that item, also when unchanged. Otherwise the items that changed,
+    /// by file and line.
+    pub items: Vec<ItemDiff>,
+    /// For one item with no uncommitted change, compared by default: the last commit that
+    /// changed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_change: Option<Commit>,
+}
+
+impl DiffResult {
+    /// Whether anything compared differs.
+    pub fn differs(&self) -> bool {
+        self.items.iter().any(|d| d.change != ItemChange::Unchanged)
+    }
+}
+
+/// Which parts to compare, from `only` and `fields`.
+struct Selection<'a> {
+    only: &'a [Part],
+    fields: &'a [String],
+}
+
+impl Selection<'_> {
+    fn wants(&self, part: Part) -> bool {
+        let named = part == Part::Fields && !self.fields.is_empty();
+        if self.only.is_empty() {
+            self.fields.is_empty() || named
+        } else {
+            self.only.contains(&part) || named
+        }
+    }
+
+    fn wants_field(&self, name: &str) -> bool {
+        self.fields.is_empty() || self.fields.iter().any(|f| f == name)
+    }
+
+    /// Whether every part is compared in full.
+    fn everything(&self) -> bool {
+        self.only.is_empty() && self.fields.is_empty()
+    }
+}
+
+pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
+    let project = ws.project();
+    let model = &project.model;
+    if args.item.is_some() && !args.paths.is_empty() {
+        bail!(InvalidInput, "give an item or paths, not both");
+    }
+    if args.commit.is_some() && (args.base.is_some() || args.head.is_some()) {
+        bail!(
+            InvalidInput,
+            "give a commit, or a base and a head version, not both"
+        );
+    }
+    for f in &args.fields {
+        let known = matches!(f.as_str(), "type" | "obsolete")
+            || model.items.iter().any(|t| t.field(f).is_some());
+        if !known {
+            let mut names: BTreeSet<&str> = ["type", "obsolete"].into();
+            names.extend(
+                model
+                    .items
+                    .iter()
+                    .flat_map(|t| t.fields.iter().map(|f| f.name.as_str())),
+            );
+            bail!(
+                InvalidInput,
+                "the model has no field '{f}'; fields: {}",
+                names.into_iter().collect::<Vec<_>>().join(", ")
+            );
+        }
+    }
+    let scope = Scope::resolve(ws, &args.paths)?;
+    let vcs = vcs::open(model, &model.root)?;
+    // The item named, when the project has it now. One that is gone is looked up in the
+    // versions below.
+    let (own, gone) = match &args.item {
+        None => (None, None),
+        Some(r) => match ws.resolve_own(r, "compare versions of") {
+            Ok(i) => (Some(i), None),
+            Err(e) if e.kind == ErrorKind::NotFound => (None, Some(r.as_str())),
+            Err(e) => return Err(e),
+        },
+    };
+
+    let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
+    let base_rev = args.base.as_deref().unwrap_or(vcs.head());
+    let (base, head, changes, at) = match &args.commit {
+        Some(rev) => {
+            let cc = vcs.show(rev)?;
+            let base = Version {
+                label: format!("before {}", short(&cc.commit.id)),
+                commit: None,
+            };
+            // Both versions come from the changes' content handles.
+            let at = (At::Nowhere, At::Nowhere);
+            (base, Version::of(cc.commit), cc.files, at)
+        }
+        None => {
+            let changes = vcs.changed(base_rev, args.head.as_deref())?;
+            let base = Version::of(vcs.show(base_rev)?.commit);
+            let (head, head_at) = match args.head.as_deref() {
+                Some(h) => (Version::of(vcs.show(h)?.commit), At::Rev(h)),
+                None => (Version::working_tree(), At::WorkingTree),
+            };
+            (base, head, changes, (At::Rev(base_rev), head_at))
+        }
+    };
+    let changes: Vec<FileChange> = changes
+        .into_iter()
+        .filter(|c| in_project(model, &c.path))
+        .collect();
+    let (before, now) = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+
+    let ids: Vec<String> = match (own, gone) {
+        (Some(i), _) => vec![ws.item(i).id.clone()],
+        (None, Some(r)) => match find(ws, &before, &now, r) {
+            Some(id) => vec![id],
+            None => bail!(
+                NotFound,
+                "no item '{r}' in the project, nor among the items changed between {} and {}",
+                base.label,
+                head.label
+            ),
+        },
+        (None, None) => {
+            let ids: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
+            ids.into_iter()
+                .filter(|id| {
+                    [&now, &before]
+                        .iter()
+                        .filter_map(|m| m.get(*id))
+                        .any(|(it, _)| scope.contains(&it.file))
+                })
+                .cloned()
+                .collect()
+        }
+    };
+
+    let sel = Selection {
+        only: &args.only,
+        fields: &args.fields,
+    };
+    let opts = Options {
+        context: args.context.unwrap_or(3),
+        ignore_whitespace: args.ignore_whitespace,
+    };
+    let working_tree = matches!(at.1, At::WorkingTree);
+    let single = args.item.is_some();
+    let mut items = Vec::new();
+    for id in &ids {
+        let d = match (before.get(id), now.get(id)) {
+            // Its file did not change: neither did the item.
+            (None, None) => match ws.graph().by_id.get(id) {
+                Some(&i) => unchanged(ws.summary(i)),
+                None => continue,
+            },
+            (old, new) => {
+                let mut d = compare(ws, old, new, &sel, &opts);
+                if working_tree
+                    && d.change != ItemChange::Removed
+                    && let Some(&i) = ws.graph().by_id.get(id)
+                {
+                    d.item = ws.summary(i);
+                }
+                d
+            }
+        };
+        if single || d.change != ItemChange::Unchanged {
+            items.push(d);
+        }
+    }
+    items.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
+
+    let mut last_change = None;
+    // Only when everything was compared: otherwise there may be changes not looked at.
+    if let Some(i) = own
+        && default_versions
+        && sel.everything()
+        && !opts.ignore_whitespace
+        && !items.iter().any(|d| d.change != ItemChange::Unchanged)
+    {
+        let it = ws.item(i);
+        if let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) {
+            // Without a first commit, or for an id history cannot follow: no hint.
+            last_change = vcs
+                .item_history(&it.file, id, 1)
+                .ok()
+                .and_then(|c| c.into_iter().next());
+        }
+    }
+    Ok(DiffResult {
+        vcs: vcs.name().to_string(),
+        base,
+        head,
+        scope: scope.labels().to_vec(),
+        items,
+        last_change,
+    })
+}
+
+/// The id of the item `reference` names among the items of the two versions: by id, by a
+/// unique id prefix, or by its key.
+fn find(ws: &Workspace, before: &ItemsById, now: &ItemsById, reference: &str) -> Option<String> {
+    let project = ws.project();
+    let wanted = canonical_id(reference);
+    if before.contains_key(&wanted) || now.contains_key(&wanted) {
+        return Some(wanted);
+    }
+    let mut found: BTreeSet<&String> = BTreeSet::new();
+    for (id, (it, _)) in before.iter().chain(now.iter()) {
+        let prefix = reference.len() >= 4 && id.starts_with(&reference.to_ascii_lowercase());
+        if prefix || item_key(project, it).as_deref() == Some(reference) {
+            found.insert(id);
+        }
+    }
+    match found.len() {
+        1 => found.into_iter().next().cloned(),
+        _ => None,
+    }
+}
+
+/// A field's value as written in the file, so that a diff shows what the author typed
+/// (`10`, not the number `10.0` it stands for). A field written more than once gives its
+/// values joined.
+fn written(it: &Item, name: &str) -> Option<String> {
+    let values: Vec<&str> = it
+        .raw_fields
+        .iter()
+        .filter(|f| f.name == name)
+        .map(|f| f.value.as_str())
+        .collect();
+    (!values.is_empty()).then(|| values.join(", "))
+}
+
+fn unchanged(item: ItemSummary) -> ItemDiff {
+    ItemDiff {
+        item,
+        change: ItemChange::Unchanged,
+        moved: None,
+        formatting_only: false,
+        fields: Vec::new(),
+        links: Vec::new(),
+        text: None,
+    }
+}
+
+type Versioned<'a> = Option<&'a (Item, std::rc::Rc<super::history::Scanned>)>;
+
+/// Compare the two versions of an item; one of them may be missing.
+fn compare(
+    ws: &Workspace,
+    old: Versioned,
+    new: Versioned,
+    sel: &Selection,
+    opts: &Options,
+) -> ItemDiff {
+    let project = ws.project();
+    let a = old.map(|(it, _)| it);
+    let b = new.map(|(it, _)| it);
+    let shown = b.or(a).expect("one version exists");
+    let mut d = unchanged(ItemSummary::new(project, shown));
+
+    if sel.wants(Part::Fields) {
+        let value = |it: Option<&Item>, name: &str| -> Option<String> {
+            let it = it?;
+            match name {
+                "type" => Some(it.item_type.clone()),
+                // Not obsolete is the same as never marked.
+                "obsolete" => it.obsolete.then(|| "true".to_string()),
+                _ => written(it, name),
+            }
+        };
+        let mut names: Vec<&str> = Vec::new();
+        // The type is part of the heading; it is a change only between two versions.
+        if a.is_some() && b.is_some() {
+            names.push("type");
+        }
+        names.push("obsolete");
+        let mut own: BTreeSet<&str> = BTreeSet::new();
+        for it in [a, b].into_iter().flatten() {
+            own.extend(
+                it.raw_fields
+                    .iter()
+                    .map(|f| f.name.as_str())
+                    .filter(|n| !matches!(*n, "id" | "type" | "obsolete")),
+            );
+        }
+        names.extend(own);
+        for name in names {
+            let (o, n) = (value(a, name), value(b, name));
+            if o != n && sel.wants_field(name) {
+                d.fields.push(FieldDiff {
+                    name: name.to_string(),
+                    old: o,
+                    new: n,
+                });
+            }
+        }
+    }
+
+    if sel.wants(Part::Links) {
+        let key = |l: &Link| {
+            (
+                l.link_type.clone(),
+                canonical_id(&l.target),
+                l.project.clone(),
+            )
+        };
+        fn links(it: Option<&Item>) -> &[Link] {
+            it.map(|it| it.links.as_slice()).unwrap_or_default()
+        }
+        let olds: BTreeSet<_> = links(a).iter().map(key).collect();
+        let news: BTreeSet<_> = links(b).iter().map(key).collect();
+        let mut seen = BTreeSet::new();
+        let mut push = |l: &Link, change: LinkChange| {
+            // A link written twice is one link.
+            if !seen.insert((change == LinkChange::Added, key(l))) {
+                return;
+            }
+            let reference = match &l.project {
+                Some(p) => format!("{p}:{}", l.target),
+                None => l.target.clone(),
+            };
+            d.links.push(LinkDiff {
+                change,
+                link_type: l.link_type.clone(),
+                target: l.target.clone(),
+                project: l.project.clone(),
+                item: ws.resolve_any(&reference).ok().map(|r| ws.summary_ref(r)),
+            });
+        };
+        for l in links(a).iter().filter(|l| !news.contains(&key(l))) {
+            push(l, LinkChange::Removed);
+        }
+        for l in links(b).iter().filter(|l| !olds.contains(&key(l))) {
+            push(l, LinkChange::Added);
+        }
+    }
+
+    if sel.wants(Part::Text) {
+        fn text(it: Option<&Item>) -> &str {
+            it.map(|it| it.data.as_str()).unwrap_or_default()
+        }
+        let (o, n) = (text(a), text(b));
+        if diff::differ(o, n, opts) {
+            d.text = Some(TextDiff {
+                old: o.to_string(),
+                new: n.to_string(),
+                hunks: diff::hunks(o, n, opts),
+            });
+        }
+    }
+
+    let (Some((a, av)), Some((b, bv))) = (old, new) else {
+        d.change = if new.is_some() {
+            ItemChange::Added
+        } else {
+            ItemChange::Removed
+        };
+        return d;
+    };
+    if a.file != b.file {
+        d.moved = Some(Moved {
+            from: a.file.clone(),
+            to: b.file.clone(),
+        });
+    }
+    let differs =
+        d.moved.is_some() || !d.fields.is_empty() || !d.links.is_empty() || d.text.is_some();
+    if differs {
+        d.change = ItemChange::Modified;
+    } else if sel.everything()
+        && !opts.ignore_whitespace
+        && !item_lines(&av.text, a).eq(item_lines(&bv.text, b))
+    {
+        d.change = ItemChange::Modified;
+        d.formatting_only = true;
+    }
+    d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::Access;
+    use std::path::Path;
+    use std::process::Command;
+
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let t = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy(&e.path(), &t);
+            } else {
+                std::fs::copy(e.path(), t).unwrap();
+            }
+        }
+    }
+
+    /// Run git in `dir` without the user's configuration.
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+            .output()
+            .is_ok_and(|o| o.status.success());
+        assert!(ok, "git {args:?}");
+    }
+
+    fn edit(root: &Path, file: &str, from: &str, to: &str) {
+        let p = root.join(file);
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.contains(from), "{file} has no '{from}'");
+        std::fs::write(p, text.replacen(from, to, 1)).unwrap();
+    }
+
+    fn of<'a>(r: &'a DiffResult, key: &str) -> &'a ItemDiff {
+        r.items
+            .iter()
+            .find(|d| d.item.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no {key} in {:?}", r.items))
+    }
+
+    /// <tyr-item id="c955210e-e689-40ea-b6b8-78a042f5fccc" type="unittest">
+    /// Two versions of items compared through version control: a changed, a removed and
+    /// an added field; links added and removed, also into another project; the text with
+    /// its changed words; an item moved to another file, removed, added, obsolete, and
+    /// written differently with the same content; one commit, two revisions, the first
+    /// commit and the working tree; one item, paths and the whole project; only some
+    /// parts or fields; arguments that exclude each other.
+    /// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"/>
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+    /// </tyr-item>
+    #[test]
+    fn versions_of_items() {
+        if Command::new("git").arg("--version").output().is_err() {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for name in ["brake", "brake-customer-reqs"] {
+            copy(&examples.join(name), &tmp.path().join(name));
+        }
+        let root = tmp.path().join("brake");
+        let p = root.as_path();
+        let sys = "requirements/system/brake.md";
+        let sw = "requirements/software/brake-sw.md";
+        edit(
+            p,
+            "tyr-model.yaml",
+            "version: 1\n",
+            "version: 1\nvcs: git\n",
+        );
+        git(p, &["init", "-q"]);
+        git(p, &["add", "-A"]);
+        git(p, &["commit", "-qm", "First"]);
+
+        // Second: SYS-BRK-1 changes in every part, SYS-BRK-2 goes, SW-BRK-1 loses a
+        // field, SW-BRK-2 moves to another file.
+        edit(
+            p,
+            sys,
+            r#"asil="D" status="approved""#,
+            r#"asil="D" status="review""#,
+        );
+        edit(
+            p,
+            sys,
+            "when the driver presses the brake pedal",
+            "within 100 ms of the driver pressing the brake pedal",
+        );
+        edit(
+            p,
+            sys,
+            "<tyr-link type=\"satisfies\" target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\"/>\n",
+            "",
+        );
+        let text = std::fs::read_to_string(p.join(sys)).unwrap();
+        let cut = text.find("```xml tyr\n<tyr-item id=\"90d90628").unwrap();
+        std::fs::write(p.join(sys), &text[..cut]).unwrap();
+        edit(p, sw, r#" latency_ms="10""#, "");
+        let text = std::fs::read_to_string(p.join(sw)).unwrap();
+        let from = text.find("```xml tyr\n<tyr-item id=\"53f01fb8").unwrap();
+        let to = text.find("```xml tyr\n<tyr-item id=\"224333b9").unwrap();
+        std::fs::write(
+            p.join("requirements/software/light.md"),
+            format!("# Light\n\n{}", &text[from..to]),
+        )
+        .unwrap();
+        std::fs::write(p.join(sw), format!("{}{}", &text[..from], &text[to..])).unwrap();
+        git(p, &["add", "-A"]);
+        git(p, &["commit", "-qm", "Second"]);
+
+        // Not committed: SYS-BRK-1 retired and linked again, SW-BRK-1 written differently,
+        // a new note.
+        edit(
+            p,
+            sys,
+            r#"type="sys_req" asil="D""#,
+            r#"type="sys_req" obsolete="true" asil="D""#,
+        );
+        edit(
+            p,
+            sys,
+            "<tyr-field name=\"key\">SYS-BRK-1</tyr-field>\n",
+            "<tyr-field name=\"key\">SYS-BRK-1</tyr-field>\n<tyr-link type=\"satisfies\" target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\"/>\n",
+        );
+        edit(
+            p,
+            sw,
+            r#"asil="D" status="approved""#,
+            r#"status="approved" asil="D""#,
+        );
+        std::fs::write(
+            p.join("requirements/software/notes.md"),
+            "```xml tyr\n<tyr-item id=\"0c0f6a6e-1111-4222-8333-444455556666\" type=\"note\">\n```\n\n### A note\n\nText.\n\n```xml tyr\n</tyr-item>\n```\n",
+        )
+        .unwrap();
+        git(p, &["add", "-N", "requirements/software/notes.md"]);
+
+        let ws = Workspace::open(p, Access::ReadOnly).unwrap();
+        let run = |a: DiffArgs| diff(&ws, &a);
+        let item = |r: &str| DiffArgs {
+            item: Some(r.to_string()),
+            ..DiffArgs::default()
+        };
+        let second = || Some("HEAD".to_string());
+
+        // What the second commit changed in SYS-BRK-1, part by part.
+        let r = run(DiffArgs {
+            commit: second(),
+            ..item("SYS-BRK-1")
+        })
+        .unwrap();
+        assert_eq!(r.vcs, "git");
+        assert!(r.base.label.starts_with("before ") && r.base.commit.is_none());
+        assert_eq!(r.head.commit.as_ref().unwrap().summary, "Second");
+        assert!(r.differs());
+        let d = &r.items[0];
+        assert_eq!((d.change, d.formatting_only), (ItemChange::Modified, false));
+        assert_eq!(
+            d.fields,
+            [FieldDiff {
+                name: "status".into(),
+                old: Some("approved".into()),
+                new: Some("review".into()),
+            }]
+        );
+        assert_eq!(d.links.len(), 1);
+        let l = &d.links[0];
+        assert_eq!(
+            (l.change, l.link_type.as_str()),
+            (LinkChange::Removed, "satisfies")
+        );
+        assert_eq!(l.project.as_deref(), Some("tyr/brake-customer-reqs"));
+        assert_eq!(l.item.as_ref().unwrap().key.as_deref(), Some("CUS-BRK-2"));
+        let t = d.text.as_ref().unwrap();
+        assert!(t.old.contains("when the driver presses") && t.new.contains("within 100 ms"));
+        let lines = &t.hunks[0].lines;
+        let ins = lines
+            .iter()
+            .find(|l| l.op == crate::diff::Op::Insert)
+            .unwrap();
+        assert!(
+            ins.segments
+                .iter()
+                .any(|s| s.changed && s.text.contains("100"))
+        );
+        assert!(lines.iter().any(|l| l.op == crate::diff::Op::Equal));
+
+        // Only some parts, or only some fields.
+        let r = run(DiffArgs {
+            commit: second(),
+            only: vec![Part::Text],
+            ..item("SYS-BRK-1")
+        })
+        .unwrap();
+        let d = &r.items[0];
+        assert!(d.fields.is_empty() && d.links.is_empty() && d.text.is_some());
+        let r = run(DiffArgs {
+            commit: second(),
+            fields: vec!["status".into()],
+            ..item("SYS-BRK-1")
+        })
+        .unwrap();
+        let d = &r.items[0];
+        assert!(d.fields.len() == 1 && d.links.is_empty() && d.text.is_none());
+        let r = run(DiffArgs {
+            commit: second(),
+            fields: vec!["asil".into()],
+            only: vec![Part::Links],
+            ..item("SYS-BRK-1")
+        })
+        .unwrap();
+        let d = &r.items[0];
+        assert!(d.fields.is_empty() && d.links.len() == 1 && d.text.is_none());
+        let r = run(DiffArgs {
+            commit: second(),
+            fields: vec!["asil".into()],
+            ..item("SYS-BRK-1")
+        })
+        .unwrap();
+        assert_eq!(r.items[0].change, ItemChange::Unchanged);
+        assert!(!r.differs());
+        let e = run(DiffArgs {
+            fields: vec!["nope".into()],
+            ..item("SYS-BRK-1")
+        })
+        .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::InvalidInput);
+        assert!(e.message.contains("latency_ms"), "{e}");
+
+        // The whole commit: a removed field, a moved item, a removed item.
+        let r = run(DiffArgs {
+            commit: second(),
+            ..DiffArgs::default()
+        })
+        .unwrap();
+        let keys: Vec<&str> = r
+            .items
+            .iter()
+            .filter_map(|d| d.item.key.as_deref())
+            .collect();
+        assert_eq!(keys, ["SW-BRK-1", "SW-BRK-2", "SYS-BRK-1", "SYS-BRK-2"]);
+        assert_eq!(
+            of(&r, "SW-BRK-1").fields,
+            [FieldDiff {
+                name: "latency_ms".into(),
+                old: Some("10".into()),
+                new: None,
+            }]
+        );
+        let moved = of(&r, "SW-BRK-2");
+        assert_eq!(moved.change, ItemChange::Modified);
+        assert_eq!(
+            moved.moved,
+            Some(Moved {
+                from: sw.into(),
+                to: "requirements/software/light.md".into(),
+            })
+        );
+        assert!(moved.fields.is_empty() && moved.text.is_none() && !moved.formatting_only);
+        let gone = of(&r, "SYS-BRK-2");
+        assert_eq!(gone.change, ItemChange::Removed);
+        assert!(
+            gone.fields
+                .iter()
+                .any(|f| f.name == "asil" && f.new.is_none())
+        );
+        assert_eq!(gone.links.len(), 1);
+        // Limited to paths.
+        let r = run(DiffArgs {
+            commit: second(),
+            paths: vec!["requirements/system".into()],
+            ..DiffArgs::default()
+        })
+        .unwrap();
+        assert_eq!(r.items.len(), 2);
+        assert_eq!(r.scope, ["requirements/system/"]);
+
+        // An item that is gone is found in the versions, by key, id or id prefix.
+        for reference in [
+            "SYS-BRK-2",
+            "90d90628-8b5a-426d-8caf-9f707e50f4ff",
+            "90d90628",
+        ] {
+            let r = run(DiffArgs {
+                base: Some("HEAD~1".into()),
+                head: second(),
+                ..item(reference)
+            })
+            .unwrap();
+            assert_eq!(r.items[0].change, ItemChange::Removed, "{reference}");
+            assert_eq!(r.base.commit.as_ref().unwrap().summary, "First");
+        }
+        let e = run(item("SYS-BRK-9")).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::NotFound);
+
+        // The first commit added everything.
+        let r = run(DiffArgs {
+            commit: Some("HEAD~1".into()),
+            ..DiffArgs::default()
+        })
+        .unwrap();
+        assert!(r.items.len() >= 5);
+        assert!(r.items.iter().all(|d| d.change == ItemChange::Added));
+        let d = of(&r, "SYS-BRK-1");
+        assert!(d.fields.iter().all(|f| f.old.is_none() && f.name != "type"));
+        assert_eq!(d.links.len(), 2);
+
+        // The working tree against the last commit.
+        let r = run(DiffArgs::default()).unwrap();
+        assert_eq!(r.head.label, "working tree");
+        let d = of(&r, "SYS-BRK-1");
+        assert_eq!(
+            d.fields,
+            [FieldDiff {
+                name: "obsolete".into(),
+                old: None,
+                new: Some("true".into()),
+            }]
+        );
+        assert_eq!(d.links[0].change, LinkChange::Added);
+        assert!(d.item.obsolete && d.text.is_none());
+        let d = of(&r, "SW-BRK-1");
+        assert_eq!((d.change, d.formatting_only), (ItemChange::Modified, true));
+        let added: Vec<&ItemDiff> = r
+            .items
+            .iter()
+            .filter(|d| d.change == ItemChange::Added)
+            .collect();
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].item.title, "A note");
+        assert_eq!(added[0].text.as_ref().unwrap().old, "");
+        // Ignoring whitespace also ignores how an item is written.
+        let r = run(DiffArgs {
+            ignore_whitespace: true,
+            ..DiffArgs::default()
+        })
+        .unwrap();
+        assert!(
+            r.items
+                .iter()
+                .all(|d| d.item.key.as_deref() != Some("SW-BRK-1"))
+        );
+
+        // One unchanged item: reported as such, with the commit that last changed it.
+        let r = run(item("SW-BRK-2")).unwrap();
+        assert_eq!(r.items.len(), 1);
+        assert_eq!(r.items[0].change, ItemChange::Unchanged);
+        assert_eq!(r.last_change.as_ref().unwrap().summary, "Second");
+        let r = run(DiffArgs {
+            base: Some("HEAD".into()),
+            ..item("SW-BRK-2")
+        })
+        .unwrap();
+        assert!(r.last_change.is_none());
+
+        // Arguments that exclude each other; an item of another project.
+        for a in [
+            DiffArgs {
+                paths: vec![".".into()],
+                ..item("SW-BRK-1")
+            },
+            DiffArgs {
+                commit: second(),
+                base: second(),
+                ..DiffArgs::default()
+            },
+        ] {
+            assert_eq!(run(a).unwrap_err().kind, ErrorKind::InvalidInput);
+        }
+        let e = run(item("CUS-BRK-1")).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::NotAllowed);
+        assert!(e.message.contains("tyr/brake-customer-reqs"), "{e}");
+        let e = run(DiffArgs {
+            commit: Some("nope".into()),
+            ..DiffArgs::default()
+        })
+        .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::NotFound);
+    }
+}

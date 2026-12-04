@@ -9,6 +9,7 @@
 pub mod api;
 pub mod check;
 pub mod diagnostic;
+pub mod diff;
 pub mod edit;
 pub mod error;
 pub mod formats;

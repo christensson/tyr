@@ -69,3 +69,59 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="21aa8bf9-9dff-470c-9cf1-7958608f14f0" type="sw-req" status="implemented">
+```
+
+### Two versions of an item
+
+The `diff` operation shall compare items between two versions read through the version control layer: by default the last commit and the working tree, else a base and a head revision, or the version before one commit and that commit. It shall take one item, paths, or nothing for the whole project. An item shall be found in each version by its id, also when it moved to another file, and an item that is no longer in the project shall be found by its id, id prefix or key among the items the two versions changed. The result shall say for each item whether it was added, modified, removed or unchanged and whether it moved, shall leave unchanged items out unless one item was asked for, and shall name both versions. For one item with no uncommitted change it shall give the last commit that changed it. An item of an external project shall be refused, as shall a model without version control.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-6</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="47989c3a-cdf9-4316-aca3-aabdcbbd5112" type="sw-req" status="implemented">
+```
+
+### What is compared in an item
+
+tyr shall compare the two versions of an item itself, not through the version control system's diff: its fields by name with the old and new value as written, including its type and whether it is obsolete; its links as added and removed, by link type, target and project; and its text as a line diff in hunks with line numbers, in which the changed words of replaced lines are marked when the lines resemble each other. A word diff of the whole text shall treat a paragraph that was only wrapped differently as unchanged. On request, changes in whitespace only shall be ignored, the comparison shall be limited to some parts or to named fields, and the number of unchanged lines around a change shall be set. An item whose lines differ while fields, links and text do not shall be reported as changed in form only.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-7</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f28bf03f-7084-4752-b655-a668bdcb5d8c" type="sw-req" status="implemented">
+```
+
+### The diff command
+
+`tyr diff` shall take an item or paths as `tyr log` does, `--base`, `--head` and `-c` for the versions, `--only` for parts and `--field` for fields, `-U` for context lines and `-w` to ignore whitespace. `--style` shall choose how the text is laid out: `unified` (the default), `side-by-side` with the old text left and the new right, wrapped to the terminal's width, or `words` as one running text with removed and added words marked, by colour or, without colour, by `[-…-]` and `{+…+}`. Fields and links shall be listed before the text in every style. `--format json` shall give the whole result, and `--exit-code` shall make the command exit with 1 when something differs. The operation shall also be an MCP read tool.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-8</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1673d887-70f0-49f1-8d0d-15dcad8e7ba2" type="sw-req" status="implemented">
+```
+
+### One commit from the version control layer
+
+The version control layer shall give, for a revision, its commit and the files that commit changed with handles to their contents before and after: every file as added for the first commit, and a merge compared with the line it was merged into. An unknown revision shall be reported as not found.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-9</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+</tyr-item>
+```

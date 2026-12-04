@@ -39,5 +39,10 @@ and in WSL.
   the history's length.
 - Changes carry opaque content handles (blob ids for git); the core caches scanned
   versions by handle and never builds revision names itself.
+- `tyr diff` asks the VCS only for file contents (the two versions of the files that
+  changed, or one commit with its content handles through `Vcs::show`). The comparison is
+  tyr's own, on the scanned items: fields by name, links as a set, text by lines and words
+  (`tyr-core/src/diff.rs`, over the `similar` crate). No VCS diff output is parsed for it,
+  so a new backend needs no diff of its own and every frontend shows the same result.
 - Suspect links (ADR 0006) need no VCS: they compare fingerprints in the files. `impact` is
   the VCS-based complement.

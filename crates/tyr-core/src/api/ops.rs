@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::check::{CheckArgs, CheckResult};
 use super::create::{CreateArgs, CreateResult};
+use super::diff::{DiffArgs, DiffResult};
 use super::history::{ImpactArgs, ImpactResult, LogArgs, LogResult};
 use super::link::{LinkArgs, LinkResult};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
@@ -86,6 +87,7 @@ pub enum Output {
     Trace(TraceResult),
     Impact(ImpactResult),
     Log(LogResult),
+    Diff(DiffResult),
     Create(CreateResult),
     Link(LinkResult),
     Unlink(LinkResult),
@@ -105,6 +107,7 @@ impl Output {
             Output::Trace(r) => j(r),
             Output::Impact(r) => j(r),
             Output::Log(r) => j(r),
+            Output::Diff(r) => j(r),
             Output::Create(r) => j(r),
             Output::Link(r) | Output::Unlink(r) => j(r),
             Output::Obsolete(r) => j(r),
@@ -239,6 +242,15 @@ pub fn operations() -> Vec<Operation> {
             args_schema: schema::<LogArgs>,
             result_schema: schema::<LogResult>,
             run: |ws, a| Ok(Output::Log(history::log(ws, &args(a)?)?)),
+        },
+        Operation {
+            name: "diff",
+            title: "Compare versions",
+            description: "What changed in items between two versions: fields by name (old and new value), links added and removed, and the text as a line diff with the changed words marked. With `item`: that item, also when it has been removed since. Without: every item that changed in the project or in `paths`. The versions are `base` (default: the last commit) and `head` (default: the working tree), or `commit` for what one commit changed. `only` and `fields` limit what is compared. Needs version control set in the model (`vcs: git`).",
+            kind: Kind::Read,
+            args_schema: schema::<DiffArgs>,
+            result_schema: schema::<DiffResult>,
+            run: |ws, a| Ok(Output::Diff(super::diff::diff(ws, &args(a)?)?)),
         },
         Operation {
             name: "create",
@@ -406,13 +418,13 @@ mod tests {
         let args = |name: &str| match name {
             "create" => json!({"type": "test", "file": "tests/test_x.py", "title": "X"}),
             "link" | "unlink" => json!({"from": "SW-BRK-1", "to": "SYS-BRK-2"}),
-            "show" | "trace" | "log" | "obsolete" => json!({"item": "SW-BRK-1"}),
+            "show" | "trace" | "log" | "diff" | "obsolete" => json!({"item": "SW-BRK-1"}),
             _ => json!({}),
         };
         let mut writes = 0;
         for o in operations() {
             let r = o.run(&mut ws, args(o.name));
-            if matches!(o.name, "impact" | "log") {
+            if matches!(o.name, "impact" | "log" | "diff") {
                 // History needs `vcs:` in the model, which the example does not set.
                 assert_eq!(
                     r.err().map(|e| e.kind),

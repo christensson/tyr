@@ -587,7 +587,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 14);
+    assert_eq!(ops.len(), 15);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -1178,6 +1178,217 @@ fn impact_and_log_with_git() {
     let r = tyr(p, &["impact", "--base", "nope"]);
     assert_ne!(r.code, 0);
     assert!(r.stderr.contains("unknown revision 'nope'"), "{}", r.stderr);
+}
+
+/// <tyr-item id="c435613b-767e-446e-92c6-fadd75a7eb09" type="integrationtest">
+/// `tyr diff` in a git repository: one item, paths and the whole project; the working
+/// tree, one commit and two revisions; the three layouts; only some parts or fields;
+/// ignoring whitespace; JSON; the exit code on request; the hint for an item with no
+/// uncommitted change; an item that has been removed; refused without version control
+/// and for an item of another project.
+/// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"/>
+/// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"/>
+/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+/// </tyr-item>
+#[test]
+fn diff_with_git() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(p, &["diff", "SYS-BRK-1"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("vcs: git"), "{}", r.stderr);
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    let file = "requirements/system/brake.md";
+    let edit = |from: &str, to: &str| {
+        let text = read(p, file);
+        assert!(text.contains(from), "no '{from}'");
+        std::fs::write(p.join(file), text.replacen(from, to, 1)).unwrap();
+    };
+
+    // Nothing to compare yet.
+    let r = tyr(p, &["diff"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("No item changed from"), "{}", r.stdout);
+    let r = tyr(p, &["diff", "SYS-BRK-1", "--exit-code"]);
+    assert_eq!(r.code, 0);
+    assert!(
+        r.stdout
+            .contains("SYS-BRK-1 has no uncommitted changes. It last changed in")
+            && r.stdout.contains("First (tyr diff SYS-BRK-1 -c "),
+        "{}",
+        r.stdout
+    );
+
+    edit(
+        r#"asil="D" status="approved""#,
+        r#"asil="D" status="review""#,
+    );
+    edit(
+        "The brake controller shall apply the brakes when the driver presses the brake pedal.",
+        "The brake controller shall apply the brakes\nwithin 100 ms of the driver pressing the brake pedal.",
+    );
+    assert!(git(p, &["commit", "-q", "-am", "Second"]));
+    edit(
+        "<tyr-link type=\"satisfies\" target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\"/>\n",
+        "",
+    );
+    let text = read(p, file);
+    let cut = text.find("```xml tyr\n<tyr-item id=\"90d90628").unwrap();
+    std::fs::write(p.join(file), &text[..cut]).unwrap();
+
+    // The working tree: one link gone from SYS-BRK-1, SYS-BRK-2 removed.
+    let r = tyr(p, &["diff"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let out = &r.stdout;
+    assert!(out.contains("Second  →  working tree"), "{out}");
+    assert!(out.contains("modified  SYS-BRK-1"), "{out}");
+    assert!(out.contains("- satisfies → CUS-BRK-2"), "{out}");
+    assert!(out.contains("[tyr/brake-customer-reqs]"), "{out}");
+    assert!(out.contains("removed   SYS-BRK-2"), "{out}");
+    assert!(
+        out.contains("- asil: B") && out.contains("-### Brake light"),
+        "{out}"
+    );
+    assert_eq!(tyr(p, &["diff", "--exit-code"]).code, 1);
+    assert_eq!(tyr(p, &["diff", "SW-BRK-1", "--exit-code"]).code, 0);
+    // Paths limit it; an item that is gone is still found.
+    let r = tyr(p, &["diff", "requirements/software"]);
+    assert!(r.stdout.contains("No item changed"), "{}", r.stdout);
+    let r = tyr(p, &["diff", "requirements/system", "--only", "links"]);
+    assert!(
+        r.stdout.contains("- satisfies → CUS-BRK-2") && !r.stdout.contains("-### Brake light"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["diff", "SYS-BRK-2", "--field", "asil"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("removed   SYS-BRK-2") && r.stdout.contains("- asil: B"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        !r.stdout.contains("links") && !r.stdout.contains("status"),
+        "{}",
+        r.stdout
+    );
+
+    // One commit, in each layout.
+    let r = tyr(p, &["diff", "SYS-BRK-1", "-c", "HEAD"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let out = &r.stdout;
+    assert!(out.contains("before ") && out.contains("Second\n"), "{out}");
+    assert!(out.contains("~ status: approved → review"), "{out}");
+    assert!(out.contains("@@ -1,3 +1,4 @@"), "{out}");
+    assert!(
+        out.contains("\n-The brake controller shall apply the brakes when the driver presses")
+            && out.contains("\n+The brake controller shall apply the brakes\n+within 100 ms"),
+        "{out}"
+    );
+    assert!(out.contains("\n ### Brake on pedal press\n"), "{out}");
+    let same = tyr(
+        p,
+        &["diff", "SYS-BRK-1", "--base", "HEAD~1", "--head", "HEAD"],
+    );
+    assert!(
+        same.stdout.contains("~ status: approved → review"),
+        "{}",
+        same.stdout
+    );
+    assert!(same.stdout.contains("First  →  "), "{}", same.stdout);
+    // No context lines.
+    let r = tyr(p, &["diff", "SYS-BRK-1", "-c", "HEAD", "-U", "0"]);
+    assert!(r.stdout.contains("@@ -3,1 +3,2 @@"), "{}", r.stdout);
+    assert!(
+        !r.stdout.contains("\n ### Brake on pedal press"),
+        "{}",
+        r.stdout
+    );
+
+    let r = tyr(p, &["diff", "SYS-BRK-1", "-c", "HEAD", "--style", "words"]);
+    assert!(
+        r.stdout.contains(
+            "apply the brakes\n[-when-] {+within 100 ms of+} the driver [-presses-] {+pressing+} the brake pedal."
+        ),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(
+        p,
+        &["diff", "SYS-BRK-1", "-c", "HEAD", "--style", "side-by-side"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let row = r
+        .stdout
+        .lines()
+        .find(|l| l.contains("when the driver presses"))
+        .unwrap_or_else(|| panic!("{}", r.stdout));
+    let (left, right) = row.split_once(" │ ").unwrap();
+    assert!(left.starts_with("- The brake controller"), "{row}");
+    assert_eq!(
+        right, "+ The brake controller shall apply the brakes",
+        "{row}"
+    );
+    assert!(
+        r.stdout.contains("\n  ### Brake on pedal press"),
+        "{}",
+        r.stdout
+    );
+
+    // A paragraph that was only wrapped differently is no change when asked.
+    let wrapped = read(p, file).replace("apply the brakes\nwithin", "apply\nthe brakes within");
+    std::fs::write(p.join(file), wrapped).unwrap();
+    let r = tyr(p, &["diff", "SYS-BRK-1", "--only", "text"]);
+    assert!(r.stdout.contains("+the brakes within"), "{}", r.stdout);
+    let r = tyr(
+        p,
+        &["diff", "SYS-BRK-1", "--only", "text", "-w", "--exit-code"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains("SYS-BRK-1 did not change"),
+        "{}",
+        r.stdout
+    );
+
+    // JSON carries the same, structured.
+    let j = tyr(p, &["diff", "SYS-BRK-1", "-c", "HEAD", "--format", "json"]).json();
+    assert_eq!(j["vcs"], "git");
+    assert_eq!(j["head"]["commit"]["summary"], "Second");
+    let item = &j["items"][0];
+    assert_eq!(item["change"], "modified");
+    assert_eq!(item["item"]["key"], "SYS-BRK-1");
+    assert_eq!(item["fields"][0]["name"], "status");
+    assert_eq!(item["fields"][0]["old"], "approved");
+    let lines = item["text"]["hunks"][0]["lines"].as_array().unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l["op"] == "insert" && l["new_line"] == 4)
+    );
+    assert!(lines.iter().any(|l| l["op"] == "delete"
+        && l["segments"].as_array().is_some_and(|s| !s.is_empty())));
+    assert!(item["text"].get("old").is_none());
+
+    // What cannot be compared.
+    let r = tyr(p, &["diff", "CUS-BRK-1"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("tyr/brake-customer-reqs"), "{}", r.stderr);
+    let r = tyr(p, &["diff", "NOPE-1"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("no item 'NOPE-1'"), "{}", r.stderr);
+    let r = tyr(p, &["diff", "SYS-BRK-1", "--field", "nope"]);
+    assert!(r.stderr.contains("no field 'nope'"), "{}", r.stderr);
+    assert_ne!(tyr(p, &["diff", "-c", "HEAD", "--base", "HEAD"]).code, 0);
+    assert_ne!(tyr(p, &["diff", "--only", "nope"]).code, 0);
 }
 
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">

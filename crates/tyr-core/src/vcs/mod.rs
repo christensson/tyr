@@ -123,6 +123,10 @@ pub trait Vcs {
     /// The commits, newest first, that changed the item with this id in `path`, following
     /// the item when lines above it move.
     fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>>;
+    /// The commit `rev` names, with the files it changed against the commit before it:
+    /// every file as added for the first commit, and a merge against the line it was
+    /// merged into. Fails with `NotFound` for an unknown revision.
+    fn show(&self, rev: &str) -> Result<CommitChanges>;
     /// The content a [`FileChange`] handle names; `None` when there is none.
     fn read_content(&self, handle: &str) -> Result<Option<String>>;
     /// The commits, newest first, that changed files under `paths` (files or directories;

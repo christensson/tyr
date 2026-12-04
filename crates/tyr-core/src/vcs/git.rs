@@ -281,6 +281,27 @@ impl Vcs for Git {
         self.cat(&format!("{rev}:./{path}"))
     }
 
+    fn show(&self, rev: &str) -> Result<CommitChanges> {
+        self.check_rev(rev)?;
+        let out = self.run(&[
+            "log",
+            "-1",
+            "--root",
+            "--relative",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "--diff-merges=first-parent",
+            "--format=%x1e%H%x1f%an%x1f%aI%x1f%s",
+            rev,
+            "--",
+        ])?;
+        match parse_raw_log(&out).into_iter().next() {
+            Some(c) => Ok(c),
+            None => bail!(NotFound, "unknown revision '{rev}'"),
+        }
+    }
+
     fn read_content(&self, handle: &str) -> Result<Option<String>> {
         if !handle.chars().all(|c| c.is_ascii_hexdigit()) || handle.is_empty() {
             bail!(InvalidInput, "'{handle}' is not a git object id");
@@ -709,5 +730,64 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
         let mut s = g.history(&[]).unwrap();
         assert!(s.next().is_some());
         drop(s);
+    }
+
+    /// <tyr-item id="b1ef68de-5f3d-4158-912c-eff795fe5716" type="unittest">
+    /// One commit with the files it changed and their contents before and after: the
+    /// first commit adds every file, a merge is compared with the line it was merged
+    /// into, and an unknown revision is not found.
+    /// <tyr-link type="verifies" target="1673d887-70f0-49f1-8d0d-15dcad8e7ba2"/>
+    /// </tyr-item>
+    #[test]
+    fn show_one_commit() {
+        if Command::new("git").arg("--version").output().is_err() {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        git(root, &["init", "-q"]);
+        std::fs::write(root.join("a.md"), "one\n").unwrap();
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "First"]);
+        git(root, &["checkout", "-q", "-b", "side"]);
+        std::fs::write(root.join("b.md"), "b\n").unwrap();
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "Side"]);
+        git(root, &["checkout", "-q", "-"]);
+        std::fs::write(root.join("a.md"), "two\n").unwrap();
+        git(root, &["commit", "-qam", "Second"]);
+        git(root, &["merge", "-q", "--no-ff", "-m", "Merge", "side"]);
+
+        let g = Git::open(root).unwrap();
+        let first = g.show("HEAD~1~1").unwrap();
+        assert_eq!(first.commit.summary, "First");
+        assert_eq!(first.files.len(), 1);
+        let f = &first.files[0];
+        assert_eq!((f.path.as_str(), f.status), ("a.md", FileStatus::Added));
+        assert!(f.old.is_none());
+        assert_eq!(
+            g.read_content(f.new.as_deref().unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("one\n")
+        );
+
+        let second = g.show("HEAD~1").unwrap();
+        assert_eq!(second.commit.summary, "Second");
+        assert_eq!(second.commit.author, "t");
+        let f = &second.files[0];
+        assert_eq!(f.status, FileStatus::Modified);
+        let old = g.read_content(f.old.as_deref().unwrap()).unwrap();
+        assert_eq!(old.as_deref(), Some("one\n"));
+
+        // The merge brought b.md to the main line.
+        let merge = g.show("HEAD").unwrap();
+        assert_eq!(merge.commit.summary, "Merge");
+        let paths: Vec<&str> = merge.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["b.md"]);
+
+        assert_eq!(g.show("nope").unwrap_err().kind, crate::ErrorKind::NotFound);
+        assert!(g.show("-x").is_err());
     }
 }

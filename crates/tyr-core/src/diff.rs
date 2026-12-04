@@ -1,0 +1,430 @@
+//! Comparing two texts: by lines, with the changed words marked, and by words.
+//!
+//! This module knows nothing about items or version control: it gets two strings. The
+//! API (`api::diff`) uses it on the texts of two versions of an item, and every frontend
+//! renders the same result, so a diff never depends on what a version control system
+//! prints.
+
+use schemars::JsonSchema;
+use serde::Serialize;
+use similar::{Algorithm, DiffOp, DiffTag, capture_diff_slices, diff_ratio, group_diff_ops};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Op {
+    /// In both texts.
+    Equal,
+    /// Only in the old text.
+    Delete,
+    /// Only in the new text.
+    Insert,
+}
+
+/// A piece of a changed line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Seg {
+    /// False for the words the line shares with the other version.
+    pub changed: bool,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Line {
+    pub op: Op,
+    /// The line's number in the old text (1-based); none for an inserted line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub old_line: Option<usize>,
+    /// The line's number in the new text (1-based); none for a deleted line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_line: Option<usize>,
+    pub text: String,
+    /// The line in pieces, changed words apart from kept ones, when lines were replaced by
+    /// similar ones; empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub segments: Vec<Seg>,
+}
+
+/// Changed lines with the unchanged lines around them, as in a unified diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Hunk {
+    pub old_start: usize,
+    pub old_len: usize,
+    pub new_start: usize,
+    pub new_len: usize,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+    /// Unchanged lines to keep around each change; `usize::MAX` for the whole text.
+    pub context: usize,
+    /// Treat texts with the same words as equal, and lines that differ only in
+    /// whitespace as equal.
+    pub ignore_whitespace: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            context: 3,
+            ignore_whitespace: false,
+        }
+    }
+}
+
+fn squash(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether the two texts differ, under `opts`.
+pub fn differ(old: &str, new: &str, opts: &Options) -> bool {
+    if opts.ignore_whitespace {
+        !old.split_whitespace().eq(new.split_whitespace())
+    } else {
+        !old.lines().eq(new.lines())
+    }
+}
+
+/// The line diff of two texts in hunks; empty when they do not differ.
+pub fn hunks(old: &str, new: &str, opts: &Options) -> Vec<Hunk> {
+    if !differ(old, new, opts) {
+        return Vec::new();
+    }
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    let ops = if opts.ignore_whitespace {
+        let ka: Vec<String> = a.iter().map(|l| squash(l)).collect();
+        let kb: Vec<String> = b.iter().map(|l| squash(l)).collect();
+        capture_diff_slices(Algorithm::Myers, &ka, &kb)
+    } else {
+        capture_diff_slices(Algorithm::Myers, &a, &b)
+    };
+    let context = opts.context.min(a.len().max(b.len()));
+    group_diff_ops(ops, context)
+        .into_iter()
+        .filter(|g| g.iter().any(|op| op.tag() != DiffTag::Equal))
+        .map(|group| hunk(&a, &b, &group))
+        .collect()
+}
+
+fn hunk(a: &[&str], b: &[&str], group: &[DiffOp]) -> Hunk {
+    let mut lines = Vec::new();
+    let line = |op, o: Option<usize>, n: Option<usize>, text: &str, segments| Line {
+        op,
+        old_line: o.map(|i| i + 1),
+        new_line: n.map(|i| i + 1),
+        text: text.to_string(),
+        segments,
+    };
+    for op in group {
+        let (tag, or, nr) = op.as_tag_tuple();
+        match tag {
+            DiffTag::Equal => {
+                for (o, n) in or.zip(nr) {
+                    lines.push(line(Op::Equal, Some(o), Some(n), b[n], Vec::new()));
+                }
+            }
+            DiffTag::Delete | DiffTag::Insert | DiffTag::Replace => {
+                let (mut olds, mut news) = match tag {
+                    DiffTag::Replace => inline(&a[or.clone()], &b[nr.clone()]),
+                    _ => None,
+                }
+                .unwrap_or_default();
+                olds.resize(or.len(), Vec::new());
+                news.resize(nr.len(), Vec::new());
+                for (o, segs) in or.zip(olds) {
+                    lines.push(line(Op::Delete, Some(o), None, a[o], segs));
+                }
+                for (n, segs) in nr.zip(news) {
+                    lines.push(line(Op::Insert, None, Some(n), b[n], segs));
+                }
+            }
+        }
+    }
+    // As in a unified diff: an empty side is placed after the line before it.
+    let span = |start: usize, end: usize| {
+        let len = end - start;
+        (if len == 0 { start } else { start + 1 }, len)
+    };
+    let ends = |range: fn(&DiffOp) -> std::ops::Range<usize>| {
+        let start = group.first().map_or(0, |op| range(op).start);
+        let end = group.last().map_or(0, |op| range(op).end);
+        span(start, end)
+    };
+    let (old_start, old_len) = ends(DiffOp::old_range);
+    let (new_start, new_len) = ends(DiffOp::new_range);
+    Hunk {
+        old_start,
+        old_len,
+        new_start,
+        new_len,
+        lines,
+    }
+}
+
+/// Words, runs of blanks, and line ends, each a token.
+fn tokens(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let kind = |c: char| match c {
+        '\n' => 0,
+        c if c.is_whitespace() => 1,
+        _ => 2,
+    };
+    let mut start = 0;
+    let mut prev: Option<u8> = None;
+    for (i, c) in text.char_indices() {
+        let k = kind(c);
+        if let Some(p) = prev
+            && (p != k || k == 0)
+        {
+            out.push(&text[start..i]);
+            start = i;
+        }
+        prev = Some(k);
+    }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
+type LineSegs = Vec<Vec<Seg>>;
+
+/// The replaced lines and the lines that replaced them, each in pieces that mark the
+/// changed words. `None` when the two have too little in common for that to help.
+fn inline(old: &[&str], new: &[&str]) -> Option<(LineSegs, LineSegs)> {
+    let old = old.join("\n");
+    let new = new.join("\n");
+    let ta = tokens(&old);
+    let tb = tokens(&new);
+    let ops = capture_diff_slices(Algorithm::Myers, &ta, &tb);
+    if diff_ratio(&ops, ta.len(), tb.len()) < 0.4 {
+        return None;
+    }
+    fn put(lines: &mut LineSegs, token: &str, changed: bool) {
+        if token == "\n" {
+            lines.push(Vec::new());
+            return;
+        }
+        let line = lines.last_mut().expect("starts with one line");
+        match line.last_mut() {
+            Some(s) if s.changed == changed => s.text.push_str(token),
+            _ => line.push(Seg {
+                changed,
+                text: token.to_string(),
+            }),
+        }
+    }
+    let mut olds: LineSegs = vec![Vec::new()];
+    let mut news: LineSegs = vec![Vec::new()];
+    for op in ops {
+        let (tag, or, nr) = op.as_tag_tuple();
+        let changed = tag != DiffTag::Equal;
+        for i in or {
+            put(&mut olds, ta[i], changed);
+        }
+        for i in nr {
+            put(&mut news, tb[i], changed);
+        }
+    }
+    Some((olds, news))
+}
+
+/// A run of words that are in both texts, only in the old one, or only in the new one,
+/// with the whitespace after them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Words {
+    pub op: Op,
+    pub text: String,
+}
+
+/// Each word with the whitespace that follows it.
+fn spaced_words(text: &str) -> Vec<(&str, &str)> {
+    let text = text.trim_start();
+    let mut out = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let w = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let after = &rest[w..];
+        let s = after
+            .find(|c: char| !c.is_whitespace())
+            .unwrap_or(after.len());
+        out.push((&rest[..w], &after[..s]));
+        rest = &after[s..];
+    }
+    out
+}
+
+/// The word diff of two texts: one running text with removed and added words marked.
+/// Only words are compared, so a paragraph that was merely wrapped differently is equal.
+/// Kept words carry the whitespace of the new text.
+pub fn words(old: &str, new: &str) -> Vec<Words> {
+    let a = spaced_words(old);
+    let b = spaced_words(new);
+    let ka: Vec<&str> = a.iter().map(|w| w.0).collect();
+    let kb: Vec<&str> = b.iter().map(|w| w.0).collect();
+    let mut out: Vec<Words> = Vec::new();
+    let mut put = |op: Op, (word, space): (&str, &str)| {
+        match out.last_mut() {
+            Some(w) if w.op == op => w.text.push_str(word),
+            _ => out.push(Words {
+                op,
+                text: word.to_string(),
+            }),
+        }
+        let w = out.last_mut().expect("pushed above");
+        // A removed word stays on its line: its own line breaks are gone.
+        w.text
+            .push_str(if op == Op::Delete && space.contains('\n') {
+                " "
+            } else {
+                space
+            });
+    };
+    for op in capture_diff_slices(Algorithm::Myers, &ka, &kb) {
+        let (tag, or, nr) = op.as_tag_tuple();
+        if tag == DiffTag::Equal {
+            for i in nr {
+                put(Op::Equal, b[i]);
+            }
+        } else {
+            for i in or {
+                put(Op::Delete, a[i]);
+            }
+            for i in nr {
+                put(Op::Insert, b[i]);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unified(hs: &[Hunk]) -> String {
+        let mut out = String::new();
+        for h in hs {
+            out.push_str(&format!(
+                "@@ -{},{} +{},{} @@\n",
+                h.old_start, h.old_len, h.new_start, h.new_len
+            ));
+            for l in &h.lines {
+                let sign = match l.op {
+                    Op::Equal => ' ',
+                    Op::Delete => '-',
+                    Op::Insert => '+',
+                };
+                out.push_str(&format!("{sign}{}\n", l.text));
+            }
+        }
+        out
+    }
+
+    /// <tyr-item id="1e29e162-96c9-4363-886c-5986e8ec9751" type="unittest">
+    /// A line diff in hunks with context and line numbers; changed words marked in
+    /// replaced lines that resemble each other and not in unrelated ones; empty sides;
+    /// whitespace-only and re-wrapped changes ignored on request.
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+    /// </tyr-item>
+    #[test]
+    fn line_hunks() {
+        let old = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
+        let new = "one\ntwo\nthree\nfour\nFIVE\nsix\nseven\neight\nnine\nten\n";
+        let o = Options {
+            context: 1,
+            ..Options::default()
+        };
+        assert_eq!(
+            unified(&hunks(old, new, &o)),
+            "@@ -4,3 +4,3 @@\n four\n-five\n+FIVE\n six\n@@ -9,1 +9,2 @@\n nine\n+ten\n"
+        );
+        // With enough context the hunks join; the whole text for the largest context.
+        let all = hunks(
+            old,
+            new,
+            &Options {
+                context: usize::MAX,
+                ..o
+            },
+        );
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].old_len, all[0].new_len), (9, 10));
+        let l = &all[0].lines[4];
+        assert_eq!((l.op, l.old_line, l.new_line), (Op::Delete, Some(5), None));
+        assert!(hunks(old, old, &o).is_empty());
+
+        // Similar lines: the changed words are marked on both sides.
+        let h = hunks(
+            "The brake shall engage when the pedal is pressed.\n",
+            "The brake shall engage within 100 ms when the pedal is pressed.\n",
+            &o,
+        );
+        let ins = &h[0].lines[1];
+        assert_eq!(ins.op, Op::Insert);
+        let changed: Vec<&str> = ins
+            .segments
+            .iter()
+            .filter(|s| s.changed)
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(changed.concat().trim(), "within 100 ms");
+        let whole: String = ins.segments.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(whole, ins.text);
+        assert!(h[0].lines[0].segments.iter().all(|s| !s.changed));
+        // Unrelated lines are not marked word by word.
+        let h = hunks("alpha beta gamma\n", "one two three four\n", &o);
+        assert!(h[0].lines.iter().all(|l| l.segments.is_empty()));
+
+        // Empty sides.
+        assert_eq!(
+            unified(&hunks("", "a\nb\n", &o)),
+            "@@ -0,0 +1,2 @@\n+a\n+b\n"
+        );
+        assert_eq!(unified(&hunks("a\n", "", &o)), "@@ -1,1 +0,0 @@\n-a\n");
+
+        // Whitespace: indentation and re-wrapping are changes unless ignored.
+        let w = Options {
+            ignore_whitespace: true,
+            ..o
+        };
+        let wrapped = ("a b c\nd e\n", "a b\nc d e\n");
+        assert!(!hunks(wrapped.0, wrapped.1, &o).is_empty());
+        assert!(hunks(wrapped.0, wrapped.1, &w).is_empty());
+        assert!(!differ(wrapped.0, wrapped.1, &w) && differ(wrapped.0, wrapped.1, &o));
+        assert_eq!(
+            unified(&hunks("a\n  b\nc\n", "a\nb\nC\n", &w)),
+            "@@ -2,2 +2,2 @@\n b\n-c\n+C\n"
+        );
+    }
+
+    /// <tyr-item id="191a1b4d-5035-4e4a-8fef-37184b201e92" type="unittest">
+    /// A word diff gives runs of kept, removed and added words; a text that was only
+    /// wrapped differently is all kept, with the new text's line breaks.
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+    /// </tyr-item>
+    #[test]
+    fn word_runs() {
+        let w = words(
+            "The brake shall engage\nwhen the pedal is pressed.\n",
+            "The brake shall\nengage within 100 ms when the pedal is released.\n",
+        );
+        let show: Vec<(Op, &str)> = w.iter().map(|w| (w.op, w.text.as_str())).collect();
+        assert_eq!(
+            show,
+            [
+                (Op::Equal, "The brake shall\nengage "),
+                (Op::Insert, "within 100 ms "),
+                (Op::Equal, "when the pedal is "),
+                (Op::Delete, "pressed. "),
+                (Op::Insert, "released.\n"),
+            ]
+        );
+        let same = words("a b\nc\n", "a\nb c\n");
+        assert_eq!(same.len(), 1);
+        assert_eq!((same[0].op, same[0].text.as_str()), (Op::Equal, "a\nb c\n"));
+        assert!(words("", "").is_empty());
+        assert_eq!(words("", "x")[0].op, Op::Insert);
+    }
+}

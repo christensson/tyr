@@ -108,6 +108,7 @@ fn read_write_server() {
             "tyr_trace",
             "tyr_impact",
             "tyr_log",
+            "tyr_diff",
             "tyr_create",
             "tyr_link",
             "tyr_unlink",
@@ -218,7 +219,8 @@ fn readonly_server() {
             "tyr_show",
             "tyr_trace",
             "tyr_impact",
-            "tyr_log"
+            "tyr_log",
+            "tyr_diff"
         ]
     );
     let r = c.call("tyr_create", json!({"type": "note", "file": "x.md"}));

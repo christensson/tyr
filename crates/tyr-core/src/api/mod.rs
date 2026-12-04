@@ -9,6 +9,7 @@
 
 pub mod check;
 pub mod create;
+pub mod diff;
 pub mod history;
 pub mod link;
 pub mod list;

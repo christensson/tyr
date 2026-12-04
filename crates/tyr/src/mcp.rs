@@ -94,6 +94,7 @@ fn text(out: &Output) -> String {
         Output::Trace(r) => r.text(&s),
         Output::Impact(r) => r.text(&s),
         Output::Log(r) => r.text(&s),
+        Output::Diff(r) => r.text(&s),
         Output::Create(r) => r.text(&s),
         Output::Link(r) => r.text(&s, false),
         Output::Unlink(r) => r.text(&s, true),

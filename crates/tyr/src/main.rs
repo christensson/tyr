@@ -10,6 +10,7 @@ use serde::Serialize;
 mod cli;
 mod complete;
 mod config;
+mod difftext;
 mod editor;
 #[cfg(feature = "mcp")]
 mod mcp;
@@ -17,7 +18,7 @@ mod render;
 #[cfg(feature = "tui")]
 mod tui;
 
-use crate::cli::{Cli, ColorArg, Command, Format};
+use crate::cli::{Cli, ColorArg, Command, DiffStyle, Format};
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
 use tyr_core::model::{MODEL_NAMES, Model, starter_model};
@@ -249,6 +250,58 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             query_hint(ws, &paths)?;
             let r = history::impact(ws, &history::ImpactArgs { base, head, paths })?;
             emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Diff(a) => {
+            // One argument that is not a path names an item, also one that is gone.
+            let item = match a.targets.as_slice() {
+                [t] if !t.contains(['*', '?', '[', '{']) && !ws.cwd().join(t).exists() => {
+                    Some(t.clone())
+                }
+                _ => None,
+            };
+            let paths = if item.is_some() {
+                Vec::new()
+            } else {
+                query_hint(ws, &a.targets)?;
+                a.targets
+            };
+            let only = a
+                .only
+                .iter()
+                .map(|p| diff::Part::parse(p).map_err(|e| anyhow::anyhow!(e)))
+                .collect::<Result<Vec<_>>>()?;
+            let layout = match a.style {
+                DiffStyle::Unified => difftext::Layout::Unified,
+                DiffStyle::SideBySide => difftext::Layout::SideBySide,
+                DiffStyle::Words => difftext::Layout::Words,
+            };
+            let args = diff::DiffArgs {
+                item,
+                paths,
+                base: a.base,
+                head: a.head,
+                commit: a.commit,
+                only,
+                fields: a.fields,
+                context: Some(a.context),
+                ignore_whitespace: a.ignore_whitespace,
+            };
+            let r = diff::diff(ws, &args)?;
+            // Without colour, removed and added words need marks to be told apart.
+            let coloured =
+                anstream::AutoStream::choice(&std::io::stdout()) != anstream::ColorChoice::Never;
+            emit(f, &r, |s| {
+                difftext::DiffText {
+                    layout,
+                    width: crate::render::terminal_width().unwrap_or(160),
+                    marks: !coloured,
+                    styles: s,
+                }
+                .render(&r)
+            })?;
+            if a.exit_code && r.differs() {
+                return Ok(ExitCode::from(1));
+            }
         }
         Command::Log { targets, limit } => {
             // One argument that is not a path names an item.

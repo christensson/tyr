@@ -185,7 +185,7 @@ contain their own model (a separate project).
 ```yaml
 name: Brake controller
 version: 1
-vcs: git              # optional: git or none (default); `tyr impact` and `tyr log` need git
+vcs: git              # optional: git or none (default); `tyr impact`, `tyr log` and `tyr diff` need git
 
 # File types. Every built-in format has a built-in file type of the same name (see the
 # table above). List one here only to change a built-in one (same name; unlisted keys are
@@ -280,6 +280,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first: what to review after a change. Needs `vcs: git`. |
 | `tyr projects [--all]` | This project and the external projects its model names, with where each was found or why it is unavailable. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](#several-projects). |
 | `tyr log [ITEM \| PATH…] [-n N]` | Commits that changed an item, newest first, and whether it has uncommitted changes. Without an item, or with paths: the commits that changed items in the project or under the paths, each with those items, after uncommitted changes. Needs `vcs: git`. |
+| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV]` | What changed in an item between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value, links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-w` ignores whitespace. Needs `vcs: git`. |
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link, written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
@@ -416,6 +417,10 @@ tyr impact --base main       # the same for the whole branch, e.g. in a merge re
 tyr impact --base main reqs/ # only changes under reqs/
 tyr log SW-FMT-1             # when SW-FMT-1 changed
 tyr log reqs/sw -n 5         # the last 5 commits that changed items under reqs/sw
+tyr diff SW-FMT-1            # what my uncommitted changes did to SW-FMT-1
+tyr diff SW-FMT-1 -c 1a2b3c4 # what that commit changed in it
+tyr diff --base v1.0         # every item changed since v1.0, part by part
+tyr diff reqs/ --base v1.0 --only text --style words
 ```
 
 An item is modified when a changed line is inside it or it moved to another file. Affected
