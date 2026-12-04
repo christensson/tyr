@@ -593,6 +593,79 @@ mod tests {
         assert!(screen(&app, 160, 40).contains("added  "));
     }
 
+    /// <tyr-item id="2b7c9e4c-f189-4ca0-834f-6a8443671851" type="unittest">
+    /// Started on an item, the TUI has it focused, with its neighbours listed and
+    /// selected in the tree, by key or id prefix; it stays focused when paths limit the
+    /// tree, with a note when it is outside them; an item of an external project can be
+    /// started on; a reference to nothing fails; started on no item, the focus follows
+    /// the tree.
+    /// <tyr-link type="verifies" target="ae6375b9-1cab-4457-adfe-bed416432fce"/>
+    /// </tyr-item>
+    #[test]
+    fn start_on_item() {
+        let (d, _) = example();
+        let open = || Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let in_tree = |app: &App| app.tree.selected().and_then(|r| r.item());
+        let software = [d
+            .path()
+            .join("requirements/software")
+            .to_string_lossy()
+            .into_owned()];
+        let system = [d
+            .path()
+            .join("requirements/system")
+            .to_string_lossy()
+            .into_owned()];
+
+        for reference in ["SW-BRK-2", "53f01fb8"] {
+            let mut app = App::new(open(), Some(reference)).unwrap();
+            assert_eq!(focused_key(&app), "SW-BRK-2");
+            let focus = app.focus.unwrap();
+            assert_eq!(in_tree(&app), Some(focus.item), "{reference}");
+            let ups: Vec<String> = app
+                .up
+                .iter()
+                .map(|e| focused_key_of(&app, e.item))
+                .collect();
+            assert_eq!(ups, ["SYS-BRK-2"]);
+            let s = screen(&app, 140, 30);
+            assert!(
+                s.contains("Brake light output") && s.contains("drive the brake light"),
+                "{s}"
+            );
+
+            // Paths that hold the item: still focused and selected.
+            app.set_scope(&software).unwrap();
+            assert_eq!(focused_key(&app), "SW-BRK-2");
+            assert_eq!(in_tree(&app), Some(focus.item));
+            assert!(app.status.is_empty(), "{}", app.status);
+            // Paths that do not: still focused, with a note.
+            app.set_scope(&system).unwrap();
+            assert_eq!(focused_key(&app), "SW-BRK-2");
+            assert!(
+                app.status.contains("SW-BRK-2 is outside the paths"),
+                "{}",
+                app.status
+            );
+        }
+
+        // An item of an external project.
+        let mut app = App::new(open(), Some("CUS-BRK-1")).unwrap();
+        assert!(!app.focus.unwrap().is_local());
+        assert_eq!(focused_key(&app), "CUS-BRK-1");
+        assert!(screen(&app, 140, 30).contains("read-only here"));
+        app.set_scope(&software).unwrap();
+        assert_eq!(focused_key(&app), "CUS-BRK-1");
+
+        assert!(App::new(open(), Some("NOPE-1")).is_err());
+
+        // Started on no item: the focus goes where the limited tree is.
+        let mut app = App::new(open(), None).unwrap();
+        app.set_scope(&software).unwrap();
+        let it = app.ws.item_ref(app.focus.unwrap());
+        assert!(it.file.starts_with("requirements/software/"), "{}", it.file);
+    }
+
     fn focused_key(app: &App) -> String {
         let s = app.ws.summary_ref(app.focus.unwrap());
         s.key.unwrap_or(s.title)

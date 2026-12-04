@@ -1617,6 +1617,58 @@ fn log_with_diffs() {
     assert!(j["commits"][0].get("diffs").is_none());
 }
 
+/// <tyr-item id="3c77db1b-6801-4f41-8ad8-25e94536a277" type="integrationtest">
+/// `tyr tui ITEM` and `tyr show ITEM --tui` report what cannot be opened as an ordinary
+/// error, without starting the terminal UI: a reference to nothing, an item given twice,
+/// `--tui` with `--format`, and a build without the terminal UI.
+/// <tyr-link type="verifies" target="ae6375b9-1cab-4457-adfe-bed416432fce"/>
+/// </tyr-item>
+#[test]
+fn tui_on_item_refusals() {
+    let d = example();
+    let p = d.path();
+    if cfg!(not(feature = "tui")) {
+        for args in [&["tui", "SW-BRK-1"][..], &["show", "SW-BRK-1", "--tui"]] {
+            let r = tyr(p, args);
+            assert_eq!(r.code, 2, "{args:?}");
+            assert!(r.stderr.contains("without the terminal UI"), "{}", r.stderr);
+        }
+        return;
+    }
+    for args in [
+        &["tui", "NOPE-1"][..],
+        &["tui", "--id", "NOPE-1"],
+        &["show", "NOPE-1", "--tui"],
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(
+            r.stderr.contains("no item, file or directory 'NOPE-1'"),
+            "{args:?}: {}",
+            r.stderr
+        );
+        assert!(r.stdout.is_empty(), "{args:?}: {}", r.stdout);
+    }
+    let r = tyr(p, &["tui", "SW-BRK-1", "--id", "SYS-BRK-1"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("not both"), "{}", r.stderr);
+    let r = tyr(p, &["show", "SW-BRK-1", "--tui", "--format", "json"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("cannot be combined with --format"),
+        "{}",
+        r.stderr
+    );
+    // Without --tui, show is as before.
+    let r = tyr(p, &["show", "SW-BRK-1"]);
+    assert_eq!(r.code, 0);
+    assert!(
+        r.stdout.contains("Pedal to actuator latency"),
+        "{}",
+        r.stdout
+    );
+}
+
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item

@@ -126,25 +126,35 @@ fn run(cli: Cli) -> Result<ExitCode> {
         #[cfg(not(feature = "mcp"))]
         Command::Mcp { .. } => bail!("this tyr was built without the MCP server (feature 'mcp')"),
         #[cfg(feature = "tui")]
-        Command::Tui { id, query, paths } => {
+        Command::Tui { id, query, targets } => {
             let ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
-            query_hint(&ws, &paths)?;
-            crate::tui::run(
-                ws,
-                id.as_deref(),
-                query.as_deref(),
-                &paths,
-                crate::tui::Start::Browse,
-            )?;
-            Ok(ExitCode::SUCCESS)
+            // One argument that is not a path names the item to start on.
+            let (item, paths) = match (item_target(&ws, &targets), id) {
+                (Some(_), Some(_)) => {
+                    bail!("give the item as an argument or with --id, not both")
+                }
+                (Some(t), None) => (Some(t), Vec::new()),
+                (None, id) => (id, targets),
+            };
+            start_tui(ws, item.as_deref(), query.as_deref(), &paths)
+        }
+        #[cfg(feature = "tui")]
+        Command::Show { item, tui: true } => {
+            if !matches!(f, Format::Text) {
+                bail!("--tui opens the terminal UI: it cannot be combined with --format");
+            }
+            let ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
+            start_tui(ws, Some(&item), None, &[])
         }
         #[cfg(not(feature = "tui"))]
-        Command::Tui { .. } => bail!("this tyr was built without the terminal UI (feature 'tui')"),
+        Command::Tui { .. } | Command::Show { tui: true, .. } => {
+            bail!("this tyr was built without the terminal UI (feature 'tui')")
+        }
         #[cfg(feature = "tui")]
         Command::Diff(a) if a.tui => {
             use crate::tui::diff::{DiffView, Parts, Versions};
             let ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
-            let Some(item) = diff_item(&ws, &a.targets) else {
+            let Some(item) = item_target(&ws, &a.targets) else {
                 // Several items: their log, from which each change is opened.
                 if a.commit.is_some() || a.base.is_some() || a.head.is_some() {
                     bail!(
@@ -252,13 +262,39 @@ fn diff_text<'a>(
     }
 }
 
-/// The item `tyr diff`'s arguments name: one argument that is not a path, also for an item
-/// that is gone from the project.
-fn diff_item(ws: &Workspace, targets: &[String]) -> Option<String> {
+/// The item the arguments of `tyr log`, `tyr diff` and `tyr tui` name: one argument that
+/// is not an existing path and has no glob character. Whether such an item exists is for
+/// the caller to check (`tyr diff` also finds items that are gone).
+fn item_target(ws: &Workspace, targets: &[String]) -> Option<String> {
     match targets {
         [t] if !t.contains(['*', '?', '[', '{']) && !ws.cwd().join(t).exists() => Some(t.clone()),
         _ => None,
     }
+}
+
+/// Open the terminal UI, on `item` when given. A reference that names no item is an
+/// ordinary error, reported before the UI takes over the terminal.
+#[cfg(feature = "tui")]
+fn start_tui(
+    ws: Workspace,
+    item: Option<&str>,
+    query: Option<&str>,
+    paths: &[String],
+) -> Result<ExitCode> {
+    if let Some(t) = item
+        && let Err(e) = ws.resolve_any(t)
+    {
+        return Err(match e.kind {
+            tyr_core::ErrorKind::NotFound => {
+                tyr_core::err!(NotFound, "no item, file or directory '{t}'")
+            }
+            _ => e,
+        }
+        .into());
+    }
+    query_hint(&ws, paths)?;
+    crate::tui::run(ws, item, query, paths, crate::tui::Start::Browse)?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> {
@@ -311,7 +347,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = list::list(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Show { item } => {
+        Command::Show { item, .. } => {
             let r = list::show(ws, &list::ShowArgs { item })?;
             emit(f, &r, |s| r.text(s))?;
         }
@@ -361,7 +397,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Diff(a) => {
-            let item = diff_item(ws, &a.targets);
+            let item = item_target(ws, &a.targets);
             let paths = if item.is_some() {
                 Vec::new()
             } else {
@@ -393,13 +429,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             patch,
             opts,
         } => {
-            // One argument that is not a path names an item.
-            let item = match targets.as_slice() {
-                [t] if !t.contains(['*', '?', '[', '{']) && !ws.cwd().join(t).exists() => {
-                    Some(t.clone())
-                }
-                _ => None,
-            };
+            let item = item_target(ws, &targets);
             if let Some(t) = &item
                 && let Err(e) = ws.resolve_own(t, "show the history of")
             {

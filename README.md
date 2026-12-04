@@ -273,7 +273,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr check [--fix] [--strict] [--require-externals] [PATH]…` | Validate all items. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one and rewrites Markdown tags in the model's tag style. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
 | `tyr stats [PATH]…` | Counts per item and link type, coverage of each `require_*` rule with the uncovered items, and the load time per phase (model, scan, index) with the bytes scanned. |
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--obsolete] [--project ID] [PATH]…` | List items. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
-| `tyr show ITEM` | Fields, text, and links in both directions. |
+| `tyr show ITEM [--tui]` | Fields, text, and links in both directions. `--tui` opens the item in the terminal UI instead. |
 | `tyr edit ITEM` | Open the item in your editor at its line, then check its file. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Tree of upstream and downstream items (obsolete ones only with `--obsolete`). |
 | `tyr obsolete ITEM [--undo]` | Mark an item obsolete, or active again; lists the active items that still link to it. |
@@ -286,7 +286,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
 | `tyr model` | The model as tyr understands it. |
 | `tyr schema [OPERATION]` | The operations of tyr's API with the JSON Schemas of their arguments and results: what `--format json`, the MCP tools and other frontends exchange. |
-| `tyr tui [--id ITEM] [-q QUERY] [PATH]…` | Terminal UI, optionally with the tree limited to PATHs and filtered by QUERY. |
+| `tyr tui [ITEM \| PATH…] [-q QUERY]` | Terminal UI. With an item: started on it, focused and selected in the tree. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree by QUERY. |
 | `tyr mcp [--readonly]` | MCP server on stdin/stdout. |
 | `tyr config [--init]` | Where your `tyr-config.yml` is and which editor tyr uses; `--init` writes a commented one. |
 | `tyr completions SHELL` | Shell completion script. |

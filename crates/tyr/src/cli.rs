@@ -29,7 +29,7 @@ Examples:
   tyr create sw_req docs/sw.md --title 'Brake latency' -f key=REQ-BRK-10 -l REQ-SYS-1
   tyr link REQ-BRK-10 refines REQ-SYS-1
   tyr trace REQ-SYS-1 --down
-  tyr tui --id REQ-BRK-10
+  tyr tui REQ-BRK-10
 
 Tab completion: add `source <(tyr completions bash)` to ~/.bashrc
 (see `tyr completions --help` for other shells).";
@@ -192,6 +192,9 @@ pub enum Command {
         /// Item id, unique id prefix, or unique field value.
         #[arg(add = ArgValueCompleter::new(complete::items))]
         item: String,
+        /// Open the item in the terminal UI instead, as `tyr tui ITEM` does.
+        #[arg(long)]
+        tui: bool,
     },
 
     /// Open an item in your editor at its line (see `tyr config`), then check its file.
@@ -306,17 +309,22 @@ pub enum Command {
     },
 
     /// Browse items and their links in a terminal UI.
+    ///
+    /// With an item: start with it focused, shown with its text and links and selected
+    /// in the tree. With paths: limit the tree to them.
     Tui {
-        /// Start focused on this item.
-        #[arg(long, add = ArgValueCompleter::new(complete::items))]
+        /// Start focused on this item; needed only to give an item together with paths,
+        /// or an item named like an existing file (otherwise: `tyr tui ITEM`).
+        #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
         id: Option<String>,
         /// Start with the tree filtered by this CEL query (see `tyr list --help`).
         #[arg(short = 'q', long, value_name = "QUERY")]
         query: Option<String>,
-        /// Limit the tree to items in these files or directories (relative to the current
-        /// directory; globs allowed).
-        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
-        paths: Vec<String>,
+        /// An item to start on (id, unique id prefix, or unique field value), or files and
+        /// directories to limit the tree to (relative to the current directory; globs
+        /// allowed). One argument that is not an existing path is taken as an item.
+        #[arg(value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
+        targets: Vec<String>,
     },
 
     /// Run as an MCP server on stdin/stdout, exposing tyr's commands as tools.

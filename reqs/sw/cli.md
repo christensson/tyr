@@ -87,3 +87,17 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ae6375b9-1cab-4457-adfe-bed416432fce" type="sw-req" status="implemented">
+```
+
+### Start the TUI on an item
+
+`tyr tui ITEM` and `tyr show ITEM --tui` shall open the terminal UI with that item focused: shown with its fields, text and upstream and downstream items, and selected in the tree. For `tyr tui`, one argument that is not an existing path and has no glob character shall be taken as the item, as for `tyr log`; other arguments are paths that limit the tree. `--id ITEM` shall name the item together with paths, and shall be refused together with an item argument. The item may belong to an external project. The item the TUI was started on shall stay focused when paths limit the tree, with a note when it lies outside them. A reference that names no item shall be reported as an error before the terminal UI starts, `--tui` shall be refused together with `--format`, and a build without the terminal UI shall refuse both commands.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-7</tyr-field>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```

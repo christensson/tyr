@@ -195,6 +195,8 @@ pub struct App {
     pub filter_history: Vec<String>,
     /// The scope as given, for operations that take paths.
     pub scope_paths: Vec<String>,
+    /// The TUI was started on an item the user named.
+    started_on_item: bool,
     /// How far the help is scrolled.
     pub help_scroll: u16,
     /// The view the help was opened over.
@@ -270,6 +272,7 @@ impl App {
             scope: Scope::all(),
             filter_history: Vec::new(),
             scope_paths: Vec::new(),
+            started_on_item: start.is_some(),
             help_scroll: 0,
             under_help: None,
         };
@@ -964,6 +967,21 @@ impl App {
         self.scope = Scope::resolve(&self.ws, paths)?;
         self.scope_paths = paths.to_vec();
         self.refilter().map_err(|e| anyhow::anyhow!(e))?;
+        // The item the TUI was started on stays focused: selected in the tree when the
+        // paths hold it, else shown beside a tree that does not.
+        if let Some(f) = self.focus.filter(|_| self.started_on_item) {
+            let it = self.ws.item_ref(f);
+            if f.is_local() && self.scope.contains(&it.file) {
+                self.tree.reveal(&self.ws, f.item);
+            } else if !self.scope.is_all() {
+                let s = self.ws.summary_ref(f);
+                self.status = format!(
+                    "{} is outside the paths the tree is limited to",
+                    s.key.unwrap_or(s.short_id)
+                );
+            }
+            return Ok(());
+        }
         if let Some(i) = self.tree.selected().and_then(|r| r.item()) {
             self.focus_only(ItemRef::local(i), false);
         }
