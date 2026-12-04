@@ -59,3 +59,17 @@ The text pane of `tyr tui` shall show an item's text either as plain text, exact
 `<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>`
 
 `</tyr-item>`
+
+`<tyr-item id="46d39a04-0afa-4b29-892f-1c798b9dee6c" type="sw-req" status="implemented">`
+
+### Filter the tree with a query
+
+The TUI shall filter the tree pane by a CEL query, the query language of `tyr list`, entered in a prompt (`f`) that offers the queries used earlier in the session. The tree shall then show the matching items, in trace mode together with the items upstream of them as dimmed context and unfolded down to the matches, in file mode in their files; its title shall show the query and the number of matches. A query that does not compile or evaluate shall keep the prompt open with the error. An empty query or `F` shall remove the filter, and a rescan shall run the filter again.
+
+`<tyr-field name="key">SW-TUI-6</tyr-field>`
+
+`<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>`
+
+`<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>`
+
+`</tyr-item>`

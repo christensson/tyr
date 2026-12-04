@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use std::collections::HashSet;
+
 use super::fuzzy;
 use super::tree::Tree;
 use tyr_core::api::create::CreateArgs;
@@ -12,6 +14,7 @@ use tyr_core::api::link::LinkArgs;
 use tyr_core::api::{Workspace, create, link};
 use tyr_core::graph::item_key;
 use tyr_core::model::{Direction, FieldKind};
+use tyr_core::query::Query;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -128,11 +131,22 @@ pub struct Wizard {
     pub prompt: Prompt,
 }
 
+/// The prompt for the tree filter: a CEL query, as in `tyr list`.
+#[derive(Debug, Clone, Default)]
+pub struct FilterPrompt {
+    pub value: String,
+    /// Why the last query was refused; the prompt stays open with it.
+    pub error: Option<String>,
+    /// Position in the query history while browsing it with ↑↓.
+    pub recall: Option<usize>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Mode {
     Browse,
     Search(Picker),
     Wizard(Wizard),
+    Filter(FilterPrompt),
     Help,
 }
 
@@ -162,6 +176,10 @@ pub struct App {
     pub pane: Pane,
     /// Show item text through a visualization (Markdown) instead of as plain text.
     pub rendered: bool,
+    /// The CEL query the tree is filtered by.
+    pub filter: Option<String>,
+    /// Queries used in this session, oldest first.
+    pub filter_history: Vec<String>,
 }
 
 /// The neighbours of item `i` in one direction, sorted by link type, file and line.
@@ -209,6 +227,8 @@ impl App {
             tree: Tree::new(),
             pane: Pane::Lists,
             rendered: true,
+            filter: None,
+            filter_history: Vec::new(),
         };
         app.tree.rebuild(&app.ws);
         if let Some(f) = focus {
@@ -270,6 +290,12 @@ impl App {
         let keep = self.focused_id();
         self.ws.refresh()?;
         self.focus = None;
+        // Item indices changed: run the filter again.
+        if let Err(e) = self.refilter() {
+            self.filter = None;
+            self.tree.set_filter(&self.ws, None);
+            self.status = format!("filter removed: {e}");
+        }
         self.tree.rebuild(&self.ws);
         match keep.and_then(|id| self.ws.graph().by_id.get(&id).copied()) {
             Some(i) => self.set_focus(i, false),
@@ -313,6 +339,10 @@ impl App {
                         self.mode = Mode::Search(p);
                     }
                 }
+                Action::None
+            }
+            Mode::Filter(fp) => {
+                self.filter_key(fp, key);
                 Action::None
             }
             Mode::Wizard(mut w) => {
@@ -391,6 +421,19 @@ impl App {
                 }
             }
             KeyCode::Char('/') => self.mode = Mode::Search(self.item_picker("Search", None)),
+            KeyCode::Char('f') => {
+                self.mode = Mode::Filter(FilterPrompt {
+                    value: self.filter.clone().unwrap_or_default(),
+                    ..FilterPrompt::default()
+                })
+            }
+            KeyCode::Char('F') => {
+                if self.filter.is_some() {
+                    self.clear_filter();
+                } else {
+                    self.status = "no filter to clear".into();
+                }
+            }
             KeyCode::Char('r') => match self.reload() {
                 Ok(()) => {
                     self.status = format!("rescanned: {} items", self.ws.project().items.len())
@@ -436,6 +479,103 @@ impl App {
             self.focus_only(i, false);
         }
         true
+    }
+
+    /// Keys of the filter prompt.
+    fn filter_key(&mut self, mut fp: FilterPrompt, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Enter => {
+                let q = fp.value.trim().to_string();
+                if q.is_empty() {
+                    if self.filter.is_some() {
+                        self.clear_filter();
+                    }
+                    return;
+                }
+                match self.apply_filter(&q) {
+                    Ok(()) => return,
+                    // The parser's message spans lines (source and caret): its first line
+                    // says enough in a one-line prompt.
+                    Err(e) => {
+                        let first = e.lines().next().unwrap_or_default();
+                        fp.error = Some(first.replace("ERROR: <input>:", "at ").trim().to_string());
+                    }
+                }
+            }
+            KeyCode::Up | KeyCode::Down if !self.filter_history.is_empty() => {
+                let n = self.filter_history.len();
+                let pos = match (fp.recall, key.code) {
+                    (None, KeyCode::Up) => Some(n - 1),
+                    (None, _) => None,
+                    (Some(p), KeyCode::Up) => Some(p.saturating_sub(1)),
+                    (Some(p), _) => (p + 1 < n).then_some(p + 1),
+                };
+                fp.recall = pos;
+                fp.value = pos
+                    .map(|p| self.filter_history[p].clone())
+                    .unwrap_or_default();
+                fp.error = None;
+            }
+            _ => {
+                input_key(&mut fp.value, key);
+                fp.error = None;
+            }
+        }
+        self.mode = Mode::Filter(fp);
+    }
+
+    /// The items the current filter matches, or `None` without a filter.
+    fn filter_matches(&self) -> std::result::Result<Option<HashSet<usize>>, String> {
+        let Some(q) = &self.filter else {
+            return Ok(None);
+        };
+        let all: Vec<usize> = (0..self.ws.project().items.len()).collect();
+        let found = Query::compile(q)
+            .and_then(|q| q.filter(self.ws.project(), self.ws.graph(), &all))
+            .map_err(|e| e.message)?;
+        Ok(Some(found.into_iter().collect()))
+    }
+
+    /// Recompute the tree's filter from the app's settings.
+    fn refilter(&mut self) -> std::result::Result<(), String> {
+        let m = self.filter_matches()?;
+        self.tree.set_filter(&self.ws, m);
+        Ok(())
+    }
+
+    /// Filter the tree by the CEL query `q`. On error nothing changes.
+    fn apply_filter(&mut self, q: &str) -> std::result::Result<(), String> {
+        let old = self.filter.replace(q.to_string());
+        if let Err(e) = self.refilter() {
+            self.filter = old;
+            return Err(e);
+        }
+        self.filter_history.retain(|h| h != q);
+        self.filter_history.push(q.to_string());
+        if !self.tree.visible {
+            self.tree.visible = true;
+        }
+        self.pane = Pane::Tree;
+        let n = self.tree.match_count().unwrap_or(0);
+        self.status = match n {
+            0 => "no items match the filter".into(),
+            1 => "1 item matches".into(),
+            n => format!("{n} items match"),
+        };
+        if let Some(i) = self.tree.selected().and_then(|r| r.item()) {
+            self.focus_only(i, true);
+        }
+        Ok(())
+    }
+
+    fn clear_filter(&mut self) {
+        self.filter = None;
+        self.tree.set_filter(&self.ws, None);
+        if let Some(f) = self.focus {
+            self.tree.reveal(&self.ws, f);
+        }
+        self.status = "filter cleared".into();
     }
 
     /// Show or hide the tree; showing it moves the keys there.

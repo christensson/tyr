@@ -75,8 +75,16 @@ pub fn draw(f: &mut Frame, app: &App) {
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
-            Prompt::Input(i) => draw_input(f, area, &i.title, &i.hint, &i.value),
+            Prompt::Input(i) => draw_input(f, area, &i.title, &i.hint, &i.value, None),
         },
+        Mode::Filter(fp) => draw_input(
+            f,
+            area,
+            "Filter the tree (CEL query)",
+            "↑↓: earlier queries   empty: remove filter",
+            &fp.value,
+            fp.error.as_deref(),
+        ),
     }
 }
 
@@ -168,21 +176,67 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
 
 fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
-    let title = Line::from(vec![
+    let mut title = vec![
         Span::raw(" Tree by "),
         Span::styled(
             app.tree.mode.label(),
             Style::new().add_modifier(Modifier::BOLD),
         ),
         Span::styled(" (m) ", Style::new().fg(Color::DarkGray)),
-    ]);
+    ];
+    if let Some(n) = app.tree.match_count() {
+        title.push(Span::styled(
+            if n == 1 {
+                "1 match ".to_string()
+            } else {
+                format!("{n} matches ")
+            },
+            Style::new().fg(ACCENT),
+        ));
+    }
+    let title = Line::from(title);
+    // With a filter, its query heads the pane (cut to the width), above the rows.
+    let outer = block(title.clone(), active);
+    let area = match &app.filter {
+        Some(q) if app.tree.filtered() => {
+            let inner = outer.inner(area);
+            f.render_widget(outer, area);
+            let [head, rest] =
+                Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
+            let room = (head.width as usize).saturating_sub(9).max(1);
+            let q = if q.chars().count() > room {
+                format!(
+                    "{}…",
+                    q.chars().take(room.saturating_sub(1)).collect::<String>()
+                )
+            } else {
+                q.clone()
+            };
+            f.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::styled(" filter ", Style::new().fg(Color::DarkGray)),
+                    Span::styled(q, Style::new().fg(ACCENT)),
+                ])),
+                head,
+            );
+            return draw_tree_rows(f, app, rest, Block::new(), active);
+        }
+        _ => area,
+    };
+    draw_tree_rows(f, app, area, outer, active);
+}
+
+/// The tree's rows (or its empty state) in `area`, inside `b`.
+fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, active: bool) {
     if app.tree.rows.is_empty() {
-        let p = Paragraph::new(Line::styled(
-            " No items yet. Press c to create one.",
-            Style::new().fg(Color::DarkGray),
-        ))
-        .wrap(Wrap { trim: false })
-        .block(block(title, active));
+        let msg = if app.tree.filtered() {
+            " No items match. Press f to change the filter, F to clear it."
+        } else {
+            " No items yet. Press c to create one."
+        };
+        let p = Paragraph::new(Line::styled(msg, Style::new().fg(Color::DarkGray)))
+            .wrap(Wrap { trim: false })
+            .block(b);
         f.render_widget(p, area);
         return;
     }
@@ -207,17 +261,27 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
                 RowKind::Item { item, cycle, .. } => {
                     let it = &p.items[*item];
                     let here = app.focus == Some(*item);
+                    // Context for a filter's matches is dimmed; the matches read as usual.
+                    let dim = r.context;
                     match item_key(p, it) {
                         Some(k) => spans.push(Span::styled(
                             format!("{k} "),
-                            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+                            if dim {
+                                guide
+                            } else {
+                                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+                            },
                         )),
                         None => spans.push(Span::styled(
                             format!("{} ", it.short_id()),
-                            Style::new().fg(Color::Yellow),
+                            if dim {
+                                guide
+                            } else {
+                                Style::new().fg(Color::Yellow)
+                            },
                         )),
                     }
-                    let title = Style::new();
+                    let title = if dim { guide } else { Style::new() };
                     spans.push(Span::styled(
                         it.title.clone(),
                         if here {
@@ -247,7 +311,7 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
     let list = List::new(rows)
-        .block(block(title, active))
+        .block(b)
         .highlight_style(if active {
             Style::new()
                 .bg(Color::DarkGray)
@@ -339,6 +403,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ("←→", "fold/unfold"),
             ("enter", "toggle"),
             ("m", "trace/files"),
+            ("f", "filter"),
             ("tab", "pane"),
             ("t", "hide tree"),
             ("/", "search"),
@@ -353,6 +418,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ("⌫", "back"),
             ("/", "search"),
             ("?", "help"),
+            ("f", "filter"),
             ("a", "link"),
             ("c", "child"),
             ("n", "sibling"),
@@ -432,14 +498,29 @@ fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
     f.render_stateful_widget(l, list, &mut state);
 }
 
-fn draw_input(f: &mut Frame, area: Rect, title: &str, hint: &str, value: &str) {
-    let r = popup(area, (area.width * 3 / 5).max(40), 4);
+fn draw_input(
+    f: &mut Frame,
+    area: Rect,
+    title: &str,
+    hint: &str,
+    value: &str,
+    error: Option<&str>,
+) {
+    let width = (area.width * 3 / 5).max(40);
+    // The error wraps over as many lines as it needs.
+    let error_lines = error.map_or(0, |e| {
+        e.chars().count() as u16 / width.saturating_sub(2).max(1) + 1
+    });
+    let r = popup(area, width, 4 + error_lines);
     f.render_widget(Clear, r);
     let b = block(format!(" {title} "), true);
     let mut lines = vec![Line::from(vec![
         Span::raw(value.to_string()),
         Span::styled("█", Style::new().fg(ACCENT)),
     ])];
+    if let Some(e) = error {
+        lines.push(Line::styled(e.to_string(), Style::new().fg(Color::Red)));
+    }
     lines.push(Line::styled(
         if hint.is_empty() {
             "enter: ok  esc: cancel".to_string()
@@ -448,7 +529,7 @@ fn draw_input(f: &mut Frame, area: Rect, title: &str, hint: &str, value: &str) {
         },
         Style::new().fg(Color::DarkGray),
     ));
-    f.render_widget(Paragraph::new(lines).block(b), r);
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(b), r);
 }
 
 fn draw_help(f: &mut Frame, area: Rect) {
@@ -469,6 +550,11 @@ Tree (left pane)
   g G           first / last row
   m             tree by trace (top-level items first) or by files
 
+Filter (CEL query, as in tyr list)
+  f             filter the tree, e.g. type == \"sw-req\" && status == \"draft\";
+                matches keep the items above them as dimmed context
+  F             clear the filter
+
 Actions
   /             fuzzy search all items
   a             add a link from this item
@@ -483,7 +569,7 @@ Upstream and downstream follow each link type's direction in the model.
 → means the link is written in this item, ← that it is written in the other.
 
 press any key to close";
-    let r = popup(area, 80, 34);
+    let r = popup(area, 80, 39);
     f.render_widget(Clear, r);
     f.render_widget(Paragraph::new(text).block(block(" Help ", true)), r);
 }

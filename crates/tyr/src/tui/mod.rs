@@ -470,4 +470,81 @@ mod tests {
             assert!(!v.render(&it.data, 30).is_empty() || it.data.is_empty());
         }
     }
+
+    /// <tyr-item id="14daee0e-3b46-45d9-b793-a87b38d251dd" type="unittest">
+    /// `f` filters the tree by a CEL query: matches with their upstream context (dimmed),
+    /// unfolded; the title shows the query and count; a bad query keeps the prompt with the
+    /// error; ↑ recalls earlier queries; `F` clears the filter.
+    /// <tyr-link type="verifies" target="46d39a04-0afa-4b29-892f-1c798b9dee6c"/>
+    /// </tyr-item>
+    #[test]
+    fn tree_filter() {
+        let (_d, mut app) = example();
+        let all = tree_labels(&app).len();
+        app.handle_key(key(KeyCode::Char('f')));
+        typed(&mut app, "type == \"sw_req\" && key == \"SW-BRK-2\"");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.tree.match_count(), Some(1));
+        assert_eq!(app.pane, super::app::Pane::Tree);
+        // The match is shown below its system requirement, which is dimmed context.
+        let labels = tree_labels(&app);
+        assert!(labels.len() < all, "{labels:?}");
+        assert!(labels.iter().any(|l| l == "  SW-BRK-2"), "{labels:?}");
+        let ctx: Vec<bool> = app.tree.rows.iter().map(|r| r.context).collect();
+        assert_eq!(ctx, [true, false], "{labels:?}");
+        assert_eq!(focused_key(&app), "SW-BRK-2");
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("filter type == \"sw_req\""), "{s}");
+        assert!(s.contains("1 match"), "{s}");
+
+        // Files mode shows only the match, in its file.
+        app.handle_key(key(KeyCode::Char('m')));
+        let files = tree_labels(&app);
+        assert_eq!(files.last().unwrap().trim(), "SW-BRK-2", "{files:?}");
+        assert!(files.iter().all(|l| !l.contains("system")), "{files:?}");
+        app.handle_key(key(KeyCode::Char('m')));
+
+        // A broken query keeps the prompt open with the error; Esc leaves the filter as is.
+        app.handle_key(key(KeyCode::Char('f')));
+        typed(&mut app, " &&");
+        app.handle_key(key(KeyCode::Enter));
+        match &app.mode {
+            Mode::Filter(fp) => assert!(
+                fp.error.as_deref().unwrap().contains("invalid query"),
+                "{fp:?}"
+            ),
+            m => panic!("{m:?}"),
+        }
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("invalid query"), "{s}");
+        app.handle_key(key(KeyCode::Esc));
+        assert_eq!(app.tree.match_count(), Some(1));
+
+        // A query with no matches says so.
+        app.handle_key(key(KeyCode::Char('f')));
+        app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        typed(&mut app, "key == \"nope\"");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.tree.rows.is_empty());
+        assert!(screen(&app, 120, 30).contains("No items match"));
+
+        // ↑ recalls earlier queries, newest first.
+        app.handle_key(key(KeyCode::Char('f')));
+        app.handle_key(key(KeyCode::Up));
+        app.handle_key(key(KeyCode::Up));
+        match &app.mode {
+            Mode::Filter(fp) => assert!(fp.value.contains("SW-BRK-2"), "{fp:?}"),
+            m => panic!("{m:?}"),
+        }
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.tree.match_count(), Some(1));
+
+        // A rescan keeps the filter; F clears it.
+        app.reload().unwrap();
+        assert_eq!(app.tree.match_count(), Some(1));
+        app.handle_key(key(KeyCode::Char('F')));
+        assert_eq!(app.tree.match_count(), None);
+        assert_eq!(app.filter, None);
+    }
 }

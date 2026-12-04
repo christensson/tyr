@@ -1,6 +1,11 @@
 //! The tree pane: every item of the project as a collapsible tree, by trace (items without
 //! upstream links at the top, downstream items below them) or by file (directories, files,
 //! items in file order). Free of terminal I/O, like the rest of the app state.
+//!
+//! A filter limits the tree to some items (the matches of a query): in trace mode the
+//! matches and the items above them, so that each match keeps its context; in file mode the
+//! matches and their files. Rows that are only context are marked, and everything leading to
+//! a match starts unfolded.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -52,6 +57,8 @@ pub struct Row {
     pub kind: RowKind,
     pub expandable: bool,
     pub expanded: bool,
+    /// Shown only as context for a filter's matches below it.
+    pub context: bool,
 }
 
 impl Row {
@@ -71,6 +78,16 @@ pub struct Tree {
     pub sel: usize,
     /// Roots of the trace tree, computed on rebuild.
     roots: Vec<usize>,
+    filter: Option<Filter>,
+    /// Rows the user folded while a filter is on (everything else then starts unfolded).
+    folded: HashSet<String>,
+}
+
+/// The items a filter shows.
+struct Filter {
+    matches: HashSet<usize>,
+    /// Matches and every item upstream of one: the trace tree's rows.
+    keep: HashSet<usize>,
 }
 
 /// A stable name for an item in keys: its id, or its place when it has none.
@@ -92,6 +109,64 @@ impl Tree {
             rows: Vec::new(),
             sel: 0,
             roots: Vec::new(),
+            filter: None,
+            folded: HashSet::new(),
+        }
+    }
+
+    /// Limit the tree to `matches` and their context, or show everything again (`None`).
+    pub fn set_filter(&mut self, ws: &Workspace, matches: Option<HashSet<usize>>) {
+        self.filter = matches.map(|matches| {
+            let mut keep = matches.clone();
+            let mut stack: Vec<usize> = matches.iter().copied().collect();
+            while let Some(i) = stack.pop() {
+                for e in ws.graph().neighbours(ws.project(), i, Direction::Up) {
+                    if keep.insert(e.other) {
+                        stack.push(e.other);
+                    }
+                }
+            }
+            Filter { matches, keep }
+        });
+        self.folded.clear();
+        self.sel = 0;
+        self.rebuild(ws);
+        // Start on the first match rather than on context.
+        if let Some(p) = self
+            .rows
+            .iter()
+            .position(|r| r.item().is_some() && !r.context)
+        {
+            self.sel = p;
+        }
+    }
+
+    pub fn filtered(&self) -> bool {
+        self.filter.is_some()
+    }
+
+    /// Number of items the filter matches.
+    pub fn match_count(&self) -> Option<usize> {
+        self.filter.as_ref().map(|f| f.matches.len())
+    }
+
+    fn shows(&self, i: usize) -> bool {
+        self.filter.as_ref().is_none_or(|f| f.keep.contains(&i))
+    }
+
+    fn is_context(&self, i: usize) -> bool {
+        self.filter
+            .as_ref()
+            .is_some_and(|f| !f.matches.contains(&i))
+    }
+
+    /// Whether the row `key` is unfolded: by the user, or by a filter unless the user folded
+    /// it since.
+    fn is_expanded(&self, key: &str) -> bool {
+        if self.filter.is_some() {
+            !self.folded.contains(key)
+        } else {
+            self.expanded.contains(key)
         }
     }
 
@@ -106,7 +181,12 @@ impl Tree {
         match self.mode {
             TreeMode::Trace => {
                 self.roots = trace_roots(ws);
-                let roots = self.roots.clone();
+                let roots: Vec<usize> = self
+                    .roots
+                    .iter()
+                    .copied()
+                    .filter(|&r| self.shows(r))
+                    .collect();
                 let n = roots.len();
                 let mut path = Vec::new();
                 for (k, r) in roots.into_iter().enumerate() {
@@ -116,7 +196,9 @@ impl Tree {
             TreeMode::Files => {
                 let mut files: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
                 for (i, it) in ws.project().items.iter().enumerate() {
-                    files.entry(it.file.as_str()).or_default().push(i);
+                    if self.filter.as_ref().is_none_or(|f| f.matches.contains(&i)) {
+                        files.entry(it.file.as_str()).or_default().push(i);
+                    }
                 }
                 let list: Vec<(&str, Vec<usize>)> = files.into_iter().collect();
                 self.push_dir(ws, "", &list, 0, "");
@@ -141,10 +223,11 @@ impl Tree {
         path: &mut Vec<usize>,
     ) {
         let key = format!("{prefix}/{}", node_id(ws, i));
-        let children = neighbours(ws, i, Direction::Down);
+        let mut children = neighbours(ws, i, Direction::Down);
+        children.retain(|c| self.shows(c.item));
         let cycle = path.contains(&i);
         let expandable = !children.is_empty() && !cycle;
-        let expanded = expandable && self.expanded.contains(&key);
+        let expanded = expandable && self.is_expanded(&key);
         let (own, below) = guide(depth, guides, last);
         self.rows.push(Row {
             key: key.clone(),
@@ -157,6 +240,7 @@ impl Tree {
             },
             expandable,
             expanded,
+            context: self.is_context(i),
         });
         if expanded {
             path.push(i);
@@ -207,7 +291,7 @@ impl Tree {
         for d in subdirs {
             k += 1;
             let key = format!("d:{d}");
-            let expanded = self.expanded.contains(&key);
+            let expanded = self.is_expanded(&key);
             let (own, below) = guide(depth, guides, k == n);
             self.rows.push(Row {
                 key,
@@ -216,6 +300,7 @@ impl Tree {
                 kind: RowKind::Dir(d.clone()),
                 expandable: true,
                 expanded,
+                context: false,
             });
             if expanded {
                 let inner: Vec<(&str, Vec<usize>)> = files
@@ -229,7 +314,7 @@ impl Tree {
         for (path, items) in here {
             k += 1;
             let key = format!("f:{path}");
-            let expanded = self.expanded.contains(&key);
+            let expanded = self.is_expanded(&key);
             let (own, below) = guide(depth, guides, k == n);
             self.rows.push(Row {
                 key: key.clone(),
@@ -241,6 +326,7 @@ impl Tree {
                 },
                 expandable: !items.is_empty(),
                 expanded,
+                context: false,
             });
             if expanded {
                 let m = items.len();
@@ -257,6 +343,7 @@ impl Tree {
                         },
                         expandable: false,
                         expanded: false,
+                        context: false,
                     });
                 }
             }
@@ -283,8 +370,10 @@ impl Tree {
         if let Some(r) = self.selected() {
             let key = r.key.clone();
             if on {
+                self.folded.remove(&key);
                 self.expanded.insert(key);
             } else {
+                self.folded.insert(key.clone());
                 self.expanded.remove(&key);
             }
             self.rebuild(ws);
@@ -345,7 +434,7 @@ impl Tree {
     /// Unfold the rows leading to item `i` and select it. Does nothing when the selected row
     /// already shows `i` (an item can appear under several parents).
     pub fn reveal(&mut self, ws: &Workspace, i: usize) {
-        if self.selected().and_then(Row::item) == Some(i) {
+        if self.selected().and_then(Row::item) == Some(i) || !self.shows(i) {
             return;
         }
         let target = match self.mode {
@@ -357,7 +446,7 @@ impl Tree {
                     let next = neighbours(ws, cur, Direction::Up)
                         .into_iter()
                         .map(|e| e.item)
-                        .find(|u| !chain.contains(u));
+                        .find(|&u| !chain.contains(&u) && self.shows(u));
                     match next {
                         Some(u) => {
                             chain.push(u);
@@ -378,6 +467,7 @@ impl Tree {
                 for (k, &c) in chain.iter().enumerate() {
                     key = format!("{key}/{}", node_id(ws, c));
                     if k + 1 < chain.len() {
+                        self.folded.remove(&key);
                         self.expanded.insert(key.clone());
                     }
                 }
@@ -389,8 +479,10 @@ impl Tree {
                 for part in file.split('/').collect::<Vec<_>>().split_last().unwrap().1 {
                     acc.push_str(part);
                     acc.push('/');
+                    self.folded.remove(&format!("d:{acc}"));
                     self.expanded.insert(format!("d:{acc}"));
                 }
+                self.folded.remove(&format!("f:{file}"));
                 self.expanded.insert(format!("f:{file}"));
                 format!("i:{file}#{}", node_id(ws, i))
             }

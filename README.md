@@ -304,7 +304,10 @@ a pane below (or beside it: press `s`). Upstream and downstream follow each link
 `direction`. On the left, a tree pane shows every item: by trace (items without upstream
 links at the top, their downstream items below) or by files (press `m` in the tree). The rest
 of the screen follows the tree's selection, and an item you reach in another way is revealed
-in the tree. Press `t` to hide or show it. The text pane renders the item's Markdown; press `v` for the plain text.
+in the tree. Press `t` to hide or show it. Press `f` to filter the tree with a CEL query
+(the query language of `tyr list`): it then shows the matching items, with the items upstream
+of them dimmed as context. The text pane renders the item's Markdown; press `v` for the
+plain text.
 
 | Key | Action |
 |---|---|
@@ -313,6 +316,8 @@ in the tree. Press `t` to hide or show it. The text pane renders the item's Mark
 | `t` | show / hide the tree |
 | `←` `→` in the tree | fold / unfold (`←` on a folded row goes to its parent); `Enter` or `Space` toggles |
 | `m` in the tree | tree by trace or by files |
+| `f` | filter the tree with a CEL query (`↑` recalls earlier ones; an empty query removes the filter) |
+| `F` | remove the filter |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item |
 | `Enter` | walk to the selected item of the active list |
 | `Backspace` | back to the previous item |
