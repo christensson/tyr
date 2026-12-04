@@ -130,3 +130,17 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 <tyr-link type="refines" target="e92bda7f-9c13-4714-8460-6db775b52847"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="851253dd-d6a6-413a-9a1a-32f72f81719b" type="sw-req" status="implemented">
+```
+
+### Read an item's text
+
+`tyr show` shall show an item's text rendered as the TUI's Markdown view does (headings, emphasis, lists, quotes, aligned tables, rules), wrapped to the terminal's width, with links and link fields shown by their label or title, underlined and clickable where the terminal supports it, and shall say that the text is rendered and how to see it as written. When the output is not a terminal, or with `--plain`, it shall show the text exactly as written; `--rendered` shall render it also when the output is piped. Colours follow the usual rules, and JSON output is unchanged. A build without the terminal UI shall show the text as written and refuse `--rendered`.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-10</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```

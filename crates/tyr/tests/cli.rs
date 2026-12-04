@@ -2026,6 +2026,82 @@ fn examples_check_clean() {
     assert_eq!(r.stdout.matches("refines ←").count(), 12, "{}", r.stdout);
 }
 
+/// <tyr-item id="e6e1ab1e-94fb-45a2-9c3e-3dce418b8edb" type="integrationtest">
+/// `tyr show` shows the text as written when piped (as before) and with --plain, rendered
+/// with --rendered: an aligned table without its Markdown, emphasis without stars, a link
+/// field by its title, clickable links with colour on; --plain with --rendered is refused,
+/// and a build without the TUI refuses --rendered.
+/// <tyr-link type="verifies" target="851253dd-d6a6-413a-9a1a-32f72f81719b"/>
+/// </tyr-item>
+#[test]
+fn show_rendered_or_plain() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let md = root.join("markdown");
+    let piped = tyr(&md, &["show", "MD-7"]);
+    assert_eq!(piped.code, 0);
+    assert!(
+        piped
+            .stdout
+            .contains("    | Signal | Source | Budget (ms) |"),
+        "{}",
+        piped.stdout
+    );
+    assert!(!piped.stdout.contains("rendered markdown"));
+    assert_eq!(tyr(&md, &["show", "MD-7", "--plain"]).stdout, piped.stdout);
+    if cfg!(not(feature = "tui")) {
+        let r = tyr(&md, &["show", "MD-7", "--rendered"]);
+        assert_eq!(r.code, 2);
+        assert!(r.stderr.contains("without the terminal UI"), "{}", r.stderr);
+        return;
+    }
+    let r = tyr(&md, &["show", "MD-7", "--rendered"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let out = &r.stdout;
+    assert!(
+        out.contains("rendered markdown (--plain shows the text as written)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("    brake light │    body    │         100"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("|---") && !out.contains("### Tables"),
+        "{out}"
+    );
+    assert!(!out.contains('\x1b'), "no styles when piped: {out}");
+    let r = tyr(&md, &["show", "MD-2", "--rendered"]);
+    assert!(
+        !r.stdout.contains("**") && r.stdout.contains("bold italic"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(&md, &["show", "MD-8", "--rendered", "--color", "always"]);
+    assert!(
+        r.stdout
+            .contains("\x1b]8;;https://spec.commonmark.org/\x1b\\"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout
+            .contains("\x1b]8;;https://spec.commonmark.org/0.31.2/#links\x1b\\"),
+        "the ref field"
+    );
+    let r = tyr(&root.join("brake"), &["show", "SYS-BRK-1", "--rendered"]);
+    assert!(
+        r.stdout
+            .contains("  standard: ISO 26262 functional safety\n"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(&md, &["show", "MD-7", "--plain", "--rendered"]);
+    assert_eq!(r.code, 2);
+    // JSON is the text as written.
+    let j = tyr(&md, &["show", "MD-7", "--rendered", "--format", "json"]).json();
+    assert!(j["data"].as_str().unwrap().contains("|:-------|"));
+}
+
 /// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
 /// In a git repository, `log` without an item lists the commits that changed items, newest
 /// first, each with those items, after uncommitted changes; commits that change no item

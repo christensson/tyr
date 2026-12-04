@@ -164,6 +164,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             tui: true,
             readonly,
             no_mouse,
+            ..
         } => {
             if !matches!(f, Format::Text) {
                 bail!("--tui opens the terminal UI: it cannot be combined with --format");
@@ -295,6 +296,29 @@ fn diff_text<'a>(
     }
 }
 
+/// How `tyr show` shows the item's text: as written with --plain or when the output is not
+/// a terminal, else rendered as the TUI does (which needs the TUI built in).
+fn show_mode(plain: bool, rendered: bool) -> Result<crate::render::TextMode> {
+    use crate::render::TextMode;
+    use std::io::IsTerminal;
+    if plain {
+        return Ok(TextMode::Plain);
+    }
+    if cfg!(not(feature = "tui")) {
+        if rendered {
+            bail!(
+                "this tyr was built without the terminal UI (feature 'tui'), which renders text; use --plain"
+            );
+        }
+        return Ok(TextMode::Plain);
+    }
+    if !rendered && !std::io::stdout().is_terminal() {
+        return Ok(TextMode::Plain);
+    }
+    let width = crate::render::terminal_width().unwrap_or(80).min(120);
+    Ok(TextMode::Rendered { width })
+}
+
 /// The item the arguments of `tyr log`, `tyr diff` and `tyr tui` name: one argument that
 /// is not an existing path and has no glob character. Whether such an item exists is for
 /// the caller to check (`tyr diff` also finds items that are gone).
@@ -405,9 +429,18 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = list::list(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Show { item, .. } => {
+        Command::Show {
+            item,
+            plain,
+            rendered,
+            ..
+        } => {
+            let mode = show_mode(plain, rendered)?;
             let r = list::show(ws, &list::ShowArgs { item })?;
-            emit(f, &r, |s| r.text(s))?;
+            emit(f, &r, |s| {
+                use crate::render::ShowText;
+                r.text_as(s, mode)
+            })?;
         }
         Command::Edit { item } => {
             // An external item can be opened too; it is changed in its own project.

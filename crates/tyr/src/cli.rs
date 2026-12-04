@@ -297,8 +297,16 @@ pub enum Command {
         /// Item id, unique id prefix, or unique field value.
         #[arg(add = ArgValueCompleter::new(complete::items))]
         item: String,
-        /// Open the item in the terminal UI instead, as `tyr tui ITEM` does.
+        /// Show the text exactly as written. By default it is rendered (as in the TUI) on
+        /// a terminal, and shown as written when the output is piped.
+        #[arg(long, conflicts_with = "rendered")]
+        plain: bool,
+        /// Render the text as the TUI does (headings, lists, tables, clickable links),
+        /// also when the output is piped.
         #[arg(long)]
+        rendered: bool,
+        /// Open the item in the terminal UI instead, as `tyr tui ITEM` does.
+        #[arg(long, conflicts_with_all = ["plain", "rendered"])]
         tui: bool,
         /// With --tui: browse without changing any file.
         #[arg(long, requires = "tui")]

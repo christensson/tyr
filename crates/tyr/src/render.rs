@@ -412,8 +412,130 @@ impl Text for ListResult {
     }
 }
 
+/// How `tyr show` shows an item's text, in the TUI's words: as written, or rendered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextMode {
+    /// Exactly as written.
+    Plain,
+    /// Rendered as the TUI's Markdown view does, wrapped to this many columns.
+    Rendered { width: usize },
+}
+
 impl Text for ShowResult {
     fn text(&self, s: &Styles) -> String {
+        self.text_as(s, TextMode::Plain)
+    }
+}
+
+/// A clickable link (OSC 8) around `text`, when styles are on; the terminal opens `url` on
+/// a click (often with Ctrl or Cmd held). Terminals that do not know it show the text.
+pub fn hyperlink(s: &Styles, url: &str, text: &str) -> String {
+    if s.color {
+        format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
+    } else {
+        text.to_string()
+    }
+}
+
+/// The item's text rendered as the TUI shows it, as lines with terminal styles and
+/// clickable links.
+#[cfg(feature = "tui")]
+pub fn rendered_markdown(text: &str, width: usize, s: &Styles) -> Vec<String> {
+    use crate::tui::markdown::{is_link, render_links};
+    let (lines, links) = render_links(text, width);
+    // Link spans come in the order of `links`; a link wrapped over lines has several.
+    let mut at = 0;
+    let mut seen = String::new();
+    let squash = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    lines
+        .iter()
+        .map(|line| {
+            let mut out = String::new();
+            for span in &line.spans {
+                let styled = s.paint(ansi_style(span.style), &span.content);
+                if is_link(span.style)
+                    && let Some((label, url)) = links.get(at)
+                {
+                    out.push_str(&hyperlink(s, url, &styled));
+                    seen.push_str(&squash(&span.content));
+                    if seen.len() >= squash(label).len() {
+                        at += 1;
+                        seen.clear();
+                    }
+                } else {
+                    out.push_str(&styled);
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// A ratatui style as a terminal style.
+#[cfg(feature = "tui")]
+fn ansi_style(st: ratatui::style::Style) -> Style {
+    use anstyle::{Ansi256Color, Color as A, RgbColor};
+    use ratatui::style::{Color as C, Modifier as M};
+    let color = |c: C| -> Option<A> {
+        Some(match c {
+            C::Reset => return None,
+            C::Black => AnsiColor::Black.into(),
+            C::Red => AnsiColor::Red.into(),
+            C::Green => AnsiColor::Green.into(),
+            C::Yellow => AnsiColor::Yellow.into(),
+            C::Blue => AnsiColor::Blue.into(),
+            C::Magenta => AnsiColor::Magenta.into(),
+            C::Cyan => AnsiColor::Cyan.into(),
+            C::Gray => AnsiColor::White.into(),
+            C::DarkGray => AnsiColor::BrightBlack.into(),
+            C::LightRed => AnsiColor::BrightRed.into(),
+            C::LightGreen => AnsiColor::BrightGreen.into(),
+            C::LightYellow => AnsiColor::BrightYellow.into(),
+            C::LightBlue => AnsiColor::BrightBlue.into(),
+            C::LightMagenta => AnsiColor::BrightMagenta.into(),
+            C::LightCyan => AnsiColor::BrightCyan.into(),
+            C::White => AnsiColor::BrightWhite.into(),
+            C::Indexed(n) => Ansi256Color(n).into(),
+            C::Rgb(r, g, b) => RgbColor(r, g, b).into(),
+        })
+    };
+    let mut out = Style::new();
+    if let Some(c) = st.fg.and_then(color) {
+        out = out.fg_color(Some(c));
+    }
+    if let Some(c) = st.bg.and_then(color) {
+        out = out.bg_color(Some(c));
+    }
+    let m = st.add_modifier;
+    if m.contains(M::BOLD) {
+        out = out.bold();
+    }
+    if m.contains(M::DIM) {
+        out = out.dimmed();
+    }
+    if m.contains(M::ITALIC) {
+        out = out.italic();
+    }
+    if m.contains(M::UNDERLINED) {
+        out = out.underline();
+    }
+    if m.contains(M::CROSSED_OUT) {
+        out = out.strikethrough();
+    }
+    if m.contains(M::REVERSED) {
+        out = out.invert();
+    }
+    out
+}
+
+/// `tyr show`'s output with the item's text plain or rendered (see [`TextMode`]).
+pub trait ShowText {
+    fn text_as(&self, s: &Styles, mode: TextMode) -> String;
+}
+
+impl ShowText for ShowResult {
+    fn text_as(&self, s: &Styles, mode: TextMode) -> String {
+        let rendered = matches!(mode, TextMode::Rendered { .. });
         let m = &self.summary;
         let mut out = String::new();
         if let Some(k) = &m.key {
@@ -439,16 +561,42 @@ impl Text for ShowResult {
         if !self.fields.is_empty() {
             let w = self.fields.keys().map(|k| k.len()).max().unwrap_or(0);
             for (k, v) in &self.fields {
-                out.push_str(&format!(
-                    "  {k}:{} {}\n",
-                    " ".repeat(w - k.len()),
-                    value_text(v)
-                ));
+                // Rendered, a link shows its title, clickable, as in the TUI.
+                let value = match tyr_core::model::WebLink::from_json(v) {
+                    Some(l) if rendered => hyperlink(s, &l.url, &s.paint(link_style(), &l.title)),
+                    _ => value_text(v),
+                };
+                out.push_str(&format!("  {k}:{} {value}\n", " ".repeat(w - k.len())));
             }
         }
+        // As the TUI's text pane says in its title.
+        if rendered {
+            out.push_str(&format!(
+                "{}\n",
+                s.dim("rendered markdown (--plain shows the text as written)")
+            ));
+        }
         out.push('\n');
-        for l in self.data.lines() {
-            out.push_str(&format!("    {l}\n"));
+        match mode {
+            TextMode::Plain => {
+                for l in self.data.lines() {
+                    out.push_str(&format!("    {l}\n"));
+                }
+            }
+            TextMode::Rendered { width } => {
+                #[cfg(feature = "tui")]
+                for l in rendered_markdown(&self.data, width.saturating_sub(4).max(20), s) {
+                    out.push_str(format!("    {l}").trim_end());
+                    out.push('\n');
+                }
+                #[cfg(not(feature = "tui"))]
+                {
+                    let _ = width;
+                    for l in self.data.lines() {
+                        out.push_str(&format!("    {l}\n"));
+                    }
+                }
+            }
         }
         let section = |out: &mut String, title: &str, links: &[LinkView], arrow: &str| {
             if links.is_empty() {
@@ -695,7 +843,7 @@ impl Styles {
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub const PLAIN: Styles = Styles { color: false };
 
-    fn paint(&self, style: Style, t: &str) -> String {
+    pub fn paint(&self, style: Style, t: &str) -> String {
         if self.color {
             format!("{style}{t}{style:#}")
         } else {
@@ -729,6 +877,11 @@ impl Styles {
     pub fn link(&self, t: &str) -> String {
         self.paint(AnsiColor::Blue.on_default(), t)
     }
+}
+
+/// How a link looks: underlined in the link colour, as in the TUI.
+pub fn link_style() -> Style {
+    AnsiColor::Blue.on_default().underline()
 }
 
 /// Width available for output, if stdout is a terminal.
@@ -801,5 +954,41 @@ fn bytes(n: u64) -> String {
         0..1_000 => format!("{n} B"),
         1_000..1_000_000 => format!("{:.1} kB", n as f64 / 1e3),
         _ => format!("{:.1} MB", n as f64 / 1e6),
+    }
+}
+
+// The renderer comes with the TUI.
+#[cfg(all(test, feature = "tui"))]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="8a6c97ca-532b-47ef-8369-c55c34ca2b3d" type="unittest">
+    /// Rendered text: emphasis becomes terminal styles and a link a clickable OSC 8
+    /// hyperlink around its underlined label, also when wrapped over two lines; without
+    /// styles the same text and layout remain, with no escape codes.
+    /// <tyr-link type="verifies" target="851253dd-d6a6-413a-9a1a-32f72f81719b"/>
+    /// </tyr-item>
+    #[test]
+    fn rendered_text_and_links() {
+        let md = "### Title\n\nSee **bold** and [the long link label](https://a.org/x) or <https://b.org>.";
+        let on = Styles { color: true };
+        let lines = rendered_markdown(md, 30, &on).join("\n");
+        assert!(lines.contains("\x1b[1m"), "{lines:?}");
+        assert!(lines.contains("\x1b]8;;https://a.org/x\x1b\\"), "{lines:?}");
+        assert!(lines.contains("\x1b]8;;https://b.org\x1b\\"), "{lines:?}");
+        // The label wraps over two lines: both parts link to the same address.
+        assert_eq!(
+            lines.matches("\x1b]8;;https://a.org/x").count(),
+            2,
+            "{lines:?}"
+        );
+        let off = rendered_markdown(md, 30, &Styles { color: false }).join("\n");
+        assert!(!off.contains('\x1b'), "{off:?}");
+        assert!(
+            off.starts_with("Title\n\nSee bold and the long link"),
+            "{off:?}"
+        );
+        assert!(!off.contains("**") && !off.contains("]("), "{off:?}");
+        assert_eq!(hyperlink(&Styles { color: false }, "https://x", "x"), "x");
     }
 }

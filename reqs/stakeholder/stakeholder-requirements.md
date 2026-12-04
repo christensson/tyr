@@ -61,7 +61,7 @@ As a quality engineer, I need the tool to check every item against the model and
 
 ### Find, query and trace
 
-As an engineer, I need to find items by type, field values, text and relations, and to follow traces upstream and downstream, so that I can answer impact and coverage questions.
+As an engineer, I need to find items by type, field values, text and relations, to follow traces upstream and downstream, and to read an item's text as it is meant to be read, formatted with working links, or exactly as written, so that I can answer impact and coverage questions.
 
 ```xml tyr
 <tyr-field name="key">STK-5</tyr-field>

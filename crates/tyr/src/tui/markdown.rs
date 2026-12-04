@@ -157,6 +157,34 @@ fn table_separator(cells: &[String]) -> Option<Vec<Align>> {
         .collect()
 }
 
+thread_local! {
+    /// While [`render_links`] runs: each link as it is rendered, (label, address).
+    static LINKS: std::cell::RefCell<Option<Vec<(String, String)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn note_link(label: &str, url: &str) {
+    LINKS.with(|l| {
+        if let Some(v) = l.borrow_mut().as_mut() {
+            v.push((label.to_string(), url.to_string()));
+        }
+    });
+}
+
+/// Like [`render`], also giving every link's label and address in the order they are
+/// drawn, for a frontend that can make them clickable (the TUI cannot; a terminal can).
+pub fn render_links(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<(String, String)>) {
+    LINKS.with(|l| *l.borrow_mut() = Some(Vec::new()));
+    let lines = render(text, width);
+    let links = LINKS.with(|l| l.borrow_mut().take()).unwrap_or_default();
+    (lines, links)
+}
+
+/// Whether a span is a link as [`render`] draws it.
+pub fn is_link(style: Style) -> bool {
+    style.fg == Some(Color::Blue) && style.add_modifier.contains(Modifier::UNDERLINED)
+}
+
 /// Render Markdown `text` as lines at most `width` columns wide (code blocks and wide
 /// tables excepted).
 pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
@@ -562,8 +590,11 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
                         .style(base)
                         .fg(Color::Blue)
                         .add_modifier(Modifier::UNDERLINED);
-                    let label = if label.is_empty() { url } else { label };
-                    for s in inline(&label, Style::new()) {
+                    let label = if label.is_empty() { url.clone() } else { label };
+                    let spans = inline(&label, Style::new());
+                    let shown: String = spans.iter().map(|s| s.content.as_ref()).collect();
+                    note_link(&shown, &url);
+                    for s in spans {
                         out.push(Span::styled(s.content.into_owned(), s.style.patch(style)));
                     }
                     i = end;
@@ -576,6 +607,7 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
             b'<' if text[i + 1..].starts_with("http") => match text[i..].find('>') {
                 Some(e) => {
                     flush(&mut cur, &mut out, f);
+                    note_link(&text[i + 1..i + e], &text[i + 1..i + e]);
                     out.push(Span::styled(
                         text[i + 1..i + e].to_string(),
                         f.style(base)
