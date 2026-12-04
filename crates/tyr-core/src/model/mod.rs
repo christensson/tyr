@@ -18,6 +18,10 @@ pub const RESERVED_FIELD_NAMES: [&str; 9] = [
     "id", "type", "file", "line", "title", "data", "fields", "links", "obsolete",
 ];
 
+/// The built-in properties a layout may name besides the item type's fields: those with one
+/// short value.
+pub const LAYOUT_PROPERTIES: [&str; 4] = ["id", "type", "file", "line"];
+
 #[derive(Debug, Clone)]
 pub struct FileType {
     pub name: String,
@@ -482,13 +486,23 @@ pub struct Model {
 }
 
 /// Where the document view shows an item's fields: in the left margin and at the right
-/// edge of its first line, and on a line before and after its text.
+/// edge of its first line, and on a line before and after its text. Each name is a field of
+/// the item type or one of [`LAYOUT_PROPERTIES`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemLayout {
     pub left: Vec<String>,
     pub right: Vec<String>,
     pub before: Vec<String>,
     pub after: Vec<String>,
+}
+
+impl ItemLayout {
+    /// Whether any place names `n`.
+    pub fn names(&self, n: &str) -> bool {
+        [&self.left, &self.right, &self.before, &self.after]
+            .iter()
+            .any(|v| v.iter().any(|x| x == n))
+    }
 }
 
 /// A named set of [`ItemLayout`]s by item type (`layouts:` in the model). A document picks
@@ -748,7 +762,8 @@ mod tests {
 
     /// <tyr-item id="f8bbafdb-c634-4b7b-9a89-b0b729c31f65" type="unittest">
     /// Layouts: an unknown item type, a field no type has for `"*"`, a bad glob and a name
-    /// used twice are refused; paths pick the first matching layout.
+    /// used twice are refused; the built-in id, type, file and line are accepted as fields
+    /// are, and found in any place; paths pick the first matching layout.
     /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
     /// </tyr-item>
     #[test]
@@ -770,6 +785,17 @@ mod tests {
         assert!(err("  - name: x\n    paths: ['a[']\n").contains("invalid path glob"));
         assert!(err("  - name: x\n  - name: x\n").contains("layouts 'x': defined twice"));
         assert!(err("  - name: x\n    items:\n      a: {middle: [k]}\n").contains("middle"));
+        assert!(
+            err("  - name: x\n    items:\n      a: {left: [nope]}\n")
+                .contains("'nope' is not a field of 'a' (nor one of id, type, file, line)")
+        );
+        let m = load(&format!(
+            "{base}layouts:\n  - name: x\n    items:\n      a: {{before: [id, type], left: [file, line]}}\n      \"*\": {{after: [id]}}\n"
+        ))
+        .unwrap();
+        let a = m.item_layout(&LayoutChoice::Tag("x".into()), "a");
+        assert_eq!(a.before, ["id", "type"]);
+        assert!(a.names("id") && a.names("line") && !a.names("k"));
         let m = load(&format!(
             "{base}layouts:\n  - name: x\n    paths: [docs/**]\n  - name: y\n    paths: ['**']\n"
         ))

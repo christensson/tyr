@@ -329,8 +329,10 @@ block of its own outside every item:
 ```
 ````
 
-Without one, the first layout whose `paths` match the file applies, else a built-in one:
-the item's key on the left and its status on the right. `tyr check` reports a layout the
+Besides the item type's fields, a layout may name the built-in `id`, `type`, `file` and
+`line`. Without a tag, the first layout whose `paths` match the file applies, else a
+built-in one: the item's key on the left and its status on the right. An item with nothing
+in the left margin shows its short id there, unless its layout shows the id elsewhere. `tyr check` reports a layout the
 model does not define (`unknown-layout`) and a misplaced tag (`misplaced-doc-tag`).
 
 Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and `obsolete` are

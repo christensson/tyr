@@ -92,7 +92,7 @@ The model shall offer a field type `url` for a link to a web page, written as `t
 
 ### Layouts of the document view
 
-The model shall accept `layouts:`, each with a unique name, optional `paths` globs, and by item type (or `"*"` for any other type) the fields to show in the left margin, at the right edge, before and after an item in the document view. The model shall refuse an unknown item type, a field the type (or, for `"*"`, any type) does not have, and an invalid glob. A document uses the layout its `<tyr-doc>` names, else the first whose paths match it, else a built-in one: the key on the left and the status on the right. `tyr model` shall list the layouts.
+The model shall accept `layouts:`, each with a unique name, optional `paths` globs, and by item type (or `"*"` for any other type) the fields to show in the left margin, at the right edge, before and after an item in the document view; besides the type's fields, a layout may name the built-in properties `id`, `type`, `file` and `line`. The model shall refuse an unknown item type, a name that is neither such a property nor a field the type (or, for `"*"`, any type) has, and an invalid glob. A document uses the layout its `<tyr-doc>` names, else the first whose paths match it, else a built-in one: the key on the left and the status on the right. `tyr model` shall list the layouts.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-7</tyr-field>

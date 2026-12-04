@@ -162,7 +162,8 @@ mod tests {
     /// <tyr-item id="5f0e8a3e-6b8c-4f5e-9a51-2d7f3c1b9e40" type="unittest">
     /// A document is its text outside items and its items, in file order, with no tag, no
     /// tag block and no `<tyr-doc>` left; its layout is the one its tag names, else the
-    /// first whose paths match, else the built-in one.
+    /// first whose paths match, else the built-in one. An item gives a layout its fields
+    /// and its id, type, file and line.
     /// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"/>
     /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
     /// </tyr-item>
@@ -198,6 +199,19 @@ mod tests {
                 "23: Between.",
                 "item \"R-2\"",
                 "31: End."
+            ]
+        );
+        // The values a layout can name: fields and the built-in properties.
+        let r1 = &p.items[0];
+        assert_eq!(
+            ["id", "type", "file", "line", "key", "nope"].map(|n| r1.value(n)),
+            [
+                Some("11111111-1111-4111-8111-111111111111".into()),
+                Some("req".into()),
+                Some("other/b.md".into()),
+                Some(8.into()),
+                Some("R-1".into()),
+                None
             ]
         );
         let all = format!("{shown:?}");

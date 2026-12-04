@@ -2509,7 +2509,10 @@ mod tests {
         press(&mut app, KeyCode::Char('4'));
         let s = screen(&app, 130, 30);
         assert!(s.contains("requirements/software/brake-sw.md"), "{s}");
-        assert!(s.contains("SW-BRK-2 ▌"), "{s}");
+        // Its layout puts the id above it, so the margin does not show the short id too.
+        let it = app.ws.item_ref(app.focus.unwrap());
+        assert!(s.contains(&format!("▌ id {} · key SW-BRK-2", it.id)), "{s}");
+        assert!(!s.contains(&format!("{} ▌", it.short_id())), "{s}");
     }
 
     /// <tyr-item id="2038f0ab-47d2-4e4f-9916-2de983e042e9" type="unittest">
@@ -2595,8 +2598,8 @@ mod tests {
         // A click on an item selects it; a second click goes to its links.
         press(&mut app, KeyCode::Tab);
         let s = screen(&app, 130, 60);
-        let (y, x) = pos(&s, "SW-BRK-2 ▌").expect(&s);
-        let (y, x) = (y as u16, x as u16 + 2);
+        let (y, x) = pos(&s, "· key SW-BRK-2").expect(&s);
+        let (y, x) = (y as u16 + 1, x as u16);
         let click = MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: x,

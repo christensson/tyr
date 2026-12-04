@@ -189,11 +189,11 @@ fn values(it: &Item, names: &[String], named: bool) -> Vec<String> {
     names
         .iter()
         .filter_map(|n| {
-            let v = it.fields.get(n)?;
+            let v = it.value(n)?;
             Some(if named {
-                format!("{n} {}", bare(v))
+                format!("{n} {}", bare(&v))
             } else {
-                bare(v)
+                bare(&v)
             })
         })
         .collect()
@@ -239,8 +239,10 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
     let layout_of = |it: &Item| -> ItemLayout { model.item_layout(&v.doc.layout, &it.item_type) };
     let left_label = |r: ItemRef| -> String {
         let it = s.ws.item_ref(r);
-        let l = values(it, &layout_of(it).left, false).join(" · ");
-        if l.is_empty() {
+        let lay = layout_of(it);
+        let l = values(it, &lay.left, false).join(" · ");
+        // The short id by default, unless the layout shows the id elsewhere.
+        if l.is_empty() && !lay.names("id") {
             s.ws.summary_ref(r).short_id
         } else {
             l

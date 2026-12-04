@@ -70,14 +70,15 @@ links:
   - name: relates
     direction: down
 
-# How the TUI's document view (`4`) shows the items of each specification: which fields,
-# and where. A document can also name one with <tyr-doc layout="…"/>.
+# How the TUI's document view (`4`) shows the items of each specification: which fields
+# (or the built-in id, type, file and line), and where. A document can also name one with
+# <tyr-doc layout="…"/>.
 layouts:
   - name: sw-spec
     paths: [requirements/software/**]
     items:
       sw_req:
-        left: [key]               # in the left margin
+        left: [key]         # on a line above the text
         right: [status]           # at the right edge
         after: [asil, latency_ms] # on a line below the text
       "*": {right: [status]}

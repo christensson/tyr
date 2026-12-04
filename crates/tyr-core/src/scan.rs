@@ -72,6 +72,18 @@ pub struct Item {
 }
 
 impl Item {
+    /// The value a layout names: a field's, or a built-in property's (see
+    /// [`crate::model::LAYOUT_PROPERTIES`]).
+    pub fn value(&self, name: &str) -> Option<Value> {
+        match name {
+            "id" => Some(Value::from(self.id.clone())),
+            "type" => Some(Value::from(self.item_type.clone())),
+            "file" => Some(Value::from(self.file.clone())),
+            "line" => Some(Value::from(self.line)),
+            _ => self.fields.get(name).cloned(),
+        }
+    }
+
     pub fn short_id(&self) -> &str {
         if self.short.is_empty() {
             short_id(&self.id)

@@ -3338,7 +3338,12 @@ fn layouts_and_doc_tag() {
         r.stdout
     );
     let j = tyr(p, &["model", "--format", "json"]).json();
-    assert_eq!(j["layouts"][0]["items"]["sw_req"]["left"][0], "key", "{j}");
+    // A built-in property (the id) as well as fields.
+    assert_eq!(
+        j["layouts"][0]["items"]["sw_req"]["before"],
+        serde_json::json!(["id", "key"]),
+        "{j}"
+    );
 
     // A document naming a layout, one naming none the model has, a misplaced tag.
     let doc = "# Notes\n\n```xml tyr\n<tyr-doc layout=\"sw-spec\"/>\n```\n\nText.\n";
@@ -3394,12 +3399,13 @@ fn layouts_and_doc_tag() {
     assert_eq!(read(p, f), format!("{doc}{fenced}"));
 
     // The model refuses a layout field an item type does not have.
-    std::fs::write(&model, m.replace("left: [key]", "left: [nope]")).unwrap();
+    assert!(m.contains("before: [id, key]"), "{m}");
+    std::fs::write(&model, m.replace("before: [id, key]", "before: [id, nope]")).unwrap();
     let r = tyr(p, &["check"]);
     assert_eq!(r.code, 2);
     assert!(
         r.stderr
-            .contains("layouts 'sw-spec': sw_req: left: 'nope' is not a field of 'sw_req'"),
+            .contains("layouts 'sw-spec': sw_req: before: 'nope' is not a field of 'sw_req' (nor one of id, type, file, line)"),
         "{}",
         r.stderr
     );

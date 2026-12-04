@@ -624,15 +624,18 @@ impl Model {
                     ("after", &r.after),
                 ] {
                     for n in names {
-                        if !types.iter().any(|t| t.field(n).is_some()) {
+                        if !LAYOUT_PROPERTIES.contains(&n.as_str())
+                            && !types.iter().any(|t| t.field(n).is_some())
+                        {
                             bail!(
                                 Model,
-                                "{what}: {ty}: {place}: '{n}' is not a field of {}",
+                                "{what}: {ty}: {place}: '{n}' is not a field of {} (nor one of {})",
                                 if ty == "*" {
                                     "any item type".to_string()
                                 } else {
                                     format!("'{ty}'")
-                                }
+                                },
+                                LAYOUT_PROPERTIES.join(", ")
                             );
                         }
                     }
