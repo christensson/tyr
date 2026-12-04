@@ -13,7 +13,7 @@ use crate::{Result, bail};
 
 mod git;
 
-pub use git::{Git, parse_diff};
+pub use git::{Git, parse_diff, parse_log};
 
 /// The version control systems tyr can use, as named in the model's `vcs:` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +93,13 @@ pub struct Commit {
     pub summary: String,
 }
 
+/// A commit and the files it changed against its parent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitChanges {
+    pub commit: Commit,
+    pub files: Vec<FileChange>,
+}
+
 /// What tyr needs from a version control system. Paths are project-relative.
 pub trait Vcs {
     /// The backend's name, as in the model.
@@ -106,6 +113,11 @@ pub trait Vcs {
     /// The commits, newest first, that changed the item with this id in `path`, following
     /// the item when lines above it move.
     fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>>;
+    /// Up to `limit` commits, newest first after skipping `skip`, that changed files under
+    /// `paths` (files or directories; empty for the whole project), each with every file
+    /// it changed, also outside `paths`. Merges are left out: their changes show in the commits that made them. No
+    /// commits yet gives an empty list.
+    fn history(&self, paths: &[String], skip: usize, limit: usize) -> Result<Vec<CommitChanges>>;
 }
 
 /// The model's VCS for the project at `root`. Fails with `NotAllowed` when the model has no

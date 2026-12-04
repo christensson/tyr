@@ -221,8 +221,8 @@ pub fn operations() -> Vec<Operation> {
         },
         Operation {
             name: "log",
-            title: "Item history",
-            description: "The commits that changed an item, newest first, following it when lines above it move, and whether it has uncommitted changes. Needs version control set in the model (`vcs: git`).",
+            title: "History",
+            description: "With `item`: the commits that changed that item, newest first, following it when lines above it move, and whether it has uncommitted changes. Without: the commits, newest first and without merges, that added, modified or removed items in the project or in `paths`, each with those items, after the items changed in the working tree. Needs version control set in the model (`vcs: git`).",
             kind: Kind::Read,
             args_schema: schema::<LogArgs>,
             result_schema: schema::<LogResult>,

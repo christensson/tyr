@@ -164,11 +164,17 @@ pub enum Command {
         paths: Vec<String>,
     },
 
-    /// Show the commits that changed an item, newest first. Needs `vcs: git` in the model.
+    /// Show the commits that changed an item, or items in the project or in paths, newest
+    /// first. Needs `vcs: git` in the model.
+    ///
+    /// With no argument, or with paths: the commits that changed items there, each with
+    /// those items, after the items changed and not committed yet.
     Log {
-        /// Item id, unique id prefix, or unique field value.
-        #[arg(add = ArgValueCompleter::new(complete::items))]
-        item: String,
+        /// An item (id, unique id prefix, or unique field value), or files and directories
+        /// (relative to the current directory; globs allowed). An argument that is not an
+        /// existing path is taken as an item.
+        #[arg(value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
+        targets: Vec<String>,
         /// At most this many commits.
         #[arg(short = 'n', long, value_name = "N", default_value_t = 20)]
         limit: usize,

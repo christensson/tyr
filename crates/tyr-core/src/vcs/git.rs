@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use super::{Commit, FileChange, FileStatus, Hunk, Vcs};
+use super::{Commit, CommitChanges, FileChange, FileStatus, Hunk, Vcs};
 use crate::{Result, bail, err};
 
 pub struct Git {
@@ -169,17 +169,73 @@ impl Vcs for Git {
         }
         Ok(String::from_utf8_lossy(&out.stdout)
             .split('\x1e')
-            .filter_map(|rec| {
-                let f: Vec<&str> = rec.trim_matches(['\n', '\r']).split('\x1f').collect();
-                (f.len() == 4).then(|| Commit {
-                    id: f[0].to_string(),
-                    author: f[1].to_string(),
-                    date: f[2].to_string(),
-                    summary: f[3].to_string(),
-                })
-            })
+            .filter_map(|rec| parse_header(rec.trim_matches(['\n', '\r'])))
             .collect())
     }
+
+    fn history(&self, paths: &[String], skip: usize, limit: usize) -> Result<Vec<CommitChanges>> {
+        let skip = format!("--skip={skip}");
+        let n = format!("-n{}", limit.max(1));
+        let mut args: Vec<String> = [
+            "log",
+            "--no-merges",
+            "--relative",
+            "--full-diff",
+            "-p",
+            "-U0",
+            "--no-color",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--format=%x1e%H%x1f%an%x1f%aI%x1f%s",
+            &skip,
+            &n,
+            "--",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        if paths.is_empty() {
+            args.push(".".into());
+        }
+        args.extend(paths.iter().map(|p| format!("./{p}")));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = self.run_raw(&args)?;
+        if !out.status.success() {
+            // No commits yet.
+            return Ok(Vec::new());
+        }
+        Ok(parse_log(&String::from_utf8_lossy(&out.stdout)))
+    }
+}
+
+/// `id\x1fauthor\x1fdate\x1fsummary` → a commit.
+fn parse_header(line: &str) -> Option<Commit> {
+    // The summary comes last and keeps any separator it holds.
+    let f: Vec<&str> = line.splitn(4, '\x1f').collect();
+    (f.len() == 4).then(|| Commit {
+        id: f[0].to_string(),
+        author: f[1].to_string(),
+        date: f[2].to_string(),
+        summary: f[3].to_string(),
+    })
+}
+
+/// The output of `git log -p -U0 --format=%x1e%H%x1f%an%x1f%aI%x1f%s`: each commit's
+/// header line, then its diff.
+pub fn parse_log(text: &str) -> Vec<CommitChanges> {
+    text.split('\x1e')
+        .filter_map(|rec| {
+            let (header, diff) = rec.split_once('\n').unwrap_or((rec, ""));
+            let commit = parse_header(header.trim_end_matches('\r'))?;
+            Some(CommitChanges {
+                commit,
+                files: parse_diff(diff),
+            })
+        })
+        .collect()
 }
 
 /// The files and hunks of `git diff -U0` output.
@@ -323,5 +379,45 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
             ("old.md", FileStatus::Deleted)
         );
         assert_eq!(c[3].path, "späce \"q\".md");
+    }
+
+    /// <tyr-item id="8abdfd02-2dc6-4d2e-849f-26a0c1320c0c" type="unittest">
+    /// `git log -p` output gives each commit with its changed files: a root commit's files
+    /// are added, a commit without a diff has none, and CRLF line ends are accepted.
+    /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
+    /// </tyr-item>
+    #[test]
+    fn log_parsing() {
+        let text = "\x1eaaa\x1fAnn\x1f2026-12-03T10:00:00+01:00\x1fSecond\r\n\r\n\
+diff --git a/r.md b/r.md\r\n--- a/r.md\r\n+++ b/r.md\r\n@@ -3 +3 @@\r\n-a\r\n+b\r\n\
+diff --git a/old.md b/old.md\r\ndeleted file mode 100644\r\n--- a/old.md\r\n+++ /dev/null\r\n@@ -1 +0,0 @@\r\n-x\r\n\
+\x1ebbb\x1fBo\x1f2026-12-02T10:00:00+01:00\x1fEmpty\n\
+\x1eccc\x1fAnn\x1f2026-12-01T10:00:00+01:00\x1fFirst \x1f odd\n";
+        let c = parse_log(text);
+        let summaries: Vec<&str> = c.iter().map(|c| c.commit.summary.as_str()).collect();
+        assert_eq!(summaries, ["Second", "Empty", "First \x1f odd"]);
+        assert_eq!(c[0].commit.id, "aaa");
+        assert_eq!(c[0].commit.author, "Ann");
+        let files: Vec<(&str, FileStatus)> = c[0]
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.status))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                ("r.md", FileStatus::Modified),
+                ("old.md", FileStatus::Deleted)
+            ]
+        );
+        assert!(c[1].files.is_empty());
+
+        let root = parse_log(
+            "\x1eccc\x1fAnn\x1f2026-12-01T10:00:00+01:00\x1fFirst\n\n\
+diff --git a/r.md b/r.md\nnew file mode 100644\n--- /dev/null\n+++ b/r.md\n@@ -0,0 +1,2 @@\n+a\n+c\n",
+        );
+        assert_eq!(root.len(), 1);
+        assert_eq!(root[0].files[0].status, FileStatus::Added);
+        assert_eq!(root[0].files[0].hunks[0].new_len, 2);
     }
 }

@@ -159,6 +159,23 @@ impl Scope {
             })
     }
 
+    /// The scope's files and directories, project-relative, for narrowing a search such as
+    /// a version control log; `None` for the whole project or when a glob is part of it.
+    /// Callers still filter with [`Scope::contains`].
+    pub fn literal_paths(&self) -> Option<Vec<String>> {
+        if self.parts.is_empty() {
+            return None;
+        }
+        self.parts
+            .iter()
+            .map(|p| match p {
+                Part::Dir(d) => Some(d.trim_end_matches('/').to_string()),
+                Part::File(f) => Some(f.clone()),
+                Part::Glob(_) => None,
+            })
+            .collect()
+    }
+
     /// The scope's paths, project-relative (`reqs/sw/`, `src/a.rs`, `reqs/**/*.md`).
     pub fn labels(&self) -> &[String] {
         &self.labels
@@ -223,5 +240,27 @@ mod tests {
         let e = s("", &["../.."]).unwrap_err();
         assert_eq!(e.kind, crate::ErrorKind::InvalidInput, "{e}");
         assert!(e.message.contains("outside the project"), "{e}");
+    }
+
+    /// <tyr-item id="58d7dc5b-8862-4351-a318-2c951decde1e" type="unittest">
+    /// A scope gives its directories and files to narrow a history search, and nothing
+    /// for the whole project or when it holds a glob.
+    /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
+    /// </tyr-item>
+    #[test]
+    fn literal_paths() {
+        let d = tree();
+        let root = d.path();
+        let s = |p: &[&str]| {
+            let paths: Vec<String> = p.iter().map(|s| s.to_string()).collect();
+            Scope::resolve_in(root, root, &paths).unwrap()
+        };
+        assert_eq!(
+            s(&["reqs/sw", "src/x.rs"]).literal_paths(),
+            Some(vec!["reqs/sw".to_string(), "src/x.rs".to_string()])
+        );
+        assert_eq!(s(&[]).literal_paths(), None);
+        assert_eq!(s(&["."]).literal_paths(), None);
+        assert_eq!(s(&["reqs/sw", "reqs/*.md"]).literal_paths(), None);
     }
 }

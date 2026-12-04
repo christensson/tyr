@@ -278,7 +278,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Tree of upstream and downstream items (obsolete ones only with `--obsolete`). |
 | `tyr obsolete ITEM [--undo]` | Mark an item obsolete, or active again; lists the active items that still link to it. |
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first: what to review after a change. Needs `vcs: git`. |
-| `tyr log ITEM [-n N]` | Commits that changed an item, newest first, and whether it has uncommitted changes. Needs `vcs: git`. |
+| `tyr log [ITEM \| PATH…] [-n N]` | Commits that changed an item, newest first, and whether it has uncommitted changes. Without an item, or with paths: the commits that changed items in the project or under the paths, each with those items, after uncommitted changes. Needs `vcs: git`. |
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link, written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
@@ -407,6 +407,7 @@ tyr impact                   # what my uncommitted changes touch, and what depen
 tyr impact --base main       # the same for the whole branch, e.g. in a merge request
 tyr impact --base main reqs/ # only changes under reqs/
 tyr log SW-FMT-1             # when SW-FMT-1 changed
+tyr log reqs/sw -n 5         # the last 5 commits that changed items under reqs/sw
 ```
 
 An item is modified when a changed line is inside it or it moved to another file. Affected

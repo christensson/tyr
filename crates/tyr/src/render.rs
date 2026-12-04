@@ -6,13 +6,14 @@ use anstyle::{AnsiColor, Style};
 use tyr_core::api::ItemSummary;
 use tyr_core::api::check::CheckResult;
 use tyr_core::api::create::CreateResult;
-use tyr_core::api::history::{Change, ImpactResult, LogResult};
+use tyr_core::api::history::{Change, ChangedItem, ImpactResult, LogResult};
 use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
 use tyr_core::api::stats::StatsResult;
 use tyr_core::diagnostic::Severity;
 use tyr_core::graph::value_text;
+use tyr_core::vcs::Commit;
 
 /// A result that can be shown as text.
 pub trait Text {
@@ -414,16 +415,7 @@ impl Text for ImpactResult {
             s.bold(&format!("Changed from {} to {head}", self.base))
         ));
         for c in &self.changed {
-            let what = match c.change {
-                Change::Added => s.ok("added   "),
-                Change::Modified => s.warn("modified"),
-                Change::Removed => s.err("removed "),
-            };
-            out.push_str(&format!(
-                "  {what}  {}  {}\n",
-                c.item.one_line(s),
-                s.dim(&format!("{}:{}", c.item.file, c.item.line))
-            ));
+            out.push_str(&changed_line(c, s));
         }
         out.push_str(&format!(
             "{}\n",
@@ -444,27 +436,70 @@ impl Text for ImpactResult {
     }
 }
 
+/// `  added     ITEM  file:line`, for `impact` and the project log.
+fn changed_line(c: &ChangedItem, s: &Styles) -> String {
+    let what = match c.change {
+        Change::Added => s.ok("added   "),
+        Change::Modified => s.warn("modified"),
+        Change::Removed => s.err("removed "),
+    };
+    format!(
+        "  {what}  {}  {}\n",
+        c.item.one_line(s),
+        s.dim(&format!("{}:{}", c.item.file, c.item.line))
+    )
+}
+
+/// `abcdef12  2026-12-03  summary  author`.
+fn commit_line(c: &Commit, s: &Styles) -> String {
+    format!(
+        "{}  {}  {}  {}\n",
+        s.id(&c.id[..c.id.len().min(8)]),
+        s.dim(&c.date[..c.date.len().min(10)]),
+        c.summary,
+        s.dim(&c.author)
+    )
+}
+
 impl Text for LogResult {
     fn text(&self, s: &Styles) -> String {
-        let mut out = format!(
-            "{}  {}\n",
-            self.item.one_line(s),
-            s.dim(&format!("{}:{}", self.item.file, self.item.line))
-        );
-        if self.uncommitted {
-            out.push_str(&format!("  {}\n", s.warn("uncommitted changes")));
+        let mut out = String::new();
+        if let Some(item) = &self.item {
+            out.push_str(&format!(
+                "{}  {}\n",
+                item.one_line(s),
+                s.dim(&format!("{}:{}", item.file, item.line))
+            ));
+            let uncommitted = self.uncommitted == Some(true);
+            if uncommitted {
+                out.push_str(&format!("  {}\n", s.warn("uncommitted changes")));
+            }
+            if self.commits.is_empty() && !uncommitted {
+                out.push_str(&format!("  {}\n", s.dim("(no commits)")));
+            }
+            for c in &self.commits {
+                out.push_str(&format!("  {}", commit_line(&c.commit, s)));
+            }
+            return out;
         }
-        if self.commits.is_empty() && !self.uncommitted {
-            out.push_str(&format!("  {}\n", s.dim("(no commits)")));
+        if !self.scope.is_empty() {
+            out.push_str(&format!("{} {}\n", s.bold("Scope:"), self.scope.join(", ")));
+        }
+        if self.working_tree.is_empty() && self.commits.is_empty() {
+            out.push_str("No commit changed an item.\n");
+            return out;
+        }
+        if !self.working_tree.is_empty() {
+            out.push_str(&format!("{}\n", s.warn("uncommitted")));
+            for c in &self.working_tree {
+                out.push_str(&changed_line(c, s));
+            }
         }
         for c in &self.commits {
-            out.push_str(&format!(
-                "  {}  {}  {}  {}\n",
-                s.id(&c.id[..c.id.len().min(8)]),
-                s.dim(&c.date[..c.date.len().min(10)]),
-                c.summary,
-                s.dim(&c.author)
-            ));
+            out.push_str(&commit_line(&c.commit, s));
+            for ch in &c.changed {
+                out.push_str(&changed_line(ch, s));
+            }
         }
         out
     }

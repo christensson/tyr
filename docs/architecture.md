@@ -227,7 +227,7 @@ tyr works on plain files and never needs version control. History features (`imp
 
 ### Add a version control system
 
-Implement `vcs::Vcs` (`name`, `changed`, `read_at`, `item_history`) in a new file under
+Implement `vcs::Vcs` (`name`, `changed`, `read_at`, `item_history`, `history`) in a new file under
 `vcs/`, add a `VcsKind` variant with its name in `VcsKind::NAMES`, open it in `vcs::open`,
 and detect it in `vcs::detect` if that is cheap. No operation changes. See
 [ADR 0007](adr/0007-optional-vcs-layer.md).

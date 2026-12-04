@@ -16,8 +16,9 @@ and in WSL.
   (the default). Commands that need history fail with `NotAllowed` and say how to set it;
   everything else ignores it. `tyr init` fills it in from the directory.
 - The core reaches version control **only through the `tyr_core::vcs::Vcs` trait**:
-  changed files with hunks between two versions, a file's text at a version, and the
-  commits that changed an item. Operations (`api/history.rs`) are written against the trait.
+  changed files with hunks between two versions, a file's text at a version, the
+  commits that changed an item, and the commits under some paths with their changed files
+  (for `tyr log` without an item, which diffs each commit's items as `impact` does). Operations (`api/history.rs`) are written against the trait.
 - The git backend **runs the `git` program** rather than linking a git library: no new
   dependency, the user's installed git (with its credential helpers, worktrees and
   partial clones) does the work, and `git.exe` on Windows behaves like git elsewhere. It

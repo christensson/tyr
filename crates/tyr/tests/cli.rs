@@ -1180,6 +1180,142 @@ fn impact_and_log_with_git() {
     assert!(r.stderr.contains("unknown revision 'nope'"), "{}", r.stderr);
 }
 
+/// <tyr-item id="1d32a701-bbee-4ed7-a41a-5de9158eed53" type="integrationtest">
+/// In a git repository, `log` without an item lists the commits that changed items, newest
+/// first, each with those items, after uncommitted changes; commits that change no item
+/// are left out; paths, globs and `-n` limit it; one argument that is not a path is an item.
+/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
+/// </tyr-item>
+#[test]
+fn project_log_with_git() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+
+    // Change SYS-BRK-1's text, remove SW-BRK-2, add a note.
+    let sys = read(p, "requirements/system/brake.md").replace(
+        "when the driver presses the brake pedal",
+        "within 100 ms of the driver pressing the brake pedal",
+    );
+    std::fs::write(p.join("requirements/system/brake.md"), sys).unwrap();
+    let sw = read(p, "requirements/software/brake-sw.md");
+    let a = sw.find("```xml tyr\n<tyr-item id=\"53f01fb8").unwrap();
+    let b = a + sw[a..].find("</tyr-item>\n```\n").unwrap() + "</tyr-item>\n```\n".len();
+    std::fs::write(
+        p.join("requirements/software/brake-sw.md"),
+        format!("{}{}", &sw[..a], &sw[b..]),
+    )
+    .unwrap();
+    assert_eq!(
+        tyr(p, &["create", "note", "notes.md", "--title", "N"]).code,
+        0
+    );
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "Second"]));
+    // A heading outside every item: no item changed.
+    let sys = read(p, "requirements/system/brake.md").replace(
+        "# System requirements: braking",
+        "# System requirements: brakes",
+    );
+    std::fs::write(p.join("requirements/system/brake.md"), sys).unwrap();
+    assert!(git(p, &["commit", "-q", "-am", "Heading"]));
+
+    let changes = |c: &serde_json::Value| -> Vec<String> {
+        c.as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                let i = &c["item"];
+                let name = i["key"].as_str().or(i["title"].as_str()).unwrap();
+                format!("{} {name}", c["change"].as_str().unwrap())
+            })
+            .collect()
+    };
+    let j = tyr(p, &["log", "--format", "json"]).json();
+    let commits = j["commits"].as_array().unwrap();
+    let summaries: Vec<&str> = commits
+        .iter()
+        .map(|c| c["summary"].as_str().unwrap())
+        .collect();
+    assert_eq!(summaries, ["Second", "First"], "{j}");
+    assert_eq!(
+        changes(&commits[0]["changed"]),
+        ["added N", "removed SW-BRK-2", "modified SYS-BRK-1"],
+        "{j}"
+    );
+    assert!(
+        changes(&commits[1]["changed"])
+            .iter()
+            .all(|c| c.starts_with("added ")),
+        "{j}"
+    );
+    assert!(
+        j.get("working_tree").is_none() && j.get("scope").is_none(),
+        "{j}"
+    );
+    assert_eq!(
+        tyr(p, &["log", "-n", "1", "--format", "json"]).json()["commits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Limited to a directory, from a subdirectory, and by a glob.
+    let r = tyr(&p.join("requirements"), &["log", "system"]);
+    assert!(
+        r.stdout.contains("Scope: requirements/system/"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("modified  SYS-BRK-1") && !r.stdout.contains("SW-BRK-2 "),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(
+        p,
+        &["log", "requirements/**/brake-sw.md", "--format", "json"],
+    )
+    .json();
+    assert_eq!(
+        changes(&j["commits"][0]["changed"]),
+        ["removed SW-BRK-2"],
+        "{j}"
+    );
+
+    // Uncommitted changes come first.
+    let sys = read(p, "requirements/system/brake.md").replace("100 ms", "80 ms");
+    std::fs::write(p.join("requirements/system/brake.md"), sys).unwrap();
+    let r = tyr(p, &["log"]);
+    assert!(
+        r.stdout.starts_with("uncommitted\n  modified  SYS-BRK-1"),
+        "{}",
+        r.stdout
+    );
+
+    // One argument that is not a path is an item; the item log is unchanged.
+    let j = tyr(p, &["log", "SYS-BRK-1", "--format", "json"]).json();
+    assert_eq!(j["item"]["key"], "SYS-BRK-1");
+    assert_eq!(j["uncommitted"], true);
+    assert_eq!(j["commits"].as_array().unwrap().len(), 2, "{j}");
+    let r = tyr(p, &["log", "nope"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("no item, file or directory 'nope'"),
+        "{}",
+        r.stderr
+    );
+}
+
 /// <tyr-item id="036b8c84-1311-4eed-acb4-a8d7a4a15254" type="integrationtest">
 /// Without `vcs:` in the model, or with `vcs: git` outside a repository, `impact` and
 /// `log` fail and say what to do; `init` sets `vcs: git` inside a repository only.
@@ -1190,7 +1326,7 @@ fn impact_and_log_with_git() {
 fn history_needs_version_control() {
     let d = example();
     let p = d.path();
-    for args in [&["impact"][..], &["log", "SYS-BRK-1"][..]] {
+    for args in [&["impact"][..], &["log", "SYS-BRK-1"][..], &["log"][..]] {
         let r = tyr(p, args);
         assert_eq!(r.code, 2, "{}", r.stderr);
         assert!(r.stderr.contains("add `vcs: git`"), "{}", r.stderr);

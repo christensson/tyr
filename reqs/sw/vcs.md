@@ -48,10 +48,24 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### Clear errors without version control
 
-`impact` and `log` shall fail with a not-allowed error that says how to set `vcs:` when the model has none or the project is not in such a repository, and with a not-found error when the program cannot be run.
+`impact` and `log`, with an item or without, shall fail with a not-allowed error that says how to set `vcs:` when the model has none or the project is not in such a repository, and with a not-found error when the program cannot be run.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-4</tyr-field>
+<tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="06f582b8-bc8f-4e29-963b-3ce5fba1cb67" type="sw-req" status="implemented">
+```
+
+### History of a project or folder
+
+`tyr log` without an item, or with paths, shall list the commits, newest first and without merges, that added, modified or removed items in the project or under the paths, each with those items as they were in it, after the items changed and not committed yet; `-n` shall limit the number of commits listed. One argument that is not an existing path shall be taken as an item.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-5</tyr-field>
 <tyr-link type="refines" target="e7cc73b7-6fb0-4eee-b8bf-de1466866a31"/>
 </tyr-item>
 ```

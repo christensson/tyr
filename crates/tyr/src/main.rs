@@ -194,11 +194,31 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             )?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Log { item, limit } => {
+        Command::Log { targets, limit } => {
+            // One argument that is not a path names an item.
+            let item = match targets.as_slice() {
+                [t] if !t.contains(['*', '?', '[', '{']) && !ws.cwd().join(t).exists() => {
+                    Some(t.clone())
+                }
+                _ => None,
+            };
+            if let Some(t) = &item
+                && let Err(e) = ws.resolve(t)
+                && e.kind == tyr_core::ErrorKind::NotFound
+            {
+                return Err(tyr_core::err!(NotFound, "no item, file or directory '{t}'").into());
+            }
+            let paths = if item.is_some() {
+                Vec::new()
+            } else {
+                query_hint(ws, &targets)?;
+                targets
+            };
             let r = history::log(
                 ws,
                 &history::LogArgs {
                     item,
+                    paths,
                     limit: Some(limit),
                 },
             )?;
