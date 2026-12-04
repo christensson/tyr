@@ -259,7 +259,8 @@ pub enum Command {
         opts: DiffOpts,
     },
 
-    /// Show what changed in items between two versions: fields, links and text.
+    /// Show what changed in items between two versions: fields, links and text. Needs
+    /// `vcs: git` in the model.
     ///
     /// With an item: that item. With paths, or with no argument: every item that changed
     /// there. Without versions: the changes not committed yet.
