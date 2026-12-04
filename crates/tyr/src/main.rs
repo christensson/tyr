@@ -333,6 +333,41 @@ fn show_mode(plain: bool, rendered: bool) -> Result<crate::render::TextMode> {
     Ok(TextMode::Rendered { width })
 }
 
+/// The local items in the files a path argument covers, in the order of the scan.
+fn items_in(ws: &Workspace, arg: &str) -> tyr_core::Result<Vec<ItemRef>> {
+    let scope = api::scope::Scope::resolve(ws, &[arg.to_string()])?;
+    Ok(ws
+        .project()
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| scope.contains(&it.file))
+        .map(|(i, _)| ItemRef::local(i))
+        .collect())
+}
+
+/// Print `refs` as `tyr show --use-layout` does (and `tyr doc FILE`).
+fn show_by_layout(
+    ws: &Workspace,
+    refs: &[ItemRef],
+    f: Format,
+    mode: crate::render::TextMode,
+) -> Result<()> {
+    let laid = layout_items(ws, refs)?;
+    match f {
+        Format::Json => out(&format!(
+            "{}\n",
+            serde_json::to_string_pretty(&serde_json::json!({ "items": laid }))?
+        ))?,
+        Format::Text => {
+            let s = Styles { color: true };
+            let width = crate::render::terminal_width().unwrap_or(80);
+            out(&crate::render::layout_text(&laid, &s, mode, width))?;
+        }
+    }
+    Ok(())
+}
+
 /// The items `refs` as `tyr show --use-layout` shows them: each by the layout of its file
 /// (read once per file).
 fn layout_items(ws: &Workspace, refs: &[ItemRef]) -> Result<Vec<crate::render::LayoutItem>> {
@@ -495,6 +530,41 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = projects::run(ws, &projects::ProjectsArgs { all })?;
             emit(f, &r, |s| r.text(s))?;
         }
+        Command::Doc {
+            path,
+            tree,
+            plain,
+            rendered,
+        } => {
+            let one_file = path
+                .as_deref()
+                .is_some_and(|p| !p.contains(['*', '?', '[', '{']) && ws.locate(p).is_file());
+            if let (true, Some(p)) = (one_file, &path) {
+                if tree {
+                    bail!("--tree shows the documents of a directory; '{p}' is a file");
+                }
+                let refs = items_in(ws, p)?;
+                if refs.is_empty() {
+                    bail!("no items in '{p}'");
+                }
+                show_by_layout(ws, &refs, f, show_mode(plain, rendered)?)?;
+                return Ok(ExitCode::SUCCESS);
+            }
+            let paths: Vec<String> = path.into_iter().collect();
+            let scope = api::scope::Scope::resolve(ws, &paths)?;
+            let label = scope
+                .labels()
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "./".into());
+            let docs = api::document::documents(ws.project(), &scope);
+            let r = crate::render::DocList {
+                scope: label,
+                items: docs.iter().map(|d| d.items).sum(),
+                documents: docs,
+            };
+            emit(f, &r, |s| if tree { r.tree_text(s) } else { r.text(s) })?;
+        }
         Command::Stats { paths } => {
             query_hint(ws, &paths)?;
             let r = stats::run(ws, &stats::StatsArgs { paths })?;
@@ -545,16 +615,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     )
                 };
                 let named = if is_path(ws, arg) {
-                    let scope = api::scope::Scope::resolve(ws, std::slice::from_ref(arg))
-                        .map_err(|e| which(&e.message))?;
-                    let found: Vec<ItemRef> = ws
-                        .project()
-                        .items
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, it)| scope.contains(&it.file))
-                        .map(|(i, _)| ItemRef::local(i))
-                        .collect();
+                    let found = items_in(ws, arg).map_err(|e| which(&e.message))?;
                     if found.is_empty() {
                         return Err(which(&format!("no items in '{arg}'")));
                     }
@@ -575,18 +636,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 }
             }
             if use_layout {
-                let laid = layout_items(ws, &refs)?;
-                match f {
-                    Format::Json => out(&format!(
-                        "{}\n",
-                        serde_json::to_string_pretty(&serde_json::json!({ "items": laid }))?
-                    ))?,
-                    Format::Text => {
-                        let s = Styles { color: true };
-                        let width = crate::render::terminal_width().unwrap_or(80);
-                        out(&crate::render::layout_text(&laid, &s, mode, width))?;
-                    }
-                }
+                show_by_layout(ws, &refs, f, mode)?;
                 return Ok(ExitCode::SUCCESS);
             }
             let shown: Vec<list::ShowResult> =

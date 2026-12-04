@@ -3449,6 +3449,119 @@ fn paths_with_dir_option() {
     );
 }
 
+/// <tyr-item id="3c5abdf1-c44b-46da-91d4-9f913d1e8234" type="integrationtest">
+/// `tyr doc` lists the files with items, in path order with their counts in one column
+/// and the totals; `--tree` shows them as a tree of their directories below the scope;
+/// a directory narrows both; a file shows its items as `show --use-layout` does, and
+/// refuses `--tree`; the JSON gives the scope, the files with their counts and the
+/// total; obsolete items are counted and named; a missing path and a file without items
+/// are errors.
+/// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"/>
+/// </tyr-item>
+#[test]
+fn doc_command() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| -> String {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    assert_eq!(
+        ok(&["doc"]),
+        "requirements/software/brake-sw.md  3 items\n\
+         requirements/system/brake.md       2 items\n\
+         src/lib.rs                         1 item\n\
+         tests/test_latency.cpp             1 item\n\
+         tests/test_light.py                1 item\n\
+         \n\
+         8 items in 5 documents\n"
+    );
+    assert_eq!(
+        ok(&["doc", "--tree"]),
+        "./\n\
+         ├─ requirements/\n\
+         │  ├─ software/\n\
+         │  │  └─ brake-sw.md    3 items\n\
+         │  └─ system/\n\
+         │     └─ brake.md       2 items\n\
+         ├─ src/\n\
+         │  └─ lib.rs            1 item\n\
+         └─ tests/\n   \
+         ├─ test_latency.cpp  1 item\n   \
+         └─ test_light.py     1 item\n\
+         \n\
+         8 items in 5 documents\n"
+    );
+    assert_eq!(
+        ok(&["doc", "requirements", "--tree"]),
+        "requirements/\n\
+         ├─ software/\n\
+         │  └─ brake-sw.md  3 items\n\
+         └─ system/\n   \
+         └─ brake.md     2 items\n\
+         \n\
+         5 items in 2 documents\n"
+    );
+    let list = ok(&["doc", "requirements"]);
+    assert!(
+        list.ends_with("5 items in 2 documents\n") && !list.contains("src/"),
+        "{list}"
+    );
+
+    // A file: its items by its layout, as show --use-layout gives them.
+    let f = "requirements/software/brake-sw.md";
+    assert_eq!(
+        ok(&["doc", f, "--plain"]),
+        ok(&["show", f, "--use-layout", "--plain"])
+    );
+    assert_eq!(
+        ok(&["doc", f, "--format", "json"]),
+        ok(&["show", f, "--use-layout", "--format", "json"])
+    );
+    let r = tyr(p, &["doc", f, "--tree"]);
+    assert!(
+        r.code != 0 && r.stderr.contains("is a file"),
+        "{}",
+        r.stderr
+    );
+
+    let j = tyr(p, &["doc", "requirements", "--format", "json"]).json();
+    assert_eq!(
+        j,
+        serde_json::json!({
+            "scope": "requirements/",
+            "documents": [
+                {"file": "requirements/software/brake-sw.md", "items": 3, "obsolete": 0},
+                {"file": "requirements/system/brake.md", "items": 2, "obsolete": 0}
+            ],
+            "items": 5
+        })
+    );
+
+    let r = tyr(p, &["doc", "nope"]);
+    assert!(
+        r.code != 0 && r.stderr.contains("no file or directory 'nope'"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["doc", "README.md"]);
+    assert!(
+        r.code != 0 && r.stderr.contains("no items in 'README.md'"),
+        "{}",
+        r.stderr
+    );
+
+    // Obsolete items are counted, and named.
+    let r = tyr(p, &["obsolete", "SW-BRK-2"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        ok(&["doc"]).contains("requirements/software/brake-sw.md  3 items (1 obsolete)\n"),
+        "{}",
+        ok(&["doc"])
+    );
+}
+
 /// <tyr-item id="b9c1bc86-c9a4-4111-a4d1-2f352b6c715e" type="integrationtest">
 /// `tyr show PATH` shows the items of a file, a directory or a glob in file order and
 /// then the order in the file, mixed with item references and each once; any path gives

@@ -175,3 +175,18 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 <tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c90344fb-5997-41fd-ba31-ede180a5dc95" type="sw-req" status="implemented">
+```
+
+### List and read documents
+
+`tyr doc [PATH]` shall list the files with items under PATH (a directory or a pattern; without PATH the whole project), recursively, in path order, each with its project-relative path and its number of items, the counts in one column and naming how many are obsolete, followed by the totals (`8 items in 5 documents`). With `--tree` it shall show the same files as a tree of their directories, below a row naming the scope. `tyr doc FILE` shall show the items of that file as `tyr show FILE --use-layout` does; `--tree` shall be refused for a file. With `--format json` the list shall give the scope, each file with its counts, and the total; a file shall give what `tyr show --use-layout` gives.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-13</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+<tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>
+</tyr-item>
+```

@@ -30,6 +30,38 @@ pub enum Part {
     Item { index: usize },
 }
 
+/// A file with items and how many it holds.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct DocCount {
+    /// Project-relative path.
+    pub file: String,
+    /// Its items, obsolete ones included.
+    pub items: usize,
+    pub obsolete: usize,
+}
+
+/// The files of `project` with items that `scope` covers, in the order of the scan (by
+/// path), each with its count of items.
+pub fn documents(project: &Project, scope: &crate::api::scope::Scope) -> Vec<DocCount> {
+    let mut out: Vec<DocCount> = Vec::new();
+    for it in project.items.iter().filter(|it| scope.contains(&it.file)) {
+        let n = match out.last_mut() {
+            Some(d) if d.file == it.file => d,
+            _ => {
+                out.push(DocCount {
+                    file: it.file.clone(),
+                    items: 0,
+                    obsolete: 0,
+                });
+                out.last_mut().unwrap()
+            }
+        };
+        n.items += 1;
+        n.obsolete += usize::from(it.obsolete);
+    }
+    out
+}
+
 /// An item's values as its layout places them; names without a value are left out.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LaidItem {
@@ -375,5 +407,38 @@ mod tests {
             (other.right, other.margin_id),
             (vec![Value::from("R-1")], true)
         );
+    }
+
+    /// <tyr-item id="646fd365-64f4-4050-be93-f5b2ad55e772" type="unittest">
+    /// The documents of a scope: each file with items once, in path order, with its count
+    /// of items and of obsolete ones; files outside the scope are left out.
+    /// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"/>
+    /// </tyr-item>
+    #[test]
+    fn documents_with_counts() {
+        let old = DOC.replace("key=\"R-2\"", "key=\"R-3\" obsolete=\"true\"");
+        let (_d, p) = project(
+            &[
+                ("specs/a.md", DOC),
+                ("specs/b.md", &old.replace("R-1", "R-4")),
+                ("c.md", "Text.\n"),
+            ],
+            MODEL,
+        );
+        let all = crate::api::scope::Scope::default();
+        let docs = documents(&p, &all);
+        let row = |f: &str, items, obsolete| DocCount {
+            file: f.into(),
+            items,
+            obsolete,
+        };
+        assert_eq!(docs, [row("specs/a.md", 2, 0), row("specs/b.md", 2, 1)]);
+        let a = crate::api::scope::Scope::resolve_in(
+            &p.model.root,
+            &[&p.model.root],
+            &["specs/a.md".to_string()],
+        )
+        .unwrap();
+        assert_eq!(documents(&p, &a), [row("specs/a.md", 2, 0)]);
     }
 }

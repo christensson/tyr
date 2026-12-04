@@ -1190,3 +1190,149 @@ pub fn layout_text(items: &[LayoutItem], s: &Styles, mode: TextMode, width: usiz
     }
     out
 }
+
+/// `tyr doc` for a directory: the files with items it covers, with their counts.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DocList {
+    /// What was listed: `./`, `requirements/` or a pattern.
+    pub scope: String,
+    pub documents: Vec<tyr_core::api::document::DocCount>,
+    /// All their items.
+    pub items: usize,
+}
+
+/// `3 items`, `1 item (1 obsolete)`.
+fn doc_count(d: &tyr_core::api::document::DocCount) -> String {
+    let mut t = count_of(d.items, "item");
+    if d.obsolete > 0 {
+        t.push_str(&format!(" ({} obsolete)", d.obsolete));
+    }
+    t
+}
+
+/// `1 item`, `2 items`.
+fn count_of(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+impl DocList {
+    /// The line after the documents, or what says there are none.
+    fn summary(&self, s: &Styles) -> String {
+        format!(
+            "\n{}\n",
+            s.dim(&format!(
+                "{} in {}",
+                count_of(self.items, "item"),
+                count_of(self.documents.len(), "document")
+            ))
+        )
+    }
+
+    fn empty(&self) -> Option<String> {
+        self.documents
+            .is_empty()
+            .then(|| format!("No documents with items in {}\n", self.scope))
+    }
+
+    /// The documents as a tree of their directories, below a row naming the scope; the
+    /// counts in one column.
+    pub fn tree_text(&self, s: &Styles) -> String {
+        if let Some(e) = self.empty() {
+            return e;
+        }
+        // Below the scope's directory; a pattern shows whole paths below the root.
+        let root = if self.scope.ends_with('/') && self.scope != "./" {
+            self.scope.clone()
+        } else {
+            String::new()
+        };
+        #[derive(Default)]
+        struct Dir<'a> {
+            dirs: Vec<(String, Dir<'a>)>,
+            docs: Vec<(String, &'a tyr_core::api::document::DocCount)>,
+        }
+        let mut top = Dir::default();
+        for d in &self.documents {
+            let rel = d.file.strip_prefix(&root).unwrap_or(&d.file);
+            let mut parts: Vec<&str> = rel.split('/').collect();
+            let name = parts.pop().unwrap_or_default().to_string();
+            let mut at = &mut top;
+            for p in parts {
+                let k = match at.dirs.iter().position(|(n, _)| n == p) {
+                    Some(k) => k,
+                    None => {
+                        at.dirs.push((p.to_string(), Dir::default()));
+                        at.dirs.len() - 1
+                    }
+                };
+                at = &mut at.dirs[k].1;
+            }
+            at.docs.push((name, d));
+        }
+        // The widest document row, for the column of counts.
+        fn width(d: &Dir, depth: usize) -> usize {
+            let docs = d.docs.iter().map(|(n, _)| 3 * depth + n.chars().count());
+            let dirs = d.dirs.iter().map(|(_, sub)| width(sub, depth + 1));
+            docs.chain(dirs).max().unwrap_or(0)
+        }
+        let col = width(&top, 1);
+        fn draw(d: &Dir, indent: &str, depth: usize, col: usize, s: &Styles, out: &mut String) {
+            let n = d.dirs.len() + d.docs.len();
+            let mut k = 0;
+            for (name, sub) in &d.dirs {
+                k += 1;
+                let last = k == n;
+                out.push_str(&format!(
+                    "{indent}{} {}\n",
+                    if last { "└─" } else { "├─" },
+                    s.bold(&format!("{name}/"))
+                ));
+                let deeper = format!("{indent}{}", if last { "   " } else { "│  " });
+                draw(sub, &deeper, depth + 1, col, s, out);
+            }
+            for (name, doc) in &d.docs {
+                k += 1;
+                let pad = col.saturating_sub(3 * depth + name.chars().count());
+                out.push_str(&format!(
+                    "{indent}{} {name}{}  {}\n",
+                    if k == n { "└─" } else { "├─" },
+                    " ".repeat(pad),
+                    s.dim(&doc_count(doc))
+                ));
+            }
+        }
+        let mut out = format!(
+            "{}\n",
+            s.bold(if root.is_empty() { &self.scope } else { &root })
+        );
+        draw(&top, "", 1, col, s, &mut out);
+        out.push_str(&self.summary(s));
+        out
+    }
+}
+
+impl Text for DocList {
+    /// One row per document: its path, the counts in one column, then the totals.
+    fn text(&self, s: &Styles) -> String {
+        if let Some(e) = self.empty() {
+            return e;
+        }
+        let w = self
+            .documents
+            .iter()
+            .map(|d| d.file.chars().count())
+            .max()
+            .unwrap_or(0);
+        let mut out = String::new();
+        for d in &self.documents {
+            out.push_str(&format!(
+                "{}{}  {}\n",
+                d.file,
+                " ".repeat(w - d.file.chars().count()),
+                s.dim(&doc_count(d))
+            ));
+        }
+        out.push_str(&self.summary(s));
+        out
+    }
+}

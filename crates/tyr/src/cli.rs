@@ -39,7 +39,7 @@ Tab completion: add `source <(tyr completions bash)` to ~/.bashrc
 /// lists them this way, and the README's Commands section follows it (a test checks both).
 pub const GROUPS: &[(&str, &[&str])] = &[
     ("Start", &["init", "config", "completions", "help"]),
-    ("Find and read", &["list", "show", "trace", "tui"]),
+    ("Find and read", &["list", "show", "doc", "trace", "tui"]),
     ("Check", &["check", "stats"]),
     (
         "Change",
@@ -329,6 +329,28 @@ pub enum Command {
         /// With --tui: start without the mouse.
         #[arg(long, requires = "tui")]
         no_mouse: bool,
+    },
+
+    /// List documents with items, or show one by its layout.
+    ///
+    /// For a directory (or a pattern, or without PATH the whole project): every file with
+    /// items below it, recursively, with how many items each holds; `--tree` shows them
+    /// as a tree of their directories. For a file: its items as `tyr show FILE
+    /// --use-layout` shows them.
+    Doc {
+        /// A directory, pattern or file (relative to the current directory; globs
+        /// allowed).
+        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+        path: Option<String>,
+        /// Show the documents as a tree of their directories.
+        #[arg(long, conflicts_with_all = ["plain", "rendered"])]
+        tree: bool,
+        /// For a file: show the text exactly as written.
+        #[arg(long, conflicts_with = "rendered")]
+        plain: bool,
+        /// For a file: render the text as the TUI does, also when piped.
+        #[arg(long)]
+        rendered: bool,
     },
 
     /// Open an item in your editor, then check its file.
