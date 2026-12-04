@@ -203,3 +203,33 @@ A key in the TUI shall open a menu of what can be done to the focused item, each
 <tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4f43a673-49b9-42bd-ae9c-c48a445f5465" type="sw-req" status="implemented">
+```
+
+### Perspectives
+
+The TUI shall offer perspectives that change only what its left pane shows, keeping the item, its links, its text and every key the same: Browse, the tree of all items, and Audit, what the project's check finds. A number key shall switch to each, and the header shall show them as tabs with the current one marked and the number of problems beside Audit.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-15</tyr-field>
+<tyr-link type="refines" target="a5aae8ef-8761-47d6-8e41-152bf9fc5f9d"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6ff5e026-7d12-4328-9048-2c4f23fbe234" type="sw-req" status="implemented">
+```
+
+### Audit and problem marks
+
+The Audit perspective shall list what `tyr check` finds in groups, each with a heading and its count: errors, then each kind of gap (a link a rule requires that an item lacks), then warnings by kind. Moving through it shall pass over the headings and focus each problem's item, and a key shall go on to that item's links. With nothing found it shall say so. Wherever items are listed, an item with an error shall be marked ✗ and one with a gap or warning !; the focused item's problems shall be listed under its fields, and a required link it lacks shall be named in the pane of the side it belongs on. The header shall count errors, gaps and warnings, or say that there are none. All of it shall be computed again after every rescan.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-16</tyr-field>
+<tyr-link type="refines" target="a5aae8ef-8761-47d6-8e41-152bf9fc5f9d"/>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

@@ -8,7 +8,8 @@ use ratatui::widgets::{
     Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap,
 };
 
-use super::app::{App, Entry, Mode, Pane, Picker, Prompt, Side, Split};
+use super::app::{App, Entry, Mode, Pane, Perspective, Picker, Prompt, Side, Split};
+use super::audit;
 use super::diff::{self, DiffView, Versions};
 use super::log::{LogView, Subject};
 use super::tree::RowKind;
@@ -117,7 +118,8 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
                 .map(|n| n.to_string_lossy().into_owned())
         })
         .unwrap_or_default();
-    let line = Line::from(vec![
+    let faint = Style::new().fg(Color::DarkGray);
+    let mut spans = vec![
         Span::styled(
             " tyr ",
             Style::new()
@@ -125,24 +127,70 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
                 .bg(ACCENT)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled(
-            format!(" {name}  "),
-            Style::new().add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            if app.ws.access() == tyr_core::api::Access::ReadOnly {
-                "read-only  "
+        Span::raw(" "),
+    ];
+    // The perspectives, the current one standing out.
+    let problems = app.audit.problems.len();
+    let tabs = [
+        (Perspective::Browse, "1 Browse".to_string()),
+        (
+            Perspective::Audit,
+            if problems == 0 {
+                "2 Audit".to_string()
             } else {
-                ""
+                format!("2 Audit ({problems})")
             },
+        ),
+    ];
+    for (p, label) in tabs {
+        let style = if app.perspective == p {
+            Style::new()
+                .fg(Color::Black)
+                .bg(Color::Gray)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            faint
+        };
+        spans.push(Span::styled(format!(" {label} "), style));
+    }
+    spans.push(Span::styled(" │ ", faint));
+    spans.push(Span::styled(
+        format!("{name}  "),
+        Style::new().add_modifier(Modifier::BOLD),
+    ));
+    if app.ws.access() == tyr_core::api::Access::ReadOnly {
+        spans.push(Span::styled(
+            "read-only  ",
             Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!("{} items  {}", p.items.len(), p.model.root.display()),
-            Style::new().fg(Color::DarkGray),
-        ),
-    ]);
-    f.render_widget(Paragraph::new(line), area);
+        ));
+    }
+    // The state of the project: errors and gaps, or that there are none.
+    let errors = app.audit.count(audit::Kind::Error);
+    let gaps = app.audit.count(audit::Kind::Gap);
+    let warnings = app.audit.count(audit::Kind::Warning);
+    if errors + gaps + warnings == 0 {
+        spans.push(Span::styled(
+            "✓ no problems  ",
+            Style::new().fg(Color::Green),
+        ));
+    } else {
+        let mut add = |n: usize, one: &str, many: &str, color: Color| {
+            if n > 0 {
+                spans.push(Span::styled(
+                    format!("{n} {}  ", if n == 1 { one } else { many }),
+                    Style::new().fg(color),
+                ));
+            }
+        };
+        add(errors, "error", "errors", Color::Red);
+        add(gaps, "gap", "gaps", Color::Yellow);
+        add(warnings, "warning", "warnings", Color::Yellow);
+    }
+    spans.push(Span::styled(
+        format!("{} items  {}", p.items.len(), p.model.root.display()),
+        faint,
+    ));
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 fn block(title: impl Into<Line<'static>>, active: bool) -> Block<'static> {
@@ -213,6 +261,23 @@ fn status_field(project: &tyr_core::scan::Project, item_type: &str) -> Option<St
 fn status_of(project: &tyr_core::scan::Project, it: &tyr_core::scan::Item) -> Option<String> {
     let name = status_field(project, &it.item_type)?;
     it.fields.get(&name).map(value_text)
+}
+
+/// The mark beside an item with a problem: ✗ for an error, ! for a gap or warning.
+fn mark_span(app: &App, r: tyr_core::graph::ItemRef) -> Option<Span<'static>> {
+    if !r.is_local() {
+        return None;
+    }
+    match app.audit.mark(r.item)? {
+        audit::Mark::Error => Some(Span::styled(
+            "✗",
+            Style::new().fg(Color::Red).add_modifier(Modifier::BOLD),
+        )),
+        audit::Mark::Gap => Some(Span::styled(
+            "!",
+            Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+        )),
+    }
 }
 
 /// What an item is called in a row: its key and title, else its title, else its short id.
@@ -286,6 +351,10 @@ fn entry_line(app: &App, e: &Entry, width: usize) -> Line<'static> {
         right.push(Span::styled(format!("{st}  "), faint));
     }
     right.push(link);
+    if let Some(m) = mark_span(app, e.item) {
+        right.push(Span::raw(" "));
+        right.push(m);
+    }
     row(left, right, width)
 }
 
@@ -296,8 +365,27 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
     };
     let active = app.active == side && app.pane == Pane::Lists && matches!(app.mode, Mode::Browse);
     let title = format!(" {name} ({}) ", entries.len());
+    // Links a rule requires on this side and the item lacks, where they would be.
+    let missing: Vec<Line> = app
+        .focus
+        .filter(|r| r.is_local())
+        .map(|r| {
+            app.audit
+                .missing(r.item, side == Side::Up)
+                .map(|m| {
+                    Line::styled(
+                        format!("  ! missing: {}", m.what),
+                        Style::new().fg(Color::Yellow),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     if entries.is_empty() {
-        let p = Paragraph::new(Line::styled("  (none)", Style::new().fg(Color::DarkGray)))
+        let mut lines = vec![Line::styled("  (none)", Style::new().fg(Color::DarkGray))];
+        lines.extend(missing);
+        let p = Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
             .block(block(title, active));
         f.render_widget(p, area);
         return;
@@ -322,7 +410,86 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
     f.render_stateful_widget(list, area, &mut state);
 }
 
+/// The Audit pane: problems under group headings, each with its item.
+fn draw_audit(f: &mut Frame, app: &App, area: Rect) {
+    let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
+    let faint = Style::new().fg(Color::DarkGray);
+    let b = block(" Audit: what check finds ", active);
+    let rows = app.audit.rows();
+    if rows.is_empty() {
+        let p = Paragraph::new(vec![
+            Line::styled(" ✓ No problems.", Style::new().fg(Color::Green)),
+            Line::styled(
+                " Every item is valid and every required link is there.",
+                faint,
+            ),
+        ])
+        .wrap(Wrap { trim: false })
+        .block(b);
+        f.render_widget(p, area);
+        return;
+    }
+    let width = (b.inner(area).width as usize).saturating_sub(1);
+    let p = app.ws.project();
+    let lines: Vec<ListItem> = rows
+        .iter()
+        .map(|r| match r {
+            audit::Row::Group { label, count } => {
+                let color = if label == "Errors" {
+                    Color::Red
+                } else {
+                    Color::Yellow
+                };
+                ListItem::new(row(
+                    vec![Span::styled(
+                        label.clone(),
+                        Style::new().fg(color).add_modifier(Modifier::BOLD),
+                    )],
+                    vec![Span::styled(count.to_string(), Style::new().fg(color))],
+                    width,
+                ))
+            }
+            audit::Row::Problem(k) => {
+                let pr = &app.audit.problems[*k];
+                let mut left = vec![Span::raw("  ")];
+                match pr.item {
+                    Some(i) => left.extend(name_spans(
+                        item_key(p, &p.items[i]),
+                        &p.items[i],
+                        false,
+                        false,
+                    )),
+                    None => left.push(Span::styled(
+                        format!("{}:{}", pr.diagnostic.file, pr.diagnostic.line),
+                        faint,
+                    )),
+                }
+                // A gap's message is its heading; other problems say what is wrong.
+                if pr.kind != audit::Kind::Gap {
+                    left.push(Span::styled(format!("  {}", pr.diagnostic.message), faint));
+                }
+                ListItem::new(row(left, Vec::new(), width))
+            }
+        })
+        .collect();
+    let list = List::new(lines)
+        .block(b)
+        .highlight_style(if active {
+            Style::new()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::BOLD)
+        })
+        .highlight_symbol(if active { "▶" } else { " " });
+    let mut state = ListState::default().with_selected(Some(app.audit_sel));
+    f.render_stateful_widget(list, area, &mut state);
+}
+
 fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
+    if app.perspective == Perspective::Audit {
+        return draw_audit(f, app, area);
+    }
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let mut title = vec![
         Span::raw(" Tree by "),
@@ -440,11 +607,15 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                     if *cycle {
                         spans.push(Span::styled(" ↺ cycle", guide));
                     }
+                    let mark = mark_span(app, tyr_core::graph::ItemRef::local(*item));
                     // The status only where the title keeps room enough to be read.
+                    if let Some(m) = mark {
+                        right.push(m);
+                    }
                     if let Some(st) = status_of(p, it) {
                         let left = chars(&spans);
                         if width > left.min(r.guides.chars().count() + 30) + st.chars().count() {
-                            right.push(Span::styled(st, guide));
+                            right.insert(0, Span::styled(format!("{st} "), guide));
                         }
                     }
                 }
@@ -539,6 +710,19 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
             Span::styled(format!("{k}: "), faint),
             Span::raw(value_text(v)),
         ]));
+    }
+    // What check finds in it, where it is looked at.
+    if i.is_local() {
+        for p in app.audit.of(i.item) {
+            let (mark, color) = match p.kind {
+                audit::Kind::Error => ("✗ ", Color::Red),
+                _ => ("! ", Color::Yellow),
+            };
+            lines.push(Line::styled(
+                format!("{mark}{}", p.diagnostic.message),
+                Style::new().fg(color),
+            ));
+        }
     }
     let para = Paragraph::new(lines)
         .wrap(Wrap { trim: false })
@@ -841,6 +1025,17 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ],
         };
         key_hints(keys, width)
+    } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Audit {
+        key_hints(
+            &[
+                ("↑↓", "problem"),
+                ("enter", "to its links"),
+                ("space", "actions"),
+                ("1", "browse"),
+                ("q", "quit"),
+            ],
+            width,
+        )
     } else if app.pane == Pane::Tree && app.tree.visible {
         key_hints(
             &[
@@ -857,7 +1052,12 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         )
     } else {
         // The most used first; history only where there is any.
-        let mut keys = vec![("space", "actions"), ("←→", "walk"), ("/", "search")];
+        let mut keys = vec![
+            ("space", "actions"),
+            ("←→", "walk"),
+            ("/", "search"),
+            ("2", "audit"),
+        ];
         if vcs {
             keys.extend([("L", "log"), ("d", "diff")]);
         }
@@ -1046,6 +1246,16 @@ const HELP: &[(&str, &str)] = &[
   pgup pgdn     scroll the text
   v             show the text rendered (Markdown) or plain
   esc q         back one level; q quits when browsing",
+    ),
+    (
+        "Perspectives",
+        "\
+  1             Browse: the tree of all items in the left pane
+  2             Audit: what check finds, grouped: errors, gaps (links a rule
+                requires and an item lacks), warnings; ↑↓ goes from problem to
+                problem with the item beside it, enter goes to its links
+                The rest of the screen and every key work the same in both.
+                ✗ marks an item with an error, ! one with a gap or warning.",
     ),
     (
         "Tree (left pane)",

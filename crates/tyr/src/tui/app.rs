@@ -7,6 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use std::collections::HashSet;
 
+use super::audit::{self, Audit};
 use super::diff::{DiffView, Versions};
 use super::fuzzy;
 use super::log::{LogView, Subject};
@@ -26,6 +27,15 @@ const READ_ONLY: &str = "read-only session (started with --readonly)";
 pub enum Side {
     Up,
     Down,
+}
+
+/// What the left pane shows: the same item, links and text beside each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Perspective {
+    /// The tree of all items.
+    Browse,
+    /// What `tyr check` finds: errors, gaps in coverage, warnings.
+    Audit,
 }
 
 /// Which pane arrow keys act on.
@@ -227,6 +237,12 @@ pub struct App {
     pub scope_paths: Vec<String>,
     /// The TUI was started on an item the user named.
     started_on_item: bool,
+    /// What the left pane shows.
+    pub perspective: Perspective,
+    /// What `tyr check` finds, computed again after every rescan.
+    pub audit: Audit,
+    /// The selected row of the Audit pane.
+    pub audit_sel: usize,
     /// How far the text pane can scroll, as last drawn.
     pub text_max: std::cell::Cell<u16>,
     /// The layout for the terminal's width has been chosen (see [`App::fit`]).
@@ -307,12 +323,16 @@ impl App {
             filter_history: Vec::new(),
             scope_paths: Vec::new(),
             started_on_item: start.is_some(),
+            perspective: Perspective::Browse,
+            audit: Audit::default(),
+            audit_sel: 0,
             text_max: std::cell::Cell::new(0),
             fitted: false,
             help_scroll: 0,
             under_help: None,
         };
         app.tree.rebuild(&app.ws);
+        app.audit = Audit::compute(&app.ws);
         if let Some(f) = focus {
             app.set_focus_ref(f, false);
         }
@@ -442,6 +462,9 @@ impl App {
             self.status = format!("filter removed: {e}");
         }
         self.tree.rebuild(&self.ws);
+        self.audit = Audit::compute(&self.ws);
+        let rows = self.audit.rows();
+        self.audit_sel = Self::problem_row(&rows, self.audit_sel, false).unwrap_or(0);
         match keep.and_then(|id| self.by_id(&id)) {
             Some(r) => self.set_focus_ref(r, false),
             None => {
@@ -542,8 +565,14 @@ impl App {
 
     fn browse_key(&mut self, key: KeyEvent) -> Action {
         self.status.clear();
-        if self.pane == Pane::Tree && self.tree.visible && self.tree_key(key) {
-            return Action::None;
+        if self.pane == Pane::Tree && self.tree.visible {
+            let used = match self.perspective {
+                Perspective::Browse => self.tree_key(key),
+                Perspective::Audit => self.audit_key(key),
+            };
+            if used {
+                return Action::None;
+            }
         }
         match key.code {
             KeyCode::Char('q') => return Action::Quit,
@@ -596,6 +625,8 @@ impl App {
                 self.mode = Mode::Search(self.item_picker("Search", None, &external))
             }
             KeyCode::Char('P') => self.status = self.projects_status(),
+            KeyCode::Char('1') => self.set_perspective(Perspective::Browse),
+            KeyCode::Char('2') => self.set_perspective(Perspective::Audit),
             KeyCode::Char('L') => return self.open_log(),
             KeyCode::Char(' ') => self.open_actions(),
             KeyCode::Char('d') => match self.focus {
@@ -931,6 +962,77 @@ impl App {
         }
         self.mode = Mode::Log(v);
         Action::None
+    }
+
+    /// Show `p` in the left pane, and make it the active pane.
+    pub fn set_perspective(&mut self, p: Perspective) {
+        self.perspective = p;
+        self.tree.visible = true;
+        self.pane = Pane::Tree;
+        match p {
+            Perspective::Browse => {
+                self.tree.rebuild(&self.ws);
+                if let Some(f) = self.local_focus() {
+                    self.tree.reveal(&self.ws, f);
+                }
+            }
+            Perspective::Audit => {
+                if self.audit.problems.is_empty() {
+                    self.status = "no problems: check finds nothing".into();
+                }
+                let rows = self.audit.rows();
+                self.audit_sel = Self::problem_row(&rows, self.audit_sel, true).unwrap_or(0);
+                self.follow_audit();
+            }
+        }
+    }
+
+    /// Keys of the Audit pane. Returns false for keys it does not use.
+    fn audit_key(&mut self, key: KeyEvent) -> bool {
+        let rows = self.audit.rows();
+        let last = rows.len().saturating_sub(1);
+        // Headings are passed over: the selection is always on a problem.
+        let (to, down) = match key.code {
+            KeyCode::Up | KeyCode::Char('k') => (self.audit_sel.saturating_sub(1), false),
+            KeyCode::Down | KeyCode::Char('j') => ((self.audit_sel + 1).min(last), true),
+            KeyCode::PageUp => (self.audit_sel.saturating_sub(10), false),
+            KeyCode::PageDown => ((self.audit_sel + 10).min(last), true),
+            KeyCode::Home | KeyCode::Char('g') => (0, true),
+            KeyCode::End | KeyCode::Char('G') => (last, false),
+            // To the item's links, to fix what is missing.
+            KeyCode::Enter => {
+                self.pane = Pane::Lists;
+                return true;
+            }
+            _ => return false,
+        };
+        self.audit_sel = Self::problem_row(&rows, to, down).unwrap_or(self.audit_sel);
+        self.follow_audit();
+        true
+    }
+
+    /// The problem row at `k`, else the nearest one in the direction moved, else the other.
+    fn problem_row(rows: &[audit::Row], k: usize, down: bool) -> Option<usize> {
+        let forward = (k..rows.len()).find(|&r| Audit::is_problem(rows, r));
+        let back = (0..=k.min(rows.len().saturating_sub(1)))
+            .rev()
+            .find(|&r| Audit::is_problem(rows, r));
+        if down {
+            forward.or(back)
+        } else {
+            back.or(forward)
+        }
+    }
+
+    /// Focus the item of the selected Audit row, when it has one.
+    fn follow_audit(&mut self) {
+        let rows = self.audit.rows();
+        if let Some(audit::Row::Problem(k)) = rows.get(self.audit_sel)
+            && let Some(i) = self.audit.problems[*k].item
+            && self.focus != Some(ItemRef::local(i))
+        {
+            self.focus_only(ItemRef::local(i), false);
+        }
     }
 
     /// Why the focused item cannot be changed from here, if it cannot.

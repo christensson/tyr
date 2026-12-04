@@ -301,3 +301,16 @@ As a requirements author, I need to change a field such as an item's status, rem
 <tyr-field name="key">STK-24</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="a5aae8ef-8761-47d6-8e41-152bf9fc5f9d" type="stakeholder-req" priority="should">
+```
+
+### Work by task
+
+As an engineer, reviewer or auditor, I need views for browsing, for reviewing what changed and for auditing problems and coverage gaps, that work the same way, so that I see what my task needs without composing queries.
+
+```xml tyr
+<tyr-field name="key">STK-23</tyr-field>
+</tyr-item>
+```

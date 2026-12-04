@@ -1,6 +1,7 @@
 //! `tyr tui`: browse items and walk their links.
 
 pub mod app;
+pub mod audit;
 pub mod diff;
 pub mod fuzzy;
 pub mod log;
@@ -429,7 +430,9 @@ mod tests {
 
         // Inline when narrow, or when chosen.
         let s = screen(&app, 80, 40);
-        assert!(s.contains("inline (s)") && !s.contains(" │ "), "{s}");
+        // No column divider below the header (which has its own).
+        let body: String = s.lines().skip(1).collect::<Vec<_>>().join("\n");
+        assert!(s.contains("inline (s)") && !body.contains(" │ "), "{s}");
         assert!(
             s.contains("- The brake controller") && s.contains("+ The brake controller"),
             "{s}"
@@ -789,7 +792,7 @@ mod tests {
         assert!(screen(&app, 140, 60).contains("Help ─"));
         let s = screen(&app, 140, 60);
         let tree = s.find("Tree (left pane)").unwrap();
-        let browse = s.find("Browse\n").or_else(|| s.find("Browse ")).unwrap();
+        let browse = s.find("│Browse").unwrap();
         assert!(tree < browse, "{s}");
         app.handle_key(key(KeyCode::Char('x')));
 
@@ -1015,6 +1018,133 @@ mod tests {
         app.handle_key(key(KeyCode::Char('a')));
         assert!(app.status.contains("read-only"), "{}", app.status);
         assert!(matches!(app.mode, Mode::Browse));
+    }
+
+    /// The example with an error (an invalid status in SYS-BRK-2) and a gap (no test
+    /// verifies SW-BRK-2).
+    fn broken() -> (Example, App) {
+        let (d, _) = example();
+        let p = d.path();
+        let edit = |file: &str, from: &str, to: &str| {
+            let path = p.join(file);
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains(from), "{file}: no '{from}'");
+            std::fs::write(path, text.replacen(from, to, 1)).unwrap();
+        };
+        edit(
+            "requirements/system/brake.md",
+            r#"asil="B" status="review""#,
+            r#"asil="B" status="maybe""#,
+        );
+        let test = std::fs::read_to_string(p.join("tests/test_light.py")).unwrap();
+        let line = test
+            .lines()
+            .find(|l| l.contains("tyr-link type=\"verifies\""))
+            .unwrap();
+        edit("tests/test_light.py", &format!("{line}\n"), "");
+        let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
+        let app = App::new(ws, Some("SYS-BRK-1")).unwrap();
+        (d, app)
+    }
+
+    /// <tyr-item id="96e09844-92fe-44e5-92a1-b08bd4748b64" type="unittest">
+    /// Perspectives and Audit: the header tabs and counts; 2 shows what check finds in
+    /// groups with counts, the selection passing over headings and focusing each problem's
+    /// item, enter going on to its links, 1 back to the tree; ✗ and ! beside items in the
+    /// tree and the lists; the focused item's problems and the missing link in the pane of
+    /// its side; after a fix and a rescan the problem is gone; a clean project says so.
+    /// <tyr-link type="verifies" target="4f43a673-49b9-42bd-ae9c-c48a445f5465"/>
+    /// <tyr-link type="verifies" target="6ff5e026-7d12-4328-9048-2c4f23fbe234"/>
+    /// </tyr-item>
+    #[test]
+    fn audit_perspective() {
+        use super::app::Perspective;
+        use super::audit::{Kind, Row};
+        let (d, mut app) = broken();
+        let head = screen(&app, 160, 30).lines().next().unwrap().to_string();
+        assert!(
+            head.contains("1 Browse") && head.contains("2 Audit (2)"),
+            "{head}"
+        );
+        assert!(head.contains("1 error") && head.contains("1 gap"), "{head}");
+        assert_eq!(
+            (app.audit.count(Kind::Error), app.audit.count(Kind::Gap)),
+            (1, 1)
+        );
+
+        // The tree marks both items.
+        app.fit(160);
+        let s = screen(&app, 160, 30);
+        let line = |s: &str, key: &str| s.lines().find(|l| l.contains(key)).unwrap().to_string();
+        assert!(line(&s, "SYS-BRK-2 Brake light").contains('✗'), "{s}");
+        assert!(!line(&s, "SYS-BRK-1 Brake on").contains('✗'), "{s}");
+
+        // Audit: headings with counts; the selection starts on the first problem.
+        app.handle_key(key(KeyCode::Char('2')));
+        assert_eq!(app.perspective, Perspective::Audit);
+        assert_eq!(app.pane, Pane::Tree);
+        let rows = app.audit.rows();
+        assert!(matches!(&rows[0], Row::Group { label, count: 1 } if label == "Errors"));
+        assert!(
+            matches!(&rows[2], Row::Group { label, count: 1 } if label.starts_with("Gaps: needs at least one incoming 'verifies'"))
+        );
+        assert_eq!(app.audit_sel, 1);
+        assert_eq!(focused_key(&app), "SYS-BRK-2");
+        let s = screen(&app, 160, 30);
+        assert!(s.contains("Audit: what check finds"), "{s}");
+        assert!(s.contains("field 'status'"), "{s}");
+        assert!(
+            s.contains("✗ field 'status': 'maybe'"),
+            "the item's problems: {s}"
+        );
+        // Down passes over the heading to the gap; its missing link shows downstream.
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(app.audit_sel, 3);
+        assert_eq!(focused_key(&app), "SW-BRK-2");
+        let s = screen(&app, 160, 30);
+        assert!(s.contains("! missing: verifies from test"), "{s}");
+        assert!(line(&s, "Downstream (0)").contains("Downstream"), "{s}");
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(app.audit_sel, 3, "the last problem");
+        app.handle_key(key(KeyCode::Home));
+        assert_eq!(app.audit_sel, 1);
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.pane, Pane::Lists);
+        // The lists mark the item with the error.
+        app.focus_key_for_test("SW-BRK-2");
+        assert!(line(&screen(&app, 200, 30), "SYS-BRK-2 Brake light").contains('✗'));
+
+        // Fixed and rescanned: the problem is gone.
+        let sys = d.path().join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&sys)
+            .unwrap()
+            .replace("status=\"maybe\"", "status=\"review\"");
+        std::fs::write(&sys, text).unwrap();
+        app.handle_key(key(KeyCode::Char('r')));
+        assert_eq!(app.audit.count(Kind::Error), 0);
+        assert!(
+            screen(&app, 160, 30)
+                .lines()
+                .next()
+                .unwrap()
+                .contains("2 Audit (1)")
+        );
+        app.handle_key(key(KeyCode::Char('1')));
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert!(screen(&app, 160, 30).contains("Tree by trace"));
+
+        // A clean project.
+        let (_d, mut app) = example();
+        assert!(
+            screen(&app, 160, 30)
+                .lines()
+                .next()
+                .unwrap()
+                .contains("✓ no problems")
+        );
+        app.handle_key(key(KeyCode::Char('2')));
+        assert!(app.status.contains("no problems"), "{}", app.status);
+        assert!(screen(&app, 160, 30).contains("No problems."));
     }
 
     fn focused_key(app: &App) -> String {

@@ -373,47 +373,55 @@ the focused item's prefix for a sibling, else after the prefix most items of the
 
 `tyr tui` shows the focused item between its upstream and downstream items, with its text in
 a pane below (or beside it: press `s`). Upstream and downstream follow each link type's
-`direction`. On the left, a tree pane shows every item: by trace (items without upstream
-links at the top, their downstream items below) or by files (press `m` in the tree). The rest
-of the screen follows the tree's selection, and an item you reach in another way is revealed
-in the tree. Press `t` to hide or show it. Press `f` to filter the tree with a CEL query
-(the query language of `tyr list`): it then shows the matching items, with the items upstream
-of them dimmed as context. The text pane renders the item's Markdown; press `v` for the
-plain text.
+`direction`. Every row starts with the item's key and title; its status and the link type
+stand at the right edge. `tyr tui ITEM` starts on an item; `tyr show ITEM --tui` does the
+same.
 
-Linked items of [external projects](#several-projects) appear in the upstream and
-downstream lists marked `↗` and with their project id. You can walk to them, find them in
-the search, link to them where the model allows, and open them in your editor; they are
-not changed from here.
+The left pane shows one of two **perspectives**; the item, its links, its text and every key
+stay the same in both:
+
+- **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
+  their downstream items below) or by files (`m`). The rest of the screen follows the
+  tree's selection. `f` filters the tree with a CEL query (the query language of
+  `tyr list`), keeping the items above the matches as dimmed context.
+- **`2` Audit:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
+  item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
+  `Enter` goes on to its links to fix it.
+
+The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an
+error and `!` one with a gap or warning; a required link an item lacks is named in the pane
+where it would be.
+
+**`space`** opens the actions for the focused item: set a field (from its allowed values),
+add or remove a link, new child or sibling, mark obsolete or bring back, open in your editor,
+copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
+
+Linked items of [external projects](#several-projects) appear marked `↗` and with their
+project id. You can walk to them, find them in the search, link to them where the model
+allows, and open them in your editor; they are not changed from here.
+
+On a terminal under 120 columns the tree starts hidden (`t` shows it); under 80 the panes
+stack. The footer shows the keys of the current view, and `?` all of them.
 
 | Key | Action |
 |---|---|
-| `↑` `↓` / `k` `j` | select in the active list |
-| `Tab` / `Shift+Tab` | next / previous pane: tree, upstream list, downstream list |
-| `t` | show / hide the tree |
-| `←` `→` in the tree | fold / unfold (`←` on a folded row goes to its parent); `Enter` or `Space` toggles |
-| `m` in the tree | tree by trace or by files |
-| `f` | filter the tree with a CEL query (`↑` recalls earlier ones; an empty query removes the filter) |
-| `F` | remove the filter |
-| `o` | show / hide obsolete items (dimmed) in the tree, the lists and search |
-| `←` `→` / `h` `l` | walk to the selected upstream / downstream item |
-| `Enter` | walk to the selected item of the active list |
+| `1` `2` | perspective: Browse, Audit |
+| `space` | actions for the focused item |
+| `↑` `↓` / `k` `j` | select in the active pane |
+| `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
+| `←` `→` / `h` `l` | walk to the selected upstream / downstream item; in the tree: fold / unfold |
+| `Enter` | walk to the selected item of the active list; in the tree: fold or unfold |
 | `Backspace` | back to the previous item |
 | `/` | fuzzy search over keys, titles and text |
-| `a` | add a link from the focused item |
-| `c` | new item downstream of the focused one (type and link from the model; placed after the last such child) |
-| `n` | new sibling after the focused item, with the same upstream links |
+| `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
 | `e` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) |
-| `s` | horizontal / vertical split |
-| `PgUp` `PgDn` | scroll the text |
-| `v` | show the text rendered (Markdown: headings, emphasis, lists, tables, code) or plain, exactly as written |
-| `r` | rescan |
-| `P` | show the external projects and whether they are available |
-| `space` | actions for the focused item: set a field, add or remove a link, new child or sibling, mark obsolete or bring back, open in the editor, copy its key or id. `tyr tui --readonly` refuses every change. |
-| `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them, `esc` leaves (needs `vcs:` in the model) |
-| `d` | diff: what changed in the focused item (its uncommitted changes, else its last commit), old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` older and newer version, `w` ignore whitespace, `f` `l` `t` hide fields, links, text |
-| `?` | help |
-| `q` | quit |
+| `t` / `m` / `f` `F` / `o` | show or hide the tree / trace or files / filter, remove filter / show obsolete items |
+| `s` / `v` / `PgUp` `PgDn` | horizontal or vertical split / text rendered or plain / scroll the text |
+| `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them (needs `vcs:`) |
+| `d` | diff: what changed in the focused item, old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` older and newer version (needs `vcs:`) |
+| `r` / `P` | rescan / show the external projects |
+| `Esc` `q` | back one level; `q` quits when browsing |
+| `?` | help, starting with the keys of the current view |
 
 ## Version control
 
