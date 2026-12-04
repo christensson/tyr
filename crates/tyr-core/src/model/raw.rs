@@ -6,6 +6,11 @@ use serde_json::Value;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawModel {
+    /// The project's id, by which other projects refer to it.
+    pub(super) id: Option<String>,
+    /// Other projects whose items this one may link to.
+    #[serde(default)]
+    pub(super) externals: Vec<RawExternal>,
     pub(super) name: Option<String>,
     #[allow(dead_code)]
     pub(super) version: Option<Value>,
@@ -23,6 +28,14 @@ pub(super) struct RawModel {
     pub(super) items: Vec<RawItem>,
     #[serde(default)]
     pub(super) links: Vec<RawLink>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawExternal {
+    pub(super) id: String,
+    /// Where the project is, relative to this model's directory (a mono repo, a submodule).
+    pub(super) path: Option<String>,
 }
 
 #[derive(Deserialize)]

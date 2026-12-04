@@ -1,6 +1,7 @@
 # Example tyr model: a small brake controller.
 name: Brake controller
 version: 1
+id: tyr/brake-example
 
 field_types:
   - name: asil

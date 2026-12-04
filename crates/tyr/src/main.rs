@@ -80,8 +80,41 @@ fn run(cli: Cli) -> Result<ExitCode> {
         None => cwd,
     };
     let f = cli.format;
+    config::set_locations(config::build_locations(
+        &cli.project_path,
+        cli.no_externals,
+    )?);
     match cli.command {
         Command::Init { force } => init(&dir, force),
+        Command::Projects {
+            action: Some(action),
+            ..
+        } => {
+            let loc = config::locations();
+            let (r, verb) = match action {
+                cli::ProjectsAction::Add { args, local, force } => {
+                    let (id, path) = match args.as_slice() {
+                        [] => (None, None),
+                        [p] => (None, Some(Path::new(p))),
+                        [id, p, ..] => (Some(id.as_str()), Some(Path::new(p))),
+                    };
+                    let r = api::projects::add(&dir, &loc, id, path, local, force)?;
+                    (r, "recorded")
+                }
+                cli::ProjectsAction::Remove { id, local } => {
+                    (api::projects::remove(&dir, &loc, &id, local)?, "removed")
+                }
+            };
+            emit(f, &r, |s| {
+                format!(
+                    "{verb} {} at {}\n  {}\n",
+                    s.id(&r.id),
+                    r.path,
+                    s.dim(&format!("in {}", r.file))
+                )
+            })?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Completions { shell } => completions(shell.name()),
         Command::Config { init } => config_command(init, f),
         #[cfg(feature = "mcp")]
@@ -93,7 +126,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Mcp { .. } => bail!("this tyr was built without the MCP server (feature 'mcp')"),
         #[cfg(feature = "tui")]
         Command::Tui { id, query, paths } => {
-            let ws = Workspace::open(&dir, Access::ReadWrite)?;
+            let ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
             query_hint(&ws, &paths)?;
             crate::tui::run(ws, id.as_deref(), query.as_deref(), &paths)?;
             Ok(ExitCode::SUCCESS)
@@ -112,7 +145,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         cmd => {
-            let mut ws = Workspace::open(&dir, Access::ReadWrite)?;
+            let mut ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
             run_project(&mut ws, cmd, f)
         }
     }
@@ -130,6 +163,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             } else {
                 ExitCode::from(1)
             });
+        }
+        Command::Projects { all, .. } => {
+            let r = projects::run(ws, &projects::ProjectsArgs { all })?;
+            emit(f, &r, |s| r.text(s))?;
         }
         Command::Stats { paths } => {
             query_hint(ws, &paths)?;

@@ -2,12 +2,20 @@
 
 /// The starter model for a project at `dir`: `vcs: git` when `dir` is in a git repository.
 pub fn starter_model(dir: &std::path::Path) -> String {
-    match crate::vcs::detect(dir) {
+    let mut text = match crate::vcs::detect(dir) {
         Some(kind) => {
             STARTER_MODEL.replacen("\nvcs: none\n", &format!("\nvcs: {}\n", kind.name()), 1)
         }
         None => STARTER_MODEL.to_string(),
+    };
+    // Propose the directory's name as the project id.
+    let name = std::path::absolute(dir)
+        .ok()
+        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
+    if let Some(id) = name.as_deref().and_then(super::project_id_from) {
+        text = text.replacen("\nid: my-project\n", &format!("\nid: {id}\n"), 1);
     }
+    text
 }
 
 /// Starter model written by `tyr init`.
@@ -15,6 +23,14 @@ pub const STARTER_MODEL: &str = r#"# tyr model: defines which items, fields and 
 # Everything below this directory is scanned. See `tyr --help`.
 name: My project
 version: 1
+
+# The id other tyr projects use to refer to this one (parts joined by '/', e.g.
+# my-org/my-project). List the projects this one links into under `externals`; `path` is
+# for a project in the same repository, otherwise see `tyr projects --help`.
+id: my-project
+# externals:
+#   - id: my-org/customer-reqs
+#     path: ../customer-reqs
 
 # Version control holding the project, used by `tyr impact` and `tyr log`: git or none.
 # tyr itself only reads and writes files; it never commits.

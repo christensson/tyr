@@ -232,6 +232,14 @@ Implement `vcs::Vcs` (`name`, `changed`, `read_at`, `read_content`, `item_histor
 and detect it in `vcs::detect` if that is cheap. No operation changes. See
 [ADR 0007](adr/0007-optional-vcs-layer.md).
 
+### External projects
+
+`resolver` finds the directory of each project a model lists under `externals`
+([ADR 0009](adr/0009-external-projects.md)). `Snapshot::load_with` scans them into
+`Snapshot::externals`, each with its own `Project` and `Graph`; the opened project's
+`Project::items` holds local items only. Frontends pass `resolver::Locations` (overrides
+and the user's file) to `Workspace::open_with`.
+
 ## Extension points kept open
 
 These are not built, but every change must keep them possible:

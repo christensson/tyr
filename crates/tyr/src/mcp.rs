@@ -73,7 +73,8 @@ impl TyrServer {
             .strip_prefix(PREFIX)
             .and_then(|n| ops::find(n).ok())
             .ok_or_else(|| tyr_core::err!(NotFound, "unknown tool '{name}'"))?;
-        let mut ws = Workspace::open(&self.dir, self.access)?.at_root();
+        let mut ws =
+            Workspace::open_with(&self.dir, self.access, crate::config::locations())?.at_root();
         let out = op.run(&mut ws, args)?;
         Ok((out.to_json(), text(&out)))
     }
@@ -86,6 +87,7 @@ fn text(out: &Output) -> String {
         Output::Model { text, .. } => text.clone(),
         Output::Check(r) => r.text(&s),
         Output::Stats(r) => r.text(&s),
+        Output::Projects(r) => r.text(&s),
         Output::List(r) if r.items.is_empty() => "no items match\n".to_string(),
         Output::List(r) => r.text(&s),
         Output::Show(r) => r.text(&s),

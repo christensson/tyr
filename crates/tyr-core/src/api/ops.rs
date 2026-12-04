@@ -17,6 +17,7 @@ use super::history::{ImpactArgs, ImpactResult, LogArgs, LogResult};
 use super::link::{LinkArgs, LinkResult};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
 use super::obsolete::{ObsoleteArgs, ObsoleteResult};
+use super::projects::{ProjectsArgs, ProjectsResult};
 use super::stats::{StatsArgs, StatsResult};
 use super::{API_VERSION, Access, Workspace};
 use crate::{Context, ErrorKind, Result, bail};
@@ -79,6 +80,7 @@ pub enum Output {
     Model { json: Value, text: String },
     Check(CheckResult),
     Stats(StatsResult),
+    Projects(ProjectsResult),
     List(ListResult),
     Show(ShowResult),
     Trace(TraceResult),
@@ -97,6 +99,7 @@ impl Output {
             Output::Model { json, .. } => json.clone(),
             Output::Check(r) => j(r),
             Output::Stats(r) => j(r),
+            Output::Projects(r) => j(r),
             Output::List(r) => j(r),
             Output::Show(r) => j(r),
             Output::Trace(r) => j(r),
@@ -141,7 +144,7 @@ fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
 
 /// All operations, in a stable order.
 pub fn operations() -> Vec<Operation> {
-    use super::{check, create, history, link, list, obsolete, stats};
+    use super::{check, create, history, link, list, obsolete, projects, stats};
     vec![
         Operation {
             name: "model",
@@ -182,6 +185,15 @@ pub fn operations() -> Vec<Operation> {
             args_schema: schema::<StatsArgs>,
             result_schema: schema::<StatsResult>,
             run: |ws, a| Ok(Output::Stats(stats::run(ws, &args(a)?)?)),
+        },
+        Operation {
+            name: "projects",
+            title: "Projects",
+            description: "The opened project and the external projects its model declares (`externals`), with each one's directory, where that was learnt, and why it is unavailable if it is. `all` adds the projects the location files know that this project does not use.",
+            kind: Kind::Read,
+            args_schema: schema::<ProjectsArgs>,
+            result_schema: schema::<ProjectsResult>,
+            run: |ws, a| Ok(Output::Projects(projects::run(ws, &args(a)?)?)),
         },
         Operation {
             name: "list",

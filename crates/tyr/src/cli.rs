@@ -34,6 +34,49 @@ Examples:
 Tab completion: add `source <(tyr completions bash)` to ~/.bashrc
 (see `tyr completions --help` for other shells).";
 
+const PROJECTS_HELP: &str = "\
+A model names the projects it links into by id, under `externals`. Where a project is
+on this machine comes from the first of these that names its id:
+  1. --project-path ID=PATH, or the TYR_PROJECTS environment variable (ID=PATH entries
+     separated like PATH);
+  2. a tyr-projects.yml in the project's directory or any directory above it, nearest
+     first: for one checkout, or one folder holding the checkouts that belong together
+     (git worktrees of several repositories, for example);
+  3. `path:` in the model, for a project in the same repository;
+  4. tyr-projects.yml beside your tyr-config.yml: the usual place of each project.
+
+Examples:
+  tyr projects add                    record the project here in your tyr-projects.yml
+  tyr projects add ../customer-reqs   record the project in that directory
+  tyr projects add --local ../customer-reqs
+                                      record it in ./tyr-projects.yml, for this checkout only";
+
+/// Changes to the files that say where projects are.
+#[derive(Subcommand, Debug)]
+pub enum ProjectsAction {
+    /// Record where a project is: the one here, or the one in PATH.
+    Add {
+        /// [ID] PATH: the project's directory, and optionally the id it must have.
+        #[arg(num_args = 0..=2, value_name = "[ID] PATH", value_hint = ValueHint::DirPath)]
+        args: Vec<String>,
+        /// Write tyr-projects.yml in this project's directory, not your user file: for
+        /// this checkout only, and it wins over the user file.
+        #[arg(long)]
+        local: bool,
+        /// Replace an entry that points elsewhere.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Forget where a project is.
+    Remove {
+        /// The project id.
+        id: String,
+        /// Change tyr-projects.yml in this project's directory, not your user file.
+        #[arg(long)]
+        local: bool,
+    },
+}
+
 #[derive(Parser, Debug)]
 #[command(
     name = "tyr",
@@ -52,6 +95,15 @@ pub struct Cli {
     /// Output format of read commands.
     #[arg(long, value_enum, global = true, default_value_t = Format::Text)]
     pub format: Format,
+
+    /// Where an external project is, for this run: its id and directory. May be repeated;
+    /// wins over every other source (see `tyr projects --help`).
+    #[arg(long, value_name = "ID=PATH", global = true)]
+    pub project_path: Vec<String>,
+
+    /// Do not load external projects.
+    #[arg(long, global = true)]
+    pub no_externals: bool,
 
     /// When to use colours.
     #[arg(long, value_enum, global = true, default_value_t = ColorArg::Auto)]
@@ -162,6 +214,17 @@ pub enum Command {
         /// globs allowed). Affected items elsewhere are still listed.
         #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
         paths: Vec<String>,
+    },
+
+    /// List this project and the external projects it may link into, with where each was
+    /// found. Subcommands record where projects are on this machine.
+    #[command(after_help = PROJECTS_HELP)]
+    Projects {
+        /// Also list projects the location files know that this project does not use.
+        #[arg(long)]
+        all: bool,
+        #[command(subcommand)]
+        action: Option<ProjectsAction>,
     },
 
     /// Show the commits that changed an item, or items in the project or in paths, newest

@@ -278,6 +278,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Tree of upstream and downstream items (obsolete ones only with `--obsolete`). |
 | `tyr obsolete ITEM [--undo]` | Mark an item obsolete, or active again; lists the active items that still link to it. |
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first: what to review after a change. Needs `vcs: git`. |
+| `tyr projects [--all]` | This project and the external projects its model names, with where each was found or why it is unavailable. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](#several-projects). |
 | `tyr log [ITEM \| PATH…] [-n N]` | Commits that changed an item, newest first, and whether it has uncommitted changes. Without an item, or with paths: the commits that changed items in the project or under the paths, each with those items, after uncommitted changes. Needs `vcs: git`. |
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | New item from the type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link, written into FROM. |
@@ -416,10 +417,53 @@ items that link to a removed one. tyr runs the `git` program found on `PATH` (`g
 Windows) and never commits. Other version control systems can be added behind the same
 interface (see `docs/architecture.md`).
 
+## Several projects
+
+A project can name other tyr projects, each with its own model, by id:
+
+```yaml
+id: acme/brake-controller        # this project's id
+externals:
+  - id: acme/customer-reqs
+    path: ../customer-reqs       # optional: a project in the same repository
+  - id: acme/hw-reqs             # in another repository: found as described below
+```
+
+An id is lower-case parts joined by `/`. The model never says where another repository is
+cloned, since that differs per person and per checkout. tyr takes a project's directory
+from the first of these that names its id:
+
+1. `--project-path ID=PATH` or the `TYR_PROJECTS` environment variable (`ID=PATH` entries
+   separated like `PATH`): for one run or one session, such as CI or an agent.
+2. A `tyr-projects.yml` in the project's directory or any directory above it, nearest
+   first: for one checkout, or for a folder holding the checkouts that belong together.
+3. `path:` in the model: a project in the same repository (or a git submodule, which also
+   pins its version).
+4. `tyr-projects.yml` beside your `tyr-config.yml`: the usual place of each project on
+   this machine.
+
+```sh
+tyr projects                          # this project and its externals, and where they are
+tyr projects add                      # record the project here in your tyr-projects.yml
+tyr projects add ../customer-reqs     # record the project in that directory
+tyr projects add --local ../hw-reqs   # in ./tyr-projects.yml: this checkout only
+```
+
+The directory must hold a model with the expected id. A project that is not found is
+listed as unavailable, and everything else still works.
+
+**Git worktrees and several agents.** In one repository, `path:` is relative, so every
+worktree sees its own copy and nothing needs configuring. With separate repositories, put
+the worktrees that belong together in one folder with a `tyr-projects.yml` (or run
+`tyr projects add --local` in each), or set `TYR_PROJECTS` for the session. Both win over
+your machine-wide file, so several agents can work on different branches of the same
+projects at once. Keep `tyr-projects.yml` out of version control unless every checkout
+has the same layout.
+
 ## MCP server
 
 `tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants:
-`tyr_model`, `tyr_check`, `tyr_stats`, `tyr_list`, `tyr_show`, `tyr_trace`, `tyr_impact`,
+`tyr_model`, `tyr_check`, `tyr_stats`, `tyr_projects`, `tyr_list`, `tyr_show`, `tyr_trace`, `tyr_impact`,
 `tyr_log`, and the write
 tools `tyr_create`, `tyr_link`, `tyr_unlink`, `tyr_obsolete`, `tyr_assign_ids`. The tools are generated from
 tyr's operations registry, with the schemas `tyr schema` prints. With `--readonly` only the

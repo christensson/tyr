@@ -16,6 +16,7 @@ pub mod graph;
 pub mod model;
 pub mod parse;
 pub mod query;
+pub mod resolver;
 pub mod scan;
 pub mod template;
 pub mod vcs;

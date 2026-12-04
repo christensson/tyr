@@ -10,6 +10,7 @@ use tyr_core::api::history::{Change, ChangedItem, CommitLog, ImpactResult, LogRe
 use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
+use tyr_core::api::projects::{ProjectsResult, Role};
 use tyr_core::api::stats::StatsResult;
 use tyr_core::diagnostic::Severity;
 use tyr_core::graph::value_text;
@@ -28,6 +29,84 @@ pub trait LinkText {
 /// An item on one line: `REQ-1 1a2b3c4d sw_req  Title`.
 pub trait OneLine {
     fn one_line(&self, s: &Styles) -> String;
+}
+
+/// `path` with the user's home directory written as `~`, for display.
+fn tilde(path: &str) -> String {
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default();
+    match path.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() && rest.starts_with(['/', '\\']) => format!("~{rest}"),
+        _ => path.to_string(),
+    }
+}
+
+impl Text for ProjectsResult {
+    fn text(&self, s: &Styles) -> String {
+        // Columns: id, where it is (or that it is missing), how that is known, what is there.
+        let rows: Vec<[String; 4]> = self
+            .projects
+            .iter()
+            .map(|p| {
+                let id = p.id.clone().unwrap_or_else(|| "(no id)".into());
+                let place = match &p.path {
+                    Some(path) => tilde(path),
+                    None => "not found".into(),
+                };
+                let source = match p.role {
+                    Role::This => "this project".to_string(),
+                    _ => p.source.as_deref().map(tilde).unwrap_or_default(),
+                };
+                let what = match (&p.problem, p.items, &p.id) {
+                    (Some(why), _, Some(id)) if why == tyr_core::api::NOT_FOUND => {
+                        format!("record it with: tyr projects add {id} PATH")
+                    }
+                    (Some(why), _, _) => why.clone(),
+                    (None, Some(n), _) => format!("{n} item{}", if n == 1 { "" } else { "s" }),
+                    (None, None, _) => String::new(),
+                };
+                [id, place, source, what]
+            })
+            .collect();
+        let width = |c: usize| rows.iter().map(|r| r[c].chars().count()).max().unwrap_or(0);
+        let (w0, w1, w2) = (width(0), width(1), width(2));
+        let mut out = String::new();
+        for (p, r) in self.projects.iter().zip(&rows) {
+            let pad = |t: &str, w: usize| " ".repeat(w.saturating_sub(t.chars().count()));
+            let place = if p.available {
+                r[1].clone()
+            } else {
+                s.err(&r[1])
+            };
+            let what = if p.available {
+                s.dim(&r[3])
+            } else {
+                s.warn(&r[3])
+            };
+            let note = match p.role {
+                Role::Indirect => s.dim("  (through another external)"),
+                Role::Registered => s.dim("  (not used here)"),
+                _ => String::new(),
+            };
+            let line = format!(
+                "{}{}  {place}{}  {}{}  {what}{note}",
+                s.id(&r[0]),
+                pad(&r[0], w0),
+                pad(&r[1], w1),
+                s.dim(&r[2]),
+                pad(&r[2], w2),
+            );
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+        if self.projects.len() == 1 && self.projects[0].id.is_none() {
+            out.push_str(
+                &s.dim("Add `id: …` to the model so that other projects can refer to this one.\n"),
+            );
+        }
+        out
+    }
 }
 
 impl Text for StatsResult {

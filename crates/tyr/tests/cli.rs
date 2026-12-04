@@ -587,7 +587,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 13);
+    assert_eq!(ops.len(), 14);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -1635,4 +1635,156 @@ fn long_tags_wrapped() {
         "{t}"
     );
     assert!(tyr(d.path(), &["check"]).stdout.contains("0 warnings"));
+}
+
+/// <tyr-item id="72a4f289-4d26-4412-a1e0-c68672eab206" type="integrationtest">
+/// `tyr projects` lists the project and its externals with where each was found;
+/// `projects add` records a project in the user's file or, with `--local`, in the
+/// checkout's own file, which wins; a second checkout is refused without `--force`;
+/// `TYR_PROJECTS` and `--project-path` win over both; `remove` deletes an entry; two
+/// folders of checkouts each see their own partner.
+/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"/>
+/// <tyr-link type="verifies" target="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b"/>
+/// </tyr-item>
+#[test]
+fn projects_command() {
+    let d = tempfile::tempdir().unwrap();
+    let top = d.path().canonicalize().unwrap();
+    let items = "items:\n  - name: req\n";
+    let project = |dir: &std::path::Path, model: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("tyr-model.yaml"), model).unwrap();
+    };
+    let a_model = format!("id: org/a\nexternals:\n  - id: org/b\n{items}");
+    // Two folders of checkouts, as two agents with worktrees would have, and a main clone.
+    for w in ["main", "wt1", "wt2"] {
+        project(&top.join(w).join("a"), &a_model);
+        project(&top.join(w).join("b"), &format!("id: org/b\n{items}"));
+    }
+    let cfg = top.join("cfg/tyr-config.yml");
+    let cfg_s = cfg.to_str().unwrap().to_string();
+    let run =
+        |dir: &str, args: &[&str]| tyr_env(&top.join(dir), args, &[("TYR_CONFIG", cfg_s.as_str())]);
+    let b_path = |dir: &str| -> String {
+        let j = run(dir, &["projects", "--format", "json"]).json();
+        j["projects"][1]["path"].as_str().unwrap_or("-").to_string()
+    };
+    let at = |w: &str| top.join(w).join("b").to_str().unwrap().to_string();
+
+    // Nothing knows org/b yet.
+    let r = run("main/a", &["projects"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("this project"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("not found") && r.stdout.contains("tyr projects add org/b PATH"),
+        "{}",
+        r.stdout
+    );
+
+    // Record the main clone in the user's file, from inside it.
+    let r = run("main/b", &["projects", "add"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("recorded org/b"), "{}", r.stdout);
+    assert!(top.join("cfg/tyr-projects.yml").is_file());
+    for w in ["main", "wt1", "wt2"] {
+        assert_eq!(b_path(&format!("{w}/a")), at("main"));
+    }
+    // Another checkout of the same id is refused there, and offered --local.
+    let r = run("wt1/b", &["projects", "add"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("already recorded") && r.stderr.contains("--local"),
+        "{}",
+        r.stderr
+    );
+
+    // Each folder of checkouts records its own partner; that wins over the user's file.
+    for w in ["wt1", "wt2"] {
+        let r = run(&format!("{w}/a"), &["projects", "add", "--local", "../b"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let file = read(&top.join(w).join("a"), "tyr-projects.yml");
+        assert!(file.contains("org/b: \"../b\""), "{file}");
+        assert_eq!(b_path(&format!("{w}/a")), at(w));
+    }
+    assert_eq!(b_path("main/a"), at("main"));
+    let r = run("wt1/a", &["projects"]);
+    assert!(
+        r.stdout.contains("tyr-projects.yml") && r.stdout.contains("0 items"),
+        "{}",
+        r.stdout
+    );
+
+    // An override for the run wins over both files.
+    let over = format!("org/b={}", at("wt2"));
+    let r = tyr_env(
+        &top.join("wt1/a"),
+        &["projects", "--format", "json"],
+        &[
+            ("TYR_CONFIG", cfg_s.as_str()),
+            ("TYR_PROJECTS", over.as_str()),
+        ],
+    );
+    assert_eq!(r.json()["projects"][1]["path"], at("wt2").as_str());
+    assert_eq!(r.json()["projects"][1]["source"], "given for this run");
+    let j = run(
+        "wt1/a",
+        &[
+            "--project-path",
+            &format!("org/b={}", at("main")),
+            "projects",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["projects"][1]["path"], at("main").as_str());
+    let r = run("wt1/a", &["--project-path", "nonsense", "projects"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("expected ID=PATH"), "{}", r.stderr);
+    let j = run("wt1/a", &["--no-externals", "projects", "--format", "json"]).json();
+    assert_eq!(j["projects"][1]["available"], false);
+
+    // A wrong id for the directory, and a model without an id, are refused.
+    let r = run("main/a", &["projects", "add", "org/zz", "../b"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("holds project 'org/b', not 'org/zz'"),
+        "{}",
+        r.stderr
+    );
+    project(&top.join("noid"), items);
+    let r = run("noid", &["projects", "add"]);
+    assert!(r.stderr.contains("has no id"), "{}", r.stderr);
+    let r = run("noid", &["projects"]);
+    assert!(
+        r.stdout.contains("(no id)") && r.stdout.contains("Add `id:"),
+        "{}",
+        r.stdout
+    );
+
+    // --all shows what the files know and this project does not use; remove forgets.
+    assert_eq!(run("main/a", &["projects", "add"]).code, 0);
+    let r = run("noid", &["projects", "--all"]);
+    assert!(
+        r.stdout.contains("org/a") && r.stdout.contains("(not used here)"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(run("wt1/b", &["projects", "add", "--force"]).code, 0);
+    assert_eq!(b_path("main/a"), at("wt1"));
+    assert_eq!(run("main/a", &["projects", "remove", "org/b"]).code, 0);
+    assert_eq!(b_path("main/a"), "-");
+    assert_eq!(run("main/a", &["projects", "remove", "org/b"]).code, 2);
+    assert_eq!(
+        run("wt1/a", &["projects", "remove", "org/b", "--local"]).code,
+        0
+    );
+    assert_eq!(b_path("wt1/a"), "-");
+
+    // `tyr init` proposes the directory's name as the id.
+    let fresh = top.join("New Thing");
+    std::fs::create_dir(&fresh).unwrap();
+    assert_eq!(tyr(&fresh, &["init"]).code, 0);
+    assert!(read(&fresh, "tyr-model.yaml").contains("\nid: new-thing\n"));
+    assert!(tyr(&fresh, &["model"]).stdout.contains("id: new-thing"));
 }

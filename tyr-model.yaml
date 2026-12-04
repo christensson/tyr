@@ -2,6 +2,7 @@
 # requirements, which unit and integration tests verify. See reqs/ and `tyr stats`.
 name: tyr
 version: 1
+id: tyr/tyr-product
 vcs: git
 
 # Wrap opening tags longer than 100 characters, one attribute per line.

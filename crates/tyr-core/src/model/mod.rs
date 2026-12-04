@@ -305,8 +305,50 @@ impl LinkRule {
     }
 }
 
+/// Another tyr project this one may link into, as declared in the model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalDecl {
+    pub id: String,
+    /// Its directory relative to this model's, when the model gives one.
+    pub path: Option<String>,
+}
+
+/// Whether `s` is a project id: segments of lower-case letters, digits, `.`, `_` and `-`
+/// (starting with a letter or digit), joined by `/`.
+pub fn is_project_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.split('/').all(|seg| {
+            let mut c = seg.chars();
+            c.next()
+                .is_some_and(|f| f.is_ascii_lowercase() || f.is_ascii_digit())
+                && c.all(|ch| {
+                    ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-')
+                })
+        })
+}
+
+/// A project id made from free text (a directory name): lower case, other characters as
+/// `-`. `None` when nothing usable is left.
+pub fn project_id_from(text: &str) -> Option<String> {
+    let mut id = String::new();
+    for ch in text.trim().chars() {
+        let c = ch.to_ascii_lowercase();
+        if c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_') {
+            id.push(c);
+        } else if !id.ends_with('-') {
+            id.push('-');
+        }
+    }
+    let id = id.trim_matches(['-', '.', '_']).to_string();
+    is_project_id(&id).then_some(id)
+}
+
 #[derive(Debug, Clone)]
 pub struct Model {
+    /// The project's id (`id:`), by which other projects refer to it.
+    pub id: Option<String>,
+    /// The projects this one may link into (`externals:`).
+    pub externals: Vec<ExternalDecl>,
     pub name: Option<String>,
     /// Directory holding the model file. Everything is relative to this.
     pub root: PathBuf,
@@ -698,6 +740,88 @@ items:
         assert!(p("e", "z").is_err());
         assert!(p("n2", "2").is_ok());
         assert!(p("n2", "no").is_ok());
+    }
+
+    /// <tyr-item id="b274ea28-7e81-4368-87e3-c3da071f4078" type="unittest">
+    /// `id` and `externals`: read and shown; invalid or repeated ids, the project itself
+    /// as an external, and externals without an own id are rejected; the starter model
+    /// proposes the directory's name.
+    /// <tyr-link type="verifies" target="dc40fe3d-50aa-4978-bd26-0b6c7328ad53"/>
+    /// </tyr-item>
+    #[test]
+    fn project_id_and_externals() {
+        let m = load("items:\n  - name: a\n").unwrap();
+        assert_eq!((m.id.as_deref(), m.externals.len()), (None, 0));
+        let m = load(
+            "id: org/prod\nexternals:\n  - id: org/cust-reqs\n    path: ../cust\n  - {id: other.one}\nitems:\n  - name: a\n",
+        )
+        .unwrap();
+        assert_eq!(m.id.as_deref(), Some("org/prod"));
+        assert_eq!(
+            m.externals,
+            [
+                ExternalDecl {
+                    id: "org/cust-reqs".into(),
+                    path: Some("../cust".into())
+                },
+                ExternalDecl {
+                    id: "other.one".into(),
+                    path: None
+                },
+            ]
+        );
+        assert_eq!(m.to_json()["id"], "org/prod");
+        assert_eq!(m.to_json()["externals"][0]["path"], "../cust");
+        let d = m.describe();
+        assert!(
+            d.contains("id: org/prod") && d.contains("org/cust-reqs  at ../cust"),
+            "{d}"
+        );
+
+        let bad = |text: &str, want: &str| {
+            let e = load(text).unwrap_err().to_string();
+            assert!(e.contains(want), "{e}");
+        };
+        let items = "items:\n  - name: a\n";
+        for id in ["Org/x", "a//b", "/a", "a b", "-a", ""] {
+            bad(&format!("id: '{id}'\n{items}"), "not a valid project id");
+        }
+        bad(
+            &format!("id: a\nexternals: [{{id: 'B'}}]\n{items}"),
+            "not a valid project id",
+        );
+        bad(
+            &format!("id: a\nexternals: [{{id: a}}]\n{items}"),
+            "is this project itself",
+        );
+        bad(
+            &format!("id: a\nexternals: [{{id: b}}, {{id: b}}]\n{items}"),
+            "listed twice",
+        );
+        bad(
+            &format!("externals: [{{id: b}}]\n{items}"),
+            "needs an id of its own",
+        );
+        bad(
+            &format!("id: a\nexternals: [{{id: b, path: ''}}]\n{items}"),
+            "'path' is empty",
+        );
+
+        assert_eq!(
+            project_id_from("My Project!").as_deref(),
+            Some("my-project")
+        );
+        assert_eq!(
+            project_id_from("tyr_core.v2").as_deref(),
+            Some("tyr_core.v2")
+        );
+        assert_eq!(project_id_from("  ***  "), None);
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("Brake System");
+        std::fs::create_dir(&dir).unwrap();
+        let text = starter_model(&dir);
+        assert!(text.contains("\nid: brake-system\n"), "{text}");
+        assert!(Model::from_str(&text, &dir, &dir.join("tyr-model.yaml")).is_ok());
     }
 
     /// <tyr-item id="929dd6bd-9784-4357-8f76-1d6d16e60b3c" type="unittest">

@@ -11,6 +11,18 @@ impl Model {
         let m = self;
         let mut s = String::new();
         s.push_str(&format!("model: {}\n", m.model_path.display()));
+        if let Some(id) = &m.id {
+            s.push_str(&format!("id: {id}\n"));
+        }
+        if !m.externals.is_empty() {
+            s.push_str("externals:\n");
+            for e in &m.externals {
+                match &e.path {
+                    Some(p) => s.push_str(&format!("  {}  at {p}\n", e.id)),
+                    None => s.push_str(&format!("  {}\n", e.id)),
+                }
+            }
+        }
         s.push_str("files:\n");
         for f in m.scanned_file_types() {
             let mut tags = if f.is_markdown() {
@@ -110,6 +122,10 @@ impl Model {
 
     pub fn to_json(&self) -> Value {
         json!({
+            "id": self.id,
+            "externals": self.externals.iter().map(|e| json!({
+                "id": e.id, "path": e.path,
+            })).collect::<Vec<_>>(),
             "name": self.name,
             "root": self.root.to_string_lossy(),
             "vcs": self.vcs.map(|v| v.name()),

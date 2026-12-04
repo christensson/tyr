@@ -1,0 +1,43 @@
+# Software requirements: several projects
+
+```xml tyr
+<tyr-item id="dc40fe3d-50aa-4978-bd26-0b6c7328ad53" type="sw-req" status="implemented">
+```
+
+### Project id and externals
+
+The model shall accept an `id` (parts of lower-case letters, digits, '.', '_' and '-' joined by '/') and a list `externals` of other projects' ids, each with an optional `path` relative to the model, and shall reject an invalid or repeated id, the project's own id among its externals, and externals in a model without an id. `tyr init` shall propose the directory's name as the id, and `tyr model` shall show both.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-1</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b" type="sw-req" status="implemented">
+```
+
+### Where a project is
+
+An external project's directory shall be taken from the first source that names its id: an override for the run (`--project-path`, `TYR_PROJECTS`), a `tyr-projects.yml` in the declaring project's directory or above it (nearest first), the model's `path`, then the user's `tyr-projects.yml`. The directory must hold a model with that id; otherwise, or when no source names it, the project shall be unavailable with the reason, and the opened project shall still load. Externals of externals shall be loaded too, each project once.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-2</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c054fa44-96de-40b2-85ae-15a4e35d3969" type="sw-req" status="implemented">
+```
+
+### The projects command
+
+`tyr projects` shall list the opened project and each external with its directory, the source of that, its item count or why it is unavailable, and with `--all` the projects the location files know that are not used. `tyr projects add` shall record the project here or in a given directory in the user's file, or with `--local` in the project's own `tyr-projects.yml` with a relative path, and shall keep an entry that points elsewhere unless `--force` is given; `tyr projects remove` shall delete an entry.
+
+```xml tyr
+<tyr-field name="key">SW-PROJ-3</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
+</tyr-item>
+```

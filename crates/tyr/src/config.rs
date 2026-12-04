@@ -20,6 +20,55 @@ use serde::Deserialize;
 
 pub const FILE_NAME: &str = "tyr-config.yml";
 
+/// The environment variable naming where external projects are for one session:
+/// `ID=PATH` entries, separated like `PATH`.
+pub const PROJECTS_ENV: &str = "TYR_PROJECTS";
+
+static LOCATIONS: std::sync::OnceLock<tyr_core::resolver::Locations> = std::sync::OnceLock::new();
+
+/// Where external projects are, as this user and this run say: `overrides` (from the
+/// command line) first, then `TYR_PROJECTS`, and the user's `tyr-projects.yml` beside the
+/// config file. Fails for a malformed entry.
+pub fn build_locations(
+    overrides: &[String],
+    skip: bool,
+) -> tyr_core::Result<tyr_core::resolver::Locations> {
+    let mut l = tyr_core::resolver::Locations {
+        user_registry: path().and_then(|p| {
+            p.parent()
+                .map(|d| d.join(tyr_core::resolver::PROJECTS_FILE))
+        }),
+        skip,
+        ..Default::default()
+    };
+    for o in overrides {
+        l.add_override(o)?;
+    }
+    if let Some(v) = std::env::var_os(PROJECTS_ENV) {
+        for entry in std::env::split_paths(&v) {
+            let entry = entry.to_string_lossy();
+            if !entry.trim().is_empty() {
+                l.add_override(&entry)
+                    .map_err(|e| tyr_core::err!(InvalidInput, "{PROJECTS_ENV}: {}", e.message))?;
+            }
+        }
+    }
+    Ok(l)
+}
+
+/// Set the locations every workspace of this process is opened with.
+pub fn set_locations(l: tyr_core::resolver::Locations) {
+    let _ = LOCATIONS.set(l);
+}
+
+/// The locations set for this process, else those of the environment alone.
+pub fn locations() -> tyr_core::resolver::Locations {
+    LOCATIONS
+        .get()
+        .cloned()
+        .unwrap_or_else(|| build_locations(&[], false).unwrap_or_default())
+}
+
 /// A commented starter file, written by `tyr config --init`.
 pub const TEMPLATE: &str = r#"# tyr user configuration (tyr-config.yml). Settings for you, not for a project.
 

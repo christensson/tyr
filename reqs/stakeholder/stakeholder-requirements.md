@@ -249,3 +249,16 @@ As a requirements engineer, I need to retire an item while keeping its text, key
 <tyr-field name="key">STK-19</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="39a4b92e-575e-4e48-af35-3b20a51f83aa" type="stakeholder-req" priority="should">
+```
+
+### Links across projects
+
+As a requirements engineer, I need items in one tyr project to link to items governed in another tyr project with its own model, in the same repository or in another one cloned wherever each user or agent keeps it, so that a supplier's requirements trace to the customer's without copying them, and several checkouts can be worked on at once.
+
+```xml tyr
+<tyr-field name="key">STK-20</tyr-field>
+</tyr-item>
+```

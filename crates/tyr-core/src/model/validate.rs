@@ -523,7 +523,46 @@ impl Model {
             Some(v) => crate::vcs::VcsKind::parse(v.trim()).map_err(|e| err!(Model, "vcs: {e}"))?,
         };
 
+        // The project's id and the projects it may link into.
+        const ID_FORM: &str =
+            "lower-case letters, digits, '.', '_' and '-', in parts joined by '/'";
+        let id = raw.id.map(|i| i.trim().to_string());
+        if let Some(i) = &id
+            && !is_project_id(i)
+        {
+            bail!(Model, "id: '{i}' is not a valid project id ({ID_FORM})");
+        }
+        let mut externals: Vec<ExternalDecl> = Vec::new();
+        for e in raw.externals {
+            let eid = e.id.trim().to_string();
+            if !is_project_id(&eid) {
+                bail!(
+                    Model,
+                    "externals: '{eid}' is not a valid project id ({ID_FORM})"
+                );
+            }
+            if id.as_deref() == Some(eid.as_str()) {
+                bail!(Model, "externals: '{eid}' is this project itself");
+            }
+            if externals.iter().any(|x| x.id == eid) {
+                bail!(Model, "externals: '{eid}' is listed twice");
+            }
+            let path = e.path.map(|p| p.trim().to_string());
+            if path.as_deref() == Some("") {
+                bail!(Model, "externals '{eid}': 'path' is empty");
+            }
+            externals.push(ExternalDecl { id: eid, path });
+        }
+        if !externals.is_empty() && id.is_none() {
+            bail!(
+                Model,
+                "externals: a project that refers to others needs an id of its own; add `id: …`"
+            );
+        }
+
         Ok(Model {
+            id,
+            externals,
             vcs,
             name: raw.name,
             root: root.to_path_buf(),

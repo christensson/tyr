@@ -42,11 +42,20 @@ impl Run {
 }
 
 pub fn tyr(dir: &Path, args: &[&str]) -> Run {
+    tyr_env(dir, args, &[])
+}
+
+/// Run tyr with extra environment variables. The user's own configuration and project
+/// locations are kept out: `TYR_CONFIG` points into `dir` unless given.
+pub fn tyr_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
     let out: Output = Command::new(EXE)
         .args(args)
         .current_dir(dir)
         .env("NO_COLOR", "1")
         .env_remove("COMPLETE")
+        .env_remove("TYR_PROJECTS")
+        .env("TYR_CONFIG", dir.join(".no-user-config/tyr-config.yml"))
+        .envs(env.iter().copied())
         .output()
         .unwrap();
     Run {

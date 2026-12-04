@@ -75,7 +75,12 @@ fn positionals_after(words: &[String], sub: &str, opts_with_value: &[&str]) -> V
 const GLOBAL_OPTS: [&str; 3] = ["-C", "--format", "--color"];
 
 fn ws() -> Option<Workspace> {
-    Workspace::open(&start_dir(&typed_words()), Access::ReadOnly).ok()
+    Workspace::open_with(
+        &start_dir(&typed_words()),
+        Access::ReadOnly,
+        crate::config::locations(),
+    )
+    .ok()
 }
 
 fn model() -> Option<Model> {

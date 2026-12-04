@@ -14,6 +14,7 @@ pub mod link;
 pub mod list;
 pub mod obsolete;
 pub mod ops;
+pub mod projects;
 pub mod scope;
 pub mod stats;
 
@@ -25,6 +26,7 @@ use serde::Serialize;
 
 use crate::graph::{Graph, item_key};
 use crate::model::Model;
+use crate::resolver::{self, Located, Locations};
 use crate::scan::{Item, Project};
 use crate::{Result, bail};
 
@@ -47,6 +49,40 @@ pub struct Snapshot {
     pub graph: Arc<Graph>,
     /// How long building this snapshot took.
     pub timing: LoadTiming,
+    /// The projects the model declares under `externals`, and those they declare in turn,
+    /// each once.
+    pub externals: Vec<External>,
+}
+
+/// Another project this one may link into.
+pub struct External {
+    pub id: String,
+    /// Declared by the opened project itself, not only by one of its externals.
+    pub direct: bool,
+    /// Where it was looked for; `None` when no source names it.
+    pub location: Option<Located>,
+    pub state: ExternalState,
+}
+
+pub enum ExternalState {
+    Loaded(Box<Loaded>),
+    /// Why it could not be loaded, for showing to the user.
+    Unavailable(String),
+}
+
+/// A scanned external project. It is read-only here: its own project governs it.
+pub struct Loaded {
+    pub project: Project,
+    pub graph: Arc<Graph>,
+}
+
+impl External {
+    pub fn loaded(&self) -> Option<&Loaded> {
+        match &self.state {
+            ExternalState::Loaded(l) => Some(l),
+            ExternalState::Unavailable(_) => None,
+        }
+    }
 }
 
 /// Time spent building a [`Snapshot`], by phase.
@@ -68,6 +104,12 @@ impl LoadTiming {
 
 impl Snapshot {
     pub fn load(start: &Path) -> Result<Snapshot> {
+        Snapshot::load_with(start, &Locations::default())
+    }
+
+    /// Load the project containing `start` and its external projects, found through
+    /// `locations` (see [`crate::resolver`]).
+    pub fn load_with(start: &Path, locations: &Locations) -> Result<Snapshot> {
         let t0 = Instant::now();
         let model = Model::discover(start)?;
         let t1 = Instant::now();
@@ -79,12 +121,76 @@ impl Snapshot {
             scan: t2 - t1,
             index: t2.elapsed(),
         };
+        let externals = load_externals(&project.model, locations)?;
         Ok(Snapshot {
             project,
             graph,
             timing,
+            externals,
         })
     }
+
+    /// The external project with this id, when the model (or one of its externals)
+    /// declares it.
+    pub fn external(&self, id: &str) -> Option<&External> {
+        self.externals.iter().find(|e| e.id == id)
+    }
+}
+
+/// Why an external that no source names is unavailable.
+pub const NOT_FOUND: &str = "not found";
+
+/// The projects `model` declares, and theirs in turn, each loaded once. A project that
+/// cannot be found or read is listed as unavailable; only an unreadable location file is
+/// an error.
+fn load_externals(model: &Model, locations: &Locations) -> Result<Vec<External>> {
+    let mut out: Vec<External> = Vec::new();
+    let mut queue: std::collections::VecDeque<(PathBuf, crate::model::ExternalDecl, bool)> = model
+        .externals
+        .iter()
+        .map(|d| (model.root.clone(), d.clone(), true))
+        .collect();
+    while let Some((declaring_root, decl, direct)) = queue.pop_front() {
+        // The opened project itself, reached again through a cycle, is not an external.
+        if model.id.as_deref() == Some(decl.id.as_str()) {
+            continue;
+        }
+        if let Some(seen) = out.iter_mut().find(|e| e.id == decl.id) {
+            seen.direct |= direct;
+            continue;
+        }
+        if locations.skip {
+            out.push(External {
+                id: decl.id,
+                direct,
+                location: None,
+                state: ExternalState::Unavailable("not loaded (--no-externals)".into()),
+            });
+            continue;
+        }
+        let location = resolver::locate(&model.root, &declaring_root, &decl, locations)?;
+        let state = match &location {
+            None => ExternalState::Unavailable(NOT_FOUND.into()),
+            Some(l) => match resolver::model_at(&l.path, &decl.id) {
+                Err(why) => ExternalState::Unavailable(why),
+                Ok(m) => {
+                    for d in &m.externals {
+                        queue.push_back((m.root.clone(), d.clone(), false));
+                    }
+                    let project = Project::scan(m);
+                    let graph = Arc::new(Graph::new(&project));
+                    ExternalState::Loaded(Box::new(Loaded { project, graph }))
+                }
+            },
+        };
+        out.push(External {
+            id: decl.id,
+            direct,
+            location,
+            state,
+        });
+    }
+    Ok(out)
 }
 
 /// An open project: the current [`Snapshot`], the access granted, and the directory that
@@ -93,6 +199,7 @@ pub struct Workspace {
     start: PathBuf,
     cwd: PathBuf,
     access: Access,
+    locations: Locations,
     snapshot: Arc<Snapshot>,
 }
 
@@ -100,12 +207,23 @@ impl Workspace {
     /// Find the project containing `start` (walking up to its model file) and scan it.
     /// Relative paths in arguments are resolved against `start`.
     pub fn open(start: &Path, access: Access) -> Result<Workspace> {
+        Workspace::open_with(start, access, Locations::default())
+    }
+
+    /// Like [`Workspace::open`], finding external projects through `locations`.
+    pub fn open_with(start: &Path, access: Access, locations: Locations) -> Result<Workspace> {
         Ok(Workspace {
             start: start.to_path_buf(),
             cwd: start.to_path_buf(),
             access,
-            snapshot: Arc::new(Snapshot::load(start)?),
+            snapshot: Arc::new(Snapshot::load_with(start, &locations)?),
+            locations,
         })
+    }
+
+    /// What the frontend told about where projects are.
+    pub fn locations(&self) -> &Locations {
+        &self.locations
     }
 
     /// Resolve relative paths in arguments against the project root instead, as frontends
@@ -117,7 +235,7 @@ impl Workspace {
 
     /// Scan the project again.
     pub fn refresh(&mut self) -> Result<()> {
-        self.snapshot = Arc::new(Snapshot::load(&self.start)?);
+        self.snapshot = Arc::new(Snapshot::load_with(&self.start, &self.locations)?);
         Ok(())
     }
 
