@@ -132,8 +132,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
         #[cfg(not(feature = "mcp"))]
         Command::Mcp { .. } => bail!("this tyr was built without the MCP server (feature 'mcp')"),
         #[cfg(feature = "tui")]
-        Command::Tui { id, query, targets } => {
-            let ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
+        Command::Tui {
+            id,
+            query,
+            targets,
+            readonly,
+        } => {
+            let ws = Workspace::open_with(&dir, access(readonly), crate::config::locations())?;
             // One argument that is not a path names the item to start on.
             let (item, paths) = match (item_target(&ws, &targets), id) {
                 (Some(_), Some(_)) => {
@@ -145,11 +150,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             start_tui(ws, item.as_deref(), query.as_deref(), &paths)
         }
         #[cfg(feature = "tui")]
-        Command::Show { item, tui: true } => {
+        Command::Show {
+            item,
+            tui: true,
+            readonly,
+        } => {
             if !matches!(f, Format::Text) {
                 bail!("--tui opens the terminal UI: it cannot be combined with --format");
             }
-            let ws = Workspace::open_with(&dir, Access::ReadWrite, crate::config::locations())?;
+            let ws = Workspace::open_with(&dir, access(readonly), crate::config::locations())?;
             start_tui(ws, Some(&item), None, &[])
         }
         #[cfg(not(feature = "tui"))]
@@ -275,6 +284,16 @@ fn item_target(ws: &Workspace, targets: &[String]) -> Option<String> {
     match targets {
         [t] if !t.contains(['*', '?', '[', '{']) && !ws.cwd().join(t).exists() => Some(t.clone()),
         _ => None,
+    }
+}
+
+/// Read-only when asked for, else read-write.
+#[cfg(feature = "tui")]
+fn access(readonly: bool) -> Access {
+    if readonly {
+        Access::ReadOnly
+    } else {
+        Access::ReadWrite
     }
 }
 

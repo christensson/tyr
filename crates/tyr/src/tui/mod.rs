@@ -70,6 +70,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
         match app.handle_key(key) {
             Action::None => {}
             Action::Quit => return Ok(()),
+            Action::Copy(text) => copy_to_clipboard(&text),
             Action::Load => {
                 terminal.draw(|f| ui::draw(f, app))?;
                 app.load();
@@ -85,6 +86,37 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
             }
         }
     }
+}
+
+/// Ask the terminal to put `text` on the clipboard (OSC 52). Terminals that do not allow
+/// it ignore the request.
+fn copy_to_clipboard(text: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout();
+    let _ = write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes()));
+    let _ = out.flush();
+}
+
+/// Standard base64 with padding.
+fn base64(data: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in data.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for k in 0..4 {
+            if k <= chunk.len() {
+                out.push(ABC[((n >> (18 - 6 * k)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -785,6 +817,206 @@ mod tests {
         assert!(matches!(app.mode, Mode::Browse));
     }
 
+    /// The actions menu, or why it is not open.
+    fn menu(app: &App) -> &super::app::ActionsMenu {
+        match &app.mode {
+            Mode::Actions(m) => m,
+            _ => panic!("no actions menu: {}", app.status),
+        }
+    }
+
+    /// Answer a dialog's question: type `text` (into a picker's filter or an input) and
+    /// press enter.
+    fn answer(app: &mut App, text: &str) {
+        if let Mode::Wizard(w) = &mut app.mode
+            && let super::app::Prompt::Input(i) = &mut w.prompt
+        {
+            i.value.clear();
+        }
+        typed(app, text);
+        app.handle_key(key(KeyCode::Enter));
+    }
+
+    /// <tyr-item id="a25a41ee-1f9e-4430-8645-4b1d2bb28389" type="unittest">
+    /// The actions menu: opened with space, from the tree too; each action by its key or
+    /// by the arrows; setting a field from its allowed values, from an input, and removing
+    /// it; removing one of the item's own links; marking it obsolete and back; copying its
+    /// key and id; actions that cannot be used dimmed with the reason, for an external
+    /// item and in a read-only session, which also refuses the direct keys.
+    /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"/>
+    /// </tyr-item>
+    #[test]
+    fn actions_menu() {
+        let (d, mut app) = example();
+        let sw = d.path().join("requirements/software/brake-sw.md");
+        app.focus_key_for_test("SW-BRK-1");
+        app.handle_key(key(KeyCode::Char(' ')));
+        let m = menu(&app);
+        assert_eq!(m.title, "Actions for SW-BRK-1");
+        let keys: String = m.items.iter().map(|i| i.key).collect();
+        assert_eq!(keys, "saxcnoeyi");
+        assert!(m.items.iter().all(|i| i.blocked.is_none()), "{:?}", m.items);
+        let s = screen(&app, 120, 40);
+        assert!(
+            s.contains("Actions for SW-BRK-1") && s.contains("s  set a field"),
+            "{s}"
+        );
+        app.handle_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Browse));
+
+        // Set a field from its allowed values; the dialog shows the current value.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('s')));
+        let s = screen(&app, 120, 40);
+        assert!(
+            s.contains("Set a field of SW-BRK-1") && s.contains("approved"),
+            "{s}"
+        );
+        answer(&mut app, "status");
+        let s = screen(&app, 120, 40);
+        assert!(s.contains("status of SW-BRK-1: approved → ?"), "{s}");
+        answer(&mut app, "review");
+        assert_eq!(app.status, "status: approved → review");
+        assert!(
+            std::fs::read_to_string(&sw)
+                .unwrap()
+                .contains(r#"status="review" latency_ms="10""#)
+        );
+        // A number from an input holding the current value; then removed.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('s')));
+        answer(&mut app, "latency");
+        answer(&mut app, "12");
+        assert_eq!(app.status, "latency_ms: 10 → 12");
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('s')));
+        answer(&mut app, "latency");
+        answer(&mut app, "");
+        assert_eq!(app.status, "latency_ms: 12 → (removed)");
+        // A value the model refuses is reported, and nothing is written.
+        let before = std::fs::read_to_string(&sw).unwrap();
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('s')));
+        answer(&mut app, "latency");
+        answer(&mut app, "-3");
+        assert!(app.status.starts_with("error:"), "{}", app.status);
+        assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+
+        // Remove one of its own links, chosen with the arrows and enter.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Down));
+        app.handle_key(key(KeyCode::Down));
+        app.handle_key(key(KeyCode::Enter));
+        let s = screen(&app, 120, 40);
+        assert!(
+            s.contains("Remove which link?") && s.contains("refines → SYS-BRK-1"),
+            "{s}"
+        );
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.status, "removed refines SYS-BRK-1");
+        assert!(
+            app.up
+                .iter()
+                .all(|e| focused_key_of(&app, e.item) != "SYS-BRK-1")
+        );
+        app.handle_key(key(KeyCode::Char(' ')));
+        let x = menu(&app).items.iter().find(|i| i.key == 'x').unwrap();
+        assert_eq!(x.blocked.as_deref(), Some("it has no links of its own"));
+        app.handle_key(key(KeyCode::Char('x')));
+        assert!(
+            matches!(app.mode, Mode::Actions(_)),
+            "a blocked action keeps the menu"
+        );
+        assert_eq!(app.status, "it has no links of its own");
+        app.handle_key(key(KeyCode::Esc));
+
+        // Obsolete and back, each confirmed.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('o')));
+        assert!(screen(&app, 120, 40).contains("Mark SW-BRK-1 obsolete?"));
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(
+            app.status,
+            "SW-BRK-1 is obsolete; 2 active items still link to it"
+        );
+        assert!(app.ws.item_ref(app.focus.unwrap()).obsolete);
+        app.handle_key(key(KeyCode::Char(' ')));
+        assert!(
+            menu(&app)
+                .items
+                .iter()
+                .any(|i| i.label.starts_with("bring back"))
+        );
+        app.handle_key(key(KeyCode::Char('o')));
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.status, "SW-BRK-1 is active again");
+
+        // Copy the key, the id; open in the editor.
+        app.handle_key(key(KeyCode::Char(' ')));
+        assert_eq!(
+            app.handle_key(key(KeyCode::Char('y'))),
+            Action::Copy("SW-BRK-1".into())
+        );
+        app.handle_key(key(KeyCode::Char(' ')));
+        let id = app.focused_id().unwrap();
+        assert_eq!(app.handle_key(key(KeyCode::Char('i'))), Action::Copy(id));
+        app.handle_key(key(KeyCode::Char(' ')));
+        assert!(matches!(
+            app.handle_key(key(KeyCode::Char('e'))),
+            Action::Edit(..)
+        ));
+        assert_eq!(super::base64(b"SW-BRK-1"), "U1ctQlJLLTE=");
+        assert_eq!(super::base64(b"ab"), "YWI=");
+
+        // From the tree, space opens the menu too; enter still folds.
+        app.pane = Pane::Tree;
+        app.handle_key(key(KeyCode::Char(' ')));
+        assert!(matches!(app.mode, Mode::Actions(_)));
+        app.handle_key(key(KeyCode::Esc));
+
+        // An item of another project: only what does not change it.
+        app.focus_key_for_test("CUS-BRK-1");
+        app.handle_key(key(KeyCode::Char(' ')));
+        let m = menu(&app);
+        for i in &m.items {
+            let free = matches!(i.key, 'e' | 'y' | 'i');
+            assert_eq!(i.blocked.is_none(), free, "{i:?}");
+        }
+        assert!(
+            m.items[0]
+                .blocked
+                .as_deref()
+                .unwrap()
+                .contains("tyr/brake-customer-reqs")
+        );
+        app.handle_key(key(KeyCode::Esc));
+
+        // A read-only session: marked, and nothing can be changed.
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
+        let mut app = App::new(ws, Some("SW-BRK-1")).unwrap();
+        assert!(
+            screen(&app, 120, 30)
+                .lines()
+                .next()
+                .unwrap()
+                .contains("read-only")
+        );
+        app.handle_key(key(KeyCode::Char(' ')));
+        let m = menu(&app);
+        let blocked: String = m
+            .items
+            .iter()
+            .filter(|i| i.blocked.is_some())
+            .map(|i| i.key)
+            .collect();
+        assert_eq!(blocked, "saxcno");
+        assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
+        app.handle_key(key(KeyCode::Esc));
+        app.handle_key(key(KeyCode::Char('a')));
+        assert!(app.status.contains("read-only"), "{}", app.status);
+        assert!(matches!(app.mode, Mode::Browse));
+    }
+
     fn focused_key(app: &App) -> String {
         let s = app.ws.summary_ref(app.focus.unwrap());
         s.key.unwrap_or(s.title)
@@ -1097,7 +1329,7 @@ mod tests {
             .iter()
             .map(|c| c.symbol())
             .collect();
-        assert!(text.contains("fuzzy search"));
+        assert!(text.contains("select in the active pane"));
         // The help scrolls with the arrows and closes on any other key.
         assert!(!text.contains("scroll this help"));
         for _ in 0..80 {

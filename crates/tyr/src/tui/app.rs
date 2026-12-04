@@ -14,10 +14,13 @@ use super::tree::Tree;
 use tyr_core::api::create::CreateArgs;
 use tyr_core::api::link::LinkArgs;
 use tyr_core::api::scope::Scope;
-use tyr_core::api::{Workspace, create, link};
-use tyr_core::graph::ItemRef;
+use tyr_core::api::{Workspace, create, link, obsolete, set};
+use tyr_core::graph::{ItemRef, item_key};
 use tyr_core::model::{Direction, FieldKind};
 use tyr_core::query::Query;
+
+/// Why nothing can be changed in this session.
+const READ_ONLY: &str = "read-only session (started with --readonly)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -124,6 +127,29 @@ pub enum WizardKind {
     Child,
     /// New item of the same type after the focused item.
     Sibling,
+    /// Set or remove a field of the focused item.
+    SetField,
+    /// Remove one of the focused item's own links.
+    Unlink,
+    /// Mark the focused item obsolete, or bring it back.
+    Obsolete,
+}
+
+/// One entry of the actions menu.
+#[derive(Debug, Clone)]
+pub struct MenuItem {
+    pub key: char,
+    pub label: String,
+    /// Why the action cannot be used now, if it cannot.
+    pub blocked: Option<String>,
+}
+
+/// What can be done to the focused item (space).
+#[derive(Debug, Clone)]
+pub struct ActionsMenu {
+    pub title: String,
+    pub items: Vec<MenuItem>,
+    pub selected: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -155,6 +181,8 @@ pub enum Mode {
     Log(LogView),
     /// What changed in an item between two versions.
     Diff(Box<DiffView>),
+    /// The actions menu for the focused item.
+    Actions(ActionsMenu),
     Help,
 }
 
@@ -167,6 +195,8 @@ pub enum Action {
     Edit(PathBuf, usize, usize),
     /// Draw, then call [`App::load`]: something slow is about to be read.
     Load,
+    /// Put the text on the terminal's clipboard.
+    Copy(String),
 }
 
 pub struct App {
@@ -460,6 +490,7 @@ impl App {
             }
             Mode::Log(v) => self.log_key(v, key),
             Mode::Diff(v) => self.diff_key(v, key),
+            Mode::Actions(m) => self.actions_key(m, key),
             Mode::Search(mut p) => {
                 match key.code {
                     KeyCode::Esc => {}
@@ -566,6 +597,7 @@ impl App {
             }
             KeyCode::Char('P') => self.status = self.projects_status(),
             KeyCode::Char('L') => return self.open_log(),
+            KeyCode::Char(' ') => self.open_actions(),
             KeyCode::Char('d') => match self.focus {
                 Some(f) => {
                     // An external item is refused when the comparison is read, by name.
@@ -901,6 +933,165 @@ impl App {
         Action::None
     }
 
+    /// Why the focused item cannot be changed from here, if it cannot.
+    fn write_blocked(&self) -> Option<String> {
+        if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            return Some(READ_ONLY.into());
+        }
+        match self.focus {
+            None => Some("no item in focus".into()),
+            Some(r) if !r.is_local() => {
+                let s = self.ws.summary_ref(r);
+                Some(format!(
+                    "belongs to project {}: change it there",
+                    s.project.unwrap_or_default()
+                ))
+            }
+            Some(_) => None,
+        }
+    }
+
+    /// The actions menu for the focused item.
+    fn open_actions(&mut self) {
+        let Some(f) = self.focus else {
+            self.status = "no item in focus: press c to create one".into();
+            return;
+        };
+        let it = self.ws.item_ref(f);
+        let sum = self.ws.summary_ref(f);
+        let name = sum.key.clone().unwrap_or(sum.short_id.clone());
+        let blocked = self.write_blocked();
+        let fields: Vec<String> = self
+            .ws
+            .project()
+            .model
+            .item_type(&it.item_type)
+            .map(|d| d.fields.iter().map(|f| f.name.clone()).collect())
+            .unwrap_or_default();
+        let field_list = match fields.len() {
+            0 => String::new(),
+            1..=3 => format!(" ({})", fields.join(", ")),
+            _ => format!(" ({}, …)", fields[..3].join(", ")),
+        };
+        let no_links = it
+            .links
+            .is_empty()
+            .then(|| "it has no links of its own".to_string());
+        let obsolete = if it.obsolete {
+            "bring back (no longer obsolete)"
+        } else {
+            "mark obsolete"
+        };
+        let w = |b: Option<String>| blocked.clone().or(b);
+        let items = vec![
+            MenuItem {
+                key: 's',
+                label: format!("set a field{field_list}"),
+                blocked: w(fields.is_empty().then(|| "its type has no fields".into())),
+            },
+            MenuItem {
+                key: 'a',
+                label: "add a link".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                key: 'x',
+                label: "remove a link".into(),
+                blocked: w(no_links),
+            },
+            MenuItem {
+                key: 'c',
+                label: "new item downstream (child)".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                key: 'n',
+                label: "new item after this one (sibling)".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                key: 'o',
+                label: obsolete.into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                key: 'e',
+                label: "open in your editor".into(),
+                blocked: None,
+            },
+            MenuItem {
+                key: 'y',
+                label: format!("copy {name}"),
+                blocked: None,
+            },
+            MenuItem {
+                key: 'i',
+                label: "copy its id".into(),
+                blocked: None,
+            },
+        ];
+        self.mode = Mode::Actions(ActionsMenu {
+            title: format!("Actions for {name}"),
+            items,
+            selected: 0,
+        });
+    }
+
+    fn actions_key(&mut self, mut m: ActionsMenu, key: KeyEvent) -> Action {
+        self.status.clear();
+        let pick = match key.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char(' ') => return Action::None,
+            KeyCode::Up | KeyCode::Char('k') => {
+                m.selected = m.selected.saturating_sub(1);
+                None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                m.selected = (m.selected + 1).min(m.items.len().saturating_sub(1));
+                None
+            }
+            KeyCode::Enter => m.items.get(m.selected).map(|i| i.key),
+            KeyCode::Char(c) => m.items.iter().find(|i| i.key == c).map(|i| i.key),
+            _ => None,
+        };
+        let Some(c) = pick else {
+            self.mode = Mode::Actions(m);
+            return Action::None;
+        };
+        let item = m.items.iter().find(|i| i.key == c).cloned();
+        if let Some(why) = item.and_then(|i| i.blocked) {
+            self.status = why;
+            self.mode = Mode::Actions(m);
+            return Action::None;
+        }
+        match c {
+            's' => self.start(WizardKind::SetField),
+            'a' => self.start(WizardKind::Link),
+            'x' => self.start(WizardKind::Unlink),
+            'c' => self.start(WizardKind::Child),
+            'n' => self.start(WizardKind::Sibling),
+            'o' => self.start(WizardKind::Obsolete),
+            'e' => {
+                if let Some(f) = self.focus {
+                    let it = self.ws.item_ref(f);
+                    return Action::Edit(it.path.clone(), it.line, it.col);
+                }
+            }
+            'y' | 'i' => {
+                if let Some(f) = self.focus {
+                    let s = self.ws.summary_ref(f);
+                    let text = match c {
+                        'y' => s.key.unwrap_or(s.id),
+                        _ => s.id,
+                    };
+                    self.status = format!("copied {text} (where the terminal allows it)");
+                    return Action::Copy(text);
+                }
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
     /// Keys of the tree pane. Returns false for keys the tree does not use, which then
     /// work as everywhere else.
     fn tree_key(&mut self, key: KeyEvent) -> bool {
@@ -912,7 +1103,7 @@ impl App {
             KeyCode::End | KeyCode::Char('G') => self.tree.last(),
             KeyCode::Right | KeyCode::Char('l') => self.tree.right(ws),
             KeyCode::Left | KeyCode::Char('h') => self.tree.left(ws),
-            KeyCode::Enter | KeyCode::Char(' ') => self.tree.toggle(ws),
+            KeyCode::Enter => self.tree.toggle(ws),
             KeyCode::Char('m') => {
                 self.tree
                     .switch_mode(ws, self.focus.filter(ItemRef::is_local).map(|r| r.item));
@@ -1229,6 +1420,10 @@ impl App {
     // Wizards
 
     fn start(&mut self, kind: WizardKind) {
+        if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            self.status = READ_ONLY.into();
+            return;
+        }
         // An item of another project is not changed from here.
         if self.focus.is_some_and(|r| !r.is_local()) {
             self.own_focus();
@@ -1328,6 +1523,160 @@ impl App {
                     }
                     _ => Ok(None),
                 }
+            }
+            WizardKind::SetField => {
+                let o = self
+                    .origin(w)
+                    .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                let it = &items[o];
+                let name = item_key(self.ws.project(), it).unwrap_or(it.short_id().to_string());
+                let def = model
+                    .item_type(&it.item_type)
+                    .ok_or_else(|| anyhow::anyhow!("unknown type {}", it.item_type))?;
+                let current = |f: &str| {
+                    it.raw_fields
+                        .iter()
+                        .find(|r| r.name == f)
+                        .map(|r| r.value.trim().to_string())
+                };
+                let opt = |label: String, value: &str| Opt {
+                    search: label.clone(),
+                    label,
+                    value: value.to_string(),
+                };
+                match a.len() {
+                    0 => Ok(Some(Prompt::Pick(Picker::new(
+                        format!("Set a field of {name}"),
+                        def.fields
+                            .iter()
+                            .map(|f| {
+                                let now = current(&f.name).unwrap_or_else(|| "(not set)".into());
+                                let req = if f.required { "  required" } else { "" };
+                                opt(format!("{:<14} {now}{req}", f.name), &f.name)
+                            })
+                            .collect(),
+                    )))),
+                    1 => {
+                        let f = def
+                            .field(&a[0])
+                            .ok_or_else(|| anyhow::anyhow!("no field {}", a[0]))?;
+                        let now = current(&f.name);
+                        let title = format!(
+                            "{} of {name}: {} → ?",
+                            f.name,
+                            now.clone().unwrap_or_else(|| "(not set)".into())
+                        );
+                        let remove = (!f.required && now.is_some())
+                            .then(|| opt("(remove the field)".into(), ""));
+                        Ok(Some(match &f.kind {
+                            FieldKind::Enum(values) => Prompt::Pick(Picker::new(
+                                title,
+                                values
+                                    .iter()
+                                    .map(|v| {
+                                        let mark = if now.as_deref() == Some(v) {
+                                            "  (now)"
+                                        } else {
+                                            ""
+                                        };
+                                        opt(format!("{v}{mark}"), v)
+                                    })
+                                    .chain(remove)
+                                    .collect(),
+                            )),
+                            FieldKind::Bool => Prompt::Pick(Picker::new(
+                                title,
+                                ["true", "false"]
+                                    .iter()
+                                    .map(|v| opt(v.to_string(), v))
+                                    .chain(remove)
+                                    .collect(),
+                            )),
+                            kind => Prompt::Input(Input {
+                                title,
+                                hint: if f.required {
+                                    kind.describe()
+                                } else {
+                                    format!("{}; empty removes the field", kind.describe())
+                                },
+                                value: now.unwrap_or_default(),
+                            }),
+                        }))
+                    }
+                    _ => Ok(None),
+                }
+            }
+            WizardKind::Unlink => {
+                let o = self
+                    .origin(w)
+                    .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                if a.is_empty() {
+                    let it = &items[o];
+                    if it.links.is_empty() {
+                        anyhow::bail!(
+                            "it has no links of its own; a link written in another item is removed there"
+                        );
+                    }
+                    let options = it
+                        .links
+                        .iter()
+                        .map(|l| {
+                            let reference = match &l.project {
+                                Some(p) => format!("{p}:{}", l.target),
+                                None => l.target.clone(),
+                            };
+                            let target = match self.ws.resolve_any(&reference) {
+                                Ok(r) => {
+                                    let s = self.ws.summary_ref(r);
+                                    format!("{} {}", s.key.unwrap_or(s.short_id), s.title)
+                                }
+                                Err(_) => format!("{} (not found)", l.target),
+                            };
+                            let label = format!("{} → {target}", l.link_type);
+                            Opt {
+                                search: label.clone(),
+                                label,
+                                value: format!("{}\t{reference}", l.link_type),
+                            }
+                        })
+                        .collect();
+                    return Ok(Some(Prompt::Pick(Picker::new(
+                        "Remove which link?",
+                        options,
+                    ))));
+                }
+                Ok(None)
+            }
+            WizardKind::Obsolete => {
+                let o = self
+                    .origin(w)
+                    .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                if a.is_empty() {
+                    let it = &items[o];
+                    let name = item_key(self.ws.project(), it).unwrap_or(it.short_id().to_string());
+                    let (title, label) = if it.obsolete {
+                        (
+                            format!("Bring {name} back?"),
+                            format!("yes, make {name} active again"),
+                        )
+                    } else {
+                        (
+                            format!("Mark {name} obsolete?"),
+                            format!(
+                                "yes, retire {name}: kept, but left out of listings and coverage"
+                            ),
+                        )
+                    };
+                    return Ok(Some(Prompt::Pick(Picker::new(
+                        title,
+                        vec![Opt {
+                            search: label.clone(),
+                            label,
+                            value: "yes".into(),
+                        }],
+                    ))));
+                }
+                Ok(None)
             }
             WizardKind::Child | WizardKind::Sibling => {
                 // answers: [choice, file, title, field values...] for Child,
@@ -1495,6 +1844,63 @@ impl App {
 
     fn finish(&mut self, w: &Wizard) -> Result<String> {
         let a = &w.answers;
+        match w.kind {
+            WizardKind::SetField => {
+                let r = set::run(
+                    &mut self.ws,
+                    &set::SetArgs {
+                        item: w.origin.clone(),
+                        fields: vec![format!("{}={}", a[0], a[1])],
+                    },
+                )?;
+                self.reload()?;
+                return Ok(match r.changed.first() {
+                    None => format!("{} unchanged", a[0]),
+                    Some(c) => format!(
+                        "{}: {} → {}",
+                        c.name,
+                        c.old.as_deref().unwrap_or("(not set)"),
+                        c.new.as_deref().unwrap_or("(removed)")
+                    ),
+                });
+            }
+            WizardKind::Unlink => {
+                let (lt, to) = a[0].split_once('\t').unwrap_or(("", &a[0]));
+                let r = link::unlink(
+                    &self.ws,
+                    &LinkArgs {
+                        from: w.origin.clone(),
+                        link_type: (!lt.is_empty()).then(|| lt.to_string()),
+                        to: to.to_string(),
+                    },
+                )?;
+                self.reload()?;
+                return Ok(format!(
+                    "removed {} {}",
+                    r.link_types.join(","),
+                    r.to.key.unwrap_or(r.to.short_id)
+                ));
+            }
+            WizardKind::Obsolete => {
+                let undo = self.origin(w).is_some_and(|o| self.ws.item(o).obsolete);
+                let r = obsolete::run(
+                    &mut self.ws,
+                    &obsolete::ObsoleteArgs {
+                        item: w.origin.clone(),
+                        undo,
+                    },
+                )?;
+                self.reload()?;
+                let name = r.item.key.unwrap_or(r.item.short_id);
+                return Ok(match (r.obsolete, r.linked_from.len()) {
+                    (false, _) => format!("{name} is active again"),
+                    (true, 0) => format!("{name} is obsolete"),
+                    (true, 1) => format!("{name} is obsolete; 1 active item still links to it"),
+                    (true, n) => format!("{name} is obsolete; {n} active items still link to it"),
+                });
+            }
+            _ => {}
+        }
         let model = &self.ws.project().model;
         match w.kind {
             WizardKind::Link => {
@@ -1515,6 +1921,9 @@ impl App {
                     r.link_types.join(","),
                     r.to.key.unwrap_or(r.to.short_id)
                 ))
+            }
+            WizardKind::SetField | WizardKind::Unlink | WizardKind::Obsolete => {
+                unreachable!("handled above")
             }
             WizardKind::Child | WizardKind::Sibling => {
                 let mut args = CreateArgs::default();

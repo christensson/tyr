@@ -85,6 +85,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     match &app.mode {
         Mode::Browse | Mode::Log(_) | Mode::Diff(_) => {}
         Mode::Help => draw_help(f, app, area),
+        Mode::Actions(m) => draw_actions(f, area, m),
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
@@ -127,6 +128,14 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         Span::styled(
             format!(" {name}  "),
             Style::new().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            if app.ws.access() == tyr_core::api::Access::ReadOnly {
+                "read-only  "
+            } else {
+                ""
+            },
+            Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
         ),
         Span::styled(
             format!("{} items  {}", p.items.len(), p.model.root.display()),
@@ -837,6 +846,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             &[
                 ("↑↓", "move"),
                 ("←→", "fold"),
+                ("space", "actions"),
                 ("/", "search"),
                 ("f", "filter"),
                 ("m", "trace/files"),
@@ -847,16 +857,16 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         )
     } else {
         // The most used first; history only where there is any.
-        let mut keys = vec![
-            ("←→", "walk"),
-            ("/", "search"),
-            ("a", "link"),
-            ("c", "new child"),
-        ];
+        let mut keys = vec![("space", "actions"), ("←→", "walk"), ("/", "search")];
         if vcs {
             keys.extend([("L", "log"), ("d", "diff")]);
         }
-        keys.extend([("e", "edit"), ("t", "tree"), ("q", "quit")]);
+        keys.extend([
+            ("a", "link"),
+            ("c", "new child"),
+            ("t", "tree"),
+            ("q", "quit"),
+        ]);
         key_hints(&keys, width)
     };
     f.render_widget(Paragraph::new(line), area);
@@ -942,6 +952,53 @@ fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
     f.render_stateful_widget(l, list, &mut state);
 }
 
+/// The actions menu: each action with its key; one that cannot be used now is dimmed and
+/// says why.
+fn draw_actions(f: &mut Frame, area: Rect, m: &super::app::ActionsMenu) {
+    let faint = Style::new().fg(Color::DarkGray);
+    let lines: Vec<ListItem> = m
+        .items
+        .iter()
+        .map(|i| {
+            let (key, label) = match &i.blocked {
+                None => (
+                    Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+                    Style::new(),
+                ),
+                Some(_) => (faint, faint),
+            };
+            let mut spans = vec![
+                Span::styled(format!(" {}  ", i.key), key),
+                Span::styled(i.label.clone(), label),
+            ];
+            if let Some(why) = &i.blocked {
+                spans.push(Span::styled(format!("  ({why})"), faint));
+            }
+            ListItem::new(Line::from(spans))
+        })
+        .collect();
+    let width = m
+        .items
+        .iter()
+        .map(|i| {
+            i.label.chars().count() + i.blocked.as_ref().map_or(0, |w| w.chars().count() + 4) + 8
+        })
+        .max()
+        .unwrap_or(30)
+        .max(m.title.chars().count() + 6) as u16;
+    let r = popup(area, width, m.items.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    let b = block(format!(" {} ", m.title), true)
+        .title_bottom(Line::styled(" key, or ↑↓ enter   esc close ", faint).right_aligned());
+    let list = List::new(lines).block(b).highlight_style(
+        Style::new()
+            .bg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD),
+    );
+    let mut state = ListState::default().with_selected(Some(m.selected));
+    f.render_stateful_widget(list, r, &mut state);
+}
+
 fn draw_input(
     f: &mut Frame,
     area: Rect,
@@ -995,7 +1052,7 @@ const HELP: &[(&str, &str)] = &[
         "\
   t             show / hide the tree
   ← →  h l      fold / unfold; on a folded row ← goes to the parent
-  enter space   fold or unfold
+  enter         fold or unfold
   g G           first / last row
   m             tree by trace (top-level items first) or by files
   o             show / hide obsolete items (here, in the lists and in search)",
@@ -1010,6 +1067,9 @@ const HELP: &[(&str, &str)] = &[
     (
         "Actions",
         "\
+  space         actions for the focused item: set a field, add or remove a link, new
+                child or sibling, mark obsolete or bring back, open in the editor,
+                copy its key or id; what cannot be done says why
   /             fuzzy search all items
   a             add a link from this item
   c             create a new item downstream of this one

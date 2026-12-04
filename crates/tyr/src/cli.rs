@@ -232,6 +232,9 @@ pub enum Command {
         /// Open the item in the terminal UI instead, as `tyr tui ITEM` does.
         #[arg(long)]
         tui: bool,
+        /// With --tui: browse without changing any file.
+        #[arg(long, requires = "tui")]
+        readonly: bool,
     },
 
     /// Open an item in your editor at its line (see `tyr config`), then check its file.
@@ -372,6 +375,9 @@ pub enum Command {
         /// Start with the tree filtered by this CEL query (see `tyr list --help`).
         #[arg(short = 'q', long, value_name = "QUERY")]
         query: Option<String>,
+        /// Browse without changing any file: for reviews and audits.
+        #[arg(long)]
+        readonly: bool,
         /// An item to start on (id, unique id prefix, or unique field value), or files and
         /// directories to limit the tree to (relative to the current directory; globs
         /// allowed). One argument that is not an existing path is taken as an item.

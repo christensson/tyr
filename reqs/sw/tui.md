@@ -188,3 +188,18 @@ The TUI shall show in every row an item's key and title first, cut with an ellip
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="784e5b2c-87d1-4ba7-a040-c5989f594105" type="sw-req" status="implemented">
+```
+
+### Actions for the focused item
+
+A key in the TUI shall open a menu of what can be done to the focused item, each action with its own key: set a field, add a link, remove one of its own links, create an item downstream or after it, mark it obsolete or bring it back, open it in the editor, and copy its key or id to the terminal's clipboard. Setting a field shall offer the item type's fields with their current values, then the allowed values for a field with a list of values, else an input holding the current value; a field that is not required can be removed. Every change shall go through the same operation as the command line, with the model enforced, and shall say what changed. An action that cannot be used shall be shown dimmed with the reason: in a read-only session (`tyr tui --readonly`, `tyr show --tui --readonly`), for an item of an external project, or when there is nothing to act on. A read-only session shall be marked in the header and shall refuse every change.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-14</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+<tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+</tyr-item>
+```

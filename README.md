@@ -293,7 +293,7 @@ YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 | `tyr unlink FROM [LINKTYPE] TO` | Remove links (all types when LINKTYPE is left out). |
 | `tyr model` | The model as tyr understands it. |
 | `tyr schema [OPERATION]` | The operations of tyr's API with the JSON Schemas of their arguments and results: what `--format json`, the MCP tools and other frontends exchange. |
-| `tyr tui [ITEM \| PATH…] [-q QUERY]` | Terminal UI. With an item: started on it, focused and selected in the tree. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree by QUERY. |
+| `tyr tui [ITEM \| PATH…] [-q QUERY]` | Terminal UI. With an item: started on it, focused and selected in the tree. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree by QUERY; `--readonly` changes no file. |
 | `tyr mcp [--readonly]` | MCP server on stdin/stdout. |
 | `tyr config [--init]` | Where your `tyr-config.yml` is and which editor tyr uses; `--init` writes a commented one. |
 | `tyr completions SHELL` | Shell completion script. |
@@ -409,6 +409,7 @@ not changed from here.
 | `v` | show the text rendered (Markdown: headings, emphasis, lists, tables, code) or plain, exactly as written |
 | `r` | rescan |
 | `P` | show the external projects and whether they are available |
+| `space` | actions for the focused item: set a field, add or remove a link, new child or sibling, mark obsolete or bring back, open in the editor, copy its key or id. `tyr tui --readonly` refuses every change. |
 | `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them, `esc` leaves (needs `vcs:` in the model) |
 | `d` | diff: what changed in the focused item (its uncommitted changes, else its last commit), old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` older and newer version, `w` ignore whitespace, `f` `l` `t` hide fields, links, text |
 | `?` | help |
