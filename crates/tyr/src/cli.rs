@@ -294,12 +294,16 @@ pub enum Command {
 
     /// Show items: fields, text, and links upstream and downstream.
     ///
-    /// With several items, each is headed by a rule naming it, in the order given; all
-    /// references are checked before anything is shown. With `--format json` one item is
-    /// an object, several are `{"items": [...]}`.
+    /// With several items, each is headed by a rule naming it, in the order given; a file
+    /// or directory stands for its items, in the order they are written. All arguments are
+    /// checked before anything is shown. With `--format json` one item is an object;
+    /// several, or any path, give `{"items": [...]}`.
     Show {
-        /// Items: ids, unique id prefixes, or unique field values.
-        #[arg(required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+        /// Items (ids, unique id prefixes, or unique field values), or files and
+        /// directories whose items are shown in the order they are written (relative to
+        /// the current directory; globs allowed). An argument that is not an existing path
+        /// is taken as an item.
+        #[arg(required = true, value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
         items: Vec<String>,
         /// Show the text exactly as written. By default it is rendered (as in the TUI) on
         /// a terminal, and shown as written when the output is piped.

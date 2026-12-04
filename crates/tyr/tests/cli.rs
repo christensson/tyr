@@ -2257,7 +2257,7 @@ fn show_several_items() {
     assert!(r.stdout.is_empty(), "{}", r.stdout);
     assert!(
         r.stderr
-            .contains("'NOPE-1' (reference 2 of 2); nothing shown"),
+            .contains("'NOPE-1' (argument 2 of 2); nothing shown"),
         "{}",
         r.stderr
     );
@@ -3243,4 +3243,75 @@ fn show_renders_alerts() {
         "{out}"
     );
     assert!(!out.contains("[!"), "{out}");
+}
+
+/// <tyr-item id="b9c1bc86-c9a4-4111-a4d1-2f352b6c715e" type="integrationtest">
+/// `tyr show PATH` shows the items of a file, a directory or a glob in file order and
+/// then the order in the file, mixed with item references and each once; any path gives
+/// the several-items form; a path without items, or outside the project, is an error
+/// before anything is shown; `--tui` refuses a path.
+/// <tyr-link type="verifies" target="344b4723-eb7f-4fd5-9c60-fe31cca90fde"/>
+/// </tyr-item>
+#[test]
+fn show_paths() {
+    let d = example();
+    let p = d.path();
+    let rules = |args: &[&str]| -> Vec<String> {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+            .lines()
+            .filter(|l| l.starts_with("━━ "))
+            .map(|l| {
+                l.split("  ")
+                    .next()
+                    .unwrap()
+                    .trim_start_matches("━━ ")
+                    .to_string()
+            })
+            .collect()
+    };
+    assert_eq!(
+        rules(&["show", "requirements/software/brake-sw.md"]),
+        ["SW-BRK-1", "SW-BRK-2", "224333b9"]
+    );
+    let all = ["SW-BRK-1", "SW-BRK-2", "224333b9", "SYS-BRK-1", "SYS-BRK-2"];
+    assert_eq!(rules(&["show", "requirements"]), all);
+    assert_eq!(rules(&["show", "requirements/"]), all);
+    assert_eq!(rules(&["show", "requirements/**/*.md"]), all);
+    assert_eq!(
+        rules(&["show", "SYS-BRK-2", "requirements/system/brake.md"]),
+        ["SYS-BRK-2", "SYS-BRK-1"]
+    );
+    // From a subdirectory, relative to it.
+    let r = tyr(&p.join("requirements"), &["show", "system"]);
+    assert!(r.stdout.contains("━━ SYS-BRK-1 "), "{}", r.stdout);
+
+    // Any path gives the several-items form, even with one item in it.
+    let j = tyr(p, &["show", "tests/test_light.py", "--format", "json"]).json();
+    assert_eq!(j["items"].as_array().unwrap().len(), 1, "{j}");
+    let j = tyr(p, &["show", "SYS-BRK-1", "--format", "json"]).json();
+    assert_eq!(j["key"], "SYS-BRK-1");
+
+    for (args, msg) in [
+        (
+            &["show", "SYS-BRK-1", "templates"][..],
+            "no items in 'templates' (argument 2 of 2); nothing shown",
+        ),
+        (
+            &["show", "../brake-customer-reqs"][..],
+            "is outside the project",
+        ),
+        (&["show", "nope/x.md"][..], "no item matches 'nope/x.md'"),
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stdout.is_empty(), "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
+    }
+    if cfg!(feature = "tui") {
+        let r = tyr(p, &["show", "requirements", "--tui"]);
+        assert_ne!(r.code, 0);
+        assert!(r.stderr.contains("tyr tui PATH"), "{}", r.stderr);
+    }
 }

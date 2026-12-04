@@ -151,11 +151,12 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 
 ### Show several items
 
-`tyr show` shall take several item references and show every item they name, in the order given and each once, each headed by a rule across the width that names it (key or short id, type, title, and the project of an item of another project), the same kind of rule that heads a commit in `tyr log -p`. Every reference shall be resolved before anything is shown, and one that names no item shall be an error that says which. One item shall be shown as before, without a rule. With `--format json`, several items shall be an object holding them under `items`. `--tui` shall take one item.
+`tyr show` shall take several item references and show every item they name, in the order given and each once, each headed by a rule across the width that names it (key or short id, type, title, and the project of an item of another project), the same kind of rule that heads a commit in `tyr log -p`. Every reference shall be resolved before anything is shown, and one that names no item shall be an error that says which. An argument that is an existing file or directory, or a glob, shall stand for the items written there, in file order and then the order in the file, as if each were given in its place; a path without items shall be an error. One item reference shall be shown as before, without a rule. With `--format json`, several items, or any path, shall give an object holding them under `items`, so that the shape depends on the arguments and not on what a file holds. `--tui` shall take one item.
 
 ```xml tyr
 <tyr-field name="key">SW-CLI-11</tyr-field>
 <tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
 <tyr-link type="refines" target="aed44a15-5f40-4c70-bbe5-7dda0442dee5"/>
+<tyr-link type="refines" target="1c844f94-13c8-4104-8dc8-6e7737e0a6d1"/>
 </tyr-item>
 ```

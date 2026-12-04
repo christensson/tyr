@@ -204,7 +204,7 @@ As a quality engineer, I need the tool to flag requirements that are not worded 
 
 ### Work on one part of a project
 
-As an engineer working in one area of a large project, I need to list, count and check only the items in a directory or file, from wherever I am in the project, so that I see what concerns my part (and can gate a commit on the files it touches) while links to the rest of the project still count.
+As an engineer working in one area of a large project, I need to list, count, show and check only the items in a directory or file, from wherever I am in the project, so that I see what concerns my part (and can gate a commit on the files it touches) while links to the rest of the project still count.
 
 ```xml tyr
 <tyr-field name="key">STK-16</tyr-field>

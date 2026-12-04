@@ -24,6 +24,7 @@ mod tui;
 use crate::cli::{Cli, ColorArg, Command, DiffStyle, Format};
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
+use tyr_core::graph::ItemRef;
 use tyr_core::model::{MODEL_NAMES, Model, starter_model};
 
 fn main() -> ExitCode {
@@ -169,12 +170,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if !matches!(f, Format::Text) {
                 bail!("--tui opens the terminal UI: it cannot be combined with --format");
             }
-            let [item] = items.as_slice() else {
+            let ws = Workspace::open_with(&dir, access(readonly), crate::config::locations())?;
+            let Some(item) = item_target(&ws, &items) else {
                 bail!(
                     "--tui opens one item; give one, or use `tyr tui PATH` for a part of the project"
                 );
             };
-            let ws = Workspace::open_with(&dir, access(readonly), crate::config::locations())?;
+            let item = &item;
             start_tui(ws, Some(item), None, &[], no_mouse)
         }
         #[cfg(not(feature = "tui"))]
@@ -329,9 +331,15 @@ fn show_mode(plain: bool, rendered: bool) -> Result<crate::render::TextMode> {
 /// the caller to check (`tyr diff` also finds items that are gone).
 fn item_target(ws: &Workspace, targets: &[String]) -> Option<String> {
     match targets {
-        [t] if !t.contains(['*', '?', '[', '{']) && !ws.cwd().join(t).exists() => Some(t.clone()),
+        [t] if !is_path(ws, t) => Some(t.clone()),
         _ => None,
     }
+}
+
+/// Whether an `ITEM|PATH` argument is a path: it has a glob character or exists (relative
+/// to the current directory). Anything else is an item reference.
+fn is_path(ws: &Workspace, arg: &str) -> bool {
+    arg.contains(['*', '?', '[', '{']) || ws.cwd().join(arg).exists()
 }
 
 /// Whether the TUI starts with the mouse on: not with --no-mouse, else as tyr-config.yml
@@ -441,8 +449,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             ..
         } => {
             let mode = show_mode(plain, rendered)?;
-            if let [item] = items.as_slice() {
-                let r = list::show(ws, &list::ShowArgs { item: item.clone() })?;
+            if let Some(item) = item_target(ws, &items) {
+                let r = list::show(ws, &list::ShowArgs { item })?;
                 emit(f, &r, |s| {
                     use crate::render::ShowText;
                     r.text_as(s, mode)
@@ -451,18 +459,39 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             }
             // Every reference first: a page that silently lacks one item is worse than
             // an error.
+            // A path stands for its items, in file order and then the order in the file
+            // (the order of the scan), as if each were given in its place.
             let mut refs = Vec::new();
-            for (k, item) in items.iter().enumerate() {
-                let r = ws.resolve_any(item).map_err(|e| {
+            for (k, arg) in items.iter().enumerate() {
+                let which = |msg: &str| {
                     anyhow::anyhow!(
-                        "{} (reference {} of {}); nothing shown",
-                        e.message,
+                        "{msg} (argument {} of {}); nothing shown",
                         k + 1,
                         items.len()
                     )
-                })?;
-                if !refs.contains(&r) {
-                    refs.push(r);
+                };
+                let named = if is_path(ws, arg) {
+                    let scope = api::scope::Scope::resolve(ws, std::slice::from_ref(arg))
+                        .map_err(|e| which(&e.message))?;
+                    let found: Vec<ItemRef> = ws
+                        .project()
+                        .items
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, it)| scope.contains(&it.file))
+                        .map(|(i, _)| ItemRef::local(i))
+                        .collect();
+                    if found.is_empty() {
+                        return Err(which(&format!("no items in '{arg}'")));
+                    }
+                    found
+                } else {
+                    vec![ws.resolve_any(arg).map_err(|e| which(&e.message))?]
+                };
+                for r in named {
+                    if !refs.contains(&r) {
+                        refs.push(r);
+                    }
                 }
             }
             let shown: Vec<list::ShowResult> =
