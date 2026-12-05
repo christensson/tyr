@@ -868,7 +868,7 @@ impl App {
             KeyCode::Char('2') => return self.set_perspective(Perspective::Document),
             KeyCode::Char('3') => return self.set_perspective(Perspective::Audit),
             KeyCode::Char('4') => return self.set_perspective(Perspective::Review),
-            KeyCode::Char('5') | KeyCode::Char('L') => {
+            KeyCode::Char('5') => {
                 if self.perspective != Perspective::Log {
                     return self.set_perspective(Perspective::Log);
                 }
@@ -904,7 +904,7 @@ impl App {
         Action::None
     }
 
-    /// Open the Log perspective (`L`, `5`): the log of the focused item, or of all items
+    /// Open the Log perspective (`5`): the log of the focused item, or of all items
     /// in the tree's scope when no item of this project is focused. A log already open
     /// on the same item, or on all items, is shown as it was left.
     fn open_log(&mut self) -> Action {
@@ -1208,7 +1208,18 @@ impl App {
                 h.pane = order[next];
                 return Some(Action::None);
             }
-            KeyCode::Char('t') if h.pane != LogPane::Diff => {
+            // The parts of the diff, from any pane.
+            KeyCode::Char('f') | KeyCode::Char('l') | KeyCode::Char('x') => {
+                let show = &mut h.diff.show;
+                let part = match key.code {
+                    KeyCode::Char('f') => &mut show.fields,
+                    KeyCode::Char('l') => &mut show.links,
+                    _ => &mut show.text,
+                };
+                *part = !*part;
+                return Some(Action::None);
+            }
+            KeyCode::Char('t') => {
                 self.tree.visible = !visible;
                 h.pane = match (visible, h.pane) {
                     (true, LogPane::Log) => LogPane::Diff,
@@ -1329,9 +1340,6 @@ impl App {
                 KeyCode::PageDown | KeyCode::Char(' ') => h.diff.scroll_by(page as i32),
                 KeyCode::Home | KeyCode::Char('g') => h.diff.scroll = 0,
                 KeyCode::End | KeyCode::Char('G') => h.diff.scroll_by(i32::from(u16::MAX)),
-                KeyCode::Char('f') => h.diff.show.fields = !h.diff.show.fields,
-                KeyCode::Char('l') => h.diff.show.links = !h.diff.show.links,
-                KeyCode::Char('t') => h.diff.show.text = !h.diff.show.text,
                 _ => {}
             },
         }
@@ -1349,8 +1357,8 @@ impl App {
             | KeyCode::PageDown
             | KeyCode::Backspace
             | KeyCode::Char(
-                'h' | 'j' | 'k' | 'l' | 'g' | 'G' | ' ' | 'f' | 'F' | '/' | 'a' | 'c' | 'e' | 'u'
-                | 'v' | 'o' | 'P',
+                'h' | 'j' | 'k' | 'g' | 'G' | ' ' | 'F' | '/' | 'a' | 'c' | 'e' | 'u' | 'v' | 'o'
+                | 'P',
             ) => Some(Action::None),
             _ => None,
         }

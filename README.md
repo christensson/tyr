@@ -602,7 +602,7 @@ stay the same in each, except in the Log, which has panes and keys of its own:
   a version (`b` picks it from a list of commits, or lets you type one; by default the last commit),
   then the items downstream of them to look at again. `d` shows what changed in the
   selected item, in the Log.
-- **`5` Log** (only with `vcs:` in the model; also `L`): the history and what changed, in
+- **`5` Log** (only with `vcs:` in the model): the history and what changed, in
   three panes:
 
   ```
@@ -687,8 +687,8 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `e` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) |
 | `t` / `m` / `f` `F` / `o` | show or hide the tree / trace or files / filter (quick filters or a query), remove filter / show obsolete items |
 | `s` / `v` / `PgUp` `PgDn` | horizontal or vertical split / text rendered or plain / scroll the text |
-| `L` / `d` | the Log perspective on the focused item / on its uncommitted changes, else its last commit (needs `vcs:`) |
-| in the Log | `space` mark a version, `J` `K` move the mark, `<` `>` older and newer, `m` this item or all items, `Tab` next pane, `t` hide the log, `Esc` remove your mark, else back; in the diff `s` inline or side by side, `n` `p` next and previous change, `w` ignore whitespace, `f` `l` `t` hide fields, links, text |
+| `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`) |
+| in the Log | `space` mark a version, `J` `K` move the mark, `<` `>` older and newer, `m` this item or all items, `Tab` next pane, `t` hide the log, `Esc` remove your mark, else back, `f` `l` `x` hide fields, links, text; in the diff `s` inline or side by side, `n` `p` next and previous change, `w` ignore whitespace |
 | `r` / `P` | rescan / the projects in the tree, the focused item's project selected |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | `u` | open a link of the focused item in your browser (several: pick one); a click on it does the same |

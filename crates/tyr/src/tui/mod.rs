@@ -357,7 +357,7 @@ mod tests {
         use super::app::Perspective;
         use super::log::{LogView, Pane as LogPane, Subject};
         let (_d, mut app) = example();
-        for k in ['L', '5', 'd'] {
+        for k in ['5', 'd'] {
             press(&mut app, KeyCode::Char(k));
             assert_eq!(app.perspective, Perspective::Browse);
             assert!(
@@ -372,8 +372,11 @@ mod tests {
             return;
         };
 
-        // The focused item: uncommitted changes, then its commits, newest first.
+        // The number opens it; L does not.
         press(&mut app, KeyCode::Char('L'));
+        assert_eq!(app.perspective, Perspective::Browse);
+        // The focused item: uncommitted changes, then its commits, newest first.
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(app.perspective, Perspective::Log);
         assert_eq!(log_rows(&app), ["uncommitted 0", "Second 0", "First 0"]);
         let s = screen(&app, 140, 36);
@@ -489,7 +492,7 @@ mod tests {
         app.focus_key_for_test("SW-BRK-1");
         press(&mut app, KeyCode::Char('m'));
         app.hist = None;
-        press(&mut app, KeyCode::Char('L'));
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(log_rows(&app), ["First 0"]);
         press(&mut app, KeyCode::Char('m'));
         press(&mut app, KeyCode::Char('m'));
@@ -524,7 +527,7 @@ mod tests {
             .unwrap();
         app.focus = None;
         app.hist = None;
-        press(&mut app, KeyCode::Char('L'));
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(log_rows(&app).len(), 1);
         let s = screen(&app, 120, 30);
         assert!(s.contains("Log: requirements/software/"), "{s}");
@@ -540,7 +543,7 @@ mod tests {
         app.set_scope(&[]).unwrap();
         app.focus_key_for_test("CUS-BRK-1");
         app.hist = None;
-        press(&mut app, KeyCode::Char('L'));
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(hist(&app).log.subject, Subject::Project);
         assert!(
             app.status.contains("tyr/brake-customer-reqs"),
@@ -626,7 +629,17 @@ mod tests {
             s.contains("Fields") && s.contains("~ status: approved → review"),
             "{s}"
         );
-        // f l t hide parts in the diff pane.
+        // x hides the text from any pane; t hides the log, never the text.
+        assert_eq!(hist(&app).pane, super::log::Pane::Log);
+        press(&mut app, KeyCode::Char('x'));
+        let s = screen(&app, 180, 40);
+        assert!(s.contains("hidden: text") && !s.contains("Text"), "{s}");
+        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Char('t'));
+        assert!(!app.tree.visible && diff_of(&app).show.text);
+        press(&mut app, KeyCode::Char('t'));
+        assert!(app.tree.visible);
+        // f l x hide parts in the diff pane too.
         press(&mut app, KeyCode::Tab);
         press(&mut app, KeyCode::Tab);
         assert_eq!(hist(&app).pane, super::log::Pane::Diff);
@@ -725,7 +738,7 @@ mod tests {
         let Some((_d, mut app)) = with_history() else {
             return;
         };
-        press(&mut app, KeyCode::Char('L'));
+        press(&mut app, KeyCode::Char('5'));
         let log = &hist(&app).log;
         assert_eq!(log.rows.len(), 3);
         let second = log.rev(1).unwrap();
@@ -1083,8 +1096,8 @@ mod tests {
         };
         app.pane = Pane::Lists;
         let foot = footer(&app, 140, 36);
-        assert!(foot.contains("L log") && foot.contains("d diff"), "{foot}");
-        app.handle_key(key(KeyCode::Char('L')));
+        assert!(foot.contains("5 log") && foot.contains("d diff"), "{foot}");
+        app.handle_key(key(KeyCode::Char('5')));
         app.load();
         assert_eq!(app.perspective, super::app::Perspective::Log);
         assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::None);

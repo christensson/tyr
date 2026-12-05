@@ -1583,7 +1583,8 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("n p", "next/prev change"),
                 ("< >", "older/newer"),
                 ("s", "side by side/inline"),
-                ("f l t", "fields, links, text"),
+                ("f l x", "fields, links, text"),
+                ("t", log),
                 ("tab", if app.tree.visible { "log" } else { "commit" }),
                 ("esc", esc),
             ],
@@ -1664,7 +1665,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         }
         keys.extend([("⌫", "back"), ("/", "search"), ("3", "audit")]);
         if vcs {
-            keys.extend([("4", "review"), ("L", "log"), ("d", "diff")]);
+            keys.extend([("4", "review"), ("5", "log"), ("d", "diff")]);
         }
         keys.extend([
             ("a", "link"),
@@ -1919,7 +1920,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                or lets you type one; default: the last commit), then the items\n",
             "                downstream of them to look at again; d shows what changed in\n",
             "                the selected item, in the Log\n",
-            "  5  L          Log (with vcs: in the model): the commits that changed the\n",
+            "  5             Log (with vcs: in the model): the commits that changed the\n",
             "                focused item, the one selected, and what changed\n",
             "\n",
             "  The focused item is the same in each perspective, and so are the keys,\n",
@@ -1996,7 +1997,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
     (
         "Log (needs vcs: in the model)",
         concat!(
-            "  5  L          the log of the focused item, or of all items when none is\n",
+            "  5             the log of the focused item, or of all items when none is\n",
             "                focused: commits left, the one selected top right, what\n",
             "                changed below it\n",
             "  d             the focused item's uncommitted changes, else the last commit\n",
@@ -2015,8 +2016,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  s             old and new side by side, or inline\n",
             "  n p           next / previous change\n",
             "  w             ignore changes in whitespace only\n",
-            "  f l t         in the diff: hide or show fields, links, text\n",
-            "  t             in the log and commit panes: hide or show the log\n",
+            "  f l x         hide or show fields, links, text, from any pane\n",
+            "  t             hide or show the log (as the tree elsewhere)\n",
             "  esc q         remove a mark you set; else back to the perspective the Log\n",
             "                was opened from (also when it opened with a version marked)\n",
             "\n",
