@@ -417,6 +417,67 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
     })
 }
 
+/// The extensions of the file types the model scans, as `.md`.
+fn scanned_extensions(model: &Model) -> Vec<String> {
+    model
+        .scanned_file_types()
+        .iter()
+        .flat_map(|f| f.extensions.iter().cloned())
+        .collect()
+}
+
+/// The walk of the project's tree that the scan reads: hidden files, `.gitignore`d and
+/// `.tyrignore`d paths and nested projects (a directory with its own model) left out.
+fn walker(model: &Model) -> ignore::WalkBuilder {
+    let root = model.root.clone();
+    let mut builder = ignore::WalkBuilder::new(&root);
+    builder
+        .hidden(true)
+        .follow_links(false)
+        .git_ignore(true)
+        .git_global(false)
+        .git_exclude(false)
+        .require_git(false)
+        .ignore(false)
+        .parents(false)
+        .add_custom_ignore_filename(".tyrignore");
+    builder.filter_entry(move |e| {
+        // Do not descend into a nested project with its own model.
+        if e.file_type().is_some_and(|t| t.is_dir()) && e.path() != root {
+            return !MODEL_NAMES.iter().any(|n| e.path().join(n).is_file());
+        }
+        true
+    });
+    builder
+}
+
+/// What a scan of `model`'s project would read, with when each last changed: the model
+/// file, every directory the scan walks (a file added, removed or renamed there changes
+/// its time) and every file of a scanned type, with or without items. Comparing two of
+/// these tells whether a scan could find something new, without reading any file.
+pub fn disk_state(model: &Model) -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
+    let exts = scanned_extensions(model);
+    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut out = vec![(model.model_path.clone(), time(&model.model_path))];
+    for entry in walker(model).build().flatten() {
+        let path = entry.path();
+        let scanned = match entry.file_type() {
+            Some(t) if t.is_dir() => true,
+            Some(t) if t.is_file() => path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| exts.contains(&format!(".{}", e.to_lowercase()))),
+            _ => false,
+        };
+        if scanned {
+            let t = entry.metadata().ok().and_then(|m| m.modified().ok());
+            out.push((path.to_path_buf(), t));
+        }
+    }
+    out.sort();
+    out
+}
+
 /// Read a file as UTF-8. Returns `Ok(None)` for files that are not valid UTF-8.
 pub fn read_text(path: &Path) -> std::io::Result<Option<String>> {
     let bytes = std::fs::read(path)?;
@@ -429,32 +490,8 @@ impl Project {
     }
 
     pub fn scan(model: Model) -> Project {
-        let root = model.root.clone();
-        let exts: Vec<String> = model
-            .scanned_file_types()
-            .iter()
-            .flat_map(|f| f.extensions.iter().cloned())
-            .collect();
-
-        let mut builder = ignore::WalkBuilder::new(&root);
-        builder
-            .hidden(true)
-            .follow_links(false)
-            .git_ignore(true)
-            .git_global(false)
-            .git_exclude(false)
-            .require_git(false)
-            .ignore(false)
-            .parents(false)
-            .add_custom_ignore_filename(".tyrignore");
-        let root_for_filter = root.clone();
-        builder.filter_entry(move |e| {
-            // Do not descend into a nested project with its own model.
-            if e.file_type().is_some_and(|t| t.is_dir()) && e.path() != root_for_filter {
-                return !MODEL_NAMES.iter().any(|n| e.path().join(n).is_file());
-            }
-            true
-        });
+        let exts = scanned_extensions(&model);
+        let builder = walker(&model);
 
         let results: Mutex<Vec<(String, FileScan)>> = Mutex::new(Vec::new());
         let errors: Mutex<Vec<Diagnostic>> = Mutex::new(Vec::new());

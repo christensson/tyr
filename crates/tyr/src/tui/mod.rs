@@ -2029,6 +2029,92 @@ mod tests {
         assert!(s.contains("mark the selected link reviewed"), "{s}");
     }
 
+    /// <tyr-item id="b5f43dd5-dd1d-49c7-af0a-50316655aae7" type="unittest">
+    /// Files changed on disk anywhere a scan looks: a new file in a new directory, a file
+    /// that had no items gaining one, and a change in an external project are each noticed
+    /// and rescanned once; a change under a `.tyrignore`d directory is not.
+    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"/>
+    /// </tyr-item>
+    #[test]
+    fn files_changed_anywhere() {
+        let (d, mut app) = example();
+        let p = d.path().to_path_buf();
+        // Later each time, so that the time stamp moves on coarse file systems too.
+        let tick = std::cell::Cell::new(5);
+        let write = |path: &Path, text: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+            tick.set(tick.get() + 5);
+            let later = std::time::SystemTime::now() + std::time::Duration::from_secs(tick.get());
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(later)
+                .unwrap();
+        };
+        let item = |id: &str, key: &str| {
+            format!(
+                "```xml tyr\n<tyr-item id=\"{id}\" type=\"sys_req\" asil=\"B\" status=\"draft\">\n```\n\n\
+                 ### Added\n\nThe controller shall do more.\n\n\
+                 ```xml tyr\n<tyr-field name=\"key\">{key}</tyr-field>\n</tyr-item>\n```\n"
+            )
+        };
+        let items = |app: &App| app.ws.project().items.len();
+        let n = items(&app);
+        assert!(!app.files_changed(), "nothing changed");
+
+        // A new file in a directory that held no items.
+        write(
+            &p.join("notes/new/extra.md"),
+            &item("0b6d7a43-55c4-4e8a-9a3e-0f2f3c7d0a11", "SYS-BRK-90"),
+        );
+        assert!(app.files_changed());
+        assert_eq!(items(&app), n + 1);
+        assert!(!app.files_changed(), "once");
+
+        // A file without items, then with one.
+        let plan = p.join("drafts/plan.md");
+        write(&plan, "# Plan\n\nNo items yet.\n");
+        assert!(app.files_changed());
+        assert_eq!(items(&app), n + 1);
+        write(
+            &plan,
+            &format!(
+                "# Plan\n\n{}",
+                item("5f0e2b91-7c3d-4a8e-b1f6-2d9c8e4a7b22", "SYS-BRK-91")
+            ),
+        );
+        assert!(app.files_changed(), "a tag added to a file that had none");
+        assert_eq!(items(&app), n + 2);
+
+        // An external project's item changes.
+        let customer = d
+            .path()
+            .parent()
+            .unwrap()
+            .join("brake-customer-reqs/requirements/customer.md");
+        let text = std::fs::read_to_string(&customer).unwrap();
+        write(
+            &customer,
+            &text.replacen("### Braking on demand", "### Braking when asked", 1),
+        );
+        assert!(app.files_changed(), "a change in an external project");
+        let r = app.by_id("b87445d4-eba1-4e39-88c0-7eb57441c04c").unwrap();
+        assert_eq!(app.ws.item_ref(r).title, "Braking when asked");
+        assert!(!app.files_changed(), "once");
+
+        // What the scan leaves out is not looked at either.
+        std::fs::create_dir(p.join("scratch")).unwrap();
+        write(&p.join(".tyrignore"), "scratch/\n");
+        assert!(
+            app.files_changed(),
+            "the ignore file and the directory are new"
+        );
+        write(&p.join("scratch/x.md"), "# Scratch\n");
+        assert!(!app.files_changed(), "an ignored directory");
+    }
+
     /// <tyr-item id="e57c656d-9b42-465f-a7e6-7f60de51afb5" type="unittest">
     /// Impact, only with version control: without it there is no tab and 5 says why;
     /// with it the tab counts the changed items, the pane lists them and the items affected

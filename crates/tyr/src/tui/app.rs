@@ -2084,24 +2084,17 @@ impl App {
         }
     }
 
-    /// The model, the files that hold items and their directories, with when each last
-    /// changed: a new or changed file shows in one of them.
+    /// What a scan reads, with when each last changed, for this project and each external
+    /// one loaded with it ([`tyr_core::scan::disk_state`]): a new, changed or removed file
+    /// shows in it, with or without items so far.
     fn disk_state(&self) -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
-        let p = self.ws.project();
-        let mut paths: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
-        paths.insert(p.model.model_path.clone());
-        for it in &p.items {
-            paths.insert(it.path.clone());
-            if let Some(d) = it.path.parent() {
-                paths.insert(d.to_path_buf());
-            }
-        }
-        paths
-            .into_iter()
-            .map(|path| {
-                let t = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-                (path, t)
-            })
+        // This project and each external one loaded with it.
+        let snap = self.ws.snapshot();
+        let w = snap.world();
+        w.members
+            .iter()
+            .flatten()
+            .flat_map(|m| tyr_core::scan::disk_state(&m.project.model))
             .collect()
     }
 

@@ -271,7 +271,7 @@ When the model names a version control system, the TUI shall offer a perspective
 
 ### Quick filters and files changed on disk
 
-The filter key shall offer ready-made filters of the tree, each with the number of items it keeps: by type, by status, items with a problem, and with version control items changed since Impact's base; beside them a way to write a query and, when a filter is set, to remove it. The tree pane shall say what it is filtered by. While no dialog is open, the TUI shall notice that the model or a file holding items changed on disk, or that a file was added beside them, rescan within a few seconds and say so.
+The filter key shall offer ready-made filters of the tree, each with the number of items it keeps: by type, by status, items with a problem, and with version control items changed since Impact's base; beside them a way to write a query and, when a filter is set, to remove it. The tree pane shall say what it is filtered by. While no dialog is open, the TUI shall notice within a few seconds that something a scan reads changed on disk, rescan and say so: the model, a file of a scanned type, with items or not yet, added, changed or removed anywhere the scan looks, in this project and in each external project loaded with it.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-18</tyr-field>
