@@ -3278,8 +3278,7 @@ impl App {
             WizardKind::Child | WizardKind::Sibling => {
                 let mut args = CreateArgs::default();
                 let mut link_down: Option<String> = None;
-                let base;
-                match w.kind {
+                let base = match w.kind {
                     WizardKind::Sibling => {
                         let o = self
                             .origin(w)
@@ -3299,7 +3298,7 @@ impl App {
                                 args.link.push(format!("{}={}", l.link_type, l.target));
                             }
                         }
-                        base = 0;
+                        0
                     }
                     _ => {
                         let mut parts = a[0].split('\t');
@@ -3333,9 +3332,9 @@ impl App {
                             Some(it) => args.after = Some(it.id.clone()),
                             None => args.file = Some(path),
                         }
-                        base = 2;
+                        2
                     }
-                }
+                };
                 let def = model
                     .item_type(&args.item_type)
                     .ok_or_else(|| anyhow::anyhow!("unknown type"))?;

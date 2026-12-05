@@ -3,6 +3,7 @@ name = "tyr-core"
 description = "Core library of tyr: model, scanning, checking, querying and editing of requirement items"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 

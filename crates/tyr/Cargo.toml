@@ -3,6 +3,7 @@ name = "tyr"
 description = "Type Your Requirements: requirements management in plain text files"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 

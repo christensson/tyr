@@ -2261,7 +2261,7 @@ fn show_several_items() {
     let body = r.stdout.split("━━ SW-BRK-1").nth(1).unwrap();
     let body = &body[body.find('\n').unwrap() + 1..];
     let body = &body[..body.find("\n━━ ").unwrap() + 1];
-    assert_eq!(format!("{body}"), format!("{}\n", one.stdout), "{body}");
+    assert_eq!(body, format!("{}\n", one.stdout), "{body}");
     // A reference that names nothing: nothing shown, and which one is said.
     let r = tyr(p, &["show", "SW-BRK-1", "NOPE-1"]);
     assert_eq!(r.code, 2);

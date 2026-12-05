@@ -48,7 +48,7 @@ Downstream
 
 ## Install
 
-With a [Rust toolchain](https://rustup.rs):
+With a [Rust toolchain](https://rustup.rs), 1.93 or newer:
 
 ```sh
 cargo install --path crates/tyr
