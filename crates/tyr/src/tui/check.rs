@@ -1,4 +1,4 @@
-//! The Audit perspective: what `tyr check` finds, grouped, with each problem tied to its
+//! The Check perspective: what `tyr check` finds, grouped, with each problem tied to its
 //! item, and the marks that show problems where items are listed.
 
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ pub enum Mark {
     Error,
 }
 
-/// What kind of problem a diagnostic is, in the order the Audit lists them.
+/// What kind of problem a diagnostic is, in the order the Check lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Error,
@@ -31,12 +31,12 @@ pub struct Problem {
     pub item: Option<usize>,
 }
 
-/// A row of the Audit pane.
+/// A row of the Check pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
     /// A group heading: what the problems below have in common, and how many there are.
     Group { label: String, count: usize },
-    /// A problem, by its index in [`Audit::problems`].
+    /// A problem, by its index in [`Check::problems`].
     Problem(usize),
 }
 
@@ -50,15 +50,15 @@ pub struct Missing {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct Audit {
+pub struct Check {
     pub problems: Vec<Problem>,
     marks: HashMap<usize, Mark>,
     missing: HashMap<usize, Vec<Missing>>,
 }
 
-impl Audit {
+impl Check {
     /// Check the project as `tyr check` does, without its options.
-    pub fn compute(ws: &Workspace) -> Audit {
+    pub fn compute(ws: &Workspace) -> Check {
         let snap = ws.snapshot();
         let diags = tyr_core::check::check(&snap.world());
         let items = &ws.project().items;
@@ -67,7 +67,7 @@ impl Audit {
         for (i, it) in items.iter().enumerate() {
             by_file.entry(it.file.as_str()).or_default().push(i);
         }
-        let mut audit = Audit::default();
+        let mut check = Check::default();
         for d in diags {
             // A missing link is a gap whatever the model's severity for it.
             let kind = match (d.severity, d.code) {
@@ -88,10 +88,10 @@ impl Audit {
                     Severity::Error => Mark::Error,
                     _ => Mark::Gap,
                 };
-                let m = audit.marks.entry(i).or_insert(mark);
+                let m = check.marks.entry(i).or_insert(mark);
                 *m = (*m).max(mark);
             }
-            audit.problems.push(Problem {
+            check.problems.push(Problem {
                 kind,
                 diagnostic: d,
                 item,
@@ -114,13 +114,13 @@ impl Audit {
                 c.other_types.join("|")
             );
             for &i in &c.missing {
-                audit.missing.entry(i).or_default().push(Missing {
+                check.missing.entry(i).or_default().push(Missing {
                     what: what.clone(),
                     upstream,
                 });
             }
         }
-        audit
+        check
     }
 
     /// The links item `i` lacks on one side.
@@ -132,7 +132,7 @@ impl Audit {
             .filter(move |m| m.upstream == upstream)
     }
 
-    /// Whether row `k` of [`Audit::rows`] is a problem (not a heading).
+    /// Whether row `k` of [`Check::rows`] is a problem (not a heading).
     pub fn is_problem(rows: &[Row], k: usize) -> bool {
         matches!(rows.get(k), Some(Row::Problem(_)))
     }
@@ -151,7 +151,7 @@ impl Audit {
         self.problems.iter().filter(move |p| p.item == Some(i))
     }
 
-    /// The rows of the Audit pane: errors, then each kind of gap, then warnings by code,
+    /// The rows of the Check pane: errors, then each kind of gap, then warnings by code,
     /// each under a heading with its count.
     pub fn rows(&self) -> Vec<Row> {
         let mut groups: Vec<((Kind, String), Vec<usize>)> = Vec::new();

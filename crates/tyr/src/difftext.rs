@@ -385,7 +385,7 @@ pub fn rule(c: Option<&Commit>, width: Option<usize>, s: &Styles) -> String {
     let Some(c) = c else {
         // Not on a terminal: the rule is at least 80 wide.
         let width = width.unwrap_or(80).max(24);
-        let label = "not committed yet";
+        let label = "uncommitted changes";
         let fill = width.saturating_sub(label.chars().count() + 4).max(2);
         return format!(
             "{} {} {}",
@@ -607,7 +607,7 @@ mod tests {
     /// <tyr-item id="ce740ca7-2d6a-428c-bd5b-67899240d02c" type="unittest">
     /// A log with diffs as text: each commit is a rule across the width with its id,
     /// date, summary and author, its summary cut on a terminal and whole otherwise; the
-    /// changes not committed yet have a rule of their own; every line of an item's diff
+    /// uncommitted changes have a rule of their own; every line of an item's diff
     /// stands behind a gutter under the item's line. The same kind of rule heads an item
     /// in `show`: key or short id, type, title and project.
     /// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"/>
@@ -676,7 +676,7 @@ mod tests {
         };
         assert!(item_rule(&no_key, None, &s).starts_with("━━ 1a2b3c4d  req  "));
         let r = rule(None, Some(40), &s);
-        assert!(r.starts_with("━━ not committed yet ━━"), "{r}");
+        assert!(r.starts_with("━━ uncommitted changes ━━"), "{r}");
         assert_eq!(r.chars().count(), 40);
 
         let d = ItemDiff {

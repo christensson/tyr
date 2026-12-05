@@ -1018,12 +1018,18 @@ impl Text for ImpactResult {
         } else {
             self.head.clone()
         };
+        // The default base in the words of the help, not git's.
+        let base = if self.base == "HEAD" {
+            "the last commit".to_string()
+        } else {
+            self.base.clone()
+        };
         let mut out = String::new();
         if !self.scope.is_empty() {
             out.push_str(&format!("{} {}\n", s.bold("Scope:"), self.scope.join(", ")));
         }
         if self.changed.is_empty() {
-            out.push_str(&format!("No item changed from {} to {head}.\n", self.base));
+            out.push_str(&format!("No item changed from {base} to {head}.\n"));
             for n in &self.notes {
                 out.push_str(&format!("{}\n", s.warn(n)));
             }
@@ -1031,15 +1037,12 @@ impl Text for ImpactResult {
         }
         out.push_str(&format!(
             "{}\n",
-            s.bold(&format!("Changed from {} to {head}", self.base))
+            s.bold(&format!("Changed from {base} to {head}"))
         ));
         for c in &self.changed {
             out.push_str(&changed_line(c, s));
         }
-        out.push_str(&format!(
-            "{}\n",
-            s.bold("Affected, downstream (links away)")
-        ));
+        out.push_str(&format!("{}\n", s.bold("Affected downstream (links away)")));
         if self.affected.is_empty() {
             out.push_str(&format!("  {}\n", s.dim("(none)")));
         }
@@ -1141,7 +1144,7 @@ pub fn log_empty_text(for_item: bool, s: &Styles) -> String {
 }
 
 /// The start of a log: the item with whether it has uncommitted changes, or the scope
-/// and the items changed and not committed yet.
+/// and the items with uncommitted changes.
 pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
     let mut out = String::new();
     if let Some(item) = &start.item {
@@ -1163,7 +1166,7 @@ pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
         ));
     }
     if !start.working_tree.is_empty() {
-        out.push_str(&format!("{}\n", s.warn("uncommitted")));
+        out.push_str(&format!("{}\n", s.warn("uncommitted changes")));
         for c in &start.working_tree {
             out.push_str(&changed_line(c, s));
         }

@@ -11,12 +11,12 @@ use tyr_core::model::WebLink;
 
 use std::collections::HashSet;
 
-use super::audit::{self, Audit};
+use super::check::{self, Check};
 use super::diff::{DiffView, Versions};
 use super::document::{DocView, Laid, OutlineRow, Shown};
 use super::fuzzy;
+use super::impact::Impact;
 use super::log::{History, Subject};
-use super::review::Review;
 use super::tree::Tree;
 use tyr_core::api::create::CreateArgs;
 use tyr_core::api::link::LinkArgs;
@@ -26,14 +26,14 @@ use tyr_core::graph::{ItemRef, item_key};
 use tyr_core::model::{Direction, FieldKind};
 use tyr_core::query::Query;
 
-/// Why there is no Review.
+/// Why there is no Impact.
 const NO_VCS: &str =
-    "Review needs version control: add `vcs: git` to the model to compare versions";
+    "Impact needs version control: add `vcs: git` to the model to compare versions";
 /// Why there is no log, nor diff.
 const NO_LOG: &str = "Log needs version control: add `vcs: git` to the model to see the history";
 
 /// The title of the base picker.
-const BASE_TITLE: &str = "Review the changes since";
+const BASE_TITLE: &str = "Impact: changes since";
 /// The base picker's value for typing a version.
 const TYPE_BASE: &str = "\u{1}type";
 /// The most commits the base picker lists.
@@ -56,9 +56,9 @@ pub enum Perspective {
     /// One file read as a document, its items marked, with an outline.
     Document,
     /// What `tyr check` finds: errors, gaps in coverage, warnings.
-    Audit,
-    /// What changed since a base version and what to look at again (with version control).
-    Review,
+    Check,
+    /// What changed since a base version and what it affects downstream (with version control).
+    Impact,
     /// The commits, the one selected and what changed (with version control).
     Log,
 }
@@ -68,7 +68,7 @@ pub enum Perspective {
 pub enum Quick {
     /// Items with a problem check finds.
     Problems,
-    /// Items added or modified since the Review's base.
+    /// Items added or modified since Impact's base.
     Changed,
     /// Items with suspect or unreviewed links (with `review: true` in the model).
     ToReview,
@@ -213,8 +213,8 @@ pub enum WizardKind {
     Unlink,
     /// Mark the focused item obsolete, or bring it back.
     Obsolete,
-    /// The version the Review compares with.
-    ReviewBase,
+    /// The version the Impact compares with.
+    ImpactBase,
 }
 
 /// One entry of the actions menu.
@@ -263,7 +263,7 @@ pub enum Mode {
     Actions(ActionsMenu),
     /// The quick filters of the tree, and the way to a query.
     QuickFilter(Picker),
-    /// The versions the Review can compare with, from the log (empty while it is read).
+    /// The versions the Impact can compare with, from the log (empty while it is read).
     BasePicker(Picker),
     /// The focused item's links, to open one.
     LinkPicker(Picker),
@@ -348,11 +348,11 @@ pub struct App {
     /// What the left pane shows.
     pub perspective: Perspective,
     /// What `tyr check` finds, computed again after every rescan.
-    pub audit: Audit,
-    /// The selected row of the Audit pane.
-    pub audit_sel: usize,
+    pub check: Check,
+    /// The selected row of the Check pane.
+    pub check_sel: usize,
     /// What changed since a base version; only with version control.
-    pub review: Option<Review>,
+    pub impact: Option<Impact>,
     /// A filter of the tree chosen from the quick filters, instead of a query.
     pub quick: Option<Quick>,
     /// The files the project was read from, with when they last changed (see
@@ -436,9 +436,9 @@ impl App {
             mouse: true,
             hits: std::cell::RefCell::new(Hits::default()),
             perspective: Perspective::Browse,
-            audit: Audit::default(),
-            audit_sel: 0,
-            review: None,
+            check: Check::default(),
+            check_sel: 0,
+            impact: None,
             quick: None,
             disk: Vec::new(),
             text_max: std::cell::Cell::new(0),
@@ -449,9 +449,9 @@ impl App {
             hist: None,
         };
         app.tree.rebuild(&app.ws);
-        app.audit = Audit::compute(&app.ws);
+        app.check = Check::compute(&app.ws);
         if app.has_vcs() {
-            app.review = Some(Review::compute(&app.ws, None, &[]));
+            app.impact = Some(Impact::compute(&app.ws, None, &[]));
         }
         app.disk = app.disk_state();
         if let Some(f) = focus {
@@ -580,21 +580,21 @@ impl App {
             self.status = format!("filter removed: {e}");
         }
         self.tree.rebuild(&self.ws);
-        self.audit = Audit::compute(&self.ws);
+        self.check = Check::compute(&self.ws);
         // The model may have gained or lost its version control since the last scan.
-        self.review = self.has_vcs().then(|| {
-            let old = self.review.as_ref();
+        self.impact = self.has_vcs().then(|| {
+            let old = self.impact.as_ref();
             let base = old.and_then(|r| r.base.clone());
-            let mut r = Review::compute(&self.ws, base, &self.scope_paths);
+            let mut r = Impact::compute(&self.ws, base, &self.scope_paths);
             // Keep the selection where it was, when that is still an item.
             if let Some(sel) = old.map(|o| o.selected)
-                && matches!(r.rows.get(sel), Some(super::review::Row::Item { .. }))
+                && matches!(r.rows.get(sel), Some(super::impact::Row::Item { .. }))
             {
                 r.selected = sel;
             }
             r
         });
-        if self.review.is_none() && self.perspective == Perspective::Review {
+        if self.impact.is_none() && self.perspective == Perspective::Impact {
             self.perspective = Perspective::Browse;
         }
         // The log and the diff are read again; without version control there are none.
@@ -608,8 +608,8 @@ impl App {
             h.diff.loading = true;
         }
         self.disk = self.disk_state();
-        let rows = self.audit.rows();
-        self.audit_sel = Self::problem_row(&rows, self.audit_sel, false).unwrap_or(0);
+        let rows = self.check.rows();
+        self.check_sel = Self::problem_row(&rows, self.check_sel, false).unwrap_or(0);
         if let Some(d) = &mut self.doc
             && let Err(e) = d.reopen(&self.ws)
         {
@@ -784,8 +784,8 @@ impl App {
         if self.pane == Pane::Tree && self.tree.visible {
             let used = match self.perspective {
                 Perspective::Browse => self.tree_key(key),
-                Perspective::Audit => self.audit_key(key),
-                Perspective::Review => match self.review_key(key) {
+                Perspective::Check => self.check_key(key),
+                Perspective::Impact => match self.impact_key(key) {
                     Some(action) => return action,
                     None => false,
                 },
@@ -870,8 +870,8 @@ impl App {
             }
             KeyCode::Char('1') => return self.set_perspective(Perspective::Browse),
             KeyCode::Char('2') => return self.set_perspective(Perspective::Document),
-            KeyCode::Char('3') => return self.set_perspective(Perspective::Audit),
-            KeyCode::Char('4') => return self.set_perspective(Perspective::Review),
+            KeyCode::Char('3') => return self.set_perspective(Perspective::Check),
+            KeyCode::Char('4') => return self.set_perspective(Perspective::Impact),
             KeyCode::Char('5') => {
                 if self.perspective != Perspective::Log {
                     return self.set_perspective(Perspective::Log);
@@ -1424,7 +1424,7 @@ impl App {
 
     /// Show `p` in the left pane, and make it the active pane.
     pub fn set_perspective(&mut self, p: Perspective) -> Action {
-        if p == Perspective::Review && self.review.is_none() {
+        if p == Perspective::Impact && self.impact.is_none() {
             self.status = NO_VCS.into();
             return Action::None;
         }
@@ -1449,37 +1449,37 @@ impl App {
                     self.tree.reveal(&self.ws, f);
                 }
             }
-            Perspective::Review => {
-                if let Some(r) = &self.review
+            Perspective::Impact => {
+                if let Some(r) = &self.impact
                     && let Some(e) = &r.error
                 {
                     self.status = e.clone();
                 }
-                self.follow_review();
+                self.follow_impact();
             }
-            Perspective::Audit => {
-                if self.audit.problems.is_empty() {
+            Perspective::Check => {
+                if self.check.problems.is_empty() {
                     self.status = "no problems: check finds nothing".into();
                 }
-                let rows = self.audit.rows();
-                self.audit_sel = Self::problem_row(&rows, self.audit_sel, true).unwrap_or(0);
-                self.follow_audit();
+                let rows = self.check.rows();
+                self.check_sel = Self::problem_row(&rows, self.check_sel, true).unwrap_or(0);
+                self.follow_check();
             }
             Perspective::Log => {}
         }
         Action::None
     }
 
-    /// Keys of the Audit pane. Returns false for keys it does not use.
-    fn audit_key(&mut self, key: KeyEvent) -> bool {
-        let rows = self.audit.rows();
+    /// Keys of the Check pane. Returns false for keys it does not use.
+    fn check_key(&mut self, key: KeyEvent) -> bool {
+        let rows = self.check.rows();
         let last = rows.len().saturating_sub(1);
         // Headings are passed over: the selection is always on a problem.
         let (to, down) = match key.code {
-            KeyCode::Up | KeyCode::Char('k') => (self.audit_sel.saturating_sub(1), false),
-            KeyCode::Down | KeyCode::Char('j') => ((self.audit_sel + 1).min(last), true),
-            KeyCode::PageUp => (self.audit_sel.saturating_sub(10), false),
-            KeyCode::PageDown => ((self.audit_sel + 10).min(last), true),
+            KeyCode::Up | KeyCode::Char('k') => (self.check_sel.saturating_sub(1), false),
+            KeyCode::Down | KeyCode::Char('j') => ((self.check_sel + 1).min(last), true),
+            KeyCode::PageUp => (self.check_sel.saturating_sub(10), false),
+            KeyCode::PageDown => ((self.check_sel + 10).min(last), true),
             KeyCode::Home | KeyCode::Char('g') => (0, true),
             KeyCode::End | KeyCode::Char('G') => (last, false),
             // To the item's links, to fix what is missing.
@@ -1489,17 +1489,17 @@ impl App {
             }
             _ => return false,
         };
-        self.audit_sel = Self::problem_row(&rows, to, down).unwrap_or(self.audit_sel);
-        self.follow_audit();
+        self.check_sel = Self::problem_row(&rows, to, down).unwrap_or(self.check_sel);
+        self.follow_check();
         true
     }
 
     /// The problem row at `k`, else the nearest one in the direction moved, else the other.
-    fn problem_row(rows: &[audit::Row], k: usize, down: bool) -> Option<usize> {
-        let forward = (k..rows.len()).find(|&r| Audit::is_problem(rows, r));
+    fn problem_row(rows: &[check::Row], k: usize, down: bool) -> Option<usize> {
+        let forward = (k..rows.len()).find(|&r| Check::is_problem(rows, r));
         let back = (0..=k.min(rows.len().saturating_sub(1)))
             .rev()
-            .find(|&r| Audit::is_problem(rows, r));
+            .find(|&r| Check::is_problem(rows, r));
         if down {
             forward.or(back)
         } else {
@@ -1512,9 +1512,9 @@ impl App {
         self.ws.project().model.vcs.is_some()
     }
 
-    /// Keys of the Review pane: `None` for keys it does not use, else what to do.
-    fn review_key(&mut self, key: KeyEvent) -> Option<Action> {
-        let r = self.review.as_mut()?;
+    /// Keys of the Impact pane: `None` for keys it does not use, else what to do.
+    fn impact_key(&mut self, key: KeyEvent) -> Option<Action> {
+        let r = self.impact.as_mut()?;
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => r.step(-1),
             KeyCode::Down | KeyCode::Char('j') => r.step(1),
@@ -1558,11 +1558,11 @@ impl App {
             }
             _ => return None,
         }
-        self.follow_review();
+        self.follow_impact();
         Some(Action::None)
     }
 
-    /// The versions the Review can compare with: the last commit, the commits that changed
+    /// The versions the Impact can compare with: the last commit, the commits that changed
     /// items in its scope (newest first), and a way to type one; the current one marked
     /// and selected.
     fn base_options(&self) -> tyr_core::Result<Picker> {
@@ -1574,7 +1574,7 @@ impl App {
                 ..Default::default()
             },
         )?;
-        let base = self.review.as_ref().and_then(|r| r.base.clone());
+        let base = self.impact.as_ref().and_then(|r| r.base.clone());
         let is_base = |id: &str| match &base {
             None => id.is_empty(),
             Some(b) => !id.is_empty() && (id.starts_with(b.as_str()) || b.starts_with(id)),
@@ -1626,7 +1626,7 @@ impl App {
             return;
         }
         let base = Some(value.to_string()).filter(|v| !v.is_empty());
-        self.status = match self.set_review_base(base) {
+        self.status = match self.set_impact_base(base) {
             Ok(msg) => msg,
             Err(e) => format!("error: {e:#}"),
         };
@@ -1635,14 +1635,14 @@ impl App {
     /// Ask for a version to compare with, typed in.
     fn type_base(&mut self) {
         let w = Wizard {
-            kind: WizardKind::ReviewBase,
+            kind: WizardKind::ImpactBase,
             origin: String::new(),
             answers: Vec::new(),
             prompt: Prompt::Input(Input {
-                title: "Review the changes since".into(),
+                title: "Impact: changes since".into(),
                 hint: "a branch, tag or commit; empty: the last commit".into(),
                 value: self
-                    .review
+                    .impact
                     .as_ref()
                     .and_then(|r| r.base.clone())
                     .unwrap_or_default(),
@@ -1651,16 +1651,16 @@ impl App {
         self.mode = Mode::Wizard(w);
     }
 
-    /// Compare the Review with `base` (the last commit when `None`). On failure the
-    /// Review stays as it was.
-    fn set_review_base(&mut self, base: Option<String>) -> Result<String> {
-        let r = Review::compute(&self.ws, base.clone(), &self.scope_paths);
+    /// Compare the Impact with `base` (the last commit when `None`). On failure the
+    /// Impact stays as it was.
+    fn set_impact_base(&mut self, base: Option<String>) -> Result<String> {
+        let r = Impact::compute(&self.ws, base.clone(), &self.scope_paths);
         if let Some(e) = &r.error {
             anyhow::bail!("{e}");
         }
         let n = r.changes();
-        self.review = Some(r);
-        self.follow_review();
+        self.impact = Some(r);
+        self.follow_impact();
         Ok(format!(
             "{n} item{} changed since {}",
             if n == 1 { "" } else { "s" },
@@ -1668,9 +1668,9 @@ impl App {
         ))
     }
 
-    /// Focus the item of the selected Review row, when the project has it.
-    fn follow_review(&mut self) {
-        if let Some((_, Some(i))) = self.review.as_ref().and_then(|r| r.current())
+    /// Focus the item of the selected Impact row, when the project has it.
+    fn follow_impact(&mut self) {
+        if let Some((_, Some(i))) = self.impact.as_ref().and_then(|r| r.current())
             && self.focus != Some(ItemRef::local(i))
         {
             self.focus_only(ItemRef::local(i), false);
@@ -1712,11 +1712,11 @@ impl App {
         true
     }
 
-    /// Focus the item of the selected Audit row, when it has one.
-    fn follow_audit(&mut self) {
-        let rows = self.audit.rows();
-        if let Some(audit::Row::Problem(k)) = rows.get(self.audit_sel)
-            && let Some(i) = self.audit.problems[*k].item
+    /// Focus the item of the selected Check row, when it has one.
+    fn follow_check(&mut self) {
+        let rows = self.check.rows();
+        if let Some(check::Row::Problem(k)) = rows.get(self.check_sel)
+            && let Some(i) = self.check.problems[*k].item
             && self.focus != Some(ItemRef::local(i))
         {
             self.focus_only(ItemRef::local(i), false);
@@ -2199,18 +2199,18 @@ impl App {
                     }
                 }
             }
-            Perspective::Audit => {
-                if Audit::is_problem(&self.audit.rows(), row) {
-                    self.audit_sel = row;
-                    self.follow_audit();
+            Perspective::Check => {
+                if Check::is_problem(&self.check.rows(), row) {
+                    self.check_sel = row;
+                    self.follow_check();
                 }
             }
-            Perspective::Review => {
-                if let Some(r) = &mut self.review
-                    && matches!(r.rows.get(row), Some(super::review::Row::Item { .. }))
+            Perspective::Impact => {
+                if let Some(r) = &mut self.impact
+                    && matches!(r.rows.get(row), Some(super::impact::Row::Item { .. }))
                 {
                     r.selected = row;
-                    self.follow_review();
+                    self.follow_impact();
                 }
             }
             Perspective::Document => {
@@ -2503,7 +2503,7 @@ impl App {
             KeyCode::End | KeyCode::Char('G') => self.tree.last(),
             KeyCode::Right | KeyCode::Char('l') => self.tree.right(ws),
             KeyCode::Left | KeyCode::Char('h') => self.tree.left(ws),
-            // To the item's links, as in Audit and Review; a folder row has none: it folds.
+            // To the item's links, as in Check and Impact; a folder row has none: it folds.
             KeyCode::Enter => match self.tree.selected().and_then(|r| r.item()) {
                 Some(_) => {
                     self.pane = Pane::Lists;
@@ -2602,7 +2602,7 @@ impl App {
             options.push(opt("Remove the filter".into(), "remove".into()));
         }
         let problems = (0..p.items.len())
-            .filter(|&i| self.audit.mark(i).is_some())
+            .filter(|&i| self.check.mark(i).is_some())
             .count();
         if problems > 0 {
             options.push(opt(
@@ -2618,7 +2618,7 @@ impl App {
                 options.push(opt(format!("Links to review ({n})"), "review".into()));
             }
         }
-        if let Some(r) = &self.review
+        if let Some(r) = &self.impact
             && !r.changed.is_empty()
         {
             options.push(opt(
@@ -2715,7 +2715,7 @@ impl App {
             Some(Quick::ToReview) => Some("links to review".into()),
             Some(Quick::Changed) => Some(format!(
                 "changed since {}",
-                self.review
+                self.impact
                     .as_ref()
                     .and_then(|r| r.base.clone())
                     .unwrap_or_else(|| "the last commit".into())
@@ -2776,12 +2776,12 @@ impl App {
             }
         }
         match self.quick {
-            Some(Quick::Problems) => found.retain(|&i| self.audit.mark(i).is_some()),
+            Some(Quick::Problems) => found.retain(|&i| self.check.mark(i).is_some()),
             Some(Quick::ToReview) => {
                 found.retain(|&i| self.link_reviews(ItemRef::local(i)) != (0, 0))
             }
             Some(Quick::Changed) => {
-                let changed = self.review.as_ref().map(|r| &r.changed);
+                let changed = self.impact.as_ref().map(|r| &r.changed);
                 found.retain(|&i| changed.is_some_and(|c| c.contains(&p.items[i].id)));
             }
             None => {}
@@ -2794,8 +2794,8 @@ impl App {
     pub fn set_scope(&mut self, paths: &[String]) -> Result<()> {
         self.scope = Scope::resolve(&self.ws, paths)?;
         self.scope_paths = paths.to_vec();
-        if let Some(r) = &self.review {
-            self.review = Some(Review::compute(&self.ws, r.base.clone(), paths));
+        if let Some(r) = &self.impact {
+            self.impact = Some(Impact::compute(&self.ws, r.base.clone(), paths));
         }
         self.refilter().map_err(|e| anyhow::anyhow!(e))?;
         // The item the TUI was started on stays focused: selected in the tree when the
@@ -3386,7 +3386,7 @@ impl App {
                 }
                 Ok(None)
             }
-            WizardKind::ReviewBase => Ok(None),
+            WizardKind::ImpactBase => Ok(None),
             WizardKind::Obsolete => {
                 let o = self
                     .origin(w)
@@ -3652,9 +3652,9 @@ impl App {
                     (true, n) => format!("{name} is obsolete; {n} active items still link to it"),
                 });
             }
-            WizardKind::ReviewBase => {
+            WizardKind::ImpactBase => {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());
-                return self.set_review_base(base);
+                return self.set_impact_base(base);
             }
             _ => {}
         }
@@ -3682,7 +3682,7 @@ impl App {
             WizardKind::SetField
             | WizardKind::Unlink
             | WizardKind::Obsolete
-            | WizardKind::ReviewBase => {
+            | WizardKind::ImpactBase => {
                 unreachable!("handled above")
             }
             WizardKind::Child | WizardKind::Sibling => {

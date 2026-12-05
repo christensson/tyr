@@ -26,7 +26,7 @@ pub enum Subject {
 
 #[derive(Debug, Clone)]
 pub struct Row {
-    /// `None` for the changes not committed yet.
+    /// `None` for the uncommitted changes.
     pub commit: Option<Commit>,
     /// The items the commit changed (project log only).
     pub changed: Vec<ChangedItem>,
@@ -50,7 +50,7 @@ pub struct LogView {
     pub loading: bool,
     /// A row marked as the other version to compare with the selected one.
     pub mark: Option<usize>,
-    /// A version to compare with that is not one of the rows (the Review's base, or
+    /// A version to compare with that is not one of the rows (Impact's base, or
     /// `tyr diff --base`): it acts as the mark.
     pub pinned: Option<String>,
 }
@@ -236,7 +236,7 @@ pub struct History {
     /// Why the last comparison failed.
     pub error: Option<String>,
     /// The mark (or pinned version) was set when the Log opened, by what opened it (the
-    /// Review's base, `tyr diff --base`), not by the user: esc leaves instead of
+    /// Impact's base, `tyr diff --base`), not by the user: esc leaves instead of
     /// removing it.
     pub mark_given: bool,
 }

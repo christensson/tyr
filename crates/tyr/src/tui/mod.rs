@@ -1,14 +1,14 @@
 //! `tyr tui`: browse items and walk their links.
 
 pub mod app;
-pub mod audit;
+pub mod check;
 pub mod diff;
 pub mod document;
 pub mod fuzzy;
+pub mod impact;
 pub mod log;
 pub mod markdown;
 pub mod mddiff;
-pub mod review;
 pub mod tree;
 pub mod ui;
 pub mod view;
@@ -378,7 +378,7 @@ mod tests {
             );
         }
         let s = screen(&app, 140, 30);
-        assert!(s.contains("3 Audit") && !s.contains("5 Log"), "{s}");
+        assert!(s.contains("3 Check") && !s.contains("5 Log"), "{s}");
         let Some((_d, mut app)) = with_history() else {
             return;
         };
@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(app.perspective, Perspective::Log);
         assert_eq!(log_rows(&app), ["uncommitted 0", "Second 0", "First 0"]);
         let s = screen(&app, 140, 36);
-        assert!(s.contains("4 Review (1)") && s.contains("5 Log"), "{s}");
+        assert!(s.contains("4 Impact (1)") && s.contains("5 Log"), "{s}");
         assert!(
             s.contains("Log of SYS-BRK-1") && s.contains("m: all items"),
             "{s}"
@@ -923,8 +923,8 @@ mod tests {
     /// Choosing the versions in the log: the selected commit's change; a marked version
     /// compared with the selected one, the older as base, as either moves; the mark moved
     /// with J and K and shift+arrows; the mark removed with space and esc; marking in the
-    /// log of all items; a version that is not in the log (the Review's base, `tyr diff
-    /// --base`) kept as the old version; the Review's d opening the Log.
+    /// log of all items; a version that is not in the log (Impact's base, `tyr diff
+    /// --base`) kept as the old version; Impact's d opening the Log.
     /// <tyr-link type="verifies" target="495db402-f27f-4187-9e2b-09ca68984f35"/>
     /// </tyr-item>
     #[test]
@@ -1062,14 +1062,14 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.perspective, Perspective::Browse);
 
-        // The Review's d: what changed in the item, in the Log.
+        // Impact's d: what changed in the item, in the Log.
         press(&mut app, KeyCode::Char('4'));
-        assert_eq!(app.perspective, Perspective::Review);
+        assert_eq!(app.perspective, Perspective::Impact);
         press(&mut app, KeyCode::Char('d'));
         assert_eq!(app.perspective, Perspective::Log);
         assert_eq!(versions(&app), Versions::WorkingTree);
         press(&mut app, KeyCode::Esc);
-        assert_eq!(app.perspective, Perspective::Review);
+        assert_eq!(app.perspective, Perspective::Impact);
 
         // Started with versions (`tyr diff ITEM --tui --commit`), they are selected.
         app.perspective = Perspective::Browse;
@@ -1646,7 +1646,7 @@ mod tests {
     }
 
     /// <tyr-item id="96e09844-92fe-44e5-92a1-b08bd4748b64" type="unittest">
-    /// Perspectives and Audit: the header tabs and counts; 3 shows what check finds in
+    /// Perspectives and Check: the header tabs and counts; 3 shows what check finds in
     /// groups with counts, the selection passing over headings and focusing each problem's
     /// item, enter going on to its links, 1 back to the tree; ✗ and ! beside items in the
     /// tree and the lists; the focused item's problems and the missing link in the pane of
@@ -1655,18 +1655,18 @@ mod tests {
     /// <tyr-link type="verifies" target="6ff5e026-7d12-4328-9048-2c4f23fbe234"/>
     /// </tyr-item>
     #[test]
-    fn audit_perspective() {
+    fn check_perspective() {
         use super::app::Perspective;
-        use super::audit::{Kind, Row};
+        use super::check::{Kind, Row};
         let (d, mut app) = broken();
         let head = screen(&app, 160, 30).lines().next().unwrap().to_string();
         assert!(
-            head.contains("1 Browse") && head.contains("3 Audit (2)"),
+            head.contains("1 Browse") && head.contains("3 Check (2)"),
             "{head}"
         );
         assert!(head.contains("1 error") && head.contains("1 gap"), "{head}");
         assert_eq!(
-            (app.audit.count(Kind::Error), app.audit.count(Kind::Gap)),
+            (app.check.count(Kind::Error), app.check.count(Kind::Gap)),
             (1, 1)
         );
 
@@ -1677,19 +1677,19 @@ mod tests {
         assert!(line(&s, "SYS-BRK-2 Brake light").contains('✗'), "{s}");
         assert!(!line(&s, "SYS-BRK-1 Brake on").contains('✗'), "{s}");
 
-        // Audit: headings with counts; the selection starts on the first problem.
+        // Check: headings with counts; the selection starts on the first problem.
         app.handle_key(key(KeyCode::Char('3')));
-        assert_eq!(app.perspective, Perspective::Audit);
+        assert_eq!(app.perspective, Perspective::Check);
         assert_eq!(app.pane, Pane::Tree);
-        let rows = app.audit.rows();
+        let rows = app.check.rows();
         assert!(matches!(&rows[0], Row::Group { label, count: 1 } if label == "Errors"));
         assert!(
             matches!(&rows[2], Row::Group { label, count: 1 } if label.starts_with("Gaps: needs at least one incoming 'verifies'"))
         );
-        assert_eq!(app.audit_sel, 1);
+        assert_eq!(app.check_sel, 1);
         assert_eq!(focused_key(&app), "SYS-BRK-2");
         let s = screen(&app, 160, 30);
-        assert!(s.contains("Audit: what check finds"), "{s}");
+        assert!(s.contains("Check: what tyr check finds"), "{s}");
         assert!(s.contains("field 'status'"), "{s}");
         assert!(
             s.contains("✗ field 'status': 'maybe'"),
@@ -1697,15 +1697,15 @@ mod tests {
         );
         // Down passes over the heading to the gap; its missing link shows downstream.
         app.handle_key(key(KeyCode::Down));
-        assert_eq!(app.audit_sel, 3);
+        assert_eq!(app.check_sel, 3);
         assert_eq!(focused_key(&app), "SW-BRK-2");
         let s = screen(&app, 160, 30);
         assert!(s.contains("! missing: verifies from test"), "{s}");
         assert!(line(&s, "Downstream (0)").contains("Downstream"), "{s}");
         app.handle_key(key(KeyCode::Down));
-        assert_eq!(app.audit_sel, 3, "the last problem");
+        assert_eq!(app.check_sel, 3, "the last problem");
         app.handle_key(key(KeyCode::Home));
-        assert_eq!(app.audit_sel, 1);
+        assert_eq!(app.check_sel, 1);
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.pane, Pane::Lists);
         // The lists mark the item with the error.
@@ -1719,13 +1719,13 @@ mod tests {
             .replace("status=\"maybe\"", "status=\"review\"");
         std::fs::write(&sys, text).unwrap();
         app.handle_key(key(KeyCode::Char('r')));
-        assert_eq!(app.audit.count(Kind::Error), 0);
+        assert_eq!(app.check.count(Kind::Error), 0);
         assert!(
             screen(&app, 160, 30)
                 .lines()
                 .next()
                 .unwrap()
-                .contains("3 Audit (1)")
+                .contains("3 Check (1)")
         );
         app.handle_key(key(KeyCode::Char('1')));
         assert_eq!(app.perspective, Perspective::Browse);
@@ -1746,23 +1746,23 @@ mod tests {
     }
 
     /// <tyr-item id="e57c656d-9b42-465f-a7e6-7f60de51afb5" type="unittest">
-    /// Review, only with version control: without it there is no tab and 4 says why;
-    /// with it the tab counts the changed items, the pane lists them and those to review
-    /// again, the selection focuses each item, d shows its diff since the base, b picks
+    /// Impact, only with version control: without it there is no tab and 4 says why;
+    /// with it the tab counts the changed items, the pane lists them and the items affected
+    /// downstream, the selection focuses each item, d shows its diff since the base, b picks
     /// another base from the log (the current one marked, filtered as typed) or lets one
     /// be typed, changed items are marked ~; with no commit yet it says so.
     /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"/>
     /// </tyr-item>
     #[test]
-    fn review_perspective() {
+    fn impact_perspective() {
         use super::app::Perspective;
         use super::diff::Versions;
         // Without version control.
         let (_d, mut app) = example();
-        assert!(app.review.is_none());
+        assert!(app.impact.is_none());
         let s = screen(&app, 160, 30);
-        assert!(!s.lines().next().unwrap().contains("Review"), "{s}");
-        assert!(!footer(&app, 200, 30).contains("4 review"));
+        assert!(!s.lines().next().unwrap().contains("Impact"), "{s}");
+        assert!(!footer(&app, 200, 30).contains("4 impact"));
         app.handle_key(key(KeyCode::Char('4')));
         assert_eq!(app.perspective, Perspective::Browse);
         assert!(
@@ -1776,18 +1776,18 @@ mod tests {
             return;
         };
         let head = screen(&app, 160, 30).lines().next().unwrap().to_string();
-        assert!(head.contains("4 Review (1)"), "{head}");
-        assert!(footer(&app, 200, 30).contains("4 review"));
+        assert!(head.contains("4 Impact (1)"), "{head}");
+        assert!(footer(&app, 200, 30).contains("4 impact"));
         app.handle_key(key(KeyCode::Char('4')));
-        assert_eq!(app.perspective, Perspective::Review);
+        assert_eq!(app.perspective, Perspective::Impact);
         assert_eq!(focused_key(&app), "SYS-BRK-1");
         let s = screen(&app, 160, 30);
         assert!(
-            s.contains("Review: changes since the last commit (b)"),
+            s.contains("Impact: changes since the last commit (b)"),
             "{s}"
         );
         assert!(
-            s.contains("Modified") && s.contains("To review again"),
+            s.contains("Modified") && s.contains("Affected downstream"),
             "{s}"
         );
         assert!(s.contains("via SYS-BRK-1 (refines)"), "{s}");
@@ -1803,7 +1803,7 @@ mod tests {
         app.load();
         assert_eq!(diff_of(&app).versions, Versions::WorkingTree);
         app.handle_key(key(KeyCode::Esc));
-        assert_eq!(app.perspective, Perspective::Review, "back where it was");
+        assert_eq!(app.perspective, Perspective::Impact, "back where it was");
 
         // b: the versions from the log, the current one marked and selected.
         let base_picker = |app: &mut App| {
@@ -1828,7 +1828,7 @@ mod tests {
         let first = p.options[2].value.clone();
         assert_eq!(first.len(), 8);
         let s = screen(&app, 160, 30);
-        assert!(s.contains("Review the changes since (4/4)"), "{s}");
+        assert!(s.contains("Impact: changes since (4/4)"), "{s}");
         // Since the first commit, both commits' changes count.
         typed(&mut app, "First");
         app.handle_key(key(KeyCode::Enter));
@@ -1958,7 +1958,7 @@ mod tests {
         app.handle_key(key(KeyCode::Char('x')));
         assert!(app.files_changed());
         assert_eq!(app.status, "files changed on disk: rescanned");
-        assert_eq!(app.audit.count(super::audit::Kind::Error), 0);
+        assert_eq!(app.check.count(super::check::Kind::Error), 0);
         assert!(!app.files_changed(), "once");
 
         // With version control, items changed can be picked.
@@ -2040,9 +2040,9 @@ mod tests {
         // A tab.
         screen(&app, 160, 30);
         let tab = app.hits.borrow().tabs[2];
-        assert_eq!(tab.1, Perspective::Audit);
+        assert_eq!(tab.1, Perspective::Check);
         app.handle_mouse(click(tab.0.x + 1, tab.0.y));
-        assert_eq!(app.perspective, Perspective::Audit);
+        assert_eq!(app.perspective, Perspective::Check);
         app.handle_key(key(KeyCode::Char('1')));
         // The wheel over the text.
         app.focus_key_for_test("SW-BRK-1");
@@ -2257,7 +2257,7 @@ mod tests {
     /// <tyr-item id="4c2a3094-2382-4f12-91f3-c1fd664261d4" type="unittest">
     /// Where left and right go is visible: arrows in the list titles in both layouts, the
     /// inactive list's selection marked, the targets named in the footer. A walk from the
-    /// Audit pane moves the keys to the lists, Tab returns with its selection kept, and
+    /// Check pane moves the keys to the lists, Tab returns with its selection kept, and
     /// Enter in the tree goes to the item's links; in the diff, left and right step
     /// versions.
     /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"/>
@@ -2293,14 +2293,14 @@ mod tests {
         // Too narrow for the targets: the keys only.
         assert!(!footer(&app, 60, 20).contains("→ "));
 
-        // Enter in the tree goes to the links; a walk from Audit moves the keys there.
+        // Enter in the tree goes to the links; a walk from Check moves the keys there.
         app.pane = Pane::Tree;
         app.tree.visible = true;
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.pane, Pane::Lists);
         let (_e, mut app) = broken();
         app.handle_key(key(KeyCode::Char('3')));
-        let sel = app.audit_sel;
+        let sel = app.check_sel;
         assert_eq!(focused_key(&app), "SYS-BRK-2");
         app.handle_key(key(KeyCode::Right));
         assert_eq!(focused_key(&app), "SW-BRK-2");
@@ -2308,8 +2308,8 @@ mod tests {
         app.handle_key(key(KeyCode::BackTab));
         app.handle_key(key(KeyCode::BackTab));
         assert_eq!(app.pane, Pane::Tree);
-        assert_eq!(app.perspective, Perspective::Audit);
-        assert_eq!(app.audit_sel, sel, "the problem stays selected");
+        assert_eq!(app.perspective, Perspective::Check);
+        assert_eq!(app.check_sel, sel, "the problem stays selected");
     }
 
     /// <tyr-item id="e161c5ba-7ffa-4bc0-8f03-9e511454f025" type="unittest">
@@ -3030,7 +3030,7 @@ mod tests {
     /// The Document perspective shares the focus: `2` opens the file of the item focused in
     /// Browse and scrolls it into view, selected, with its layout's fields in the margins
     /// and no tag; the item selected in the document is the focus in Browse (selected in
-    /// the tree) and in Audit, and back in Document.
+    /// the tree) and in Check, and back in Document.
     /// <tyr-link type="verifies" target="4d106c83-307a-4953-b54e-bcde1ed145cc"/>
     /// </tyr-item>
     #[test]
@@ -3057,7 +3057,7 @@ mod tests {
         assert_eq!(app.perspective, Perspective::Browse);
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         assert_eq!(app.tree.selected().and_then(|r| r.item()), app.focus);
-        // Through Audit and back.
+        // Through Check and back.
         press(&mut app, KeyCode::Char('3'));
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         press(&mut app, KeyCode::Char('2'));
@@ -3541,7 +3541,7 @@ mod tests {
         // P only says so, and leaves the view as it is.
         app.handle_key(key(KeyCode::Char('3')));
         app.handle_key(key(KeyCode::Char('P')));
-        assert_eq!(app.perspective, super::app::Perspective::Audit);
+        assert_eq!(app.perspective, super::app::Perspective::Check);
         assert!(
             app.status.contains("no external projects"),
             "{}",

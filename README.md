@@ -23,7 +23,7 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
   (`check`, `stats`), [queries](#queries), the next free key for new items.
 - **Change impact and history** (with git): [`impact`, `log -p` and `diff`](#version-control),
   by field, link and word.
-- **A terminal UI:** [Browse, Audit, Review and Document](#terminal-ui) perspectives, an actions menu,
+- **A terminal UI:** [Browse, Document, Check, Impact and Log](#terminal-ui) perspectives, an actions menu,
   links that open in your browser, mouse and keyboard.
 - **Several projects:** [link into another tyr project](#several-projects), in the same
   repository or another one, with git worktrees and several agents at once.
@@ -444,7 +444,7 @@ entry starts with the command's summary from the help.
 |---|---|
 | `tyr log [ITEM \| PATH…] [-n N] [-p] [--tui]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. `--tui` opens the log in the terminal UI's Log perspective. |
 | `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value (a multiple field as the values gained and lost: `~ market: +uk -eu`), links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI's Log perspective, the versions given selected in the log. |
-| `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and what depends on them: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first; changes in external projects count, with the items here that link to them. What to review after a change. |
+| `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and the items they affect: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first; changes in external projects count, with the items here that link to them. The items a change may affect. |
 
 **Projects**
 
@@ -595,13 +595,13 @@ stay the same in each, except in the Log, which has panes and keys of its own:
   `Ctrl+↑` `Ctrl+↓` a line, `←` `→` walk to a linked item, opening its document, and `i`
   hides the text outside items. The item selected in the document is the focused item when
   you switch back.
-- **`3` Audit:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
+- **`3` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
   `Enter` goes on to its links to fix it.
-- **`4` Review** (only with `vcs:` in the model): the items added, modified and removed since
-  a version (`b` picks it from a list of commits, or lets you type one; by default the last commit),
-  then the items downstream of them to look at again. `d` shows what changed in the
-  selected item, in the Log.
+- **`4` Impact** (only with `vcs:` in the model): the items added, modified and removed since
+  a version (`b` picks it from a list of commits, or lets you type one; by default the last
+  commit), then the items affected downstream of them, as `tyr impact` lists them. `d` shows
+  what changed in the selected item, in the Log.
 - **`5` Log** (only with `vcs:` in the model): the history and what changed, in
   three panes:
 
@@ -634,13 +634,12 @@ stay the same in each, except in the Log, which has panes and keys of its own:
   running text with the removed words struck through.
 
 The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an
-error, `!` one with a gap or warning and `~` one changed since the Review's version; a
+error, `!` one with a gap or warning and `~` one changed since Impact's base; a
 required link an item lacks is named in the pane where it would be.
 
 `f` filters the tree: by type, by status, items with a problem, items changed, links to
-review, or a CEL query
-you write (the query language of `tyr list`). The TUI notices files changed on disk (by your
-editor, a pull, an agent) and rescans within a few seconds.
+review, or a CEL query you write (the query language of `tyr list`). The TUI notices files
+changed on disk (by your editor, a pull, an agent) and rescans within a few seconds.
 
 **`space`** opens the actions for the focused item: set a field (from its allowed values,
 ticked in a checklist for a multiple field),
@@ -679,12 +678,12 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` `4` `5` | perspective: Browse, Document, Audit, Review and Log (both need `vcs:`) |
+| `1` `2` `3` `4` `5` | perspective: Browse, Document, Check, Impact and Log (the last two need `vcs:`) |
 | `space` | actions for the focused item |
 | `↑` `↓` / `k` `j` | select in the active pane |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
-| `Enter` | walk to the selected item of the active list; in the left pane (tree, Audit, Review): go to the item's links |
+| `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links |
 | `Home` `End` | first / last item of the active list |
 | `Backspace` / `Alt+←` | back to the previous item; `Alt+→` forward again |
 | `/` | fuzzy search over keys, titles and text |

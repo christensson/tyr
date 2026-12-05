@@ -9,7 +9,7 @@ use ratatui::widgets::{
 };
 
 use super::app::{App, Entry, Hits, Mode, Pane, Perspective, Picker, Prompt, Side, Split};
-use super::audit;
+use super::check;
 use super::diff::{self, DiffView, Versions};
 use super::log::{History, Pane as LogPane, Subject};
 use super::tree::RowKind;
@@ -137,28 +137,28 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         Span::raw(" "),
     ];
     // The perspectives, the current one standing out.
-    let problems = app.audit.problems.len();
+    let problems = app.check.problems.len();
     let mut tabs = vec![
         (Perspective::Browse, "1 Browse".to_string()),
         (Perspective::Document, "2 Document".to_string()),
         (
-            Perspective::Audit,
+            Perspective::Check,
             if problems == 0 {
-                "3 Audit".to_string()
+                "3 Check".to_string()
             } else {
-                format!("3 Audit ({problems})")
+                format!("3 Check ({problems})")
             },
         ),
     ];
-    // Review and Log only with version control.
-    if let Some(r) = &app.review {
+    // Impact and Log only with version control.
+    if let Some(r) = &app.impact {
         let n = r.changes();
         tabs.push((
-            Perspective::Review,
+            Perspective::Impact,
             if n == 0 {
-                "4 Review".to_string()
+                "4 Impact".to_string()
             } else {
-                format!("4 Review ({n})")
+                format!("4 Impact ({n})")
             },
         ));
         tabs.push((Perspective::Log, "5 Log".to_string()));
@@ -201,9 +201,9 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         spans.push(Span::styled("mouse off  ", faint));
     }
     // The state of the project: errors and gaps, or that there are none.
-    let errors = app.audit.count(audit::Kind::Error);
-    let gaps = app.audit.count(audit::Kind::Gap);
-    let warnings = app.audit.count(audit::Kind::Warning);
+    let errors = app.check.count(check::Kind::Error);
+    let gaps = app.check.count(check::Kind::Gap);
+    let warnings = app.check.count(check::Kind::Warning);
     if errors + gaps + warnings == 0 {
         spans.push(Span::styled(
             "✓ no problems  ",
@@ -305,13 +305,13 @@ fn mark_span(app: &App, r: tyr_core::graph::ItemRef) -> Option<Span<'static>> {
         return None;
     }
     let bold = |c: Color| Style::new().fg(c).add_modifier(Modifier::BOLD);
-    match app.audit.mark(r.item) {
-        Some(audit::Mark::Error) => Some(Span::styled("✗", bold(Color::Red))),
-        Some(audit::Mark::Gap) => Some(Span::styled("!", bold(Color::Yellow))),
-        // Changed since the Review's base, when there is nothing worse to say.
+    match app.check.mark(r.item) {
+        Some(check::Mark::Error) => Some(Span::styled("✗", bold(Color::Red))),
+        Some(check::Mark::Gap) => Some(Span::styled("!", bold(Color::Yellow))),
+        // Changed since Impact's base, when there is nothing worse to say.
         None => {
             let id = &app.ws.project().items[r.item].id;
-            app.review
+            app.impact
                 .as_ref()
                 .filter(|rv| rv.changed.contains(id))
                 .map(|_| Span::styled("~", bold(ACCENT)))
@@ -427,7 +427,7 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
         .focus
         .filter(|r| r.is_local())
         .map(|r| {
-            app.audit
+            app.check
                 .missing(r.item, side == Side::Up)
                 .map(|m| {
                     Line::styled(
@@ -473,12 +473,12 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
     }
 }
 
-/// The Audit pane: problems under group headings, each with its item.
-fn draw_audit(f: &mut Frame, app: &App, area: Rect) {
+/// The Check pane: problems under group headings, each with its item.
+fn draw_check(f: &mut Frame, app: &App, area: Rect) {
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let faint = Style::new().fg(Color::DarkGray);
-    let b = block(" Audit: what check finds ", active);
-    let rows = app.audit.rows();
+    let b = block(" Check: what tyr check finds ", active);
+    let rows = app.check.rows();
     if rows.is_empty() {
         let p = Paragraph::new(vec![
             Line::styled(" ✓ No problems.", Style::new().fg(Color::Green)),
@@ -497,7 +497,7 @@ fn draw_audit(f: &mut Frame, app: &App, area: Rect) {
     let lines: Vec<ListItem> = rows
         .iter()
         .map(|r| match r {
-            audit::Row::Group { label, count } => {
+            check::Row::Group { label, count } => {
                 let color = if label == "Errors" {
                     Color::Red
                 } else {
@@ -512,8 +512,8 @@ fn draw_audit(f: &mut Frame, app: &App, area: Rect) {
                     width,
                 ))
             }
-            audit::Row::Problem(k) => {
-                let pr = &app.audit.problems[*k];
+            check::Row::Problem(k) => {
+                let pr = &app.check.problems[*k];
                 let mut left = vec![Span::raw("  ")];
                 match pr.item {
                     Some(i) => left.extend(name_spans(
@@ -528,7 +528,7 @@ fn draw_audit(f: &mut Frame, app: &App, area: Rect) {
                     )),
                 }
                 // A gap's message is its heading; other problems say what is wrong.
-                if pr.kind != audit::Kind::Gap {
+                if pr.kind != check::Kind::Gap {
                     left.push(Span::styled(format!("  {}", pr.diagnostic.message), faint));
                 }
                 ListItem::new(row(left, Vec::new(), width))
@@ -545,20 +545,20 @@ fn draw_audit(f: &mut Frame, app: &App, area: Rect) {
             Style::new().add_modifier(Modifier::BOLD)
         })
         .highlight_symbol(if active { "▶" } else { " " });
-    let mut state = ListState::default().with_selected(Some(app.audit_sel));
+    let mut state = ListState::default().with_selected(Some(app.check_sel));
     f.render_stateful_widget(list, area, &mut state);
     app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
 }
 
-/// The Review pane: the items changed since the base, and those to look at again.
-fn draw_review(f: &mut Frame, app: &App, area: Rect) {
+/// The Impact pane: the items changed since the base, and those affected downstream.
+fn draw_impact(f: &mut Frame, app: &App, area: Rect) {
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let faint = Style::new().fg(Color::DarkGray);
-    let Some(r) = &app.review else {
+    let Some(r) = &app.impact else {
         return;
     };
     let base = r.base.as_deref().unwrap_or("the last commit");
-    let b = block(format!(" Review: changes since {base} (b) "), active);
+    let b = block(format!(" Impact: changes since {base} (b) "), active);
     if let Some(e) = &r.error {
         let p = Paragraph::new(Line::styled(
             format!(" {e}"),
@@ -586,12 +586,12 @@ fn draw_review(f: &mut Frame, app: &App, area: Rect) {
         .rows
         .iter()
         .map(|line| match line {
-            super::review::Row::Group { label, count } => ListItem::new(row(
+            super::impact::Row::Group { label, count } => ListItem::new(row(
                 vec![Span::styled(label.clone(), heading)],
                 vec![Span::styled(count.to_string(), Style::new().fg(ACCENT))],
                 width,
             )),
-            super::review::Row::Item { item, local, note } => {
+            super::impact::Row::Item { item, local, note } => {
                 let mut left = vec![Span::raw("  ")];
                 match local {
                     Some(i) => {
@@ -633,8 +633,8 @@ fn draw_review(f: &mut Frame, app: &App, area: Rect) {
 fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
     match app.perspective {
         Perspective::Document => return draw_outline(f, app, area),
-        Perspective::Audit => return draw_audit(f, app, area),
-        Perspective::Review => return draw_review(f, app, area),
+        Perspective::Check => return draw_check(f, app, area),
+        Perspective::Impact => return draw_impact(f, app, area),
         Perspective::Browse | Perspective::Log => {}
     }
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
@@ -912,9 +912,9 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
     }
     // What check finds in it, where it is looked at.
     if i.is_local() {
-        for p in app.audit.of(i.item) {
+        for p in app.check.of(i.item) {
             let (mark, color) = match p.kind {
-                audit::Kind::Error => ("✗ ", Color::Red),
+                check::Kind::Error => ("✗ ", Color::Red),
                 _ => ("! ", Color::Yellow),
             };
             lines.push(Line::styled(
@@ -1233,7 +1233,7 @@ fn draw_outline(f: &mut Frame, app: &App, area: Rect) {
     app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
 }
 
-/// `2026-12-03  1019174a  summary`, or the row of changes not committed yet.
+/// `2026-12-03  1019174a  summary`, or the row of uncommitted changes.
 fn commit_row(c: Option<&tyr_core::vcs::Commit>) -> Line<'static> {
     let Some(c) = c else {
         return Line::styled("Uncommitted changes", Style::new().fg(Color::Yellow));
@@ -1371,7 +1371,7 @@ fn commit_lines(h: &History) -> (Vec<Line<'static>>, Vec<ListItem<'static>>) {
     let log = &h.log;
     let mut head = match &h.diff.versions {
         Versions::WorkingTree => vec![Line::styled(
-            "In the working tree, since the last commit",
+            "Uncommitted changes, since the last commit",
             bold,
         )],
         Versions::Commit(c) => match log
@@ -1634,7 +1634,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ],
             width,
         )
-    } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Review {
+    } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Impact {
         key_hints(
             &[
                 ("↑↓", "item"),
@@ -1646,7 +1646,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ],
             width,
         )
-    } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Audit {
+    } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Check {
         key_hints(
             &[
                 ("↑↓", "problem"),
@@ -1677,9 +1677,9 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         if !app.links().is_empty() {
             keys.push(("u", "open link"));
         }
-        keys.extend([("⌫", "back"), ("/", "search"), ("3", "audit")]);
+        keys.extend([("⌫", "back"), ("/", "search"), ("3", "check")]);
         if vcs {
-            keys.extend([("4", "review"), ("5", "log"), ("d", "diff")]);
+            keys.extend([("4", "impact"), ("5", "log"), ("d", "diff")]);
         }
         keys.extend([
             ("a", "link"),
@@ -1909,7 +1909,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  tab           next pane: tree, upstream, downstream (shift+tab: back)\n",
             "  ← →  h l      walk to the selected upstream / downstream item\n",
             "  enter         walk to the selected item of the active list; in a left pane\n",
-            "                (tree, Audit, Review): go to the item's links\n",
+            "                (tree, Check, Impact): go to the item's links\n",
             "  home end      first / last item of the active list\n",
             "  backspace     back to the previous item (also alt+←); alt+→ forward again\n",
             "  pgup pgdn     scroll the text\n",
@@ -1926,21 +1926,21 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  1             Browse: the tree of all items in the left pane\n",
             "  2             Document: the focused item's file read as a document, its\n",
             "                items marked in the margin with the fields its layout names\n",
-            "  3             Audit: what check finds, grouped: errors, gaps (links a rule\n",
-            "                requires and an item lacks), warnings; ↑↓ goes from problem to\n",
-            "                problem with the item beside it, enter goes to its links\n",
-            "  4             Review (with vcs: in the model): the items added, modified or\n",
+            "  3             Check: what tyr check finds, grouped: errors, gaps (links a\n",
+            "                rule requires and an item lacks), warnings; ↑↓ goes from problem\n",
+            "                to problem with the item beside it, enter goes to its links\n",
+            "  4             Impact (with vcs: in the model): the items added, modified or\n",
             "                removed since a version (b picks it from a list of commits,\n",
             "                or lets you type one; default: the last commit), then the items\n",
-            "                downstream of them to look at again; d shows what changed in\n",
-            "                the selected item, in the Log\n",
+            "                affected downstream of them; d shows what changed in the\n",
+            "                selected item, in the Log\n",
             "  5             Log (with vcs: in the model): the commits that changed the\n",
             "                focused item, the one selected, and what changed\n",
             "\n",
             "  The focused item is the same in each perspective, and so are the keys,\n",
             "  except in the Log, which has its own panes and keys.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
-            "  since the Review's version.",
+            "  since Impact's base.",
         ),
     ),
     (

@@ -21,7 +21,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### Impact of a change
 
-`tyr impact` shall list the items added, modified (its lines changed, or it moved to another file; text moved by changes above it does not count) or removed between two versions, by default the last commit and the working tree including files not committed yet, limited to paths when given, and every item downstream of them or linking to a removed one, nearest first. Without paths it shall also list the changed items of each loaded external project, compared in that project's own version control with the same revisions, and count the items of this project that link to them as affected; an external that cannot be compared shall be named with the reason. A modified item whose fingerprint did not change (only fields marked `suspect: false`, or the way it is written) shall be listed as such and affect nothing downstream.
+`tyr impact` shall list the items added, modified (its lines changed, or it moved to another file; text moved by changes above it does not count) or removed between two versions, by default the last commit and the working tree, uncommitted changes included, limited to paths when given, and every item downstream of them or linking to a removed one, nearest first. Without paths it shall also list the changed items of each loaded external project, compared in that project's own version control with the same revisions, and count the items of this project that link to them as affected; an external that cannot be compared shall be named with the reason. A modified item whose fingerprint did not change (only fields marked `suspect: false`, or the way it is written) shall be listed as such and affect nothing downstream.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-2</tyr-field>
@@ -64,7 +64,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### History of a project or folder
 
-`tyr log` without an item, or with paths, shall list the commits, newest first and without merges, that added, modified or removed items in the project or under the paths, each with those items as they were in it, after the items changed and not committed yet; `-n` shall limit the number of commits listed. The text format shall print each commit as it is found, and no more history shall be read once `-n` commits are found or the output is closed. One argument that is not an existing path shall be taken as an item.
+`tyr log` without an item, or with paths, shall list the commits, newest first and without merges, that added, modified or removed items in the project or under the paths, each with those items as they were in it, after the items with uncommitted changes; `-n` shall limit the number of commits listed. The text format shall print each commit as it is found, and no more history shall be read once `-n` commits are found or the output is closed. One argument that is not an existing path shall be taken as an item.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-5</tyr-field>
@@ -136,7 +136,7 @@ The version control layer shall give, for a revision, its commit and the files t
 
 ### Log with diffs
 
-`tyr log -p` shall show under each commit what it changed, as `tyr diff` gives it for that commit: for an item's log the item, for the project or paths each item the commit changed there, and the changes not committed yet first. The options of `tyr diff` for parts, fields, layout, context lines and whitespace shall apply and shall imply `-p`. When the comparison is limited to parts or fields, or ignores whitespace, commits that changed nothing compared shall be left out, and `-n` shall count the commits shown. In the text format each commit shall be a rule across the width holding its id, date, summary and author, cut to the terminal's width and whole when the output is not a terminal; the changes not committed yet shall have a rule of their own; and every line of an item's diff shall stand behind a gutter under the item's line. Each commit shall be printed as soon as it is ready, for an item's log too. The `log` operation shall carry the diffs in its result when asked.
+`tyr log -p` shall show under each commit what it changed, as `tyr diff` gives it for that commit: for an item's log the item, for the project or paths each item the commit changed there, and the uncommitted changes first. The options of `tyr diff` for parts, fields, layout, context lines and whitespace shall apply and shall imply `-p`. When the comparison is limited to parts or fields, or ignores whitespace, commits that changed nothing compared shall be left out, and `-n` shall count the commits shown. In the text format each commit shall be a rule across the width holding its id, date, summary and author, cut to the terminal's width and whole when the output is not a terminal; the uncommitted changes shall have a rule of their own; and every line of an item's diff shall stand behind a gutter under the item's line. Each commit shall be printed as soon as it is ready, for an item's log too. The `log` operation shall carry the diffs in its result when asked.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-10</tyr-field>

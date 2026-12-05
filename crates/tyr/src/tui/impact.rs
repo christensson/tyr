@@ -1,5 +1,5 @@
-//! The Review perspective: the items a change added, modified or removed since a base
-//! version, and the items downstream of them to look at again, from `api::history::impact`.
+//! The Impact perspective: the items a change added, modified or removed since a base
+//! version, and the items affected downstream of them, from `api::history::impact`.
 //! It exists only when the model names a version control system.
 
 use std::collections::HashSet;
@@ -8,7 +8,7 @@ use tyr_core::api::ItemSummary;
 use tyr_core::api::Workspace;
 use tyr_core::api::history::{self, Change, ImpactArgs};
 
-/// A row of the Review pane.
+/// A row of the Impact pane.
 #[derive(Debug, Clone)]
 pub enum Row {
     Group {
@@ -25,7 +25,7 @@ pub enum Row {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct Review {
+pub struct Impact {
     /// The version compared with; `None` for the last commit.
     pub base: Option<String>,
     pub rows: Vec<Row>,
@@ -36,12 +36,12 @@ pub struct Review {
     pub selected: usize,
 }
 
-impl Review {
+impl Impact {
     /// Compare the working tree with `base` (the last commit when `None`), within `paths`.
-    pub fn compute(ws: &Workspace, base: Option<String>, paths: &[String]) -> Review {
-        let mut r = Review {
+    pub fn compute(ws: &Workspace, base: Option<String>, paths: &[String]) -> Impact {
+        let mut r = Impact {
             base: base.clone(),
-            ..Review::default()
+            ..Impact::default()
         };
         let args = ImpactArgs {
             base,
@@ -88,7 +88,7 @@ impl Review {
         }
         if !res.affected.is_empty() {
             r.rows.push(Row::Group {
-                label: "To review again: downstream of the changes".into(),
+                label: "Affected downstream".into(),
                 count: res.affected.len(),
             });
             for a in res.affected {
@@ -113,7 +113,7 @@ impl Review {
         let mut counting = false;
         for r in &self.rows {
             match r {
-                Row::Group { label, .. } => counting = !label.starts_with("To review again"),
+                Row::Group { label, .. } => counting = !label.starts_with("Affected"),
                 Row::Item { .. } if counting => n += 1,
                 Row::Item { .. } => {}
             }

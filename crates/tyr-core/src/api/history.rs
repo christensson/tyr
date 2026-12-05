@@ -20,7 +20,7 @@ pub struct ImpactArgs {
     /// The version to compare with (default: the last commit).
     #[serde(default)]
     pub base: Option<String>,
-    /// The changed version (default: the working tree, including files not committed yet).
+    /// The changed version (default: the working tree, uncommitted changes included).
     #[serde(default)]
     pub head: Option<String>,
     /// Only changes in these files or directories (relative to the current directory; for
@@ -611,15 +611,15 @@ pub struct LogResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<ItemSummary>,
     pub vcs: String,
-    /// For an item's log: whether it has changes not committed yet.
+    /// For an item's log: whether it has uncommitted changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uncommitted: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scope: Vec<String>,
-    /// For the project's log: the items changed and not committed yet.
+    /// For the project's log: the items with uncommitted changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub working_tree: Vec<ChangedItem>,
-    /// With diffs: what the changes not committed yet are.
+    /// With diffs: what the uncommitted changes are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub working_tree_diffs: Vec<ItemDiff>,
     pub commits: Vec<CommitLog>,

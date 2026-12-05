@@ -306,7 +306,7 @@ pub enum Command {
     /// Show the tree upstream and downstream of an item.
     Trace(TraceCli),
 
-    /// Show changed items and what depends on them.
+    /// Show changed items and the items they affect.
     ///
     /// The items a change added, modified or removed, and every item downstream of them.
     /// Needs `vcs: git` in the model.
@@ -325,7 +325,7 @@ pub enum Command {
     /// first. Needs `vcs: git` in the model.
     ///
     /// With no argument, or with paths: the commits that changed items there, each with
-    /// those items, after the items changed and not committed yet.
+    /// those items, after the items with uncommitted changes.
     #[command(after_help = LOG_HELP)]
     Log(LogCli),
 
@@ -335,7 +335,7 @@ pub enum Command {
     /// `vcs: git` in the model.
     ///
     /// With an item: that item. With paths, or with no argument: every item that changed
-    /// there. Without versions: the changes not committed yet.
+    /// there. Without versions: the uncommitted changes.
     #[command(after_help = DIFF_HELP)]
     Diff(DiffCli),
 
@@ -580,7 +580,7 @@ pub struct ImpactCli {
     /// The version to compare with [default: the last commit].
     #[arg(long, value_name = "REV")]
     pub base: Option<String>,
-    /// The changed version [default: the working tree, with files not committed yet].
+    /// The changed version [default: the working tree, uncommitted changes included].
     #[arg(long, value_name = "REV")]
     pub head: Option<String>,
     /// Only changes in these files or directories (relative to the current directory;
@@ -748,7 +748,7 @@ pub struct TuiCli {
     /// Start with the tree filtered by this CEL query (see `tyr list --help`).
     #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
-    /// Browse without changing any file: for reviews and audits.
+    /// Browse without changing any file.
     #[arg(long)]
     pub readonly: bool,
     /// Start without the mouse, so that the terminal selects text as usual (M turns
@@ -887,7 +887,7 @@ its text line by line with the changed words marked. tyr compares the items itse
 result does not depend on the version control system.
 
 Examples:
-  tyr diff REQ-BRK-10                   its changes not committed yet
+  tyr diff REQ-BRK-10                   its uncommitted changes
   tyr diff REQ-BRK-10 -c 1a2b3c4        what that commit changed in it
   tyr diff --base v1.0                  every item changed since v1.0
   tyr diff reqs/ --base v1.0 --head v1.1 --only text --style words

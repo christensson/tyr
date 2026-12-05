@@ -1310,7 +1310,7 @@ fn impact_and_log_with_git() {
     let r = tyr(p, &["impact"]);
     assert!(
         r.stdout
-            .contains("No item changed from HEAD to the working tree."),
+            .contains("No item changed from the last commit to the working tree."),
         "{}{}",
         r.stdout,
         r.stderr
@@ -1335,6 +1335,15 @@ fn impact_and_log_with_git() {
         0
     );
 
+    // The text names the default base as the help does, and the affected items as JSON.
+    let r = tyr(p, &["impact"]);
+    assert!(
+        r.stdout
+            .contains("Changed from the last commit to the working tree")
+            && r.stdout.contains("Affected downstream (links away)"),
+        "{}",
+        r.stdout
+    );
     let j = tyr(p, &["impact", "--format", "json"]).json();
     let changed: Vec<(String, String)> = j["changed"]
         .as_array()
@@ -1769,14 +1778,14 @@ fn log_with_diffs() {
     let out = &r.stdout;
     let rules: Vec<&str> = out.lines().filter(|l| l.starts_with("━━ ")).collect();
     assert_eq!(rules.len(), 4, "{out}");
-    assert!(rules[0].starts_with("━━ not committed yet ━━"), "{out}");
+    assert!(rules[0].starts_with("━━ uncommitted changes ━━"), "{out}");
     assert!(
         rules[1].contains("  Third  tyr ━━") && rules[1].chars().count() == 80,
         "{out}"
     );
     assert!(rules[3].contains("  First  tyr ━━"), "{out}");
     // Each rule follows an empty line, and the diff lines stand behind the gutter.
-    assert!(out.contains("\n\n━━ not committed yet"), "{out}");
+    assert!(out.contains("\n\n━━ uncommitted changes"), "{out}");
     let third = out.split("━━ ").nth(2).unwrap();
     assert!(
         third.contains("\n  modified  SYS-BRK-1 ")
@@ -1818,7 +1827,7 @@ fn log_with_diffs() {
     let rules: Vec<&str> = r.stdout.lines().filter(|l| l.starts_with("━━ ")).collect();
     assert_eq!(rules.len(), 3, "{}", r.stdout);
     assert!(
-        rules[0].contains("not committed yet") && rules[2].contains("  First  "),
+        rules[0].contains("uncommitted changes") && rules[2].contains("  First  "),
         "{}",
         r.stdout
     );
@@ -1859,7 +1868,7 @@ fn log_with_diffs() {
     let r = tyr(p, &["log", "requirements/system", "-p", "-n", "1"]);
     let out = &r.stdout;
     assert!(
-        out.starts_with("Scope: requirements/system/\n\n━━ not committed yet"),
+        out.starts_with("Scope: requirements/system/\n\n━━ uncommitted changes"),
         "{out}"
     );
     assert_eq!(
@@ -3201,7 +3210,8 @@ fn project_log_with_git() {
     std::fs::write(p.join("requirements/system/brake.md"), sys).unwrap();
     let r = tyr(p, &["log"]);
     assert!(
-        r.stdout.starts_with("uncommitted\n  modified  SYS-BRK-1"),
+        r.stdout
+            .starts_with("uncommitted changes\n  modified  SYS-BRK-1"),
         "{}",
         r.stdout
     );
