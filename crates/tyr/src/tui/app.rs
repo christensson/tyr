@@ -390,22 +390,11 @@ pub fn neighbours(ws: &Workspace, r: ItemRef, dir: Direction) -> Vec<Entry> {
     v
 }
 
-/// A neighbour within this project, for the tree.
-#[derive(Debug, Clone)]
-pub struct LocalEntry {
-    pub item: usize,
-    pub link: String,
-}
-
-/// The neighbours of item `i` of this project that are in this project too.
-pub fn local_neighbours(ws: &Workspace, i: usize, dir: Direction) -> Vec<LocalEntry> {
-    neighbours(ws, ItemRef::local(i), dir)
+/// The neighbours of `r` in its own project, for the tree.
+pub fn project_neighbours(ws: &Workspace, r: ItemRef, dir: Direction) -> Vec<Entry> {
+    neighbours(ws, r, dir)
         .into_iter()
-        .filter(|e| e.item.is_local())
-        .map(|e| LocalEntry {
-            item: e.item.item,
-            link: e.link,
-        })
+        .filter(|e| e.item.project == r.project)
         .collect()
 }
 
@@ -476,12 +465,6 @@ impl App {
         v
     }
 
-    /// The focused item when it is one of this project, which the tree shows and
-    /// commands may change.
-    pub fn local_focus(&self) -> Option<usize> {
-        self.focus.filter(ItemRef::is_local).map(|r| r.item)
-    }
-
     /// The focused item's index for a command that changes it; for an item of another
     /// project, says why not.
     fn own_focus(&mut self) -> Option<usize> {
@@ -522,11 +505,12 @@ impl App {
         self.set_focus_ref(ItemRef::local(i), record);
     }
 
-    /// Focus an item of this project (shown in the tree too) or of an external one.
+    /// Focus an item of this project or of an external one, and show it in the tree (under
+    /// its project's row when there are several).
     pub fn set_focus_ref(&mut self, r: ItemRef, record: bool) {
         self.focus_only(r, record);
-        if self.tree.visible && r.is_local() {
-            self.tree.reveal(&self.ws, r.item);
+        if self.tree.visible {
+            self.tree.reveal(&self.ws, r);
         }
     }
 
@@ -847,7 +831,7 @@ impl App {
                 let external = self.external_items(|_| true);
                 self.mode = Mode::Search(self.item_picker("Search", None, &external))
             }
-            KeyCode::Char('P') => self.status = self.projects_status(),
+            KeyCode::Char('P') => self.show_projects(),
             KeyCode::Char('u') => return self.open_link(),
             KeyCode::Char('M') => {
                 self.mouse = !self.mouse;
@@ -1233,7 +1217,7 @@ impl App {
             }
             Perspective::Browse => {
                 self.tree.rebuild(&self.ws);
-                if let Some(f) = self.local_focus() {
+                if let Some(f) = self.focus {
                     self.tree.reveal(&self.ws, f);
                 }
             }
@@ -1621,7 +1605,7 @@ impl App {
 
     /// Whether an active filter does not match item `r` (dimmed in the document).
     pub fn doc_unmatched(&self, r: ItemRef) -> bool {
-        r.is_local() && self.tree.filtered() && !self.tree.is_match(r.item)
+        self.tree.filtered() && !self.tree.is_match(r)
     }
 
     /// The open document laid out at the width it was last drawn with.
@@ -1864,16 +1848,17 @@ impl App {
                 self.scroll_doc(0);
             }
             OutlineRow::File { path, open: false } if open => {
-                // The file's first item, here, so that the Item pane has one.
-                match self
-                    .ws
-                    .project()
-                    .items
-                    .iter()
-                    .position(|it| it.file == path)
-                {
-                    Some(i) => self.focus_only(ItemRef::local(i), true),
-                    None => self.open_doc(0, &path),
+                // The file's first item, in the open document's project, so that the Item
+                // pane has one.
+                let project = self.doc.as_ref().map_or(0, |d| d.project);
+                let snap = self.ws.snapshot();
+                let first = snap
+                    .world()
+                    .member(project)
+                    .and_then(|m| m.project.items.iter().position(|it| it.file == path));
+                match first {
+                    Some(item) => self.focus_only(ItemRef { project, item }, true),
+                    None => self.open_doc(project, &path),
                 }
             }
             OutlineRow::File { .. } => {}
@@ -1932,9 +1917,11 @@ impl App {
                 if row < self.tree.rows.len() {
                     self.tree.sel = row;
                     if let Some(i) = self.tree.selected().and_then(|r| r.item())
-                        && self.focus != Some(ItemRef::local(i))
+                        && self.focus != Some(i)
                     {
-                        self.focus_only(ItemRef::local(i), false);
+                        self.focus_only(i, false);
+                    } else {
+                        self.project_row_status();
                     }
                 }
             }
@@ -2242,19 +2229,33 @@ impl App {
                 None => self.tree.toggle(ws),
             },
             KeyCode::Char('m') => {
-                self.tree
-                    .switch_mode(ws, self.focus.filter(ItemRef::is_local).map(|r| r.item));
+                self.tree.switch_mode(ws, self.focus);
                 self.status = format!("tree by {}", self.tree.mode.label());
             }
             _ => return false,
         }
-        // The rest of the screen follows the tree's selection.
+        // The rest of the screen follows the tree's selection; a project row that shows
+        // nothing says why in the status.
         if let Some(i) = self.tree.selected().and_then(|r| r.item())
-            && self.focus != Some(ItemRef::local(i))
+            && self.focus != Some(i)
         {
-            self.focus_only(ItemRef::local(i), false);
+            self.focus_only(i, false);
+        } else {
+            self.project_row_status();
         }
         true
+    }
+
+    /// A selected project row that shows nothing says why in the status.
+    fn project_row_status(&mut self) {
+        if let Some(super::tree::RowKind::Project {
+            name,
+            note: Some(note),
+            ..
+        }) = self.tree.selected().map(|r| &r.kind)
+        {
+            self.status = format!("{name}: {note}");
+        }
     }
 
     /// Keys of the filter prompt.
@@ -2420,7 +2421,7 @@ impl App {
             n => format!("{n} items match"),
         };
         if let Some(i) = self.tree.selected().and_then(|r| r.item()) {
-            self.focus_only(ItemRef::local(i), true);
+            self.focus_only(i, true);
         }
     }
 
@@ -2441,7 +2442,12 @@ impl App {
     }
 
     /// The items the scope and the filter let through, or `None` when neither is set.
-    fn filter_matches(&self) -> std::result::Result<Option<HashSet<usize>>, String> {
+    ///
+    /// A query runs in every loaded project, as `tyr list --project ID -q` does; one it
+    /// cannot run in an external project is noted there. The scope's paths and the quick
+    /// filters are this project's: under a scope alone the external projects stay whole, and
+    /// a quick filter matches nothing in them.
+    fn filter_matches(&self) -> std::result::Result<Option<super::tree::Filter>, String> {
         if self.filter.is_none() && self.quick.is_none() && self.scope.is_all() {
             return Ok(None);
         }
@@ -2449,10 +2455,42 @@ impl App {
         let mut found: Vec<usize> = (0..p.items.len())
             .filter(|&i| self.scope.contains(&p.items[i].file))
             .collect();
-        if let Some(q) = &self.filter {
-            found = Query::compile(q)
-                .and_then(|q| q.filter(&self.ws.snapshot().world(), 0, self.ws.graph(), &found))
+        let snap = self.ws.snapshot();
+        let w = snap.world();
+        let mut matches: HashSet<ItemRef> = HashSet::new();
+        let mut whole: HashSet<usize> = HashSet::new();
+        let mut notes: std::collections::BTreeMap<usize, String> = Default::default();
+        let query = match &self.filter {
+            Some(q) => Some(Query::compile(q).map_err(|e| e.message)?),
+            None => None,
+        };
+        if let Some(q) = &query {
+            found = q
+                .filter(&w, 0, self.ws.graph(), &found)
                 .map_err(|e| e.message)?;
+        }
+        for k in 1..w.members.len() {
+            let Some(loaded) = snap.externals[k - 1].loaded() else {
+                continue;
+            };
+            match (&query, self.quick) {
+                (Some(q), None) => {
+                    let all: Vec<usize> = (0..loaded.project.items.len()).collect();
+                    match q.filter(&w, k, &loaded.graph, &all) {
+                        Ok(v) => {
+                            matches.extend(v.into_iter().map(|item| ItemRef { project: k, item }))
+                        }
+                        Err(e) => {
+                            notes.insert(k, format!("the filter does not apply: {}", e.message));
+                        }
+                    }
+                }
+                (None, None) => {
+                    whole.insert(k);
+                }
+                // The quick filters are about this project.
+                (_, Some(_)) => {}
+            }
         }
         match self.quick {
             Some(Quick::Problems) => found.retain(|&i| self.audit.mark(i).is_some()),
@@ -2465,7 +2503,8 @@ impl App {
             }
             None => {}
         }
-        Ok(Some(found.into_iter().collect()))
+        matches.extend(found.into_iter().map(ItemRef::local));
+        Ok(Some(super::tree::Filter::new(matches, whole, notes)))
     }
 
     /// Limit the tree to `paths` (relative to the workspace's directory).
@@ -2480,8 +2519,9 @@ impl App {
         // paths hold it, else shown beside a tree that does not.
         if let Some(f) = self.focus.filter(|_| self.started_on_item) {
             let it = self.ws.item_ref(f);
-            if f.is_local() && self.scope.contains(&it.file) {
-                self.tree.reveal(&self.ws, f.item);
+            // The scope's paths are this project's: an external item is always in the tree.
+            if !f.is_local() || self.scope.contains(&it.file) {
+                self.tree.reveal(&self.ws, f);
             } else if !self.scope.is_all() {
                 let s = self.ws.summary_ref(f);
                 self.status = format!(
@@ -2492,7 +2532,7 @@ impl App {
             return Ok(());
         }
         if let Some(i) = self.tree.selected().and_then(|r| r.item()) {
-            self.focus_only(ItemRef::local(i), false);
+            self.focus_only(i, false);
         }
         Ok(())
     }
@@ -2527,7 +2567,7 @@ impl App {
             n => format!("{n} items match"),
         };
         if let Some(i) = self.tree.selected().and_then(|r| r.item()) {
-            self.focus_only(ItemRef::local(i), true);
+            self.focus_only(i, true);
         }
         Ok(())
     }
@@ -2537,7 +2577,7 @@ impl App {
         self.quick = None;
         // The scope, if any, stays.
         let _ = self.refilter();
-        if let Some(f) = self.local_focus() {
+        if let Some(f) = self.focus {
             self.tree.reveal(&self.ws, f);
         }
         self.status = "filter cleared".into();
@@ -2549,7 +2589,7 @@ impl App {
         if self.tree.visible {
             self.pane = Pane::Tree;
             self.tree.rebuild(&self.ws);
-            if let Some(f) = self.local_focus() {
+            if let Some(f) = self.focus {
                 self.tree.reveal(&self.ws, f);
             }
         } else if self.perspective == Perspective::Document {
@@ -2766,6 +2806,23 @@ impl App {
             .map(|r| self.item_opt(r))
             .collect();
         Picker::new(title, options)
+    }
+
+    /// `P`: the projects in the tree (Browse, the tree shown), the focused item's project
+    /// selected, and a line about them in the status.
+    fn show_projects(&mut self) {
+        // Without external projects there is nothing to show in the tree: the line only.
+        if self.ws.snapshot().externals.is_empty() {
+            self.status = self.projects_status();
+            return;
+        }
+        self.perspective = Perspective::Browse;
+        self.tree.visible = true;
+        self.pane = Pane::Tree;
+        self.tree.rebuild(&self.ws);
+        let k = self.focus.map(|f| f.project).unwrap_or(0);
+        self.tree.select_project(k);
+        self.status = self.projects_status();
     }
 
     /// One line about this project and its external ones, for the status line.

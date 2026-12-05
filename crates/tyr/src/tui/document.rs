@@ -112,12 +112,14 @@ impl DocView {
             .collect()
     }
 
-    /// The outline: the project's files with items, the open one unfolded into its
-    /// headings and items, in document order.
+    /// The outline: the files with items of the open document's project, the open one
+    /// unfolded into its headings and items, in document order.
     pub fn outline(&self, ws: &Workspace, hidden: &dyn Fn(ItemRef) -> bool) -> Vec<OutlineRow> {
         let mut files: Vec<String> = Vec::new();
-        if self.project == 0 {
-            for it in &ws.project().items {
+        let snap = ws.snapshot();
+        let w = snap.world();
+        if let Some(m) = w.member(self.project) {
+            for it in &m.project.items {
                 if !files.contains(&it.file) {
                     files.push(it.file.clone());
                 }

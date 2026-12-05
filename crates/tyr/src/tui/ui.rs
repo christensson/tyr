@@ -181,6 +181,12 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         format!("{name}  "),
         Style::new().add_modifier(Modifier::BOLD),
     ));
+    // The focused item's project, when it is another: whose item the panes show.
+    if let Some(r) = app.focus.filter(|r| !r.is_local())
+        && let Some(id) = app.ws.summary_ref(r).project
+    {
+        spans.push(Span::styled(format!("↗ {id}  "), faint));
+    }
     if app.ws.access() == tyr_core::api::Access::ReadOnly {
         spans.push(Span::styled(
             "read-only  ",
@@ -714,7 +720,8 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
         f.render_widget(p, area);
         return;
     }
-    let p = app.ws.project();
+    let snap = app.ws.snapshot();
+    let world = snap.world();
     let guide = Style::new().fg(Color::DarkGray);
     // Inside the block, after the selection mark.
     let width = (b.inner(area).width as usize).saturating_sub(1);
@@ -735,9 +742,41 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
             ];
             let mut right = Vec::new();
             match &r.kind {
+                RowKind::Project {
+                    project,
+                    name,
+                    items,
+                    note,
+                } => {
+                    // Another project: marked as its items are in the link panes.
+                    if *project > 0 {
+                        spans.push(Span::styled("↗ ", guide));
+                    }
+                    let style = if note.is_some() {
+                        guide
+                    } else {
+                        Style::new().add_modifier(Modifier::BOLD)
+                    };
+                    spans.push(Span::styled(name.clone(), style));
+                    if let Some(n) = note {
+                        spans.push(Span::styled(format!("  {n}"), guide));
+                    } else if !r.expanded {
+                        let what = match (items, app.tree.limits(*project)) {
+                            (1, false) => "1 item".to_string(),
+                            (n, false) => format!("{n} items"),
+                            (1, true) => "1 match".to_string(),
+                            (n, true) => format!("{n} matches"),
+                        };
+                        spans.push(Span::styled(format!("  {what}"), guide));
+                    }
+                }
                 RowKind::Item { item, cycle, .. } => {
-                    let it = &p.items[*item];
-                    let here = app.local_focus() == Some(*item);
+                    let Some(m) = world.member(item.project) else {
+                        return ListItem::new(Line::default());
+                    };
+                    let p = m.project;
+                    let it = &p.items[item.item];
+                    let here = app.focus == Some(*item);
                     // Context for a filter's matches is dimmed, and so are obsolete items;
                     // the matches read as usual.
                     let dim = r.context || it.obsolete;
@@ -745,7 +784,7 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                     if *cycle {
                         spans.push(Span::styled(" ↺ cycle", guide));
                     }
-                    let mark = mark_span(app, tyr_core::graph::ItemRef::local(*item));
+                    let mark = mark_span(app, *item);
                     // The status only where the title keeps room enough to be read.
                     if let Some(m) = mark {
                         right.push(m);
@@ -1114,7 +1153,20 @@ fn draw_outline(f: &mut Frame, app: &App, area: Rect) {
     use super::document::OutlineRow;
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let faint = Style::new().fg(Color::DarkGray);
-    let b = block(" Outline ", active);
+    // An external project's document: the outline names the project, as its tree row does.
+    let title = match app.doc.as_ref().filter(|d| d.project > 0).and_then(|d| {
+        app.ws
+            .snapshot()
+            .world()
+            .ids
+            .get(d.project)
+            .copied()
+            .flatten()
+    }) {
+        Some(id) => format!(" Outline of ↗ {id} "),
+        None => " Outline ".to_string(),
+    };
+    let b = block(title, active);
     let width = (b.inner(area).width as usize).saturating_sub(1);
     let rows = app.outline();
     let p = app.ws.project();
@@ -1776,7 +1828,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  e             open the item in your editor at its line (tyr config)\n",
             "  s             switch between horizontal and vertical split\n",
             "  r             rescan files\n",
-            "  P             show the external projects and whether they are available\n",
+            "  P             the projects in the tree, the focused item's project selected\n",
             "  u             open a link of the focused item in your browser (several:\n",
             "                pick one)\n",
             "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
@@ -1837,6 +1889,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
         concat!(
             "  Items of external projects are marked ↗ and [project id]. They can be walked\n",
             "  to, searched, linked to and opened in the editor, but not changed from here.\n",
+            "  With external projects, the tree's top rows are the projects; it follows the\n",
+            "  focused item into its project. A query filter runs in each project; the quick\n",
+            "  filters and the paths are this project's (other projects then show whole, or\n",
+            "  not at all under a quick filter).\n",
             "  Upstream and downstream follow each link type's direction in the model.\n",
             "  → means the link is written in this item, ← that it is written in the other.\n",
             "  The status shown beside an item is its field called status, when it has one.\n",

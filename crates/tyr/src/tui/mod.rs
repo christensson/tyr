@@ -696,7 +696,7 @@ mod tests {
     fn start_on_item() {
         let (d, _) = example();
         let open = || Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
-        let in_tree = |app: &App| app.tree.selected().and_then(|r| r.item());
+        let in_tree = |app: &App| app.tree.selected().and_then(|r| r.item()).map(|r| r.item);
         let software = [d
             .path()
             .join("requirements/software")
@@ -1913,7 +1913,7 @@ mod tests {
         // Walk up into the other project and back down.
         app.handle_key(key(KeyCode::Left));
         assert_eq!(focused_key(&app), "CUS-BRK-1");
-        assert_eq!(app.local_focus(), None);
+        assert!(!app.focus.unwrap().is_local());
         assert!(app.up.is_empty());
         assert_eq!(app.down.len(), 1);
         assert_eq!(focused_key_of(&app, app.down[0].item), "SYS-BRK-1");
@@ -2232,6 +2232,7 @@ mod tests {
                     super::tree::RowKind::Item { item, .. } => focused_key_of(app, *item),
                     super::tree::RowKind::Dir(d) => d.clone(),
                     super::tree::RowKind::File { path, .. } => path.clone(),
+                    super::tree::RowKind::Project { name, .. } => format!("[{name}]"),
                 };
                 format!("{}{}", "  ".repeat(r.depth), name)
             })
@@ -2253,9 +2254,17 @@ mod tests {
             focused_key_of(&app, app.tree.selected().unwrap().item().unwrap()),
             "SYS-BRK-1"
         );
-        let roots: Vec<_> = tree_labels(&app)
-            .into_iter()
-            .filter(|l| !l.starts_with(' '))
+        // The projects are the top rows; this one is unfolded, with its roots below it.
+        let labels = tree_labels(&app);
+        let projects: Vec<_> = labels.iter().filter(|l| !l.starts_with(' ')).collect();
+        assert_eq!(
+            projects,
+            ["[tyr/brake-example]", "[tyr/brake-customer-reqs]"],
+            "{labels:?}"
+        );
+        let roots: Vec<_> = labels
+            .iter()
+            .filter_map(|l| l.strip_prefix("  ").filter(|r| !r.starts_with(' ')))
             .collect();
         assert_eq!(roots[..2], ["SYS-BRK-1", "SYS-BRK-2"], "{roots:?}");
 
@@ -2272,7 +2281,7 @@ mod tests {
         app.handle_key(key(KeyCode::Right));
         assert!(app.tree.rows.len() > before);
         app.handle_key(key(KeyCode::Right));
-        assert_eq!(app.tree.selected().unwrap().depth, 1);
+        assert_eq!(app.tree.selected().unwrap().depth, 2);
         let child = focused_key(&app);
         assert!(
             app.up
@@ -2308,7 +2317,7 @@ mod tests {
         assert!(sel.depth >= 1);
         // Walking with → in the lists moves the tree selection too.
         app.handle_key(key(KeyCode::Left));
-        assert_eq!(app.tree.selected().unwrap().item(), app.local_focus());
+        assert_eq!(app.tree.selected().unwrap().item(), app.focus);
     }
 
     /// <tyr-item id="3ed38030-5918-4a3a-a0c5-57a231d76201" type="unittest">
@@ -2402,8 +2411,13 @@ mod tests {
         // The match is shown below its system requirement, which is dimmed context.
         let labels = tree_labels(&app);
         assert!(labels.len() < all, "{labels:?}");
-        assert!(labels.iter().any(|l| l == "  SW-BRK-2"), "{labels:?}");
-        let ctx: Vec<bool> = app.tree.rows.iter().map(|r| r.context).collect();
+        // Under this project's row; the customer project matches nothing and is left out.
+        assert_eq!(
+            labels,
+            ["[tyr/brake-example]", "  SYS-BRK-2", "    SW-BRK-2"],
+            "{labels:?}"
+        );
+        let ctx: Vec<bool> = app.tree.rows[1..].iter().map(|r| r.context).collect();
         assert_eq!(ctx, [true, false], "{labels:?}");
         assert_eq!(focused_key(&app), "SW-BRK-2");
         let s = screen(&app, 120, 30);
@@ -2613,10 +2627,7 @@ mod tests {
         press(&mut app, KeyCode::Char('1'));
         assert_eq!(app.perspective, Perspective::Browse);
         assert_eq!(focus_key(&app), "SYS-BRK-1");
-        assert_eq!(
-            app.tree.selected().and_then(|r| r.item()),
-            app.local_focus()
-        );
+        assert_eq!(app.tree.selected().and_then(|r| r.item()), app.focus);
         // Through Audit and back.
         press(&mut app, KeyCode::Char('2'));
         assert_eq!(focus_key(&app), "SYS-BRK-1");
@@ -2926,5 +2937,186 @@ mod tests {
         );
         answer(&mut app, "b, c");
         assert_eq!(app.status, "tags: b, a → b, c");
+    }
+
+    /// <tyr-item id="39ec169b-aed5-4f01-8e9c-a08185b64f96" type="unittest">
+    /// With external projects the tree's top rows are the projects, this one unfolded; the
+    /// tree follows the focus into another project and back, in trace and files mode, and the
+    /// header names the focused item's project; `P` selects the focused item's project row; a
+    /// filter runs in every project, with a note where it cannot; an unavailable project says
+    /// why and does not unfold; the outline of an external document lists that project's
+    /// files; a project without externals has no project rows.
+    /// <tyr-link type="verifies" target="62617420-e9b0-4808-8770-831024989675"/>
+    /// </tyr-item>
+    #[test]
+    fn projects_in_the_tree() {
+        use super::tree::RowKind;
+        let (d, mut app) = example();
+        let ext = "tyr/brake-customer-reqs";
+        let selected = |app: &App| {
+            app.tree
+                .selected()
+                .and_then(|r| r.item())
+                .map(|r| focused_key_of(app, r))
+                .unwrap_or_default()
+        };
+        // Both projects, this one unfolded and the other folded with its count.
+        assert_eq!(selected(&app), "SYS-BRK-1");
+        let s = screen(&app, 240, 40);
+        assert!(s.contains("▾ tyr/brake-example"), "{s}");
+        assert!(s.contains("▸ ↗ tyr/brake-customer-reqs  3 items"), "{s}");
+
+        // Walking up into the customer project: the tree follows, under its project row.
+        app.handle_key(key(KeyCode::Left));
+        assert_eq!(focused_key(&app), "CUS-BRK-1");
+        assert_eq!(selected(&app), "CUS-BRK-1");
+        let s = screen(&app, 160, 40);
+        assert!(s.contains(&format!("▾ ↗ {ext}")), "{s}");
+        let header = s.lines().next().unwrap();
+        assert!(
+            header.contains(&format!("↗ {ext}")),
+            "the header names the project: {s}"
+        );
+        // In files mode too.
+        app.handle_key(key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('m')));
+        assert_eq!(selected(&app), "CUS-BRK-1");
+        assert!(
+            tree_labels(&app)
+                .iter()
+                .any(|l| l.ends_with("requirements/customer.md"))
+        );
+        app.handle_key(key(KeyCode::Char('m')));
+        // And back: the tree selects SYS-BRK-1 again.
+        app.pane = super::app::Pane::Lists;
+        app.handle_key(key(KeyCode::Right));
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        assert_eq!(selected(&app), "SYS-BRK-1");
+        let header = screen(&app, 160, 40).lines().next().unwrap().to_string();
+        assert!(!header.contains(ext), "{header}");
+
+        // The tree also follows when it comes back: after t, after F, and back in Browse.
+        app.handle_key(key(KeyCode::Char('t')));
+        app.pane = super::app::Pane::Lists;
+        app.handle_key(key(KeyCode::Left));
+        assert_eq!(focused_key(&app), "CUS-BRK-1");
+        app.handle_key(key(KeyCode::Char('t')));
+        assert_eq!(selected(&app), "CUS-BRK-1");
+        app.apply_filter(r#"key == "SYS-BRK-2""#).unwrap();
+        let r = app.ws.resolve_any("CUS-BRK-1").unwrap();
+        app.set_focus_ref(r, true);
+        app.handle_key(key(KeyCode::Char('F')));
+        assert_eq!(selected(&app), "CUS-BRK-1");
+        app.handle_key(key(KeyCode::Char('4')));
+        app.handle_key(key(KeyCode::Char('1')));
+        assert_eq!(selected(&app), "CUS-BRK-1");
+        app.pane = super::app::Pane::Lists;
+        app.handle_key(key(KeyCode::Right));
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+
+        // P: the tree, with the focused item's project selected.
+        app.handle_key(key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('P')));
+        assert!(app.tree.visible);
+        assert_eq!(app.pane, super::app::Pane::Tree);
+        assert_eq!(app.tree.selected().and_then(|r| r.project()), Some(0));
+        assert!(app.status.contains(ext), "{}", app.status);
+        // An external item chosen in the tree is focused, read-only.
+        app.handle_key(key(KeyCode::Char('G')));
+        app.handle_key(key(KeyCode::Right));
+        app.handle_key(key(KeyCode::Right));
+        assert!(
+            focused_key(&app).starts_with("CUS-BRK-"),
+            "{}",
+            focused_key(&app)
+        );
+        app.handle_key(key(KeyCode::Char('a')));
+        assert!(app.status.contains("read-only here"), "{}", app.status);
+
+        // A filter runs in every project; where a field is unknown, the row says so.
+        app.apply_filter(r#"key == "CUS-BRK-1" || key == "SYS-BRK-1""#)
+            .unwrap();
+        assert_eq!(app.tree.match_count(), Some(2));
+        let labels = tree_labels(&app);
+        assert!(labels.iter().any(|l| l.trim() == "CUS-BRK-1"), "{labels:?}");
+        assert!(labels.iter().any(|l| l.trim() == "SYS-BRK-1"), "{labels:?}");
+        app.apply_filter(r#"asil == "D""#).unwrap();
+        let note = app.tree.rows.iter().find_map(|r| match &r.kind {
+            RowKind::Project {
+                project: 1, note, ..
+            } => note.clone(),
+            _ => None,
+        });
+        assert!(note.is_some_and(|n| n.contains("the filter does not apply")));
+        app.handle_key(key(KeyCode::Char('F')));
+
+        // The outline of an external document: that project's files, named in its title.
+        let r = app.ws.resolve_any("CUS-BRK-2").unwrap();
+        app.set_focus_ref(r, true);
+        app.handle_key(key(KeyCode::Char('4')));
+        let s = screen(&app, 160, 40);
+        assert!(s.contains(&format!("Outline of ↗ {ext}")), "{s}");
+        assert!(s.contains("requirements/customer.md"), "{s}");
+        assert!(!s.contains("requirements/system/brake.md"), "{s}");
+        app.handle_key(key(KeyCode::Char('1')));
+
+        // Paths limit this project only: the other one stays whole, counted in items, and
+        // an item of it started on is in the tree.
+        let sw = d
+            .path()
+            .join("requirements/software")
+            .to_string_lossy()
+            .into_owned();
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut scoped = App::new(ws, Some("CUS-BRK-2")).unwrap();
+        scoped.set_scope(&[sw]).unwrap();
+        assert_eq!(selected(&scoped), "CUS-BRK-2");
+        assert!(!scoped.status.contains("outside"), "{}", scoped.status);
+        scoped.handle_key(key(KeyCode::Char('P')));
+        scoped.handle_key(key(KeyCode::Left));
+        let s = screen(&scoped, 240, 40);
+        assert!(s.contains(&format!("▸ ↗ {ext}  3 items")), "{s}");
+
+        // An unavailable project says why, and does not unfold.
+        let other = d.path().join("../brake-customer-reqs");
+        std::fs::rename(&other, d.path().join("../moved")).unwrap();
+        let r = app.ws.resolve_any("SYS-BRK-1").unwrap();
+        app.set_focus_ref(r, true);
+        app.reload().unwrap();
+        let row = app
+            .tree
+            .rows
+            .iter()
+            .position(|r| r.project() == Some(1))
+            .unwrap();
+        assert!(!app.tree.rows[row].expandable);
+        assert!(screen(&app, 160, 40).contains("not available"));
+        app.pane = super::app::Pane::Tree;
+        app.tree.sel = row - 1;
+        app.handle_key(key(KeyCode::Down));
+        assert!(app.status.contains("not available"), "{}", app.status);
+
+        // Without external projects there are no project rows.
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+        std::fs::write(
+            t.path().join("r.md"),
+            "```xml tyr\n<tyr-item id=\"94ae5d10-a4d0-4f20-8a3b-0592d6f1b413\" type=\"req\">\n```\n\n### One\n\n```xml tyr\n</tyr-item>\n```\n",
+        )
+        .unwrap();
+        let ws = Workspace::open(t.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, None).unwrap();
+        assert!(app.tree.rows.iter().all(|r| r.project().is_none()));
+        assert_eq!(app.tree.rows[0].depth, 0);
+        // P only says so, and leaves the view as it is.
+        app.handle_key(key(KeyCode::Char('2')));
+        app.handle_key(key(KeyCode::Char('P')));
+        assert_eq!(app.perspective, super::app::Perspective::Audit);
+        assert!(
+            app.status.contains("no external projects"),
+            "{}",
+            app.status
+        );
     }
 }

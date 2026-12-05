@@ -618,7 +618,14 @@ add or remove a link, new child or sibling, mark obsolete or bring back, review 
 
 Linked items of [external projects](#several-projects) appear marked `↗` and with their
 project id. You can walk to them, find them in the search, link to them where the model
-allows, and open them in your editor; they are not changed from here.
+allows, and open them in your editor; they are not changed from here. With external
+projects, the tree's top rows are the projects: this one unfolded, each other one marked
+`↗` with its number of items, or why it is not available. The tree follows the focused item
+into its project, and the header names that project. A query filter runs in each project,
+as `tyr list --project ID -q` does, with a note where it cannot; the quick filters and the
+paths given to `tyr tui` are this project's, so other projects then show whole, or not at
+all under a quick filter. In Document, the outline of another project's document lists that
+project's files. `P` shows the projects in the tree, the focused item's project selected.
 
 On a terminal under 120 columns the tree starts hidden (`t` shows it); under 80 the panes
 stack. The footer shows the keys of the current view, and `?` all of them.
@@ -656,7 +663,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `s` / `v` / `PgUp` `PgDn` | horizontal or vertical split / text rendered or plain / scroll the text |
 | `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them (needs `vcs:`) |
 | `d` | diff: what changed in the focused item, old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` or `←` `→` older and newer version (needs `vcs:`) |
-| `r` / `P` | rescan / show the external projects |
+| `r` / `P` | rescan / the projects in the tree, the focused item's project selected |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | `u` | open a link of the focused item in your browser (several: pick one); a click on it does the same |
 | `i` / `Ctrl+↑` `Ctrl+↓` | in Document: hide or show the text outside items / scroll a line |
