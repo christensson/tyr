@@ -348,6 +348,7 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
             let (sign, style) = match l.change {
                 LinkChange::Added => ("+", add()),
                 LinkChange::Removed => ("-", del()),
+                LinkChange::Reviewed => ("~", Style::default()),
             };
             let target = match &l.item {
                 Some(it) => format!(
@@ -366,6 +367,14 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
                 Span::styled(format!("{sign} {} → ", l.link_type), style),
                 Span::raw(target),
                 Span::styled(project, dim()),
+                Span::styled(
+                    if l.change == LinkChange::Reviewed {
+                        "  (reviewed)"
+                    } else {
+                        ""
+                    },
+                    dim(),
+                ),
             ]));
         }
     }

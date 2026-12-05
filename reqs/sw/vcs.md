@@ -21,7 +21,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### Impact of a change
 
-`tyr impact` shall list the items added, modified (its lines changed, or it moved to another file; text moved by changes above it does not count) or removed between two versions, by default the last commit and the working tree including files not committed yet, limited to paths when given, and every item downstream of them or linking to a removed one, nearest first.
+`tyr impact` shall list the items added, modified (its lines changed, or it moved to another file; text moved by changes above it does not count) or removed between two versions, by default the last commit and the working tree including files not committed yet, limited to paths when given, and every item downstream of them or linking to a removed one, nearest first. Without paths it shall also list the changed items of each loaded external project, compared in that project's own version control with the same revisions, and count the items of this project that link to them as affected; an external that cannot be compared shall be named with the reason. A modified item whose fingerprint did not change (only fields marked `suspect: false`, or the way it is written) shall be listed as such and affect nothing downstream.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-2</tyr-field>
@@ -93,7 +93,7 @@ The `diff` operation shall compare items between two versions read through the v
 
 ### What is compared in an item
 
-tyr shall compare the two versions of an item itself, not through the version control system's diff: its fields by name with the old and new value as written, including its type and whether it is obsolete; its links as added and removed, by link type, target and project; and its text as a line diff in hunks with line numbers, in which the changed words of replaced lines are marked when the lines resemble each other. A word diff of the whole text shall treat a paragraph that was only wrapped differently as unchanged. On request, changes in whitespace only shall be ignored, the comparison shall be limited to some parts or to named fields, and the number of unchanged lines around a change shall be set. An item whose lines differ while fields, links and text do not shall be reported as changed in form only.
+tyr shall compare the two versions of an item itself, not through the version control system's diff: its fields by name with the old and new value as written, including its type and whether it is obsolete; its links as added and removed, by link type, target and project, and as reviewed when the link is in both versions with a new fingerprint; and its text as a line diff in hunks with line numbers, in which the changed words of replaced lines are marked when the lines resemble each other. A word diff of the whole text shall treat a paragraph that was only wrapped differently as unchanged. On request, changes in whitespace only shall be ignored, the comparison shall be limited to some parts or to named fields, and the number of unchanged lines around a change shall be set. An item whose lines differ while fields, links and text do not shall be reported as changed in form only.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-7</tyr-field>

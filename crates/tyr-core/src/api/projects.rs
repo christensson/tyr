@@ -456,6 +456,7 @@ mod tests {
         let found: Vec<(Code, &str, usize)> = r
             .diagnostics
             .iter()
+            .flatten()
             .filter(|d| {
                 !matches!(
                     d.code,
@@ -478,7 +479,12 @@ mod tests {
             r.diagnostics
         );
         let text = |c: Code| {
-            let d = r.diagnostics.iter().find(|d| d.code == c).unwrap();
+            let d = r
+                .diagnostics
+                .iter()
+                .flatten()
+                .find(|d| d.code == c)
+                .unwrap();
             (d.severity, d.message.clone())
         };
         let (sev, msg) = text(Code::ExternalUnavailable);
@@ -509,6 +515,7 @@ mod tests {
         let e = r
             .diagnostics
             .iter()
+            .flatten()
             .find(|d| d.code == Code::ExternalUnavailable)
             .unwrap();
         assert_eq!(e.severity, Severity::Error);
@@ -544,6 +551,7 @@ mod tests {
         let missing: Vec<(Code, &str, &str)> = r
             .diagnostics
             .iter()
+            .flatten()
             .filter(|d| {
                 matches!(
                     d.code,
@@ -583,6 +591,7 @@ mod tests {
         let warned: Vec<&str> = r
             .diagnostics
             .iter()
+            .flatten()
             .filter(|d| {
                 d.code == Code::MissingIncomingLink
                     && d.severity == crate::diagnostic::Severity::Warning

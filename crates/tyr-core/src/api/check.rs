@@ -61,47 +61,86 @@ pub struct CheckResult {
     pub links: usize,
     pub errors: usize,
     pub warnings: usize,
-    pub diagnostics: Vec<Diagnostic>,
+    /// Every diagnostic; left out with `summary`, which takes its place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<Vec<Diagnostic>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fixed: Vec<Fixed>,
     /// The paths that limited the check, project-relative, when any did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<Vec<String>>,
-    /// With `summary`: the diagnostics by code and severity, most first; `diagnostics` is
-    /// then empty.
+    /// With `summary`: the diagnostics by code, severity and link rule, errors first and then
+    /// most first; `diagnostics` is then left out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<Vec<CodeCount>>,
 }
 
-/// How many diagnostics of one code and severity, with the first few.
+/// How many diagnostics of one code, severity and link rule, with the first few.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CodeCount {
     pub code: crate::diagnostic::Code,
     pub severity: Severity,
+    /// For a missing link: what the rule requires ("needs at least one incoming 'verifies'
+    /// link from test"), so that each rule has its own count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
     pub count: usize,
     pub examples: Vec<Diagnostic>,
+    /// Every item the diagnostics are about, each once, by key (`PROJECT:KEY` for another
+    /// project's), when there are more diagnostics than the examples.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<String>,
 }
 
-/// Diagnostics as counts per code and severity, most first, keeping the first three of each.
+/// The rule a missing-link diagnostic reports: its message from "needs" on.
+fn rule_of(d: &Diagnostic) -> Option<String> {
+    use crate::diagnostic::Code;
+    if !matches!(
+        d.code,
+        Code::MissingIncomingLink | Code::MissingOutgoingLink
+    ) {
+        return None;
+    }
+    let at = d.message.find("needs ")?;
+    Some(d.message[at..].to_string())
+}
+
+/// Diagnostics as counts per code, severity and link rule, most first, keeping the first
+/// three of each and the keys of all.
 fn summarise(diagnostics: Vec<Diagnostic>) -> Vec<CodeCount> {
     let mut out: Vec<CodeCount> = Vec::new();
     for d in diagnostics {
-        match out
+        let rule = rule_of(&d);
+        let c = match out
             .iter_mut()
-            .find(|c| c.code == d.code && c.severity == d.severity)
+            .position(|c| c.code == d.code && c.severity == d.severity && c.rule == rule)
         {
-            Some(c) => {
-                c.count += 1;
-                if c.examples.len() < 3 {
-                    c.examples.push(d);
-                }
+            Some(k) => &mut out[k],
+            None => {
+                out.push(CodeCount {
+                    code: d.code,
+                    severity: d.severity,
+                    rule,
+                    count: 0,
+                    examples: Vec::new(),
+                    items: Vec::new(),
+                });
+                out.last_mut().expect("pushed")
             }
-            None => out.push(CodeCount {
-                code: d.code,
-                severity: d.severity,
-                count: 1,
-                examples: vec![d],
-            }),
+        };
+        c.count += 1;
+        if let Some(k) = &d.item
+            && !c.items.contains(k)
+        {
+            c.items.push(k.clone());
+        }
+        if c.examples.len() < 3 {
+            c.examples.push(d);
+        }
+    }
+    for c in &mut out {
+        if c.count <= c.examples.len() {
+            c.items.clear();
         }
     }
     out.sort_by_key(|c| (c.severity != Severity::Error, std::cmp::Reverse(c.count)));
@@ -231,9 +270,9 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         .count();
     let warnings = diagnostics.len() - errors;
     let (diagnostics, summary) = if args.summary {
-        (Vec::new(), Some(summarise(diagnostics)))
+        (None, Some(summarise(diagnostics)))
     } else {
-        (diagnostics, None)
+        (Some(diagnostics), None)
     };
     Ok(CheckResult {
         ok: errors == 0,

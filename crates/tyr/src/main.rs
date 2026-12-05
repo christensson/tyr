@@ -379,15 +379,21 @@ fn run(cli: Cli) -> Result<ExitCode> {
             with,
             content,
             check,
+            from,
             ..
-        } if replace.is_some() || content.is_some() || check => {
+        } if replace.is_some() || content.is_some() || from.is_some() || check => {
             let content = text_or_stdin(content, "the model")?;
             let r = api::edit_model::run(
                 &dir,
+                &config::locations(),
                 &api::edit_model::EditModelArgs {
                     replace,
                     with,
                     content,
+                    edits: match from.as_deref() {
+                        None => Vec::new(),
+                        Some(from) => read_json_list(from)?,
+                    },
                     check,
                 },
             )?;
@@ -738,14 +744,23 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         }
         Command::Doc {
             path: Some(file),
-            outline: true,
+            outline,
+            item_text,
             ..
-        } => {
-            let r = api::document::run_doc(ws, &api::document::DocArgs { file: Some(file) })?;
+        } if outline || item_text => {
+            let r = api::document::run_doc(
+                ws,
+                &api::document::DocArgs {
+                    file: Some(file),
+                    item_text,
+                },
+            )?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Doc { outline: true, .. } => {
-            bail!("--outline shows one file; give its path");
+        Command::Doc {
+            outline, item_text, ..
+        } if outline || item_text => {
+            bail!("--outline and --item-text show one file; give its path");
         }
         Command::Doc {
             path,
@@ -964,7 +979,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Delete { item } => {
-            let r = api::delete::run(ws, &api::delete::DeleteArgs { item })?;
+            let r = api::delete::run(ws, &api::delete::DeleteArgs { items: item })?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Obsolete { item, undo } => {

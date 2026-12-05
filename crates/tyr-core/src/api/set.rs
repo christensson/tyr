@@ -45,7 +45,8 @@ pub struct SetArgs {
 /// One replacement in the item's text.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct TextEdit {
-    /// A piece of the item's text; it must occur exactly once in the item.
+    /// A piece of the text (the item's, or the model's for `edit_model`); it must occur
+    /// exactly once.
     pub replace: String,
     /// What takes its place; empty removes it.
     pub with: String,

@@ -472,6 +472,9 @@ impl Workspace {
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ItemSummary {
     pub id: String,
+    /// The id's first 8 characters; left out where the whole id is enough (`list` with
+    /// `full`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub short_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
@@ -521,6 +524,25 @@ pub fn split_field(s: &str) -> Result<(String, String)> {
 pub(crate) enum FieldsArg {
     Pairs(Vec<String>),
     Object(std::collections::BTreeMap<String, serde_json::Value>),
+}
+
+/// One string or a list of them: for an argument that names one thing or several.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+/// Read a one-or-several argument as a list.
+pub(crate) fn one_or_many<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<String>, D::Error> {
+    use serde::Deserialize;
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::One(s) => vec![s],
+        OneOrMany::Many(v) => v,
+    })
 }
 
 /// Read a `fields` argument as `name=value` strings.

@@ -222,9 +222,9 @@ The `edit_doc` operation and `tyr doc FILE --replace OLD --with NEW` / `--add TE
 <tyr-item id="efb3af5d-7dd1-47d4-bb5d-b876a0350ade" type="sw-req" status="implemented">
 ```
 
-### Delete an item
+### Delete items
 
-The `delete` operation and `tyr delete ITEM` shall remove an item from its Markdown file, its tags and text with one blank line, for an item that was never released, and remove the file when nothing else is left in it. It shall be refused, naming the linking items, while any item of a loaded project links to it, so that no link is left leading nowhere; retiring with `obsolete` stays the way for released items.
+The `delete` operation and `tyr delete ITEM…` shall remove one or several items from their Markdown files, the tags and text of each with one blank line, for items that were never released, and remove a file when nothing else is left in it. Several items shall be deleted all or nothing, in any order. It shall be refused, naming the linking items, while any item of a loaded project that is not deleted in the same call links to one of them, so that no link is left leading nowhere; retiring with `obsolete` stays the way for released items.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-9</tyr-field>
@@ -239,7 +239,7 @@ The `delete` operation and `tyr delete ITEM` shall remove an item from its Markd
 
 ### A document in one or two calls
 
-`create` shall write, with the item and in the same call, a section `heading` before it and, for a new Markdown file, the document's `doc_title` and `intro` (`--heading`, `--doc-title`, `--intro`), refusing them for a file that exists or is not Markdown before anything is written. `edit_doc` shall take `parts`, several edits applied in order (`tyr doc FILE --from FILE|-`), all or nothing: when one fails, the files are put back and the error names the part.
+`create` shall write, with the item and in the same call, a section `heading` before it and, for a new Markdown file, the document's `doc_title` and `intro` (`--heading`, `--doc-title`, `--intro`), refusing them for a file that exists or is not Markdown before anything is written. `edit_doc` shall take `edits`, several edits applied in order (`tyr doc FILE --from FILE|-`), all or nothing: when one fails, the files are put back and the error names the edit.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-10</tyr-field>

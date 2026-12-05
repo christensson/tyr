@@ -10,6 +10,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::model::Model;
+use crate::resolver::Locations;
 use crate::{Context, Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -23,6 +24,10 @@ pub struct EditModelArgs {
     /// The whole new tyr-model.yaml, instead of `replace` and `with`.
     #[serde(default)]
     pub content: Option<String>,
+    /// Several replacements, applied in order, all or nothing: each `{replace, with}`.
+    /// Instead of `replace`, `with` and `content`.
+    #[serde(default)]
+    pub edits: Vec<super::set::TextEdit>,
     /// Only validate the result (or, without a change, the current file); write nothing.
     #[serde(default)]
     pub check: bool,
@@ -42,6 +47,11 @@ pub struct EditModelResult {
     /// What to do next, as a command.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// What the model's links into other projects depend on that is not there yet: a
+    /// project without a location or a model, or an item type it lacks. Links into such a
+    /// project are checked once it exists.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub externals: Vec<String>,
 }
 
 /// `tyr-model.yaml` as written, with its comments.
@@ -64,31 +74,51 @@ pub fn raw(dir: &Path) -> Result<RawModel> {
     Ok(RawModel { path, text })
 }
 
-pub fn run(dir: &Path, args: &EditModelArgs) -> Result<EditModelResult> {
+/// `text` with the one occurrence of `r` replaced by `w`.
+fn replace_once(text: &str, r: &str, w: &str) -> Result<String> {
+    if r.is_empty() {
+        bail!(InvalidInput, "`replace` is empty");
+    }
+    match text.matches(r).count() {
+        1 => Ok(text.replacen(r, w, 1)),
+        0 => bail!(
+            NotFound,
+            "the model does not contain the text to replace; `tyr model --raw` shows it as written"
+        ),
+        n => bail!(
+            InvalidInput,
+            "the text to replace occurs {n} times in the model; give more of it"
+        ),
+    }
+}
+
+pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<EditModelResult> {
     let path = Model::find(dir)?;
     let old = std::fs::read_to_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
+    if !args.edits.is_empty()
+        && (args.replace.is_some() || args.with.is_some() || args.content.is_some())
+    {
+        bail!(
+            InvalidInput,
+            "give `edits`, or `replace` and `with`, or `content`: one of them"
+        );
+    }
     let new = match (&args.replace, &args.with, &args.content) {
+        (None, None, None) if !args.edits.is_empty() => {
+            let mut text = old.clone();
+            let n = args.edits.len();
+            for (k, e) in args.edits.iter().enumerate() {
+                text = replace_once(&text, &e.replace, &e.with)
+                    .map_err(|err| err.context(format!("`edits` entry {} of {n}", k + 1)))?;
+            }
+            text
+        }
         (Some(_), _, Some(_)) => bail!(
             InvalidInput,
             "give `replace` and `with` (`tyr model --replace OLD --with NEW`), or `content` (`tyr model --content TEXT`), not both"
         ),
-        (Some(r), Some(w), None) => {
-            if r.is_empty() {
-                bail!(InvalidInput, "`replace` is empty");
-            }
-            match old.matches(r.as_str()).count() {
-                1 => old.replacen(r.as_str(), w, 1),
-                0 => bail!(
-                    NotFound,
-                    "the model does not contain the text to replace; `tyr model --raw` shows it as written"
-                ),
-                n => bail!(
-                    InvalidInput,
-                    "the text to replace occurs {n} times in the model; give more of it"
-                ),
-            }
-        }
+        (Some(r), Some(w), None) => replace_once(&old, r, w)?,
         (Some(_), None, None) => bail!(
             InvalidInput,
             "`replace` needs `with` (`tyr model --replace OLD --with NEW`; empty `with` removes it)"
@@ -101,7 +131,7 @@ pub fn run(dir: &Path, args: &EditModelArgs) -> Result<EditModelResult> {
         (None, None, None) if args.check => old.clone(),
         (None, None, None) => bail!(
             InvalidInput,
-            "give `replace` and `with` (`tyr model --replace OLD --with NEW`), `content` (`tyr model --content TEXT`), or `check` to validate the current model (`tyr model --check`)"
+            "give `replace` and `with` (`tyr model --replace OLD --with NEW`), `edits` (`tyr model --from FILE`), `content` (`tyr model --content TEXT`), or `check` to validate the current model (`tyr model --check`)"
         ),
     };
     let root = path.parent().unwrap_or(dir);
@@ -120,5 +150,66 @@ pub fn run(dir: &Path, args: &EditModelArgs) -> Result<EditModelResult> {
         }),
         item_types: model.items.len(),
         link_rules: model.links.len(),
+        externals: externals(&model, locations)?,
     })
+}
+
+/// What the model's externals lack, each as a sentence with what to do.
+fn externals(model: &Model, locations: &Locations) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    if locations.skip {
+        return Ok(out);
+    }
+    for x in &model.externals {
+        let Some(at) = crate::resolver::locate(&model.root, &model.root, x, locations)? else {
+            out.push(format!(
+                "project '{}' has no location yet: give it a `path` under `externals`; links into it are not checked until then",
+                x.id
+            ));
+            continue;
+        };
+        let has_model = crate::model::MODEL_NAMES
+            .iter()
+            .any(|n| at.path.join(n).is_file());
+        if !has_model {
+            out.push(format!(
+                "project '{}' does not exist yet at {}: `tyr --project {} init` starts it; links into it are checked once it does",
+                x.id,
+                at.path.display(),
+                x.id
+            ));
+            continue;
+        }
+        let other = match crate::resolver::model_at(&at.path, &x.id) {
+            Ok(m) => m,
+            Err(e) => {
+                out.push(format!("project '{}' cannot be read: {e}", x.id));
+                continue;
+            }
+        };
+        for rule in &model.links {
+            for t in rule.from.iter().chain(&rule.to) {
+                if let Some((p, ty)) = crate::model::split_qualified(t)
+                    && p == x.id
+                    && ty != "*"
+                    && other.item_type(ty).is_none()
+                {
+                    let note = format!(
+                        "links '{}': project '{p}' has no item type '{ty}' (it has {})",
+                        rule.name,
+                        other
+                            .items
+                            .iter()
+                            .map(|i| i.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                    if !out.contains(&note) {
+                        out.push(note);
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
 }

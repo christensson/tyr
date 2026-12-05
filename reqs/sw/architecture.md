@@ -76,7 +76,7 @@ The registry shall give a JSON Schema (draft 2020-12) of each operation's argume
 
 ### Consistent JSON results
 
-Every operation result shall be a JSON object, identical from the CLI's `--format json` and the MCP tools; `list` shall return `{items}` and, with `full`, each item's fields, text and outgoing links.
+Every operation result shall be a JSON object, identical from the CLI's `--format json` and the MCP tools; `list` shall return `{items}` and, with `full`, each item's fields, text and outgoing links, without what repeats (the short id beside the id, the key among the fields), and each link's target with its key.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-6</tyr-field>

@@ -60,7 +60,7 @@ In JSON, `show` shall give each link once, in `links_out` or `links_in`, with it
 
 ### Document outline
 
-The `doc` operation and `tyr doc FILE --outline` shall give a file as a document outline: its prose with the line each part starts on, and its items in file order by key (else short id), type and title, without their text, so that an assistant reads a document's structure and conventions without reading every item. Without a file the operation shall list the documents with items and their counts.
+The `doc` operation and `tyr doc FILE --outline` shall give a file as a document outline: its prose with the line each part starts on, and its items in file order by key (else short id), type and title, without their text, so that an assistant reads a document's structure and conventions without reading every item. With `item_text` (`tyr doc FILE --item-text`) each item shall come with its text, so that the document reads in one call as a reader sees it. Without a file the operation shall list the documents with items and their counts.
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-4</tyr-field>

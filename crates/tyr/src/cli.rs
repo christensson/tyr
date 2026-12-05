@@ -357,8 +357,10 @@ pub enum Command {
     /// For a directory (or a pattern, or without PATH the whole project): every file with
     /// items below it, recursively, with how many items each holds; `--tree` shows them
     /// as a tree of their directories. For a file: its items as `tyr show FILE
-    /// --use-layout` shows them. `--containing ITEM` lists the document holding an item;
-    /// `--tui` opens a document in the terminal UI's Document perspective.
+    /// --use-layout` shows them; `--outline` gives its prose with its items' keys and
+    /// titles, and `--item-text` adds the items' text (the `doc` operation). `--containing
+    /// ITEM` lists the document holding an item; `--tui` opens a document in the terminal
+    /// UI's Document perspective.
     Doc {
         /// A directory, pattern or file (relative to the current directory; globs
         /// allowed).
@@ -390,6 +392,10 @@ pub enum Command {
         /// For a file: its prose and its items' keys and titles, without item text.
         #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered"])]
         outline: bool,
+        /// For a file: the outline with each item's text, prose and items in file order (the
+        /// `item_text` argument of the `doc` operation).
+        #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered", "add", "replace", "from"])]
+        item_text: bool,
         /// Prose of the file to replace (outside every item); it must occur once. With --add,
         /// the `edit_doc` operation (`tyr_edit_doc` over MCP).
         #[arg(long, value_name = "OLD", requires = "with", conflicts_with_all = ["tree", "tui", "outline", "add"])]
@@ -548,15 +554,16 @@ pub enum Command {
         from: Option<String>,
     },
 
-    /// Delete an item that nothing links to.
+    /// Delete items that nothing else links to.
     ///
-    /// For a sample or a draft that was never released: its tags and text are removed from
-    /// its Markdown file. A released item is retired with `tyr obsolete` instead, so that its
-    /// key and history stay.
+    /// For samples or drafts that were never released: their tags and text are removed from
+    /// their Markdown files, all or nothing. Links between the items deleted together do not
+    /// count. A released item is retired with `tyr obsolete` instead, so that its key and
+    /// history stay.
     Delete {
-        /// Item id, unique id prefix, or unique field value.
-        #[arg(add = ArgValueCompleter::new(complete::items))]
-        item: String,
+        /// Item ids, unique id prefixes, or unique field values.
+        #[arg(required = true, add = ArgValueCompleter::new(complete::items))]
+        item: Vec<String>,
     },
 
     /// Retire an item, or bring it back.
@@ -601,14 +608,15 @@ pub enum Command {
     ///
     /// With --schema, the JSON Schema of tyr-model.yaml instead: every key with what it
     /// means, for writing a model. It needs no project. With --replace and --with, or
-    /// --content, change tyr-model.yaml as text (the `edit_model` operation): it is written
-    /// only when the result is a valid model, and every problem is reported otherwise.
+    /// --content, or several replacements with --from, change tyr-model.yaml as text (the
+    /// `edit_model` operation): it is written only when the result is a valid model, and
+    /// every problem is reported otherwise.
     Model {
         /// Print the JSON Schema of tyr-model.yaml.
-        #[arg(long, conflicts_with_all = ["replace", "content", "check", "raw"])]
+        #[arg(long, conflicts_with_all = ["replace", "content", "check", "raw", "from"])]
         schema: bool,
         /// Print tyr-model.yaml as written, with its comments, even when it is not valid.
-        #[arg(long, conflicts_with_all = ["replace", "content", "check"])]
+        #[arg(long, conflicts_with_all = ["replace", "content", "check", "from"])]
         raw: bool,
         /// Text of tyr-model.yaml to replace; it must occur once.
         #[arg(
@@ -624,6 +632,12 @@ pub enum Command {
         /// The whole new tyr-model.yaml; `-` reads it from standard input.
         #[arg(long, value_name = "TEXT")]
         content: Option<String>,
+        /// Several replacements, applied in order, all or nothing: a JSON list of
+        /// `{"replace": …, "with": …}` from FILE, or `-` for standard input (the `edits`
+        /// argument).
+        #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
+              conflicts_with_all = ["replace", "content"])]
+        from: Option<String>,
         /// Only validate (the change, or the current file); write nothing.
         #[arg(long)]
         check: bool,

@@ -75,7 +75,7 @@ pub struct Operation {
 #[derive(Clone, Copy)]
 enum Runner {
     Project(fn(&mut Workspace, Value) -> Result<Output>),
-    Dir(fn(&Path, Value) -> Result<Output>),
+    Dir(fn(&Path, &Locations, Value) -> Result<Output>),
 }
 
 impl std::fmt::Debug for Operation {
@@ -97,7 +97,8 @@ impl Operation {
             Runner::Project(f) => f(ws, args),
             Runner::Dir(f) => {
                 let root = ws.project().model.root.clone();
-                f(&root, args)
+                let locations = ws.locations().clone();
+                f(&root, &locations, args)
             }
         }
     }
@@ -117,7 +118,7 @@ impl Operation {
                 let mut ws = Workspace::open_with(dir, access, locations)?.at_root();
                 f(&mut ws, args)
             }
-            Runner::Dir(f) => f(dir, args),
+            Runner::Dir(f) => f(dir, &locations, args),
         }
     }
 
@@ -232,7 +233,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Write,
             args_schema: schema::<InitArgs>,
             result_schema: schema::<InitResult>,
-            run: Runner::Dir(|dir, a| Ok(Output::Init(super::init::run(dir, &args(a)?)?))),
+            run: Runner::Dir(|dir, _, a| Ok(Output::Init(super::init::run(dir, &args(a)?)?))),
         },
         Operation {
             name: "model",
@@ -241,7 +242,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<ModelArgs>,
             result_schema: any_object,
-            run: Runner::Dir(|dir, a| {
+            run: Runner::Dir(|dir, _, a| {
                 let a: ModelArgs = args(a)?;
                 if a.schema {
                     let json = crate::model::file_schema();
@@ -267,12 +268,16 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "edit_model",
             title: "Change the model",
-            description: "Change tyr-model.yaml as text, keeping its comments: `replace` with `with` for a part that occurs once, or `content` for the whole file. It is written only when the result is a valid model; otherwise every problem is reported and nothing changes. `check` only validates. Works where the current model is broken, to repair it; `model` with `schema` describes every key.",
+            description: "Change tyr-model.yaml as text, keeping its comments: `replace` with `with` for a part that occurs once, `edits` for several such replacements in order, or `content` for the whole file. It is written only when the result is a valid model; otherwise every problem is reported and nothing changes. `check` only validates. Works where the current model is broken, to repair it; `model` with `schema` describes every key.",
             kind: Kind::Write,
             args_schema: schema::<super::edit_model::EditModelArgs>,
             result_schema: schema::<super::edit_model::EditModelResult>,
-            run: Runner::Dir(|dir, a| {
-                Ok(Output::EditModel(super::edit_model::run(dir, &args(a)?)?))
+            run: Runner::Dir(|dir, loc, a| {
+                Ok(Output::EditModel(super::edit_model::run(
+                    dir,
+                    loc,
+                    &args(a)?,
+                )?))
             }),
         },
         Operation {
@@ -311,7 +316,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "list",
             title: "List items",
-            description: "List items, filtered by a CEL query and/or type, field and linked_to filters; `full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `obsolete` is true or the query uses the `obsolete` variable. Query variables per item: id, type, file, line, title, data, key, obsolete (bool), fields (map), links (list of {type, target}), and each field name. Functions: reaches(item[, link]), reached_by(item[, link]), related(item), links_to(link), linked_from(link). Example: type == \"sw_req\" && !linked_from(\"verifies\").",
+            description: "List items, filtered by a CEL query and/or type, field and linked_to filters; `full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `obsolete` is true or the query uses the `obsolete` variable. Query variables per item: id, type, file, line, title, text, key, obsolete (bool), fields (map), links (list of {type, target}), and each field name. Search text with a regex: text.matches(\"(?i)brake|trailer\"). Functions: reaches(item[, link]), reached_by(item[, link]), related(item), links_to(link), linked_from(link). Example: type == \"sw_req\" && !linked_from(\"verifies\").",
             kind: Kind::Read,
             args_schema: schema::<ListArgs>,
             result_schema: schema::<ListResult>,
@@ -329,7 +334,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "doc",
             title: "Document",
-            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order, without item text. Without `file`: the files that hold items, with their counts.",
+            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order; with `item_text`, each item's text too, so that it reads as a reader sees it. Without `file`: the files that hold items, with their counts.",
             kind: Kind::Read,
             args_schema: schema::<DocArgs>,
             result_schema: schema::<DocResult>,
@@ -347,7 +352,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "impact",
             title: "Impact of changes",
-            description: "Items added, modified or removed between two versions (default: the last commit and the working tree), and every item downstream of them, nearest first: what to review after a change. Needs version control set in the model (`vcs: git`).",
+            description: "Items added, modified or removed between two versions (default: the last commit and the working tree), and every item downstream of them, nearest first: what to review after a change. Changed items of external projects count too (compared in their own repositories), with the items here that link to them. A change only to fields marked `suspect: false` affects nothing downstream (`affects: false`). Needs version control set in the model (`vcs: git`).",
             kind: Kind::Read,
             args_schema: schema::<ImpactArgs>,
             result_schema: schema::<ImpactResult>,
@@ -432,8 +437,8 @@ pub fn operations() -> Vec<Operation> {
         },
         Operation {
             name: "delete",
-            title: "Delete item",
-            description: "Remove an item from its Markdown file, tags and text: for a sample or a draft that was never released. Refused while any item links to it (the linking items are named). A released item is retired with `obsolete` instead.",
+            title: "Delete items",
+            description: "Remove items from their Markdown files, tags and text: for samples or drafts that were never released. `items` is one or a list, deleted all or nothing in any order. Refused while an item not deleted with them links to one (the linking items are named). A released item is retired with `obsolete` instead.",
             kind: Kind::Destructive,
             args_schema: schema::<DeleteArgs>,
             result_schema: schema::<DeleteResult>,

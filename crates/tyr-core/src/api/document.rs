@@ -466,6 +466,10 @@ pub struct DocArgs {
     /// A file to read as a document. Without it: the documents with items, and their counts.
     #[serde(default)]
     pub file: Option<String>,
+    /// With `file`: give each item's text too, so that the document reads as a reader
+    /// sees it, prose and items in order.
+    #[serde(default)]
+    pub item_text: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
@@ -476,8 +480,8 @@ pub struct DocResult {
     /// The file read, project-relative.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
-    /// Its prose and its items, in file order. An item is given by key and title only:
-    /// `show` gives its text.
+    /// Its prose and its items, in file order. An item is given by key and title, and
+    /// with `item_text` its text too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<DocPart>,
 }
@@ -501,6 +505,9 @@ pub struct DocItem {
     pub title: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub obsolete: bool,
+    /// With `item_text`: the item's text, as `show` gives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 /// The project-relative path of `file`, given relative to the workspace's directory.
@@ -543,6 +550,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         item_type: it.item_type.clone(),
                         title: it.title.clone(),
                         obsolete: it.obsolete,
+                        text: args.item_text.then(|| it.data.clone()),
                     }),
                 }
             }

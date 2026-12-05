@@ -547,17 +547,17 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
             let m = w.member(r.project).expect("loaded");
             let it = &m.project.items[r.item];
             let pid = w.ids[r.project].unwrap_or_default();
+            let key =
+                crate::graph::item_key(m.project, it).unwrap_or_else(|| it.short_id().to_string());
             out.push(Diagnostic {
-                item: None,
+                item: Some(format!("{pid}:{key}")),
                 file: format!("[{pid}] {}", it.file),
                 line: it.line,
                 col: it.col,
                 severity: c.severity,
                 code: Code::MissingIncomingLink,
                 message: format!(
-                    "{} of project '{pid}' needs at least one incoming {} link{} of this project",
-                    crate::graph::item_key(m.project, it)
-                        .unwrap_or_else(|| it.short_id().to_string()),
+                    "{key} of project '{pid}' needs at least one incoming {} link{} of this project",
                     c.links_quoted(),
                     from_text(&c.other_types)
                 ),

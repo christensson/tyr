@@ -217,7 +217,8 @@ contain their own model (a separate project).
 `tyr model --schema` prints the JSON Schema of this file, with a description of every key:
 the reference an editor or an assistant can read in one go. `tyr model --replace OLD --with NEW`
 changes the file as text, keeping its comments, and writes it only when the result is a
-valid model; otherwise it lists every problem and changes nothing.
+valid model; otherwise it lists every problem and changes nothing. `tyr model --from FILE|-`
+applies several such replacements, a JSON list of `{"replace": …, "with": …}`, all or nothing.
 
 ```yaml
 name: Brake controller
@@ -397,7 +398,7 @@ entry starts with the command's summary from the help.
 |---|---|
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--obsolete] [--project ID] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is). Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`); a file or directory stands for its items, in the order they are written. On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--use-layout` shows each item as the TUI's document view does, by its file's [layout](#the-model-tyr-modelyaml): only the fields the layout names, in the margin and on the lines before and after the text, under a line naming each file and its layout; no links and no text outside items (`tyr show requirements/software --use-layout` reads a specification's requirements). `--tui` opens one item in the terminal UI instead. |
-| `tyr doc [PATH\|--containing ITEM…] [--tree] [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
+| `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. See [Terminal UI](#terminal-ui). |
 
@@ -417,7 +418,7 @@ entry starts with the command's summary from the help.
 | `tyr link FROM [LINKTYPE] TO` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
-| `tyr delete ITEM` | Delete an item that nothing links to: a sample or a draft that was never released. Refused, naming them, while items link to it. |
+| `tyr delete ITEM…` | Delete items that nothing else links to: samples or drafts that were never released. Several go all or nothing, in any order; refused, naming them, while other items link in. |
 | `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
@@ -427,7 +428,7 @@ entry starts with the command's summary from the help.
 |---|---|
 | `tyr log [ITEM \| PATH…] [-n N] [-p]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. |
 | `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value, links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI. |
-| `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and what depends on them: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first. What to review after a change. |
+| `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and what depends on them: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first; changes in external projects count, with the items here that link to them. What to review after a change. |
 
 **Projects**
 
@@ -439,7 +440,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr model [--schema\|--raw]` | Print the model as tyr understands it, with `--schema` the JSON Schema of `tyr-model.yaml`, or with `--raw` the file as written. `--replace OLD --with NEW` or `--content TEXT\|-` change the file, written only when the result is a valid model (`--check` validates without writing). |
+| `tyr model [--schema\|--raw]` | Print the model as tyr understands it, with `--schema` the JSON Schema of `tyr-model.yaml`, or with `--raw` the file as written. `--replace OLD --with NEW`, `--from FILE\|-` (a JSON list of such replacements) or `--content TEXT\|-` change the file, written only when the result is a valid model (`--check` validates without writing). |
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
 | `tyr mcp [--readonly\|--write-externals]` | Serve tyr's commands as MCP tools on stdin/stdout. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |

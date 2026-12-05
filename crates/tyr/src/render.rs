@@ -291,7 +291,7 @@ impl Text for CheckResult {
                 ));
             }
         }
-        for d in &self.diagnostics {
+        for d in self.diagnostics.iter().flatten() {
             let sev = match d.severity {
                 Severity::Error => s.err(&format!("error[{}]", d.code)),
                 Severity::Warning => s.warn(&format!("warning[{}]", d.code)),
@@ -311,7 +311,12 @@ impl Text for CheckResult {
                 Severity::Error => s.err(&format!("error[{}]", c.code)),
                 Severity::Warning => s.warn(&format!("warning[{}]", c.code)),
             };
-            out.push_str(&format!("{sev}: {}\n", c.count));
+            let rule = c
+                .rule
+                .as_deref()
+                .map(|r| format!(" {r}"))
+                .unwrap_or_default();
+            out.push_str(&format!("{sev}: {}{rule}\n", c.count));
             for d in &c.examples {
                 let item = d
                     .item
@@ -324,10 +329,19 @@ impl Text for CheckResult {
                 ));
             }
             if c.count > c.examples.len() {
-                out.push_str(&format!(
-                    "  {}\n",
-                    s.dim(&format!("and {} more", c.count - c.examples.len()))
-                ));
+                // The keys the examples do not show already.
+                let rest: Vec<&str> = c
+                    .items
+                    .iter()
+                    .filter(|k| !c.examples.iter().any(|d| d.item.as_ref() == Some(*k)))
+                    .map(String::as_str)
+                    .collect();
+                let more = format!("and {} more", c.count - c.examples.len());
+                if rest.is_empty() {
+                    out.push_str(&format!("  {}\n", s.dim(&more)));
+                } else {
+                    out.push_str(&format!("  {}: {}\n", s.dim(&more), rest.join(", ")));
+                }
             }
         }
         let status = if self.errors == 0 {
@@ -402,13 +416,23 @@ impl Text for DocResult {
             }
             if let Some(it) = &p.item {
                 let mark = if it.obsolete { " (obsolete)" } else { "" };
-                out.push_str(&format!(
-                    "{:>4}  [{} {}] {}{mark}\n\n",
-                    p.line,
-                    s.id(&it.item),
-                    s.dim(&it.item_type),
-                    it.title
-                ));
+                match &it.text {
+                    Some(t) => out.push_str(&format!(
+                        "{:>4}  [{} {}] {}{mark}\n      {}\n\n",
+                        p.line,
+                        s.id(&it.item),
+                        s.dim(&it.item_type),
+                        it.title,
+                        t.trim_end().replace('\n', "\n      ")
+                    )),
+                    None => out.push_str(&format!(
+                        "{:>4}  [{} {}] {}{mark}\n\n",
+                        p.line,
+                        s.id(&it.item),
+                        s.dim(&it.item_type),
+                        it.title
+                    )),
+                }
             }
         }
         out
@@ -437,12 +461,14 @@ impl Text for EditDocResult {
 
 impl Text for DeleteResult {
     fn text(&self, s: &Styles) -> String {
-        let removed = if self.file_removed {
-            format!("removed {}, which held nothing else\n", self.deleted.file)
-        } else {
-            String::new()
-        };
-        format!("deleted: {}\n{removed}", self.deleted.one_line(s))
+        let mut out = String::new();
+        for d in &self.deleted {
+            out.push_str(&format!("deleted: {}\n", d.one_line(s)));
+        }
+        for f in &self.files_removed {
+            out.push_str(&format!("removed {f}, which held nothing else\n"));
+        }
+        out
     }
 }
 
@@ -459,6 +485,9 @@ impl Text for tyr_core::api::edit_model::EditModelResult {
             "{what}: {} ({} item types, {} link rules)\n",
             self.path, self.item_types, self.link_rules
         );
+        for x in &self.externals {
+            msg.push_str(&format!("{x}\n"));
+        }
         if let Some(h) = &self.hint {
             msg.push_str(&format!("{h}\n"));
         }
@@ -567,8 +596,8 @@ impl Text for ReviewResult {
                 out.push_str(&format!("{head}{}\n", l.item.one_line(s)));
                 last = Some(&l.item.id);
             }
-            let mark = if self.reviewed {
-                s.dim(&format!("(was {})", l.state))
+            let mark = if let Some(was) = &l.was {
+                s.dim(&format!("(was {was})"))
             } else {
                 review_mark(s, &l.state)
             };
@@ -653,8 +682,18 @@ impl Text for ListResult {
         {
             return format!("No items in {}\n", paths.join(", "));
         }
-        let rows: Vec<&tyr_core::api::ItemSummary> =
-            self.items.iter().map(|i| &i.summary).collect();
+        // `full` leaves the short id out of the JSON; the table shows it all the same.
+        let rows: Vec<tyr_core::api::ItemSummary> = self
+            .items
+            .iter()
+            .map(|i| {
+                let mut s = i.summary.clone();
+                if s.short_id.is_empty() {
+                    s.short_id = s.id.chars().take(8).collect();
+                }
+                s
+            })
+            .collect();
         let width = |t: &str| t.chars().count();
         let pad = |t: &str, w: usize| " ".repeat(w.saturating_sub(width(t)));
         let kw = rows
@@ -966,6 +1005,9 @@ impl Text for ImpactResult {
         }
         if self.changed.is_empty() {
             out.push_str(&format!("No item changed from {} to {head}.\n", self.base));
+            for n in &self.notes {
+                out.push_str(&format!("{}\n", s.warn(n)));
+            }
             return out;
         }
         out.push_str(&format!(
@@ -990,6 +1032,9 @@ impl Text for ImpactResult {
                 s.dim(&format!("{} {}", s.link(&a.link), a.via))
             ));
         }
+        for n in &self.notes {
+            out.push_str(&format!("{}\n", s.warn(n)));
+        }
         out
     }
 }
@@ -1001,8 +1046,13 @@ fn changed_line(c: &ChangedItem, s: &Styles) -> String {
         Change::Modified => s.warn("modified"),
         Change::Removed => s.err("removed "),
     };
+    let quiet = if c.affects {
+        String::new()
+    } else {
+        format!("  {}", s.dim("(affects nothing downstream)"))
+    };
     format!(
-        "  {what}  {}  {}\n",
+        "  {what}  {}  {}{quiet}\n",
         c.item.one_line(s),
         s.dim(&format!("{}:{}", c.item.file, c.item.line))
     )

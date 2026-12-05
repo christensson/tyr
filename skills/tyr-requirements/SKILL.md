@@ -8,7 +8,7 @@ description: Write and maintain requirements with tyr (the tyr MCP tools or the 
 tyr keeps requirements as `<tyr-item>` nodes in Markdown (and source comments), checked
 against `tyr-model.yaml`. Everything goes through the tools, never hand edits, the model
 too: `tyr_model {raw: true}` shows the file as written, `tyr_edit_model {replace, with}`
-changes it and writes it only when it is valid (every problem is reported at once).
+(or `{edits: [{replace, with}, …]}` for several) changes it and writes it only when it is valid (every problem is reported at once).
 One MCP server serves a project and the projects it links into: tools take `project`
 (see "A separate project" below). `tyr guide` prints this text.
 
@@ -61,13 +61,16 @@ One MCP server serves a project and the projects it links into: tools take `proj
 ## Writing a requirement
 
 - One need per item, stated as a testable "shall" sentence, with an acceptance criterion
-  (a number and how it is measured) and a rationale.
+  (a number and how it is measured) and a rationale. Both go in the item's text, as
+  their own sentences or paragraphs, unless the model has a field for them.
+- `line_width` in the model wraps the opening tags' attributes only; tyr never rewraps
+  your prose.
 - Name the source: a stakeholder, a clause, an interview. Mark what you could not confirm
   ("clause number to verify"), never invent precision.
 - Title: a few words naming the need, not the solution.
 - Change text with `tyr_set {item, replace, with}` (a word or a sentence), or
-  `{title}`. Retire released items with `tyr_obsolete`; `tyr_delete` is for drafts nothing
-  links to.
+  `{title}`. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
+  nothing else links to, several in one call.
 
 ## Cheap answers
 
@@ -80,20 +83,25 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 | Which regulation clauses does nothing take on? | `tyr_list {project: "acme/regs", query: '!linked_from("complies_with")', select: ["key"]}` |
 | What takes on this clause, and what links to these items? | `tyr_list {query: 'related("REG-EU-4")', select: ["key"]}`; `select: ["key", "linked_from"]` |
 | Is anything left? | `tyr_list {query: …, count: true}` |
+| Which items mention trailers? | `tyr_list {query: 'text.matches("(?i)trailer")', select: ["key", "title"]}` |
 | One item in full, with its links | `tyr_show {item}` |
 | Coverage per rule | `tyr_stats {uncovered: false}` (numbers only) |
-| What does check report, in short? | `tyr_check {summary: true}` (counts per code, three examples each) |
+| What does check report, in short? | `tyr_check {summary: true}` (counts per code and link rule, three examples and every key) |
+
+`matches` takes a regex over the text, so one call finds several words:
+`text.matches("(?i)brake|trailer")`.
 
 Create related items in one `tyr_create {type, file, items: [...]}` call: later items may
-link to earlier ones by key, and keys count up in order.
+link to earlier ones by key, and keys count up in order. Read a whole document, prose and
+item text in order, with `tyr_doc {file, item_text: true}`.
 
 ## Changes and review
 
 Link types with `review: true` record their target's fingerprint. When the target's text
 or fields change, `tyr_check` reports the link as suspect. Read both items, adjust the
 source if needed, then confirm with `tyr_review {items: [source], to: target}`.
-`tyr_impact` shows what a change reaches. A library cannot see who uses it: run check in
-the project that links to it.
+`tyr_impact` shows what a change reaches. A library cannot see who uses it: run impact and
+check in the project that links to it, which counts the library's changes too.
 
 ## Documents
 

@@ -39,8 +39,12 @@ pub struct ReviewLink {
     pub link_type: String,
     /// The link's target (with its project, for one of another project).
     pub target: ItemSummary,
-    /// `suspect` or `unreviewed`: where the link stood before this run.
+    /// Where the link stands after this run: `suspect` or `unreviewed` when listed,
+    /// `reviewed` once marked.
     pub state: String,
+    /// Once marked: where the link stood before, `suspect` or `unreviewed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -105,8 +109,9 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             link_type: ws.item(p.item).links[p.link].link_type.clone(),
             target: ws.summary_ref(p.target),
             state: p.state.word().unwrap_or_default().to_string(),
+            was: None,
         })
-        .collect();
+        .collect::<Vec<_>>();
     if args.list || pending.is_empty() {
         return Ok(ReviewResult {
             links,
@@ -128,6 +133,14 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         crate::edit::set_links_reviewed(&ws.project().model, &it.path, &it.id, values)?;
     }
     ws.refresh()?;
+    let links = links
+        .into_iter()
+        .map(|l| ReviewLink {
+            was: Some(l.state),
+            state: "reviewed".into(),
+            ..l
+        })
+        .collect();
     Ok(ReviewResult {
         links,
         reviewed: true,

@@ -143,9 +143,11 @@ pub struct FieldDiff {
 pub enum LinkChange {
     Added,
     Removed,
+    /// In both versions, with a new fingerprint: reviewed again (`tyr review`).
+    Reviewed,
 }
 
-/// A link that is in one version only.
+/// A link that is in one version only, or that was reviewed again.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct LinkDiff {
     pub change: LinkChange,
@@ -564,7 +566,7 @@ fn compare(
         let mut seen = BTreeSet::new();
         let mut push = |l: &Link, change: LinkChange| {
             // A link written twice is one link.
-            if !seen.insert((change == LinkChange::Added, key(l))) {
+            if !seen.insert((change as u8, key(l))) {
                 return;
             }
             let reference = match &l.project {
@@ -584,6 +586,13 @@ fn compare(
         }
         for l in links(b).iter().filter(|l| !olds.contains(&key(l))) {
             push(l, LinkChange::Added);
+        }
+        // Reviewed again: the link is in both, and the fingerprint written now is new.
+        for l in links(b).iter().filter(|l| l.reviewed.is_some()) {
+            let before = links(a).iter().find(|o| key(o) == key(l));
+            if before.is_some_and(|o| o.reviewed != l.reviewed) {
+                push(l, LinkChange::Reviewed);
+            }
         }
     }
 

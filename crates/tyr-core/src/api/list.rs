@@ -130,6 +130,7 @@ pub struct ListItem {
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ItemDetail {
+    /// The fields, except the one that gives the key (it is `key` already).
     pub fields: BTreeMap<String, serde_json::Value>,
     pub data: String,
     pub links: Vec<LinkRef>,
@@ -144,6 +145,9 @@ pub struct LinkRef {
     /// The id of the target's project, for a link into another project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// The target's key, when it has one and is loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
@@ -376,20 +380,52 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             .into_iter()
             .map(|i| {
                 let it = &p.items[i];
+                let mut summary = ws.summary_ref(at(i));
+                if !args.full {
+                    return ListItem {
+                        summary,
+                        detail: None,
+                    };
+                }
+                // In full, the id is there whole: the short id would repeat it.
+                summary.short_id.clear();
+                let mut fields = it.fields.clone();
+                if summary.key.is_some()
+                    && let Some(def) = p.model.item_type(&it.item_type)
+                    && let Some(f) = def
+                        .fields
+                        .iter()
+                        .find(|f| f.unique && it.fields.contains_key(&f.name))
+                {
+                    fields.remove(&f.name);
+                }
+                let links = it
+                    .links
+                    .iter()
+                    .map(|l| {
+                        // A target is in the item's own project unless the link names one.
+                        let reference = match (&l.project, w.ids[k]) {
+                            (Some(pid), _) => format!("{pid}:{}", l.target),
+                            (None, Some(pid)) if k != 0 => format!("{pid}:{}", l.target),
+                            _ => l.target.clone(),
+                        };
+                        LinkRef {
+                            link_type: l.link_type.clone(),
+                            target: l.target.clone(),
+                            project: l.project.clone(),
+                            key: ws
+                                .resolve_any(&reference)
+                                .ok()
+                                .and_then(|r| ws.summary_ref(r).key),
+                        }
+                    })
+                    .collect();
                 ListItem {
-                    summary: ws.summary_ref(at(i)),
-                    detail: args.full.then(|| ItemDetail {
-                        fields: it.fields.clone(),
+                    summary,
+                    detail: Some(ItemDetail {
+                        fields,
                         data: it.data.clone(),
-                        links: it
-                            .links
-                            .iter()
-                            .map(|l| LinkRef {
-                                link_type: l.link_type.clone(),
-                                target: l.target.clone(),
-                                project: l.project.clone(),
-                            })
-                            .collect(),
+                        links,
                     }),
                 }
             })

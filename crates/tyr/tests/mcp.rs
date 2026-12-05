@@ -495,7 +495,8 @@ fn guidance_for_an_assistant() {
 /// <tyr-item id="d2f6a9c3-5e8b-4f1a-9c7d-0b3e6a2f8d15" type="integrationtest">
 /// Over MCP the model is read as written (`raw`) and changed with `tyr_edit_model`: a valid
 /// change is written with its comments kept, an invalid one writes nothing and reports
-/// every problem, `check` only validates, and a broken model can be repaired.
+/// every problem, `check` only validates, a broken model can be repaired, and `edits`
+/// makes several changes in one call.
 /// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"/>
 /// </tyr-item>
 #[test]
@@ -566,6 +567,17 @@ fn change_the_model_over_mcp() {
     );
     assert_eq!(r["isError"], false, "{r}");
     assert_eq!(c.call("tyr_list", json!({}))["isError"], false);
+
+    // Several changes in one call, each seeing the ones before it.
+    let r = c.call(
+        "tyr_edit_model",
+        json!({"edits": [
+            {"replace": "  - name: req\n", "with": "  - name: req\n  - name: test\n"},
+            {"replace": "  - name: test\n", "with": "  - name: test\nlinks:\n  - {name: verifies, from: test, to: req}\n"}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["link_rules"], 1, "{r}");
 }
 
 /// <tyr-item id="e9b4c7a2-3d1f-4b8e-a6c5-7f2d0e1b9a64" type="integrationtest">
@@ -691,7 +703,9 @@ fn results_kept_to_a_readable_size() {
 /// One server for a project and its externals: tools take `project` when there are
 /// externals; a write there is refused naming `--write-externals`, and with it `init`
 /// starts the library with its id and `create` writes into it, checked against its own
-/// model; `list` keeps its own `project` and sees the links from here.
+/// model; `edit_model` says when the library does not exist yet and, once it does, which of
+/// its item types the model names wrongly; `list` keeps its own `project` and sees the
+/// links from here.
 /// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"/>
 /// </tyr-item>
 #[test]
@@ -757,10 +771,31 @@ fn one_server_for_a_project_and_its_externals() {
     drop(c);
 
     let mut c = Client::start_with(&home, &["--write-externals"]);
+    // The model change says the library is not there yet, and how to start it.
+    let r = c.call("tyr_edit_model", json!({"check": true}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(
+        r["structuredContent"]["externals"][0]
+            .as_str()
+            .is_some_and(|x| x.contains("does not exist yet")
+                && x.contains("`tyr_init (project: acme/regs)`")),
+        "{r}"
+    );
     let r = c.call("tyr_init", json!({"project": "regs"}));
     assert_eq!(r["isError"], false, "{r}");
     let model = std::fs::read_to_string(d.path().join("regs/tyr-model.yaml")).unwrap();
     assert!(model.contains("\nid: acme/regs\n"), "{model}");
+    // Once it exists, its item types are checked.
+    let r = c.call(
+        "tyr_edit_model",
+        json!({"replace": "to: 'acme/regs:*'", "with": "to: 'acme/regs:ghost'", "check": true}),
+    );
+    assert!(
+        r["structuredContent"]["externals"][0]
+            .as_str()
+            .is_some_and(|x| x.contains("no item type 'ghost'")),
+        "{r}"
+    );
     // Created in the library, with the library's model (its key pattern).
     let r = c.call(
         "tyr_create",
@@ -792,4 +827,59 @@ fn one_server_for_a_project_and_its_externals() {
     assert_eq!(r["isError"], false, "{r}");
     let r = c.call("tyr_check", json!({"project": "nowhere"}));
     assert_eq!(r["structuredContent"]["error"]["kind"], "not-found", "{r}");
+}
+
+/// <tyr-item id="3f7c1a9e-6b2d-4e85-9a0c-8d4e2b7f1c36" type="integrationtest">
+/// `tyr_delete` with several items: refused, naming the link, while an item outside the set
+/// links in, and nothing is deleted; with that item included, all go in one call whatever
+/// their order, and the emptied file with them. One item as a string still works.
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"/>
+/// </tyr-item>
+#[test]
+fn delete_several_in_one_call() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, required: true, unique: true}\nlinks:\n  - {name: refines, from: req, to: req}\n",
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "r.md", "items": [
+            {"title": "One"},
+            {"title": "Two", "link": ["refines=R-1"]},
+            {"title": "Three", "link": ["refines=R-1"]},
+            {"title": "Four"}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let before = std::fs::read_to_string(d.path().join("r.md")).unwrap();
+
+    let r = c.call("tyr_delete", json!({"items": ["R-1", "R-2"]}));
+    assert_eq!(r["isError"], true, "{r}");
+    let msg = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        msg.contains("R-1 is linked from R-3") && !msg.contains("R-2,"),
+        "{msg}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("r.md")).unwrap(),
+        before
+    );
+
+    let r = c.call("tyr_delete", json!({"items": ["R-1", "R-3", "R-2"]}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(
+        r["structuredContent"]["deleted"].as_array().unwrap().len(),
+        3
+    );
+    let r = c.call("tyr_delete", json!({"item": "R-4"}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(
+        r["structuredContent"]["files_removed"],
+        json!(["r.md"]),
+        "{r}"
+    );
+    assert!(!d.path().join("r.md").exists());
 }

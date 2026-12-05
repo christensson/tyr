@@ -221,15 +221,19 @@ impl DiffText<'_> {
                 let (sign, style) = match l.change {
                     LinkChange::Added => ("+", add()),
                     LinkChange::Removed => ("-", del()),
+                    LinkChange::Reviewed => ("~", Style::new()),
                 };
                 let target = match &l.item {
                     Some(it) => it.one_line(s),
                     None => format!("{} {}", s.id(&l.target), s.dim("(not in the project now)")),
                 };
-                let project = match &l.project {
+                let mut project = match &l.project {
                     Some(p) => format!("  {}", s.dim(&format!("[{p}]"))),
                     None => String::new(),
                 };
+                if l.change == LinkChange::Reviewed {
+                    project.push_str(&format!("  {}", s.dim("(reviewed)")));
+                }
                 out.push_str(&format!(
                     "{} {target}{project}\n",
                     paint(s, style, &format!("{sign} {} →", l.link_type))

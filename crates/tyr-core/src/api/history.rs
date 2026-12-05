@@ -24,7 +24,8 @@ pub struct ImpactArgs {
     #[serde(default)]
     pub head: Option<String>,
     /// Only changes in these files or directories (relative to the current directory; for
-    /// MCP, to the project root). Affected items elsewhere are still listed.
+    /// MCP, to the project root). Affected items elsewhere are still listed. With paths,
+    /// changes in external projects are left out.
     #[serde(default)]
     pub paths: Vec<String>,
 }
@@ -43,7 +44,20 @@ pub enum Change {
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ChangedItem {
     pub change: Change,
+    /// The item; `item.project` names an external project's.
     pub item: ItemSummary,
+    /// False when only fields marked `suspect: false`, or the way the item is written,
+    /// changed: what a reviewer saw is the same, so nothing downstream counts as affected.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub affects: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(b: &bool) -> bool {
+    *b
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -66,10 +80,15 @@ pub struct ImpactResult {
     /// The paths the changes were limited to, project-relative; empty for the whole project.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scope: Vec<String>,
+    /// Changed items of this project, then of its external projects (each compared in its
+    /// own repository, with the same revisions).
     pub changed: Vec<ChangedItem>,
-    /// Items downstream of the changed ones (and items linking to removed ones), nearest
-    /// first, without the changed items themselves.
+    /// Items of this project downstream of the changed ones (and items linking to removed
+    /// ones), nearest first, without the changed items themselves.
     pub affected: Vec<AffectedItem>,
+    /// External projects whose changes could not be read, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// A file of the project, not of a nested project or a hidden directory.
@@ -198,6 +217,29 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         &scope,
     )?;
 
+    let mut changed = changed;
+    let mut notes = Vec::new();
+    if scope.is_all() {
+        let w = ws.snapshot().world();
+        for k in 1..w.members.len() {
+            let pid = w.ids[k].unwrap_or_default();
+            let Some(m) = w.member(k) else {
+                notes.push(format!(
+                    "project '{pid}': its changes are not counted: it is not available ({})",
+                    w.problems[k].unwrap_or("not loaded")
+                ));
+                continue;
+            };
+            match external_changes(ws, k, m.project, args.base.as_deref(), head) {
+                Ok(c) => changed.extend(c),
+                Err(e) => notes.push(format!(
+                    "project '{pid}': its changes are not counted: {}",
+                    e.message
+                )),
+            }
+        }
+    }
+
     let affected = affected(ws, &changed);
     Ok(ImpactResult {
         vcs: vcs.name().to_string(),
@@ -206,7 +248,87 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
         scope: scope.labels().to_vec(),
         changed,
         affected,
+        notes,
     })
+}
+
+/// The changed items of external project `k`, read through its own version control.
+fn external_changes(
+    ws: &Workspace,
+    k: usize,
+    project: &crate::scan::Project,
+    base: Option<&str>,
+    head: Option<&str>,
+) -> Result<Vec<ChangedItem>> {
+    let model = &project.model;
+    let vcs = vcs::open(model, &model.root)?;
+    let base = base.unwrap_or(vcs.head());
+    let changes: Vec<FileChange> = vcs
+        .changed(base, head)?
+        .into_iter()
+        .filter(|c| in_project(model, &c.path))
+        .collect();
+    let head_at = head.map_or(At::WorkingTree, At::Rev);
+    let (before, now) = versions(
+        model,
+        vcs.as_ref(),
+        &mut ScanCache::default(),
+        (At::Rev(base), head_at),
+        &changes,
+    )?;
+    let index: HashMap<&str, usize> = project
+        .items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| (it.id.as_str(), i))
+        .collect();
+    let pid = ws.snapshot().world().ids[k].map(str::to_string);
+    let working_tree = head.is_none();
+    let summary = |it: &Item| match index.get(it.id.as_str()) {
+        Some(&i) if working_tree => ws.summary_ref(crate::graph::ItemRef {
+            project: k,
+            item: i,
+        }),
+        _ => ItemSummary {
+            project: pid.clone(),
+            ..ItemSummary::new(project, it)
+        },
+    };
+    let mut out = Vec::new();
+    for (id, (it, v)) in &now {
+        let (change, affects) = match before.get(id) {
+            None => (Change::Added, true),
+            Some((b, bv))
+                if b.file != it.file || !item_lines(&bv.text, b).eq(item_lines(&v.text, it)) =>
+            {
+                (
+                    Change::Modified,
+                    crate::review::fingerprint(model, b) != crate::review::fingerprint(model, it),
+                )
+            }
+            Some(_) => continue,
+        };
+        out.push(ChangedItem {
+            change,
+            item: summary(it),
+            affects,
+        });
+    }
+    for (id, (b, _)) in &before {
+        let still_there = now.contains_key(id) || (working_tree && index.contains_key(id.as_str()));
+        if !still_there {
+            out.push(ChangedItem {
+                change: Change::Removed,
+                item: ItemSummary {
+                    project: pid.clone(),
+                    ..ItemSummary::new(project, b)
+                },
+                affects: true,
+            });
+        }
+    }
+    out.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
+    Ok(out)
 }
 
 /// The items of changed files, by id, each with the version of the file it is in.
@@ -279,12 +401,16 @@ fn classify(
     };
     let mut changed = Vec::new();
     for (id, (it, v)) in now {
-        let change = match before.get(id) {
-            None => Change::Added,
+        let (change, affects) = match before.get(id) {
+            None => (Change::Added, true),
             Some((b, bv))
                 if b.file != it.file || !item_lines(&bv.text, b).eq(item_lines(&v.text, it)) =>
             {
-                Change::Modified
+                (
+                    Change::Modified,
+                    crate::review::fingerprint(&project.model, b)
+                        != crate::review::fingerprint(&project.model, it),
+                )
             }
             Some(_) => continue,
         };
@@ -292,6 +418,7 @@ fn classify(
             changed.push(ChangedItem {
                 change,
                 item: summary(it),
+                affects,
             });
         }
     }
@@ -302,6 +429,7 @@ fn classify(
             changed.push(ChangedItem {
                 change: Change::Removed,
                 item: ItemSummary::new(project, b),
+                affects: true,
             });
         }
     }
@@ -319,11 +447,41 @@ fn affected(ws: &Workspace, changed: &[ChangedItem]) -> Vec<AffectedItem> {
             .key
             .unwrap_or_else(|| items[i].short_id().into())
     };
-    let changed_ids: HashSet<&str> = changed.iter().map(|c| c.item.id.as_str()).collect();
+    let changed_ids: HashSet<&str> = changed
+        .iter()
+        .filter(|c| c.item.project.is_none())
+        .map(|c| c.item.id.as_str())
+        .collect();
     let mut seen: HashSet<usize> = HashSet::new();
     let mut queue: VecDeque<usize> = VecDeque::new();
     let mut out = Vec::new();
-    for c in changed {
+    for c in changed.iter().filter(|c| c.affects) {
+        if let Some(pid) = &c.item.project {
+            // An item of another project: whatever here links to it is affected.
+            let via = format!(
+                "{pid}:{}",
+                c.item.key.as_deref().unwrap_or(&c.item.short_id)
+            );
+            let target = crate::scan::canonical_id(&c.item.id);
+            for (i, it) in items.iter().enumerate() {
+                if let Some(l) = it.links.iter().find(|l| {
+                    l.project.as_deref() == Some(pid.as_str())
+                        && crate::scan::canonical_id(&l.target) == target
+                }) && !it.obsolete
+                    && !changed_ids.contains(it.id.as_str())
+                    && seen.insert(i)
+                {
+                    out.push(AffectedItem {
+                        item: ws.summary(i),
+                        distance: 1,
+                        link: l.link_type.clone(),
+                        via: via.clone(),
+                    });
+                    queue.push_back(i);
+                }
+            }
+            continue;
+        }
         match graph.by_id.get(&c.item.id) {
             Some(&i) if c.change != Change::Removed => {
                 if seen.insert(i) {

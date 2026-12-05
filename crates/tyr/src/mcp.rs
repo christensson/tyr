@@ -193,6 +193,15 @@ fn for_tools(msg: &str) -> String {
 /// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.
 fn as_tool(cmd: &str) -> Option<String> {
     let mut words: Vec<&str> = cmd.split_whitespace().collect();
+    // The global `--project ID` before the command is the tool's `project` argument.
+    let project = match words.as_slice() {
+        ["--project", id, ..] => {
+            let id = id.to_string();
+            words.drain(..2);
+            Some(id)
+        }
+        _ => None,
+    };
     let first = *words.first()?;
     let name = match first {
         "check" if words.contains(&"--fix") => "assign_ids",
@@ -206,7 +215,7 @@ fn as_tool(cmd: &str) -> Option<String> {
         "model"
             if words
                 .iter()
-                .any(|w| ["--replace", "--content", "--check"].contains(w)) =>
+                .any(|w| ["--replace", "--content", "--check", "--from"].contains(w)) =>
         {
             "edit_model"
         }
@@ -229,6 +238,9 @@ fn as_tool(cmd: &str) -> Option<String> {
             }
             None => args.push(w.to_string()),
         }
+    }
+    if let Some(id) = project {
+        args.push(format!("project: {id}"));
     }
     Some(if args.is_empty() {
         format!("{PREFIX}{name}")
@@ -299,7 +311,7 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - Refer to items by key (a unique field such as STK-12), id or unique id prefix.
 - tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.
 - Change an item's wording with tyr_set {item, replace, with} or {title}; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
-- Retire released items with tyr_obsolete; tyr_delete only removes items nothing links to.
+- Retire released items with tyr_obsolete; tyr_delete removes items nothing else links to, several in one call.
 - Keep answers small: tyr_list with select (only some fields), count, group_by or limit; tyr_check {summary: true} and tyr_stats {uncovered: false} for counts only; tyr_diff {summary: true} for what changed in many items; tyr_show for one item in full. Avoid `full` on more than a few items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
 - Items of another project (a regulations library, say) are read with tyr_list {project}; in its query, linked_from(\"complies_with\") counts the links this project writes to them.
@@ -466,6 +478,10 @@ mod tests {
                 "`tyr model --content TEXT` or `tyr set ITEM --replace OLD --with NEW`"
             ),
             "`tyr_edit_model (content: TEXT)` or `tyr_set (ITEM, replace: OLD, with: NEW)`"
+        );
+        assert_eq!(
+            super::for_tools("start it: `tyr --project regs init`"),
+            "start it: `tyr_init (project: regs)`"
         );
         assert_eq!(super::for_tools("`tyr nope` and `x`"), "`tyr nope` and `x`");
         assert_eq!(
