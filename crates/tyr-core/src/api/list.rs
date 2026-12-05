@@ -46,15 +46,57 @@ pub struct ListArgs {
     /// project's.
     #[serde(default)]
     pub project: Option<String>,
+    /// Give only these properties of each item, as `rows` instead of `items`: `key`, `id`,
+    /// `short_id`, `type`, `title`, `file`, `line`, `text`, `obsolete`, `links` (outgoing,
+    /// as `type KEY`), or field names. Far smaller than `full` when only some fields are needed.
+    #[serde(default)]
+    pub select: Vec<String>,
+    /// Give only how many items match (`count`), no items.
+    #[serde(default)]
+    pub count: bool,
+    /// Count the matching items per combination of these fields' values (`groups`), no
+    /// items: e.g. `["stakeholder", "priority"]`.
+    #[serde(default)]
+    pub group_by: Vec<String>,
+    /// Give at most this many items (or rows); `count` then says how many matched.
+    #[serde(default)]
+    pub limit: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ListResult {
+    /// The matching items; empty with `select`, `count` or `group_by`.
     pub items: Vec<ListItem>,
+    /// With `select`: the names of the properties, in the order of `rows`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<Vec<String>>,
+    /// With `select`: one array per item, its values in the order of `columns` (`null`
+    /// for a field the item lacks).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Vec<Vec<serde_json::Value>>>,
+    /// How many items match: with `count` or `group_by`, and when `limit` cut the list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    /// With `group_by`: each combination of values that occurs, with its count, by count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<Group>>,
     /// The paths that limited the list, project-relative, when any did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<Vec<String>>,
 }
+
+/// Items that have the same values of the `group_by` fields.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct Group {
+    /// The fields' values; a field an item lacks is `null`.
+    pub values: BTreeMap<String, serde_json::Value>,
+    pub count: usize,
+}
+
+/// The properties `select` may name besides fields.
+pub const SELECTABLE: [&str; 10] = [
+    "key", "id", "short_id", "type", "title", "file", "line", "text", "obsolete", "links",
+];
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ListItem {
@@ -170,10 +212,131 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             0 => &snap.graph,
             k => &snap.externals[k - 1].loaded().expect("checked above").graph,
         };
-        candidates = Query::compile(q)?.filter(p, graph, &candidates)?;
+        candidates = Query::compile(q)?.filter(&w, k, graph, &candidates)?;
+    }
+    let scope_labels = (!scope.is_all()).then(|| scope.labels().to_vec());
+    let field_names: Vec<&str> = p
+        .model
+        .items
+        .iter()
+        .flat_map(|t| t.fields.iter().map(|f| f.name.as_str()))
+        .collect();
+    for name in &args.select {
+        if !SELECTABLE.contains(&name.as_str()) && !field_names.contains(&name.as_str()) {
+            bail!(
+                InvalidInput,
+                "'{name}' is not a field of the model (select also takes {})",
+                SELECTABLE.join(", ")
+            );
+        }
+    }
+    for name in &args.group_by {
+        if name != "type" && !field_names.contains(&name.as_str()) {
+            bail!(
+                InvalidInput,
+                "'{name}' is not a field of the model (group_by also takes type)"
+            );
+        }
+    }
+    let total = candidates.len();
+    if args.count || !args.group_by.is_empty() {
+        let groups = (!args.group_by.is_empty()).then(|| {
+            let mut counts: BTreeMap<Vec<String>, (BTreeMap<String, serde_json::Value>, usize)> =
+                BTreeMap::new();
+            for &i in &candidates {
+                let it = &p.items[i];
+                let values: BTreeMap<String, serde_json::Value> = args
+                    .group_by
+                    .iter()
+                    .map(|f| {
+                        let v = if f == "type" {
+                            Some(serde_json::Value::from(it.item_type.clone()))
+                        } else {
+                            it.fields.get(f).cloned()
+                        };
+                        (f.clone(), v.unwrap_or(serde_json::Value::Null))
+                    })
+                    .collect();
+                let k: Vec<String> = values.values().map(value_text).collect();
+                counts.entry(k).or_insert((values, 0)).1 += 1;
+            }
+            let mut groups: Vec<Group> = counts
+                .into_values()
+                .map(|(values, count)| Group { values, count })
+                .collect();
+            groups.sort_by(|a, b| b.count.cmp(&a.count));
+            groups
+        });
+        return Ok(ListResult {
+            items: Vec::new(),
+            columns: None,
+            rows: None,
+            count: Some(total),
+            groups,
+            scope: scope_labels,
+        });
+    }
+    if let Some(n) = args.limit {
+        candidates.truncate(n);
+    }
+    let count = (candidates.len() < total).then_some(total);
+    if !args.select.is_empty() {
+        let rows = candidates
+            .iter()
+            .map(|&i| {
+                let it = &p.items[i];
+                let s = ws.summary_ref(at(i));
+                args.select
+                    .iter()
+                    .map(|name| {
+                        let v = match name.as_str() {
+                            "key" => s.key.clone().map(serde_json::Value::from),
+                            "id" => Some(s.id.clone().into()),
+                            "short_id" => Some(s.short_id.clone().into()),
+                            "type" => Some(s.item_type.clone().into()),
+                            "title" => Some(s.title.clone().into()),
+                            "file" => Some(s.file.clone().into()),
+                            "line" => Some(s.line.into()),
+                            "text" => Some(it.data.clone().into()),
+                            "obsolete" => Some(it.obsolete.into()),
+                            // Outgoing links as `type KEY`, across projects too.
+                            "links" => Some(
+                                w.edges(at(i))
+                                    .into_iter()
+                                    .filter(|e| e.outgoing)
+                                    .map(|e| {
+                                        let t = ws.summary_ref(e.other);
+                                        format!(
+                                            "{} {}",
+                                            it.links[e.link].link_type,
+                                            t.key.unwrap_or(t.short_id)
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .into(),
+                            ),
+                            f => it.fields.get(f).cloned(),
+                        };
+                        v.unwrap_or(serde_json::Value::Null)
+                    })
+                    .collect()
+            })
+            .collect();
+        return Ok(ListResult {
+            items: Vec::new(),
+            columns: Some(args.select.clone()),
+            rows: Some(rows),
+            count,
+            groups: None,
+            scope: scope_labels,
+        });
     }
     Ok(ListResult {
-        scope: (!scope.is_all()).then(|| scope.labels().to_vec()),
+        columns: None,
+        rows: None,
+        count,
+        groups: None,
+        scope: scope_labels,
         items: candidates
             .into_iter()
             .map(|i| {

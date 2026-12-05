@@ -32,6 +32,9 @@ pub struct RuleCoverage {
     pub rule: String,
     pub link: String,
     pub direction: &'static str,
+    /// `warning` for a rule written `warn`: missing links do not fail the check.
+    #[serde(skip_serializing_if = "is_error")]
+    pub severity: crate::diagnostic::Severity,
     pub item_types: Vec<String>,
     pub covered: usize,
     pub total: usize,
@@ -131,6 +134,7 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
                 ),
                 link: c.link.clone(),
                 direction: if c.incoming { "incoming" } else { "outgoing" },
+                severity: c.severity,
                 item_types: c.item_types.clone(),
                 covered,
                 total: c.total,
@@ -164,4 +168,8 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
             items_total: p.items.iter().filter(|it| !it.obsolete).count(),
         }),
     })
+}
+
+fn is_error(s: &crate::diagnostic::Severity) -> bool {
+    *s == crate::diagnostic::Severity::Error
 }

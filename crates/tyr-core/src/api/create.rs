@@ -17,7 +17,7 @@ use crate::template::{self, TemplateContext};
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CreateArgs {
     /// Item type, as defined in the model.
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default)]
     pub item_type: String,
     /// File to append the item to (created if missing). Relative to the current directory
     /// (for MCP: the project root). Not needed with `after`.
@@ -26,12 +26,21 @@ pub struct CreateArgs {
     /// Title: the first line of the item's text.
     #[serde(default)]
     pub title: Option<String>,
-    /// Field values as `name=value`.
+    /// Field values as `name=value`. A value ending in `#` takes the next free number after
+    /// it (`key=SW-BRK-#` gives `SW-BRK-4` when 3 is the highest); a required unique key
+    /// whose pattern is a fixed prefix and digits is numbered when left out.
     #[serde(default)]
     pub field: Vec<String>,
+    /// Field values as an object, `{"priority": "must", "rationale": "…"}`: the same as
+    /// `field`, without having to write `=` in a value.
+    #[serde(default)]
+    pub fields: BTreeMap<String, serde_json::Value>,
     /// Insert after this item (id, id prefix or unique field value), in its file.
     #[serde(default)]
     pub after: Option<String>,
+    /// Insert before this item, in its file (Markdown files only).
+    #[serde(default)]
+    pub before: Option<String>,
     /// Links from the new item as `linktype=item` or just `item` when only one link type is
     /// allowed.
     #[serde(default)]
@@ -39,11 +48,23 @@ pub struct CreateArgs {
     /// The item's text below the title, instead of the template's placeholder text.
     #[serde(default)]
     pub text: Option<String>,
+    /// Several items in one call, each with the arguments above; `type` and `file` given
+    /// outside `items` apply to every one that lacks them. They are written in order: after
+    /// `after` one after the other, or before `before`. Links may name items made earlier
+    /// in the same call. On an error, the items before it are kept and listed.
+    #[serde(default)]
+    pub items: Vec<CreateArgs>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CreateResult {
     pub id: String,
+    /// What `check --strict` finds in the new item, such as a missing required word.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
+    /// The new item's key (its first unique field), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     /// Project-relative file, or `None` when the item was only rendered (no file given).
     pub file: Option<String>,
     pub line: Option<usize>,
@@ -72,28 +93,34 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     })?;
 
     // Where it goes
-    if args.after.is_some() || args.file.is_some() {
+    if args.after.is_some() || args.before.is_some() || args.file.is_some() {
         ws.require_write("create items")?;
     }
-    let placement = match (&args.after, &args.file) {
+    if args.after.is_some() && args.before.is_some() {
+        bail!(InvalidInput, "give `after` or `before`, not both");
+    }
+    let anchor_ref = args.after.as_ref().or(args.before.as_ref());
+    let placement = match (anchor_ref, &args.file) {
         (Some(r), file) => {
-            let a = ws.resolve_own(r, "insert after")?;
+            let a = ws.resolve_own(r, "insert next to")?;
             let anchor = ws.item(a);
             if let Some(f) = file {
                 let p = edit::project_path(model, ws.cwd(), &ws.locate(f))?;
                 if p != anchor.path {
                     bail!(
                         InvalidInput,
-                        "--after item {} is in {}, not in {}",
+                        "item {} is in {}, not in {}",
                         anchor.short_id(),
                         anchor.file,
                         f.display()
                     );
                 }
             }
-            Some(Placement::After {
-                path: anchor.path.clone(),
-                id: anchor.id.clone(),
+            let (path, id) = (anchor.path.clone(), anchor.id.clone());
+            Some(if args.before.is_some() {
+                Placement::Before { path, id }
+            } else {
+                Placement::After { path, id }
             })
         }
         (None, Some(f)) => Some(Placement::Append(edit::project_path(
@@ -104,7 +131,9 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         (None, None) => None,
     };
     let (path, ft): (Option<PathBuf>, &FileType) = match &placement {
-        Some(Placement::Append(p)) | Some(Placement::After { path: p, .. }) => {
+        Some(Placement::Append(p))
+        | Some(Placement::After { path: p, .. })
+        | Some(Placement::Before { path: p, .. }) => {
             let ft = model.file_type_for(p).ok_or_else(|| {
                 err!(
                     NotAllowed,
@@ -150,7 +179,17 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     // Fields
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
     let mut assigned: BTreeMap<String, String> = BTreeMap::new();
-    for f in &args.field {
+    let given: Vec<String> = args
+        .field
+        .iter()
+        .cloned()
+        .chain(
+            args.fields
+                .iter()
+                .map(|(k, v)| format!("{k}={}", value_text(v))),
+        )
+        .collect();
+    for f in &given {
         let (k, mut v) = split_field(f)?;
         // `PREFIX#`: the next free number after PREFIX.
         if let Some(prefix) = v.trim().strip_suffix('#') {
@@ -212,10 +251,19 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         .map(|f| format!("{} ({})", f.name, f.kind.describe()))
         .collect();
     if !missing.is_empty() {
+        let numbered = def
+            .fields
+            .iter()
+            .any(|f| f.required && f.unique && !fields.contains_key(&f.name));
         bail!(
             InvalidInput,
-            "missing required field(s): {}; give them with --field name=value",
-            missing.join(", ")
+            "missing required field(s): {}; give them as name=value{}",
+            missing.join(", "),
+            if numbered {
+                " (a key written as PREFIX-#, such as KEY-ABC-#, takes the next free number)"
+            } else {
+                ""
+            }
         );
     }
 
@@ -256,6 +304,11 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             text: args.text.as_deref().filter(|t| !t.trim().is_empty()),
         },
     )?;
+    let key = def
+        .fields
+        .iter()
+        .find(|f| f.unique)
+        .and_then(|f| fields.get(&f.name).cloned());
     let (node_fields, attr_fields): (Vec<_>, Vec<_>) = fields
         .into_iter()
         .partition(|(k, _)| def.field(k).is_some_and(|f| f.show));
@@ -273,6 +326,8 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             let text = edit::render_item(ft, &item);
             Ok(CreateResult {
                 id,
+                key,
+                findings: Vec::new(),
                 file: None,
                 line: None,
                 text: Some(text),
@@ -283,6 +338,8 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             let (p, line) = edit::insert_item(model, &pl, &item)?;
             Ok(CreateResult {
                 id,
+                key,
+                findings: Vec::new(),
                 file: Some(model.rel_path(&p)),
                 line: Some(line),
                 text: None,
@@ -290,6 +347,142 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             })
         }
     }
+}
+
+/// The result of `create` with `items`: each item made, in order.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct CreateManyResult {
+    pub created: Vec<CreateResult>,
+}
+
+/// What `create` returns: one item, or with `items` each item made.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[serde(untagged)]
+#[schemars(transform = object_root)]
+pub enum CreateOutput {
+    One(CreateResult),
+    Many(CreateManyResult),
+}
+
+/// Either form is an object; clients that want an object at the root (MCP) get one.
+fn object_root(s: &mut schemars::Schema) {
+    s.insert("type".into(), "object".into());
+}
+
+/// After writing an item: rescan, wrap its opening tag when longer than the file type's
+/// `line_width`, and report what `check --strict` finds in it.
+fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
+    if r.file.is_none() {
+        return Ok(());
+    }
+    ws.refresh()?;
+    let find = |ws: &Workspace| ws.project().items.iter().position(|it| it.id == r.id);
+    let Some(i) = find(ws) else {
+        return Ok(());
+    };
+    let inside = |ws: &Workspace, i: usize, d: &crate::diagnostic::Diagnostic| {
+        let it = ws.item(i);
+        d.file == it.file && it.line <= d.line && d.line <= it.end_line
+    };
+    let long = ws
+        .project()
+        .diagnostics
+        .iter()
+        .any(|d| d.code == crate::diagnostic::Code::LongTag && inside(ws, i, d));
+    let mut i = i;
+    if long {
+        let path = ws.item(i).path.clone();
+        crate::edit::wrap_long_tags(&ws.project().model, &path)?;
+        ws.refresh()?;
+        let Some(j) = find(ws) else {
+            return Ok(());
+        };
+        i = j;
+        r.line = Some(ws.item(i).line);
+    }
+    r.findings = crate::check::strict(ws.project())
+        .iter()
+        .filter(|d| inside(ws, i, d))
+        .map(|d| format!("{}: {}", d.code, d.message))
+        .collect();
+    Ok(())
+}
+
+/// `create`, with or without `items`.
+pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
+    if args.items.is_empty() {
+        let mut r = run(ws, args)?;
+        settle(ws, &mut r)?;
+        Ok(CreateOutput::One(r))
+    } else {
+        Ok(CreateOutput::Many(run_many(ws, args)?))
+    }
+}
+
+/// `create` with `items`: every item in turn, each seeing the ones before it, so that next
+/// free keys count up and links may name them.
+pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResult> {
+    if args.items.is_empty() {
+        bail!(InvalidInput, "`items` is empty");
+    }
+    if args.items.iter().any(|i| !i.items.is_empty()) {
+        bail!(
+            InvalidInput,
+            "an item of `items` cannot have `items` itself"
+        );
+    }
+    if !args.field.is_empty() || !args.fields.is_empty() || !args.link.is_empty() {
+        bail!(
+            InvalidInput,
+            "with `items`, give fields and links in each item; only `type`, `file`, `after` and `before` apply to all"
+        );
+    }
+    let mut created: Vec<CreateResult> = Vec::new();
+    // After `after`, each item goes after the one before it.
+    let mut after = args.after.clone();
+    for (n, it) in args.items.iter().enumerate() {
+        let mut one = it.clone();
+        if one.item_type.is_empty() {
+            one.item_type = args.item_type.clone();
+        }
+        let placed = one.file.is_some() || one.after.is_some() || one.before.is_some();
+        if !placed {
+            one.file = args.file.clone();
+            one.after = after.clone();
+            one.before = args.before.clone();
+            if one.after.is_some() || one.before.is_some() {
+                one.file = None;
+            }
+        }
+        let mut r = run(ws, &one).map_err(|e| {
+            let done: Vec<String> = created
+                .iter()
+                .map(|c| c.key.clone().unwrap_or_else(|| c.id[..8].to_string()))
+                .collect();
+            let kept = if done.is_empty() {
+                "none was created".to_string()
+            } else {
+                format!("created before it: {}", done.join(", "))
+            };
+            crate::Error::new(
+                e.kind,
+                format!(
+                    "item {} of {}: {}; {kept}",
+                    n + 1,
+                    args.items.len(),
+                    e.message
+                ),
+            )
+        })?;
+        if r.file.is_some() {
+            settle(ws, &mut r)?;
+            if !placed && args.after.is_some() {
+                after = Some(r.id.clone());
+            }
+        }
+        created.push(r);
+    }
+    Ok(CreateManyResult { created })
 }
 
 /// The next free value of `field` after `prefix`: the highest number that follows `prefix`

@@ -1,0 +1,77 @@
+# Regulations and standards library: shared by the tractor project and later products.
+name: Regulations and standards
+version: 1
+id: tyr/tractor-regulations
+vcs: git
+
+field_types:
+  - name: status
+    type: enum
+    values: [draft, reviewed, approved]
+  - name: reg_key
+    type: pattern
+    regex: 'REG-[A-Z0-9]+'
+  - name: clause_key
+    type: pattern
+    regex: 'REG-[A-Z0-9]+-\d+'
+  - name: reg_kind
+    type: enum
+    values: [regulation, directive, standard, company_standard]
+  - name: market
+    type: enum
+    values: [eu, uk, na, global]
+  # Has the item's wording, clause number and limit values been compared with the source
+  # text? `status` is our review of the item; this is about the source. Items written from
+  # memory start as unverified: `tyr list --query 'source_check == "unverified"'`.
+  - name: source_check
+    type: enum
+    values: [unverified, verified]
+
+items:
+  - name: regulation
+    files: [markdown]
+    paths: [sources/**]
+    fields:
+      - name: key
+        type: reg_key
+        unique: true
+        show: true
+        required: true
+      - name: kind
+        type: reg_kind
+        required: true
+      - name: market
+        type: market
+        required: true
+      - name: edition
+        type: string
+        required: true
+      - name: status
+        type: status
+        required: true
+  - name: reg_req
+    files: [markdown]
+    paths: [sources/**]
+    required_words: [shall, must]
+    fields:
+      - name: key
+        type: clause_key
+        unique: true
+        show: true
+        required: true
+      - name: clause
+        type: string
+        required: true
+      - name: status
+        type: status
+        required: true
+      - name: source_check
+        type: source_check
+        required: true
+
+links:
+  - name: part_of
+    from: [reg_req]
+    to: [regulation]
+    direction: up
+    require_outgoing: true

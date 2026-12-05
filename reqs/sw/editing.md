@@ -6,7 +6,7 @@
 
 ### Create from template
 
-`tyr create` shall render the item type's template (or a built-in one), wrap it with a new id, fields and links in the file's comment style, and append it to a file, insert it after another item, or print it.
+`tyr create` shall render the item type's template (or a built-in one), wrap it with a new id, fields and links in the file's comment style, and append it to a file, insert it after another item or, in a Markdown file, before one, or print it.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-1</tyr-field>
@@ -54,6 +54,34 @@
 ```xml tyr
 <tyr-field name="key">SW-CREATE-4</tyr-field>
 <tyr-link type="refines" target="ccc039ea-499d-4a31-930f-4c00d32f008a"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1" type="sw-req" status="implemented">
+```
+
+### Create many in one call
+
+`create` shall accept a list of items in one call, each with its own title, text, fields and links, inheriting the call's type and file, and write them in order, each seeing the ones before it so that next free keys count up and links may name them; on an error it shall keep the items before it and name them. Fields shall also be accepted as an object of names and values, and every result shall carry the new item's key.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-5</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f717bac5-4d24-45e4-8d9b-312f19cc71ad" type="sw-req" status="implemented">
+```
+
+### Created tags fit the line width
+
+`tyr create` shall wrap the new item's opening tag as `check --fix` does when it is longer than its file type's `line_width`.
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-6</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>
 ```
 
@@ -156,6 +184,52 @@ The `set` operation, `tyr set ITEM NAME=VALUE…` and the MCP tool `tyr_set` sha
 ```xml tyr
 <tyr-field name="key">SW-EDIT-5</tyr-field>
 <tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1406392e-e4fd-466f-9b07-77f64980315a" type="sw-req" status="implemented">
+```
+
+### Change title and text
+
+The `set` operation shall also change an item's title and text, so that a wording fix needs neither an editor nor the whole item sent again: `title` (`--title`) shall replace the current title where it is written, and refuse when the title comes from a field; `replace` with `with` (`--replace OLD --with NEW`) shall replace a piece of text that occurs exactly once between the item's tags, and refuse, writing nothing, when it is not found, occurs more than once, holds a tyr tag, or would change the item's tags, fields or links or another item. In a source comment a line break in `replace` may be given without the comment marker, and a line break in `with` shall continue the comment of its line. All parts of one call shall be checked before any is written.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-7</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+<tyr-link type="refines" target="40883d24-fb3c-4280-aba0-78cd400d3a38"/>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d" type="sw-req" status="implemented">
+```
+
+### Edit the prose of a document
+
+The `edit_doc` operation and `tyr doc FILE --replace OLD --with NEW` / `--add TEXT [--before ITEM | --after ITEM]` shall change the prose of a Markdown document without touching its items: replace text outside every item that occurs once in the file, add a heading or paragraph just before or after an item, or add it at the end of the file, creating the file when it is missing so that a document can start with its title and introduction. An edit that would change an item, or prose holding a tyr tag, shall be refused without writing anything.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-8</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="efb3af5d-7dd1-47d4-bb5d-b876a0350ade" type="sw-req" status="implemented">
+```
+
+### Delete an item
+
+The `delete` operation and `tyr delete ITEM` shall remove an item from its Markdown file, its tags and text with one blank line, for an item that was never released, and remove the file when nothing else is left in it. It shall be refused, naming the linking items, while any item of a loaded project links to it, so that no link is left leading nowhere; retiring with `obsolete` stays the way for released items.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-9</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+<tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
 </tyr-item>
 ```
 

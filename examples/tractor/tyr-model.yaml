@@ -1,0 +1,203 @@
+# tyr model of the tractor project: requirements for a mid-size agricultural tractor
+# (EU market first). Levels, top to bottom:
+#
+#   tyr/tractor-regulations:reg_req    obligations in regulations and standards (external project)
+#        ^ complies_with
+#   stk_req                  stakeholder requirements: customers, our company, authorities
+#        ^ satisfies
+#   sys_req                  the tractor as a black box
+#        ^ refines
+#   sub_req                  one subsystem, still discipline-neutral
+#        ^ implements (also straight to sys_req when no subsystem level is needed)
+#   mech_req  ee_req  sw_req  idn_req     one engineering discipline each
+#
+# State 2026-12: only the stakeholder level is written (requirements/stakeholder/). The
+# lower levels are defined here and empty; see the note at the `satisfies` link.
+name: Tractor
+description: Requirements of the mid-size agricultural tractor
+version: 1
+id: tyr/tractor
+
+# Regulations and standards are kept in their own project so that later products and
+# markets reuse them. Sibling directory; see `tyr projects`.
+externals:
+  - id: tyr/tractor-regulations
+    path: ../tractor-regulations
+
+vcs: git
+
+files:
+  - name: markdown
+    line_width: 100
+
+field_types:
+  - name: status
+    type: enum
+    values: [draft, reviewed, approved]   # retire with `tyr obsolete`, not with a status
+  - name: priority
+    type: enum
+    values: [must, should, could]
+  - name: verification
+    type: enum
+    values: [test, analysis, inspection, demonstration]
+  - name: stakeholder
+    type: enum
+    values:
+      # customers of the tractor
+      - farmer              # owner and buyer
+      - operator            # driver
+      - dealer              # sales and delivery
+      - service_technician
+      # our own company
+      - production          # producibility
+      - business            # profitability, cost, volume
+      - aftersales          # serviceability, parts, warranty
+      - brand               # brand and product identity
+      # authorities: regulations and standards we commit to (links complies_with)
+      - authority
+  - name: req_class
+    type: enum
+    values: [functional, performance, interface, safety, environment, constraint]
+  - name: agpl               # ISO 25119 agricultural performance level; QM: not safety related
+    type: enum
+    values: [QM, a, b, c, d, e]
+  - name: stk_key
+    type: pattern
+    regex: 'STK-[A-Z]+-\d+'   # middle part: stakeholder group, e.g. STK-OPR-1
+  - name: sys_key
+    type: pattern
+    regex: 'SYS-[A-Z]+-\d+'   # middle part: topic, e.g. SYS-BRK-1
+  - name: sub_key
+    type: pattern
+    regex: 'SUB-[A-Z]+-\d+'   # middle part: subsystem
+  - name: mech_key
+    type: pattern
+    regex: 'MECH-[A-Z]+-\d+'
+  - name: ee_key
+    type: pattern
+    regex: 'EE-[A-Z]+-\d+'
+  - name: sw_key
+    type: pattern
+    regex: 'SW-[A-Z]+-\d+'
+  - name: idn_key
+    type: pattern
+    regex: 'IDN-[A-Z]+-\d+'
+
+items:
+  - name: stk_req
+    files: [markdown]
+    paths: [requirements/stakeholder/**]
+    required_words: [shall, should, must, needs, wants]
+    fields:
+      - {name: key, type: stk_key, required: true, unique: true, show: true}
+      - {name: status, type: status, required: true, suspect: false}
+      - {name: priority, type: priority, required: true}
+      - {name: stakeholder, type: stakeholder, required: true}
+      - {name: source, type: string, required: true}       # who or what said so: interview, survey, policy, regulation
+      - {name: rationale, type: string, required: true, show: true}
+
+  - name: sys_req
+    files: [markdown]
+    paths: [requirements/system/**]
+    required_words: [shall]
+    fields:
+      - {name: key, type: sys_key, required: true, unique: true, show: true}
+      - {name: status, type: status, required: true, suspect: false}
+      - {name: priority, type: priority, required: true}
+      - {name: verification, type: verification, required: true}
+      - {name: rationale, type: string, required: true, show: true}
+      - {name: class, type: req_class}
+      - {name: agpl, type: agpl}
+
+  - name: sub_req
+    files: [markdown]
+    paths: [requirements/subsystem/**]
+    required_words: [shall]
+    fields:
+      - {name: key, type: sub_key, required: true, unique: true, show: true}
+      - {name: status, type: status, required: true, suspect: false}
+      - {name: verification, type: verification, required: true}
+      - {name: rationale, type: string, show: true}
+      - {name: class, type: req_class}
+      - {name: agpl, type: agpl}
+
+  - name: mech_req           # mechanics, hydraulics, thermal
+    files: [markdown]
+    paths: [requirements/mechanical/**]
+    required_words: [shall]
+    fields:
+      - {name: key, type: mech_key, required: true, unique: true, show: true}
+      - {name: status, type: status, required: true, suspect: false}
+      - {name: verification, type: verification, required: true}
+      - {name: rationale, type: string, show: true}
+
+  - name: ee_req             # electrics and electronics hardware
+    files: [markdown]
+    paths: [requirements/electrical/**]
+    required_words: [shall]
+    fields:
+      - {name: key, type: ee_key, required: true, unique: true, show: true}
+      - {name: status, type: status, required: true, suspect: false}
+      - {name: verification, type: verification, required: true}
+      - {name: rationale, type: string, show: true}
+      - {name: agpl, type: agpl}
+
+  - name: sw_req             # software
+    files: [markdown]
+    paths: [requirements/software/**]
+    required_words: [shall]
+    fields:
+      - {name: key, type: sw_key, required: true, unique: true, show: true}
+      - {name: status, type: status, required: true, suspect: false}
+      - {name: verification, type: verification, required: true}
+      - {name: rationale, type: string, show: true}
+      - {name: agpl, type: agpl}
+
+  - name: idn_req            # industrial design: appearance, ergonomics, HMI look and feel
+    files: [markdown]
+    paths: [requirements/design/**]
+    required_words: [shall]
+    fields:
+      - {name: key, type: idn_key, required: true, unique: true, show: true}
+      - {name: status, type: status, required: true, suspect: false}
+      - {name: verification, type: verification, required: true}
+      - {name: rationale, type: string, show: true}
+
+links:
+  # Our commitment to an obligation of a regulation or standard. Reviewed: when the
+  # obligation's text changes, `tyr check` flags the link until `tyr review` confirms it.
+  - name: complies_with
+    from: [stk_req, sys_req, sub_req, mech_req, ee_req, sw_req, idn_req]
+    to: [tyr/tractor-regulations:reg_req]
+    direction: up
+    review: true
+
+  # No system requirement exists without a stakeholder requirement behind it
+  # (require_outgoing). The converse, every stakeholder requirement covered by a system
+  # requirement, is the rule of the finished set but is switched off for now:
+  #
+  #   2026-12: only the stakeholder level is written. With `require_incoming: true` every
+  #   stakeholder requirement is an error, `tyr check` can no longer tell a real defect
+  #   from the expected gap, and the temptation is to write placeholder system
+  #   requirements to silence it. Set it back to true when system requirements are being
+  #   derived. Until then the gap is listed by
+  #     tyr list --query 'type == "stk_req" && !linked_from("satisfies")'
+  - name: satisfies
+    from: [sys_req]
+    to: [stk_req]
+    direction: up
+    require_incoming: false
+    require_outgoing: true
+
+  # Downward decomposition. A discipline requirement may refine a system requirement
+  # directly when no subsystem level is needed.
+  - name: refines
+    from: [sub_req]
+    to: [sys_req]
+    direction: up
+    require_outgoing: true
+  - name: implements
+    from: [mech_req, ee_req, sw_req, idn_req]
+    to: [sub_req, sys_req]
+    direction: up
+    require_outgoing: true

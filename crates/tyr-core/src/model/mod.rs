@@ -389,8 +389,11 @@ pub struct LinkRule {
     /// Allowed target item types. Empty means any.
     pub to: Vec<String>,
     pub direction: Direction,
-    pub require_incoming: bool,
-    pub require_outgoing: bool,
+    /// Each item of the `to` types needs such a link; missing ones are reported with this
+    /// severity (`require_incoming: true` or `warn`).
+    pub require_incoming: Option<crate::diagnostic::Severity>,
+    /// Each item of the `from` types needs such a link (`require_outgoing`).
+    pub require_outgoing: Option<crate::diagnostic::Severity>,
     /// Links of this type are reviewed: they record a fingerprint of their target and are
     /// suspect when it changes (`review: true`).
     pub review: bool,
@@ -563,6 +566,15 @@ mod validate;
 
 pub use starter::{STARTER_MODEL, starter_model};
 
+/// The JSON Schema of `tyr-model.yaml`: every key with its meaning, from the doc comments of
+/// the types it is read into.
+pub fn file_schema() -> Value {
+    let s = schemars::generate::SchemaSettings::draft2020_12()
+        .into_generator()
+        .into_root_schema_for::<raw::RawModel>();
+    serde_json::to_value(s).unwrap_or(Value::Null)
+}
+
 impl Model {
     pub fn layout(&self, name: &str) -> Option<&DocLayout> {
         self.layouts.iter().find(|l| l.name == name)
@@ -636,7 +648,7 @@ impl Model {
         }
         bail!(
             Model,
-            "no {} found in {} or any parent directory (run `tyr init` to create one)",
+            "no {} found in {} or any parent directory (`init` creates one)",
             MODEL_NAMES[0],
             start.display()
         )
@@ -839,6 +851,57 @@ mod tests {
             m.layout_choice("b.md", Some("nope")),
             LayoutChoice::Paths("y".into())
         );
+    }
+
+    /// <tyr-item id="c38d8407-ef56-4b1f-b4f3-e55d45cbca98" type="unittest">
+    /// The JSON Schema of the model file describes every key of every object, covers the
+    /// keys the loader accepts (a key it lacks is refused by the loader too), and documents
+    /// external item types and key numbering.
+    /// <tyr-link type="verifies" target="c8780942-eb32-4a32-92d7-b1e92b21a086"/>
+    /// </tyr-item>
+    #[test]
+    fn file_schema_describes_every_key() {
+        let schema = file_schema();
+        let mut objects = vec![("model".to_string(), schema.clone())];
+        for (name, def) in schema["$defs"].as_object().unwrap() {
+            objects.push((name.clone(), def.clone()));
+        }
+        let mut keys = 0;
+        for (name, obj) in &objects {
+            let Some(props) = obj["properties"].as_object() else {
+                continue;
+            };
+            assert_eq!(obj["additionalProperties"], false, "{name}");
+            for (key, p) in props {
+                let d = p["description"].as_str().unwrap_or_default();
+                assert!(!d.is_empty(), "{name}.{key} has no description");
+                keys += 1;
+            }
+        }
+        assert!(keys > 50, "{keys}");
+        let all = schema.to_string();
+        for needle in [
+            "<project id>:<type>",
+            "SW-BRK-#",
+            "require_incoming",
+            "review",
+        ] {
+            assert!(all.contains(needle), "{needle}");
+        }
+        // Every top-level key of the schema loads, and one it lacks does not.
+        for key in schema["properties"].as_object().unwrap().keys() {
+            let text = match key.as_str() {
+                "id" => "id: a/b\n".to_string(),
+                "vcs" => "vcs: none\n".to_string(),
+                "name" | "description" | "author" => format!("{key}: x\n"),
+                "version" => "version: 1\n".to_string(),
+                "items" => String::new(),
+                other => format!("{other}: []\n"),
+            };
+            let text = format!("{text}items:\n  - name: x\n");
+            load(&text).unwrap_or_else(|e| panic!("{key}: {e}"));
+        }
+        assert!(load("frobnicate: 1\nitems:\n  - name: x\n").is_err());
     }
 
     /// <tyr-item id="dfaf4cdd-b44c-4628-8802-ba2d24261903" type="unittest">

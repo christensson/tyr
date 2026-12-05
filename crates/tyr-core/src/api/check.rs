@@ -22,8 +22,8 @@ pub struct CheckArgs {
     #[serde(default)]
     pub strict: bool,
     /// Only report diagnostics in these files or directories (or matching these globs),
-    /// relative to the current directory (for MCP: the project root); `fix` only changes
-    /// files there. Model errors are always reported.
+    /// relative to the current directory (for MCP: the project root); `assign_ids` only
+    /// changes files there. Model errors are always reported.
     #[serde(default)]
     pub paths: Vec<String>,
     /// Report an external project that is not available as an error, not a warning: for
@@ -63,6 +63,25 @@ pub struct CheckResult {
     /// The paths that limited the check, project-relative, when any did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<Vec<String>>,
+}
+
+/// Name the item each diagnostic is in, so that a reader need not open the file to see it.
+fn name_items(ws: &Workspace, diagnostics: &mut [crate::diagnostic::Diagnostic]) {
+    let items = &ws.project().items;
+    for d in diagnostics.iter_mut().filter(|d| d.item.is_none()) {
+        // The innermost item holding the line.
+        let found = items
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| it.file == d.file && it.line <= d.line && d.line <= it.end_line)
+            .max_by_key(|(_, it)| it.line);
+        if let Some((i, it)) = found
+            && !it.id.is_empty()
+        {
+            let s = ws.summary(i);
+            d.item = Some(s.key.unwrap_or(s.short_id));
+        }
+    }
 }
 
 pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
@@ -162,6 +181,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     let model = &ws.project().model;
     let model_file = model.rel_path(&model.model_path);
     diagnostics.retain(|d| scope.contains(&d.file) || d.file == model_file);
+    name_items(ws, &mut diagnostics);
     let errors = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Error)

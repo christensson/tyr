@@ -1,8 +1,10 @@
-//! `tyr set`: change the fields of an item, with the model enforced.
+//! `tyr set`: change the fields, title and text of an item, with the model enforced.
 //!
 //! Each value is checked against the field's type (enumerated values, patterns, numbers,
-//! uniqueness) before anything is written; a required field cannot be removed. The rest of
-//! the file stays byte for byte (see [`crate::edit::set_field`]).
+//! uniqueness) before anything is written; a required field cannot be removed. The title
+//! and the text are changed by replacing a piece of the item's text, so that the rest of it
+//! is not sent again. The rest of the file stays byte for byte (see
+//! [`crate::edit::set_field`] and [`crate::edit::replace_text`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -10,12 +12,26 @@ use super::{ItemSummary, Workspace, split_field};
 use crate::graph::value_text;
 use crate::{Result, bail};
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct SetArgs {
     /// Item id, unique id prefix, or value of a unique field.
     pub item: String,
-    /// `name=value` pairs; an empty value removes the field.
+    /// `name=value` pairs, or an object `{"name": value}` as `create` takes; an empty value
+    /// removes the field.
+    #[serde(default, deserialize_with = "pairs_or_object")]
+    #[schemars(with = "FieldsArg")]
     pub fields: Vec<String>,
+    /// A new title. The current title is replaced where it is written in the item's text
+    /// (its heading, or its first line); a title taken from a field is changed with `fields`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// A piece of the item's text to replace with `with`. It must occur exactly once in the
+    /// item, between its tags; a line break may be given without a comment marker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replace: Option<String>,
+    /// The text that takes the place of `replace`; empty removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
 }
 
 /// One field as it was and as it is now; `None` for a field that is not set.
@@ -32,8 +48,12 @@ pub struct FieldChange {
 pub struct SetResult {
     /// The item as it is now.
     pub item: ItemSummary,
-    /// The fields that changed; a field given its current value is not listed.
+    /// The fields that changed; a field given its current value is not listed. A changed
+    /// title is listed as `title`.
     pub changed: Vec<FieldChange>,
+    /// Whether `replace` changed the item's text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_changed: bool,
 }
 
 /// Names that are not fields of the model: set by other commands.
@@ -49,10 +69,50 @@ const NOT_FIELDS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Field values as `name=value` strings or as an object.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum FieldsArg {
+    Pairs(Vec<String>),
+    Object(std::collections::BTreeMap<String, serde_json::Value>),
+}
+
+fn pairs_or_object<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<String>, D::Error> {
+    Ok(match FieldsArg::deserialize(d)? {
+        FieldsArg::Pairs(p) => p,
+        FieldsArg::Object(o) => o
+            .into_iter()
+            .map(|(k, v)| match v {
+                serde_json::Value::String(s) => format!("{k}={s}"),
+                serde_json::Value::Null => format!("{k}="),
+                v => format!("{k}={v}"),
+            })
+            .collect(),
+    })
+}
+
 pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     ws.require_write("change fields")?;
-    if args.fields.is_empty() {
-        bail!(InvalidInput, "give at least one name=value");
+    if args.fields.is_empty() && args.title.is_none() && args.replace.is_none() {
+        bail!(
+            InvalidInput,
+            "give at least one name=value, a title, or a text to replace"
+        );
+    }
+    if args.replace.is_some() != args.with.is_some() {
+        bail!(
+            InvalidInput,
+            "give `replace` and `with` together: the text to find and the text to put there"
+        );
+    }
+    if args.title.as_deref().is_some_and(|t| t.trim().is_empty()) {
+        bail!(InvalidInput, "a title cannot be empty");
+    }
+    if args.title.as_deref().is_some_and(|t| t.contains('\n')) {
+        bail!(InvalidInput, "a title is one line");
     }
     let i = ws.resolve_own(&args.item, "change")?;
     let it = ws.item(i).clone();
@@ -119,8 +179,46 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         plan.push((name, Some(value), fd.show));
     }
 
+    // The title: from a field, it is that field's to change.
+    if args.title.is_some() {
+        let ft = model.file_type_for(&it.path);
+        if let Some(crate::model::TitleSource::Field(f)) =
+            def.title.as_ref().or(ft.and_then(|ft| ft.title.as_ref()))
+        {
+            bail!(
+                InvalidInput,
+                "the title of {} items is the field '{f}'; change it with {f}=…",
+                it.item_type
+            );
+        }
+        if it.title.is_empty() {
+            bail!(InvalidInput, "the item has no title to replace");
+        }
+    }
+
     let path = it.path.clone();
+    // The text edits are tried before anything is written, as the field values are.
+    if let Some(title) = &args.title {
+        crate::edit::replace_text(model, &path, &it.id, &it.title, title.trim(), true, true)?;
+    }
+    if let (Some(old), Some(new)) = (&args.replace, &args.with) {
+        crate::edit::replace_text(model, &path, &it.id, old, new, false, true)?;
+    }
     let mut changed = Vec::new();
+    let mut text_changed = false;
+    if let Some(title) = &args.title {
+        let title = title.trim();
+        if crate::edit::replace_text(model, &path, &it.id, &it.title, title, true, false)? {
+            changed.push(FieldChange {
+                name: "title".into(),
+                old: Some(it.title.clone()),
+                new: Some(title.to_string()),
+            });
+        }
+    }
+    if let (Some(old), Some(new)) = (&args.replace, &args.with) {
+        text_changed = crate::edit::replace_text(model, &path, &it.id, old, new, false, false)?;
+    }
     for (name, value, show) in plan {
         let old = it
             .raw_fields
@@ -143,12 +241,13 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             });
         }
     }
-    if !changed.is_empty() {
+    if !changed.is_empty() || text_changed {
         ws.refresh()?;
     }
     let i = ws.resolve(&it.id)?;
     Ok(SetResult {
         item: ws.summary(i),
         changed,
+        text_changed,
     })
 }

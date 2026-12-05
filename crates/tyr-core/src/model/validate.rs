@@ -580,8 +580,8 @@ impl Model {
                 from,
                 to,
                 direction,
-                require_incoming: l.require_incoming,
-                require_outgoing: l.require_outgoing,
+                require_incoming: requirement(&what, "require_incoming", l.require_incoming)?,
+                require_outgoing: requirement(&what, "require_outgoing", l.require_outgoing)?,
                 review: l.review,
             });
         }
@@ -678,4 +678,21 @@ impl Model {
             layouts,
         })
     }
+}
+
+/// A coverage requirement: `true` is an error when the link is missing, `warn` a warning.
+fn requirement(
+    what: &str,
+    key: &str,
+    raw: super::raw::RawRequire,
+) -> Result<Option<crate::diagnostic::Severity>> {
+    use super::raw::RawRequire;
+    use crate::diagnostic::Severity;
+    Ok(match raw {
+        RawRequire::No | RawRequire::Bool(false) => None,
+        RawRequire::Bool(true) => Some(Severity::Error),
+        RawRequire::Word(w) if w == "warn" => Some(Severity::Warning),
+        RawRequire::Word(w) if w == "error" => Some(Severity::Error),
+        RawRequire::Word(w) => bail!(Model, "{what}: {key} is true, false or warn, not '{w}'"),
+    })
 }

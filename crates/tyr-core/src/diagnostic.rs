@@ -19,6 +19,9 @@ pub struct Diagnostic {
     pub severity: Severity,
     pub code: Code,
     pub message: String,
+    /// The item it is about: its key, or its short id; set by `check`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
 }
 
 pub fn sort_diagnostics(d: &mut [Diagnostic]) {

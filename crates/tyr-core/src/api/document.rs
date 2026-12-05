@@ -31,7 +31,7 @@ pub enum Part {
 }
 
 /// A file with items and how many it holds.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct DocCount {
     /// Project-relative path.
     pub file: String,
@@ -456,4 +456,189 @@ mod tests {
         assert_eq!(document_of(&p, "specs/b.md"), Some(row("specs/b.md", 2, 1)));
         assert_eq!(document_of(&p, "c.md"), None);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The `doc` and `edit_doc` operations: a document as an outline, and its prose changed.
+
+#[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
+pub struct DocArgs {
+    /// A file to read as a document. Without it: the documents with items, and their counts.
+    #[serde(default)]
+    pub file: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+pub struct DocResult {
+    /// Without `file`: the files with items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documents: Option<Vec<DocCount>>,
+    /// The file read, project-relative.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Its prose and its items, in file order. An item is given by key and title only:
+    /// `show` gives its text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<DocPart>,
+}
+
+/// Prose (`text`) or an item (`item`), with the line it starts on.
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+pub struct DocPart {
+    pub line: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<DocItem>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+pub struct DocItem {
+    /// Its key, or else its short id.
+    pub item: String,
+    #[serde(rename = "type")]
+    pub item_type: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub obsolete: bool,
+}
+
+/// The project-relative path of `file`, given relative to the workspace's directory.
+fn rel_file(ws: &crate::api::Workspace, file: &str) -> Result<(std::path::PathBuf, String)> {
+    let model = &ws.project().model;
+    let path = crate::edit::project_path(model, ws.cwd(), &ws.locate(file))?;
+    let rel = model.rel_path(&path);
+    Ok((path, rel))
+}
+
+pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> {
+    let Some(file) = &args.file else {
+        let scope = crate::api::scope::Scope::resolve(ws, &[])?;
+        return Ok(DocResult {
+            documents: Some(documents(ws.project(), &scope)),
+            file: None,
+            parts: Vec::new(),
+        });
+    };
+    let (_, rel) = rel_file(ws, file)?;
+    let project = ws.project();
+    let doc = document(project, &rel)?;
+    let parts = doc
+        .parts
+        .into_iter()
+        .map(|p| match p {
+            Part::Text { line, text } => DocPart {
+                line,
+                text: Some(text),
+                item: None,
+            },
+            Part::Item { index } => {
+                let it = &project.items[index];
+                DocPart {
+                    line: it.line,
+                    text: None,
+                    item: Some(DocItem {
+                        item: crate::graph::item_key(project, it)
+                            .unwrap_or_else(|| it.short_id().to_string()),
+                        item_type: it.item_type.clone(),
+                        title: it.title.clone(),
+                        obsolete: it.obsolete,
+                    }),
+                }
+            }
+        })
+        .collect();
+    Ok(DocResult {
+        documents: None,
+        file: Some(rel),
+        parts,
+    })
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
+pub struct EditDocArgs {
+    /// The Markdown file. Not needed with `before` or `after`, which name an item in it.
+    #[serde(default)]
+    pub file: Option<String>,
+    /// Prose to replace: text outside every item that occurs exactly once in the file.
+    #[serde(default)]
+    pub replace: Option<String>,
+    /// What takes the place of `replace`; empty removes it.
+    #[serde(default)]
+    pub with: Option<String>,
+    /// Prose to add: a heading, an introduction, a paragraph. Added at the end of `file`
+    /// (created if missing), or next to `before` or `after`.
+    #[serde(default)]
+    pub add: Option<String>,
+    /// Add the prose just before this item: a section heading, for example.
+    #[serde(default)]
+    pub before: Option<String>,
+    /// Add the prose just after this item.
+    #[serde(default)]
+    pub after: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+pub struct EditDocResult {
+    /// The file changed, project-relative.
+    pub file: String,
+    /// False when `replace` and `with` were the same.
+    pub changed: bool,
+}
+
+pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<EditDocResult> {
+    use crate::edit::ProseEdit;
+    ws.require_write("change documents")?;
+    let anchor = match (&args.before, &args.after) {
+        (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
+        (Some(r), None) | (None, Some(r)) => {
+            let i = ws.resolve_own(r, "add prose next to")?;
+            Some(ws.item(i).clone())
+        }
+        (None, None) => None,
+    };
+    let (path, rel) = match (&args.file, &anchor) {
+        (Some(f), Some(a)) => {
+            let (p, rel) = rel_file(ws, f)?;
+            if p != a.path {
+                bail!(
+                    InvalidInput,
+                    "item {} is in {}, not in {rel}",
+                    a.short_id(),
+                    a.file
+                );
+            }
+            (p, rel)
+        }
+        (Some(f), None) => rel_file(ws, f)?,
+        (None, Some(a)) => (a.path.clone(), a.file.clone()),
+        (None, None) => bail!(
+            InvalidInput,
+            "give the file, or an item to add prose next to"
+        ),
+    };
+    let edit = match (&args.replace, &args.with, &args.add, &anchor) {
+        (Some(old), Some(new), None, None) => ProseEdit::Replace {
+            old: old.clone(),
+            new: new.clone(),
+        },
+        (None, None, Some(text), None) => ProseEdit::Append { text: text.clone() },
+        (None, None, Some(text), Some(a)) if args.before.is_some() => ProseEdit::Before {
+            id: a.id.clone(),
+            text: text.clone(),
+        },
+        (None, None, Some(text), Some(a)) => ProseEdit::After {
+            id: a.id.clone(),
+            text: text.clone(),
+        },
+        _ => bail!(
+            InvalidInput,
+            "give `replace` with `with`, or `add` (with `before`, `after` or alone to append)"
+        ),
+    };
+    let changed = crate::edit::edit_prose(&ws.project().model, &path, &edit)?;
+    if changed {
+        ws.refresh()?;
+    }
+    Ok(EditDocResult { file: rel, changed })
 }

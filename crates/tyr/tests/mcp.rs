@@ -11,6 +11,8 @@ struct Client {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next: u64,
+    /// The server's answer to `initialize`.
+    info: Value,
 }
 
 impl Client {
@@ -33,12 +35,14 @@ impl Client {
             stdin,
             stdout,
             next: 0,
+            info: Value::Null,
         };
         let init = c.request(
             "initialize",
             json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}),
         );
         assert_eq!(init["serverInfo"]["name"], "tyr");
+        c.info = init;
         c.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
         c
     }
@@ -99,21 +103,25 @@ fn read_write_server() {
     assert_eq!(
         c.tools(),
         [
+            "tyr_init",
             "tyr_model",
             "tyr_check",
             "tyr_stats",
             "tyr_projects",
             "tyr_list",
             "tyr_show",
+            "tyr_doc",
             "tyr_trace",
             "tyr_impact",
             "tyr_log",
             "tyr_diff",
             "tyr_create",
             "tyr_set",
+            "tyr_edit_doc",
             "tyr_link",
             "tyr_unlink",
             "tyr_obsolete",
+            "tyr_delete",
             "tyr_review",
             "tyr_assign_ids"
         ]
@@ -221,6 +229,7 @@ fn readonly_server() {
             "tyr_projects",
             "tyr_list",
             "tyr_show",
+            "tyr_doc",
             "tyr_trace",
             "tyr_impact",
             "tyr_log",
@@ -235,4 +244,255 @@ fn readonly_server() {
     assert_eq!(r["structuredContent"]["error"]["kind"], "read-only", "{r}");
     let r = c.call("tyr_model", json!({}));
     assert_eq!(r["structuredContent"]["items"][0]["name"], "sys_req");
+}
+
+/// <tyr-item id="c7baaa0c-b694-4b34-aa31-df770a5f865c" type="integrationtest">
+/// In a directory without a model the read-write MCP server starts, says so in its
+/// instructions, answers other tools with a message naming `init`, describes the model file
+/// with `tyr_model` and `schema`, and starts a project with `tyr_init` that the other tools
+/// then work in; the read-only server refuses to start there.
+/// <tyr-link type="verifies" target="e7ce328a-539f-4072-b913-98b6b0976f98"/>
+/// </tyr-item>
+#[test]
+fn start_a_project_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = Client::start(d.path(), false);
+    let info = c.info.clone();
+    assert!(
+        info["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("call tyr_init"),
+        "{info}"
+    );
+    let r = c.call("tyr_list", json!({}));
+    assert_eq!(r["isError"], true);
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("`init` creates one"),
+        "{r}"
+    );
+    let r = c.call("tyr_model", json!({"schema": true}));
+    assert_eq!(r["structuredContent"]["title"], "tyr-model.yaml", "{r}");
+    assert!(r["structuredContent"]["$defs"]["LinkType"].is_object());
+
+    let r = c.call("tyr_init", json!({}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(d.path().join("tyr-model.yaml").is_file());
+    let r = c.call("tyr_init", json!({}));
+    assert_eq!(r["structuredContent"]["error"]["kind"], "conflict", "{r}");
+    let r = c.call("tyr_model", json!({}));
+    assert_eq!(r["structuredContent"]["items"][0]["name"], "sys_req", "{r}");
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "sys_req", "file": "reqs/system.md", "title": "First", "text": "The system shall start."}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call("tyr_list", json!({}));
+    assert_eq!(r["structuredContent"]["items"][0]["title"], "First", "{r}");
+    drop(c);
+
+    // A read-only server could do nothing here: it does not start.
+    let e = tempfile::tempdir().unwrap();
+    let out = Command::new(EXE)
+        .arg("-C")
+        .arg(e.path())
+        .args(["mcp", "--readonly"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("`init` creates one"));
+}
+
+/// <tyr-item id="4f1c2a7e-5b3d-4e8a-9c6f-2d7b1e0a9c41" type="integrationtest">
+/// One `tyr_create` call with `items` writes them in order with counting keys and fields as
+/// an object, links to an item of the same call, and on an error names what it kept.
+/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"/>
+/// </tyr-item>
+#[test]
+fn create_many_in_one_call() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, required: true, unique: true}\n      - {name: why, type: string}\nlinks:\n  - {name: refines, from: req, to: req}\n",
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "r.md", "items": [
+            {"title": "One", "fields": {"why": "a=b, said the customer"}},
+            {"title": "Two", "link": ["refines=R-1"]},
+            {"title": "Three", "field": ["key=R-#"]}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let made = r["structuredContent"]["created"].as_array().unwrap();
+    let keys: Vec<&str> = made.iter().map(|m| m["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["R-1", "R-2", "R-3"], "{r}");
+    let r = c.call("tyr_list", json!({"select": ["key", "title", "why"]}));
+    let rows = &r["structuredContent"]["rows"];
+    assert_eq!(
+        rows[0],
+        json!(["R-1", "One", "a=b, said the customer"]),
+        "{r}"
+    );
+    assert_eq!(rows[2][1], "Three");
+    let r = c.call("tyr_trace", json!({"item": "R-2"}));
+    assert!(r.to_string().contains("R-1"), "{r}");
+
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "r.md", "items": [
+            {"title": "Four"},
+            {"title": "Five", "field": ["nope=1"]}
+        ]}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let msg = r["content"][0]["text"].as_str().unwrap();
+    assert!(msg.contains("item 2 of 2") && msg.contains("R-4"), "{msg}");
+
+    // A key the pattern cannot number by itself: the message names the PREFIX-# form.
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-[A-Z]+-\\d+'}, required: true, unique: true}\n      - {name: why, type: string}\n",
+    )
+    .unwrap();
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "s.md", "title": "Six"}),
+    );
+    let msg = r["content"][0]["text"].as_str().unwrap();
+    assert!(msg.contains("PREFIX-#"), "{msg}");
+    // set takes fields as an object too.
+    let r = c.call("tyr_set", json!({"item": "R-1", "fields": {"why": "x=y"}}));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call("tyr_show", json!({"item": "R-1"}));
+    assert!(r.to_string().contains("x=y"), "{r}");
+}
+
+/// <tyr-item id="9a3e6c1d-2f4b-4c8e-a7d5-6b1f0e2c3d84" type="integrationtest">
+/// Over MCP, hints name tools, diagnostics name their item, `create` without a place is
+/// refused, a new item's strict findings are reported and its long opening tag is wrapped.
+/// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"/>
+/// <tyr-link type="verifies" target="f717bac5-4d24-45e4-8d9b-312f19cc71ad"/>
+/// </tyr-item>
+#[test]
+fn messages_an_assistant_can_act_on() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "files:\n  - {name: markdown, line_width: 60}\nitems:\n  - name: req\n    required_words: [shall]\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, required: true, unique: true}\n      - {name: owner, type: string}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.path().join("old.md"),
+        "<tyr-item type=\"req\" key=\"R-9\">\nOld\n</tyr-item>\n",
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call("tyr_create", json!({"type": "req", "title": "Lost"}));
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(
+        r["content"][0]["text"].as_str().unwrap().contains("`file`"),
+        "{r}"
+    );
+
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "r.md", "title": "Brakes", "text": "The brakes stop it.",
+               "fields": {"owner": "the chassis and braking team"}}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let findings = r["structuredContent"]["findings"].to_string();
+    assert!(findings.contains("shall"), "{r}");
+    let file = std::fs::read_to_string(d.path().join("r.md")).unwrap();
+    // Each attribute after id and type on a line of its own.
+    assert!(file.contains("\n  key=\"R-10\"\n  owner="), "{file}");
+
+    let r = c.call("tyr_check", json!({"strict": true}));
+    let diags = r["structuredContent"]["diagnostics"].as_array().unwrap();
+    let word = diags
+        .iter()
+        .find(|d| d["code"] == "missing-required-word" && d["file"] == "r.md")
+        .unwrap();
+    assert_eq!(word["item"], "R-10", "{r}");
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("`tyr_assign_ids`") && !text.contains("tyr check --fix"),
+        "{text}"
+    );
+}
+
+/// <tyr-item id="5d8b2f3a-7c1e-4a9d-b6e0-3f4a2c1d9e57" type="integrationtest">
+/// The server's instructions name the order of work, the batch create, text changes, small
+/// answers, review and the longer guide, in under 300 words; `tyr guide` prints the skill
+/// without its front matter.
+/// <tyr-link type="verifies" target="b839dd54-f52a-41d1-a0a1-ba54bc4a6cf2"/>
+/// </tyr-item>
+#[test]
+fn guidance_for_an_assistant() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+    let c = Client::start(d.path(), false);
+    let text = c.info["instructions"].as_str().unwrap();
+    for word in [
+        "tyr_model first",
+        "`items`",
+        "replace",
+        "group_by",
+        "tyr_review",
+        "tyr guide",
+    ] {
+        assert!(text.contains(word), "{word}: {text}");
+    }
+    assert!(text.split_whitespace().count() < 300, "{text}");
+    drop(c);
+    let out = Command::new(EXE).arg("guide").output().unwrap();
+    assert!(out.status.success());
+    let guide = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        guide.starts_with("# Working with requirements in tyr"),
+        "{guide}"
+    );
+    assert!(guide.contains("tyr_create {type, file, items"), "{guide}");
+}
+
+/// <tyr-item id="67e76d90-dda4-4d6a-8a99-b7de19307313" type="integrationtest">
+/// A read tool's result over 40 kB is refused with its size and how to narrow it, while
+/// `select` and `count` answer the same question small; write tools are not limited.
+/// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"/>
+/// </tyr-item>
+#[test]
+fn results_kept_to_a_readable_size() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+    let mut text = String::new();
+    for n in 0..120 {
+        text.push_str(&format!(
+            "<tyr-item id=\"{:08x}-0000-4000-8000-000000000000\" type=\"req\">\nItem {n}\n\n{}\n</tyr-item>\n\n",
+            n + 1,
+            "The system shall do a thing that takes a long sentence to say. ".repeat(6)
+        ));
+    }
+    std::fs::write(d.path().join("r.md"), text).unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call("tyr_list", json!({"full": true}));
+    assert_eq!(r["isError"], true, "{}", r.to_string().len());
+    let msg = r["content"][0]["text"].as_str().unwrap();
+    assert!(msg.contains("kB") && msg.contains("select"), "{msg}");
+    let r = c.call("tyr_list", json!({"select": ["title"]}));
+    assert_eq!(r["isError"], false);
+    assert_eq!(
+        r["structuredContent"]["rows"].as_array().unwrap().len(),
+        120
+    );
+    let r = c.call("tyr_list", json!({"count": true}));
+    assert_eq!(r["structuredContent"]["count"], 120);
+    // A write is reported whatever its size.
+    let r = c.call("tyr_assign_ids", json!({}));
+    assert_eq!(r["isError"], false, "{r}");
 }

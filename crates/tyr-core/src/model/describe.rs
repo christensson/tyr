@@ -102,11 +102,16 @@ impl Model {
             } else {
                 "target downstream"
             }];
-            if l.require_incoming {
-                flags.push("incoming required");
+            use crate::diagnostic::Severity::{Error, Warning};
+            match l.require_incoming {
+                Some(Error) => flags.push("incoming required"),
+                Some(Warning) => flags.push("incoming wanted (warn)"),
+                None => {}
             }
-            if l.require_outgoing {
-                flags.push("outgoing required");
+            match l.require_outgoing {
+                Some(Error) => flags.push("outgoing required"),
+                Some(Warning) => flags.push("outgoing wanted (warn)"),
+                None => {}
             }
             if l.review {
                 flags.push("reviewed");
@@ -206,10 +211,19 @@ impl Model {
                 "from": l.from,
                 "to": l.to,
                 "direction": if l.direction == Direction::Up { "up" } else { "down" },
-                "require_incoming": l.require_incoming,
-                "require_outgoing": l.require_outgoing,
+                "require_incoming": requirement_json(l.require_incoming),
+                "require_outgoing": requirement_json(l.require_outgoing),
                 "review": l.review,
             })).collect::<Vec<_>>(),
         })
+    }
+}
+
+/// `true`, `false` or `"warn"`, as the model file writes it.
+fn requirement_json(r: Option<crate::diagnostic::Severity>) -> serde_json::Value {
+    match r {
+        None => serde_json::Value::Bool(false),
+        Some(crate::diagnostic::Severity::Error) => serde_json::Value::Bool(true),
+        Some(crate::diagnostic::Severity::Warning) => serde_json::Value::from("warn"),
     }
 }

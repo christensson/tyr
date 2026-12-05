@@ -5,8 +5,11 @@
 use anstyle::{AnsiColor, Style};
 use tyr_core::api::ItemSummary;
 use tyr_core::api::check::CheckResult;
-use tyr_core::api::create::CreateResult;
+use tyr_core::api::create::{CreateManyResult, CreateOutput, CreateResult};
+use tyr_core::api::delete::DeleteResult;
+use tyr_core::api::document::{DocResult, EditDocResult};
 use tyr_core::api::history::{Change, ChangedItem, CommitLog, ImpactResult, LogResult, LogStart};
+use tyr_core::api::init::InitResult;
 use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
@@ -173,14 +176,20 @@ impl Text for StatsResult {
             out.push_str(&format!("{}\n", s.bold("Coverage")));
             for c in &self.coverage {
                 let pct = format!("{:.0}%", c.percent);
+                let warn = c.severity == Severity::Warning;
                 let pct = if c.covered == c.total {
                     s.ok(&pct)
+                } else if warn {
+                    s.warn(&pct)
                 } else {
                     s.err(&pct)
                 };
                 out.push_str(&format!(
-                    "  {}: {}/{} ({pct})\n",
-                    c.rule, c.covered, c.total
+                    "  {}: {}/{} ({pct}){}\n",
+                    c.rule,
+                    c.covered,
+                    c.total,
+                    if warn { " (warn)" } else { "" }
                 ));
                 for u in &c.uncovered {
                     out.push_str(&format!(
@@ -216,13 +225,39 @@ impl Text for CreateResult {
                     .iter()
                     .map(|(k, v)| format!("  {k}={v}"))
                     .collect();
+                let key = self
+                    .key
+                    .as_deref()
+                    .filter(|k| !self.assigned.values().any(|v| v == k))
+                    .map(|k| format!("  {k}"))
+                    .unwrap_or_default();
+                let findings: String = self
+                    .findings
+                    .iter()
+                    .map(|m| format!("  {}\n", s.warn(m)))
+                    .collect();
                 format!(
-                    "{}  {}{assigned}\n",
+                    "{}{key}  {}{assigned}\n{findings}",
                     s.id(&self.id),
                     s.dim(&format!("{f}:{}", self.line.unwrap_or(1)))
                 )
             }
             (None, None) => format!("{}\n", self.id),
+        }
+    }
+}
+
+impl Text for CreateManyResult {
+    fn text(&self, s: &Styles) -> String {
+        self.created.iter().map(|c| c.text(s)).collect()
+    }
+}
+
+impl Text for CreateOutput {
+    fn text(&self, s: &Styles) -> String {
+        match self {
+            CreateOutput::One(r) => r.text(s),
+            CreateOutput::Many(r) => r.text(s),
         }
     }
 }
@@ -261,8 +296,13 @@ impl Text for CheckResult {
                 Severity::Error => s.err(&format!("error[{}]", d.code)),
                 Severity::Warning => s.warn(&format!("warning[{}]", d.code)),
             };
+            let item = d
+                .item
+                .as_deref()
+                .map(|k| format!("{k}: "))
+                .unwrap_or_default();
             out.push_str(&format!(
-                "{}:{}:{}: {sev}: {}\n",
+                "{}:{}:{}: {sev}: {item}{}\n",
                 d.file, d.line, d.col, d.message
             ));
         }
@@ -302,8 +342,13 @@ impl LinkText for LinkResult {
             (false, false) => "already linked",
             (true, _) => "unlinked",
         };
+        let reviewed = if self.reviewed {
+            format!(" {}", s.dim("(reviewed: records the target as it is now)"))
+        } else {
+            String::new()
+        };
         format!(
-            "{what}: {}\n  {} → {}\n",
+            "{what}: {}\n  {} → {}{reviewed}\n",
             self.from.one_line(s),
             s.link(&self.link_types.join(",")),
             self.to.one_line(s)
@@ -311,9 +356,83 @@ impl LinkText for LinkResult {
     }
 }
 
+impl Text for DocResult {
+    fn text(&self, s: &Styles) -> String {
+        let mut out = String::new();
+        if let Some(docs) = &self.documents {
+            for d in docs {
+                out.push_str(&format!("{}  {} items\n", d.file, d.items));
+            }
+            return out;
+        }
+        if let Some(f) = &self.file {
+            out.push_str(&format!("{}\n\n", s.bold(f)));
+        }
+        for p in &self.parts {
+            if let Some(t) = &p.text {
+                out.push_str(&format!(
+                    "{:>4}  {}\n\n",
+                    p.line,
+                    t.replace('\n', "\n      ")
+                ));
+            }
+            if let Some(it) = &p.item {
+                let mark = if it.obsolete { " (obsolete)" } else { "" };
+                out.push_str(&format!(
+                    "{:>4}  [{} {}] {}{mark}\n\n",
+                    p.line,
+                    s.id(&it.item),
+                    s.dim(&it.item_type),
+                    it.title
+                ));
+            }
+        }
+        out
+    }
+}
+
+impl Text for EditDocResult {
+    fn text(&self, _s: &Styles) -> String {
+        if self.changed {
+            format!("changed: {}\n", self.file)
+        } else {
+            format!("unchanged: {}\n", self.file)
+        }
+    }
+}
+
+impl Text for DeleteResult {
+    fn text(&self, s: &Styles) -> String {
+        let removed = if self.file_removed {
+            format!("removed {}, which held nothing else\n", self.deleted.file)
+        } else {
+            String::new()
+        };
+        format!("deleted: {}\n{removed}", self.deleted.one_line(s))
+    }
+}
+
+impl Text for InitResult {
+    fn text(&self, _s: &Styles) -> String {
+        let mut msg = format!("created {}\n", self.path);
+        if self.vcs.is_some() {
+            msg.push_str("found a git repository: `vcs: git` is set, for impact, log and diff\n");
+        }
+        if let Some(p) = &self.split_from {
+            msg.push_str(&format!(
+                "note: this directory was part of the project at {p}; it is now a separate project\n"
+            ));
+        }
+        msg.push_str(
+            "next: edit the model (the model schema describes every key), then create items and check\n",
+        );
+        msg
+    }
+}
+
 impl Text for SetResult {
     fn text(&self, s: &Styles) -> String {
-        if self.changed.is_empty() {
+        if self.changed.is_empty() && !self.text_changed {
             return format!("unchanged: {}\n", self.item.one_line(s));
         }
         let mut out = format!("changed: {}\n", self.item.one_line(s));
@@ -326,6 +445,9 @@ impl Text for SetResult {
             };
             out.push_str(&line);
             out.push('\n');
+        }
+        if self.text_changed {
+            out.push_str("  text changed\n");
         }
         out
     }
@@ -418,6 +540,52 @@ impl Text for ReviewResult {
 
 impl Text for ListResult {
     fn text(&self, s: &Styles) -> String {
+        if let Some(groups) = &self.groups {
+            let mut out = String::new();
+            for g in groups {
+                let values: Vec<String> = g
+                    .values
+                    .iter()
+                    .map(|(k, v)| {
+                        let v = if v.is_null() {
+                            "-".to_string()
+                        } else {
+                            value_text(v)
+                        };
+                        format!("{k}={v}")
+                    })
+                    .collect();
+                out.push_str(&format!("{:>5}  {}\n", g.count, values.join("  ")));
+            }
+            out.push_str(&format!("{:>5}  in all\n", self.count.unwrap_or(0)));
+            return out;
+        }
+        if let Some(rows) = &self.rows {
+            let mut out = String::new();
+            for r in rows {
+                let cells: Vec<String> = r
+                    .iter()
+                    .map(|v| {
+                        if v.is_null() {
+                            "-".to_string()
+                        } else {
+                            value_text(v)
+                        }
+                    })
+                    .collect();
+                out.push_str(&cells.join("\t"));
+                out.push('\n');
+            }
+            if let Some(n) = self.count {
+                out.push_str(&s.dim(&format!("{} of {n} items\n", rows.len())));
+            }
+            return out;
+        }
+        if self.items.is_empty()
+            && let Some(n) = self.count
+        {
+            return format!("{n} items\n");
+        }
         if self.items.is_empty()
             && let Some(paths) = &self.scope
         {
@@ -471,6 +639,9 @@ impl Text for ListResult {
                 pad(&r.item_type, tw),
                 s.dim(&loc),
             ));
+        }
+        if let Some(n) = self.count {
+            out.push_str(&s.dim(&format!("{} of {n} items\n", self.items.len())));
         }
         out
     }

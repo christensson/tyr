@@ -9,9 +9,11 @@
 
 pub mod check;
 pub mod create;
+pub mod delete;
 pub mod diff;
 pub mod document;
 pub mod history;
+pub mod init;
 pub mod link;
 pub mod list;
 pub mod obsolete;

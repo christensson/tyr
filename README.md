@@ -214,6 +214,9 @@ tyr walks up from the current directory to the first `tyr-model.yaml` (or
 except hidden files, paths in `.gitignore` and `.tyrignore` files, and subdirectories that
 contain their own model (a separate project).
 
+`tyr model --schema` prints the JSON Schema of this file, with a description of every key:
+the reference an editor or an assistant can read in one go.
+
 ```yaml
 name: Brake controller
 version: 1
@@ -385,7 +388,7 @@ entry starts with the command's summary from the help.
 |---|---|
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--obsolete] [--project ID] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is). Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`); a file or directory stands for its items, in the order they are written. On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--use-layout` shows each item as the TUI's document view does, by its file's [layout](#the-model-tyr-modelyaml): only the fields the layout names, in the margin and on the lines before and after the text, under a line naming each file and its layout; no links and no text outside items (`tyr show requirements/software --use-layout` reads a specification's requirements). `--tui` opens one item in the terminal UI instead. |
-| `tyr doc [PATH\|--containing ITEM…] [--tree] [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
+| `tyr doc [PATH\|--containing ITEM…] [--tree] [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. See [Terminal UI](#terminal-ui). |
 
@@ -400,11 +403,12 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM. Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
-| `tyr set ITEM NAME=VALUE…` | Change fields of an item: NAME=VALUE. An empty value removes the field. Values are checked against the model first, and the field keeps the way it is written. |
+| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
+| `tyr set ITEM NAME=VALUE…` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; `--title` and `--replace OLD --with NEW` change the words. Values are checked against the model first, and the field keeps the way it is written. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
+| `tyr delete ITEM` | Delete an item that nothing links to: a sample or a draft that was never released. Refused, naming them, while items link to it. |
 | `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
@@ -426,9 +430,10 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr model` | Print the model as tyr understands it. |
+| `tyr model [--schema]` | Print the model as tyr understands it, or with `--schema` the JSON Schema of `tyr-model.yaml`. |
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
 | `tyr mcp [--readonly]` | Serve tyr's commands as MCP tools on stdin/stdout. See [MCP server](#mcp-server). |
+| `tyr guide` | Print the guide for AI assistants working with tyr. |
 
 **Paths.** `list`, `stats`, `check`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
 to the current directory (`tyr list .` lists what is below it), or globs such as
@@ -458,7 +463,7 @@ of `refines`).
 
 | Name | Value |
 |---|---|
-| `id`, `type`, `file`, `title`, `data`, `key` | strings (`key` is the item's first unique field) |
+| `id`, `type`, `file`, `title`, `text`, `key` | strings (`key` is the item's first unique field; `data` is another name for `text`) |
 | `line` | int |
 | `obsolete` | bool; a query that uses it also sees obsolete items |
 | `fields` | map of all fields; each field is also a variable of its own, typed by the model |
@@ -467,6 +472,7 @@ of `refines`).
 | `reached_by(item[, link])` | item has a path of outgoing links to this one |
 | `related(item)` | a direct link to or from item |
 | `links_to(link)`, `linked_from(link)` | has an outgoing / incoming link of this type |
+| `s.contains(x)`, `startsWith`, `endsWith`, `s.matches(re)` | string tests; `matches` takes a regular expression, `(?i)` ignores case |
 
 ```sh
 tyr list -q 'type == "sw_req" && asil in ["C", "D"]'
@@ -478,8 +484,28 @@ tyr list -q 'status == "draft"' requirements/software       # only below that di
 tyr list -q 'standard.url.contains("ISO_26262")'            # a part of a link field
 ```
 
+With `--project`, `linked_from` also counts the links this project writes into the other
+one, so this lists the obligations of a regulations library that nothing here takes on:
+
+```sh
+tyr list --project regulations -q 'type == "reg_req" && !linked_from("complies_with")'
+```
+
+The path functions (`reaches`, `reached_by`) stay inside the listed project.
+
 An item that lacks a field used in the query does not match. A name that is neither a
 built-in variable nor a field of the model is an error, so typos are caught.
+
+A list can answer with less than whole items, which keeps an answer short for a script or
+an assistant: `--select key,title,priority` gives only those columns (`links` gives the outgoing links
+as `type KEY`), `--count` only the
+number, `--group-by stakeholder,priority` the number per combination of values, and
+`--limit N` the first N items together with how many there are in all.
+
+```sh
+tyr list -q 'type == "stk_req"' --group-by priority       # how many musts, shoulds, mays
+tyr list -q '!linked_from("verifies")' --select key,title # what is unverified, briefly
+```
 
 ### Templates
 
@@ -709,11 +735,21 @@ has the same layout.
 ## MCP server
 
 `tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants:
-`tyr_model`, `tyr_check`, `tyr_stats`, `tyr_projects`, `tyr_list`, `tyr_show`,
-`tyr_trace`, `tyr_impact`, `tyr_log`, `tyr_diff`, and the write tools `tyr_create`,
-`tyr_set`, `tyr_link`, `tyr_unlink`, `tyr_obsolete`, `tyr_assign_ids`. The tools are generated from
-tyr's operations registry, with the schemas `tyr schema` prints. With `--readonly` only the
-read tools are offered and write calls fail. Every call rescans the project; write tools
+`tyr_model`, `tyr_check`, `tyr_stats`, `tyr_projects`, `tyr_list`, `tyr_show`, `tyr_doc`,
+`tyr_trace`, `tyr_impact`, `tyr_log`, `tyr_diff`, and the write tools `tyr_init`,
+`tyr_create`, `tyr_set`, `tyr_edit_doc`, `tyr_link`, `tyr_unlink`, `tyr_obsolete`,
+`tyr_delete`, `tyr_review` and `tyr_assign_ids`. The tools are generated from tyr's operations
+registry, with the schemas `tyr schema` prints. With `--readonly` only the read tools are
+offered and write calls fail. Started in a directory without a model, it offers `tyr_init`
+and the model reference (`tyr_model` with `schema`); the other tools answer that there is no
+project yet. Hints in messages name tools rather than commands (`tyr_assign_ids`, not
+`tyr check --fix`).
+
+The server's instructions tell an assistant the order of work and how to keep answers
+small. The longer guide, on choosing item types and fields, phrasing requirements and
+coverage queries, is a skill: copy `skills/tyr-requirements` into a project's
+`.claude/skills/` for Claude Code, or have another assistant run `tyr guide`, which prints
+the same text. Every call rescans the project; write tools
 refuse paths outside the project root. A failed call is a tool error whose structured
 content is `{"error": {"kind": "not-found", "message": "..."}}`.
 

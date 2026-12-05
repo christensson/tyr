@@ -3,7 +3,8 @@
 //! Variables per item: `id`, `type`, `file`, `line`, `title`, `data`, `key`, `fields` (map),
 //! `links` (list of `{type, target}`), and every field name of the model as a top-level
 //! variable. Functions: `reaches(ref[, link])`, `reached_by(ref[, link])`, `related(ref)`,
-//! `links_to(link)`, `linked_from(link)`.
+//! `links_to(link)`, `linked_from(link)`. `linked_from` also counts links that the other
+//! loaded projects write into the listed one; the path functions stay inside it.
 //!
 //! All use of the `cel` crate is kept in this module.
 
@@ -15,7 +16,7 @@ use cel::extractors::Arguments;
 use cel::objects::{Key, Map};
 use cel::{Context, Env, ExecutionError, Program, Value};
 
-use crate::graph::{Graph, item_key};
+use crate::graph::{Graph, World, item_key};
 use crate::scan::Project;
 
 pub struct Query {
@@ -25,8 +26,8 @@ pub struct Query {
 }
 
 /// Variables every item has.
-pub const VARIABLES: [&str; 10] = [
-    "id", "type", "file", "line", "title", "data", "key", "fields", "links", "obsolete",
+pub const VARIABLES: [&str; 11] = [
+    "id", "type", "file", "line", "title", "text", "data", "key", "fields", "links", "obsolete",
 ];
 
 /// Names of functions tyr adds to CEL.
@@ -55,16 +56,22 @@ impl Query {
         &self.source
     }
 
-    /// Indices of the matching items, in project order. Evaluation errors for an item (such
-    /// as a field it does not have) mean it does not match. Errors that happen for every item
-    /// and are not about missing data are reported, since they point at a broken query.
+    /// Indices of the matching items of project `k` of the world (0: the opened one), whose
+    /// graph is `graph`, in project order. Evaluation errors for an item (such as a field it does not have) mean it
+    /// does not match. Errors that happen for every item and are not about missing data are
+    /// reported, since they point at a broken query.
     pub fn filter(
         &self,
-        project: &Project,
+        world: &World,
+        k: usize,
         graph: &Arc<Graph>,
         candidates: &[usize],
     ) -> Result<Vec<usize>> {
-        let shared = Arc::new(Shared::new(project, graph.clone()));
+        let project = world
+            .member(k)
+            .ok_or_else(|| err!(Internal, "query over a project that is not loaded"))?
+            .project;
+        let shared = Arc::new(Shared::new(project, graph.clone(), world, k));
         let field_names: BTreeSet<&str> = project
             .model
             .items
@@ -82,6 +89,7 @@ impl Query {
             ctx.add_variable_from_value("file", it.file.clone());
             ctx.add_variable_from_value("line", it.line as i64);
             ctx.add_variable_from_value("title", it.title.clone());
+            ctx.add_variable_from_value("text", it.data.clone());
             ctx.add_variable_from_value("data", it.data.clone());
             ctx.add_variable_from_value("obsolete", it.obsolete);
             ctx.add_variable_from_value("key", item_key(project, it).unwrap_or_default());
@@ -130,11 +138,12 @@ impl Query {
                     // A model field this item lacks: no match. Anything else is a typo.
                     if !field_names.contains(name.as_str()) {
                         let mut known: Vec<&str> = VARIABLES.to_vec();
-                        known.extend(field_names.iter().copied());
+                        known.extend(field_names.iter().filter(|f| !VARIABLES.contains(f)));
                         return Err(err!(
                             InvalidInput,
-                            "unknown variable '{name}' in query (known: {})",
-                            known.join(", ")
+                            "unknown variable '{name}' in query (variables: {}; functions: {}, and on strings contains, startsWith, endsWith, matches (a regular expression; (?i) ignores case), size)",
+                            known.join(", "),
+                            FUNCTIONS.join(", ")
                         ));
                     }
                 }
@@ -169,15 +178,31 @@ impl Query {
 struct Shared {
     graph: Arc<Graph>,
     items: Vec<crate::scan::Item>,
+    /// For each item, the types of the links other projects write into it.
+    incoming_from_others: HashMap<usize, Vec<String>>,
     /// Resolved references, so each reference is resolved once.
     cache: std::sync::Mutex<HashMap<String, Result<usize, String>>>,
 }
 
 impl Shared {
-    fn new(project: &Project, graph: Arc<Graph>) -> Shared {
+    fn new(project: &Project, graph: Arc<Graph>, world: &World, k: usize) -> Shared {
+        let mut incoming_from_others: HashMap<usize, Vec<String>> = HashMap::new();
+        for (dst, sources) in &world.cross.incoming {
+            if dst.project != k {
+                continue;
+            }
+            for &(src, li) in sources {
+                let link = &world.item(src).links[li];
+                incoming_from_others
+                    .entry(dst.item)
+                    .or_default()
+                    .push(link.link_type.clone());
+            }
+        }
         Shared {
             graph,
             items: project.items.clone(),
+            incoming_from_others,
             cache: Default::default(),
         }
     }
@@ -285,7 +310,10 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
                 let link = str_arg(&a, 0, "linked_from")?.unwrap_or_default();
                 Ok(s.graph.incoming[me]
                     .iter()
-                    .any(|e| s.graph.link_type(&s.items, me, e) == link))
+                    .any(|e| s.graph.link_type(&s.items, me, e) == link)
+                    || s.incoming_from_others
+                        .get(&me)
+                        .is_some_and(|types| types.contains(&link)))
             },
         )
         .map_err(decl)?;
@@ -347,7 +375,7 @@ mod tests {
         let g = Arc::new(Graph::new(p));
         let all: Vec<usize> = (0..p.items.len()).collect();
         Ok(Query::compile(q)?
-            .filter(p, &g, &all)?
+            .filter(&World::single(p, &g), 0, &g, &all)?
             .into_iter()
             .map(|i| p.items[i].title.clone())
             .collect())

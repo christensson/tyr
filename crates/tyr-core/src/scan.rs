@@ -173,6 +173,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         .map(|i| {
             let (line, col) = idx.pos(text, i.offset);
             Diagnostic {
+                item: None,
                 file: rel.to_string(),
                 line,
                 col,
@@ -193,6 +194,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             Some("true") => true,
             Some(other) => {
                 diagnostics.push(Diagnostic {
+                    item: None,
                     file: rel.to_string(),
                     line,
                     col,
@@ -226,6 +228,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                     node: true,
                 }),
                 None => diagnostics.push(Diagnostic {
+                    item: None,
                     file: rel.to_string(),
                     line: fl,
                     col: fc,
@@ -252,6 +255,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                     col: lc,
                 }),
                 _ => diagnostics.push(Diagnostic {
+                    item: None,
                     file: rel.to_string(),
                     line: ll,
                     col: lc,
@@ -323,6 +327,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             if lines.wrap_edit(raw.open.clone(), width, nl).is_some() {
                 let (line, col) = idx.pos(text, raw.open.start);
                 diagnostics.push(Diagnostic {
+ item: None,
                     file: rel.to_string(),
                     line,
                     col,
@@ -357,6 +362,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         if let Some(o) = stray {
             let (line, col) = idx.pos(text, o);
             diagnostics.push(Diagnostic {
+ item: None,
                 file: rel.to_string(),
                 line,
                 col,
@@ -393,6 +399,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         };
         if let Some((code, message)) = problem {
             diagnostics.push(Diagnostic {
+                item: None,
                 file: rel.to_string(),
                 line,
                 col,
@@ -484,6 +491,7 @@ impl Project {
                         }
                     }
                     Ok(None) => errors.lock().unwrap().push(Diagnostic {
+                        item: None,
                         file: rel,
                         line: 1,
                         col: 1,
@@ -492,6 +500,7 @@ impl Project {
                         message: "file is not valid UTF-8 and was skipped".into(),
                     }),
                     Err(e) => errors.lock().unwrap().push(Diagnostic {
+                        item: None,
                         file: rel,
                         line: 1,
                         col: 1,

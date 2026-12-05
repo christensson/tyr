@@ -359,6 +359,20 @@ impl Doc {
         }
     }
 
+    /// The whole item, from the start of its open tag's line (or its tag block's opening
+    /// fence) to the end of the line its close tag (or block) ends, newline included.
+    fn item_span(&self, raw: &RawItem) -> Range<usize> {
+        let start = match self.block_at(raw.open.start) {
+            Some(b) => self.fence_open_start(b.start),
+            None => self.text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1),
+        };
+        let end = match &raw.close {
+            Some(c) => self.item_end(c),
+            None => raw.open.end,
+        };
+        start..(end + 1).min(self.text.len())
+    }
+
     /// The views of the current text (only `tag_blocks` is filled).
     fn views(&self) -> crate::formats::Views {
         crate::formats::Views {
@@ -466,6 +480,8 @@ pub enum Placement {
     Append(PathBuf),
     /// Insert after the item with this id, in `path`.
     After { path: PathBuf, id: String },
+    /// Insert before the item with this id, in `path` (a Markdown file).
+    Before { path: PathBuf, id: String },
 }
 
 /// `tag` as a Markdown code span, with a delimiter longer than any backtick run inside it.
@@ -778,6 +794,7 @@ pub fn insert_item(
             write_atomic(path, &out)?;
             Ok((path.clone(), line))
         }
+        Placement::Before { path, id } => insert_before(model, path, id, item),
         Placement::After { path, id } => {
             let doc = Doc::load(model, path)?;
             let anchor = doc.item(id)?;
@@ -840,6 +857,216 @@ pub fn insert_item(
             Ok((path.clone(), line))
         }
     }
+}
+
+/// Insert `item` before the item `id` of the Markdown file `path`, separated by a blank line.
+fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result<(PathBuf, usize)> {
+    let doc = Doc::load(model, path)?;
+    if !doc.layout.markdown {
+        bail!(
+            InvalidInput,
+            "an item can be put before another only in a Markdown file; put it after the item before"
+        );
+    }
+    let anchor = doc.item(id)?;
+    let at = doc.item_span(anchor).start;
+    let lines = item_lines(&doc.layout, doc.tags, item, doc.line_width);
+    let (body, _) = comment_block(&lines, "", None, doc.nl);
+    let mut out = doc.text.clone();
+    out.insert_str(at, &format!("{body}{}", doc.nl));
+    let check = Doc::from_text(model, path, out.clone())?;
+    let line = open_line(&out, check.item(&item.id)?);
+    doc.save(&out)?;
+    Ok((path.to_path_buf(), line))
+}
+
+/// Where prose goes in a document: [`edit_prose`].
+#[derive(Debug, Clone)]
+pub enum ProseEdit {
+    /// Replace text outside every item; it must occur once there.
+    Replace { old: String, new: String },
+    /// Insert a paragraph (or heading) before the item with this id.
+    Before { id: String, text: String },
+    /// Insert a paragraph after the item with this id.
+    After { id: String, text: String },
+    /// Add a paragraph at the end of the file, which is created if missing.
+    Append { text: String },
+}
+
+/// Change the prose of the document `path`: the text outside its items (headings,
+/// introductions, sections). The items are left as they are: the file is parsed again and
+/// the edit refused if any item would change. Returns `false` for a replacement by the same
+/// text.
+pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> {
+    let text_of = |t: &str| -> Result<()> {
+        if t.contains("<tyr-") {
+            bail!(
+                InvalidInput,
+                "prose may not contain tyr tags; create items with `create`"
+            );
+        }
+        Ok(())
+    };
+    let mut out;
+    let doc = if path.exists() {
+        Some(Doc::load(model, path)?)
+    } else {
+        None
+    };
+    match (edit, &doc) {
+        (ProseEdit::Append { text }, None) => {
+            text_of(text)?;
+            if model.file_type_for(path).is_none() {
+                bail!(
+                    NotAllowed,
+                    "{} is not a file type the model knows",
+                    path.display()
+                );
+            }
+            out = format!("{}\n", text.trim_end());
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("cannot create {}", parent.display()))?;
+            }
+            write_atomic(path, &out)?;
+            return Ok(true);
+        }
+        (_, None) => bail!(NotFound, "{} does not exist", path.display()),
+        (_, Some(_)) => {}
+    }
+    let doc = doc.expect("exists");
+    if !doc.layout.markdown {
+        bail!(
+            InvalidInput,
+            "prose is edited in Markdown files; {} is code",
+            path.display()
+        );
+    }
+    let nl = doc.nl;
+    let items: Vec<Range<usize>> = doc.parsed.raw.iter().map(|r| doc.item_span(r)).collect();
+    out = doc.text.clone();
+    match edit {
+        ProseEdit::Replace { old, new } => {
+            text_of(old)?;
+            text_of(new)?;
+            if old.is_empty() {
+                bail!(InvalidInput, "the text to replace is empty");
+            }
+            if old == new {
+                return Ok(false);
+            }
+            let old = old.replace("\r\n", "\n").replace('\n', nl);
+            let hits: Vec<Range<usize>> = doc
+                .text
+                .match_indices(old.as_str())
+                .map(|(at, m)| at..at + m.len())
+                .filter(|r| !items.iter().any(|i| i.start < r.end && r.start < i.end))
+                .collect();
+            match hits.len() {
+                0 => bail!(
+                    NotFound,
+                    "the text to replace is not in the prose of {} (item text is changed with `set`)",
+                    path.display()
+                ),
+                1 => out.replace_range(
+                    hits[0].clone(),
+                    &new.replace("\r\n", "\n").replace('\n', nl),
+                ),
+                n => bail!(
+                    Ambiguous,
+                    "the text to replace occurs {n} times outside items; give more of the text around it"
+                ),
+            }
+        }
+        ProseEdit::Before { id, text } => {
+            text_of(text)?;
+            let at = doc.item_span(doc.item(id)?).start;
+            out.insert_str(
+                at,
+                &format!("{}{nl}{nl}", text.trim_end().replace('\n', nl)),
+            );
+        }
+        ProseEdit::After { id, text } => {
+            text_of(text)?;
+            let end = doc.item_span(doc.item(id)?).end;
+            let lead = if doc.text[..end].ends_with('\n') {
+                ""
+            } else {
+                nl
+            };
+            out.insert_str(
+                end,
+                &format!("{lead}{nl}{}{nl}", text.trim_end().replace('\n', nl)),
+            );
+        }
+        ProseEdit::Append { text } => {
+            text_of(text)?;
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push_str(nl);
+            }
+            if !out.trim().is_empty() && !out.ends_with(&format!("{nl}{nl}")) {
+                out.push_str(nl);
+            }
+            out.push_str(&text.trim_end().replace('\n', nl));
+            out.push_str(nl);
+        }
+    }
+    let check = Doc::from_text(model, path, out.clone())?;
+    if !same_items(&check.parsed, &doc.parsed) {
+        bail!(
+            InvalidInput,
+            "that edit would change an item; give text outside the items"
+        );
+    }
+    doc.save(&out)?;
+    Ok(true)
+}
+
+/// Remove the item `id` from `path`: its tags, its text, and the blank line after it.
+/// Remove an item from its Markdown file; a file left with nothing but blank lines is
+/// removed too, and the result says so.
+pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
+    let doc = Doc::load(model, path)?;
+    let raw = doc.item(id)?;
+    if raw.close.is_none() {
+        bail!(InvalidInput, "the item is not terminated; fix it first");
+    }
+    if !doc.layout.markdown {
+        bail!(
+            InvalidInput,
+            "items in source files are deleted by editing the comment; delete removes Markdown items"
+        );
+    }
+    let mut span = doc.item_span(raw);
+    // One blank line goes with it, so that no gap is left.
+    if doc.text[span.end..].starts_with(doc.nl) {
+        span.end += doc.nl.len();
+    } else if span.start > 0 && doc.text[..span.start].ends_with(&format!("{0}{0}", doc.nl)) {
+        span.start -= doc.nl.len();
+    }
+    let mut out = doc.text.clone();
+    out.replace_range(span, "");
+    let check = Doc::from_text(model, path, out.clone())?;
+    if check.parsed.items.len() + 1 != doc.parsed.items.len()
+        || check
+            .parsed
+            .items
+            .iter()
+            .any(|it| it.id == canonical_id(id))
+    {
+        bail!(
+            Internal,
+            "deleting {} would change {} unexpectedly",
+            crate::scan::short_id(id),
+            path.display()
+        );
+    }
+    if out.trim().is_empty() {
+        std::fs::remove_file(path)?;
+        return Ok(true);
+    }
+    doc.save(&out)?;
+    Ok(false)
 }
 
 /// The 1-based line of an item's open tag.
@@ -1585,6 +1812,146 @@ fn remove_node(doc: &Doc, out: &mut String, span: Range<usize>) {
 /// an attribute stays one, and one written as a `<tyr-field>` node stays a node; a new field
 /// is written as a node when `node` is true (the model's `show`), else as an attribute.
 /// Everything else in the file stays byte for byte. Returns false when nothing changed.
+/// Replace `old` with `new` in the text of item `id`: the prose between its tags, title
+/// included. `old` must occur exactly once there (`first` takes the first occurrence
+/// instead, for a title) and may not touch a tag. In a source comment, a line break in
+/// `old` may be given without the comment marker, and a line break in `new` gets the marker
+/// of the line the match starts on. The file is parsed again before it is written, and the
+/// edit is refused if the item's tags, fields or links, or the other items, would change.
+/// Returns `false` when `old` and `new` are the same. With `dry`, nothing is written.
+pub fn replace_text(
+    model: &Model,
+    path: &Path,
+    id: &str,
+    old: &str,
+    new: &str,
+    first: bool,
+    dry: bool,
+) -> Result<bool> {
+    if old.is_empty() {
+        bail!(InvalidInput, "the text to replace is empty");
+    }
+    if old == new {
+        return Ok(false);
+    }
+    if old.contains("<tyr-") || new.contains("<tyr-") {
+        bail!(
+            InvalidInput,
+            "the text may not contain tyr tags; change fields with `set` and links with `link` and `unlink`"
+        );
+    }
+    let doc = Doc::load(model, path)?;
+    let raw = doc.item(id)?;
+    let Some(close) = raw.close.clone() else {
+        bail!(InvalidInput, "the item is not terminated; fix it first");
+    };
+    let body = raw.open.end..close.start;
+    let tags = raw.tag_spans();
+    let nl = doc.nl;
+    // Where `old` is in the body, outside every tag: as given, then with comment markers.
+    let find = |needle: &str| -> Vec<Range<usize>> {
+        doc.text[body.clone()]
+            .match_indices(needle)
+            .map(|(at, m)| body.start + at..body.start + at + m.len())
+            .filter(|r| !tags.iter().any(|t| t.start < r.end && r.start < t.end))
+            .collect()
+    };
+    let as_given = old.replace("\r\n", "\n").replace('\n', nl);
+    let mut hits = find(&as_given);
+    if hits.is_empty() && old.contains('\n') {
+        let mut forms: Vec<String> = Vec::new();
+        for (nl_at, _) in doc.text[body.clone()].match_indices('\n') {
+            // The prefix of the next line: up to its first character of content.
+            let ls = body.start + nl_at + 1;
+            let le = doc.line_end(ls);
+            let first = doc.scan_view[ls..le]
+                .find(|c: char| !c.is_whitespace())
+                .map_or(le, |p| ls + p);
+            let prefix = doc.prefix(ls, first);
+            if !prefix.is_empty() && !forms.contains(&prefix) {
+                forms.push(prefix);
+            }
+        }
+        for prefix in forms {
+            let blank = prefix.trim_end().to_string();
+            let marked: Vec<String> = old
+                .split('\n')
+                .enumerate()
+                .map(|(n, line)| match (n, line.is_empty()) {
+                    (0, _) => line.to_string(),
+                    (_, true) => blank.clone(),
+                    _ => format!("{prefix}{line}"),
+                })
+                .collect();
+            hits = find(&marked.join(nl));
+            if !hits.is_empty() {
+                break;
+            }
+        }
+    }
+    let at = match hits.len() {
+        0 => bail!(
+            NotFound,
+            "the text to replace is not in the text of {}",
+            crate::scan::short_id(id)
+        ),
+        1 => hits[0].clone(),
+        _ if first => hits[0].clone(),
+        n => bail!(
+            Ambiguous,
+            "the text to replace occurs {n} times in the item; give more of the text around it"
+        ),
+    };
+    // A line break in the new text continues the comment of the line the match starts on.
+    let prefix = doc.prefix_at(at.start);
+    let blank = prefix.trim_end().to_string();
+    let replacement = new
+        .replace("\r\n", "\n")
+        .split('\n')
+        .enumerate()
+        .map(|(n, line)| match (n, line.is_empty()) {
+            (0, _) => line.to_string(),
+            (_, true) => blank.clone(),
+            _ => format!("{prefix}{line}"),
+        })
+        .collect::<Vec<_>>()
+        .join(nl);
+    let mut out = doc.text.clone();
+    out.replace_range(at, &replacement);
+
+    let check = Doc::from_text(model, path, out.clone())?;
+    let same_shape = check.parsed.items.len() == doc.parsed.items.len()
+        && check
+            .parsed
+            .items
+            .iter()
+            .zip(&doc.parsed.items)
+            .all(|(a, b)| a.id == b.id && (a.id == canonical_id(id) || a.data == b.data));
+    let tags_of = |r: &RawItem| {
+        (
+            r.attrs.clone(),
+            r.fields
+                .iter()
+                .map(|f| (f.name.clone(), f.value.clone()))
+                .collect::<Vec<_>>(),
+            r.links
+                .iter()
+                .map(|l| (l.link_type.clone(), l.target.clone(), l.reviewed.clone()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    if !same_shape || tags_of(check.item(id)?) != tags_of(raw) {
+        bail!(
+            InvalidInput,
+            "replacing that text would change the item's tags or other items; give text between the tags"
+        );
+    }
+    if !dry {
+        doc.save(&out)?;
+    }
+    Ok(true)
+}
+
 pub fn set_field(
     model: &Model,
     path: &Path,

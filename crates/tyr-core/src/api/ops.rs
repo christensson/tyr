@@ -12,9 +12,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::check::{CheckArgs, CheckResult};
-use super::create::{CreateArgs, CreateResult};
+use super::create::{CreateArgs, CreateOutput};
+use super::delete::{DeleteArgs, DeleteResult};
 use super::diff::{DiffArgs, DiffResult};
+use super::document::{DocArgs, DocResult, EditDocArgs, EditDocResult};
 use super::history::{ImpactArgs, ImpactResult, LogArgs, LogResult};
+use super::init::{InitArgs, InitResult};
 use super::link::{LinkArgs, LinkResult};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
 use super::obsolete::{ObsoleteArgs, ObsoleteResult};
@@ -23,7 +26,9 @@ use super::review::{ReviewArgs, ReviewResult};
 use super::set::{SetArgs, SetResult};
 use super::stats::{StatsArgs, StatsResult};
 use super::{API_VERSION, Access, Workspace};
+use crate::resolver::Locations;
 use crate::{Context, ErrorKind, Result, bail};
+use std::path::Path;
 
 /// What an operation does to the project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -41,6 +46,14 @@ pub enum Kind {
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct NoArgs {}
 
+/// Arguments of `model`.
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+pub struct ModelArgs {
+    /// Return the JSON Schema of tyr-model.yaml instead of this project's model.
+    #[serde(default)]
+    pub schema: bool,
+}
+
 pub struct Operation {
     pub name: &'static str,
     pub title: &'static str,
@@ -50,7 +63,15 @@ pub struct Operation {
     pub args_schema: fn() -> Value,
     /// JSON Schema (draft 2020-12) of the result object.
     pub result_schema: fn() -> Value,
-    run: fn(&mut Workspace, Value) -> Result<Output>,
+    run: Runner,
+}
+
+/// How an operation runs: in a loaded project, or in a directory that need not hold one
+/// (`init`, and `model` for the description of the model file).
+#[derive(Clone, Copy)]
+enum Runner {
+    Project(fn(&mut Workspace, Value) -> Result<Output>),
+    Dir(fn(&Path, Value) -> Result<Output>),
 }
 
 impl std::fmt::Debug for Operation {
@@ -63,23 +84,59 @@ impl std::fmt::Debug for Operation {
 }
 
 impl Operation {
-    /// Run the operation. Write operations fail with [`ErrorKind::ReadOnly`] on a read-only
-    /// workspace; arguments that do not match the schema fail with
-    /// [`ErrorKind::InvalidInput`].
+    /// Run the operation in an open workspace. Write operations fail with
+    /// [`ErrorKind::ReadOnly`] on a read-only workspace; arguments that do not match the
+    /// schema fail with [`ErrorKind::InvalidInput`].
     pub fn run(&self, ws: &mut Workspace, args: Value) -> Result<Output> {
-        if self.kind != Kind::Read && ws.access() == Access::ReadOnly {
+        self.allowed(ws.access())?;
+        match self.run {
+            Runner::Project(f) => f(ws, args),
+            Runner::Dir(f) => {
+                let root = ws.project().model.root.clone();
+                f(&root, args)
+            }
+        }
+    }
+
+    /// Run the operation for the project at or above `dir`, opening it only when the
+    /// operation needs it, so that `init` works where there is no project yet.
+    pub fn run_in(
+        &self,
+        dir: &Path,
+        access: Access,
+        locations: Locations,
+        args: Value,
+    ) -> Result<Output> {
+        self.allowed(access)?;
+        match self.run {
+            Runner::Project(f) => {
+                let mut ws = Workspace::open_with(dir, access, locations)?.at_root();
+                f(&mut ws, args)
+            }
+            Runner::Dir(f) => f(dir, args),
+        }
+    }
+
+    /// Whether the operation needs a project to run in.
+    pub fn needs_project(&self) -> bool {
+        matches!(self.run, Runner::Project(_))
+    }
+
+    fn allowed(&self, access: Access) -> Result<()> {
+        if self.kind != Kind::Read && access == Access::ReadOnly {
             bail!(
                 ReadOnly,
                 "'{}' changes files, but the workspace is read-only",
                 self.name
             );
         }
-        (self.run)(ws, args)
+        Ok(())
     }
 }
 
 /// The result of an operation, typed, so that a frontend can also render it as text.
 pub enum Output {
+    Init(InitResult),
     Model { json: Value, text: String },
     Check(CheckResult),
     Stats(StatsResult),
@@ -91,17 +148,21 @@ pub enum Output {
     Log(LogResult),
     Diff(DiffResult),
     Set(SetResult),
-    Create(CreateResult),
+    Create(CreateOutput),
     Link(LinkResult),
     Unlink(LinkResult),
     Obsolete(ObsoleteResult),
     Review(ReviewResult),
+    Doc(DocResult),
+    EditDoc(EditDocResult),
+    Delete(DeleteResult),
 }
 
 impl Output {
     pub fn to_json(&self) -> Value {
         let j = |v: &dyn erased::Ser| v.json();
         match self {
+            Output::Init(r) => j(r),
             Output::Model { json, .. } => json.clone(),
             Output::Check(r) => j(r),
             Output::Stats(r) => j(r),
@@ -117,6 +178,9 @@ impl Output {
             Output::Link(r) | Output::Unlink(r) => j(r),
             Output::Obsolete(r) => j(r),
             Output::Review(r) => j(r),
+            Output::Doc(r) => j(r),
+            Output::EditDoc(r) => j(r),
+            Output::Delete(r) => j(r),
         }
     }
 }
@@ -156,20 +220,35 @@ pub fn operations() -> Vec<Operation> {
     use super::{check, create, history, link, list, obsolete, projects, review, stats};
     vec![
         Operation {
+            name: "init",
+            title: "Start a project",
+            description: "Write a starter tyr-model.yaml, commented, in the project directory: works where there is no project yet. Then edit the file (`model` with `schema` describes every key) and check it with `model`.",
+            kind: Kind::Write,
+            args_schema: schema::<InitArgs>,
+            result_schema: schema::<InitResult>,
+            run: Runner::Dir(|dir, a| Ok(Output::Init(super::init::run(dir, &args(a)?)?))),
+        },
+        Operation {
             name: "model",
             title: "Model",
-            description: "The project's model: item types with their fields, file types and paths, and link types with the item types they connect. Read this first to know what is valid.",
+            description: "The project's model: item types with their fields, file types and paths, and link types with the item types they connect. Read this first to know what is valid. With `schema`, instead the JSON Schema of tyr-model.yaml: every key with what it means, for writing or changing the model.",
             kind: Kind::Read,
-            args_schema: schema::<NoArgs>,
+            args_schema: schema::<ModelArgs>,
             result_schema: any_object,
-            run: |ws, a| {
-                let _: NoArgs = args(a)?;
-                let m = &ws.project().model;
+            run: Runner::Dir(|dir, a| {
+                let a: ModelArgs = args(a)?;
+                if a.schema {
+                    let json = crate::model::file_schema();
+                    // Compact: the schema is long, and the structured result has it too.
+                    let text = serde_json::to_string(&json).unwrap_or_default();
+                    return Ok(Output::Model { json, text });
+                }
+                let m = crate::model::Model::discover(dir)?;
                 Ok(Output::Model {
                     json: m.to_json(),
                     text: m.describe(),
                 })
-            },
+            }),
         },
         Operation {
             name: "check",
@@ -178,13 +257,13 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<CheckArgs>,
             result_schema: schema::<CheckResult>,
-            run: |ws, a| {
+            run: Runner::Project(|ws, a| {
                 let a: CheckArgs = args(a)?;
                 Ok(Output::Check(check::run(
                     ws,
                     &CheckArgs { fix: false, ..a },
                 )?))
-            },
+            }),
         },
         Operation {
             name: "stats",
@@ -193,7 +272,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<StatsArgs>,
             result_schema: schema::<StatsResult>,
-            run: |ws, a| Ok(Output::Stats(stats::run(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Stats(stats::run(ws, &args(a)?)?))),
         },
         Operation {
             name: "projects",
@@ -202,7 +281,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<ProjectsArgs>,
             result_schema: schema::<ProjectsResult>,
-            run: |ws, a| Ok(Output::Projects(projects::run(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Projects(projects::run(ws, &args(a)?)?))),
         },
         Operation {
             name: "list",
@@ -211,7 +290,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<ListArgs>,
             result_schema: schema::<ListResult>,
-            run: |ws, a| Ok(Output::List(list::list(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::List(list::list(ws, &args(a)?)?))),
         },
         Operation {
             name: "show",
@@ -220,7 +299,16 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<ShowArgs>,
             result_schema: schema::<ShowResult>,
-            run: |ws, a| Ok(Output::Show(list::show(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Show(list::show(ws, &args(a)?)?))),
+        },
+        Operation {
+            name: "doc",
+            title: "Document",
+            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order, without item text. Without `file`: the files that hold items, with their counts.",
+            kind: Kind::Read,
+            args_schema: schema::<DocArgs>,
+            result_schema: schema::<DocResult>,
+            run: Runner::Project(|ws, a| Ok(Output::Doc(super::document::run_doc(ws, &args(a)?)?))),
         },
         Operation {
             name: "trace",
@@ -229,7 +317,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<TraceArgs>,
             result_schema: schema::<TraceResult>,
-            run: |ws, a| Ok(Output::Trace(list::trace(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Trace(list::trace(ws, &args(a)?)?))),
         },
         Operation {
             name: "impact",
@@ -238,7 +326,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<ImpactArgs>,
             result_schema: schema::<ImpactResult>,
-            run: |ws, a| Ok(Output::Impact(history::impact(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Impact(history::impact(ws, &args(a)?)?))),
         },
         Operation {
             name: "log",
@@ -247,7 +335,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<LogArgs>,
             result_schema: schema::<LogResult>,
-            run: |ws, a| Ok(Output::Log(history::log(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Log(history::log(ws, &args(a)?)?))),
         },
         Operation {
             name: "diff",
@@ -256,25 +344,39 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,
-            run: |ws, a| Ok(Output::Diff(super::diff::diff(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Diff(super::diff::diff(ws, &args(a)?)?))),
         },
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create a new item from its type's template. Give `file` (relative to the project root; appended, created if missing) or `after` (insert after that item). Required fields must be given as name=value. Returns the new id.",
+            description: "Create items from their type's template. Give `file` (relative to the project root; appended, created if missing), or `after` or `before` an item. Fields as `fields: {name: value}` or `field: [\"name=value\"]`; a value ending in `#` (`SW-BRK-#`) takes the next free number, and a numbered key may be left out. `items: [{...}, ...]` makes several in one call, in order, each seeing the ones before it (links may name them); `type` and `file` given outside apply to all. Returns each new id and key.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
-            result_schema: schema::<CreateResult>,
-            run: |ws, a| Ok(Output::Create(create::run(ws, &args(a)?)?)),
+            result_schema: schema::<CreateOutput>,
+            run: Runner::Project(|ws, a| Ok(Output::Create(create::run_any(ws, &args(a)?)?))),
         },
         Operation {
             name: "set",
-            title: "Set fields",
-            description: "Change fields of an item: `fields` holds name=value pairs, and an empty value removes the field. Each value is checked against the model (enumerated values, patterns, numbers, uniqueness) before anything is written, and a required field cannot be removed. A field written as an attribute stays one, a <tyr-field> stays one, and a new field is written as the model's `show` says; the rest of the file is kept byte for byte. `id`, `type` and `obsolete` are not fields (use `obsolete` to retire an item).",
+            title: "Change fields, title or text",
+            description: "Change an item: its fields, its title and its text. `fields` holds name=value pairs, and an empty value removes the field; each value is checked against the model (enumerated values, patterns, numbers, uniqueness) before anything is written, and a required field cannot be removed. `title` replaces the title where it is written. `replace` and `with` change the text: `replace` must occur exactly once in the item between its tags (give enough words to make it unique); in a source comment, line breaks need no comment marker. The rest of the file is kept byte for byte. `id`, `type` and `obsolete` are not fields (use `obsolete` to retire an item).",
             kind: Kind::Write,
             args_schema: schema::<SetArgs>,
             result_schema: schema::<SetResult>,
-            run: |ws, a| Ok(Output::Set(super::set::run(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Set(super::set::run(ws, &args(a)?)?))),
+        },
+        Operation {
+            name: "edit_doc",
+            title: "Edit document prose",
+            description: "Change the prose of a Markdown document, never its items: the title, introduction, section headings and paragraphs between items. `replace` with `with` changes text outside every item that occurs once in the file. `add` writes a paragraph or heading: before or after an item (`before`, `after`), or at the end of `file`, which is created if missing (start a new document with its title and introduction this way, then create items in it).",
+            kind: Kind::Write,
+            args_schema: schema::<EditDocArgs>,
+            result_schema: schema::<EditDocResult>,
+            run: Runner::Project(|ws, a| {
+                Ok(Output::EditDoc(super::document::run_edit_doc(
+                    ws,
+                    &args(a)?,
+                )?))
+            }),
         },
         Operation {
             name: "link",
@@ -283,7 +385,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Write,
             args_schema: schema::<LinkArgs>,
             result_schema: schema::<LinkResult>,
-            run: |ws, a| Ok(Output::Link(link::link(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Link(link::link(ws, &args(a)?)?))),
         },
         Operation {
             name: "unlink",
@@ -292,7 +394,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Destructive,
             args_schema: schema::<LinkArgs>,
             result_schema: schema::<LinkResult>,
-            run: |ws, a| Ok(Output::Unlink(link::unlink(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Unlink(link::unlink(ws, &args(a)?)?))),
         },
         Operation {
             name: "obsolete",
@@ -301,7 +403,16 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Write,
             args_schema: schema::<ObsoleteArgs>,
             result_schema: schema::<ObsoleteResult>,
-            run: |ws, a| Ok(Output::Obsolete(obsolete::run(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Obsolete(obsolete::run(ws, &args(a)?)?))),
+        },
+        Operation {
+            name: "delete",
+            title: "Delete item",
+            description: "Remove an item from its Markdown file, tags and text: for a sample or a draft that was never released. Refused while any item links to it (the linking items are named). A released item is retired with `obsolete` instead.",
+            kind: Kind::Destructive,
+            args_schema: schema::<DeleteArgs>,
+            result_schema: schema::<DeleteResult>,
+            run: Runner::Project(|ws, a| Ok(Output::Delete(super::delete::run(ws, &args(a)?)?))),
         },
         Operation {
             name: "review",
@@ -310,7 +421,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,
-            run: |ws, a| Ok(Output::Review(review::run(ws, &args(a)?)?)),
+            run: Runner::Project(|ws, a| Ok(Output::Review(review::run(ws, &args(a)?)?))),
         },
         Operation {
             name: "assign_ids",
@@ -319,7 +430,7 @@ pub fn operations() -> Vec<Operation> {
             kind: Kind::Write,
             args_schema: schema::<NoArgs>,
             result_schema: schema::<CheckResult>,
-            run: |ws, a| {
+            run: Runner::Project(|ws, a| {
                 let _: NoArgs = args(a)?;
                 Ok(Output::Check(check::run(
                     ws,
@@ -328,7 +439,7 @@ pub fn operations() -> Vec<Operation> {
                         ..CheckArgs::default()
                     },
                 )?))
-            },
+            }),
         },
     ]
 }
@@ -469,7 +580,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(writes, 7);
+        assert_eq!(writes, 10); // init, edit_doc and delete among them
         // The library functions check too, not only the registry.
         let l = link::LinkArgs {
             from: "SW-BRK-1".into(),

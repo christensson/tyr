@@ -14,7 +14,7 @@ tyr-core = { path = "crates/tyr-core", version = "0.2.0" }
 anstream = "1.0.1"
 anstyle = "1.0.15"
 anyhow = "1.0.105"
-cel = { version = "0.16.1", default-features = false }
+cel = { version = "0.16.1", default-features = false, features = ["regex"] }
 clap = { version = "4.6.10", features = ["derive"] }
 clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
 globset = "0.4.22"

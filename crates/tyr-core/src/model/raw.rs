@@ -1,41 +1,62 @@
 //! The model as written in `tyr-model.yaml`, before validation.
+//!
+//! The doc comments are also the reference of the file: [`super::file_schema`] turns these
+//! types into a JSON Schema with them as descriptions (`tyr model --schema`).
 
 use serde::Deserialize;
 use serde_json::Value;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(
+    title = "tyr-model.yaml",
+    description = "The model of a tyr project: which item types, fields and links it may contain. Everything below the model's directory is scanned, except directories with a model of their own."
+)]
 pub(super) struct RawModel {
-    /// The project's id, by which other projects refer to it.
+    /// The project's id, by which other projects refer to it: lower-case parts joined by
+    /// `/`, such as `acme/brake`. Required when the model has `externals`.
     pub(super) id: Option<String>,
-    /// Other projects whose items this one may link to.
+    /// Other projects whose items this one may link to. A link rule names an item type of
+    /// one as `<project id>:<type>` (or `<project id>:*`) in `to`.
     #[serde(default)]
     pub(super) externals: Vec<RawExternal>,
+    /// A name for people.
     pub(super) name: Option<String>,
+    /// Free version of the model, for people.
     #[allow(dead_code)]
     pub(super) version: Option<Value>,
+    /// Free text, for people.
     #[allow(dead_code)]
     pub(super) description: Option<String>,
+    /// Free text, for people.
     #[allow(dead_code)]
     pub(super) author: Option<String>,
-    /// The version control holding the project: `git` or `none`.
+    /// The version control holding the project: `git` (for log, diff and impact) or `none`.
     pub(super) vcs: Option<String>,
+    /// File types: override a built-in one by its name (`markdown`, `rust`, `python`, …) or
+    /// declare a new one.
     #[serde(default)]
     pub(super) files: Vec<RawFileType>,
+    /// Named field types that fields refer to by name.
     #[serde(default)]
     pub(super) field_types: Vec<RawFieldType>,
+    /// The item types.
     #[serde(default)]
     pub(super) items: Vec<RawItem>,
+    /// The link types, with the item types they may connect. Several rules may share a name,
+    /// for different item types or to add a coverage requirement.
     #[serde(default)]
     pub(super) links: Vec<RawLink>,
-    /// How the document view shows items: which fields, where.
+    /// How the document view (`tyr doc`) shows items: which fields, where.
     #[serde(default)]
     pub(super) layouts: Vec<RawLayout>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "Layout")]
 pub(super) struct RawLayout {
+    /// The layout's name, by which a document picks it: `<tyr-doc layout="name"/>`.
     pub(super) name: String,
     /// The documents this layout is the default for, unless they name another.
     #[serde(default)]
@@ -45,34 +66,47 @@ pub(super) struct RawLayout {
     pub(super) items: std::collections::BTreeMap<String, RawItemLayout>,
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "ItemLayout")]
 pub(super) struct RawItemLayout {
+    /// Fields (or `id`, `type`, `file`, `line`) shown left of the item's title.
     #[serde(default)]
     pub(super) left: Vec<String>,
+    /// Shown right of the title.
     #[serde(default)]
     pub(super) right: Vec<String>,
+    /// Shown on lines above the item.
     #[serde(default)]
     pub(super) before: Vec<String>,
+    /// Shown on lines below the item.
     #[serde(default)]
     pub(super) after: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "External")]
 pub(super) struct RawExternal {
+    /// The other project's id, as its own model states it.
     pub(super) id: String,
     /// Where the project is, relative to this model's directory (a mono repo, a submodule).
     pub(super) path: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "FileType")]
 pub(super) struct RawFileType {
+    /// A built-in file type to override, or the name of a new one.
     pub(super) name: String,
-    /// Required for a new file type; inherited when overriding a built-in one.
+    /// The built-in format to read the files with. Required for a new file type; inherited
+    /// when overriding a built-in one.
     pub(super) syntax: Option<String>,
+    /// File extensions without the dot.
     pub(super) extensions: Option<Vec<String>>,
+    /// Markdown only: how tyr writes tags, `fenced` (in ```` ```xml tyr ```` blocks, the
+    /// default) or `hidden` (plain tags).
     pub(super) tags: Option<String>,
     /// Longest line for an opening tag tyr writes; longer ones are wrapped. 0 means off.
     pub(super) line_width: Option<usize>,
@@ -85,16 +119,21 @@ pub(super) struct RawFileType {
 }
 
 /// `title: {regex: …}` or `title: {field: …}`.
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "Title")]
 pub(super) struct RawTitle {
+    /// The first match in the item's text: group `title`, else group 1.
     pub(super) regex: Option<String>,
+    /// The value of this field.
     pub(super) field: Option<String>,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "Comments")]
 pub(super) struct RawComments {
+    /// Line comment markers, such as `//` or `#`.
     #[serde(default)]
     pub(super) line: Vec<String>,
     /// `[open, close]` pairs.
@@ -105,16 +144,27 @@ pub(super) struct RawComments {
     pub(super) strings: Vec<String>,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "FieldType")]
 pub(super) struct RawFieldType {
+    /// The name fields use to refer to it; required under `field_types`, left out inline.
     pub(super) name: Option<String>,
+    /// The kind of value: `string`, `int`, `float`, `bool`, `url` (`title <https://…>`),
+    /// `enum` (with `values`) or `pattern` (with `regex`). A field holds one value.
     #[serde(rename = "type")]
     pub(super) kind: String,
+    /// `enum`: the allowed values.
     #[serde(default, deserialize_with = "scalar_list")]
+    #[schemars(with = "Option<Vec<Value>>")]
     pub(super) values: Option<Vec<String>>,
+    /// `int`, `float`: the smallest value allowed.
     pub(super) min: Option<f64>,
+    /// `int`, `float`: the largest value allowed.
     pub(super) max: Option<f64>,
+    /// `pattern`: a regular expression the whole value must match. A unique required
+    /// field whose pattern is a fixed prefix and digits (`STK-\d+`) is numbered by
+    /// `create` when left out; any value ending in `#` (`SW-BRK-#`) takes the next number.
     pub(super) regex: Option<String>,
 }
 
@@ -143,63 +193,107 @@ pub(super) fn scalar_list<'de, D: serde::Deserializer<'de>>(
     }))
 }
 
-#[derive(Deserialize)]
+/// The name of a field type (built-in or under `field_types`), or one written inline.
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
+#[schemars(rename = "FieldTypeRef")]
 pub(super) enum RawTypeRef {
     Name(String),
     Inline(RawFieldType),
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "Field")]
 pub(super) struct RawField {
+    /// The field's name, as written on items. Reserved: id, type, file, line, title, data,
+    /// fields, links, obsolete.
     pub(super) name: String,
+    /// Its field type.
     #[serde(rename = "type")]
     pub(super) kind: RawTypeRef,
+    /// Every item of the type must have it.
     #[serde(default)]
     pub(super) required: bool,
+    /// No two items of the project, of any type, may have the same value. The first unique
+    /// field is an item's key, by which it can be referred to.
     #[serde(default)]
     pub(super) unique: bool,
+    /// `create` writes it as a visible `<tyr-field>` node instead of an attribute.
     #[serde(default)]
     pub(super) show: bool,
     /// Part of the fingerprint of reviewed links (default: yes).
     pub(super) suspect: Option<bool>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "ItemType")]
 pub(super) struct RawItem {
+    /// The type's name, as written in `type="…"` on items.
     pub(super) name: String,
+    /// The file types items of this type may be written in; any when left out.
     #[serde(default)]
     pub(super) files: OneOrMany,
+    /// Globs, relative to the model, of the files items of this type may be in; anywhere
+    /// when left out.
     #[serde(default)]
     pub(super) paths: OneOrMany,
+    /// A MiniJinja file, relative to the model, for the text `create` writes (variables:
+    /// id, type, title, text, fields, file). Without it: a `###` heading and the text.
     pub(super) template: Option<String>,
+    /// The fields items of this type may have.
     #[serde(default)]
     pub(super) fields: Vec<RawField>,
+    /// Where the title comes from, instead of the first heading or line of the text.
     pub(super) title: Option<RawTitle>,
     /// `tyr check --strict`: the text must contain one of these words.
     pub(super) required_words: Option<Vec<String>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "LinkType")]
 pub(super) struct RawLink {
+    /// The link type's name, as written in `<tyr-link type="…">`.
     pub(super) name: String,
+    /// The item types a link is written in; any type of this project when left out.
     #[serde(default)]
     pub(super) from: OneOrMany,
+    /// The item types it may point to; any when left out. `<project id>:<type>` names a
+    /// type of an external project.
     #[serde(default)]
     pub(super) to: OneOrMany,
+    /// `up` (the default: the target is upstream, as a requirement is of its test) or
+    /// `down`; used by trace, show and impact.
     pub(super) direction: Option<String>,
+    /// Every item of the `to` types needs at least one such link from a `from` item:
+    /// `true` (an error when missing), or `warn` (a warning: counted by stats, but check
+    /// passes; for a level that is still being written).
     #[serde(default)]
-    pub(super) require_incoming: bool,
+    pub(super) require_incoming: RawRequire,
+    /// Every item of the `from` types needs at least one such link: `true` or `warn`.
     #[serde(default)]
-    pub(super) require_outgoing: bool,
+    pub(super) require_outgoing: RawRequire,
+    /// Links record a fingerprint of their target; when the target changes, `check` reports
+    /// the link as suspect until `review` confirms it.
     #[serde(default)]
     pub(super) review: bool,
 }
 
-#[derive(Deserialize)]
+/// `true`, `false`, or `warn`.
+#[derive(Deserialize, schemars::JsonSchema, Default)]
+#[serde(untagged)]
+#[schemars(rename = "Requirement")]
+pub(super) enum RawRequire {
+    #[default]
+    No,
+    Bool(bool),
+    Word(String),
+}
+
+/// One name, or a list of names.
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub(super) enum OneOrMany {
     One(String),

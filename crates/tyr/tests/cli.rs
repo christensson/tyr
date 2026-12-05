@@ -1,6 +1,7 @@
 mod common;
 
 use common::*;
+use serde_json::json;
 
 /// <tyr-item id="066103ba-9924-42ab-860a-e8af9da76e55" type="integrationtest">
 /// `check` and `stats` on the example project, as text and JSON.
@@ -680,7 +681,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 17);
+    assert_eq!(ops.len(), 21);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -1935,6 +1936,373 @@ fn set_fields() {
     assert_eq!(read(p, sw), now, "nothing written");
 }
 
+/// <tyr-item id="b63ec81d-d76a-4cad-aea9-e7c204a16acd" type="integrationtest">
+/// `tyr set` changes an item's title and a piece of its text, in Markdown and in a source
+/// comment (a line break given without the comment marker, and one added with it), keeps the
+/// rest of the file, and refuses text that is missing, ambiguous or touches a tag, a title
+/// with a field as its source, and an incomplete pair, without writing anything.
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"/>
+/// </tyr-item>
+#[test]
+fn set_title_and_text() {
+    let d = example();
+    let p = d.path();
+    let sys = "requirements/system/brake.md";
+    let before = read(p, sys);
+    let j = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-1",
+            "--title",
+            "Brake when the pedal is pressed",
+            "--replace",
+            "presses the brake pedal.",
+            "--with",
+            "presses the brake pedal,\nwithin 100 ms.",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["changed"][0]["name"], "title");
+    assert_eq!(j["changed"][0]["new"], "Brake when the pedal is pressed");
+    assert_eq!(j["text_changed"], true);
+    let after = read(p, sys);
+    assert!(
+        after.contains("### Brake when the pedal is pressed\n")
+            && after.contains("presses the brake pedal,\nwithin 100 ms.\n"),
+        "{after}"
+    );
+    // Only the title line and the sentence changed.
+    assert_eq!(after.lines().count(), before.lines().count() + 1, "{after}");
+    let r = tyr(p, &["show", "SYS-BRK-1"]);
+    assert!(r.stdout.contains("within 100 ms."), "{}", r.stdout);
+
+    // A Python comment: matched across lines without `#`, continued with it.
+    let py = "tests/test_light.py";
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "4a31d54d",
+            "--replace",
+            "actuator command.",
+            "--with",
+            "actuator command,\nwithin one cycle.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("text changed"), "{}", r.stdout);
+    assert!(
+        read(p, py).contains(
+            "    # The brake light output follows the actuator command,\n    # within one cycle.\n"
+        ),
+        "{}",
+        read(p, py)
+    );
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "4a31d54d",
+            "--replace",
+            "command,\nwithin",
+            "--with",
+            "command within",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, py).contains("actuator command within one cycle.\n"));
+    assert_eq!(tyr(p, &["check"]).code, 0);
+
+    // Refused, and nothing written.
+    let (s0, p0) = (read(p, sys), read(p, py));
+    for (args, msg) in [
+        (
+            &[
+                "set",
+                "SYS-BRK-1",
+                "--replace",
+                "no such words",
+                "--with",
+                "x",
+            ][..],
+            "not in the text",
+        ),
+        (
+            &["set", "SYS-BRK-1", "--replace", "e", "--with", "x"],
+            "occurs",
+        ),
+        (
+            &["set", "4a31d54d", "--replace", "verifies", "--with", "x"],
+            "not in the text",
+        ),
+        (
+            &[
+                "set",
+                "SYS-BRK-1",
+                "--replace",
+                "brakes",
+                "--with",
+                "<tyr-link/>",
+            ],
+            "tyr tags",
+        ),
+        (&["set", "SYS-BRK-1", "--replace", "brakes"], "--with"),
+        (&["set", "SYS-BRK-1", "--title", ""], "empty"),
+        (
+            &["set", "SYS-BRK-1", "status=nope", "--title", "Other"],
+            "status",
+        ),
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
+    }
+    assert_eq!((read(p, sys), read(p, py)), (s0, p0), "nothing written");
+}
+
+/// <tyr-item id="1adb2a19-df46-4c68-a10e-b39c8f50320a" type="integrationtest">
+/// A document built with tyr alone: `doc --add` starts a new file with its title and
+/// introduction, items are created in it, headings go in before items, `create --before`
+/// places an item, `doc --replace` changes prose but not item text, `doc --outline` shows
+/// prose and items in order, and `delete` removes an item but not one that is linked to.
+/// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"/>
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"/>
+/// <tyr-link type="verifies" target="5a9f887f-320a-47e1-ab19-8af46625a5ef"/>
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"/>
+/// </tyr-item>
+#[test]
+fn documents_with_tyr_alone() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    assert_eq!(tyr(p, &["init"]).code, 0);
+    let f = "reqs/system.md";
+    let ok = |args: &[&str]| -> String {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    ok(&[
+        "doc",
+        f,
+        "--add",
+        "# System requirements\n\nWhat the system shall do.",
+    ]);
+    let id = |out: String| out.split_whitespace().next().unwrap()[..8].to_string();
+    let start = id(ok(&[
+        "create",
+        "sys_req",
+        f,
+        "--title",
+        "Start",
+        "--text",
+        "It shall start.",
+    ]));
+    let stop = id(ok(&[
+        "create",
+        "sys_req",
+        f,
+        "--title",
+        "Stop",
+        "--text",
+        "It shall stop.",
+    ]));
+    ok(&["doc", "--add", "## Stopping", "--before", &stop]);
+    ok(&["doc", "--add", "## Starting", "--before", &start]);
+    let power = id(ok(&[
+        "create", "sys_req", "--before", &start, "--title", "Power on",
+    ]));
+    ok(&[
+        "doc",
+        f,
+        "--replace",
+        "shall do.",
+        "--with",
+        "shall do, from power on to stop.",
+    ]);
+    let r = tyr(
+        p,
+        &["doc", f, "--replace", "It shall start.", "--with", "x"],
+    );
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("not in the prose"), "{}", r.stderr);
+
+    let j = tyr(p, &["doc", f, "--outline", "--format", "json"]).json();
+    let parts: Vec<String> = j["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| match p["text"].as_str() {
+            Some(t) => t.lines().last().unwrap().to_string(),
+            None => p["item"]["title"].as_str().unwrap().to_string(),
+        })
+        .collect();
+    assert_eq!(
+        parts,
+        ["## Starting", "Power on", "Start", "## Stopping", "Stop"]
+    );
+    assert!(
+        j["parts"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("# System requirements\n\nWhat the system shall do, from power on")
+    );
+    assert!(j["parts"][1]["item"].get("text").is_none());
+    let j = tyr(p, &["doc", f, "--outline"]);
+    assert!(
+        j.stdout.contains("[") && j.stdout.contains("Power on"),
+        "{}",
+        j.stdout
+    );
+
+    // Delete: not while something links to it.
+    let sw = id(ok(&[
+        "create",
+        "sw_req",
+        "reqs/sw.md",
+        "--title",
+        "S",
+        "-l",
+        &power,
+    ]));
+    let r = tyr(p, &["delete", &power]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("is linked from"), "{}", r.stderr);
+    // The last item of a file takes the file with it.
+    assert!(ok(&["delete", &sw]).contains("removed reqs/sw.md"));
+    ok(&["delete", &power]);
+    let text = read(p, f);
+    assert!(!text.contains("Power on"), "{text}");
+    assert!(text.contains("## Starting\n\n```xml tyr\n"), "{text}");
+    assert!(!p.join("reqs/sw.md").exists());
+    assert!(tyr(p, &["check"]).stdout.contains("ok: 2 items"));
+}
+
+/// <tyr-item id="26cfe4f0-fb1d-4357-8206-3fa9df93331b" type="integrationtest">
+/// `list` answers with what was asked: `--select` gives columns and one row per item (null
+/// for a missing field), `--count` the number, `--group-by` counts per combination (also
+/// by type), `--limit` cuts the list and says how many matched, and an unknown name is
+/// refused.
+/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"/>
+/// </tyr-item>
+#[test]
+fn list_answers_sized_to_the_question() {
+    let d = example();
+    let p = d.path();
+    let j = tyr(
+        p,
+        &[
+            "list",
+            "-t",
+            "sw_req",
+            "--select",
+            "key,asil,latency_ms",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["columns"], json!(["key", "asil", "latency_ms"]));
+    let rows = j["rows"].as_array().unwrap();
+    assert_eq!(rows[0], json!(["SW-BRK-1", "D", 10.0]));
+    assert!(rows.iter().any(|r| r[2].is_null()), "{j}");
+    assert_eq!(j["items"].as_array().unwrap().len(), 0);
+    assert!(j.get("count").is_none());
+    // Outgoing links by key, as a column.
+    let j = tyr(
+        p,
+        &[
+            "list",
+            "--select",
+            "key,links",
+            "-q",
+            "key == \"SW-BRK-1\"",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert!(
+        j["rows"][0][1]
+            .as_array()
+            .unwrap()
+            .contains(&json!("refines SYS-BRK-1")),
+        "{j}"
+    );
+    // The text as `text` in queries too, and regular expressions with matches.
+    let j = tyr(
+        p,
+        &[
+            "list",
+            "-q",
+            "text.matches(\"(?i)BRAKE\")",
+            "--count",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert!(j["count"].as_u64().unwrap() > 0, "{j}");
+    let r = tyr(p, &["list", "-q", "txt == \"x\""]);
+    assert!(
+        r.stderr.contains("functions: reaches") && r.stderr.contains("matches"),
+        "{}",
+        r.stderr
+    );
+
+    let all = tyr(p, &["list", "--format", "json"]).json()["items"]
+        .as_array()
+        .unwrap()
+        .len();
+    let j = tyr(p, &["list", "--count", "--format", "json"]).json();
+    assert_eq!(j["count"], all);
+    assert_eq!(
+        tyr(p, &["list", "--count"]).stdout,
+        format!("{all} items\n")
+    );
+
+    let j = tyr(p, &["list", "--group-by", "type", "--format", "json"]).json();
+    let groups = j["groups"].as_array().unwrap();
+    let sum: u64 = groups.iter().map(|g| g["count"].as_u64().unwrap()).sum();
+    assert_eq!(sum as usize, all);
+    assert!(
+        groups
+            .windows(2)
+            .all(|w| w[0]["count"].as_u64() >= w[1]["count"].as_u64())
+    );
+    let j = tyr(
+        p,
+        &[
+            "list",
+            "-t",
+            "sw_req",
+            "--group-by",
+            "asil",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert!(j["groups"][0]["values"].get("asil").is_some(), "{j}");
+
+    let j = tyr(p, &["list", "--limit", "2", "--format", "json"]).json();
+    assert_eq!(j["items"].as_array().unwrap().len(), 2);
+    assert_eq!(j["count"], all);
+    assert!(
+        tyr(p, &["list", "--limit", "2"])
+            .stdout
+            .contains(&format!("2 of {all} items"))
+    );
+
+    let r = tyr(p, &["list", "--select", "key,colour"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("'colour' is not a field"), "{}", r.stderr);
+    let r = tyr(p, &["list", "--group-by", "title"]);
+    assert_eq!(r.code, 2);
+}
+
 /// <tyr-item id="a8d37d91-f25b-464f-81dd-4d589aefe189" type="integrationtest">
 /// A url field in the brake example: shown as title <url> by show, with title and address
 /// in JSON, reached by a query, checked by set; --no-mouse is accepted and tyr config
@@ -2105,7 +2473,8 @@ fn readme_follows_help() {
 
 /// <tyr-item id="28057120-115f-4bb6-92f7-5fe2b39e52d4" type="integrationtest">
 /// Every example under `examples/` checks clean with `--strict`, has a README, and the
-/// expected examples are there: the two brake projects and the Markdown specification.
+/// expected examples are there: the two brake projects, the Markdown specification and the
+/// two tractor projects.
 /// <tyr-link type="verifies" target="0ea71a82-b8e0-41f7-92c9-7a619c85f6de"/>
 /// </tyr-item>
 #[test]
@@ -2129,7 +2498,16 @@ fn examples_check_clean() {
         names.push(name);
     }
     names.sort();
-    assert_eq!(names, ["brake", "brake-customer-reqs", "markdown"]);
+    assert_eq!(
+        names,
+        [
+            "brake",
+            "brake-customer-reqs",
+            "markdown",
+            "tractor",
+            "tractor-regulations"
+        ]
+    );
     // The Markdown specification: one requirement per feature, each refining MD-0.
     let md = root.join("markdown");
     let j = tyr(&md, &["list", "--format", "json"]).json();
@@ -2593,7 +2971,7 @@ fn obsolete_items_still_checked() {
     assert_eq!(r.code, 1, "{}", r.stdout);
     assert!(
         r.stdout
-            .contains("warning[link-to-obsolete]: 'refines' link to SYS-BRK-2"),
+            .contains("warning[link-to-obsolete]: SW-BRK-2: 'refines' link to SYS-BRK-2"),
         "{}",
         r.stdout
     );
@@ -2956,6 +3334,7 @@ fn links_into_another_project() {
     let j = r.json();
     assert_eq!(j["link_types"][0], "satisfies");
     assert_eq!(j["to"]["project"], "tyr/brake-customer-reqs");
+    assert_eq!(j["reviewed"], true, "{j}");
     assert!(
         read(p, "requirements/system/brake.md")
             .contains("<tyr-link type=\"satisfies\" target=\"bb96ba9b-")
@@ -3081,7 +3460,8 @@ fn links_into_another_project() {
 
 /// <tyr-item id="c94400f5-a395-44b0-a30b-23e21ef07ecc" type="integrationtest">
 /// `show`, `trace` and `list --linked-to` cross into the customer project in both
-/// directions and mark its items; `list --project` lists them; completion offers them as
+/// directions and mark its items; `list --project` lists them, and a query over them counts
+/// the links written here with `linked_from`; completion offers them as
 /// link targets; `edit` aside, commands that change an item or read its history refuse one.
 /// <tyr-link type="verifies" target="c1494835-152e-4d9b-ae3e-2cab40d3b887"/>
 /// <tyr-link type="verifies" target="16d03173-d21a-4723-abe2-a1e78acc641a"/>
@@ -3177,6 +3557,34 @@ fn reading_across_projects() {
         .collect();
     assert_eq!(keys, ["CUS-BRK-1", "CUS-BRK-2"]);
     assert_eq!(j["items"][0]["project"], ext);
+    // A query over the other project sees the links this project writes into it.
+    let uncovered = |p: &std::path::Path| -> Vec<String> {
+        let j = tyr(
+            p,
+            &[
+                "list",
+                "--project",
+                "brake-customer-reqs",
+                "-q",
+                "!linked_from(\"satisfies\")",
+                "--format",
+                "json",
+            ],
+        )
+        .json();
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["key"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(uncovered(p).is_empty(), "{:?}", uncovered(p));
+    let r = tyr(p, &["unlink", "SYS-BRK-2", "satisfies", "CUS-BRK-3"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(uncovered(p), ["CUS-BRK-3"]);
+    let r = tyr(p, &["link", "SYS-BRK-2", "satisfies", "CUS-BRK-3"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
     let r = tyr(p, &["list", "--project", "nope"]);
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("no project 'nope'"), "{}", r.stderr);
@@ -3712,7 +4120,7 @@ fn review_checks() {
     let suspect = codes("suspect-link");
     assert_eq!(suspect.len(), 1, "{suspect:?}");
     assert!(
-        suspect[0].contains(&format!("{sw}:30:1: warning[suspect-link]: 'refines' link to SYS-BRK-1 is suspect: SYS-BRK-1 changed since the link was reviewed (`tyr review SW-BRK-1 --to SYS-BRK-1`)")),
+        suspect[0].contains(&format!("{sw}:30:1: warning[suspect-link]: SW-BRK-1: 'refines' link to SYS-BRK-1 is suspect: SYS-BRK-1 changed since the link was reviewed (`tyr review SW-BRK-1 --to SYS-BRK-1`)")),
         "{suspect:?}"
     );
     let unreviewed = codes("unreviewed-link");

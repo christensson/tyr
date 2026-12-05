@@ -71,6 +71,7 @@ fn review_diags(
 
 fn diag(it: &Item, line: usize, col: usize, sev: Severity, code: Code, msg: String) -> Diagnostic {
     Diagnostic {
+        item: None,
         file: it.file.clone(),
         line,
         col,
@@ -88,6 +89,7 @@ fn model_diag(
     message: String,
 ) -> Diagnostic {
     Diagnostic {
+        item: None,
         file: model.rel_path(&model.model_path),
         line: 1,
         col: 1,
@@ -538,7 +540,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     ),
                 )
             };
-            out.push(diag(it, it.line, it.col, e, code, msg));
+            out.push(diag(it, it.line, it.col, c.severity, code, msg));
         }
         // Items of another project that this project must cover.
         for &r in &c.missing_external {
@@ -546,10 +548,11 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
             let it = &m.project.items[r.item];
             let pid = w.ids[r.project].unwrap_or_default();
             out.push(Diagnostic {
+                item: None,
                 file: format!("[{pid}] {}", it.file),
                 line: it.line,
                 col: it.col,
-                severity: e,
+                severity: c.severity,
                 code: Code::MissingIncomingLink,
                 message: format!(
                     "{} of project '{pid}' needs at least one incoming '{}' link{} of this project",
@@ -660,6 +663,8 @@ pub struct Coverage {
     pub link: String,
     /// True for `require_incoming`.
     pub incoming: bool,
+    /// How a missing link is reported: `warn` rules give warnings.
+    pub severity: Severity,
     /// Item types the rule applies to.
     pub item_types: Vec<String>,
     /// Item types at the other end of the link.
@@ -693,9 +698,13 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
     let mut out = Vec::new();
     for rule in &model.links {
         for incoming in [true, false] {
-            if (incoming && !rule.require_incoming) || (!incoming && !rule.require_outgoing) {
+            let Some(severity) = (if incoming {
+                rule.require_incoming
+            } else {
+                rule.require_outgoing
+            }) else {
                 continue;
-            }
+            };
             let (subjects, others) = if incoming {
                 (&rule.to, &rule.from)
             } else {
@@ -794,6 +803,7 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
             out.push(Coverage {
                 link: rule.name.clone(),
                 incoming,
+                severity,
                 item_types,
                 other_types: others.clone(),
                 total,
@@ -828,6 +838,57 @@ pub fn items_without_id(project: &Project) -> Vec<usize> {
 mod tests {
     use crate::api::{Access, Workspace};
     use crate::diagnostic::Code;
+
+    /// <tyr-item id="b10affa8-790e-4677-b3d0-f9887c4641ef" type="unittest">
+    /// A `warn` coverage rule reports missing links as warnings with the usual code, its
+    /// coverage keeps the severity, a `true` rule still gives errors, and a value other than
+    /// true, false or warn is a model error.
+    /// <tyr-link type="verifies" target="a8fc3bda-3070-4e27-aadd-4c12ba1e0073"/>
+    /// </tyr-item>
+    #[test]
+    fn coverage_that_warns() {
+        use crate::diagnostic::Severity;
+        let d = tempfile::tempdir().unwrap();
+        let model = |incoming: &str| {
+            format!(
+                "items:\n  - name: stk\n  - name: sys\nlinks:\n  - {{name: satisfies, from: sys, to: stk, require_incoming: {incoming}, require_outgoing: true}}\n"
+            )
+        };
+        std::fs::write(d.path().join("tyr-model.yaml"), model("warn")).unwrap();
+        std::fs::write(
+            d.path().join("r.md"),
+            "<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"stk\">\nNeed.\n</tyr-item>\n\n<tyr-item id=\"22222222-2222-4222-8222-222222222222\" type=\"sys\">\nShall.\n</tyr-item>\n",
+        )
+        .unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let found: Vec<(Code, Severity)> = super::check(&ws.snapshot().world())
+            .into_iter()
+            .filter(|d| d.code != Code::TagStyle)
+            .map(|d| (d.code, d.severity))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Code::MissingIncomingLink, Severity::Warning),
+                (Code::MissingOutgoingLink, Severity::Error)
+            ]
+        );
+        let cov = super::coverage(&ws.snapshot().world());
+        assert_eq!(cov[0].severity, Severity::Warning);
+        assert_eq!((cov[0].total, cov[0].missing.len()), (1, 1));
+
+        std::fs::write(d.path().join("tyr-model.yaml"), model("true")).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        assert!(
+            super::check(&ws.snapshot().world())
+                .iter()
+                .filter(|d| d.code != Code::TagStyle)
+                .all(|d| d.severity == Severity::Error)
+        );
+        std::fs::write(d.path().join("tyr-model.yaml"), model("maybe")).unwrap();
+        let e = Workspace::open(d.path(), Access::ReadOnly).err().unwrap();
+        assert!(e.message.contains("true, false or warn"), "{}", e.message);
+    }
 
     /// <tyr-item id="537554dc-d9d5-41c6-b2c1-ce7682530734" type="unittest">
     /// With `tags: fenced`, code-span and mixed items get `tag-style`; text in an `xml tyr`

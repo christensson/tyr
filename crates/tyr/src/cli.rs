@@ -44,7 +44,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     (
         "Change",
         &[
-            "create", "set", "link", "unlink", "obsolete", "review", "edit",
+            "create", "set", "link", "unlink", "obsolete", "delete", "review", "edit",
         ],
     ),
     (
@@ -52,7 +52,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         &["log", "diff", "impact"],
     ),
     ("Projects", &["projects"]),
-    ("For tools", &["model", "schema", "mcp"]),
+    ("For tools", &["model", "schema", "mcp", "guide"]),
 ];
 
 /// The summary of clap's own `help` command, which is added when the help is built.
@@ -368,6 +368,24 @@ pub enum Command {
         /// For a file: render the text as the TUI does, also when piped.
         #[arg(long)]
         rendered: bool,
+        /// For a file: its prose and its items' keys and titles, without item text.
+        #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered"])]
+        outline: bool,
+        /// Prose of the file to replace (outside every item); it must occur once.
+        #[arg(long, value_name = "OLD", requires = "with", conflicts_with_all = ["tree", "tui", "outline", "add"])]
+        replace: Option<String>,
+        /// The text to put in place of --replace (empty: remove it).
+        #[arg(long, value_name = "NEW", requires = "replace")]
+        with: Option<String>,
+        /// Prose to add: at the end of the file (created if missing), or by --before/--after.
+        #[arg(long, value_name = "TEXT", conflicts_with_all = ["tree", "tui", "outline"])]
+        add: Option<String>,
+        /// With --add: just before this item.
+        #[arg(long, value_name = "ITEM", requires = "add", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
+        before: Option<String>,
+        /// With --add: just after this item.
+        #[arg(long, value_name = "ITEM", requires = "add", add = ArgValueCompleter::new(complete::items))]
+        after: Option<String>,
     },
 
     /// Open an item in your editor, then check its file.
@@ -472,7 +490,7 @@ pub enum Command {
         args: Vec<String>,
     },
 
-    /// Change fields of an item: NAME=VALUE.
+    /// Change fields of an item: NAME=VALUE, and its title or text.
     ///
     /// An empty value removes the field. Values are checked against the model before anything is written; the field keeps
     /// the way it is written, and the rest of the file stays as it is.
@@ -482,8 +500,28 @@ pub enum Command {
         #[arg(add = ArgValueCompleter::new(complete::items))]
         item: String,
         /// NAME=VALUE (repeatable in one call).
-        #[arg(required = true, value_name = "NAME=VALUE")]
+        #[arg(value_name = "NAME=VALUE", required_unless_present_any = ["title", "replace"])]
         fields: Vec<String>,
+        /// A new title, written where the current one is (the heading or first line).
+        #[arg(long)]
+        title: Option<String>,
+        /// Text of the item to replace; it must occur once, between the item's tags.
+        #[arg(long, value_name = "OLD", requires = "with")]
+        replace: Option<String>,
+        /// The text to put in place of --replace (empty: remove it).
+        #[arg(long, value_name = "NEW", requires = "replace")]
+        with: Option<String>,
+    },
+
+    /// Delete an item that nothing links to.
+    ///
+    /// For a sample or a draft that was never released: its tags and text are removed from
+    /// its Markdown file. A released item is retired with `tyr obsolete` instead, so that its
+    /// key and history stay.
+    Delete {
+        /// Item id, unique id prefix, or unique field value.
+        #[arg(add = ArgValueCompleter::new(complete::items))]
+        item: String,
     },
 
     /// Retire an item, or bring it back.
@@ -525,7 +563,14 @@ pub enum Command {
     },
 
     /// Print the model as tyr understands it.
-    Model,
+    ///
+    /// With --schema, the JSON Schema of tyr-model.yaml instead: every key with what it
+    /// means, for writing a model. It needs no project.
+    Model {
+        /// Print the JSON Schema of tyr-model.yaml.
+        #[arg(long)]
+        schema: bool,
+    },
 
     /// Print the JSON Schemas of tyr's operations.
     ///
@@ -566,10 +611,17 @@ pub enum Command {
     ///
     /// For AI assistants. With --readonly only the read tools are offered.
     Mcp {
-        /// Only expose read tools (model, check, stats, list, show, trace, impact, log, diff).
+        /// Only expose read tools (model, check, stats, projects, list, show, doc, trace, impact,
+        /// log, diff); without a project it does not start.
         #[arg(long)]
         readonly: bool,
     },
+
+    /// Print the guide for AI assistants working with tyr.
+    ///
+    /// How to model, write and check requirements with tyr's tools. The same text as the skill in the repository's skills/tyr-requirements/SKILL.md, for
+    /// assistants that do not load skills: point them at `tyr guide`.
+    Guide,
 
     /// Show your tyr-config.yml and the settings in use.
     ///
@@ -613,7 +665,8 @@ Query language (CEL, https://cel.dev). Per item:
   reached_by(item[, link])    item has an outgoing link path to this one
   related(item)               a direct link to or from item
   links_to(link)              has an outgoing link of this type
-  linked_from(link)           has an incoming link of this type
+  linked_from(link)           has an incoming link of this type, also one written in
+                              another loaded project (with --project)
 An item for which the query cannot be evaluated (e.g. it lacks a field) does not match.
 
 PATH limits the list to items in those files or directories, relative to the current
@@ -660,6 +713,8 @@ Examples:
   tyr set REQ-BRK-10 status=approved
   tyr set REQ-BRK-10 asil=B owner=ann
   tyr set REQ-BRK-10 owner=               remove the field (unless it is required)
+  tyr set REQ-BRK-10 --title 'Brake on pedal press'
+  tyr set REQ-BRK-10 --replace 'within 100 ms' --with 'within 80 ms'
 
 `id`, `type` and `obsolete` are not fields; retire an item with `tyr obsolete`.";
 
@@ -727,6 +782,25 @@ pub struct ListCli {
     /// Include obsolete items (also included when the query uses `obsolete`).
     #[arg(long)]
     pub obsolete: bool,
+    /// Only these properties of each item (comma-separated): key, id, type, title, file,
+    /// line, text, obsolete, links (outgoing, as `type KEY`), or field names.
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "NAME,…",
+        conflicts_with = "full"
+    )]
+    pub select: Vec<String>,
+    /// Only how many items match.
+    #[arg(long, conflicts_with_all = ["select", "full"])]
+    pub count: bool,
+    /// Count the items per combination of these fields' values (comma-separated; `type`
+    /// too).
+    #[arg(long, value_delimiter = ',', value_name = "FIELD,…", conflicts_with_all = ["select", "full"])]
+    pub group_by: Vec<String>,
+    /// At most N items.
+    #[arg(long, value_name = "N")]
+    pub limit: Option<usize>,
     /// List the items of an external project instead (its id, or the id's last part), to
     /// find link targets. Types, fields and the query are then that project's.
     #[arg(long, value_name = "ID")]
@@ -849,6 +923,9 @@ pub struct CreateCli {
     /// Insert after this item, in its file.
     #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub after: Option<String>,
+    /// Insert before this item, in its file (Markdown).
+    #[arg(long, value_name = "ITEM", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
+    pub before: Option<String>,
     /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).
     #[arg(short = 'l', long, value_name = "[LINKTYPE=]ITEM", add = ArgValueCompleter::new(complete::create_links))]
     pub link: Vec<String>,

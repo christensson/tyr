@@ -63,7 +63,7 @@ A link shall name the project of its target with a `project` attribute holding t
 
 ### Reading across projects
 
-`show`, `trace` and `list --linked-to` shall follow links across projects in both directions, judging each link's direction by the model of the project it is written in, and shall mark an item of another project with its project id. `list --project` shall list an external project's items.
+`show`, `trace` and `list --linked-to` shall follow links across projects in both directions, judging each link's direction by the model of the project it is written in, and shall mark an item of another project with its project id. `list --project` shall list an external project's items, and the query function `linked_from` shall count the links that every loaded project writes into them, so that "which of these has nothing linked to it" has a true answer.
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-5</tyr-field>

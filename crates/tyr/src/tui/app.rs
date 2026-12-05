@@ -2421,7 +2421,7 @@ impl App {
             .collect();
         if let Some(q) = &self.filter {
             found = Query::compile(q)
-                .and_then(|q| q.filter(p, self.ws.graph(), &found))
+                .and_then(|q| q.filter(&self.ws.snapshot().world(), 0, self.ws.graph(), &found))
                 .map_err(|e| e.message)?;
         }
         match self.quick {
@@ -3194,6 +3194,7 @@ impl App {
                     &set::SetArgs {
                         item: w.origin.clone(),
                         fields: vec![format!("{}={}", a[0], a[1])],
+                        ..Default::default()
                     },
                 )?;
                 self.reload()?;

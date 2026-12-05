@@ -6,7 +6,7 @@
 
 ### Examples
 
-The repository shall ship examples that check clean with `tyr check --strict`, each with a README saying what to try: `brake` and `brake-customer-reqs`, two projects with different models where one links into the other and an item refers to a standard with a link field; and `markdown`, a specification whose requirements are each written in the Markdown syntax they describe, showing how tyr presents it.
+The repository shall ship examples that check clean with `tyr check --strict`, each with a README saying what to try: `brake` and `brake-customer-reqs`, two projects with different models where one links into the other and an item refers to a standard with a link field; `markdown`, a specification whose requirements are each written in the Markdown syntax they describe, showing how tyr presents it; and `tractor` and `tractor-regulations`, the stakeholder level of a product with several engineering disciplines, written by an AI assistant, whose requirements from authorities link into a library of regulations kept as a project of its own.
 
 ```xml tyr
 <tyr-field name="key">SW-DOC-1</tyr-field>

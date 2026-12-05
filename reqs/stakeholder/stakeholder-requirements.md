@@ -418,3 +418,16 @@ As a safety engineer, I need each trace link to record that it was reviewed agai
 <tyr-field name="key">STK-32</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="21281b2d-e7be-4e1c-919f-98287792a0b9" type="stakeholder-req" priority="should">
+```
+
+### An assistant does the whole job in tyr
+
+As a requirements engineer working with an AI assistant, I need the assistant to start a project, write its model, and write, reword and maintain its requirements through tyr's tools alone, without editing files by hand or falling back to the command line, with answers sized to what it asked, so that its work is checked by tyr as it goes and costs no more calls and reading than the job needs.
+
+```xml tyr
+<tyr-field name="key">STK-33</tyr-field>
+</tyr-item>
+```

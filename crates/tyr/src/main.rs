@@ -25,7 +25,16 @@ use crate::cli::{Cli, ColorArg, Command, DiffStyle, Format};
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
 use tyr_core::graph::ItemRef;
-use tyr_core::model::{MODEL_NAMES, Model, starter_model};
+use tyr_core::model::Model;
+
+/// The skill for AI assistants, without its front matter: `tyr guide`.
+const GUIDE_FILE: &str = include_str!("../../../skills/tyr-requirements/SKILL.md");
+fn guide() -> &'static str {
+    GUIDE_FILE
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .map_or(GUIDE_FILE, |(_, body)| body.trim_start())
+}
 
 fn main() -> ExitCode {
     // When the shell asks for completions, answer and exit before normal parsing.
@@ -139,6 +148,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Completions { shell } => completions(shell.name()),
+        Command::Guide => {
+            print!("{}", guide());
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Config { init } => config_command(init, f),
         #[cfg(feature = "mcp")]
         Command::Mcp { readonly } => {
@@ -304,7 +317,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Diff(a) if a.tui => {
             bail!("this tyr was built without the terminal UI (feature 'tui')")
         }
-        Command::Model => {
+        Command::Model { schema: true } => {
+            // JSON either way: the schema is the content.
+            let v = tyr_core::model::file_schema();
+            out(&format!("{}\n", serde_json::to_string_pretty(&v)?))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Model { schema: false } => {
             let m = Model::discover(&dir)?;
             emit(f, &m.to_json(), |_| m.describe())?;
             Ok(ExitCode::SUCCESS)
@@ -610,6 +629,37 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         }
         Command::Doc {
             path,
+            replace,
+            with,
+            add,
+            before,
+            after,
+            ..
+        } if replace.is_some() || add.is_some() => {
+            let args = api::document::EditDocArgs {
+                file: path,
+                replace,
+                with,
+                add,
+                before,
+                after,
+            };
+            let r = api::document::run_edit_doc(ws, &args)?;
+            emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Doc {
+            path: Some(file),
+            outline: true,
+            ..
+        } => {
+            let r = api::document::run_doc(ws, &api::document::DocArgs { file: Some(file) })?;
+            emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Doc { outline: true, .. } => {
+            bail!("--outline shows one file; give its path");
+        }
+        Command::Doc {
+            path,
             containing,
             tree,
             plain,
@@ -666,6 +716,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 paths: a.paths,
                 obsolete: a.obsolete,
                 project: a.project,
+                select: a.select,
+                count: a.count,
+                group_by: a.group_by,
+                limit: a.limit,
             };
             let r = list::list(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
@@ -785,8 +839,27 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = list::trace(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Set { item, fields } => {
-            let r = set::run(ws, &set::SetArgs { item, fields })?;
+        Command::Set {
+            item,
+            fields,
+            title,
+            replace,
+            with,
+        } => {
+            let r = set::run(
+                ws,
+                &set::SetArgs {
+                    item,
+                    fields,
+                    title,
+                    replace,
+                    with,
+                },
+            )?;
+            emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Delete { item } => {
+            let r = api::delete::run(ws, &api::delete::DeleteArgs { item })?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Obsolete { item, undo } => {
@@ -934,7 +1007,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 title: a.title,
                 field: a.field,
                 after: a.after,
+                before: a.before,
                 link: a.link,
+                fields: Default::default(),
+                items: Vec::new(),
                 text: match a.text.as_deref() {
                     Some("-") => {
                         let mut t = String::new();
@@ -945,7 +1021,9 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     _ => a.text,
                 },
             };
-            let r = create::run(ws, &args)?;
+            let create::CreateOutput::One(r) = create::run_any(ws, &args)? else {
+                unreachable!("the command line creates one item");
+            };
             emit(f, &r, |s| r.text(s))?;
             if a.edit {
                 match (&r.file, r.line) {
@@ -969,7 +1047,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         | Command::Completions { .. }
         | Command::Config { .. }
         | Command::Mcp { .. }
-        | Command::Model
+        | Command::Guide
+        | Command::Model { .. }
         | Command::Schema { .. }
         | Command::Tui { .. } => {
             unreachable!("handled before loading the project")
@@ -1047,37 +1126,8 @@ fn query_hint(ws: &Workspace, paths: &[String]) -> Result<()> {
 }
 
 fn init(dir: &Path, force: bool) -> Result<ExitCode> {
-    let existing: Vec<PathBuf> = MODEL_NAMES
-        .iter()
-        .map(|n| dir.join(n))
-        .filter(|p| p.exists())
-        .collect();
-    if !existing.is_empty() && !force {
-        bail!(
-            "{} already exists (use --force to overwrite)",
-            existing[0].display()
-        );
-    }
-    let parent = dir.parent().and_then(|p| Model::find(p).ok());
-    let path = existing
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| dir.join(MODEL_NAMES[0]));
-    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    let text = starter_model(dir);
-    std::fs::write(&path, &text).with_context(|| format!("cannot write {}", path.display()))?;
-    let mut msg = format!("created {}\n", path.display());
-    if text.contains("\nvcs: git\n") {
-        msg.push_str("found a git repository: set `vcs: git` for `tyr impact` and `tyr log`\n");
-    }
-    if let Some(p) = parent {
-        msg.push_str(&format!(
-            "note: this directory was part of the project at {}; it is now a separate project\n",
-            p.display()
-        ));
-    }
-    msg.push_str("next: edit the model, then `tyr create <TYPE> <FILE>` and `tyr check`\n");
-    out(&msg)?;
+    let r = api::init::run(dir, &api::init::InitArgs { force })?;
+    out(&r.text(&Styles::PLAIN))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1147,9 +1197,11 @@ mod tests {
         let cmd = crate::cli::Cli::command();
         let subs: Vec<&str> = cmd.get_subcommands().map(|c| c.get_name()).collect();
         for op in tyr_core::api::ops::operations() {
-            // `assign_ids` is `check --fix` on the command line.
+            // `assign_ids` is `check --fix` on the command line, `edit_doc` is
+            // `doc --replace` and `doc --add`.
             let (name, flag) = match op.name {
                 "assign_ids" => ("check", Some("fix")),
+                "edit_doc" => ("doc", Some("replace")),
                 n => (n, None),
             };
             assert!(

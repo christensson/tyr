@@ -45,6 +45,10 @@ pub struct LinkResult {
     pub to: ItemSummary,
     /// False when nothing changed (the link already existed, or there was none to remove).
     pub changed: bool,
+    /// The new link is of a reviewed type and records the target as it is now: it counts as
+    /// reviewed until the target changes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reviewed: bool,
 }
 
 /// Pick the link type for a link between two item types: the one given (checked), or the only
@@ -146,6 +150,7 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         .links
         .iter()
         .any(|l| l.link_type == lt && l.target == to.id && l.project == to.project);
+    let born_reviewed = !exists && model.reviewed_type(&lt);
     if !exists {
         // Whoever links an item of a reviewed type has reviewed the target as it is.
         let reviewed = model
@@ -166,6 +171,7 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         link_types: vec![lt],
         to: ws.summary_ref(to.item),
         changed: !exists,
+        reviewed: born_reviewed,
     })
 }
 
@@ -239,5 +245,6 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         changed: !removed.is_empty(),
         link_types: removed,
         to: to_summary,
+        reviewed: false,
     })
 }

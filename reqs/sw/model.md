@@ -115,3 +115,33 @@ The model shall accept `review: true` on a link type, which makes its links revi
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c8780942-eb32-4a32-92d7-b1e92b21a086" type="sw-req" status="implemented">
+```
+
+### Reference of the model file
+
+`tyr model --schema` and the `model` operation with `schema` shall give the JSON Schema of `tyr-model.yaml`, without needing a project, with a description of every key, including how a link rule names an item type of an external project and how keys are numbered, so that a model can be written without trying keys out. The schema shall be generated from the types the model file is read into, so that it cannot fall behind them.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-9</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a8fc3bda-3070-4e27-aadd-4c12ba1e0073" type="sw-req" status="implemented">
+```
+
+### Coverage that warns
+
+`require_incoming` and `require_outgoing` shall take `warn` besides `true` and `false`: a missing link of a `warn` rule shall be reported as a warning with the same code as for `true`, so that `check` passes and `check --strict` fails, and `stats` shall count the rule as for `true` and mark it as a warning, so that a level still being written is measured without failing the check. Any other value shall be a model error naming the allowed ones.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-10</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```

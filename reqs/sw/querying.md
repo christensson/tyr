@@ -20,7 +20,7 @@
 
 ### Query language
 
-`tyr list` shall accept a CEL expression over each item's properties, fields and links, with functions for transitive and direct relations; a misspelt name or a query that cannot be evaluated shall be an error.
+`tyr list` shall accept a CEL expression over each item's properties, fields and links, the item text as `text`, string tests including regular expressions (`matches`), and functions for transitive and direct relations; a misspelt name or a query that cannot be evaluated shall be an error that lists the variables and functions there are.
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-2</tyr-field>
@@ -48,6 +48,36 @@ Two differences are intended:
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-3</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5a9f887f-320a-47e1-ab19-8af46625a5ef" type="sw-req" status="implemented">
+```
+
+### Document outline
+
+The `doc` operation and `tyr doc FILE --outline` shall give a file as a document outline: its prose with the line each part starts on, and its items in file order by key (else short id), type and title, without their text, so that an assistant reads a document's structure and conventions without reading every item. Without a file the operation shall list the documents with items and their counts.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-4</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3933be23-2291-4da6-a465-58662a06b0be" type="sw-req" status="implemented">
+```
+
+### Answers sized to the question
+
+`list` shall answer with no more than was asked: `select` (`--select`) shall give only the named properties or fields of each item (among them its outgoing links as `type KEY`), as column names once and one array of values per item; `count` (`--count`) only the number of matches; `group_by` (`--group-by`) the number of matches per combination of the named fields' values (or `type`), largest first; and `limit` (`--limit`) at most that many items, with the number that matched. A name that is neither a property nor a field of the model shall be refused, naming what is allowed.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-5</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 <tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
 </tyr-item>
 ```
