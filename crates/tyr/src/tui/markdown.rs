@@ -234,6 +234,18 @@ fn footnote_number(label: &str) -> Option<usize> {
     })
 }
 
+/// A width no rendered line reaches: [`render_unwrapped`].
+const UNWRAPPED: usize = 1 << 20;
+/// How long a rule is drawn where there is no width to fill.
+const RULE_UNWRAPPED: usize = 40;
+
+/// Render Markdown `text` without wrapping: one line per paragraph, list item, heading,
+/// quote paragraph and table row, for comparing what two versions show before they are
+/// wrapped to a width.
+pub fn render_unwrapped(text: &str) -> Vec<Line<'static>> {
+    render(text, UNWRAPPED)
+}
+
 /// Render Markdown `text` as lines at most `width` columns wide (code blocks and wide
 /// tables excepted). Footnotes are listed at the end, in the order they are referenced.
 pub fn render(text: &str, width: usize) -> Vec<Line<'static>> {
@@ -392,7 +404,14 @@ fn render_blocks(text: &str, width: usize) -> Vec<Line<'static>> {
         }
         if is_rule(line) {
             flush(&mut para, &mut out);
-            out.push(Line::styled("─".repeat(width), dim()));
+            // As wide as the text; with no width to fill, a fixed length.
+            // (Inside an alert the width is a little less.)
+            let rule = if width >= UNWRAPPED / 2 {
+                RULE_UNWRAPPED
+            } else {
+                width
+            };
+            out.push(Line::styled("─".repeat(rule), dim()));
             i += 1;
             continue;
         }

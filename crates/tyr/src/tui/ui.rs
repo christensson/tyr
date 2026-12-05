@@ -1501,7 +1501,11 @@ fn draw_diff(f: &mut Frame, app: &App, v: &DiffView, area: Rect, active: bool) {
         title.push(Span::styled("comparing… ", Style::new().fg(Color::Yellow)));
     }
     title.push(Span::styled(
-        format!("{} (s) ", if side { "side by side" } else { "inline" }),
+        format!(
+            "{} (s)  {} (v) ",
+            if side { "side by side" } else { "inline" },
+            if v.rendered { "rendered" } else { "plain" }
+        ),
         Style::new().fg(Color::DarkGray),
     ));
     if v.ignore_whitespace {
@@ -1587,6 +1591,8 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("t", log),
                 ("tab", if app.tree.visible { "log" } else { "commit" }),
                 ("esc", esc),
+                // Its state is in the title: the hint can give way first.
+                ("v", if app.rendered { "plain" } else { "rendered" }),
             ],
         };
         key_hints(&keys, width)
@@ -2014,6 +2020,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                diff to an item\n",
             "  d             in the log of all items: the commit pane's item in its own log\n",
             "  s             old and new side by side, or inline\n",
+            "  v             the text rendered (Markdown) or plain, as in the item pane,\n",
+            "                from any pane\n",
             "  n p           next / previous change\n",
             "  w             ignore changes in whitespace only\n",
             "  f l x         hide or show fields, links, text, from any pane\n",
@@ -2022,7 +2030,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                was opened from (also when it opened with a version marked)\n",
             "\n",
             "  The diff shows one item's whole text; of all items, each changed item\n",
-            "  with a few lines around its changes.",
+            "  with a few lines around its changes. The text is compared as it is\n",
+            "  shown, rendered or plain.",
         ),
     ),
     (

@@ -626,7 +626,10 @@ stay the same in each, except in the Log, which has panes and keys of its own:
   commit pane lists the items compared: `↑` `↓` there scroll the diff to one, `Enter` goes
   to it, and in the log of all items `d` opens that item's own log. `Esc` removes a mark
   you set, else goes back to where you opened the Log. `d` elsewhere opens the Log on the
-  focused item's uncommitted changes, else on its last commit.
+  focused item's uncommitted changes, else on its last commit. The diff compares the text
+  as the item pane shows it: rendered, so a heading or a list item looks as it does there and
+  a changed word is marked however the paragraph wraps. `v` switches the item pane and the
+  diff between rendered and plain text.
 
 The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an
 error, `!` one with a gap or warning and `~` one changed since the Review's version; a
@@ -688,7 +691,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `t` / `m` / `f` `F` / `o` | show or hide the tree / trace or files / filter (quick filters or a query), remove filter / show obsolete items |
 | `s` / `v` / `PgUp` `PgDn` | horizontal or vertical split / text rendered or plain / scroll the text |
 | `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`) |
-| in the Log | `space` mark a version, `J` `K` move the mark, `<` `>` older and newer, `m` this item or all items, `Tab` next pane, `t` hide the log, `Esc` remove your mark, else back, `f` `l` `x` hide fields, links, text; in the diff `s` inline or side by side, `n` `p` next and previous change, `w` ignore whitespace |
+| in the Log | `space` mark a version, `J` `K` move the mark, `<` `>` older and newer, `m` this item or all items, `Tab` next pane, `t` hide the log, `Esc` remove your mark, else back, `f` `l` `x` hide fields, links, text; in the diff `s` inline or side by side, `n` `p` next and previous change, `w` ignore whitespace, `v` text rendered or plain |
 | `r` / `P` | rescan / the projects in the tree, the focused item's project selected |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | `u` | open a link of the focused item in your browser (several: pick one); a click on it does the same |

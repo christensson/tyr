@@ -639,6 +639,10 @@ impl App {
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
         let a = self.handle_key_inner(key);
         self.sync_doc();
+        // The Log's diff shows the text as the item pane does, however it was opened.
+        if let Some(h) = &mut self.hist {
+            h.diff.rendered = self.rendered;
+        }
         a
     }
 
@@ -959,6 +963,7 @@ impl App {
         diff.paths = self.scope_paths.clone();
         diff.loading = true;
         diff.result = None;
+        diff.rendered = self.rendered;
         // The layout and parts chosen in the last log stay.
         if let Some(old) = &self.hist {
             diff.side_by_side = old.diff.side_by_side;
@@ -1235,6 +1240,19 @@ impl App {
                 self.status = if side { "side by side" } else { "inline" }.into();
                 return Some(Action::None);
             }
+            // The text rendered or plain: the same setting as the item pane's.
+            KeyCode::Char('v') => {
+                self.rendered = !self.rendered;
+                h.diff.rendered = self.rendered;
+                h.diff.scroll = 0;
+                self.status = if self.rendered {
+                    "text: rendered"
+                } else {
+                    "text: plain"
+                }
+                .into();
+                return Some(Action::None);
+            }
             KeyCode::Char('w') => {
                 h.diff.ignore_whitespace = !h.diff.ignore_whitespace;
                 h.diff.loading = true;
@@ -1357,8 +1375,7 @@ impl App {
             | KeyCode::PageDown
             | KeyCode::Backspace
             | KeyCode::Char(
-                'h' | 'j' | 'k' | 'g' | 'G' | ' ' | 'F' | '/' | 'a' | 'c' | 'e' | 'u' | 'v' | 'o'
-                | 'P',
+                'h' | 'j' | 'k' | 'g' | 'G' | ' ' | 'F' | '/' | 'a' | 'c' | 'e' | 'u' | 'o' | 'P',
             ) => Some(Action::None),
             _ => None,
         }

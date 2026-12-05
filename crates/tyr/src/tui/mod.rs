@@ -7,6 +7,7 @@ pub mod document;
 pub mod fuzzy;
 pub mod log;
 pub mod markdown;
+pub mod mddiff;
 pub mod review;
 pub mod tree;
 pub mod ui;
@@ -719,6 +720,98 @@ mod tests {
             "{}",
             app.status
         );
+    }
+
+    /// <tyr-item id="a58d007c-12b8-497a-a8bc-3319c1f789df" type="unittest">
+    /// The text in the Log's diff compared as rendered: by default, no Markdown syntax
+    /// shown, the changed words marked, the title saying so; v switching to the plain
+    /// text and back from any pane, the same setting as the item pane's; inline, and n to
+    /// the change; a change only to the Markdown said to be one, and shown in plain.
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// </tyr-item>
+    #[test]
+    fn diff_rendered_in_log() {
+        use ratatui::style::Modifier;
+        let Some((d, mut app)) = with_history() else {
+            return;
+        };
+        let marked = |app: &App| -> Vec<String> {
+            super::diff::lines(diff_of(app), 150)
+                .lines
+                .iter()
+                .flat_map(|l| l.spans.iter())
+                .filter(|sp| sp.style.add_modifier.contains(Modifier::REVERSED))
+                .map(|sp| sp.content.trim().to_string())
+                .collect()
+        };
+
+        // Rendered by default: the heading and the alert as the item pane shows them.
+        press(&mut app, KeyCode::Char('d'));
+        assert!(diff_of(&app).rendered);
+        let s = screen(&app, 180, 40);
+        assert!(s.contains("rendered (v)"), "{s}");
+        assert!(s.contains("Brake on pedal press"), "{s}");
+        assert!(!s.contains("### Brake") && !s.contains("[!note]"), "{s}");
+        let row = s
+            .lines()
+            .find(|l| l.contains("- The brake controller"))
+            .unwrap_or_else(|| panic!("{s}"));
+        assert!(row.contains(" │ + The brake controller"), "{row}");
+        assert_eq!(marked(&app), ["as soon as", "once"]);
+
+        // v: the text as written, here and in the item pane; and back, from the log pane.
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(hist(&app).pane, super::log::Pane::Diff);
+        press(&mut app, KeyCode::Char('v'));
+        assert!(!app.rendered && !diff_of(&app).rendered);
+        assert_eq!(app.status, "text: plain");
+        let s = screen(&app, 180, 40);
+        assert!(
+            s.contains("plain (v)") && s.contains("### Brake on pedal press"),
+            "{s}"
+        );
+        assert_eq!(marked(&app), ["as soon as", "once"]);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(hist(&app).pane, super::log::Pane::Log);
+        press(&mut app, KeyCode::Char('v'));
+        assert!(app.rendered && diff_of(&app).rendered);
+        assert!(screen(&app, 180, 40).contains("rendered (v)"));
+
+        // Inline, and n to the change.
+        let s = screen(&app, 90, 40);
+        assert!(s.contains("inline (s)"), "{s}");
+        let old = s.lines().position(|l| l.contains("- The brake controller"));
+        let new = s.lines().position(|l| l.contains("+ The brake controller"));
+        assert!(old.is_some() && old < new, "{s}");
+        screen(&app, 90, 10);
+        assert_eq!(diff_of(&app).scroll, 0);
+        press(&mut app, KeyCode::Char('n'));
+        assert!(diff_of(&app).scroll > 0);
+        let s = screen(&app, 90, 10);
+        assert!(s.contains("- The brake controller"), "{s}");
+        press(&mut app, KeyCode::Esc);
+
+        // Only the Markdown changed: nothing to show rendered, but in plain.
+        let file = d.path().join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replacen("**shall**", "__shall__", 1)).unwrap();
+        app.reload().unwrap();
+        app.focus_key_for_test("SYS-BRK-2");
+        press(&mut app, KeyCode::Char('d'));
+        let s = screen(&app, 180, 40);
+        assert!(s.contains("modified  SYS-BRK-2"), "{s}");
+        assert!(
+            s.contains("only the Markdown changed, not what it shows: press v for the plain text"),
+            "{s}"
+        );
+        // Narrow, the note wraps and still names the key.
+        let s = screen(&app, 70, 40);
+        assert!(s.contains("press v for the plain text"), "{s}");
+        assert!(!s.contains("+ The brake controller"), "{s}");
+        press(&mut app, KeyCode::Char('v'));
+        let s = screen(&app, 180, 40);
+        assert!(s.contains("+ The brake controller __shall__"), "{s}");
     }
 
     /// <tyr-item id="832fe3dc-597e-467f-bb55-8b7b186710a0" type="unittest">

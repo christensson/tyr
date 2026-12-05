@@ -10,8 +10,10 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use tyr_core::api::Workspace;
-use tyr_core::api::diff::{self, DiffArgs, DiffResult, ItemChange, ItemDiff, LinkChange};
-use tyr_core::diff::Op;
+use tyr_core::api::diff::{self, DiffArgs, DiffResult, ItemChange, ItemDiff, LinkChange, TextDiff};
+use tyr_core::diff::{Op, Options};
+
+use super::mddiff;
 
 use crate::difftext::{pieces, rows, version, wrap};
 
@@ -80,6 +82,8 @@ pub struct DiffView {
     pub side_by_side: Option<bool>,
     pub ignore_whitespace: bool,
     pub show: Parts,
+    /// The text compared as rendered (Markdown), or as written: `App::rendered`.
+    pub rendered: bool,
     pub scroll: u16,
     /// Something to tell about what is shown.
     pub note: String,
@@ -101,6 +105,7 @@ impl DiffView {
             side_by_side: None,
             ignore_whitespace: false,
             show: Parts::default(),
+            rendered: true,
             scroll: 0,
             note: String::new(),
             loading: true,
@@ -125,14 +130,19 @@ impl DiffView {
             head,
             commit,
             fields: self.fields.clone(),
-            // One item's whole text: a requirement is read in full when reviewed. Of
-            // several items, the changes with a few lines around them, as `tyr diff`.
-            context: match &self.item {
-                Some(_) => Some(usize::MAX),
-                None => self.context,
-            },
+            context: Some(self.text_context()),
             ignore_whitespace: self.ignore_whitespace,
             ..DiffArgs::default()
+        }
+    }
+
+    /// The unchanged lines shown around each change of the text: one item's whole text,
+    /// as a requirement is read in full when reviewed; of several items, a few lines, as
+    /// `tyr diff`.
+    fn text_context(&self) -> usize {
+        match &self.item {
+            Some(_) => usize::MAX,
+            None => self.context.unwrap_or(Options::default().context),
         }
     }
 
@@ -392,6 +402,10 @@ fn item_lines(
         out.push(heading("Text"));
         let side = v.is_side_by_side(width);
         let width = (width as usize).max(20);
+        if v.rendered {
+            rendered_lines(out, changes, v, t, side, width);
+            return;
+        }
         for (n, h) in t.hunks.iter().enumerate() {
             if n > 0 {
                 out.push(Line::styled("⋯", dim()));
@@ -423,6 +437,96 @@ fn item_lines(
                             s.extend(spans(l.op, row));
                             out.push(Line::from(s));
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The text compared as rendered: Markdown styles kept, the diff's colours over them,
+/// each line wrapped to its column after comparing.
+fn rendered_lines(
+    out: &mut Vec<Line<'static>>,
+    changes: &mut Vec<u16>,
+    v: &DiffView,
+    t: &TextDiff,
+    side: bool,
+    width: usize,
+) {
+    let opts = Options {
+        context: v.text_context(),
+        ignore_whitespace: v.ignore_whitespace,
+    };
+    let hunks = mddiff::compare(&t.old, &t.new, &opts);
+    if hunks.is_empty() {
+        if !t.hunks.is_empty() {
+            // Wrapped, so that the key to press is never cut off.
+            let note = Line::styled(
+                "only the Markdown changed, not what it shows: press v for the plain text",
+                dim(),
+            );
+            out.extend(mddiff::wrap(&note, width));
+        }
+        return;
+    }
+    let col = (width.saturating_sub(3) / 2).max(6);
+    let text = col - 2;
+    for (n, h) in hunks.iter().enumerate() {
+        if n > 0 {
+            out.push(Line::styled("⋯", dim()));
+        }
+        let mut in_change = false;
+        for row in h {
+            if row.changed && !in_change {
+                changes.push(out.len() as u16);
+            }
+            in_change = row.changed;
+            let mark = |old: bool, first: bool| match (row.changed, old, first) {
+                (true, true, true) => Span::styled("- ", del()),
+                (true, false, true) => Span::styled("+ ", add()),
+                _ => Span::raw("  "),
+            };
+            if side {
+                let l = row.old.as_ref().map(|l| mddiff::wrap(l, text));
+                let r = row.new.as_ref().map(|l| mddiff::wrap(l, text));
+                let len = |s: &Option<Vec<Line<'static>>>| s.as_ref().map_or(0, Vec::len);
+                for i in 0..len(&l).max(len(&r)).max(1) {
+                    let mut s: Vec<Span<'static>> = Vec::new();
+                    for (k, cell) in [&l, &r].into_iter().enumerate() {
+                        if k == 1 {
+                            s.push(Span::styled(" │ ", dim()));
+                        }
+                        match cell {
+                            None => s.push(Span::raw(" ".repeat(col))),
+                            Some(rows) => {
+                                s.push(mark(k == 0, i == 0));
+                                let line = rows.get(i);
+                                let used = line.map_or(0, Line::width);
+                                if let Some(line) = line {
+                                    s.extend(line.spans.iter().cloned());
+                                }
+                                s.push(Span::raw(" ".repeat(text.saturating_sub(used))));
+                            }
+                        }
+                    }
+                    out.push(Line::from(s));
+                }
+            } else {
+                // Inline: an unchanged line once, else the old line over the new.
+                let shown: Vec<(bool, &Line<'static>)> = if row.changed {
+                    [(true, &row.old), (false, &row.new)]
+                        .into_iter()
+                        .filter_map(|(o, l)| l.as_ref().map(|l| (o, l)))
+                        .collect()
+                } else {
+                    row.new.iter().map(|l| (false, l)).collect()
+                };
+                for (old, line) in shown {
+                    for (i, r) in mddiff::wrap(line, width - 2).into_iter().enumerate() {
+                        let mut s = vec![mark(old, i == 0)];
+                        s.extend(r.spans);
+                        out.push(Line::from(s));
                     }
                 }
             }
