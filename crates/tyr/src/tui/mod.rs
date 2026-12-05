@@ -1199,7 +1199,9 @@ mod tests {
 
     /// <tyr-item id="2abd6bda-f7a9-422c-8905-c29219e70762" type="unittest">
     /// Rows, panes and keys at 80, 110 and 140 columns: keys never cut, titles cut with an
-    /// ellipsis, status and link type at the right edge giving way in narrow panes, the
+    /// ellipsis, list rows reading from the focused item (link type and arrow first, padded,
+    /// up and down, outgoing or not) with the status at the right edge giving way in
+    /// narrow panes, the
     /// item pane without the key twice or the long id, the file and short id heading the
     /// text with its scroll position, the footer ending in the help key at every width and
     /// hinting history only with version control, q and Esc going back before q quits,
@@ -1238,9 +1240,37 @@ mod tests {
             assert!(s.contains("asil: D"), "{s}");
         }
         let (_d, mut app) = example();
-        // Wide: the status and the link type at the right edge of the lists.
+        // Wide: a list row reads from the focused item, the link type and arrow first,
+        // padded so that the names line up, and the status at the right edge.
         let s = screen(&app, 200, 30);
-        assert!(s.contains("approved  ← refines"), "{s}");
+        let refines = s
+            .lines()
+            .find(|l| l.contains("refines  ← SW-BRK-1"))
+            .unwrap();
+        assert!(refines.contains("approved"), "{s}");
+        let verifies = s.lines().find(|l| l.contains("verifies ← ")).unwrap();
+        let col = |l: &str, p: &str| l[..l.find(p).unwrap()].chars().count();
+        assert_eq!(col(refines, "← SW-BRK-1"), col(verifies, "← "), "{s}");
+        assert!(
+            !s.contains("← refines") && !s.contains("→ satisfies"),
+            "{s}"
+        );
+        // Narrow: the status gives way, the link type and the key stay.
+        app.tree.visible = false;
+        let s = screen(&app, 120, 24);
+        let refines = s
+            .lines()
+            .find(|l| l.contains("refines  ← SW-BRK-1"))
+            .unwrap();
+        let row = &refines[refines.find("refines").unwrap()..];
+        assert!(row.contains('…') && !row.contains("approved"), "{s}");
+        app.tree.visible = true;
+        // An outgoing link on the downstream side: a link type with direction down,
+        // written in the focused note.
+        app.focus_key_for_test("224333b9");
+        assert!(app.up.is_empty());
+        assert!(screen(&app, 200, 30).contains("relates → SW-BRK-1"));
+        app.focus_key_for_test("SYS-BRK-1");
         // A pane too narrow for the title shows its start with an ellipsis.
         let s = screen(&app, 100, 24);
         assert!(s.contains('…'), "{s}");
@@ -1532,9 +1562,25 @@ mod tests {
             App::new(ws, Some("SW-BRK-1")).unwrap()
         };
         let mut app = open(tyr_core::api::Access::ReadWrite);
-        let s = screen(&app, 200, 30);
-        let up = s.lines().find(|l| l.contains("SYS-BRK-1")).unwrap();
-        assert!(up.contains("(suspect) → refines"), "{s}");
+        // The row reads from the focused item; the review word stands at the right edge,
+        // after the status.
+        let s = screen(&app, 260, 30);
+        let line = s
+            .lines()
+            .find(|l| l.contains("refines → SYS-BRK-1"))
+            .unwrap();
+        let up = &line[line.find("refines → SYS-BRK-1").unwrap()..];
+        let up = &up[..up.find('│').unwrap()];
+        let (status, suspect) = (up.find("approved").unwrap(), up.find("(suspect)").unwrap());
+        assert!(status < suspect, "{s}");
+        // A narrow pane drops the right edge before it would cut the key.
+        app.tree.visible = false;
+        for w in [90, 100, 110] {
+            let s = screen(&app, w, 30);
+            let line = s.lines().find(|l| l.contains("refines → ")).unwrap();
+            assert!(line.contains("refines → SYS-BRK-1"), "{w}: {s}");
+        }
+        app.tree.visible = true;
 
         // The quick filter: SW-BRK-1 and the latency test.
         app.handle_key(key(KeyCode::Char('f')));
@@ -2671,8 +2717,8 @@ mod tests {
                 "{s}"
             );
             // Active: downstream (▶); the upstream selection is still marked.
-            assert!(s.contains("› ↗ CUS-BRK-1"), "{s}");
-            assert!(s.contains("▶ SW-BRK-1"), "{s}");
+            assert!(s.contains("› satisfies → ↗ CUS-BRK-1"), "{s}");
+            assert!(s.contains("▶ refines  ← SW-BRK-1"), "{s}");
         }
         app.split = Split::Horizontal;
         let foot = footer(&app, 160, 36);
@@ -2729,10 +2775,9 @@ mod tests {
         assert!(app.up.iter().all(|e| !e.item.is_local() && e.outgoing));
         let shown = screen(&app, 240, 40);
         assert!(
-            shown.contains("↗ CUS-BRK-1 Braking on demand  [tyr/brake-"),
+            shown.contains("satisfies → ↗ CUS-BRK-1 Braking on demand  [tyr/brake-"),
             "{shown}"
         );
-        assert!(shown.contains("→ satisfies"), "{shown}");
         // A narrow pane still shows the mark and the key.
         assert!(screen(&app, 120, 40).contains("↗ CUS-BRK-1"));
 

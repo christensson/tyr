@@ -580,8 +580,11 @@ the focused item's prefix for a sibling, else after the prefix most items of the
 
 `tyr tui` shows the focused item between its upstream and downstream items, with its text in
 a pane below (or beside it: press `s`). Upstream and downstream follow each link type's
-`direction`. Every row starts with the item's key and title; its status and the link type
-stand at the right edge. `tyr tui ITEM` starts on an item; `tyr show ITEM --tui` does the
+`direction`. Every row shows the item's key and title, with its status at the right edge. In
+the two link lists a row reads from the focused item, as in `tyr show`: it starts with the
+link type and an arrow telling which item the link is written in, so `refines → SYS-BRK-1`
+means the focused item refines SYS-BRK-1, and `verifies ← Measures the time …` that the test
+verifies the focused item. `tyr tui ITEM` starts on an item; `tyr show ITEM --tui` does the
 same, and `tyr doc --tui --containing ITEM` starts on it in the Document perspective.
 
 The left pane shows one of six **perspectives**; the focused item, its links and every key

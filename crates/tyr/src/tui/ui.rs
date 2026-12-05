@@ -374,13 +374,35 @@ fn name_spans(
     spans
 }
 
-fn entry_line(app: &App, e: &Entry, width: usize) -> Line<'static> {
+/// The widest link type a list pads its type column to; a longer one pushes its item name
+/// further.
+const LINK_COLUMN: usize = 12;
+
+/// The width of the type column of a list of links.
+fn link_column(entries: &[Entry]) -> usize {
+    entries
+        .iter()
+        .map(|e| e.link.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(LINK_COLUMN)
+}
+
+/// A row of the upstream or downstream list. It reads from the focused item, as in
+/// `tyr show`: first the link type and an arrow telling which item the link is written in
+/// (→ the focused item, ← the other), so `refines → SYS-1` is "the focused item refines
+/// SYS-1" and `verifies ← T-1` "T-1 verifies it"; then the other item; at the right edge
+/// its status, the review word and the mark. `pad` is the list's type column width.
+fn entry_line(app: &App, e: &Entry, pad: usize, width: usize) -> Line<'static> {
     let sum = app.ws.summary_ref(e.item);
     let it = app.ws.item_ref(e.item);
     let snap = app.ws.snapshot();
     let world = snap.world();
     let faint = Style::new().fg(Color::DarkGray);
-    let mut left = Vec::new();
+    let arrow = if e.outgoing { "→" } else { "←" };
+    let link = format!("{:<pad$} {arrow} ", e.link);
+    let link_w = link.chars().count();
+    let mut left = vec![Span::styled(link, Style::new().fg(Color::Blue))];
     // An item of another project: marked first, where a narrow pane still shows it, and
     // named in full after the title.
     if sum.project.is_some() {
@@ -390,38 +412,47 @@ fn entry_line(app: &App, e: &Entry, width: usize) -> Line<'static> {
     if let Some(p) = &sum.project {
         left.push(Span::styled(format!("  [{p}]"), faint));
     }
-    // At the right edge: the status, then the link with an arrow showing which item it is
-    // written in (→ in the focused item, ← in the other).
-    let arrow = if e.outgoing { "→" } else { "←" };
-    let link = Span::styled(format!("{arrow} {}", e.link), Style::new().fg(Color::Blue));
-    // A link to review is marked before its type, in the words of `tyr show`.
+    // A link to review is marked after the item, in the words of `tyr show`.
     let review = e.review.map(|r| {
         let style = if r == "suspect" {
             Style::new().fg(Color::Yellow)
         } else {
             faint
         };
-        Span::styled(format!("({r}) "), style)
+        Span::styled(format!("({r})"), style)
     });
     let status = world
         .member(e.item.project)
         .and_then(|m| status_of(m.project, it));
-    // In a narrow pane the status gives way first, so that the link type stays.
+    // In a narrow pane the status gives way first, so that the review word stays.
     let mut right = Vec::new();
     if let Some(st) = status
         && width
-            >= chars(std::slice::from_ref(&link))
-                + review.as_ref().map_or(0, |r| r.content.chars().count())
+            >= link_w
+                + review.as_ref().map_or(0, |r| r.content.chars().count() + 1)
                 + st.chars().count()
                 + 24
     {
-        right.push(Span::styled(format!("{st}  "), faint));
+        right.push(Span::styled(st, faint));
     }
-    right.extend(review);
-    right.push(link);
+    if let Some(r) = review {
+        if !right.is_empty() {
+            right.push(Span::raw(" "));
+        }
+        right.push(r);
+    }
     if let Some(m) = mark_span(app, e.item) {
-        right.push(Span::raw(" "));
+        if !right.is_empty() {
+            right.push(Span::raw(" "));
+        }
         right.push(m);
+    }
+    // The right edge gives way entirely before the key is cut: the key comes after the
+    // link type here, so `row`'s own margin does not keep it whole.
+    let key_w = sum.key.as_deref().map_or(8, |k| k.chars().count())
+        + if sum.project.is_some() { 2 } else { 0 };
+    if width < link_w + key_w + 4 + chars(&right) {
+        right.clear();
     }
     row(left, right, width)
 }
@@ -464,9 +495,10 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
     }
     // Inside the border, after the selection mark.
     let width = (area.width as usize).saturating_sub(4);
+    let pad = link_column(entries);
     let items: Vec<ListItem> = entries
         .iter()
-        .map(|e| ListItem::new(entry_line(app, e, width)))
+        .map(|e| ListItem::new(entry_line(app, e, pad, width)))
         .collect();
     let list = List::new(items)
         .block(block(title, active))
@@ -2407,7 +2439,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  filters and the paths are this project's (other projects then show whole, or\n",
             "  not at all under a quick filter).\n",
             "  Upstream and downstream follow each link type's direction in the model.\n",
-            "  → means the link is written in this item, ← that it is written in the other.\n",
+            "  A row of the link lists reads from this item: the link type, then → when\n",
+            "  the link is written in this item, ← when in the other. refines → SYS-1:\n",
+            "  this item refines SYS-1; verifies ← T-1: T-1 verifies it.\n",
             "  The status shown beside an item is its field called status, when it has one.\n",
             "  With review: true on a link type, a link whose target changed since it was\n",
             "  reviewed is marked (suspect), one never reviewed (unreviewed): review it\n",
