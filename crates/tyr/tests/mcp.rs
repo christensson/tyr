@@ -1,3 +1,6 @@
+//! The MCP server: only in a build with it (feature `mcp`).
+#![cfg(feature = "mcp")]
+
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
