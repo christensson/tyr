@@ -44,6 +44,14 @@ pub fn example() -> Example {
     }
     let top = real_path(tmp.path());
     let root = top.join("brake");
+    // The copy is in no repository: without version control, unless a test sets it up.
+    let model = root.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    assert!(
+        text.contains("\nvcs: git\n"),
+        "the example no longer sets vcs: git"
+    );
+    std::fs::write(&model, text.replace("\nvcs: git\n", "\n")).unwrap();
     Example {
         _tmp: tmp,
         top,

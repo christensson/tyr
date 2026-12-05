@@ -733,12 +733,6 @@ mod tests {
         let p = root.as_path();
         let sys = "requirements/system/brake.md";
         let sw = "requirements/software/brake-sw.md";
-        edit(
-            p,
-            "tyr-model.yaml",
-            "version: 1\n",
-            "version: 1\nvcs: git\n",
-        );
         git(p, &["init", "-q"]);
         git(p, &["add", "-A"]);
         git(p, &["commit", "-qm", "First"]);
@@ -1106,12 +1100,6 @@ mod tests {
         let root = tmp.path().join("brake");
         let p = root.as_path();
         let sys = "requirements/system/brake.md";
-        edit(
-            p,
-            "tyr-model.yaml",
-            "version: 1\n",
-            "version: 1\nvcs: git\n",
-        );
         git(p, &["init", "-q"]);
         git(p, &["add", "-A"]);
         git(p, &["commit", "-qm", "First"]);
