@@ -13,7 +13,7 @@ use tyr_core::api::Workspace;
 use tyr_core::api::diff::{self, DiffArgs, DiffResult, ItemChange, ItemDiff, LinkChange, TextDiff};
 use tyr_core::diff::{Op, Options};
 
-use super::mddiff;
+use super::{mddiff, worddiff};
 
 use crate::difftext::{pieces, rows, version, wrap};
 
@@ -82,6 +82,8 @@ pub struct DiffView {
     pub side_by_side: Option<bool>,
     pub ignore_whitespace: bool,
     pub show: Parts,
+    /// The text compared by words, not lines.
+    pub words: bool,
     /// The text compared as rendered (Markdown), or as written: `App::rendered`.
     pub rendered: bool,
     pub scroll: u16,
@@ -106,6 +108,7 @@ impl DiffView {
             ignore_whitespace: false,
             show: Parts::default(),
             rendered: true,
+            words: false,
             scroll: 0,
             note: String::new(),
             loading: true,
@@ -402,8 +405,8 @@ fn item_lines(
         out.push(heading("Text"));
         let side = v.is_side_by_side(width);
         let width = (width as usize).max(20);
-        if v.rendered {
-            rendered_lines(out, changes, v, t, side, width);
+        if v.rendered || v.words {
+            styled_text(out, changes, v, t, side, width);
             return;
         }
         for (n, h) in t.hunks.iter().enumerate() {
@@ -444,9 +447,18 @@ fn item_lines(
     }
 }
 
-/// The text compared as rendered: Markdown styles kept, the diff's colours over them,
-/// each line wrapped to its column after comparing.
-fn rendered_lines(
+/// When only the Markdown changed and the text is rendered.
+const ONLY_MARKDOWN: &str =
+    "only the Markdown changed, not what it shows: press v for the plain text";
+/// When only line breaks or blanks changed and the text is compared by words.
+const ONLY_SPACING: &str = "only line breaks or spacing changed: press W to compare by lines";
+/// When the text is rendered and compared by words, and neither shows a change.
+const ONLY_WRITING: &str =
+    "only the Markdown or line breaks changed: press v for the plain text, W to compare by lines";
+
+/// The text compared as rendered, or by words, or both: in styled lines, each wrapped to
+/// its column after comparing.
+fn styled_text(
     out: &mut Vec<Line<'static>>,
     changes: &mut Vec<u16>,
     v: &DiffView,
@@ -458,20 +470,41 @@ fn rendered_lines(
         context: v.text_context(),
         ignore_whitespace: v.ignore_whitespace,
     };
-    let hunks = mddiff::compare(&t.old, &t.new, &opts);
+    let rendered = || mddiff::compare(&t.old, &t.new, &opts);
+    let hunks: Vec<Vec<worddiff::Row>> = if v.words {
+        worddiff::compare(&t.old, &t.new, v.rendered, opts.context)
+    } else {
+        rendered()
+            .into_iter()
+            .map(|h| {
+                h.into_iter()
+                    .map(|r| worddiff::Row {
+                        old: r.old.map(|l| vec![l]),
+                        new: r.new.map(|l| vec![l]),
+                        merged: None,
+                        changed: r.changed,
+                    })
+                    .collect()
+            })
+            .collect()
+    };
     if hunks.is_empty() {
         if !t.hunks.is_empty() {
+            let note = match (v.rendered, v.words) {
+                (true, false) => ONLY_MARKDOWN,
+                (true, true) if rendered().is_empty() => ONLY_WRITING,
+                _ => ONLY_SPACING,
+            };
             // Wrapped, so that the key to press is never cut off.
-            let note = Line::styled(
-                "only the Markdown changed, not what it shows: press v for the plain text",
-                dim(),
-            );
-            out.extend(mddiff::wrap(&note, width));
+            out.extend(mddiff::wrap(&Line::styled(note, dim()), width));
         }
         return;
     }
     let col = (width.saturating_sub(3) / 2).max(6);
     let text = col - 2;
+    let wrapped = |lines: &[Line<'static>], w: usize| -> Vec<Line<'static>> {
+        lines.iter().flat_map(|l| mddiff::wrap(l, w)).collect()
+    };
     for (n, h) in hunks.iter().enumerate() {
         if n > 0 {
             out.push(Line::styled("⋯", dim()));
@@ -482,14 +515,16 @@ fn rendered_lines(
                 changes.push(out.len() as u16);
             }
             in_change = row.changed;
-            let mark = |old: bool, first: bool| match (row.changed, old, first) {
-                (true, true, true) => Span::styled("- ", del()),
-                (true, false, true) => Span::styled("+ ", add()),
-                _ => Span::raw("  "),
+            let mark = |sign: &'static str, style: Style, first: bool| {
+                if row.changed && first {
+                    Span::styled(sign, style)
+                } else {
+                    Span::raw("  ")
+                }
             };
             if side {
-                let l = row.old.as_ref().map(|l| mddiff::wrap(l, text));
-                let r = row.new.as_ref().map(|l| mddiff::wrap(l, text));
+                let l = row.old.as_deref().map(|l| wrapped(l, text));
+                let r = row.new.as_deref().map(|l| wrapped(l, text));
                 let len = |s: &Option<Vec<Line<'static>>>| s.as_ref().map_or(0, Vec::len);
                 for i in 0..len(&l).max(len(&r)).max(1) {
                     let mut s: Vec<Span<'static>> = Vec::new();
@@ -500,7 +535,11 @@ fn rendered_lines(
                         match cell {
                             None => s.push(Span::raw(" ".repeat(col))),
                             Some(rows) => {
-                                s.push(mark(k == 0, i == 0));
+                                s.push(if k == 0 {
+                                    mark("- ", del(), i == 0)
+                                } else {
+                                    mark("+ ", add(), i == 0)
+                                });
                                 let line = rows.get(i);
                                 let used = line.map_or(0, Line::width);
                                 if let Some(line) = line {
@@ -513,18 +552,27 @@ fn rendered_lines(
                     out.push(Line::from(s));
                 }
             } else {
-                // Inline: an unchanged line once, else the old line over the new.
-                let shown: Vec<(bool, &Line<'static>)> = if row.changed {
-                    [(true, &row.old), (false, &row.new)]
-                        .into_iter()
-                        .filter_map(|(o, l)| l.as_ref().map(|l| (o, l)))
-                        .collect()
-                } else {
-                    row.new.iter().map(|l| (false, l)).collect()
-                };
-                for (old, line) in shown {
-                    for (i, r) in mddiff::wrap(line, width - 2).into_iter().enumerate() {
-                        let mut s = vec![mark(old, i == 0)];
+                // Inline: an unchanged paragraph once; a changed pair by words as one
+                // running text; else the old over the new.
+                let shown: Vec<(&'static str, Style, &[Line<'static>])> =
+                    match (&row.merged, row.changed) {
+                        (Some(m), _) => {
+                            vec![("~ ", Style::new().fg(Color::Yellow), m.as_slice())]
+                        }
+                        (None, true) => [("- ", del(), &row.old), ("+ ", add(), &row.new)]
+                            .into_iter()
+                            .filter_map(|(m, st, l)| l.as_deref().map(|l| (m, st, l)))
+                            .collect(),
+                        (None, false) => row
+                            .new
+                            .as_deref()
+                            .map(|l| ("  ", Style::new(), l))
+                            .into_iter()
+                            .collect(),
+                    };
+                for (sign, style, lines) in shown {
+                    for (i, r) in wrapped(lines, width - 2).into_iter().enumerate() {
+                        let mut s = vec![mark(sign, style, i == 0)];
                         s.extend(r.spans);
                         out.push(Line::from(s));
                     }

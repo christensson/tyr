@@ -1028,7 +1028,8 @@ pub struct DiffCli {
     pub summary: bool,
     /// Open the diff in the terminal UI's Log perspective: the log of the item, or of
     /// all items in the paths, with the versions compared selected in it, and the diff
-    /// beside it, side by side (inline with --style unified).
+    /// beside it, side by side (inline with --style unified, inline by words with --style
+    /// words).
     #[arg(long, conflicts_with = "exit_code")]
     pub tui: bool,
 }

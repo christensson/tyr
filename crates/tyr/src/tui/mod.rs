@@ -12,6 +12,7 @@ pub mod review;
 pub mod tree;
 pub mod ui;
 pub mod view;
+pub mod worddiff;
 
 use anyhow::Result;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
@@ -237,6 +238,15 @@ mod tests {
         for name in ["brake", "brake-customer-reqs"] {
             copy_dir(&examples.join(name), &tmp.path().join(name));
         }
+        // The copy is in no repository: without version control, unless a test sets it
+        // up (`with_history`).
+        let model = tmp.path().join("brake/tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        assert!(
+            text.contains("\nvcs: git\n"),
+            "the example no longer sets vcs: git"
+        );
+        std::fs::write(&model, text.replace("\nvcs: git\n", "\n")).unwrap();
         let d = Example {
             root: tmp.path().join("brake"),
             _tmp: tmp,
@@ -812,6 +822,101 @@ mod tests {
         press(&mut app, KeyCode::Char('v'));
         let s = screen(&app, 180, 40);
         assert!(s.contains("+ The brake controller __shall__"), "{s}");
+    }
+
+    /// <tyr-item id="293f715b-19b6-4526-926a-db11901faef1" type="unittest">
+    /// The Log's diff compared by words: W from any pane, the title saying so; side by
+    /// side the removed words marked left and the added right; inline one running text
+    /// with the removed words struck through; n to the change; a paragraph only re-wrapped
+    /// is no change, said with the key to compare by lines; the choice kept for the next
+    /// diff.
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// </tyr-item>
+    #[test]
+    fn diff_words_in_log() {
+        use ratatui::style::Modifier;
+        let Some((d, mut app)) = with_history() else {
+            return;
+        };
+        let styled = |app: &App, m: Modifier| -> Vec<String> {
+            super::diff::lines(diff_of(app), 150)
+                .lines
+                .iter()
+                .flat_map(|l| l.spans.iter())
+                .filter(|sp| sp.style.add_modifier.contains(m))
+                .map(|sp| sp.content.trim().to_string())
+                .collect()
+        };
+
+        // By lines to start with; W in the log pane compares by words.
+        press(&mut app, KeyCode::Char('d'));
+        assert!(screen(&app, 180, 40).contains("lines (W)"));
+        assert_eq!(hist(&app).pane, super::log::Pane::Log);
+        press(&mut app, KeyCode::Char('W'));
+        assert!(diff_of(&app).words);
+        assert!(app.status.contains("compared by words"), "{}", app.status);
+        let s = screen(&app, 180, 40);
+        assert!(s.contains("side by side (s)  words (W)"), "{s}");
+        assert_eq!(styled(&app, Modifier::REVERSED), ["as soon as", "once"]);
+
+        // Inline: one running text, the removed words struck through.
+        press(&mut app, KeyCode::Char('s'));
+        let s = screen(&app, 180, 40);
+        assert!(s.contains("inline (s)  words (W)"), "{s}");
+        assert!(
+            s.contains("~ The brake controller shall apply the brakes as soon as once the"),
+            "{s}"
+        );
+        assert_eq!(styled(&app, Modifier::CROSSED_OUT), ["as soon as"]);
+        screen(&app, 90, 10);
+        press(&mut app, KeyCode::Char('n'));
+        assert!(diff_of(&app).scroll > 0);
+        assert!(screen(&app, 90, 10).contains("~ The brake controller"));
+
+        // Back to lines, and to words again.
+        press(&mut app, KeyCode::Char('W'));
+        assert!(screen(&app, 180, 40).contains("lines (W)"));
+        assert_eq!(app.status, "compared by lines");
+        press(&mut app, KeyCode::Char('W'));
+        press(&mut app, KeyCode::Esc);
+
+        // A paragraph only re-wrapped: no word changed, plain or rendered.
+        let file = d.path().join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(
+            &file,
+            text.replacen("switch on the brake light", "switch on\nthe brake light", 1),
+        )
+        .unwrap();
+        app.reload().unwrap();
+        app.focus_key_for_test("SYS-BRK-2");
+        press(&mut app, KeyCode::Char('d'));
+        // The choice is kept for the next diff.
+        assert!(diff_of(&app).words);
+        let s = screen(&app, 180, 40);
+        assert!(
+            s.contains("only the Markdown or line breaks changed: press v for the plain text, W"),
+            "{s}"
+        );
+        // Narrow, the title keeps the choices and drops the versions.
+        let s = screen(&app, 100, 30);
+        assert!(s.contains("words (W)  rendered (v)"), "{s}");
+        press(&mut app, KeyCode::Char('v'));
+        let s = screen(&app, 180, 40);
+        assert!(
+            s.contains("modified  SYS-BRK-2") && s.contains("plain (v)"),
+            "{s}"
+        );
+        assert!(
+            s.contains("only line breaks or spacing changed: press W to compare by lines"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Char('W'));
+        let s = screen(&app, 180, 40);
+        assert!(
+            s.contains("- The brake controller **shall** switch on the brake"),
+            "{s}"
+        );
     }
 
     /// <tyr-item id="832fe3dc-597e-467f-bb55-8b7b186710a0" type="unittest">

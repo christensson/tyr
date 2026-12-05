@@ -56,12 +56,12 @@ pub fn compare(old: &str, new: &str, opts: &Options) -> Vec<Vec<Row>> {
 }
 
 /// The text of a line, without its styles.
-fn plain(l: &Line) -> String {
+pub(super) fn plain(l: &Line) -> String {
     l.spans.iter().map(|s| s.content.as_ref()).collect()
 }
 
 /// The diff's colour for a removed or an added line.
-fn colour(op: Op) -> Option<Color> {
+pub(super) fn colour(op: Op) -> Option<Color> {
     match op {
         Op::Equal => None,
         Op::Delete => Some(Color::Red),
@@ -69,33 +69,18 @@ fn colour(op: Op) -> Option<Color> {
     }
 }
 
-/// Line `src` as removed or added: its Markdown modifiers kept, the diff's colour as its
-/// foreground, and the changed words of `pieces` reversed.
-fn marked(src: &Line<'static>, pieces: &[(bool, String)], op: Op) -> Line<'static> {
-    let chars: Vec<(Style, char)> = src
-        .spans
+/// A line's characters, each with its style.
+pub(super) fn chars(line: &Line<'static>) -> Vec<(Style, char)> {
+    line.spans
         .iter()
         .flat_map(|s| s.content.chars().map(move |c| (s.style, c)))
-        .collect();
-    // Which characters changed; when the pieces do not spell the line, none are marked.
-    let spelt: String = pieces.iter().map(|(_, t)| t.as_str()).collect();
-    let flags: Vec<bool> = if spelt.chars().eq(chars.iter().map(|(_, c)| *c)) {
-        pieces
-            .iter()
-            .flat_map(|(changed, t)| t.chars().map(move |_| *changed))
-            .collect()
-    } else {
-        vec![false; chars.len()]
-    };
+        .collect()
+}
+
+/// Styled characters as one line, runs of one style in one span.
+pub(super) fn line_of(chars: impl IntoIterator<Item = (Style, char)>) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = Vec::new();
-    for (k, (style, c)) in chars.into_iter().enumerate() {
-        let mut st = style;
-        if let Some(fg) = colour(op) {
-            st = st.fg(fg);
-        }
-        if flags[k] {
-            st = st.add_modifier(Modifier::REVERSED);
-        }
+    for (st, c) in chars {
         match spans.last_mut() {
             Some(s) if s.style == st => s.content.to_mut().push(c),
             _ => spans.push(Span::styled(c.to_string(), st)),
@@ -104,8 +89,43 @@ fn marked(src: &Line<'static>, pieces: &[(bool, String)], op: Op) -> Line<'stati
     Line::from(spans)
 }
 
+/// Characters as removed or added: their Markdown modifiers kept, the diff's colour as
+/// their foreground, and those flagged reversed.
+pub(super) fn restyle(chars: &[(Style, char)], flags: &[bool], op: Op) -> Vec<(Style, char)> {
+    chars
+        .iter()
+        .enumerate()
+        .map(|(k, &(style, c))| {
+            let mut st = style;
+            if let Some(fg) = colour(op) {
+                st = st.fg(fg);
+            }
+            if flags.get(k).copied().unwrap_or(false) {
+                st = st.add_modifier(Modifier::REVERSED);
+            }
+            (st, c)
+        })
+        .collect()
+}
+
+/// Line `src` as removed or added, the changed words of `pieces` reversed.
+fn marked(src: &Line<'static>, pieces: &[(bool, String)], op: Op) -> Line<'static> {
+    let chars = chars(src);
+    // Which characters changed; when the pieces do not spell the line, none are marked.
+    let spelt: String = pieces.iter().map(|(_, t)| t.as_str()).collect();
+    let flags: Vec<bool> = if spelt.chars().eq(chars.iter().map(|(_, c)| *c)) {
+        pieces
+            .iter()
+            .flat_map(|(changed, t)| t.chars().map(move |_| *changed))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    line_of(restyle(&chars, &flags, op))
+}
+
 /// What starts the rows after the first when `line` is wrapped: its indent and quote bar,
-/// with a list bullet or number turned into blanks.
+/// with a list bullet or number (rendered, or as written) turned into blanks.
 fn continuation(line: &Line<'static>) -> Vec<Span<'static>> {
     let text = plain(line);
     let mut keep = 0;
@@ -124,7 +144,7 @@ fn continuation(line: &Line<'static>) -> Vec<Span<'static>> {
     // A bullet, a task box or a number, and the blank after it.
     let rest: String = chars.clone().collect();
     let marker = rest.split(' ').next().unwrap_or("");
-    let is_marker = ["•", "◦", "▪", "☐", "☑"].contains(&marker)
+    let is_marker = ["•", "◦", "▪", "☐", "☑", "-", "*", "+"].contains(&marker)
         || (marker.len() > 1
             && marker.ends_with(['.', ')'])
             && marker[..marker.len() - 1]

@@ -1502,8 +1502,9 @@ fn draw_diff(f: &mut Frame, app: &App, v: &DiffView, area: Rect, active: bool) {
     }
     title.push(Span::styled(
         format!(
-            "{} (s)  {} (v) ",
+            "{} (s)  {} (W)  {} (v) ",
             if side { "side by side" } else { "inline" },
+            if v.words { "words" } else { "lines" },
             if v.rendered { "rendered" } else { "plain" }
         ),
         Style::new().fg(Color::DarkGray),
@@ -1528,6 +1529,12 @@ fn draw_diff(f: &mut Frame, app: &App, v: &DiffView, area: Rect, active: bool) {
             format!("hidden: {} ", hidden.join(", ")),
             Style::new().fg(Color::Yellow),
         ));
+    }
+    // Too narrow for all of it: the choices the user made stay, the versions give way
+    // (the diff's first line names them, and the commit pane the commit).
+    let wide: usize = title.iter().map(Span::width).sum();
+    if wide > inner.width as usize {
+        title[0] = Span::raw(" Diff  ");
     }
     let b = block(Line::from(title), active);
     let drawn = diff::lines(v, inner.width);
@@ -1591,7 +1598,8 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("t", log),
                 ("tab", if app.tree.visible { "log" } else { "commit" }),
                 ("esc", esc),
-                // Its state is in the title: the hint can give way first.
+                // Their state is in the title: these hints can give way first.
+                ("W", if h.diff.words { "lines" } else { "words" }),
                 ("v", if app.rendered { "plain" } else { "rendered" }),
             ],
         };
@@ -2023,6 +2031,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  v             the text rendered (Markdown) or plain, as in the item pane,\n",
             "                from any pane\n",
             "  n p           next / previous change\n",
+            "  W             the text by words or by lines, from any pane: by words, a\n",
+            "                paragraph only re-wrapped (as written) is unchanged, and inline\n",
+            "                is one running text, the removed words struck through\n",
             "  w             ignore changes in whitespace only\n",
             "  f l x         hide or show fields, links, text, from any pane\n",
             "  t             hide or show the log (as the tree elsewhere)\n",

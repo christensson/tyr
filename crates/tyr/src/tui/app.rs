@@ -969,6 +969,7 @@ impl App {
             diff.side_by_side = old.diff.side_by_side;
             diff.show = old.diff.show;
             diff.ignore_whitespace = old.diff.ignore_whitespace;
+            diff.words = old.diff.words;
         }
         let from = match (&self.hist, self.perspective) {
             (Some(h), Perspective::Log) => h.from,
@@ -1249,6 +1250,18 @@ impl App {
                     "text: rendered"
                 } else {
                     "text: plain"
+                }
+                .into();
+                return Some(Action::None);
+            }
+            // Compared by words or by lines, in either layout.
+            KeyCode::Char('W') => {
+                h.diff.words = !h.diff.words;
+                h.diff.scroll = 0;
+                self.status = if h.diff.words {
+                    "compared by words"
+                } else {
+                    "compared by lines"
                 }
                 .into();
                 return Some(Action::None);

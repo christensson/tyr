@@ -648,6 +648,7 @@ fn log_tui(
         Some(DiffStyle::SideBySide) => Some(true),
         Some(DiffStyle::Unified | DiffStyle::Words) => Some(false),
     };
+    v.words = opts.style == Some(DiffStyle::Words);
     if !opts.only.is_empty() {
         let has = |p: &str| opts.only.iter().any(|o| o == p);
         v.show = Parts {
