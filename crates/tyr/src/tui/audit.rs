@@ -109,7 +109,7 @@ impl Audit {
             let upstream = if c.incoming { !up } else { up };
             let what = format!(
                 "{} {} {}",
-                c.link,
+                c.links_text(),
                 if c.incoming { "from" } else { "to" },
                 c.other_types.join("|")
             );

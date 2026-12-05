@@ -6,17 +6,18 @@ description: Write and maintain requirements with tyr (the tyr MCP tools or the 
 # Working with requirements in tyr
 
 tyr keeps requirements as `<tyr-item>` nodes in Markdown (and source comments), checked
-against `tyr-model.yaml`. Items and documents go through the tools, never hand edits. The
-model is the exception: no tool writes `tyr-model.yaml`, you edit it as a file and check
-it with `tyr_model`. An MCP server serves one project; for a second one (a library beside
-it) use its own server or the command line (`tyr -C ../regs init`, `tyr -C ../regs create
-…`). `tyr guide` prints this text.
+against `tyr-model.yaml`. Everything goes through the tools, never hand edits, the model
+too: `tyr_model {raw: true}` shows the file as written, `tyr_edit_model {replace, with}`
+changes it and writes it only when it is valid (every problem is reported at once).
+One MCP server serves a project and the projects it links into: tools take `project`
+(see "A separate project" below). `tyr guide` prints this text.
 
 ## Order of work
 
 1. `tyr_model`: learn the item types, fields, link types and coverage rules. Without a
-   project: `tyr_init`, then edit `tyr-model.yaml` with `tyr_model {schema: true}` as the
-   reference, and `tyr_model` again until it loads.
+   project: `tyr_init`, then change the starter with `tyr_edit_model`, with
+   `tyr_model {schema: true}` as the reference. `{check: true}` validates a change without
+   writing it.
 2. Look before writing: `tyr_list` with `count`, `group_by` or `select` (see below);
    `tyr_doc {file}` for a document's outline with its prose.
 3. Write: `tyr_create` (several at once with `items`), `tyr_set`, `tyr_link`,
@@ -34,21 +35,28 @@ it) use its own server or the command line (`tyr -C ../regs init`, `tyr -C ../re
   prefix (`STK-\d+`) may be left out altogether.
 - **Rationale and source** as fields, not prose, when you will want to list them.
 - **Rules of one name**: several link rules may share a name (`refines` from each level
-  to the one above). What may be linked is their union, but `require_outgoing` and
-  `require_incoming` count only links that match their own rule. So give one rule per
-  source type listing every allowed target in `to`, and put a coverage requirement on the
-  rule whose `from` and `to` it is about.
+  to the one above). What may be linked is their union, and a coverage requirement counts
+  a link of its name under any of them. Put the requirement on the rule whose items need
+  the link (its `to` for `require_incoming`, its `from` for `require_outgoing`). Rules of
+  one name must agree on `review` (a link's fingerprint goes by its name); tyr refuses the
+  model otherwise.
 - **Regulations: a type, a field or a link?** Put the regulations and their clauses in a
   library project (`regulation` and `reg_req` types). Your own requirement that answers a
   clause links to it (`complies_with`), and its `source` field names the stakeholder.
   A `regulatory: true` field instead loses the trace to the clause.
 - **Coverage**: `require_incoming` on a link rule says every target needs such a link.
   While a level is still unwritten use `warn`, not `false`: `tyr_stats` keeps counting it
-  and `check` passes. Switch to `true` when the level is done.
+  and `check` passes. Switch to `true` when the level is done. When either of two links
+  will do, list them: `require_outgoing: {any_of: [satisfies, complies_with], severity:
+  warn}`. On a library's type (`to: 'regs:obligation'`, `require_incoming: warn`), an
+  obligation added to the library and taken on by nothing is reported by `check`.
 - **A separate project** for what has its own owner and life: regulations, standards, a
   customer's specification, a platform shared by products. Give it an `id`, list it under
-  `externals` with a `path`, and link to it as `<id>:<type>` in a rule's `to`. Its items
-  are read-only from here; `tyr_list {project}` reads them.
+  `externals` with a `path`, and link to it as `<id>:<type>` in a rule's `to`.
+  `tyr_list {project}` reads its items as seen from here. Every other tool takes `project`
+  too and runs in that project with its own model: `tyr_init {project}` starts it,
+  `tyr_create {project, ...}` writes into it, when the server was started with
+  `--write-externals` (on the command line: `tyr --project ID ...`).
 
 ## Writing a requirement
 
@@ -70,9 +78,11 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 | How many musts per stakeholder? | `tyr_list {query: 'type == "stk_req"', group_by: ["stakeholder", "priority"]}` |
 | Which requirements have no test? | `tyr_list {query: 'type == "sw_req" && !linked_from("verifies")', select: ["key", "title"]}` |
 | Which regulation clauses does nothing take on? | `tyr_list {project: "acme/regs", query: '!linked_from("complies_with")', select: ["key"]}` |
+| What takes on this clause, and what links to these items? | `tyr_list {query: 'related("REG-EU-4")', select: ["key"]}`; `select: ["key", "linked_from"]` |
 | Is anything left? | `tyr_list {query: …, count: true}` |
 | One item in full, with its links | `tyr_show {item}` |
-| Coverage per rule | `tyr_stats` |
+| Coverage per rule | `tyr_stats {uncovered: false}` (numbers only) |
+| What does check report, in short? | `tyr_check {summary: true}` (counts per code, three examples each) |
 
 Create related items in one `tyr_create {type, file, items: [...]}` call: later items may
 link to earlier ones by key, and keys count up in order.
@@ -88,6 +98,9 @@ the project that links to it.
 ## Documents
 
 A document is a Markdown file: a `#` title, an introduction, `##` sections, the items
-under them. `tyr_create {file, …}` appends, `{after|before: KEY}` places next to an item.
-`tyr_edit_doc {file, add, after|before}` writes headings and prose between items,
-`{replace, with}` changes prose outside items.
+under them. Write a new one in one call:
+`tyr_create {type, file, doc_title, intro, items: [{title, heading: "Comfort", …}, {title, …}]}`
+writes the title, the introduction, each `heading` before its item, and the items in order.
+`{after|before: KEY}` places next to an item. For the prose afterwards,
+`tyr_edit_doc {file, edits: [{replace, with}, {add, after: KEY}, …]}` makes several changes
+in one call, all or nothing.

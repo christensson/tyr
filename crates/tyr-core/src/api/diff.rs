@@ -78,6 +78,10 @@ pub struct DiffArgs {
     /// Ignore changes in whitespace only, such as a paragraph wrapped differently.
     #[serde(default)]
     pub ignore_whitespace: bool,
+    /// One row per item: what changed, the names of the changed fields, the links, and
+    /// whether the text changed, without values and text. For many items at once.
+    #[serde(default)]
+    pub summary: bool,
 }
 
 /// One of the two versions compared.
@@ -192,6 +196,9 @@ pub struct ItemDiff {
     pub links: Vec<LinkDiff>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<TextDiff>,
+    /// With `summary`: the text changed (its diff is left out).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_changed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -346,7 +353,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     };
     let working_tree = matches!(at.1, At::WorkingTree);
     let single = args.item.is_some();
-    let items = item_diffs(ws, &before, &now, &ids, &sel, &opts, working_tree, single);
+    let mut items = item_diffs(ws, &before, &now, &ids, &sel, &opts, working_tree, single);
 
     let mut last_change = None;
     // Only when everything was compared: otherwise there may be changes not looked at.
@@ -363,6 +370,15 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                 .item_history(&it.file, id, 1)
                 .ok()
                 .and_then(|c| c.into_iter().next());
+        }
+    }
+    if args.summary {
+        for d in &mut items {
+            for f in &mut d.fields {
+                f.old = None;
+                f.new = None;
+            }
+            d.text_changed = d.text.take().is_some();
         }
     }
     Ok(DiffResult {
@@ -474,6 +490,7 @@ fn unchanged(item: ItemSummary) -> ItemDiff {
         fields: Vec::new(),
         links: Vec::new(),
         text: None,
+        text_changed: false,
     }
 }
 
@@ -897,6 +914,34 @@ mod tests {
         .unwrap();
         assert_eq!(r.items.len(), 2);
         assert_eq!(r.scope, ["requirements/system/"]);
+        // In summary: field names without values, and only whether the text changed.
+        let full = run(DiffArgs {
+            commit: second(),
+            ..DiffArgs::default()
+        })
+        .unwrap();
+        let brief = run(DiffArgs {
+            commit: second(),
+            summary: true,
+            ..DiffArgs::default()
+        })
+        .unwrap();
+        assert_eq!(full.items.len(), brief.items.len());
+        for (f, b) in full.items.iter().zip(&brief.items) {
+            assert_eq!(
+                (f.item.id.as_str(), f.change),
+                (b.item.id.as_str(), b.change)
+            );
+            let names = |d: &ItemDiff| d.fields.iter().map(|x| x.name.clone()).collect::<Vec<_>>();
+            assert_eq!(names(f), names(b));
+            assert!(b.fields.iter().all(|x| x.old.is_none() && x.new.is_none()));
+            assert_eq!(f.links.len(), b.links.len());
+            assert_eq!((b.text.is_none(), b.text_changed), (true, f.text.is_some()));
+        }
+        assert!(
+            serde_json::to_string(&brief).unwrap().len()
+                < serde_json::to_string(&full).unwrap().len()
+        );
 
         // An item that is gone is found in the versions, by key, id or id prefix.
         for reference in [

@@ -2,9 +2,11 @@ You are a requirements engineer. Our company is going to build a mid-size agricu
 tractor, for the EU market first and other markets later. A colleague has set up two tyr
 projects (tyr is a plain-text requirements management tool):
 
-- ./tractor: the product's requirements. MCP server `tyr-tractor`.
+- ./tractor: the product's requirements.
 - ./regulations: a library of regulations and standards and the obligations in them, which
-  the tractor project links into. MCP server `tyr-regulations`.
+  the tractor project links into.
+
+One MCP server, `tyr`, opened on ./tractor, serves both.
 
 Each has a tyr-model.yaml and one or two sample items per type. Learn tyr from the MCP
 tools (and, if you must, `tyr --help`). Do not look for tyr's source code or documentation

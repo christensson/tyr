@@ -306,6 +306,30 @@ impl Text for CheckResult {
                 d.file, d.line, d.col, d.message
             ));
         }
+        for c in self.summary.iter().flatten() {
+            let sev = match c.severity {
+                Severity::Error => s.err(&format!("error[{}]", c.code)),
+                Severity::Warning => s.warn(&format!("warning[{}]", c.code)),
+            };
+            out.push_str(&format!("{sev}: {}\n", c.count));
+            for d in &c.examples {
+                let item = d
+                    .item
+                    .as_deref()
+                    .map(|k| format!("{k}: "))
+                    .unwrap_or_default();
+                out.push_str(&format!(
+                    "  {}:{}:{}: {item}{}\n",
+                    d.file, d.line, d.col, d.message
+                ));
+            }
+            if c.count > c.examples.len() {
+                out.push_str(&format!(
+                    "  {}\n",
+                    s.dim(&format!("and {} more", c.count - c.examples.len()))
+                ));
+            }
+        }
         let status = if self.errors == 0 {
             s.ok("ok")
         } else {
@@ -393,7 +417,17 @@ impl Text for DocResult {
 
 impl Text for EditDocResult {
     fn text(&self, _s: &Styles) -> String {
-        if self.changed {
+        if let Some(n) = self.edits {
+            if self.files.is_empty() {
+                format!("unchanged ({n} edit{})\n", plural(n))
+            } else {
+                format!(
+                    "changed: {} ({n} edit{})\n",
+                    self.files.join(", "),
+                    plural(n)
+                )
+            }
+        } else if self.changed {
             format!("changed: {}\n", self.file)
         } else {
             format!("unchanged: {}\n", self.file)
@@ -409,6 +443,26 @@ impl Text for DeleteResult {
             String::new()
         };
         format!("deleted: {}\n{removed}", self.deleted.one_line(s))
+    }
+}
+
+impl Text for tyr_core::api::edit_model::EditModelResult {
+    fn text(&self, _s: &Styles) -> String {
+        let what = if self.written {
+            "changed"
+        } else if self.changed {
+            "valid, not written"
+        } else {
+            "unchanged, valid"
+        };
+        let mut msg = format!(
+            "{what}: {} ({} item types, {} link rules)\n",
+            self.path, self.item_types, self.link_rules
+        );
+        if let Some(h) = &self.hint {
+            msg.push_str(&format!("{h}\n"));
+        }
+        msg
     }
 }
 
@@ -448,6 +502,14 @@ impl Text for SetResult {
         }
         if self.text_changed {
             out.push_str("  text changed\n");
+            for l in &self.lines {
+                let line = if l.starts_with('-') {
+                    s.err(l)
+                } else {
+                    s.ok(l)
+                };
+                out.push_str(&format!("    {line}\n"));
+            }
         }
         out
     }

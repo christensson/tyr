@@ -12,6 +12,7 @@ pub mod create;
 pub mod delete;
 pub mod diff;
 pub mod document;
+pub mod edit_model;
 pub mod history;
 pub mod init;
 pub mod link;
@@ -510,4 +511,31 @@ pub fn split_field(s: &str) -> Result<(String, String)> {
         Some((k, v)) if !k.trim().is_empty() => Ok((k.trim().to_string(), v.to_string())),
         _ => bail!(InvalidInput, "expected name=value, got '{s}'"),
     }
+}
+
+/// Field values as `name=value` strings or as an object (`{"name": value}`): the one shape
+/// of every operation's `fields` argument.
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+pub(crate) enum FieldsArg {
+    Pairs(Vec<String>),
+    Object(std::collections::BTreeMap<String, serde_json::Value>),
+}
+
+/// Read a `fields` argument as `name=value` strings.
+pub(crate) fn pairs_or_object<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<String>, D::Error> {
+    use serde::Deserialize;
+    Ok(match FieldsArg::deserialize(d)? {
+        FieldsArg::Pairs(p) => p,
+        FieldsArg::Object(o) => o
+            .into_iter()
+            .map(|(k, v)| match v {
+                serde_json::Value::Null => format!("{k}="),
+                v => format!("{k}={}", crate::graph::value_text(&v)),
+            })
+            .collect(),
+    })
 }

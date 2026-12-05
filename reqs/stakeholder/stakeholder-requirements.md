@@ -48,7 +48,7 @@ As a developer, I need to write items in Markdown documents and in source-code c
 
 ### Consistency and coverage checks
 
-As a quality engineer, I need the tool to check every item against the model and report missing traces, so that gaps are found before a release and can be gated in CI.
+As a quality engineer, I need the tool to check every item against the model and report missing traces, counting a trace that any of several link types gives when the model says so, so that gaps are found before a release and can be gated in CI.
 
 ```xml tyr
 <tyr-field name="key">STK-4</tyr-field>
@@ -256,7 +256,7 @@ As a requirements engineer, I need to retire an item while keeping its text, key
 
 ### Links across projects
 
-As a requirements engineer, I need items in one tyr project to link to items governed in another tyr project with its own model, in the same repository or in another one cloned wherever each user or agent keeps it, so that a supplier's requirements trace to the customer's without copying them, and several checkouts can be worked on at once.
+As a requirements engineer, I need items in one tyr project to link to items governed in another tyr project with its own model, in the same repository or in another one cloned wherever each user or agent keeps it, so that a supplier's requirements trace to the customer's without copying them, and several checkouts can be worked on at once. One session, by command line or through an assistant, shall be able to maintain a project and the projects it links into, each against its own model.
 
 ```xml tyr
 <tyr-field name="key">STK-20</tyr-field>

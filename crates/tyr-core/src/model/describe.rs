@@ -103,16 +103,24 @@ impl Model {
                 "target downstream"
             }];
             use crate::diagnostic::Severity::{Error, Warning};
-            match l.require_incoming {
-                Some(Error) => flags.push("incoming required"),
-                Some(Warning) => flags.push("incoming wanted (warn)"),
-                None => {}
+            let mut owned: Vec<String> = Vec::new();
+            for (dir, req, others) in [
+                ("incoming", l.require_incoming, &l.incoming_any_of),
+                ("outgoing", l.require_outgoing, &l.outgoing_any_of),
+            ] {
+                let what = match req {
+                    Some(Error) => "required",
+                    Some(Warning) => "wanted (warn)",
+                    None => continue,
+                };
+                let also = if others.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (or {})", others.join(" or "))
+                };
+                owned.push(format!("{dir}{also} {what}"));
             }
-            match l.require_outgoing {
-                Some(Error) => flags.push("outgoing required"),
-                Some(Warning) => flags.push("outgoing wanted (warn)"),
-                None => {}
-            }
+            flags.extend(owned.iter().map(String::as_str));
             if l.review {
                 flags.push("reviewed");
             }
@@ -154,7 +162,80 @@ impl Model {
         s
     }
 
+    /// The model as JSON, without what goes without saying: keys at their default (`required:
+    /// false`, `review: false`, an empty `paths`) are left out, and built-in file types that
+    /// no item type uses are named in `other_files` only. An answer sized to the question.
     pub fn to_json(&self) -> Value {
+        let mut v = self.full_json();
+        let used = |name: &str| {
+            self.items
+                .iter()
+                .any(|i| i.files.is_empty() || i.files.iter().any(|f| f == name))
+        };
+        if let Some(files) = v["files"].as_array_mut() {
+            let mut other = Vec::new();
+            files.retain(|f| {
+                let name = f["name"].as_str().unwrap_or_default();
+                let keep = used(name);
+                if !keep {
+                    other.push(json!(name));
+                }
+                keep
+            });
+            v["other_files"] = Value::Array(other);
+        }
+        let drop = |o: &mut serde_json::Map<String, Value>, defaults: &[(&str, Value)]| {
+            for (k, d) in defaults {
+                if o.get(*k) == Some(d) {
+                    o.remove(*k);
+                }
+            }
+        };
+        for i in v["items"].as_array_mut().into_iter().flatten() {
+            let o = i.as_object_mut().unwrap();
+            drop(
+                o,
+                &[
+                    ("title", Value::Null),
+                    ("template", Value::Null),
+                    ("paths", json!([])),
+                ],
+            );
+            for f in o
+                .get_mut("fields")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                drop(
+                    f.as_object_mut().unwrap(),
+                    &[
+                        ("required", json!(false)),
+                        ("unique", json!(false)),
+                        ("show", json!(false)),
+                        ("suspect", json!(true)),
+                    ],
+                );
+            }
+        }
+        for l in v["links"].as_array_mut().into_iter().flatten() {
+            drop(
+                l.as_object_mut().unwrap(),
+                &[
+                    ("require_incoming", json!(false)),
+                    ("require_outgoing", json!(false)),
+                    ("review", json!(false)),
+                    ("direction", json!("up")),
+                ],
+            );
+        }
+        if let Some(o) = v.as_object_mut() {
+            drop(o, &[("externals", json!([])), ("other_files", json!([]))]);
+        }
+        v
+    }
+
+    fn full_json(&self) -> Value {
         json!({
             "id": self.id,
             "externals": self.externals.iter().map(|e| json!({
@@ -162,7 +243,7 @@ impl Model {
             })).collect::<Vec<_>>(),
             "name": self.name,
             "root": self.root.to_string_lossy(),
-            "vcs": self.vcs.map(|v| v.name()),
+            "vcs": self.vcs.map_or("none", |v| v.name()),
             "files": self.files.iter().map(|f| {
                 let mut v = json!({
                     "name": f.name, "syntax": f.format.name(), "extensions": f.extensions,
@@ -211,16 +292,29 @@ impl Model {
                 "from": l.from,
                 "to": l.to,
                 "direction": if l.direction == Direction::Up { "up" } else { "down" },
-                "require_incoming": requirement_json(l.require_incoming),
-                "require_outgoing": requirement_json(l.require_outgoing),
+                "require_incoming": requirement_json(&l.name, l.require_incoming, &l.incoming_any_of),
+                "require_outgoing": requirement_json(&l.name, l.require_outgoing, &l.outgoing_any_of),
                 "review": l.review,
             })).collect::<Vec<_>>(),
         })
     }
 }
 
-/// `true`, `false` or `"warn"`, as the model file writes it.
-fn requirement_json(r: Option<crate::diagnostic::Severity>) -> serde_json::Value {
+/// `true`, `false`, `"warn"` or `{any_of, severity}`, as the model file writes it.
+fn requirement_json(
+    name: &str,
+    r: Option<crate::diagnostic::Severity>,
+    others: &[String],
+) -> serde_json::Value {
+    if let (Some(sev), false) = (r, others.is_empty()) {
+        let mut any_of = vec![name.to_string()];
+        any_of.extend(others.iter().cloned());
+        let severity = match sev {
+            crate::diagnostic::Severity::Error => "error",
+            crate::diagnostic::Severity::Warning => "warn",
+        };
+        return json!({"any_of": any_of, "severity": severity});
+    }
     match r {
         None => serde_json::Value::Bool(false),
         Some(crate::diagnostic::Severity::Error) => serde_json::Value::Bool(true),

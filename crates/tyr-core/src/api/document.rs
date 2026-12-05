@@ -576,6 +576,11 @@ pub struct EditDocArgs {
     /// Add the prose just after this item.
     #[serde(default)]
     pub after: Option<String>,
+    /// Several edits in one call, each with the arguments above, applied in order; `file`
+    /// given outside applies to every edit without a file or an item. All or nothing: when
+    /// one fails, the files are put back as they were.
+    #[serde(default)]
+    pub edits: Vec<EditDocArgs>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
@@ -584,10 +589,98 @@ pub struct EditDocResult {
     pub file: String,
     /// False when `replace` and `with` were the same.
     pub changed: bool,
+    /// With `edits`: how many edits were applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits: Option<usize>,
+    /// With `edits`: every file the edits changed, in order (`file` is the first).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// `edit_doc` with `edits`: each edit in turn; when one fails, every file is put back.
+fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<EditDocResult> {
+    ws.require_write("change documents")?;
+    if args.replace.is_some()
+        || args.with.is_some()
+        || args.add.is_some()
+        || args.before.is_some()
+        || args.after.is_some()
+    {
+        bail!(
+            InvalidInput,
+            "with `edits`, give the changes in each edit; only `file` applies to all"
+        );
+    }
+    if args.edits.iter().any(|p| !p.edits.is_empty()) {
+        bail!(
+            InvalidInput,
+            "an edit of `edits` cannot have `edits` itself"
+        );
+    }
+    let mut saved: Vec<(std::path::PathBuf, Option<String>)> = Vec::new();
+    let mut files: Vec<String> = Vec::new();
+    for (n, part) in args.edits.iter().enumerate() {
+        let mut p = part.clone();
+        if p.file.is_none() && p.before.is_none() && p.after.is_none() {
+            p.file = args.file.clone();
+        }
+        let outcome = (|| -> Result<EditDocResult> {
+            let path = match (&p.file, p.before.as_ref().or(p.after.as_ref())) {
+                (Some(f), _) => rel_file(ws, f)?.0,
+                (None, Some(r)) => {
+                    let i = ws.resolve_own(r, "add prose next to")?;
+                    ws.item(i).path.clone()
+                }
+                (None, None) => bail!(
+                    InvalidInput,
+                    "give the file, or an item to add prose next to"
+                ),
+            };
+            if !saved.iter().any(|(s, _)| *s == path) {
+                saved.push((path.clone(), std::fs::read_to_string(&path).ok()));
+            }
+            run_edit_doc(ws, &p)
+        })();
+        match outcome {
+            Ok(r) => {
+                if r.changed && !files.contains(&r.file) {
+                    files.push(r.file);
+                }
+            }
+            Err(e) => {
+                for (path, text) in &saved {
+                    match text {
+                        Some(t) => std::fs::write(path, t)?,
+                        None if path.exists() => std::fs::remove_file(path)?,
+                        None => {}
+                    }
+                }
+                ws.refresh()?;
+                return Err(crate::Error::new(
+                    e.kind,
+                    format!(
+                        "edit {} of {}: {}; nothing was changed",
+                        n + 1,
+                        args.edits.len(),
+                        e.message
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(EditDocResult {
+        file: files.first().cloned().unwrap_or_default(),
+        changed: !files.is_empty(),
+        edits: Some(args.edits.len()),
+        files,
+    })
 }
 
 pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<EditDocResult> {
     use crate::edit::ProseEdit;
+    if !args.edits.is_empty() {
+        return run_edit_many(ws, args);
+    }
     ws.require_write("change documents")?;
     let anchor = match (&args.before, &args.after) {
         (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
@@ -640,5 +733,10 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
     if changed {
         ws.refresh()?;
     }
-    Ok(EditDocResult { file: rel, changed })
+    Ok(EditDocResult {
+        file: rel,
+        changed,
+        edits: None,
+        files: Vec::new(),
+    })
 }

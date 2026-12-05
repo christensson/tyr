@@ -8,12 +8,29 @@ use serde::{Deserialize, Serialize};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 
-#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct StatsArgs {
     /// Only count items in these files or directories (or matching these globs), relative to
     /// the current directory (for MCP: the project root). Links to items elsewhere count.
     #[serde(default)]
     pub paths: Vec<String>,
+    /// List the uncovered items of each rule (the default); `false` gives the numbers only,
+    /// which is far smaller while a level is still being written.
+    #[serde(default = "yes")]
+    pub uncovered: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for StatsArgs {
+    fn default() -> Self {
+        StatsArgs {
+            paths: Vec::new(),
+            uncovered: true,
+        }
+    }
 }
 
 /// The part of the project a result covers, when it is not all of it.
@@ -31,6 +48,9 @@ pub struct RuleCoverage {
     /// e.g. "sw_req ← verifies from test"
     pub rule: String,
     pub link: String,
+    /// Other link names that meet the rule (its `any_of`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub any_of: Vec<String>,
     pub direction: &'static str,
     /// `warning` for a rule written `warn`: missing links do not fail the check.
     #[serde(skip_serializing_if = "is_error")]
@@ -129,10 +149,11 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
                     "{} {} {}{}",
                     c.item_types.join("|"),
                     if c.incoming { "←" } else { "→" },
-                    c.link,
+                    c.links_text(),
                     others
                 ),
                 link: c.link.clone(),
+                any_of: c.any_of.clone(),
                 direction: if c.incoming { "incoming" } else { "outgoing" },
                 severity: c.severity,
                 item_types: c.item_types.clone(),
@@ -143,12 +164,15 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
                 } else {
                     (covered as f64 * 1000.0 / c.total as f64).round() / 10.0
                 },
-                uncovered: c
-                    .missing
-                    .iter()
-                    .map(|&i| ws.summary(i))
-                    .chain(c.missing_external.iter().map(|&r| ws.summary_ref(r)))
-                    .collect(),
+                uncovered: if !args.uncovered {
+                    Vec::new()
+                } else {
+                    c.missing
+                        .iter()
+                        .map(|&i| ws.summary(i))
+                        .chain(c.missing_external.iter().map(|&r| ws.summary_ref(r)))
+                        .collect()
+                },
                 unavailable: c.unavailable.clone(),
             }
         })

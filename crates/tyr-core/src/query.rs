@@ -4,7 +4,9 @@
 //! `links` (list of `{type, target}`), and every field name of the model as a top-level
 //! variable. Functions: `reaches(ref[, link])`, `reached_by(ref[, link])`, `related(ref)`,
 //! `links_to(link)`, `linked_from(link)`. `linked_from` also counts links that the other
-//! loaded projects write into the listed one; the path functions stay inside it.
+//! loaded projects write into the listed one. A reference may name an item of another
+//! loaded project (a library's key); `reaches`, `reached_by` and `related` then follow the
+//! links between the two projects, the paths staying inside the listed one.
 //!
 //! All use of the `cel` crate is kept in this module.
 
@@ -16,7 +18,7 @@ use cel::extractors::Arguments;
 use cel::objects::{Key, Map};
 use cel::{Context, Env, ExecutionError, Program, Value};
 
-use crate::graph::{Graph, World, item_key};
+use crate::graph::{Graph, ItemRef, World, item_key};
 use crate::scan::Project;
 
 pub struct Query {
@@ -174,19 +176,40 @@ impl Query {
     }
 }
 
+/// An item a reference names: of the listed project, or of another loaded one.
+#[derive(Debug, Clone, Copy)]
+enum Target {
+    Here(usize),
+    Elsewhere(ItemRef),
+}
+
+/// What resolves a reference to an item of another loaded project.
+struct OtherProject {
+    k: usize,
+    id: Option<String>,
+    by_id: HashMap<String, usize>,
+    unique_values: HashMap<String, Vec<usize>>,
+}
+
 /// Graph data shared by all item contexts of one query run.
 struct Shared {
     graph: Arc<Graph>,
     items: Vec<crate::scan::Item>,
     /// For each item, the types of the links other projects write into it.
     incoming_from_others: HashMap<usize, Vec<String>>,
+    /// For each item, the links it writes into other projects: (type, target).
+    cross_out: HashMap<usize, Vec<(String, ItemRef)>>,
+    /// For each item, the links other projects write into it: (type, source).
+    cross_in: HashMap<usize, Vec<(String, ItemRef)>>,
+    others: Vec<OtherProject>,
     /// Resolved references, so each reference is resolved once.
-    cache: std::sync::Mutex<HashMap<String, Result<usize, String>>>,
+    cache: std::sync::Mutex<HashMap<String, Result<Target, String>>>,
 }
 
 impl Shared {
     fn new(project: &Project, graph: Arc<Graph>, world: &World, k: usize) -> Shared {
         let mut incoming_from_others: HashMap<usize, Vec<String>> = HashMap::new();
+        let mut cross_in: HashMap<usize, Vec<(String, ItemRef)>> = HashMap::new();
         for (dst, sources) in &world.cross.incoming {
             if dst.project != k {
                 continue;
@@ -197,27 +220,108 @@ impl Shared {
                     .entry(dst.item)
                     .or_default()
                     .push(link.link_type.clone());
+                cross_in
+                    .entry(dst.item)
+                    .or_default()
+                    .push((link.link_type.clone(), src));
             }
         }
+        let mut cross_out: HashMap<usize, Vec<(String, ItemRef)>> = HashMap::new();
+        for (src, targets) in &world.cross.outgoing {
+            if src.project != k {
+                continue;
+            }
+            for &(li, t) in targets {
+                cross_out
+                    .entry(src.item)
+                    .or_default()
+                    .push((project.items[src.item].links[li].link_type.clone(), t));
+            }
+        }
+        let others = (0..world.members.len())
+            .filter(|&j| j != k)
+            .filter_map(|j| {
+                let m = world.member(j)?;
+                Some(OtherProject {
+                    k: j,
+                    id: world.ids[j].map(str::to_string),
+                    by_id: m.graph.by_id.clone(),
+                    unique_values: m.graph.unique_values.clone(),
+                })
+            })
+            .collect();
         Shared {
             graph,
             items: project.items.clone(),
             incoming_from_others,
+            cross_out,
+            cross_in,
+            others,
             cache: Default::default(),
         }
     }
 
-    fn resolve(&self, r: &str) -> Result<usize, ExecutionError> {
+    /// An item of the listed project, or else of another loaded one (`PROJECT:REF` names
+    /// the project), so that a query can name a library's item by its key.
+    fn resolve(&self, r: &str) -> Result<Target, ExecutionError> {
         let mut cache = self.cache.lock().unwrap();
         let res = cache
             .entry(r.to_string())
-            .or_insert_with(|| {
-                self.graph
-                    .resolve(&self.items, r)
-                    .map_err(|e| e.to_string())
-            })
+            .or_insert_with(|| self.resolve_uncached(r.trim()))
             .clone();
         res.map_err(|e| ExecutionError::function_error("reference", e))
+    }
+
+    fn resolve_uncached(&self, r: &str) -> Result<Target, String> {
+        let here = match self.graph.resolve(&self.items, r) {
+            Ok(i) => return Ok(Target::Here(i)),
+            Err(e) if e.kind == crate::ErrorKind::NotFound => e.to_string(),
+            Err(e) => return Err(e.to_string()),
+        };
+        let named = |o: &OtherProject, p: &str| {
+            o.id.as_deref()
+                .is_some_and(|id| id == p || id.rsplit('/').next() == Some(p))
+        };
+        let (only, r) = match r.rsplit_once(':') {
+            Some((p, rest)) if self.others.iter().any(|o| named(o, p)) => (Some(p), rest),
+            _ => (None, r),
+        };
+        let canon = crate::scan::canonical_id(r);
+        let lower = r.to_lowercase();
+        let mut found: Vec<ItemRef> = Vec::new();
+        for o in self
+            .others
+            .iter()
+            .filter(|o| only.is_none_or(|p| named(o, p)))
+        {
+            let hits: Vec<usize> = if let Some(&i) = o.by_id.get(&canon) {
+                vec![i]
+            } else if let Some(v) = o.unique_values.get(r) {
+                v.clone()
+            } else {
+                o.by_id
+                    .iter()
+                    .filter(|(id, _)| {
+                        id.starts_with(&lower) || id.replace('-', "").starts_with(&lower)
+                    })
+                    .map(|(_, &i)| i)
+                    .collect()
+            };
+            found.extend(hits.into_iter().map(|item| ItemRef { project: o.k, item }));
+        }
+        match found.as_slice() {
+            [] => Err(here),
+            [one] => Ok(Target::Elsewhere(*one)),
+            _ => Err(format!(
+                "'{r}' matches several items of other projects; write PROJECT:{r}"
+            )),
+        }
+    }
+
+    /// Whether `from` reaches `to` inside the listed project (or is it), along links of
+    /// type `link` when given.
+    fn reaches_here(&self, from: usize, to: usize, link: Option<&str>) -> bool {
+        from == to || self.graph.reaches(&self.items, from, to, link)
     }
 }
 
@@ -256,7 +360,16 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
                 arity(&a, "reaches", 1, 2)?;
                 let target = s.resolve(&str_arg(&a, 0, "reaches")?.unwrap_or_default())?;
                 let link = str_arg(&a, 1, "reaches")?;
-                Ok(s.graph.reaches(&s.items, me, target, link.as_deref()))
+                let link = link.as_deref();
+                Ok(match target {
+                    Target::Here(t) => s.graph.reaches(&s.items, me, t, link),
+                    // Through an item here that links into the other project.
+                    Target::Elsewhere(t) => s.cross_out.iter().any(|(&m, out)| {
+                        out.iter()
+                            .any(|(lt, to)| *to == t && link.is_none_or(|l| l == lt))
+                            && s.reaches_here(me, m, link)
+                    }),
+                })
             },
         )
         .map_err(decl)?;
@@ -269,7 +382,15 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
                 arity(&a, "reached_by", 1, 2)?;
                 let source = s.resolve(&str_arg(&a, 0, "reached_by")?.unwrap_or_default())?;
                 let link = str_arg(&a, 1, "reached_by")?;
-                Ok(s.graph.reached_by(&s.items, me, source, link.as_deref()))
+                let link = link.as_deref();
+                Ok(match source {
+                    Target::Here(src) => s.graph.reached_by(&s.items, me, src, link),
+                    Target::Elsewhere(src) => s.cross_in.iter().any(|(&m, ins)| {
+                        ins.iter()
+                            .any(|(lt, from)| *from == src && link.is_none_or(|l| l == lt))
+                            && s.reaches_here(m, me, link)
+                    }),
+                })
             },
         )
         .map_err(decl)?;
@@ -281,10 +402,19 @@ fn add_functions(ctx: &mut Context, s: Arc<Shared>, me: usize) -> Result<()> {
             move |Arguments(a): Arguments| -> Result<bool, ExecutionError> {
                 arity(&a, "related", 1, 1)?;
                 let other = s.resolve(&str_arg(&a, 0, "related")?.unwrap_or_default())?;
-                Ok(s.graph.outgoing[me]
-                    .iter()
-                    .chain(s.graph.incoming[me].iter())
-                    .any(|e| e.other == other))
+                Ok(match other {
+                    Target::Here(o) => s.graph.outgoing[me]
+                        .iter()
+                        .chain(s.graph.incoming[me].iter())
+                        .any(|e| e.other == o),
+                    Target::Elsewhere(o) => s
+                        .cross_out
+                        .get(&me)
+                        .into_iter()
+                        .chain(s.cross_in.get(&me))
+                        .flatten()
+                        .any(|(_, x)| *x == o),
+                })
             },
         )
         .map_err(decl)?;

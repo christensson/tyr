@@ -17,11 +17,12 @@ struct Client {
 
 impl Client {
     fn start(dir: &std::path::Path, readonly: bool) -> Client {
+        Client::start_with(dir, if readonly { &["--readonly"] } else { &[] })
+    }
+
+    fn start_with(dir: &std::path::Path, flags: &[&str]) -> Client {
         let mut cmd = Command::new(EXE);
-        cmd.arg("-C").arg(dir).arg("mcp");
-        if readonly {
-            cmd.arg("--readonly");
-        }
+        cmd.arg("-C").arg(dir).arg("mcp").args(flags);
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -105,6 +106,7 @@ fn read_write_server() {
         [
             "tyr_init",
             "tyr_model",
+            "tyr_edit_model",
             "tyr_check",
             "tyr_stats",
             "tyr_projects",
@@ -372,6 +374,22 @@ fn create_many_in_one_call() {
     assert_eq!(r["isError"], false, "{r}");
     let r = c.call("tyr_show", json!({"item": "R-1"}));
     assert!(r.to_string().contains("x=y"), "{r}");
+    // Several text edits in one call, with the changed lines.
+    let r = c.call(
+        "tyr_set",
+        json!({"item": "R-1", "edits": [{"replace": "One", "with": "Uno"}, {"replace": "Uno", "with": "Eins"}]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(
+        r["structuredContent"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l
+                .as_str()
+                .is_some_and(|l| l.starts_with('+') && l.contains("Eins"))),
+        "{r}"
+    );
 }
 
 /// <tyr-item id="9a3e6c1d-2f4b-4c8e-a7d5-6b1f0e2c3d84" type="integrationtest">
@@ -450,6 +468,19 @@ fn guidance_for_an_assistant() {
         assert!(text.contains(word), "{word}: {text}");
     }
     assert!(text.split_whitespace().count() < 300, "{text}");
+    // The guide is a prompt, the same text as `tyr guide`.
+    let mut c = c;
+    let r = c.request("prompts/list", json!({}));
+    assert_eq!(r["prompts"][0]["name"], "tyr-guide", "{r}");
+    let r = c.request("prompts/get", json!({"name": "tyr-guide"}));
+    let prompt = r["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        prompt.starts_with("# Working with requirements in tyr"),
+        "{r}"
+    );
     drop(c);
     let out = Command::new(EXE).arg("guide").output().unwrap();
     assert!(out.status.success());
@@ -459,6 +490,165 @@ fn guidance_for_an_assistant() {
         "{guide}"
     );
     assert!(guide.contains("tyr_create {type, file, items"), "{guide}");
+}
+
+/// <tyr-item id="d2f6a9c3-5e8b-4f1a-9c7d-0b3e6a2f8d15" type="integrationtest">
+/// Over MCP the model is read as written (`raw`) and changed with `tyr_edit_model`: a valid
+/// change is written with its comments kept, an invalid one writes nothing and reports
+/// every problem, `check` only validates, and a broken model can be repaired.
+/// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"/>
+/// </tyr-item>
+#[test]
+fn change_the_model_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let model = d.path().join("tyr-model.yaml");
+    std::fs::write(
+        &model,
+        "# Levels: one for now.\nitems:\n  - name: req   # a requirement\n",
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call("tyr_model", json!({"raw": true}));
+    assert!(
+        r["structuredContent"]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("# Levels"),
+        "{r}"
+    );
+
+    let r = c.call(
+        "tyr_edit_model",
+        json!({"replace": "  - name: req   # a requirement\n", "with": "  - name: req   # a requirement\n  - name: test\nlinks:\n  - {name: verifies, from: test, to: req}\n"}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["item_types"], 2, "{r}");
+    assert_eq!(r["structuredContent"]["changed"], true, "{r}");
+    // The hint names the tool, not the command.
+    assert!(
+        r["structuredContent"]["hint"]
+            .as_str()
+            .is_some_and(|h| h.contains("tyr_check (summary: true)")),
+        "{r}"
+    );
+    let text = std::fs::read_to_string(&model).unwrap();
+    assert!(
+        text.contains("# Levels") && text.contains("# a requirement"),
+        "{text}"
+    );
+
+    // Two problems at once, and nothing written.
+    let r = c.call(
+        "tyr_edit_model",
+        json!({"replace": "to: req}", "with": "to: ghost}\nvcs: svn"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let msg = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        msg.contains("2 problems") && msg.contains("ghost") && msg.contains("vcs"),
+        "{msg}"
+    );
+    assert_eq!(std::fs::read_to_string(&model).unwrap(), text);
+
+    let r = c.call(
+        "tyr_edit_model",
+        json!({"content": "items: []\n", "check": true}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    assert_eq!(std::fs::read_to_string(&model).unwrap(), text);
+
+    // A model broken by hand is repaired through the tool.
+    std::fs::write(&model, "items:\n  - name: req\n    files: [nope]\n").unwrap();
+    assert_eq!(c.call("tyr_list", json!({}))["isError"], true);
+    let r = c.call(
+        "tyr_edit_model",
+        json!({"replace": "    files: [nope]\n", "with": ""}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(c.call("tyr_list", json!({}))["isError"], false);
+}
+
+/// <tyr-item id="e9b4c7a2-3d1f-4b8e-a6c5-7f2d0e1b9a64" type="integrationtest">
+/// A whole document in two calls: `tyr_create` with `doc_title`, `intro` and a `heading`
+/// per item writes title, introduction, sections and items; `tyr_edit_doc` with `edits`
+/// changes several places at once, and a failing part leaves every file as it was.
+/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"/>
+/// </tyr-item>
+#[test]
+fn a_document_in_two_calls() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "reqs.md", "doc_title": "Operator needs", "intro": "What operators asked for.",
+               "items": [
+                   {"title": "Cab noise", "heading": "Comfort"},
+                   {"title": "Seat"},
+                   {"title": "Lights", "heading": "Safety"}
+               ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let text = std::fs::read_to_string(d.path().join("reqs.md")).unwrap();
+    let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("{s}: {text}"));
+    assert!(
+        text.starts_with("# Operator needs\n\nWhat operators asked for.\n"),
+        "{text}"
+    );
+    assert!(
+        at("## Comfort") < at("Cab noise")
+            && at("Seat") < at("## Safety")
+            && at("## Safety") < at("Lights")
+    );
+    // The line reported is where the item is now.
+    let line = r["structuredContent"]["created"][2]["line"]
+        .as_u64()
+        .unwrap() as usize;
+    assert!(
+        text.lines().nth(line - 1).unwrap().contains("<tyr-item"),
+        "{line}: {text}"
+    );
+
+    // Not for a file that exists.
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "reqs.md", "title": "X", "doc_title": "Again"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+
+    let r = c.call(
+        "tyr_edit_doc",
+        json!({"file": "reqs.md", "edits": [
+            {"replace": "What operators asked for.", "with": "What operators asked for in the 2026 survey."},
+            {"replace": "## Safety", "with": "## Safety and lighting"}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["edits"], 2);
+    assert_eq!(r["structuredContent"]["files"], json!(["reqs.md"]));
+    let text = std::fs::read_to_string(d.path().join("reqs.md")).unwrap();
+    assert!(
+        text.contains("2026 survey") && text.contains("## Safety and lighting"),
+        "{text}"
+    );
+
+    let r = c.call(
+        "tyr_edit_doc",
+        json!({"file": "reqs.md", "edits": [
+            {"replace": "## Comfort", "with": "## Cab comfort"},
+            {"replace": "not there", "with": "x"}
+        ]}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let msg = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        msg.contains("edit 2 of 2") && msg.contains("nothing was changed"),
+        "{msg}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("reqs.md")).unwrap(),
+        text
+    );
 }
 
 /// <tyr-item id="67e76d90-dda4-4d6a-8a99-b7de19307313" type="integrationtest">
@@ -495,4 +685,111 @@ fn results_kept_to_a_readable_size() {
     // A write is reported whatever its size.
     let r = c.call("tyr_assign_ids", json!({}));
     assert_eq!(r["isError"], false, "{r}");
+}
+
+/// <tyr-item id="5a9d3e71-c2b8-4f06-8e4a-1d7b6c9f2e58" type="integrationtest">
+/// One server for a project and its externals: tools take `project` when there are
+/// externals; a write there is refused naming `--write-externals`, and with it `init`
+/// starts the library with its id and `create` writes into it, checked against its own
+/// model; `list` keeps its own `project` and sees the links from here.
+/// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"/>
+/// </tyr-item>
+#[test]
+fn one_server_for_a_project_and_its_externals() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        home.join("tyr-model.yaml"),
+        "id: home\nexternals:\n  - {id: acme/regs, path: ../regs}\nitems:\n  - name: req\nlinks:\n  - {name: complies_with, from: req, to: 'acme/regs:*'}\n",
+    )
+    .unwrap();
+
+    // Before there is a model, tools offer `project` already: the model may name externals.
+    let empty = d.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let mut c = Client::start(&empty, false);
+    let tools = c.request("tools/list", json!({}));
+    assert!(
+        tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "tyr_init"
+                && t["inputSchema"]["properties"]["project"].is_object()),
+        "{tools}"
+    );
+    drop(c);
+
+    let mut c = Client::start(&home, false);
+    assert!(
+        c.info["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("not started with --write-externals"),
+        "{}",
+        c.info
+    );
+    let tools = c.request("tools/list", json!({}));
+    let create = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "tyr_create")
+        .unwrap();
+    assert!(
+        create["inputSchema"]["properties"]["project"]["description"]
+            .as_str()
+            .is_some_and(|t| t.contains("externals")),
+        "{create}"
+    );
+    let r = c.call("tyr_init", json!({"project": "regs"}));
+    assert_eq!(r["isError"], true, "{r}");
+    assert_eq!(r["structuredContent"]["error"]["kind"], "read-only", "{r}");
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("--write-externals"),
+        "{r}"
+    );
+    assert!(!d.path().join("regs").exists());
+    drop(c);
+
+    let mut c = Client::start_with(&home, &["--write-externals"]);
+    let r = c.call("tyr_init", json!({"project": "regs"}));
+    assert_eq!(r["isError"], false, "{r}");
+    let model = std::fs::read_to_string(d.path().join("regs/tyr-model.yaml")).unwrap();
+    assert!(model.contains("\nid: acme/regs\n"), "{model}");
+    // Created in the library, with the library's model (its key pattern).
+    let r = c.call(
+        "tyr_create",
+        json!({"project": "regs", "type": "sys_req", "file": "regs.md", "fields": {"key": "REQ-EU-#"}, "title": "Brakes shall hold on a slope."}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["key"], "REQ-EU-1", "{r}");
+    assert!(d.path().join("regs/regs.md").is_file());
+    // An item type of the opened project is not one of the library's.
+    let r = c.call(
+        "tyr_create",
+        json!({"project": "regs", "type": "req", "file": "x.md"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+
+    // Linked from here; list keeps its own `project` and sees that link.
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "reqs.md", "title": "Hold.", "link": ["complies_with=REQ-EU-1"]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call(
+        "tyr_list",
+        json!({"project": "regs", "query": "linked_from(\"complies_with\")", "count": true}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["count"], 1, "{r}");
+    let r = c.call("tyr_check", json!({"project": "regs"}));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call("tyr_check", json!({"project": "nowhere"}));
+    assert_eq!(r["structuredContent"]["error"]["kind"], "not-found", "{r}");
 }

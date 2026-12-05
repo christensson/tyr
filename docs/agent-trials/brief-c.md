@@ -2,9 +2,11 @@ You are a requirements engineer joining a project: our company is going to build
 agricultural tractor. The requirements are kept with tyr, a plain-text requirements
 management tool, in two projects in this git repository:
 
-- ./tractor: the product's stakeholder requirements. MCP server `tyr-tractor`.
+- ./tractor: the product's stakeholder requirements.
 - ./regulations: a library of regulations and standards with their obligations, which the
-  tractor project links into. MCP server `tyr-regulations`.
+  tractor project links into.
+
+One MCP server, `tyr`, opened on ./tractor, serves both.
 
 Learn tyr from the MCP tools (and, if you must, `tyr --help`). Do not look for tyr's source
 code or documentation elsewhere on this machine. You have not seen this project before.

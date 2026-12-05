@@ -30,6 +30,10 @@ pub struct CheckArgs {
     /// CI and releases, where every link must have been checked.
     #[serde(default)]
     pub require_externals: bool,
+    /// Give the diagnostics as counts per code and severity, each with its first three, in
+    /// place of the full list: for a long list such as a coverage rule set to `warn`.
+    #[serde(default)]
+    pub summary: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -63,6 +67,45 @@ pub struct CheckResult {
     /// The paths that limited the check, project-relative, when any did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<Vec<String>>,
+    /// With `summary`: the diagnostics by code and severity, most first; `diagnostics` is
+    /// then empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Vec<CodeCount>>,
+}
+
+/// How many diagnostics of one code and severity, with the first few.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct CodeCount {
+    pub code: crate::diagnostic::Code,
+    pub severity: Severity,
+    pub count: usize,
+    pub examples: Vec<Diagnostic>,
+}
+
+/// Diagnostics as counts per code and severity, most first, keeping the first three of each.
+fn summarise(diagnostics: Vec<Diagnostic>) -> Vec<CodeCount> {
+    let mut out: Vec<CodeCount> = Vec::new();
+    for d in diagnostics {
+        match out
+            .iter_mut()
+            .find(|c| c.code == d.code && c.severity == d.severity)
+        {
+            Some(c) => {
+                c.count += 1;
+                if c.examples.len() < 3 {
+                    c.examples.push(d);
+                }
+            }
+            None => out.push(CodeCount {
+                code: d.code,
+                severity: d.severity,
+                count: 1,
+                examples: vec![d],
+            }),
+        }
+    }
+    out.sort_by_key(|c| (c.severity != Severity::Error, std::cmp::Reverse(c.count)));
+    out
 }
 
 /// Name the item each diagnostic is in, so that a reader need not open the file to see it.
@@ -186,6 +229,12 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         .iter()
         .filter(|d| d.severity == Severity::Error)
         .count();
+    let warnings = diagnostics.len() - errors;
+    let (diagnostics, summary) = if args.summary {
+        (Vec::new(), Some(summarise(diagnostics)))
+    } else {
+        (diagnostics, None)
+    };
     Ok(CheckResult {
         ok: errors == 0,
         files_scanned: ws.project().files_scanned,
@@ -203,8 +252,9 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             .map(|i| i.links.len())
             .sum(),
         errors,
-        warnings: diagnostics.len() - errors,
+        warnings,
         diagnostics,
+        summary,
         fixed,
         scope: (!scope.is_all()).then(|| scope.labels().to_vec()),
     })

@@ -281,7 +281,7 @@ pub(super) struct RawLink {
     pub(super) review: bool,
 }
 
-/// `true`, `false`, or `warn`.
+/// `true`, `false`, `warn`, or `{any_of: [link names], severity: error|warn}`.
 #[derive(Deserialize, schemars::JsonSchema, Default)]
 #[serde(untagged)]
 #[schemars(rename = "Requirement")]
@@ -290,6 +290,19 @@ pub(super) enum RawRequire {
     No,
     Bool(bool),
     Word(String),
+    Alternatives(RawAlternatives),
+}
+
+/// A requirement that links of any of several names meet.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawAlternatives {
+    /// Names of the links that meet the requirement; this rule's own name always does.
+    /// Every link of a name counts, under whichever rule of that name.
+    pub(super) any_of: Vec<String>,
+    /// `error` (the default, as `true`) or `warn`.
+    #[serde(default)]
+    pub(super) severity: Option<String>,
 }
 
 /// One name, or a list of names.

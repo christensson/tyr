@@ -135,6 +135,35 @@ pub fn tyr_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
     }
 }
 
+/// Run tyr with `input` on its standard input.
+pub fn tyr_stdin(dir: &Path, args: &[&str], input: &str) -> Run {
+    use std::io::Write;
+    let mut child = Command::new(EXE)
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env_remove("COMPLETE")
+        .env_remove("TYR_PROJECTS")
+        .env("TYR_CONFIG", dir.join(".no-user-config/tyr-config.yml"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    Run {
+        code: out.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
 /// Ask for completions the way the bash script does. `words` are the words on the command
 /// line; the last one is completed.
 pub fn complete(dir: &Path, words: &[&str]) -> Vec<String> {

@@ -52,6 +52,10 @@ pub struct ModelArgs {
     /// Return the JSON Schema of tyr-model.yaml instead of this project's model.
     #[serde(default)]
     pub schema: bool,
+    /// Return tyr-model.yaml as written, with its comments: the text `edit_model` changes.
+    /// Works when the model is not valid.
+    #[serde(default)]
+    pub raw: bool,
 }
 
 pub struct Operation {
@@ -137,6 +141,7 @@ impl Operation {
 /// The result of an operation, typed, so that a frontend can also render it as text.
 pub enum Output {
     Init(InitResult),
+    EditModel(super::edit_model::EditModelResult),
     Model { json: Value, text: String },
     Check(CheckResult),
     Stats(StatsResult),
@@ -163,6 +168,7 @@ impl Output {
         let j = |v: &dyn erased::Ser| v.json();
         match self {
             Output::Init(r) => j(r),
+            Output::EditModel(r) => j(r),
             Output::Model { json, .. } => json.clone(),
             Output::Check(r) => j(r),
             Output::Stats(r) => j(r),
@@ -222,7 +228,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "init",
             title: "Start a project",
-            description: "Write a starter tyr-model.yaml, commented, in the project directory: works where there is no project yet. Then edit the file (`model` with `schema` describes every key) and check it with `model`.",
+            description: "Write a starter tyr-model.yaml, commented, in the project directory: works where there is no project yet. Then change it with `edit_model` (`model` with `schema` describes every key, with `raw` shows the file).",
             kind: Kind::Write,
             args_schema: schema::<InitArgs>,
             result_schema: schema::<InitResult>,
@@ -243,6 +249,14 @@ pub fn operations() -> Vec<Operation> {
                     let text = serde_json::to_string(&json).unwrap_or_default();
                     return Ok(Output::Model { json, text });
                 }
+                if a.raw {
+                    let raw = super::edit_model::raw(dir)?;
+                    let json = serde_json::to_value(&raw).unwrap_or_default();
+                    return Ok(Output::Model {
+                        json,
+                        text: raw.text,
+                    });
+                }
                 let m = crate::model::Model::discover(dir)?;
                 Ok(Output::Model {
                     json: m.to_json(),
@@ -251,9 +265,20 @@ pub fn operations() -> Vec<Operation> {
             }),
         },
         Operation {
+            name: "edit_model",
+            title: "Change the model",
+            description: "Change tyr-model.yaml as text, keeping its comments: `replace` with `with` for a part that occurs once, or `content` for the whole file. It is written only when the result is a valid model; otherwise every problem is reported and nothing changes. `check` only validates. Works where the current model is broken, to repair it; `model` with `schema` describes every key.",
+            kind: Kind::Write,
+            args_schema: schema::<super::edit_model::EditModelArgs>,
+            result_schema: schema::<super::edit_model::EditModelResult>,
+            run: Runner::Dir(|dir, a| {
+                Ok(Output::EditModel(super::edit_model::run(dir, &args(a)?)?))
+            }),
+        },
+        Operation {
             name: "check",
             title: "Check",
-            description: "Validate every item against the model. Returns diagnostics (file, line, code, message) and counts. With strict, also require a title on every item and, for item types with required_words in the model, one of those words in the text.",
+            description: "Validate every item against the model. Returns diagnostics (file, line, code, message) and counts. With strict, also require a title on every item and, for item types with required_words in the model, one of those words in the text. With summary, counts per code and severity with three examples each, instead of every diagnostic.",
             kind: Kind::Read,
             args_schema: schema::<CheckArgs>,
             result_schema: schema::<CheckResult>,
@@ -268,7 +293,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "stats",
             title: "Statistics",
-            description: "Item and link counts per type, coverage of required links with the uncovered items, and how long loading the project took (per phase, with bytes scanned).",
+            description: "Item and link counts per type, coverage of required links with the uncovered items (uncovered: false gives the numbers only), and how long loading the project took (per phase, with bytes scanned).",
             kind: Kind::Read,
             args_schema: schema::<StatsArgs>,
             result_schema: schema::<StatsResult>,
@@ -340,7 +365,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions: fields by name (old and new value), links added and removed, and the text as a line diff with the changed words marked. With `item`: that item, also when it has been removed since. Without: every item that changed in the project or in `paths`. The versions are `base` (default: the last commit) and `head` (default: the working tree), or `commit` for what one commit changed. `only` and `fields` limit what is compared. Needs version control set in the model (`vcs: git`).",
+            description: "What changed in items between two versions: fields by name (old and new value), links added and removed, and the text as a line diff with the changed words marked. With `item`: that item, also when it has been removed since. Without: every item that changed in the project or in `paths`. The versions are `base` (default: the last commit) and `head` (default: the working tree), or `commit` for what one commit changed. `only` and `fields` limit what is compared; `summary` gives per item only what changed (field names, links, whether the text changed), for many items. Needs version control set in the model (`vcs: git`).",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,
@@ -349,7 +374,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items from their type's template. Give `file` (relative to the project root; appended, created if missing), or `after` or `before` an item. Fields as `fields: {name: value}` or `field: [\"name=value\"]`; a value ending in `#` (`SW-BRK-#`) takes the next free number, and a numbered key may be left out. `items: [{...}, ...]` makes several in one call, in order, each seeing the ones before it (links may name them); `type` and `file` given outside apply to all. Returns each new id and key.",
+            description: "Create items from their type's template. Give `file` (relative to the project root; appended, created if missing), or `after` or `before` an item. Fields as `fields`, an object `{name: value}` or a list `[\"name=value\"]`; a value ending in `#` (`SW-BRK-#`) takes the next free number, and a numbered key may be left out. `items: [{...}, ...]` makes several in one call, in order, each seeing the ones before it (links may name them); `type` and `file` given outside apply to all. `heading` writes a section heading before an item; `doc_title` and `intro` start a new document, so that a whole document is one call. Returns each new id and key.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,
@@ -358,7 +383,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "set",
             title: "Change fields, title or text",
-            description: "Change an item: its fields, its title and its text. `fields` holds name=value pairs, and an empty value removes the field; each value is checked against the model (enumerated values, patterns, numbers, uniqueness) before anything is written, and a required field cannot be removed. `title` replaces the title where it is written. `replace` and `with` change the text: `replace` must occur exactly once in the item between its tags (give enough words to make it unique); in a source comment, line breaks need no comment marker. The rest of the file is kept byte for byte. `id`, `type` and `obsolete` are not fields (use `obsolete` to retire an item).",
+            description: "Change an item: its fields, its title and its text. `fields` holds name=value pairs, and an empty value removes the field; each value is checked against the model (enumerated values, patterns, numbers, uniqueness) before anything is written, and a required field cannot be removed. `title` replaces the title where it is written. `replace` and `with` change the text: `replace` must occur exactly once in the item between its tags (give enough words to make it unique); in a source comment, line breaks need no comment marker. `edits: [{replace, with}, …]` makes several such changes in one call, all or nothing; `text` replaces the whole text. The result gives the changed lines. The rest of the file is kept byte for byte. `id`, `type` and `obsolete` are not fields (use `obsolete` to retire an item).",
             kind: Kind::Write,
             args_schema: schema::<SetArgs>,
             result_schema: schema::<SetResult>,
@@ -367,7 +392,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "edit_doc",
             title: "Edit document prose",
-            description: "Change the prose of a Markdown document, never its items: the title, introduction, section headings and paragraphs between items. `replace` with `with` changes text outside every item that occurs once in the file. `add` writes a paragraph or heading: before or after an item (`before`, `after`), or at the end of `file`, which is created if missing (start a new document with its title and introduction this way, then create items in it).",
+            description: "Change the prose of a Markdown document, never its items: the title, introduction, section headings and paragraphs between items. `replace` with `with` changes text outside every item that occurs once in the file. `add` writes a paragraph or heading: before or after an item (`before`, `after`), or at the end of `file`, which is created if missing (start a new document with its title and introduction this way, then create items in it). `edits: [{...}, ...]` makes several edits in one call, all or nothing, as `set` does with an item.",
             kind: Kind::Write,
             args_schema: schema::<EditDocArgs>,
             result_schema: schema::<EditDocResult>,
@@ -580,7 +605,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(writes, 10); // init, edit_doc and delete among them
+        assert_eq!(writes, 11); // init, edit_model, edit_doc and delete among them
         // The library functions check too, not only the registry.
         let l = link::LinkArgs {
             from: "SW-BRK-1".into(),

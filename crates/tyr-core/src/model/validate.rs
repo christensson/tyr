@@ -207,91 +207,96 @@ impl Model {
         let opts = serde_saphyr::options! { strict_booleans: true };
         let raw: RawModel =
             serde_saphyr::from_str_with_options(text, opts).map_err(|e| err!(Model, "{e}"))?;
+        // Every problem is collected, so that one run reports them all.
+        let mut errors: Vec<crate::Error> = Vec::new();
+        // Names of field types and item types that failed: errors that only say they are
+        // unknown elsewhere would repeat the first one.
+        let mut broken: BTreeSet<String> = BTreeSet::new();
 
         // File types: built-ins, overridden or extended by the model.
         let registry = Registry::builtin();
         let mut files = builtin_files(&registry);
         let mut seen = BTreeSet::new();
         for f in raw.files {
-            if !seen.insert(f.name.clone()) {
-                bail!(Model, "files: '{}' is defined twice", f.name);
-            }
-            let builtin = files.iter().find(|x| x.name == f.name).cloned();
-            let mut format: Arc<dyn Format> = match (&f.syntax, &f.comments, &builtin) {
-                (Some(_), Some(_), _) => bail!(
-                    Model,
-                    "files '{}': give 'syntax' or 'comments', not both",
-                    f.name
-                ),
-                (Some(name), None, _) => registry.get(name).ok_or_else(|| {
-                    err!(
-                        Model,
-                        "files '{}': unknown syntax '{name}' (expected one of: {}; or declare \
-                         a comment syntax with 'comments')",
-                        f.name,
-                        registry.names().join(", ")
-                    )
-                })?,
-                (None, Some(c), _) => Arc::new(CommentFormat::new(comment_spec(&f.name, c)?)),
-                (None, None, Some(b)) => b.format.clone(),
-                (None, None, None) => bail!(
-                    Model,
-                    "files '{}': 'syntax' (or 'comments') is missing",
-                    f.name
-                ),
-            };
-            let raw_ext = match (&f.extensions, &builtin) {
-                (Some(e), _) => e.clone(),
-                // Same format as the built-in: keep its extensions.
-                (None, Some(b)) if b.format.name() == format.name() => b.extensions.clone(),
-                (None, _) => bail!(Model, "files '{}': 'extensions' is missing", f.name),
-            };
-            if raw_ext.is_empty() {
-                bail!(Model, "files '{}': 'extensions' is empty", f.name);
-            }
-            let tags = match f.tags.as_deref() {
-                None => TagStyle::default(),
-                Some(_) if !format.layout().markdown => {
-                    bail!(Model, "files '{}': 'tags' only applies to markdown", f.name)
+            let r: Result<()> = (|| {
+                if !seen.insert(f.name.clone()) {
+                    bail!(Model, "files: '{}' is defined twice", f.name);
                 }
-                // `visible` is the name from before fenced tags, which replaced code spans.
-                Some("fenced" | "visible") => TagStyle::Fenced,
-                Some("hidden") => TagStyle::Hidden,
-                Some(other) => bail!(
-                    Model,
-                    "files '{}': unknown tags '{other}' (expected fenced or hidden)",
-                    f.name
-                ),
-            };
-            let line_width = match f.line_width {
-                None => builtin.as_ref().and_then(|b| b.line_width),
-                Some(0) => None,
-                Some(w) if w < MIN_LINE_WIDTH => bail!(
-                    Model,
-                    "files '{}': line_width {w} is too small (at least {MIN_LINE_WIDTH}, or 0 for off)",
-                    f.name
-                ),
-                Some(w) => Some(w),
-            };
-            let extensions: Vec<String> = raw_ext
-                .iter()
-                .map(|e| {
-                    let e = e.to_lowercase();
-                    if e.starts_with('.') {
-                        e
-                    } else {
-                        format!(".{e}")
+                let builtin = files.iter().find(|x| x.name == f.name).cloned();
+                let mut format: Arc<dyn Format> = match (&f.syntax, &f.comments, &builtin) {
+                    (Some(_), Some(_), _) => bail!(
+                        Model,
+                        "files '{}': give 'syntax' or 'comments', not both",
+                        f.name
+                    ),
+                    (Some(name), None, _) => registry.get(name).ok_or_else(|| {
+                        err!(
+                            Model,
+                            "files '{}': unknown syntax '{name}' (expected one of: {}; or declare \
+                         a comment syntax with 'comments')",
+                            f.name,
+                            registry.names().join(", ")
+                        )
+                    })?,
+                    (None, Some(c), _) => Arc::new(CommentFormat::new(comment_spec(&f.name, c)?)),
+                    (None, None, Some(b)) => b.format.clone(),
+                    (None, None, None) => bail!(
+                        Model,
+                        "files '{}': 'syntax' (or 'comments') is missing",
+                        f.name
+                    ),
+                };
+                let raw_ext = match (&f.extensions, &builtin) {
+                    (Some(e), _) => e.clone(),
+                    // Same format as the built-in: keep its extensions.
+                    (None, Some(b)) if b.format.name() == format.name() => b.extensions.clone(),
+                    (None, _) => bail!(Model, "files '{}': 'extensions' is missing", f.name),
+                };
+                if raw_ext.is_empty() {
+                    bail!(Model, "files '{}': 'extensions' is empty", f.name);
+                }
+                let tags = match f.tags.as_deref() {
+                    None => TagStyle::default(),
+                    Some(_) if !format.layout().markdown => {
+                        bail!(Model, "files '{}': 'tags' only applies to markdown", f.name)
                     }
-                })
-                .collect();
-            if let Some(c) = &f.comments {
-                // Give the declared format its file type's extensions.
-                let mut spec = comment_spec(&f.name, c)?;
-                spec.extensions = extensions.clone();
-                format = Arc::new(CommentFormat::new(spec));
-            }
-            let comment =
-                match f.comment.as_deref().map(str::trim) {
+                    // `visible` is the name from before fenced tags, which replaced code spans.
+                    Some("fenced" | "visible") => TagStyle::Fenced,
+                    Some("hidden") => TagStyle::Hidden,
+                    Some(other) => bail!(
+                        Model,
+                        "files '{}': unknown tags '{other}' (expected fenced or hidden)",
+                        f.name
+                    ),
+                };
+                let line_width = match f.line_width {
+                    None => builtin.as_ref().and_then(|b| b.line_width),
+                    Some(0) => None,
+                    Some(w) if w < MIN_LINE_WIDTH => bail!(
+                        Model,
+                        "files '{}': line_width {w} is too small (at least {MIN_LINE_WIDTH}, or 0 for off)",
+                        f.name
+                    ),
+                    Some(w) => Some(w),
+                };
+                let extensions: Vec<String> = raw_ext
+                    .iter()
+                    .map(|e| {
+                        let e = e.to_lowercase();
+                        if e.starts_with('.') {
+                            e
+                        } else {
+                            format!(".{e}")
+                        }
+                    })
+                    .collect();
+                if let Some(c) = &f.comments {
+                    // Give the declared format its file type's extensions.
+                    let mut spec = comment_spec(&f.name, c)?;
+                    spec.extensions = extensions.clone();
+                    format = Arc::new(CommentFormat::new(spec));
+                }
+                let comment = match f.comment.as_deref().map(str::trim) {
                     None => builtin
                         .as_ref()
                         .filter(|b| b.format.name() == format.name())
@@ -315,175 +320,200 @@ impl Model {
                     })?)
                     }
                 };
-            let title = match &f.title {
-                Some(t) => Some(title_source(t, &format!("files '{}'", f.name), None)?),
-                None => builtin.as_ref().and_then(|b| b.title.clone()),
-            };
-            let ft = FileType {
-                name: f.name,
-                format,
-                extensions,
-                tags,
-                comment,
-                title,
-                line_width,
-            };
-            match files.iter_mut().find(|x| x.name == ft.name) {
-                Some(existing) => *existing = ft,
-                None => files.push(ft),
+                let title = match &f.title {
+                    Some(t) => Some(title_source(t, &format!("files '{}'", f.name), None)?),
+                    None => builtin.as_ref().and_then(|b| b.title.clone()),
+                };
+                let ft = FileType {
+                    name: f.name,
+                    format,
+                    extensions,
+                    tags,
+                    comment,
+                    title,
+                    line_width,
+                };
+                match files.iter_mut().find(|x| x.name == ft.name) {
+                    Some(existing) => *existing = ft,
+                    None => files.push(ft),
+                }
+                Ok(())
+            })();
+            if let Err(e) = r {
+                errors.push(e);
             }
         }
 
         // Named field types.
         let mut named: Vec<(String, FieldKind)> = Vec::new();
         for ft in &raw.field_types {
-            let name = ft
-                .name
-                .clone()
-                .ok_or_else(|| err!(Model, "field_types: an entry has no 'name'"))?;
-            if ["string", "int", "float", "bool", "url", "enum", "pattern"].contains(&name.as_str())
-            {
-                bail!(Model, "field_types: '{name}' is a built-in type name");
+            let broken_name = ft.name.clone();
+            let r: Result<()> = (|| {
+                let name = ft
+                    .name
+                    .clone()
+                    .ok_or_else(|| err!(Model, "field_types: an entry has no 'name'"))?;
+                if ["string", "int", "float", "bool", "url", "enum", "pattern"]
+                    .contains(&name.as_str())
+                {
+                    bail!(Model, "field_types: '{name}' is a built-in type name");
+                }
+                if named.iter().any(|(n, _)| *n == name) {
+                    bail!(Model, "field_types: '{name}' is defined twice");
+                }
+                let kind = build_kind(ft, &format!("field_types '{name}'"))?;
+                named.push((name, kind));
+                Ok(())
+            })();
+            if let Err(e) = r {
+                errors.push(e);
+                broken.extend(broken_name);
             }
-            if named.iter().any(|(n, _)| *n == name) {
-                bail!(Model, "field_types: '{name}' is defined twice");
-            }
-            let kind = build_kind(ft, &format!("field_types '{name}'"))?;
-            named.push((name, kind));
         }
 
         // Items.
         let mut items: Vec<ItemType> = Vec::new();
         for it in raw.items {
-            let what = format!("items '{}'", it.name);
-            if !is_name(&it.name) {
-                bail!(
-                    Model,
-                    "{what}: not a valid name (letters, digits, '_', '-', '.')"
-                );
-            }
-            if items.iter().any(|x| x.name == it.name) {
-                bail!(Model, "{what}: defined twice");
-            }
-            let item_files = it.files.into_vec();
-            for f in &item_files {
-                if !files.iter().any(|x| x.name == *f) {
-                    bail!(Model, "{what}: unknown file type '{f}'");
-                }
-            }
-            let paths = it.paths.into_vec();
-            let path_set = if paths.is_empty() {
-                None
-            } else {
-                let mut b = GlobSetBuilder::new();
-                for p in &paths {
-                    b.add(Glob::new(p).map_err(|e| err!(Model, "{what}: invalid path glob: {e}"))?);
-                }
-                Some(b.build().map_err(|e| err!(Model, "{what}: {e}"))?)
-            };
-            let template = match it.template {
-                Some(t) => {
-                    let p = root.join(&t);
-                    if !p.is_file() {
-                        bail!(
-                            Model,
-                            "{what}: template '{t}' not found (looked for {})",
-                            p.display()
-                        );
-                    }
-                    Some(p)
-                }
-                None => None,
-            };
-            let mut fields: Vec<FieldDef> = Vec::new();
-            for f in it.fields {
-                let fwhat = format!("{what} field '{}'", f.name);
-                if !is_name(&f.name) {
+            let broken_name = Some(it.name.clone());
+            let r: Result<()> = (|| {
+                let what = format!("items '{}'", it.name);
+                if !is_name(&it.name) {
                     bail!(
                         Model,
-                        "{fwhat}: not a valid name (letters, digits, '_', '-', '.')"
+                        "{what}: not a valid name (letters, digits, '_', '-', '.')"
                     );
                 }
-                if RESERVED_FIELD_NAMES.contains(&f.name.as_str()) {
-                    bail!(Model, "{fwhat}: the name is reserved");
+                if items.iter().any(|x| x.name == it.name) {
+                    bail!(Model, "{what}: defined twice");
                 }
-                if fields.iter().any(|x| x.name == f.name) {
-                    bail!(Model, "{fwhat}: defined twice");
+                let item_files = it.files.into_vec();
+                for f in &item_files {
+                    if !files.iter().any(|x| x.name == *f) {
+                        bail!(Model, "{what}: unknown file type '{f}'");
+                    }
                 }
-                let kind = match &f.kind {
-                    RawTypeRef::Inline(raw) => build_kind(raw, &fwhat)?,
-                    RawTypeRef::Name(n) => match named.iter().find(|(name, _)| name == n) {
-                        Some((_, k)) => k.clone(),
-                        None => match n.as_str() {
-                            "string" => FieldKind::String,
-                            "bool" => FieldKind::Bool,
-                            "url" => FieldKind::Url,
-                            "int" => FieldKind::Int {
-                                min: None,
-                                max: None,
-                            },
-                            "float" => FieldKind::Float {
-                                min: None,
-                                max: None,
-                            },
-                            "enum" | "pattern" => bail!(
-                                Model,
-                                "{fwhat}: '{n}' needs parameters; define it under field_types or inline"
-                            ),
-                            _ => bail!(Model, "{fwhat}: unknown type '{n}'"),
-                        },
-                    },
+                let paths = it.paths.into_vec();
+                let path_set = if paths.is_empty() {
+                    None
+                } else {
+                    let mut b = GlobSetBuilder::new();
+                    for p in &paths {
+                        b.add(
+                            Glob::new(p)
+                                .map_err(|e| err!(Model, "{what}: invalid path glob: {e}"))?,
+                        );
+                    }
+                    Some(b.build().map_err(|e| err!(Model, "{what}: {e}"))?)
                 };
-                fields.push(FieldDef {
-                    name: f.name,
-                    kind,
-                    required: f.required,
-                    unique: f.unique,
-                    show: f.show,
-                    suspect: f.suspect.unwrap_or(true),
-                });
-            }
-            let title = it
-                .title
-                .as_ref()
-                .map(|t| title_source(t, &format!("items '{}'", it.name), Some(&fields)))
-                .transpose()?;
-            let required_words = match &it.required_words {
-                None => Vec::new(),
-                Some(w) if w.is_empty() => bail!(
-                    Model,
-                    "items '{}': required_words: give at least one word, or leave it out",
-                    it.name
-                ),
-                Some(w) => w
-                    .iter()
-                    .map(|w| {
-                        let w = w.trim();
-                        if w.is_empty() || !w.chars().all(char::is_alphanumeric) {
-                            Err(err!(
+                let template = match it.template {
+                    Some(t) => {
+                        let p = root.join(&t);
+                        if !p.is_file() {
+                            bail!(
                                 Model,
-                                "items '{}': required_words: '{w}' is not a single word",
-                                it.name
-                            ))
-                        } else {
-                            Ok(w.to_lowercase())
+                                "{what}: template '{t}' not found (looked for {})",
+                                p.display()
+                            );
                         }
-                    })
-                    .collect::<Result<Vec<_>>>()?,
-            };
-            items.push(ItemType {
-                name: it.name,
-                files: item_files,
-                paths,
-                path_set,
-                template,
-                fields,
-                title,
-                required_words,
-            });
+                        Some(p)
+                    }
+                    None => None,
+                };
+                let mut fields: Vec<FieldDef> = Vec::new();
+                for f in it.fields {
+                    let fwhat = format!("{what} field '{}'", f.name);
+                    if !is_name(&f.name) {
+                        bail!(
+                            Model,
+                            "{fwhat}: not a valid name (letters, digits, '_', '-', '.')"
+                        );
+                    }
+                    if RESERVED_FIELD_NAMES.contains(&f.name.as_str()) {
+                        bail!(Model, "{fwhat}: the name is reserved");
+                    }
+                    if fields.iter().any(|x| x.name == f.name) {
+                        bail!(Model, "{fwhat}: defined twice");
+                    }
+                    let kind = match &f.kind {
+                        RawTypeRef::Inline(raw) => build_kind(raw, &fwhat)?,
+                        RawTypeRef::Name(n) => match named.iter().find(|(name, _)| name == n) {
+                            Some((_, k)) => k.clone(),
+                            None => match n.as_str() {
+                                "string" => FieldKind::String,
+                                "bool" => FieldKind::Bool,
+                                "url" => FieldKind::Url,
+                                "int" => FieldKind::Int {
+                                    min: None,
+                                    max: None,
+                                },
+                                "float" => FieldKind::Float {
+                                    min: None,
+                                    max: None,
+                                },
+                                "enum" | "pattern" => bail!(
+                                    Model,
+                                    "{fwhat}: '{n}' needs parameters; define it under field_types or inline"
+                                ),
+                                _ => bail!(Model, "{fwhat}: unknown type '{n}'"),
+                            },
+                        },
+                    };
+                    fields.push(FieldDef {
+                        name: f.name,
+                        kind,
+                        required: f.required,
+                        unique: f.unique,
+                        show: f.show,
+                        suspect: f.suspect.unwrap_or(true),
+                    });
+                }
+                let title = it
+                    .title
+                    .as_ref()
+                    .map(|t| title_source(t, &format!("items '{}'", it.name), Some(&fields)))
+                    .transpose()?;
+                let required_words = match &it.required_words {
+                    None => Vec::new(),
+                    Some(w) if w.is_empty() => bail!(
+                        Model,
+                        "items '{}': required_words: give at least one word, or leave it out",
+                        it.name
+                    ),
+                    Some(w) => w
+                        .iter()
+                        .map(|w| {
+                            let w = w.trim();
+                            if w.is_empty() || !w.chars().all(char::is_alphanumeric) {
+                                Err(err!(
+                                    Model,
+                                    "items '{}': required_words: '{w}' is not a single word",
+                                    it.name
+                                ))
+                            } else {
+                                Ok(w.to_lowercase())
+                            }
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                };
+                items.push(ItemType {
+                    name: it.name,
+                    files: item_files,
+                    paths,
+                    path_set,
+                    template,
+                    fields,
+                    title,
+                    required_words,
+                });
+                Ok(())
+            })();
+            if let Err(e) = r {
+                errors.push(e);
+                broken.extend(broken_name);
+            }
         }
-        if items.is_empty() {
-            bail!(Model, "the model defines no items");
+        if items.is_empty() && errors.is_empty() {
+            errors.push(err!(Model, "the model defines no items"));
         }
 
         // The project's id and the projects it may link into.
@@ -493,177 +523,265 @@ impl Model {
         if let Some(i) = &id
             && !is_project_id(i)
         {
-            bail!(Model, "id: '{i}' is not a valid project id ({ID_FORM})");
+            errors.push(err!(
+                Model,
+                "id: '{i}' is not a valid project id ({ID_FORM})"
+            ));
         }
         let mut externals: Vec<ExternalDecl> = Vec::new();
         for e in raw.externals {
-            let eid = e.id.trim().to_string();
-            if !is_project_id(&eid) {
-                bail!(
-                    Model,
-                    "externals: '{eid}' is not a valid project id ({ID_FORM})"
-                );
+            let r: Result<()> = (|| {
+                let eid = e.id.trim().to_string();
+                if !is_project_id(&eid) {
+                    bail!(
+                        Model,
+                        "externals: '{eid}' is not a valid project id ({ID_FORM})"
+                    );
+                }
+                if id.as_deref() == Some(eid.as_str()) {
+                    bail!(Model, "externals: '{eid}' is this project itself");
+                }
+                if externals.iter().any(|x| x.id == eid) {
+                    bail!(Model, "externals: '{eid}' is listed twice");
+                }
+                let path = e.path.map(|p| p.trim().to_string());
+                if path.as_deref() == Some("") {
+                    bail!(Model, "externals '{eid}': 'path' is empty");
+                }
+                externals.push(ExternalDecl { id: eid, path });
+                Ok(())
+            })();
+            if let Err(e) = r {
+                errors.push(e);
             }
-            if id.as_deref() == Some(eid.as_str()) {
-                bail!(Model, "externals: '{eid}' is this project itself");
-            }
-            if externals.iter().any(|x| x.id == eid) {
-                bail!(Model, "externals: '{eid}' is listed twice");
-            }
-            let path = e.path.map(|p| p.trim().to_string());
-            if path.as_deref() == Some("") {
-                bail!(Model, "externals '{eid}': 'path' is empty");
-            }
-            externals.push(ExternalDecl { id: eid, path });
         }
         if !externals.is_empty() && id.is_none() {
-            bail!(
+            errors.push(err!(
                 Model,
                 "externals: a project that refers to others needs an id of its own; add `id: …`"
-            );
+            ));
         }
 
         // Links.
         let mut links = Vec::new();
         for l in raw.links {
-            let what = format!("links '{}'", l.name);
-            if !is_name(&l.name) {
-                bail!(
-                    Model,
-                    "{what}: not a valid name (letters, digits, '_', '-', '.')"
-                );
-            }
-            let from = l.from.into_vec();
-            let to = l.to.into_vec();
-            for t in &from {
-                if split_qualified(t).is_some() {
+            let r: Result<()> = (|| {
+                let what = format!("links '{}'", l.name);
+                if !is_name(&l.name) {
                     bail!(
                         Model,
-                        "{what}: from '{t}': links are written in this project, so 'from' \
-                         takes its own item types only"
+                        "{what}: not a valid name (letters, digits, '_', '-', '.')"
                     );
                 }
-                if !items.iter().any(|i| i.name == *t) {
-                    bail!(Model, "{what}: unknown item type '{t}'");
-                }
-            }
-            for t in &to {
-                match split_qualified(t) {
-                    // A type of another project: checked against its model when loaded.
-                    Some((p, ty)) => {
-                        if !externals.iter().any(|e| e.id == p) {
-                            bail!(
-                                Model,
-                                "{what}: to '{t}': '{p}' is not listed under externals"
-                            );
-                        }
-                        if ty != "*" && !is_name(ty) {
-                            bail!(Model, "{what}: to '{t}': '{ty}' is not an item type name");
-                        }
+                let from = l.from.into_vec();
+                let to = l.to.into_vec();
+                for t in &from {
+                    if split_qualified(t).is_some() {
+                        bail!(
+                            Model,
+                            "{what}: from '{t}': links are written in this project, so 'from' \
+                         takes its own item types only"
+                        );
                     }
-                    None if !items.iter().any(|i| i.name == *t) => {
+                    if !items.iter().any(|i| i.name == *t) {
                         bail!(Model, "{what}: unknown item type '{t}'");
                     }
-                    None => {}
+                }
+                for t in &to {
+                    match split_qualified(t) {
+                        // A type of another project: checked against its model when loaded.
+                        Some((p, ty)) => {
+                            if !externals.iter().any(|e| e.id == p) {
+                                bail!(
+                                    Model,
+                                    "{what}: to '{t}': '{p}' is not listed under externals"
+                                );
+                            }
+                            if ty != "*" && !is_name(ty) {
+                                bail!(Model, "{what}: to '{t}': '{ty}' is not an item type name");
+                            }
+                        }
+                        None if !items.iter().any(|i| i.name == *t) => {
+                            bail!(Model, "{what}: unknown item type '{t}'");
+                        }
+                        None => {}
+                    }
+                }
+                let direction = match l.direction.as_deref() {
+                    None | Some("up") => Direction::Up,
+                    Some("down") => Direction::Down,
+                    Some(other) => bail!(
+                        Model,
+                        "{what}: direction must be 'up' or 'down', not '{other}'"
+                    ),
+                };
+                let (require_incoming, incoming_any_of) =
+                    requirement(&what, &l.name, "require_incoming", l.require_incoming)?;
+                let (require_outgoing, outgoing_any_of) =
+                    requirement(&what, &l.name, "require_outgoing", l.require_outgoing)?;
+                links.push(LinkRule {
+                    name: l.name,
+                    from,
+                    to,
+                    direction,
+                    require_incoming,
+                    require_outgoing,
+                    incoming_any_of,
+                    outgoing_any_of,
+                    review: l.review,
+                });
+                Ok(())
+            })();
+            if let Err(e) = r {
+                errors.push(e);
+            }
+        }
+
+        // A link records a fingerprint by its name, so rules of one name must agree on it.
+        let mut disagree: BTreeSet<&str> = BTreeSet::new();
+        for l in &links {
+            let first = links.iter().find(|o: &&LinkRule| o.name == l.name);
+            if first.is_some_and(|f| f.review != l.review) {
+                disagree.insert(&l.name);
+            }
+        }
+        for name in disagree {
+            errors.push(err!(
+                Model,
+                "links '{name}': its rules disagree on `review`; a link records its target's fingerprint by its name, so give every '{name}' rule the same `review`"
+            ));
+        }
+
+        // The links that meet a requirement must exist.
+        for l in &links {
+            for (key, names) in [
+                ("require_incoming", &l.incoming_any_of),
+                ("require_outgoing", &l.outgoing_any_of),
+            ] {
+                for n in names {
+                    if !links.iter().any(|o| o.name == *n) {
+                        errors.push(err!(
+                            Model,
+                            "links '{}': {key}: any_of names '{n}', which is not a link name",
+                            l.name
+                        ));
+                    }
                 }
             }
-            let direction = match l.direction.as_deref() {
-                None | Some("up") => Direction::Up,
-                Some("down") => Direction::Down,
-                Some(other) => bail!(
-                    Model,
-                    "{what}: direction must be 'up' or 'down', not '{other}'"
-                ),
-            };
-            links.push(LinkRule {
-                name: l.name,
-                from,
-                to,
-                direction,
-                require_incoming: requirement(&what, "require_incoming", l.require_incoming)?,
-                require_outgoing: requirement(&what, "require_outgoing", l.require_outgoing)?,
-                review: l.review,
-            });
         }
 
         // Layouts of the document view.
         let mut layouts: Vec<DocLayout> = Vec::new();
         for l in raw.layouts {
-            let what = format!("layouts '{}'", l.name);
-            if !is_name(&l.name) {
-                bail!(
-                    Model,
-                    "{what}: not a valid name (letters, digits, '_', '-', '.')"
-                );
-            }
-            if layouts.iter().any(|x| x.name == l.name) {
-                bail!(Model, "{what}: defined twice");
-            }
-            let paths = l.paths.into_vec();
-            let path_set = if paths.is_empty() {
-                None
-            } else {
-                let mut b = GlobSetBuilder::new();
-                for p in &paths {
-                    b.add(Glob::new(p).map_err(|e| err!(Model, "{what}: invalid path glob: {e}"))?);
+            let r: Result<()> = (|| {
+                let what = format!("layouts '{}'", l.name);
+                if !is_name(&l.name) {
+                    bail!(
+                        Model,
+                        "{what}: not a valid name (letters, digits, '_', '-', '.')"
+                    );
                 }
-                Some(b.build().map_err(|e| err!(Model, "{what}: {e}"))?)
-            };
-            let mut by_type = BTreeMap::new();
-            for (ty, r) in l.items {
-                let types: Vec<&ItemType> = if ty == "*" {
-                    items.iter().collect()
+                if layouts.iter().any(|x| x.name == l.name) {
+                    bail!(Model, "{what}: defined twice");
+                }
+                let paths = l.paths.into_vec();
+                let path_set = if paths.is_empty() {
+                    None
                 } else {
-                    match items.iter().find(|i| i.name == ty) {
-                        Some(i) => vec![i],
-                        None => bail!(Model, "{what}: unknown item type '{ty}'"),
+                    let mut b = GlobSetBuilder::new();
+                    for p in &paths {
+                        b.add(
+                            Glob::new(p)
+                                .map_err(|e| err!(Model, "{what}: invalid path glob: {e}"))?,
+                        );
                     }
+                    Some(b.build().map_err(|e| err!(Model, "{what}: {e}"))?)
                 };
-                for (place, names) in [
-                    ("left", &r.left),
-                    ("right", &r.right),
-                    ("before", &r.before),
-                    ("after", &r.after),
-                ] {
-                    for n in names {
-                        if !LAYOUT_PROPERTIES.contains(&n.as_str())
-                            && !types.iter().any(|t| t.field(n).is_some())
-                        {
-                            bail!(
-                                Model,
-                                "{what}: {ty}: {place}: '{n}' is not a field of {} (nor one of {})",
-                                if ty == "*" {
-                                    "any item type".to_string()
-                                } else {
-                                    format!("'{ty}'")
-                                },
-                                LAYOUT_PROPERTIES.join(", ")
-                            );
+                let mut by_type = BTreeMap::new();
+                for (ty, r) in l.items {
+                    let types: Vec<&ItemType> = if ty == "*" {
+                        items.iter().collect()
+                    } else {
+                        match items.iter().find(|i| i.name == ty) {
+                            Some(i) => vec![i],
+                            None => bail!(Model, "{what}: unknown item type '{ty}'"),
+                        }
+                    };
+                    for (place, names) in [
+                        ("left", &r.left),
+                        ("right", &r.right),
+                        ("before", &r.before),
+                        ("after", &r.after),
+                    ] {
+                        for n in names {
+                            if !LAYOUT_PROPERTIES.contains(&n.as_str())
+                                && !types.iter().any(|t| t.field(n).is_some())
+                            {
+                                bail!(
+                                    Model,
+                                    "{what}: {ty}: {place}: '{n}' is not a field of {} (nor one of {})",
+                                    if ty == "*" {
+                                        "any item type".to_string()
+                                    } else {
+                                        format!("'{ty}'")
+                                    },
+                                    LAYOUT_PROPERTIES.join(", ")
+                                );
+                            }
                         }
                     }
+                    by_type.insert(
+                        ty,
+                        ItemLayout {
+                            left: r.left,
+                            right: r.right,
+                            before: r.before,
+                            after: r.after,
+                        },
+                    );
                 }
-                by_type.insert(
-                    ty,
-                    ItemLayout {
-                        left: r.left,
-                        right: r.right,
-                        before: r.before,
-                        after: r.after,
-                    },
-                );
+                layouts.push(DocLayout {
+                    name: l.name,
+                    paths,
+                    path_set,
+                    items: by_type,
+                });
+                Ok(())
+            })();
+            if let Err(e) = r {
+                errors.push(e);
             }
-            layouts.push(DocLayout {
-                name: l.name,
-                paths,
-                path_set,
-                items: by_type,
-            });
         }
 
         let vcs = match raw.vcs.as_deref() {
             None => None,
-            Some(v) => crate::vcs::VcsKind::parse(v.trim()).map_err(|e| err!(Model, "vcs: {e}"))?,
+            Some(v) => match crate::vcs::VcsKind::parse(v.trim()) {
+                Ok(k) => k,
+                Err(e) => {
+                    errors.push(err!(Model, "vcs: {e}"));
+                    None
+                }
+            },
         };
+        errors.retain(|e| {
+            !broken.iter().any(|b| {
+                e.message.ends_with(&format!("unknown item type '{b}'"))
+                    || e.message.ends_with(&format!("unknown type '{b}'"))
+            })
+        });
+        match errors.len() {
+            0 => {}
+            1 => return Err(errors.remove(0)),
+            n => bail!(
+                Model,
+                "{n} problems:\n{}",
+                errors
+                    .iter()
+                    .map(|e| format!("- {}", e.message))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+        }
 
         Ok(Model {
             id,
@@ -681,18 +799,47 @@ impl Model {
 }
 
 /// A coverage requirement: `true` is an error when the link is missing, `warn` a warning.
+/// A requirement's severity, and the other link names that meet it.
 fn requirement(
     what: &str,
+    name: &str,
     key: &str,
     raw: super::raw::RawRequire,
-) -> Result<Option<crate::diagnostic::Severity>> {
+) -> Result<(Option<crate::diagnostic::Severity>, Vec<String>)> {
     use super::raw::RawRequire;
     use crate::diagnostic::Severity;
+    let severity = |w: &str| match w {
+        "warn" => Ok(Severity::Warning),
+        "error" => Ok(Severity::Error),
+        w => Err(crate::err!(
+            Model,
+            "{what}: {key} is true, false or warn, not '{w}'"
+        )),
+    };
     Ok(match raw {
-        RawRequire::No | RawRequire::Bool(false) => None,
-        RawRequire::Bool(true) => Some(Severity::Error),
-        RawRequire::Word(w) if w == "warn" => Some(Severity::Warning),
-        RawRequire::Word(w) if w == "error" => Some(Severity::Error),
-        RawRequire::Word(w) => bail!(Model, "{what}: {key} is true, false or warn, not '{w}'"),
+        RawRequire::No | RawRequire::Bool(false) => (None, Vec::new()),
+        RawRequire::Bool(true) => (Some(Severity::Error), Vec::new()),
+        RawRequire::Word(w) => (Some(severity(&w)?), Vec::new()),
+        RawRequire::Alternatives(a) => {
+            if a.any_of.is_empty() {
+                bail!(
+                    Model,
+                    "{what}: {key}: any_of is empty; give the link names that meet it, or `true`"
+                );
+            }
+            let sev = match a.severity.as_deref() {
+                None => Severity::Error,
+                Some(w) => severity(w).map_err(|_| {
+                    crate::err!(Model, "{what}: {key}: severity is error or warn, not '{w}'")
+                })?,
+            };
+            let mut others: Vec<String> = Vec::new();
+            for n in a.any_of {
+                if n != name && !others.contains(&n) {
+                    others.push(n);
+                }
+            }
+            (Some(sev), others)
+        }
     })
 }

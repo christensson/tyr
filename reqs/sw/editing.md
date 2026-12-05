@@ -63,7 +63,7 @@
 
 ### Create many in one call
 
-`create` shall accept a list of items in one call, each with its own title, text, fields and links, inheriting the call's type and file, and write them in order, each seeing the ones before it so that next free keys count up and links may name them; on an error it shall keep the items before it and name them. Fields shall also be accepted as an object of names and values, and every result shall carry the new item's key.
+`create` shall accept a list of items in one call, each with its own title, text, fields and links, inheriting the call's type and file, and write them in order, each seeing the ones before it so that next free keys count up and links may name them; on an error it shall keep the items before it and name them. On the command line, `--from FILE` (or `-`) shall read the list as JSON. Fields shall also be accepted as an object of names and values, and every result shall carry the new item's key.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-5</tyr-field>
@@ -193,7 +193,7 @@ The `set` operation, `tyr set ITEM NAME=VALUE…` and the MCP tool `tyr_set` sha
 
 ### Change title and text
 
-The `set` operation shall also change an item's title and text, so that a wording fix needs neither an editor nor the whole item sent again: `title` (`--title`) shall replace the current title where it is written, and refuse when the title comes from a field; `replace` with `with` (`--replace OLD --with NEW`) shall replace a piece of text that occurs exactly once between the item's tags, and refuse, writing nothing, when it is not found, occurs more than once, holds a tyr tag, or would change the item's tags, fields or links or another item. In a source comment a line break in `replace` may be given without the comment marker, and a line break in `with` shall continue the comment of its line. All parts of one call shall be checked before any is written.
+The `set` operation shall also change an item's title and text, so that a wording fix needs neither an editor nor the whole item sent again: `title` (`--title`) shall replace the current title where it is written, and refuse when the title comes from a field; `replace` with `with` (`--replace OLD --with NEW`) shall replace a piece of text that occurs exactly once between the item's tags, and refuse, writing nothing, when it is not found, occurs more than once, holds a tyr tag, or would change the item's tags, fields or links or another item. In a source comment a line break in `replace` may be given without the comment marker, and a line break in `with` shall continue the comment of its line. All parts of one call shall be checked before any is written. `edits` (`--from FILE|-`) shall apply several replacements in order, each seeing the ones before, and write nothing when one fails, naming it; `text` (`--text TEXT|-`) shall replace the whole text. The result shall give the lines that changed.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-7</tyr-field>
@@ -230,6 +230,21 @@ The `delete` operation and `tyr delete ITEM` shall remove an item from its Markd
 <tyr-field name="key">SW-EDIT-9</tyr-field>
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 <tyr-link type="refines" target="d739c7d3-d42f-422d-ad67-923035ecc220"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="2b98ab2a-d824-4723-a091-42c35b78bd0b" type="sw-req" status="implemented">
+```
+
+### A document in one or two calls
+
+`create` shall write, with the item and in the same call, a section `heading` before it and, for a new Markdown file, the document's `doc_title` and `intro` (`--heading`, `--doc-title`, `--intro`), refusing them for a file that exists or is not Markdown before anything is written. `edit_doc` shall take `parts`, several edits applied in order (`tyr doc FILE --from FILE|-`), all or nothing: when one fails, the files are put back and the error names the part.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-10</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
 </tyr-item>
 ```
 

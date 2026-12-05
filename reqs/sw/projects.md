@@ -63,7 +63,7 @@ A link shall name the project of its target with a `project` attribute holding t
 
 ### Reading across projects
 
-`show`, `trace` and `list --linked-to` shall follow links across projects in both directions, judging each link's direction by the model of the project it is written in, and shall mark an item of another project with its project id. `list --project` shall list an external project's items, and the query function `linked_from` shall count the links that every loaded project writes into them, so that "which of these has nothing linked to it" has a true answer.
+`show`, `trace` and `list --linked-to` shall follow links across projects in both directions, judging each link's direction by the model of the project it is written in, and shall mark an item of another project with its project id. `list --project` shall list an external project's items, and the query function `linked_from` shall count the links that every loaded project writes into them, so that "which of these has nothing linked to it" has a true answer. The query functions `reaches`, `reached_by` and `related` shall accept an item of another loaded project, by key, id or `PROJECT:REF`, and follow the links between the two projects.
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-5</tyr-field>
@@ -91,7 +91,7 @@ A `require_incoming` rule that names an external item type shall count each such
 
 ### External projects are read-only
 
-Commands that change an item or read its history (`obsolete`, `link` and `unlink` as source, `create --after`, `log`) shall refuse an item of an external project with a not-allowed error naming its project.
+Commands that change an item or read its history (`obsolete`, `link` and `unlink` as source, `create --after`, `log`) shall refuse an item of an external project with a not-allowed error naming its project. Such a change is made in that project, with `project` (`tyr --project ID`), against its own model (SW-MCP-7).
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-7</tyr-field>

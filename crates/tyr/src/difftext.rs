@@ -209,7 +209,8 @@ impl DiffText<'_> {
                     ),
                     (None, Some(n)) => paint(s, add(), &format!("+ {}: {}", f.name, one(n))),
                     (Some(o), None) => paint(s, del(), &format!("- {}: {}", f.name, one(o))),
-                    (None, None) => continue,
+                    // A summary names the field only.
+                    (None, None) => format!("~ {}", f.name),
                 };
                 out.push_str(&format!("{line}\n"));
             }
@@ -234,6 +235,9 @@ impl DiffText<'_> {
                     paint(s, style, &format!("{sign} {} →", l.link_type))
                 ));
             }
+        }
+        if d.text_changed {
+            out.push_str(&format!("{}\n", s.bold("text changed")));
         }
         if let Some(t) = &d.text {
             out.push_str(&format!("{}\n", s.bold("text")));
@@ -678,6 +682,7 @@ mod tests {
                 new: Some("approved".into()),
             }],
             links: Vec::new(),
+            text_changed: false,
             text: Some(TextDiff {
                 old: "one\n".into(),
                 new: "two\n".into(),

@@ -20,7 +20,7 @@ The core library (`tyr-core`) shall not depend on command-line, terminal, MCP or
 
 ### Operations registry
 
-The core library shall list every operation in one registry with its name, title, description, kind (read, write or destructive) and a function that runs it on JSON arguments, in the opened project or, for the operations that need none (init, the model reference), in a directory; every operation shall be available as an MCP tool and as a CLI command.
+The core library shall list every operation in one registry with its name, title, description, kind (read, write or destructive) and a function that runs it on JSON arguments, in the opened project or, for the operations that need none (init, the model reference), in a directory; every operation shall be available as an MCP tool and as a CLI command, whose flags and positionals carry the operation's argument names (snake_case as kebab-case, a repeatable flag in the singular, a batch as `--from`), apart from listed exceptions with their reason.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-2</tyr-field>

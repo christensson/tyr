@@ -129,3 +129,18 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ce20e746-d2fa-4c42-b096-04a33011d54e" type="sw-req" status="implemented">
+```
+
+### Check and coverage in brief
+
+`check` with `summary` (`tyr check --summary`) shall give the diagnostics as counts per code and severity, errors first and then by count, each with its first three diagnostics, in place of the full list, with the same totals and exit status. `stats` with `uncovered: false` (`tyr stats --no-uncovered`) shall give each rule's coverage as numbers without listing the uncovered items.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-10</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

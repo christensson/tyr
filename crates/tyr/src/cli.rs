@@ -97,7 +97,9 @@ Examples:
   tyr projects add                    record the project here in your tyr-projects.yml
   tyr projects add ../customer-reqs   record the project in that directory
   tyr projects add --local ../customer-reqs
-                                      record it in ./tyr-projects.yml, for this checkout only";
+                                      record it in ./tyr-projects.yml, for this checkout only
+  tyr --project regs init             start the external project regs where it is located
+  tyr --project regs check            run any command in it, with its own model";
 
 /// Changes to the files that say where projects are.
 #[derive(Subcommand, Debug)]
@@ -156,6 +158,12 @@ pub struct Cli {
     /// Do not load external projects.
     #[arg(long, global = true)]
     pub no_externals: bool,
+
+    /// Run in this project instead: the id of one of this project's externals (or the id's
+    /// last part), as `tyr projects` lists them, with its own model and paths. Commands
+    /// write there as they would with -C; `list` lists its items as seen from here.
+    #[arg(long, value_name = "ID", global = true)]
+    pub project: Option<String>,
 
     /// When to use colours.
     #[arg(long, value_enum, global = true, default_value_t = ColorArg::Auto)]
@@ -254,6 +262,9 @@ pub enum Command {
         /// Overwrite an existing model file.
         #[arg(long)]
         force: bool,
+        /// The project id to write; by default one made from the directory's name.
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
     },
 
     /// Validate items against the model.
@@ -261,7 +272,9 @@ pub enum Command {
     /// Fields, links and the coverage the link rules require. Exits with status 1 when
     /// there are errors.
     Check {
-        /// Give a new UUIDv4 to every item that has no id, then check.
+        /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style and
+        /// wrap long opening tags, then check (the `assign_ids` operation, `tyr_assign_ids`
+        /// over MCP).
         #[arg(long)]
         fix: bool,
         /// Also check wording: every item has a title, and items whose type sets
@@ -272,6 +285,9 @@ pub enum Command {
         /// into it were not checked.
         #[arg(long)]
         require_externals: bool,
+        /// Count the problems per code instead of listing each, with the first three of each.
+        #[arg(long)]
+        summary: bool,
         /// Only report problems in these files or directories (relative to the current
         /// directory; globs allowed). The whole project is still read, so links resolve.
         #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
@@ -287,6 +303,9 @@ pub enum Command {
         /// directory; globs allowed).
         #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
         paths: Vec<String>,
+        /// Give each rule's coverage as numbers, without listing the uncovered items.
+        #[arg(long)]
+        no_uncovered: bool,
     },
 
     /// List items, by path, query or field.
@@ -371,7 +390,8 @@ pub enum Command {
         /// For a file: its prose and its items' keys and titles, without item text.
         #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered"])]
         outline: bool,
-        /// Prose of the file to replace (outside every item); it must occur once.
+        /// Prose of the file to replace (outside every item); it must occur once. With --add,
+        /// the `edit_doc` operation (`tyr_edit_doc` over MCP).
         #[arg(long, value_name = "OLD", requires = "with", conflicts_with_all = ["tree", "tui", "outline", "add"])]
         replace: Option<String>,
         /// The text to put in place of --replace (empty: remove it).
@@ -386,6 +406,12 @@ pub enum Command {
         /// With --add: just after this item.
         #[arg(long, value_name = "ITEM", requires = "add", add = ArgValueCompleter::new(complete::items))]
         after: Option<String>,
+        /// Several edits in one go: a JSON list of edits, each with the arguments of the
+        /// `edit_doc` operation (replace, with, add, before, after, file), from a file or `-`;
+        /// all or nothing.
+        #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
+              conflicts_with_all = ["replace", "add", "tree", "tui", "outline"])]
+        from: Option<String>,
     },
 
     /// Open an item in your editor, then check its file.
@@ -500,7 +526,7 @@ pub enum Command {
         #[arg(add = ArgValueCompleter::new(complete::items))]
         item: String,
         /// NAME=VALUE (repeatable in one call).
-        #[arg(value_name = "NAME=VALUE", required_unless_present_any = ["title", "replace"])]
+        #[arg(value_name = "NAME=VALUE", required_unless_present_any = ["title", "replace", "text", "from"])]
         fields: Vec<String>,
         /// A new title, written where the current one is (the heading or first line).
         #[arg(long)]
@@ -511,6 +537,15 @@ pub enum Command {
         /// The text to put in place of --replace (empty: remove it).
         #[arg(long, value_name = "NEW", requires = "replace")]
         with: Option<String>,
+        /// The item's whole new text, title line included when the title is in the text;
+        /// `-` reads it from standard input.
+        #[arg(long, value_name = "TEXT", conflicts_with_all = ["replace", "from", "title"])]
+        text: Option<String>,
+        /// Several replacements, applied in order, all or nothing: a JSON list of
+        /// `{"replace": …, "with": …}` from FILE, or `-` for standard input (the `edits`
+        /// argument).
+        #[arg(long, value_name = "FILE")]
+        from: Option<String>,
     },
 
     /// Delete an item that nothing links to.
@@ -565,11 +600,33 @@ pub enum Command {
     /// Print the model as tyr understands it.
     ///
     /// With --schema, the JSON Schema of tyr-model.yaml instead: every key with what it
-    /// means, for writing a model. It needs no project.
+    /// means, for writing a model. It needs no project. With --replace and --with, or
+    /// --content, change tyr-model.yaml as text (the `edit_model` operation): it is written
+    /// only when the result is a valid model, and every problem is reported otherwise.
     Model {
         /// Print the JSON Schema of tyr-model.yaml.
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["replace", "content", "check", "raw"])]
         schema: bool,
+        /// Print tyr-model.yaml as written, with its comments, even when it is not valid.
+        #[arg(long, conflicts_with_all = ["replace", "content", "check"])]
+        raw: bool,
+        /// Text of tyr-model.yaml to replace; it must occur once.
+        #[arg(
+            long,
+            value_name = "OLD",
+            requires = "with",
+            conflicts_with = "content"
+        )]
+        replace: Option<String>,
+        /// The text to put in place of --replace (empty: remove it).
+        #[arg(long, value_name = "NEW", requires = "replace")]
+        with: Option<String>,
+        /// The whole new tyr-model.yaml; `-` reads it from standard input.
+        #[arg(long, value_name = "TEXT")]
+        content: Option<String>,
+        /// Only validate (the change, or the current file); write nothing.
+        #[arg(long)]
+        check: bool,
     },
 
     /// Print the JSON Schemas of tyr's operations.
@@ -613,8 +670,12 @@ pub enum Command {
     Mcp {
         /// Only expose read tools (model, check, stats, projects, list, show, doc, trace, impact,
         /// log, diff); without a project it does not start.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "write_externals")]
         readonly: bool,
+        /// Let tools with `project` change the external projects too, each checked against
+        /// its own model; without it they are read-only from here.
+        #[arg(long)]
+        write_externals: bool,
     },
 
     /// Print the guide for AI assistants working with tyr.
@@ -664,6 +725,7 @@ Query language (CEL, https://cel.dev). Per item:
   reaches(item[, link])       an outgoing link path leads to item
   reached_by(item[, link])    item has an outgoing link path to this one
   related(item)               a direct link to or from item
+                              (item may be another project's: a key, or PROJECT:REF)
   links_to(link)              has an outgoing link of this type
   linked_from(link)           has an incoming link of this type, also one written in
                               another loaded project (with --project)
@@ -683,6 +745,8 @@ Examples:
 
 const CREATE_HELP: &str = "\
 Without FILE and --after, the item is printed instead of written, for pasting.
+Several at once: tyr create stk_req reqs/stk.md --from items.json, where items.json is
+[{\"title\": \"Start in the cold\", \"fields\": {\"priority\": \"must\"}}, {\"title\": …}]
 Templates use MiniJinja (Jinja2) syntax with id, type, title, fields, file and text.";
 
 const IMPACT_HELP: &str = "\
@@ -801,9 +865,8 @@ pub struct ListCli {
     /// At most N items.
     #[arg(long, value_name = "N")]
     pub limit: Option<usize>,
-    /// List the items of an external project instead (its id, or the id's last part), to
-    /// find link targets. Types, fields and the query are then that project's.
-    #[arg(long, value_name = "ID")]
+    /// The global --project: list that project's items, seen from here.
+    #[arg(skip)]
     pub project: Option<String>,
 }
 
@@ -872,6 +935,10 @@ pub struct DiffCli {
     /// Exit with 1 when something differs, as `git diff --exit-code` does.
     #[arg(long)]
     pub exit_code: bool,
+    /// One row per item: what changed, the names of the changed fields, the links, and
+    /// whether the text changed, without values and text.
+    #[arg(long, conflicts_with = "tui")]
+    pub summary: bool,
     /// Open the diff in the terminal UI: one item side by side (inline with --style
     /// unified); with paths or no argument, the log of the items changed there, from
     /// which each change can be opened.
@@ -929,7 +996,23 @@ pub struct CreateCli {
     /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).
     #[arg(short = 'l', long, value_name = "[LINKTYPE=]ITEM", add = ArgValueCompleter::new(complete::create_links))]
     pub link: Vec<String>,
+    /// A section heading written before the item (`## ` is added unless it starts with `#`).
+    #[arg(long, value_name = "TEXT")]
+    pub heading: Option<String>,
+    /// For a new FILE: the document's title, written first as `# TITLE`.
+    #[arg(long, value_name = "TITLE")]
+    pub doc_title: Option<String>,
+    /// For a new FILE: the introduction between the title and the first item.
+    #[arg(long, value_name = "TEXT")]
+    pub intro: Option<String>,
     /// Open the new item in your editor (see `tyr config`) once it is written.
     #[arg(long)]
     pub edit: bool,
+    /// Create several items: a JSON list of items, each with the arguments of the `create`
+    /// operation (title, text, fields, link, type, file, after, before), from a file or `-`
+    /// for standard input. TYPE and FILE (or --after, --before) apply to every item that
+    /// lacks them; items go in order, and later ones may link to earlier ones.
+    #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
+          conflicts_with_all = ["title", "field", "text", "link", "edit", "heading"])]
+    pub from: Option<String>,
 }

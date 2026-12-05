@@ -46,6 +46,8 @@ Two differences are intended:
 - `show` gives each linked item's location and lists linked obsolete items, marked, because it is the full record of one item;
 - `trace` leaves both out (obsolete items unless `--obsolete`), because it is an overview many levels deep.
 
+In JSON, `show` shall give each link once, in `links_out` or `links_in`, with its `direction` (`up` or `down`), so that the answer is not twice its size.
+
 ```xml tyr
 <tyr-field name="key">SW-LIST-3</tyr-field>
 <tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
@@ -73,7 +75,7 @@ The `doc` operation and `tyr doc FILE --outline` shall give a file as a document
 
 ### Answers sized to the question
 
-`list` shall answer with no more than was asked: `select` (`--select`) shall give only the named properties or fields of each item (among them its outgoing links as `type KEY`), as column names once and one array of values per item; `count` (`--count`) only the number of matches; `group_by` (`--group-by`) the number of matches per combination of the named fields' values (or `type`), largest first; and `limit` (`--limit`) at most that many items, with the number that matched. A name that is neither a property nor a field of the model shall be refused, naming what is allowed.
+`list` shall answer with no more than was asked: `select` (`--select`) shall give only the named properties or fields of each item (among them its outgoing links as `type KEY`, and as `linked_from` its incoming ones, from other projects too), as column names once and one array of values per item; `count` (`--count`) only the number of matches; `group_by` (`--group-by`) the number of matches per combination of the named fields' values (or `type`), largest first; and `limit` (`--limit`) at most that many items, with the number that matched. A name that is neither a property nor a field of the model shall be refused, naming what is allowed.
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-5</tyr-field>

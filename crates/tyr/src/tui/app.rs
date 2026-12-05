@@ -3347,7 +3347,7 @@ impl App {
                     .filter(|f| f.required)
                     .zip(a.iter().skip(base + 1))
                 {
-                    args.field.push(format!("{}={v}", f.name));
+                    args.fields.push(format!("{}={v}", f.name));
                 }
                 let r = create::run(&self.ws, &args)?;
                 if let Some(lt) = link_down {

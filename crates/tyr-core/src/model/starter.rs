@@ -1,7 +1,7 @@
 //! The model written by `tyr init`.
 
 /// The starter model for a project at `dir`: `vcs: git` when `dir` is in a git repository.
-pub fn starter_model(dir: &std::path::Path) -> String {
+pub fn starter_model(dir: &std::path::Path, id: Option<&str>) -> String {
     let mut text = match crate::vcs::detect(dir) {
         Some(kind) => {
             STARTER_MODEL.replacen("\nvcs: none\n", &format!("\nvcs: {}\n", kind.name()), 1)
@@ -12,7 +12,10 @@ pub fn starter_model(dir: &std::path::Path) -> String {
     let name = std::path::absolute(dir)
         .ok()
         .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
-    if let Some(id) = name.as_deref().and_then(super::project_id_from) {
+    if let Some(id) = id
+        .map(str::to_string)
+        .or_else(|| name.as_deref().and_then(super::project_id_from))
+    {
         text = text.replacen("\nid: my-project\n", &format!("\nid: {id}\n"), 1);
     }
     text

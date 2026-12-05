@@ -394,6 +394,10 @@ pub struct LinkRule {
     pub require_incoming: Option<crate::diagnostic::Severity>,
     /// Each item of the `from` types needs such a link (`require_outgoing`).
     pub require_outgoing: Option<crate::diagnostic::Severity>,
+    /// Other link names that meet `require_incoming` (its `any_of`, less this rule's name).
+    pub incoming_any_of: Vec<String>,
+    /// Other link names that meet `require_outgoing`.
+    pub outgoing_any_of: Vec<String>,
     /// Links of this type are reviewed: they record a fingerprint of their target and are
     /// suspect when it changes (`review: true`).
     pub review: bool,
@@ -853,6 +857,65 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="6b0f3e9a-2c5d-4a7e-9f1b-8d4c2e6a0f93" type="unittest">
+    /// Link rules of one name that disagree on `review` are refused, naming the link; rules
+    /// of one name that agree are accepted.
+    /// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
+    /// </tyr-item>
+    #[test]
+    fn rules_of_one_name_agree_on_review() {
+        let base = "items:\n  - name: a\n  - name: b\n  - name: c\nlinks:\n";
+        let load = |links: &str| {
+            Model::from_str(
+                &format!("{base}{links}"),
+                Path::new("/proj"),
+                Path::new("/proj/tyr-model.yaml"),
+            )
+        };
+        let e = load("  - {name: refines, from: a, to: b, review: true}\n  - {name: refines, from: b, to: c}\n")
+            .err()
+            .unwrap()
+            .message;
+        assert!(
+            e.contains("links 'refines': its rules disagree on `review`"),
+            "{e}"
+        );
+        assert!(load("  - {name: refines, from: a, to: b, review: true}\n  - {name: refines, from: b, to: c, review: true}\n").is_ok());
+    }
+
+    /// <tyr-item id="8e2d5c1a-4b7f-4d9e-a3c6-1f0b9e8d7a52" type="unittest">
+    /// Model validation reports every problem in one run, and leaves out the errors that
+    /// only say a broken item type is unknown.
+    /// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"/>
+    /// </tyr-item>
+    #[test]
+    fn every_model_problem_at_once() {
+        let text = "items:
+  - name: a
+    files: [nope]
+  - name: b
+    fields: [{name: k, type: wat}]
+links:
+  - {name: x, from: a, to: b}
+  - {name: y, from: c, to: b}
+vcs: svn
+";
+        let e = Model::from_str(text, Path::new("/proj"), Path::new("/proj/tyr-model.yaml"))
+            .err()
+            .unwrap()
+            .message;
+        assert!(e.starts_with("4 problems:"), "{e}");
+        for want in [
+            "unknown file type 'nope'",
+            "unknown type 'wat'",
+            "unknown item type 'c'",
+            "vcs:",
+        ] {
+            assert!(e.contains(want), "{want}: {e}");
+        }
+        assert!(!e.contains("unknown item type 'a'"), "{e}");
+    }
+
     /// <tyr-item id="c38d8407-ef56-4b1f-b4f3-e55d45cbca98" type="unittest">
     /// The JSON Schema of the model file describes every key of every object, covers the
     /// keys the loader accepts (a key it lacks is refused by the loader too), and documents
@@ -1306,7 +1369,7 @@ items:
         let d = tempfile::tempdir().unwrap();
         let dir = d.path().join("Brake System");
         std::fs::create_dir(&dir).unwrap();
-        let text = starter_model(&dir);
+        let text = starter_model(&dir, None);
         assert!(text.contains("\nid: brake-system\n"), "{text}");
         assert!(Model::from_str(&text, &dir, &dir.join("tyr-model.yaml")).is_ok());
     }
@@ -1330,6 +1393,47 @@ items:
         assert!(m.describe().contains("line width 100"), "{}", m.describe());
         let bad = "files:\n  - {name: cpp, line_width: 20}\nitems:\n  - name: a\n";
         assert!(load(bad).unwrap_err().to_string().contains("too small"));
+    }
+
+    /// <tyr-item id="c7e1a9d3-4b6f-4e28-9a05-2d8f3b7c1e94" type="unittest">
+    /// The model's JSON leaves out keys at their default and names the built-in file types
+    /// no item type uses in `other_files` only; what is set stays.
+    /// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"/>
+    /// </tyr-item>
+    #[test]
+    fn model_json_without_defaults() {
+        let m = load(
+            "items:\n  - name: a\n    files: [markdown]\n    fields:\n      - {name: k, type: string, unique: true}\n      - {name: s, type: string}\nlinks:\n  - {name: l, from: a, to: a, require_incoming: warn}\n",
+        )
+        .unwrap();
+        let j = m.to_json();
+        let files: Vec<&str> = j["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(files, ["markdown"]);
+        assert!(
+            j["other_files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f == "rust")
+        );
+        assert_eq!(j["vcs"], "none");
+        let k = &j["items"][0]["fields"][0];
+        assert_eq!(
+            (k["unique"].clone(), k.get("required")),
+            (json!(true), None)
+        );
+        let s = &j["items"][0]["fields"][1];
+        assert!(s.get("unique").is_none() && s.get("show").is_none() && s.get("suspect").is_none());
+        assert!(j["items"][0].get("paths").is_none() && j["items"][0].get("template").is_none());
+        let l = &j["links"][0];
+        assert_eq!(l["require_incoming"], "warn");
+        assert!(l.get("require_outgoing").is_none() && l.get("review").is_none());
+        assert!(l.get("direction").is_none() && j.get("externals").is_none());
     }
 
     /// <tyr-item id="78b0a5e9-2ebd-469b-9ba6-0191fb0745af" type="unittest">

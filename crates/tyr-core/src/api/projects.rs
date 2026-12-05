@@ -125,6 +125,77 @@ pub fn run(ws: &Workspace, args: &ProjectsArgs) -> Result<ProjectsResult> {
     Ok(ProjectsResult { projects })
 }
 
+/// A project to run an operation in, named from the project in `dir` (ADR 0013).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Served {
+    /// Its id.
+    pub id: String,
+    /// Its directory, as `tyr projects` shows it; there may be no model there yet.
+    pub dir: PathBuf,
+    /// It is the project in `dir` itself, not one of its externals.
+    pub home: bool,
+}
+
+/// The project `name` names, seen from the project in `dir`: that project, or one of its
+/// externals, by id or by the id's last part when no other project ends the same way.
+pub fn served(dir: &Path, locations: Locations, name: &str) -> Result<Served> {
+    let ws = Workspace::open_with(dir, super::Access::ReadOnly, locations)?;
+    let snap = ws.snapshot();
+    let model = &snap.project.model;
+    let last = |id: &str| id.rsplit('/').next() == Some(name);
+    let home_id = model.id.as_deref();
+    let home = || Served {
+        id: home_id.unwrap_or_default().to_string(),
+        dir: model.root.clone(),
+        home: true,
+    };
+    // An exact id first, then the id's last part, the opened project counted with the rest.
+    if home_id == Some(name) {
+        return Ok(home());
+    }
+    let e = match snap.externals.iter().find(|e| e.id == name) {
+        Some(e) => e,
+        None => {
+            let home_ends = home_id.is_some_and(last);
+            let found: Vec<&super::External> =
+                snap.externals.iter().filter(|e| last(&e.id)).collect();
+            match (home_ends, found.as_slice()) {
+                (true, []) => return Ok(home()),
+                (false, [e]) => *e,
+                (false, []) => {
+                    let mut known: Vec<&str> = home_id.into_iter().collect();
+                    known.extend(snap.externals.iter().map(|e| e.id.as_str()));
+                    bail!(
+                        NotFound,
+                        "no project '{name}' (this project knows: {}); `tyr projects` lists them",
+                        if known.is_empty() {
+                            "none".to_string()
+                        } else {
+                            known.join(", ")
+                        }
+                    )
+                }
+                _ => bail!(
+                    Ambiguous,
+                    "'{name}' matches several projects; give the whole id"
+                ),
+            }
+        }
+    };
+    let Some(location) = &e.location else {
+        bail!(
+            NotFound,
+            "project '{}' has no location: give it a `path` under `externals` in the model, or record one with tyr projects add",
+            e.id
+        );
+    };
+    Ok(Served {
+        id: e.id.clone(),
+        dir: location.path.clone(),
+        home: false,
+    })
+}
+
 /// Which location file a change goes to.
 fn target_file(cwd: &Path, locations: &Locations, local: bool) -> Result<PathBuf> {
     if local {
@@ -491,6 +562,37 @@ mod tests {
         assert_eq!(
             (missing[1].0, missing[1].1),
             (Code::MissingOutgoingLink, "r.md")
+        );
+
+        // With `warn`, an obligation added to the other project shows up as a warning.
+        let model = d.path().join("down/tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        std::fs::write(
+            &model,
+            text.replace(
+                "to: 'up:cus', require_incoming: true",
+                "to: 'up:cus', require_incoming: warn",
+            ),
+        )
+        .unwrap();
+        let mut u = std::fs::read_to_string(d.path().join("up/u.md")).unwrap();
+        u.push_str("\n<tyr-item id=\"9c0ffee0-0000-4000-8000-000000000001\" type=\"cus\">\nNew.\n</tyr-item>\n");
+        std::fs::write(d.path().join("up/u.md"), u).unwrap();
+        let mut ws2 = Workspace::open(&d.path().join("down"), Access::ReadOnly).unwrap();
+        let r = crate::api::check::run(&mut ws2, &Default::default()).unwrap();
+        let warned: Vec<&str> = r
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                d.code == Code::MissingIncomingLink
+                    && d.severity == crate::diagnostic::Severity::Warning
+            })
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(warned.len(), 2, "{warned:?}");
+        assert!(
+            warned.iter().any(|m| m.starts_with("9c0ffee0")),
+            "{warned:?}"
         );
 
         // An unavailable project's items are not counted, and it is named.

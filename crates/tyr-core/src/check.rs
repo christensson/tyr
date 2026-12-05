@@ -525,8 +525,8 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 (
                     Code::MissingIncomingLink,
                     format!(
-                        "needs at least one incoming '{}' link{}",
-                        c.link,
+                        "needs at least one incoming {} link{}",
+                        c.links_quoted(),
                         from_text(&c.other_types)
                     ),
                 )
@@ -534,8 +534,8 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 (
                     Code::MissingOutgoingLink,
                     format!(
-                        "needs at least one outgoing '{}' link{}",
-                        c.link,
+                        "needs at least one outgoing {} link{}",
+                        c.links_quoted(),
                         to_text(&c.other_types)
                     ),
                 )
@@ -555,10 +555,10 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 severity: c.severity,
                 code: Code::MissingIncomingLink,
                 message: format!(
-                    "{} of project '{pid}' needs at least one incoming '{}' link{} of this project",
+                    "{} of project '{pid}' needs at least one incoming {} link{} of this project",
                     crate::graph::item_key(m.project, it)
                         .unwrap_or_else(|| it.short_id().to_string()),
-                    c.link,
+                    c.links_quoted(),
                     from_text(&c.other_types)
                 ),
             });
@@ -661,6 +661,8 @@ pub fn strict(project: &Project) -> Vec<Diagnostic> {
 #[derive(Debug, Clone)]
 pub struct Coverage {
     pub link: String,
+    /// Other link names that meet the rule (its `any_of`).
+    pub any_of: Vec<String>,
     /// True for `require_incoming`.
     pub incoming: bool,
     /// How a missing link is reported: `warn` rules give warnings.
@@ -677,6 +679,25 @@ pub struct Coverage {
     pub missing_external: Vec<ItemRef>,
     /// External projects whose items the rule covers but that are not loaded.
     pub unavailable: Vec<String>,
+}
+
+impl Coverage {
+    /// The links that meet the rule: `satisfies`, or `satisfies or complies_with`.
+    pub fn links_text(&self) -> String {
+        std::iter::once(self.link.as_str())
+            .chain(self.any_of.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" or ")
+    }
+
+    /// As [`Coverage::links_text`], each name quoted: `'satisfies' or 'complies_with'`.
+    pub fn links_quoted(&self) -> String {
+        std::iter::once(&self.link)
+            .chain(&self.any_of)
+            .map(|n| format!("'{n}'"))
+            .collect::<Vec<_>>()
+            .join(" or ")
+    }
 }
 
 pub fn coverage(w: &World) -> Vec<Coverage> {
@@ -705,11 +726,50 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
             }) else {
                 continue;
             };
-            let (subjects, others) = if incoming {
-                (&rule.to, &rule.from)
+            let (subjects, also) = if incoming {
+                (&rule.to, &rule.incoming_any_of)
             } else {
-                (&rule.from, &rule.to)
+                (&rule.from, &rule.outgoing_any_of)
             };
+            // The rule's own name and its alternatives; every rule of a name counts.
+            let names: Vec<&str> = std::iter::once(rule.name.as_str())
+                .chain(also.iter().map(String::as_str))
+                .collect();
+            let counted: Vec<&crate::model::LinkRule> = model
+                .links
+                .iter()
+                .filter(|r| names.contains(&r.name.as_str()))
+                .collect();
+            // A link of type `name` from an item of type `from` to one of type `to` counts.
+            let counts = |name: &str, from: &str, to: &str| {
+                counted
+                    .iter()
+                    .any(|r| r.name == name && r.allows_from(from) && r.allows_to(to))
+            };
+            // The other end's types, of the rules that can reach the rule's items.
+            let mut others: Vec<String> = Vec::new();
+            let fits = |r: &crate::model::LinkRule| {
+                subjects.is_empty()
+                    || subjects.iter().any(|t| {
+                        if incoming {
+                            r.allows_to(t)
+                        } else {
+                            r.allows_from(t)
+                        }
+                    })
+            };
+            for r in counted.iter().filter(|r| fits(r)) {
+                let side = if incoming { &r.from } else { &r.to };
+                if side.is_empty() {
+                    others = Vec::new();
+                    break;
+                }
+                for t in side {
+                    if !others.contains(t) {
+                        others.push(t.clone());
+                    }
+                }
+            }
             let applies = |t: &str| {
                 model.item_type(t).is_some()
                     && (subjects.is_empty() || subjects.iter().any(|s| s == t))
@@ -730,9 +790,12 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                 };
                 let mut ok = edges.iter().any(|e| {
                     let other = &items[e.other];
-                    graph.link_type(items, i, e) == rule.name
-                        && !other.obsolete
-                        && (others.is_empty() || others.contains(&other.item_type))
+                    let (from, to) = if incoming {
+                        (&other.item_type, &it.item_type)
+                    } else {
+                        (&it.item_type, &other.item_type)
+                    };
+                    !other.obsolete && counts(graph.link_type(items, i, e), from, to)
                 });
                 if !ok && !incoming {
                     // A link into another project.
@@ -744,15 +807,21 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                         .into_iter()
                         .flatten()
                         .any(|&(li, t)| {
-                            it.links[li].link_type == rule.name
-                                && !w.item(t).obsolete
-                                && rule.allows_to(&w.type_name(t, 0))
+                            !w.item(t).obsolete
+                                && counts(
+                                    &it.links[li].link_type,
+                                    &it.item_type,
+                                    &w.type_name(t, 0),
+                                )
                         })
                         || it.links.iter().any(|l| {
-                            l.link_type == rule.name
+                            names.contains(&l.link_type.as_str())
                                 && l.project.as_deref().is_some_and(|p| {
-                                    rule.external_projects().contains(&p)
-                                        && w.index_of(p).is_some_and(|k| w.member(k).is_none())
+                                    counted.iter().any(|r| {
+                                        r.name == l.link_type
+                                            && r.allows_from(&it.item_type)
+                                            && r.external_projects().contains(&p)
+                                    }) && w.index_of(p).is_some_and(|k| w.member(k).is_none())
                                 })
                         });
                 }
@@ -776,6 +845,7 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                             continue;
                         }
                         total += 1;
+                        let to = w.type_name(r, 0);
                         let ok =
                             w.cross
                                 .incoming
@@ -785,9 +855,8 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
                                 .any(|&(src, li)| {
                                     let from = w.item(src);
                                     src.is_local()
-                                        && from.links[li].link_type == rule.name
                                         && !from.obsolete
-                                        && rule.allows_from(&from.item_type)
+                                        && counts(&from.links[li].link_type, &from.item_type, &to)
                                 });
                         if !ok {
                             missing_external.push(r);
@@ -802,10 +871,11 @@ pub fn coverage_where(w: &World, keep: &dyn Fn(usize) -> bool, externals: bool) 
             };
             out.push(Coverage {
                 link: rule.name.clone(),
+                any_of: also.clone(),
                 incoming,
                 severity,
                 item_types,
-                other_types: others.clone(),
+                other_types: others,
                 total,
                 missing,
                 missing_external,
@@ -888,6 +958,108 @@ mod tests {
         std::fs::write(d.path().join("tyr-model.yaml"), model("maybe")).unwrap();
         let e = Workspace::open(d.path(), Access::ReadOnly).err().unwrap();
         assert!(e.message.contains("true, false or warn"), "{}", e.message);
+    }
+
+    /// <tyr-item id="3e8b1c47-5a2d-4f69-9b0e-7c4d2a1f8e63" type="unittest">
+    /// A requirement counts a link of its name under any rule of that name, and a link of
+    /// any name in its `any_of`; the diagnostic names every counted link, the model reads
+    /// back as written, and an `any_of` name that is not a link name is a model error.
+    /// <tyr-link type="verifies" target="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc"/>
+    /// </tyr-item>
+    #[test]
+    fn coverage_by_link_name_with_alternatives() {
+        use crate::diagnostic::Severity;
+        let d = tempfile::tempdir().unwrap();
+        let model = |any_of: &str| {
+            format!(
+                "items:\n  - name: stk\n  - name: sys\n  - name: note\n  - name: reg\nlinks:\n  \
+                 - {{name: satisfies, from: sys, to: stk, require_incoming: true}}\n  \
+                 - {{name: satisfies, from: note, to: stk}}\n  \
+                 - {{name: complies_with, from: sys, to: reg, require_outgoing: {{any_of: [{any_of}], severity: warn}}}}\n"
+            )
+        };
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            model("satisfies, complies_with"),
+        )
+        .unwrap();
+        let item = |id: &str, ty: &str, link: Option<(&str, &str)>| {
+            let link = link
+                .map(|(t, to)| format!("<tyr-link type=\"{t}\" target=\"{to}\"/>\n"))
+                .unwrap_or_default();
+            format!("<tyr-item id=\"{id}\" type=\"{ty}\">\nText.\n{link}</tyr-item>\n\n")
+        };
+        let (stk1, stk2, stk3) = (
+            "11111111-1111-4111-8111-111111111111",
+            "12111111-1111-4111-8111-111111111111",
+            "13111111-1111-4111-8111-111111111111",
+        );
+        let reg = "21111111-1111-4111-8111-111111111111";
+        let text = [
+            item(stk1, "stk", None),
+            item(stk2, "stk", None),
+            item(stk3, "stk", None),
+            item(reg, "reg", None),
+            // Covers stk1 under the other `satisfies` rule.
+            item(
+                "31111111-1111-4111-8111-111111111111",
+                "note",
+                Some(("satisfies", stk1)),
+            ),
+            // Meets `complies_with`'s requirement by `satisfies`, and covers stk2.
+            item(
+                "41111111-1111-4111-8111-111111111111",
+                "sys",
+                Some(("satisfies", stk2)),
+            ),
+            item(
+                "42111111-1111-4111-8111-111111111111",
+                "sys",
+                Some(("complies_with", reg)),
+            ),
+            item("43111111-1111-4111-8111-111111111111", "sys", None),
+        ]
+        .concat();
+        std::fs::write(d.path().join("r.md"), text).unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let found: Vec<(Code, Severity, String, String)> = super::check(&ws.snapshot().world())
+            .into_iter()
+            .filter(|d| d.code != Code::TagStyle)
+            .map(|d| {
+                // These items have no key: name them by the id of the item at the line.
+                let id = ws
+                    .project()
+                    .items
+                    .iter()
+                    .find(|it| it.line == d.line)
+                    .map(|it| it.short_id().to_string())
+                    .unwrap_or_default();
+                (d.code, d.severity, id, d.message)
+            })
+            .collect();
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(
+            (found[0].0, found[0].1, found[0].2.as_str()),
+            (Code::MissingIncomingLink, Severity::Error, &stk3[..8])
+        );
+        assert_eq!(
+            (found[1].0, found[1].1, found[1].2.as_str()),
+            (Code::MissingOutgoingLink, Severity::Warning, "43111111")
+        );
+        assert!(
+            found[1].3.contains("'complies_with' or 'satisfies'"),
+            "{}",
+            found[1].3
+        );
+        let json = ws.project().model.to_json();
+        assert_eq!(
+            json["links"][2]["require_outgoing"],
+            serde_json::json!({"any_of": ["complies_with", "satisfies"], "severity": "warn"})
+        );
+
+        std::fs::write(d.path().join("tyr-model.yaml"), model("traces")).unwrap();
+        let e = Workspace::open(d.path(), Access::ReadOnly).err().unwrap();
+        assert!(e.message.contains("any_of names 'traces'"), "{}", e.message);
     }
 
     /// <tyr-item id="537554dc-d9d5-41c6-b2c1-ce7682530734" type="unittest">

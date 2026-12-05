@@ -15,6 +15,10 @@ pub struct InitArgs {
     /// Overwrite an existing model file.
     #[serde(default)]
     pub force: bool,
+    /// The project id to write (`my-org/regulations`); by default one made from the
+    /// directory's name. Given by the server when `project` names an external.
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -49,7 +53,15 @@ pub fn run(dir: &Path, args: &InitArgs) -> Result<InitResult> {
         .next()
         .unwrap_or_else(|| dir.join(MODEL_NAMES[0]));
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    let text = starter_model(dir);
+    if let Some(id) = &args.id
+        && !crate::model::is_project_id(id)
+    {
+        bail!(
+            InvalidInput,
+            "'{id}' is not a project id: lower-case words joined by '-', '_' or '/'"
+        );
+    }
+    let text = starter_model(dir, args.id.as_deref());
     std::fs::write(&path, &text).with_context(|| format!("cannot write {}", path.display()))?;
     Ok(InitResult {
         path: path.display().to_string(),

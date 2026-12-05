@@ -19,7 +19,9 @@ tyr="$work/bin/tyr"
 export PATH="$work/bin:$PATH"
 
 skill() { mkdir -p "$1/.claude/skills" && cp -r "$repo/skills/tyr-requirements" "$1/.claude/skills/"; }
-server() { printf '"%s":{"command":"%s","args":["-C","%s","mcp"]}' "$1" "$tyr" "$2"; }
+# One server per session, opened on the tractor project; it serves the projects the tractor
+# links into too, writable (ADR 0013).
+server() { printf '"%s":{"command":"%s","args":["-C","%s","mcp","--write-externals"]}' "$1" "$tyr" "$2"; }
 session() { # name, dir, mcp config, extra allowed tools...
   local name=$1 dir=$2 config=$3; shift 3
   (cd "$dir" && claude -p "$(cat "$here/brief-$name.md")" --mcp-config "$config" \
@@ -37,15 +39,15 @@ for s in "${@:2}"; do
     session a "$work/a" "$work/mcp-a.json" mcp__tyr "Bash(mkdir:*)" ;;
   b) # Write the regulations library and the stakeholder requirements, from a's result.
     mkdir -p "$work/b"; cp -r "$work/a/tractor" "$work/a/regulations" "$work/b/"; skill "$work/b"
-    echo "{\"mcpServers\":{$(server tyr-tractor "$work/b/tractor"),$(server tyr-regulations "$work/b/regulations")}}" > "$work/mcp-b.json"
-    session b "$work/b" "$work/mcp-b.json" mcp__tyr-tractor mcp__tyr-regulations ;;
+    echo "{\"mcpServers\":{$(server tyr "$work/b/tractor")}}" > "$work/mcp-b.json"
+    session b "$work/b" "$work/mcp-b.json" mcp__tyr ;;
   c) # Maintenance in a git repository: a regulation changes, a survey, a status report.
     mkdir -p "$work/c"; cp -r "$work/b/tractor" "$work/b/regulations" "$work/c/"; skill "$work/c"
     sed -i 's/^vcs: none.*/vcs: git/' "$work/c/tractor/tyr-model.yaml" "$work/c/regulations/tyr-model.yaml"
     (cd "$work/c" && git init -q && printf '.claude/\n' > .gitignore && git add -A \
       && git -c user.name=trial -c user.email=trial@example.invalid commit -qm "First draft")
-    echo "{\"mcpServers\":{$(server tyr-tractor "$work/c/tractor"),$(server tyr-regulations "$work/c/regulations")}}" > "$work/mcp-c.json"
-    session c "$work/c" "$work/mcp-c.json" mcp__tyr-tractor mcp__tyr-regulations \
+    echo "{\"mcpServers\":{$(server tyr "$work/c/tractor")}}" > "$work/mcp-c.json"
+    session c "$work/c" "$work/mcp-c.json" mcp__tyr \
       "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" ;;
   esac
 done

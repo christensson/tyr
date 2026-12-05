@@ -27,9 +27,40 @@ use tyr_core::api::{self, Access, Workspace};
 use tyr_core::graph::ItemRef;
 use tyr_core::model::Model;
 
+/// A text argument as given, or read from standard input when it is `-`.
+fn text_or_stdin(text: Option<String>, what: &str) -> Result<Option<String>> {
+    match text.as_deref() {
+        Some("-") => {
+            let mut t = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
+                .with_context(|| format!("cannot read {what} from standard input"))?;
+            Ok(Some(t))
+        }
+        _ => Ok(text),
+    }
+}
+
+/// A batch for `--from`: a JSON list, from a file or `-` for standard input.
+fn read_json_list<T: serde::de::DeserializeOwned>(from: &str) -> Result<Vec<T>> {
+    let json = if from == "-" {
+        let mut t = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
+            .context("cannot read the list from standard input")?;
+        t
+    } else {
+        std::fs::read_to_string(from).with_context(|| format!("cannot read {from}"))?
+    };
+    let list: Vec<T> = serde_json::from_str(&json)
+        .map_err(|e| tyr_core::err!(InvalidInput, "--from {from}: {e}"))?;
+    if list.is_empty() {
+        return Err(tyr_core::err!(InvalidInput, "--from {from}: the list is empty").into());
+    }
+    Ok(list)
+}
+
 /// The skill for AI assistants, without its front matter: `tyr guide`.
 const GUIDE_FILE: &str = include_str!("../../../skills/tyr-requirements/SKILL.md");
-fn guide() -> &'static str {
+pub(crate) fn guide() -> &'static str {
     GUIDE_FILE
         .strip_prefix("---\n")
         .and_then(|rest| rest.split_once("\n---\n"))
@@ -104,6 +135,33 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Some(d) => cwd.join(d),
         None => cwd.clone(),
     };
+    config::set_locations(config::build_locations(
+        &cli.project_path,
+        cli.no_externals,
+    )?);
+    // --project: run in that project, as if tyr had been started there (ADR 0013).
+    let mut cli = cli;
+    // `list` keeps its own `project`: that project's items seen from here, with the links
+    // this project writes into them.
+    let dir = match cli.project.as_deref() {
+        None => dir,
+        Some(p) if matches!(cli.command, Command::List(_)) => {
+            if let Command::List(a) = &mut cli.command {
+                a.project = Some(p.to_string());
+            }
+            dir
+        }
+        Some(p) => {
+            let s = api::projects::served(&dir, config::locations(), p)?;
+            if let Command::Init { id, .. } = &mut cli.command
+                && !s.home
+                && id.is_none()
+            {
+                *id = Some(s.id.clone());
+            }
+            s.dir
+        }
+    };
     // With -C, a relative path not found there is looked up where tyr was started.
     let open = |access: Access| -> Result<Workspace> {
         Ok(
@@ -112,12 +170,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         )
     };
     let f = cli.format;
-    config::set_locations(config::build_locations(
-        &cli.project_path,
-        cli.no_externals,
-    )?);
     match cli.command {
-        Command::Init { force } => init(&dir, force),
+        Command::Init { force, id } => init(&dir, force, id),
         Command::Projects {
             action: Some(action),
             ..
@@ -154,8 +208,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Config { init } => config_command(init, f),
         #[cfg(feature = "mcp")]
-        Command::Mcp { readonly } => {
-            crate::mcp::run(&dir, readonly)?;
+        Command::Mcp {
+            readonly,
+            write_externals,
+        } => {
+            crate::mcp::run(&dir, readonly, write_externals)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(feature = "mcp"))]
@@ -317,13 +374,38 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Diff(a) if a.tui => {
             bail!("this tyr was built without the terminal UI (feature 'tui')")
         }
-        Command::Model { schema: true } => {
+        Command::Model {
+            replace,
+            with,
+            content,
+            check,
+            ..
+        } if replace.is_some() || content.is_some() || check => {
+            let content = text_or_stdin(content, "the model")?;
+            let r = api::edit_model::run(
+                &dir,
+                &api::edit_model::EditModelArgs {
+                    replace,
+                    with,
+                    content,
+                    check,
+                },
+            )?;
+            emit(f, &r, |s| r.text(s))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Model { raw: true, .. } => {
+            let raw = api::edit_model::raw(&dir)?;
+            emit(f, &raw, |_| raw.text.clone())?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Model { schema: true, .. } => {
             // JSON either way: the schema is the content.
             let v = tyr_core::model::file_schema();
             out(&format!("{}\n", serde_json::to_string_pretty(&v)?))?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Model { schema: false } => {
+        Command::Model { schema: false, .. } => {
             let m = Model::discover(&dir)?;
             emit(f, &m.to_json(), |_| m.describe())?;
             Ok(ExitCode::SUCCESS)
@@ -604,6 +686,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             fix,
             strict,
             require_externals,
+            summary,
             paths,
         } => {
             query_hint(ws, &paths)?;
@@ -614,6 +697,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     strict,
                     paths,
                     require_externals,
+                    summary,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -634,8 +718,9 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             add,
             before,
             after,
+            from,
             ..
-        } if replace.is_some() || add.is_some() => {
+        } if replace.is_some() || add.is_some() || from.is_some() => {
             let args = api::document::EditDocArgs {
                 file: path,
                 replace,
@@ -643,6 +728,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 add,
                 before,
                 after,
+                edits: match from.as_deref() {
+                    None => Vec::new(),
+                    Some(from) => read_json_list(from)?,
+                },
             };
             let r = api::document::run_edit_doc(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
@@ -700,9 +789,18 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             };
             emit(f, &r, |s| if tree { r.tree_text(s) } else { r.text(s) })?;
         }
-        Command::Stats { paths } => {
+        Command::Stats {
+            paths,
+            no_uncovered,
+        } => {
             query_hint(ws, &paths)?;
-            let r = stats::run(ws, &stats::StatsArgs { paths })?;
+            let r = stats::run(
+                ws,
+                &stats::StatsArgs {
+                    paths,
+                    uncovered: !no_uncovered,
+                },
+            )?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::List(a) => {
@@ -845,6 +943,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             title,
             replace,
             with,
+            text,
+            from,
         } => {
             let r = set::run(
                 ws,
@@ -854,6 +954,11 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     title,
                     replace,
                     with,
+                    edits: match from.as_deref() {
+                        None => Vec::new(),
+                        Some(from) => read_json_list(from)?,
+                    },
+                    text: text_or_stdin(text, "the item text")?,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -918,6 +1023,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 fields: a.opts.fields.clone(),
                 context: a.opts.context,
                 ignore_whitespace: a.opts.ignore_whitespace,
+                summary: a.summary,
             };
             let r = diff::diff(ws, &args)?;
             let width = crate::render::terminal_width();
@@ -1005,24 +1111,25 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 item_type: a.item_type,
                 file: a.file,
                 title: a.title,
-                field: a.field,
+                fields: a.field,
                 after: a.after,
                 before: a.before,
                 link: a.link,
-                fields: Default::default(),
-                items: Vec::new(),
-                text: match a.text.as_deref() {
-                    Some("-") => {
-                        let mut t = String::new();
-                        std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
-                            .context("cannot read the item text from standard input")?;
-                        Some(t)
-                    }
-                    _ => a.text,
+                heading: a.heading,
+                doc_title: a.doc_title,
+                intro: a.intro,
+                items: match a.from.as_deref() {
+                    None => Vec::new(),
+                    Some(from) => read_json_list(from)?,
                 },
+                text: text_or_stdin(a.text, "the item text")?,
             };
-            let create::CreateOutput::One(r) = create::run_any(ws, &args)? else {
-                unreachable!("the command line creates one item");
+            let r = match create::run_any(ws, &args)? {
+                create::CreateOutput::One(r) => r,
+                many => {
+                    emit(f, &many, |s| many.text(s))?;
+                    return Ok(ExitCode::SUCCESS);
+                }
             };
             emit(f, &r, |s| r.text(s))?;
             if a.edit {
@@ -1125,8 +1232,8 @@ fn query_hint(ws: &Workspace, paths: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn init(dir: &Path, force: bool) -> Result<ExitCode> {
-    let r = api::init::run(dir, &api::init::InitArgs { force })?;
+fn init(dir: &Path, force: bool, id: Option<String>) -> Result<ExitCode> {
+    let r = api::init::run(dir, &api::init::InitArgs { force, id })?;
     out(&r.text(&Styles::PLAIN))?;
     Ok(ExitCode::SUCCESS)
 }
@@ -1188,6 +1295,104 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="3b9e7f21-6c4d-4a8e-b5f2-9d1c0e7a6b38" type="unittest">
+    /// Every argument of every operation has a flag or positional of the same name on its
+    /// command (snake_case as kebab-case), apart from listed exceptions with their reason.
+    /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"/>
+    /// </tyr-item>
+    #[test]
+    fn arguments_have_the_same_names() {
+        // (operation, argument, why the command differs)
+        const EXCEPTIONS: &[(&str, &str, &str)] = &[
+            (
+                "doc",
+                "file",
+                "positional PATH: tyr doc also takes a directory, for the tree",
+            ),
+            ("edit_doc", "file", "positional PATH of tyr doc"),
+            (
+                "link",
+                "from",
+                "positionals ITEM [TYPE] ITEM, read as a sentence",
+            ),
+            ("link", "link_type", "the optional middle positional"),
+            ("link", "to", "the last positional"),
+            (
+                "unlink",
+                "from",
+                "positionals ITEM [TYPE] ITEM, as tyr link",
+            ),
+            ("unlink", "link_type", "the optional middle positional"),
+            ("unlink", "to", "the last positional"),
+            (
+                "set",
+                "fields",
+                "positionals NAME=VALUE… after ITEM: set's main argument",
+            ),
+        ];
+        let cmd = crate::cli::Cli::command();
+        let mut missing = Vec::new();
+        for op in tyr_core::api::ops::operations() {
+            let name = match op.name {
+                "assign_ids" => "check",
+                "edit_doc" => "doc",
+                "edit_model" => "model",
+                n => n,
+            };
+            let sub = cmd.find_subcommand(name).unwrap();
+            // What a user sees: long flags and positional value names, as JSON names.
+            // Global flags (`--project`) apply to every command.
+            let ids: Vec<String> = sub
+                .get_arguments()
+                .chain(cmd.get_arguments().filter(|a| a.is_global_set()))
+                .flat_map(|a| {
+                    let mut n: Vec<String> = a
+                        .get_long()
+                        .map(|l| l.replace('-', "_"))
+                        .into_iter()
+                        .collect();
+                    if a.is_positional() {
+                        n.extend(a.get_value_names().into_iter().flatten().flat_map(|v| {
+                            v.split('|')
+                                .map(|p| p.trim_matches(['[', ']', '.', '…']).to_lowercase())
+                                .collect::<Vec<_>>()
+                        }));
+                    }
+                    n
+                })
+                .collect();
+            let schema = (op.args_schema)();
+            let props = schema["properties"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
+            for arg in props.keys() {
+                let known = EXCEPTIONS.iter().any(|(o, a, _)| *o == op.name && a == arg);
+                // A repeatable flag or positional is singular: `paths` is PATH…, `fields` --field.
+                let singular = arg
+                    .strip_suffix('s')
+                    .is_some_and(|a| ids.iter().any(|i| i == a));
+                // A bool that is on by default is turned off with --no-NAME.
+                let negated = ids.iter().any(|i| *i == format!("no_{arg}"));
+                // A batch (a list of objects) is read as JSON with --from.
+                let batch =
+                    props[arg]["items"]["$ref"].is_string() && ids.iter().any(|i| i == "from");
+                if !ids.contains(arg) && !known && !singular && !batch && !negated {
+                    missing.push(format!(
+                        "{}.{arg} (tyr {name} has: {})",
+                        op.name,
+                        ids.join(", ")
+                    ));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "arguments without a flag of the same name:\n{}",
+            missing.join("\n")
+        );
+    }
+
     /// <tyr-item id="17576f1a-93af-4701-8e96-cdfd771fff44" type="unittest">
     /// Every operation of the core registry has a CLI subcommand.
     /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"/>
@@ -1202,6 +1407,7 @@ mod tests {
             let (name, flag) = match op.name {
                 "assign_ids" => ("check", Some("fix")),
                 "edit_doc" => ("doc", Some("replace")),
+                "edit_model" => ("model", Some("replace")),
                 n => (n, None),
             };
             assert!(

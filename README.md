@@ -215,7 +215,9 @@ except hidden files, paths in `.gitignore` and `.tyrignore` files, and subdirect
 contain their own model (a separate project).
 
 `tyr model --schema` prints the JSON Schema of this file, with a description of every key:
-the reference an editor or an assistant can read in one go.
+the reference an editor or an assistant can read in one go. `tyr model --replace OLD --with NEW`
+changes the file as text, keeping its comments, and writes it only when the result is a
+valid model; otherwise it lists every problem and changes nothing.
 
 ```yaml
 name: Brake controller
@@ -293,6 +295,8 @@ links:
     from: test
     to: [sw_req, sys_req]
     require_incoming: true # every sw_req and sys_req needs at least one incoming verifies link
+                           # `warn`: a warning instead of an error, while a level is written
+                           # {any_of: [verifies, inspects], severity: warn}: either link will do
   - name: relates          # no from/to: allowed between any two items
     direction: down
 
@@ -306,6 +310,11 @@ layouts:                   # optional: how the TUI's document view (4) shows ite
         before: []         # a line above the item's text
         after: [priority]  # a line below it
 ```
+
+**Coverage.** Several rules may share a link name, and a `require_*` requirement counts a
+link of its name under any of them; it applies to the items of its own rule (`to` for
+`require_incoming`, `from` for `require_outgoing`). With `any_of`, links of other names
+count too (ADR 0012).
 
 **Links.** A field of type `url` points to a web page, such as the standard an item follows.
 Write it as `title <address>`, as a Markdown link `[title](address)`, or as the address
@@ -378,7 +387,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr init` | Create a starter tyr-model.yaml here. Commented, with `vcs: git` when the directory is in a git repository. |
+| `tyr init [--id ID]` | Create a starter tyr-model.yaml here. Commented, with `vcs: git` when the directory is in a git repository; the project id is `--id` or made from the directory's name. |
 | `tyr config [--init]` | Show your tyr-config.yml and the settings in use: where it is, the editor tyr uses, and whether the TUI starts with the mouse on. `--init` writes a commented one. |
 | `tyr completions SHELL` | Print a shell script for tab completion. See [Tab completion](#tab-completion). |
 
@@ -388,7 +397,7 @@ entry starts with the command's summary from the help.
 |---|---|
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--obsolete] [--project ID] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is). Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`); a file or directory stands for its items, in the order they are written. On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--use-layout` shows each item as the TUI's document view does, by its file's [layout](#the-model-tyr-modelyaml): only the fields the layout names, in the margin and on the lines before and after the text, under a line naming each file and its layout; no links and no text outside items (`tyr show requirements/software --use-layout` reads a specification's requirements). `--tui` opens one item in the terminal UI instead. |
-| `tyr doc [PATH\|--containing ITEM…] [--tree] [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
+| `tyr doc [PATH\|--containing ITEM…] [--tree] [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. See [Terminal UI](#terminal-ui). |
 
@@ -396,15 +405,15 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr check [--fix] [--strict] [--require-externals] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: message`; exit status 1 on errors. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style and wraps long tags. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
-| `tyr stats [PATH]…` | Show counts, coverage and load time: counts per item and link type, coverage of each `require_*` rule with the uncovered items, and the load time per phase (model, scan, index) with the bytes scanned. |
+| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style and wraps long tags. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
+| `tyr stats [--no-uncovered] [PATH]…` | Show counts, coverage and load time: counts per item and link type, coverage of each `require_*` rule with the uncovered items (numbers only with `--no-uncovered`), and the load time per phase (model, scan, index) with the bytes scanned. |
 
 **Change**
 
 | Command | Does |
 |---|---|
-| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--edit]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--edit` then opens it in your editor. |
-| `tyr set ITEM NAME=VALUE…` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; `--title` and `--replace OLD --with NEW` change the words. Values are checked against the model first, and the field keeps the way it is written. |
+| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
+| `tyr set ITEM [NAME=VALUE…] [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the whole text; the changed lines are shown. Values are checked against the model first, and the field keeps the way it is written. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
@@ -417,7 +426,7 @@ entry starts with the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr log [ITEM \| PATH…] [-n N] [-p]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. |
-| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value, links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI. |
+| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value, links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI. |
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and what depends on them: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first. What to review after a change. |
 
 **Projects**
@@ -430,9 +439,9 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr model [--schema]` | Print the model as tyr understands it, or with `--schema` the JSON Schema of `tyr-model.yaml`. |
+| `tyr model [--schema\|--raw]` | Print the model as tyr understands it, with `--schema` the JSON Schema of `tyr-model.yaml`, or with `--raw` the file as written. `--replace OLD --with NEW` or `--content TEXT\|-` change the file, written only when the result is a valid model (`--check` validates without writing). |
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
-| `tyr mcp [--readonly]` | Serve tyr's commands as MCP tools on stdin/stdout. See [MCP server](#mcp-server). |
+| `tyr mcp [--readonly\|--write-externals]` | Serve tyr's commands as MCP tools on stdin/stdout. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
 
 **Paths.** `list`, `stats`, `check`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
@@ -445,8 +454,12 @@ positional argument; it is now `-q QUERY`.
 Global options: `-C DIR` (run as if started in DIR; a relative path argument not found
 there is looked up where tyr was started), `--format text|json` (every read
 command and every change can print JSON), `--color auto|always|never` (`NO_COLOR` is
-honoured), `--project-path ID=PATH` (where an external project is, for this run) and
-`--no-externals` (do not load external projects).
+honoured), `--project-path ID=PATH` (where an external project is, for this run),
+`--no-externals` (do not load external projects) and `--project ID` (run in that external
+project, as if tyr had been started there, writing included, as `-C` would; over MCP
+writing there needs `tyr mcp --write-externals`: `tyr --project regs init` starts a library
+beside this project, with the id this project expects; with `list`, list that project's
+items as seen from here).
 
 **JSON output.** Every JSON result is an object, the same from `--format json` and from the
 MCP tools, and described by `tyr schema`. `tyr list --format json` returns
@@ -491,14 +504,17 @@ one, so this lists the obligations of a regulations library that nothing here ta
 tyr list --project regulations -q 'type == "reg_req" && !linked_from("complies_with")'
 ```
 
-The path functions (`reaches`, `reached_by`) stay inside the listed project.
+`reaches`, `reached_by` and `related` also take an item of another loaded project, by key
+or as `PROJECT:REF`, and follow the links between the two; the paths stay inside the listed
+project. `tyr list -q 'reaches("CUS-BRK-1")'` lists everything here that leads to that
+customer requirement.
 
 An item that lacks a field used in the query does not match. A name that is neither a
 built-in variable nor a field of the model is an error, so typos are caught.
 
 A list can answer with less than whole items, which keeps an answer short for a script or
 an assistant: `--select key,title,priority` gives only those columns (`links` gives the outgoing links
-as `type KEY`), `--count` only the
+as `type KEY`, `linked_from` the incoming ones, from other projects too), `--count` only the
 number, `--group-by stakeholder,priority` the number per combination of values, and
 `--limit N` the first N items together with how many there are in all.
 
@@ -742,22 +758,31 @@ has the same layout.
 registry, with the schemas `tyr schema` prints. With `--readonly` only the read tools are
 offered and write calls fail. Started in a directory without a model, it offers `tyr_init`
 and the model reference (`tyr_model` with `schema`); the other tools answer that there is no
-project yet. Hints in messages name tools rather than commands (`tyr_assign_ids`, not
+project yet; `tyr_edit_model` writes the model, so an assistant never edits a file by hand. Hints in messages name tools rather than commands (`tyr_assign_ids`, not
 `tyr check --fix`).
 
 The server's instructions tell an assistant the order of work and how to keep answers
 small. The longer guide, on choosing item types and fields, phrasing requirements and
 coverage queries, is a skill: copy `skills/tyr-requirements` into a project's
-`.claude/skills/` for Claude Code, or have another assistant run `tyr guide`, which prints
-the same text. Every call rescans the project; write tools
-refuse paths outside the project root. A failed call is a tool error whose structured
-content is `{"error": {"kind": "not-found", "message": "..."}}`.
+`.claude/skills/` for Claude Code; the server also offers it as the prompt `tyr-guide`, and
+`tyr guide` prints the same text.
+
+**Several projects, one server.** When the project has externals, every tool takes
+`project`, an external's id (or the id's last part), and runs in that project with its own
+model (ADR 0013). An external is read-only from here unless the server is started with
+`--write-externals`; then `tyr_init {project}` starts a library where its location says,
+and the write tools change it. `tyr_list {project}` keeps its own meaning: that project's
+items seen from here, so its queries see the links this project writes into them.
+
+Every call rescans the project; write tools refuse paths outside the project root. A
+failed call is a tool error whose structured content is `{"error": {"kind": "not-found", "message": "..."}}`.
 
 For Claude Code:
 
 ```sh
 claude mcp add tyr -- tyr -C /path/to/project mcp
 claude mcp add tyr-ro -- tyr -C /path/to/project mcp --readonly
+claude mcp add tyr -- tyr -C /path/to/product mcp --write-externals   # and its libraries
 ```
 
 ## Your configuration: `tyr-config.yml`

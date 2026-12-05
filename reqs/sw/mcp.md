@@ -48,7 +48,7 @@ A read-write `tyr mcp` shall start where there is no `tyr-model.yaml`, say in it
 
 ### Results kept to a readable size
 
-The MCP server shall not return a read tool's result larger than 40 kB: it shall answer instead with a tool error giving the size and how to narrow the question (a query, a type, paths, or `list` with `select`, `count`, `group_by` or `limit`), since a client cuts off or fills its context with a larger one. Write tools shall be exempt, so that a change made is always reported.
+The MCP server shall not return a read tool's result larger than 40 kB: it shall answer instead with a tool error giving the size and how to narrow the question (a query, a type, paths, or `list` with `select`, `count`, `group_by` or `limit`), since a client cuts off or fills its context with a larger one. Write tools shall be exempt, so that a change made is always reported. Results shall leave out what goes without saying, in both front ends: the model shall leave out keys at their default (`required: false`, `review: false`, empty `paths`) and name built-in file types that no item type uses in `other_files` only.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-4</tyr-field>
@@ -76,10 +76,25 @@ Over MCP, a hint that names a command (`tyr check --fix`, `tyr review X --to Y`)
 
 ### Guidance for an assistant
 
-The MCP server's instructions shall state, in under 300 words, the order of work, how to refer to items, how to create several items and change wording, how to keep answers small, the suspect-link cycle and what crosses projects. A longer guide for assistants (choosing types and fields, splitting out a library, phrasing and sourcing requirements, coverage queries, documents) shall ship as a skill in the repository and be printed by `tyr guide`.
+The MCP server's instructions shall state, in under 300 words, the order of work, how to refer to items, how to create several items and change wording, how to keep answers small, the suspect-link cycle and what crosses projects. A longer guide for assistants (choosing types and fields, splitting out a library, phrasing and sourcing requirements, coverage queries, documents) shall ship as a skill in the repository, be printed by `tyr guide`, and be offered by the MCP server as the prompt `tyr-guide`.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-6</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d34143d7-0713-4626-996b-6d01e4ad46f2" type="sw-req" status="implemented">
+```
+
+### One server for a project and its externals
+
+When the opened project has externals, or there is no model yet, every MCP tool shall take `project` (the server shall tell the client when that changes, and its instructions shall say whether it writes to externals), an external's id or the id's last part, and run the operation in that project with its own model, as if the server had been started there; `tyr --project ID COMMAND` shall do the same on the command line. An external shall be read-only from here unless the server is started with `--write-externals`, and a refused write shall name that flag. `init` with `project` shall write the starter model with the external's id in the directory its location names. `list` shall keep its own `project`, listing that project's items as seen from here (ADR 0013).
+
+```xml tyr
+<tyr-field name="key">SW-MCP-7</tyr-field>
+<tyr-link type="refines" target="39a4b92e-575e-4e48-af35-3b20a51f83aa"/>
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>
 ```

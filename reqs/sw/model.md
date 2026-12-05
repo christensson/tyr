@@ -107,7 +107,7 @@ The model shall accept `layouts:`, each with a unique name, optional `paths` glo
 
 ### Reviewed link types
 
-The model shall accept `review: true` on a link type, which makes its links reviewed, and `suspect: false` on a field, which leaves the field out of the fingerprints reviewed links record of their targets. Without `review: true` on any link type, no part of the review of links shall show or change anything. `tyr model` shall show both settings.
+The model shall accept `review: true` on a link type, which makes its links reviewed, and `suspect: false` on a field, which leaves the field out of the fingerprints reviewed links record of their targets. Without `review: true` on any link type, no part of the review of links shall show or change anything. `tyr model` shall show both settings. Since a link records a fingerprint by its link name, rules that share a name shall agree on `review`; a model where they do not shall be refused, naming the link.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-8</tyr-field>
@@ -141,6 +141,35 @@ The model shall accept `review: true` on a link type, which makes its links revi
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-10</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="eea5b798-13dc-4ce0-9996-c1792659452c" type="sw-req" status="implemented">
+```
+
+### Change the model through tyr
+
+The `edit_model` operation and `tyr model --replace OLD --with NEW` (or `--write FILE|-` for the whole file) shall change `tyr-model.yaml` as text, keeping its comments, and write it only when the result is a valid model; `check` (`--check`) shall validate without writing. Model validation shall report every problem it finds in one run, leaving out errors that only repeat an earlier one (an unknown type that failed itself).
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-11</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc" type="sw-req" status="implemented">
+```
+
+### Coverage by link name, with alternatives
+
+A `require_incoming` or `require_outgoing` rule shall count a link of its name under any rule of that name, and shall take `{any_of: [names], severity: error|warn}`, so that a link of any listed name meets it; the rule's own name always counts. A name in `any_of` that is not a link name shall be a model error. `model` shall print the requirement as written, and `check` and `stats` shall name every counted link (ADR 0012).
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-12</tyr-field>
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>

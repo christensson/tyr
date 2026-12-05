@@ -26,15 +26,13 @@ pub struct CreateArgs {
     /// Title: the first line of the item's text.
     #[serde(default)]
     pub title: Option<String>,
-    /// Field values as `name=value`. A value ending in `#` takes the next free number after
-    /// it (`key=SW-BRK-#` gives `SW-BRK-4` when 3 is the highest); a required unique key
-    /// whose pattern is a fixed prefix and digits is numbered when left out.
-    #[serde(default)]
-    pub field: Vec<String>,
-    /// Field values as an object, `{"priority": "must", "rationale": "…"}`: the same as
-    /// `field`, without having to write `=` in a value.
-    #[serde(default)]
-    pub fields: BTreeMap<String, serde_json::Value>,
+    /// Field values, as an object (`{"priority": "must", "rationale": "…"}`) or as
+    /// `name=value` strings. A value ending in `#` takes the next free number after it
+    /// (`key=SW-BRK-#` gives `SW-BRK-4` when 3 is the highest); a required unique key whose
+    /// pattern is a fixed prefix and digits is numbered when left out.
+    #[serde(default, alias = "field", deserialize_with = "super::pairs_or_object")]
+    #[schemars(with = "super::FieldsArg")]
+    pub fields: Vec<String>,
     /// Insert after this item (id, id prefix or unique field value), in its file.
     #[serde(default)]
     pub after: Option<String>,
@@ -48,6 +46,16 @@ pub struct CreateArgs {
     /// The item's text below the title, instead of the template's placeholder text.
     #[serde(default)]
     pub text: Option<String>,
+    /// A section heading written before the item (`## ` is added unless it starts with
+    /// `#`): the item opens that section. Markdown only.
+    #[serde(default)]
+    pub heading: Option<String>,
+    /// For a new document: its title, written as `# ` first in the file. Markdown only.
+    #[serde(default)]
+    pub doc_title: Option<String>,
+    /// For a new document: its introduction, after the title and before the first item.
+    #[serde(default)]
+    pub intro: Option<String>,
     /// Several items in one call, each with the arguments above; `type` and `file` given
     /// outside `items` apply to every one that lacks them. They are written in order: after
     /// `after` one after the other, or before `before`. Links may name items made earlier
@@ -179,17 +187,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     // Fields
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
     let mut assigned: BTreeMap<String, String> = BTreeMap::new();
-    let given: Vec<String> = args
-        .field
-        .iter()
-        .cloned()
-        .chain(
-            args.fields
-                .iter()
-                .map(|(k, v)| format!("{k}={}", value_text(v))),
-        )
-        .collect();
-    for f in &given {
+    for f in &args.fields {
         let (k, mut v) = split_field(f)?;
         // `PREFIX#`: the next free number after PREFIX.
         if let Some(prefix) = v.trim().strip_suffix('#') {
@@ -309,6 +307,31 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         .iter()
         .find(|f| f.unique)
         .and_then(|f| fields.get(&f.name).cloned());
+    // Prose that goes with the item: checked before anything is written.
+    let new_doc = args.doc_title.is_some() || args.intro.is_some();
+    if args.heading.is_some() || new_doc {
+        if path.is_none() {
+            bail!(
+                InvalidInput,
+                "`heading`, `doc_title` and `intro` need a file to write to"
+            );
+        }
+        if !ft.is_markdown() {
+            bail!(
+                InvalidInput,
+                "`heading`, `doc_title` and `intro` are for Markdown documents"
+            );
+        }
+    }
+    if new_doc {
+        match &placement {
+            Some(Placement::Append(p)) if !p.exists() => {}
+            _ => bail!(
+                InvalidInput,
+                "`doc_title` and `intro` start a new document; this file exists (change its prose with `tyr doc FILE --add TEXT`)"
+            ),
+        }
+    }
     let (node_fields, attr_fields): (Vec<_>, Vec<_>) = fields
         .into_iter()
         .partition(|(k, _)| def.field(k).is_some_and(|f| f.show));
@@ -335,7 +358,39 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             })
         }
         Some(pl) => {
+            if let Some(Placement::Append(p)) = new_doc.then_some(&pl) {
+                let text: Vec<String> = [
+                    args.doc_title.as_ref().map(|t| format!("# {}", t.trim())),
+                    args.intro.as_ref().map(|t| t.trim().to_string()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                edit::edit_prose(
+                    model,
+                    p,
+                    &edit::ProseEdit::Append {
+                        text: text.join("\n\n"),
+                    },
+                )?;
+            }
             let (p, line) = edit::insert_item(model, &pl, &item)?;
+            if let Some(h) = &args.heading {
+                let h = h.trim();
+                let text = if h.starts_with('#') {
+                    h.to_string()
+                } else {
+                    format!("## {h}")
+                };
+                edit::edit_prose(
+                    model,
+                    &p,
+                    &edit::ProseEdit::Before {
+                        id: id.clone(),
+                        text,
+                    },
+                )?;
+            }
             Ok(CreateResult {
                 id,
                 key,
@@ -390,6 +445,7 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
         .iter()
         .any(|d| d.code == crate::diagnostic::Code::LongTag && inside(ws, i, d));
     let mut i = i;
+    r.line = Some(ws.item(i).line);
     if long {
         let path = ws.item(i).path.clone();
         crate::edit::wrap_long_tags(&ws.project().model, &path)?;
@@ -431,10 +487,10 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             "an item of `items` cannot have `items` itself"
         );
     }
-    if !args.field.is_empty() || !args.fields.is_empty() || !args.link.is_empty() {
+    if !args.fields.is_empty() || !args.link.is_empty() || args.heading.is_some() {
         bail!(
             InvalidInput,
-            "with `items`, give fields and links in each item; only `type`, `file`, `after` and `before` apply to all"
+            "with `items`, give fields, links and headings in each item; only `type`, `file`, `after` and `before` apply to all, and `doc_title` and `intro` to the first"
         );
     }
     let mut created: Vec<CreateResult> = Vec::new();
@@ -442,6 +498,10 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
     let mut after = args.after.clone();
     for (n, it) in args.items.iter().enumerate() {
         let mut one = it.clone();
+        if n == 0 {
+            one.doc_title = one.doc_title.or(args.doc_title.clone());
+            one.intro = one.intro.or(args.intro.clone());
+        }
         if one.item_type.is_empty() {
             one.item_type = args.item_type.clone();
         }

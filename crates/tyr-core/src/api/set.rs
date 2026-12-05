@@ -18,8 +18,8 @@ pub struct SetArgs {
     pub item: String,
     /// `name=value` pairs, or an object `{"name": value}` as `create` takes; an empty value
     /// removes the field.
-    #[serde(default, deserialize_with = "pairs_or_object")]
-    #[schemars(with = "FieldsArg")]
+    #[serde(default, deserialize_with = "super::pairs_or_object")]
+    #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
     /// A new title. The current title is replaced where it is written in the item's text
     /// (its heading, or its first line); a title taken from a field is changed with `fields`.
@@ -32,6 +32,23 @@ pub struct SetArgs {
     /// The text that takes the place of `replace`; empty removes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub with: Option<String>,
+    /// Several replacements in one call, `[{replace, with}, …]`, applied in order, each
+    /// seeing the ones before it; all or nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<TextEdit>,
+    /// The item's whole new text, title line included when the title is written in the
+    /// text. Not with `replace` or `edits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// One replacement in the item's text.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, schemars::JsonSchema)]
+pub struct TextEdit {
+    /// A piece of the item's text; it must occur exactly once in the item.
+    pub replace: String,
+    /// What takes its place; empty removes it.
+    pub with: String,
 }
 
 /// One field as it was and as it is now; `None` for a field that is not set.
@@ -51,9 +68,13 @@ pub struct SetResult {
     /// The fields that changed; a field given its current value is not listed. A changed
     /// title is listed as `title`.
     pub changed: Vec<FieldChange>,
-    /// Whether `replace` changed the item's text.
+    /// Whether `replace`, `edits` or `text` changed the item's text.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_changed: bool,
+    /// The lines of the text that changed: `- ` before a removed line, `+ ` before an added
+    /// one, so that the change can be seen without reading the item again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<String>,
 }
 
 /// Names that are not fields of the model: set by other commands.
@@ -69,37 +90,29 @@ const NOT_FIELDS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Field values as `name=value` strings or as an object.
-#[derive(Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
-#[allow(dead_code)]
-enum FieldsArg {
-    Pairs(Vec<String>),
-    Object(std::collections::BTreeMap<String, serde_json::Value>),
-}
-
-fn pairs_or_object<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Vec<String>, D::Error> {
-    Ok(match FieldsArg::deserialize(d)? {
-        FieldsArg::Pairs(p) => p,
-        FieldsArg::Object(o) => o
-            .into_iter()
-            .map(|(k, v)| match v {
-                serde_json::Value::String(s) => format!("{k}={s}"),
-                serde_json::Value::Null => format!("{k}="),
-                v => format!("{k}={v}"),
-            })
-            .collect(),
-    })
-}
-
 pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     ws.require_write("change fields")?;
-    if args.fields.is_empty() && args.title.is_none() && args.replace.is_none() {
+    if args.fields.is_empty()
+        && args.title.is_none()
+        && args.replace.is_none()
+        && args.edits.is_empty()
+        && args.text.is_none()
+    {
         bail!(
             InvalidInput,
-            "give at least one name=value, a title, or a text to replace"
+            "give at least one name=value, a title, a text to replace, edits, or the whole text"
+        );
+    }
+    if args.text.is_some() && args.title.is_some() {
+        bail!(
+            InvalidInput,
+            "give the whole `text` with its title line in it, or `title`, not both"
+        );
+    }
+    if args.text.is_some() && (args.replace.is_some() || !args.edits.is_empty()) {
+        bail!(
+            InvalidInput,
+            "give the whole `text`, or `replace` and `edits`, not both"
         );
     }
     if args.replace.is_some() != args.with.is_some() {
@@ -197,13 +210,51 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     }
 
     let path = it.path.clone();
-    // The text edits are tried before anything is written, as the field values are.
+    // The text edits in order: `replace`, then `edits`; or the whole text.
+    // Each edit with the name it is reported by when it fails.
+    let mut edits: Vec<(String, String)> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    if let (Some(old), Some(new)) = (&args.replace, &args.with) {
+        edits.push((old.clone(), new.clone()));
+        names.push("`replace`".into());
+    }
+    for (n, e) in args.edits.iter().enumerate() {
+        edits.push((e.replace.clone(), e.with.clone()));
+        names.push(format!("`edits` entry {} of {}", n + 1, args.edits.len()));
+    }
+    if let Some(t) = &args.text {
+        let old = it.data.trim();
+        if old.is_empty() {
+            bail!(
+                InvalidInput,
+                "the item has no text to replace; give `title`, or add text with `tyr doc FILE --add TEXT --after ITEM`"
+            );
+        }
+        edits.push((old.to_string(), t.trim().to_string()));
+        names.push("`text`".into());
+    }
+    // The title and the first edit are tried before anything is written, as the field
+    // values are; later edits are tried as they come, and a failure puts the file back.
     if let Some(title) = &args.title {
         crate::edit::replace_text(model, &path, &it.id, &it.title, title.trim(), true, true)?;
     }
-    if let (Some(old), Some(new)) = (&args.replace, &args.with) {
-        crate::edit::replace_text(model, &path, &it.id, old, new, false, true)?;
+    if let Some((old, new)) = edits.first() {
+        crate::edit::replace_text(model, &path, &it.id, old, new, false, true).map_err(|e| {
+            if args.text.is_some() {
+                crate::Error::new(
+                    e.kind,
+                    format!(
+                        "{}; the item's text is split by tags (visible fields), so give its parts with `edits`",
+                        e.message
+                    ),
+                )
+            } else {
+                e
+            }
+        })?;
     }
+    let before = std::fs::read_to_string(&path).ok();
+    let old_text = it.data.clone();
     let mut changed = Vec::new();
     let mut text_changed = false;
     if let Some(title) = &args.title {
@@ -216,8 +267,19 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             });
         }
     }
-    if let (Some(old), Some(new)) = (&args.replace, &args.with) {
-        text_changed = crate::edit::replace_text(model, &path, &it.id, old, new, false, false)?;
+    for (n, (old, new)) in edits.iter().enumerate() {
+        match crate::edit::replace_text(model, &path, &it.id, old, new, false, false) {
+            Ok(done) => text_changed |= done,
+            Err(e) => {
+                if let Some(b) = &before {
+                    std::fs::write(&path, b)?;
+                }
+                return Err(crate::Error::new(
+                    e.kind,
+                    format!("{}: {}; nothing was changed", names[n], e.message),
+                ));
+            }
+        }
     }
     for (name, value, show) in plan {
         let old = it
@@ -245,9 +307,27 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         ws.refresh()?;
     }
     let i = ws.resolve(&it.id)?;
+    let lines = if text_changed {
+        let opts = crate::diff::Options {
+            context: 0,
+            ..Default::default()
+        };
+        crate::diff::hunks(&old_text, &ws.item(i).data, &opts)
+            .iter()
+            .flat_map(|h| &h.lines)
+            .filter_map(|l| match l.op {
+                crate::diff::Op::Delete => Some(format!("- {}", l.text)),
+                crate::diff::Op::Insert => Some(format!("+ {}", l.text)),
+                crate::diff::Op::Equal => None,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(SetResult {
         item: ws.summary(i),
         changed,
         text_changed,
+        lines,
     })
 }

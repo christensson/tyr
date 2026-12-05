@@ -10,9 +10,10 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
-    ToolAnnotations,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, GetPromptRequestParams,
+    GetPromptResponse, GetPromptResult, Implementation, JsonObject, ListPromptsResult,
+    ListToolsResult, PaginatedRequestParams, Prompt, PromptMessage, Role, ServerCapabilities,
+    ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
@@ -33,10 +34,15 @@ const MAX_RESULT: usize = 40_000;
 pub struct TyrServer {
     dir: PathBuf,
     access: Access,
+    /// The opened project's externals may be written (`--write-externals`, ADR 0013).
+    write_externals: bool,
 }
 
+/// The `project` argument the server adds to every tool when there are externals.
+const PROJECT_ARG: &str = "Run in this project instead: the id of one of the opened project's externals (or the id's last part), as tyr_projects lists them. The operation then uses that project's model and paths, as if the server ran there.";
+
 impl TyrServer {
-    pub fn new(dir: &Path, readonly: bool) -> TyrServer {
+    pub fn new(dir: &Path, readonly: bool, write_externals: bool) -> TyrServer {
         TyrServer {
             dir: dir.to_path_buf(),
             access: if readonly {
@@ -44,10 +50,23 @@ impl TyrServer {
             } else {
                 Access::ReadWrite
             },
+            write_externals,
         }
     }
 
+    /// Whether the opened project links into others, so that tools take `project`.
+    fn has_externals(&self) -> bool {
+        Model::discover(&self.dir).is_ok_and(|m| !m.externals.is_empty())
+    }
+
+    /// Whether tools offer `project`: when the project has externals, and where there is no
+    /// project yet, since the model being written may name some.
+    fn takes_project(&self) -> bool {
+        Model::discover(&self.dir).map_or(true, |m| !m.externals.is_empty())
+    }
+
     fn tools(&self) -> Vec<Tool> {
+        let externals = self.takes_project();
         ops::operations()
             .into_iter()
             .filter(|o| self.access == Access::ReadWrite || o.kind == Kind::Read)
@@ -57,10 +76,19 @@ impl TyrServer {
                     .destructive(o.kind == Kind::Destructive)
                     .idempotent(o.kind != Kind::Write)
                     .open_world(false);
-                let schema: JsonObject = match (o.args_schema)() {
+                let mut schema: JsonObject = match (o.args_schema)() {
                     Value::Object(m) => m,
                     _ => JsonObject::new(),
                 };
+                if externals && o.name != "list" {
+                    let props = schema.entry("properties").or_insert_with(|| json!({}));
+                    if let Some(props) = props.as_object_mut() {
+                        props.insert(
+                            "project".into(),
+                            json!({"type": "string", "description": PROJECT_ARG}),
+                        );
+                    }
+                }
                 Tool::new(
                     format!("{PREFIX}{}", o.name),
                     o.description,
@@ -72,11 +100,50 @@ impl TyrServer {
     }
 
     /// Run one tool: (structured result, text). `Err` is a tool error shown to the model.
-    pub fn call(&self, name: &str, args: Value) -> tyr_core::Result<(Value, String)> {
+    pub fn call(&self, name: &str, mut args: Value) -> tyr_core::Result<(Value, String)> {
         let op = name
             .strip_prefix(PREFIX)
             .and_then(|n| ops::find(n).ok())
             .ok_or_else(|| tyr_core::err!(NotFound, "unknown tool '{name}'"))?;
+        // `project`: run in that project, as if the server had been started there.
+        // `list` keeps its own `project`: that project's items seen from here.
+        let routed = if op.name == "list" {
+            None
+        } else {
+            args.as_object_mut().and_then(|m| m.remove("project"))
+        };
+        let (dir, access) = match routed {
+            None | Some(Value::Null) => (self.dir.clone(), self.access),
+            Some(Value::String(p)) => {
+                let s = tyr_core::api::projects::served(&self.dir, crate::config::locations(), &p)?;
+                let access = if s.home || self.write_externals {
+                    self.access
+                } else {
+                    Access::ReadOnly
+                };
+                if access == Access::ReadOnly
+                    && self.access == Access::ReadWrite
+                    && op.kind != Kind::Read
+                {
+                    return Err(tyr_core::err!(
+                        ReadOnly,
+                        "project '{}' is served read-only: it is an external of this one; start the server with `tyr mcp --write-externals` to change it here",
+                        s.id
+                    ));
+                }
+                if op.name == "init"
+                    && !s.home
+                    && let Some(m) = args.as_object_mut()
+                {
+                    // The new project must have the id the opened one expects.
+                    m.entry("id").or_insert_with(|| Value::String(s.id.clone()));
+                }
+                (s.dir, access)
+            }
+            Some(_) => {
+                return Err(tyr_core::err!(InvalidInput, "`project` is a project id"));
+            }
+        };
         if op.name == "create" && !placed(&args) {
             // On the command line an item without a place is printed; here it would be lost.
             return Err(tyr_core::err!(
@@ -84,14 +151,14 @@ impl TyrServer {
                 "give `file`, `after` or `before` (for every item of `items`), so that the item is written"
             ));
         }
-        let out = op.run_in(&self.dir, self.access, crate::config::locations(), args)?;
+        let out = op.run_in(&dir, access, crate::config::locations(), args)?;
         let (mut value, text) = (out.to_json(), for_tools(&text(&out)));
         tools_in_json(&mut value);
         let size = value.to_string().len().max(text.len());
         if size > MAX_RESULT && op.kind == Kind::Read {
             return Err(tyr_core::err!(
                 InvalidInput,
-                "the result is {} kB, more than an answer should hold ({} kB): narrow it with a query, a type or paths, or ask list for select (only some fields), count, group_by or limit; show gives one item in full",
+                "the result is {} kB, more than an answer should hold ({} kB): narrow it with a query, a type or paths, or ask list for select (only some fields), count, group_by or limit, check for summary, stats for uncovered: false; show gives one item in full",
                 size / 1000,
                 MAX_RESULT / 1000
             ));
@@ -129,11 +196,24 @@ fn as_tool(cmd: &str) -> Option<String> {
     let first = *words.first()?;
     let name = match first {
         "check" if words.contains(&"--fix") => "assign_ids",
-        "doc" if words.contains(&"--replace") => "edit_doc",
+        "doc"
+            if words
+                .iter()
+                .any(|w| ["--replace", "--add", "--from"].contains(w)) =>
+        {
+            "edit_doc"
+        }
+        "model"
+            if words
+                .iter()
+                .any(|w| ["--replace", "--content", "--check"].contains(w)) =>
+        {
+            "edit_model"
+        }
         n => n,
     };
-    if name != first {
-        words.retain(|w| *w != "--fix" && *w != "--replace");
+    if name == "assign_ids" {
+        words.retain(|w| *w != "--fix");
     }
     ops::find(name).ok()?;
     let mut args: Vec<String> = Vec::new();
@@ -185,6 +265,7 @@ fn text(out: &Output) -> String {
     let s = Styles::PLAIN;
     match out {
         Output::Init(r) => r.text(&s),
+        Output::EditModel(r) => r.text(&s),
         Output::Model { text, .. } => text.clone(),
         Output::Check(r) => r.text(&s),
         Output::Stats(r) => r.text(&s),
@@ -211,7 +292,7 @@ fn text(out: &Output) -> String {
 }
 
 const INSTRUCTIONS: &str = "\
-tyr manages requirements stored as <tyr-item> nodes in Markdown and source-code comments, validated against tyr-model.yaml. Items and documents are written only through these tools, never by hand; tyr-model.yaml is the one file you edit yourself (no tool writes it), and a project of its own needs its own server or the tyr command line.
+tyr manages requirements stored as <tyr-item> nodes in Markdown and source-code comments, validated against tyr-model.yaml. Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).
 
 Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link and tyr_edit_doc; then tyr_check and fix what it reports.
 
@@ -219,25 +300,81 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.
 - Change an item's wording with tyr_set {item, replace, with} or {title}; headings and prose between items with tyr_edit_doc; tyr_doc shows a document's outline.
 - Retire released items with tyr_obsolete; tyr_delete only removes items nothing links to.
-- Keep answers small: tyr_list with select (only some fields), count, group_by or limit; tyr_show for one item in full. Avoid `full` on more than a few items.
+- Keep answers small: tyr_list with select (only some fields), count, group_by or limit; tyr_check {summary: true} and tyr_stats {uncovered: false} for counts only; tyr_diff {summary: true} for what changed in many items; tyr_show for one item in full. Avoid `full` on more than a few items.
 - Links of a type with `review: true` become suspect when their target changes; after reading both items, confirm with tyr_review {items, to}.
-- Items of another project (a regulations library, say) are read with tyr_list {project}; in its query, linked_from(\"complies_with\") counts the links this project writes to them. Write in each project through its own server.
-- `tyr guide` (command line) prints a longer guide: choosing types and fields, phrasing requirements, coverage queries.";
+- Items of another project (a regulations library, say) are read with tyr_list {project}; in its query, linked_from(\"complies_with\") counts the links this project writes to them.
+- The prompt tyr-guide (or `tyr guide` on the command line) holds a longer guide: choosing types and fields, phrasing requirements, coverage queries.";
+
+/// Added to the instructions where the project has externals.
+const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals.";
 
 /// Added to the instructions where there is no model yet.
-const NO_PROJECT: &str = "There is no tyr-model.yaml here yet: call tyr_init to write a starter model, edit the file (tyr_model with schema: true describes every key), and call tyr_model to check it before creating items.";
+/// The name of the prompt that holds `tyr guide`.
+const GUIDE_PROMPT: &str = "tyr-guide";
+
+const NO_PROJECT: &str = "There is no tyr-model.yaml here yet: call tyr_init to write a starter model, change it with tyr_edit_model (tyr_model with schema: true describes every key, with raw: true shows the file), then create items.";
 
 impl ServerHandler for TyrServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("tyr", env!("CARGO_PKG_VERSION")))
-            .with_instructions(if self.access == Access::ReadOnly {
-                format!("{INSTRUCTIONS} This server is read-only.")
-            } else if Model::discover(&self.dir).is_err() {
-                format!("{INSTRUCTIONS} {NO_PROJECT}")
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tool_list_changed()
+                .enable_prompts()
+                .build(),
+        )
+        .with_server_info(Implementation::new("tyr", env!("CARGO_PKG_VERSION")))
+        .with_instructions(if self.access == Access::ReadOnly {
+            format!("{INSTRUCTIONS} This server is read-only.")
+        } else if Model::discover(&self.dir).is_err() {
+            format!("{INSTRUCTIONS} {NO_PROJECT}")
+        } else if self.has_externals() {
+            let write = if self.write_externals {
+                "This server was started with --write-externals: it writes there too."
             } else {
-                INSTRUCTIONS.to_string()
-            })
+                "This server was not started with --write-externals: the externals are read-only here."
+            };
+            format!("{INSTRUCTIONS} {EXTERNALS} {write}")
+        } else {
+            INSTRUCTIONS.to_string()
+        })
+    }
+
+    /// The guide for assistants (`tyr guide`), as a prompt: it costs nothing until a client
+    /// or its user asks for it.
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult::with_all_items(vec![Prompt::new(
+            GUIDE_PROMPT,
+            Some(
+                "How to model, write and check requirements with tyr: the same text as `tyr guide`",
+            ),
+            None,
+        )]))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        if request.name != GUIDE_PROMPT {
+            return Err(ErrorData::invalid_params(
+                format!(
+                    "unknown prompt '{}' (there is {GUIDE_PROMPT})",
+                    request.name
+                ),
+                None,
+            ));
+        }
+        Ok(
+            GetPromptResult::new(vec![PromptMessage::new_text(Role::User, crate::guide())])
+                .with_description("The tyr guide for assistants")
+                .into(),
+        )
     }
 
     async fn list_tools(
@@ -251,9 +388,10 @@ impl ServerHandler for TyrServer {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
+        let before = self.takes_project();
         let result = match self.call(&request.name, args) {
             Ok((value, text)) => {
                 let mut r = CallToolResult::structured(value);
@@ -270,11 +408,15 @@ impl ServerHandler for TyrServer {
                 r
             }
         };
+        // A model that now names externals (or no longer does) changes the tool schemas.
+        if self.takes_project() != before {
+            let _ = context.peer.notify_tool_list_changed().await;
+        }
         Ok(result.into())
     }
 }
 
-pub fn run(dir: &Path, readonly: bool) -> Result<()> {
+pub fn run(dir: &Path, readonly: bool, write_externals: bool) -> Result<()> {
     // Without a project the server still starts, so that an assistant can create one with
     // tyr_init; a read-only server could do nothing there, so it fails early instead.
     let mode = if readonly { "read-only" } else { "read-write" };
@@ -294,7 +436,7 @@ pub fn run(dir: &Path, readonly: bool) -> Result<()> {
         .build()
         .context("cannot start the async runtime")?;
     rt.block_on(async {
-        let service = TyrServer::new(dir, readonly)
+        let service = TyrServer::new(dir, readonly, write_externals)
             .serve(rmcp::transport::stdio())
             .await
             .context("MCP initialisation failed")?;
@@ -314,6 +456,16 @@ mod tests {
         assert_eq!(
             super::for_tools("review it (`tyr review SW-1 --to SYS-2`) or `tyr obsolete`"),
             "review it (`tyr_review (SW-1, to: SYS-2)`) or `tyr_obsolete`"
+        );
+        assert_eq!(
+            super::for_tools("`tyr doc FILE --add TEXT` or `tyr model --check`"),
+            "`tyr_edit_doc (FILE, add: TEXT)` or `tyr_edit_model (check: true)`"
+        );
+        assert_eq!(
+            super::for_tools(
+                "`tyr model --content TEXT` or `tyr set ITEM --replace OLD --with NEW`"
+            ),
+            "`tyr_edit_model (content: TEXT)` or `tyr_set (ITEM, replace: OLD, with: NEW)`"
         );
         assert_eq!(super::for_tools("`tyr nope` and `x`"), "`tyr nope` and `x`");
         assert_eq!(

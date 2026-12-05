@@ -48,7 +48,8 @@ pub struct ListArgs {
     pub project: Option<String>,
     /// Give only these properties of each item, as `rows` instead of `items`: `key`, `id`,
     /// `short_id`, `type`, `title`, `file`, `line`, `text`, `obsolete`, `links` (outgoing,
-    /// as `type KEY`), or field names. Far smaller than `full` when only some fields are needed.
+    /// as `type KEY`), `linked_from` (incoming, as `type KEY`, from other projects too), or
+    /// field names. Far smaller than `full` when only some fields are needed.
     #[serde(default)]
     pub select: Vec<String>,
     /// Give only how many items match (`count`), no items.
@@ -93,9 +94,29 @@ pub struct Group {
     pub count: usize,
 }
 
+/// An item as `select` names it in `links` and `linked_from`: its key, else its short id,
+/// with `PROJECT:` before it when it belongs to another project.
+fn reference(s: ItemSummary) -> String {
+    let r = s.key.unwrap_or(s.short_id);
+    match s.project {
+        Some(p) => format!("{p}:{r}"),
+        None => r,
+    }
+}
+
 /// The properties `select` may name besides fields.
-pub const SELECTABLE: [&str; 10] = [
-    "key", "id", "short_id", "type", "title", "file", "line", "text", "obsolete", "links",
+pub const SELECTABLE: [&str; 11] = [
+    "key",
+    "id",
+    "short_id",
+    "type",
+    "title",
+    "file",
+    "line",
+    "text",
+    "obsolete",
+    "links",
+    "linked_from",
 ];
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -305,11 +326,25 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                                     .into_iter()
                                     .filter(|e| e.outgoing)
                                     .map(|e| {
-                                        let t = ws.summary_ref(e.other);
                                         format!(
                                             "{} {}",
                                             it.links[e.link].link_type,
-                                            t.key.unwrap_or(t.short_id)
+                                            reference(ws.summary_ref(e.other))
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .into(),
+                            ),
+                            // Incoming links as `type KEY`, from other projects too.
+                            "linked_from" => Some(
+                                w.edges(at(i))
+                                    .into_iter()
+                                    .filter(|e| !e.outgoing)
+                                    .map(|e| {
+                                        format!(
+                                            "{} {}",
+                                            w.link(&e).link_type,
+                                            reference(ws.summary_ref(e.other))
                                         )
                                     })
                                     .collect::<Vec<_>>()
@@ -397,6 +432,10 @@ pub struct LinkView {
     /// `suspect` or `unreviewed`, for a link of a reviewed type that needs review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
+    /// In `show`: `up` towards what this item fulfils, `down` towards what fulfils or
+    /// verifies it, as `trace` and the TUI group links.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -410,9 +449,11 @@ pub struct ShowResult {
     /// The links written in other items to this one.
     pub links_in: Vec<LinkView>,
     /// The links by direction, as `trace` and the TUI group them: towards what this item
-    /// fulfils, broken links included.
+    /// fulfils, broken links included. Not in the JSON, where each link has `direction`.
+    #[serde(skip)]
     pub upstream: Vec<LinkView>,
     /// The links by direction: towards what fulfils or verifies this item.
+    #[serde(skip)]
     pub downstream: Vec<LinkView>,
 }
 
@@ -431,7 +472,7 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
     let w = ws.snapshot().world();
     let it = w.item(r);
     let edges = w.edges(r);
-    let links_out: Vec<LinkView> = it
+    let mut links_out: Vec<LinkView> = it
         .links
         .iter()
         .enumerate()
@@ -446,6 +487,7 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
                 review: edge
                     .and_then(|e| crate::review::edge_word(&w, r, e))
                     .map(String::from),
+                direction: None,
             }
         })
         .collect();
@@ -462,9 +504,11 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
             project: if e.outgoing { l.project.clone() } else { None },
             outgoing: e.outgoing,
             review: crate::review::edge_word(&w, r, e).map(String::from),
+            direction: None,
         }
     };
-    let links_in = edges.iter().filter(|e| !e.outgoing).map(view).collect();
+    let in_edges: Vec<WorldEdge> = edges.iter().filter(|e| !e.outgoing).copied().collect();
+    let mut links_in: Vec<LinkView> = in_edges.iter().map(view).collect();
     let side = |dir| {
         let mut v: Vec<LinkView> = sorted_neighbours(&w, r, dir).iter().map(view).collect();
         v.extend(
@@ -474,12 +518,31 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
         );
         v
     };
+    let (upstream, downstream) = (side(Direction::Up), side(Direction::Down));
+    for (dir, word) in [(Direction::Up, "up"), (Direction::Down, "down")] {
+        for e in w.neighbours(r, dir) {
+            let view = if e.outgoing {
+                links_out.get_mut(e.link)
+            } else {
+                in_edges
+                    .iter()
+                    .position(|x| *x == e)
+                    .and_then(|p| links_in.get_mut(p))
+            };
+            if let Some(v) = view {
+                v.direction = Some(word.to_string());
+            }
+        }
+        for li in dangling(&w, r, dir) {
+            links_out[li].direction = Some(word.to_string());
+        }
+    }
     ShowResult {
         summary: ws.summary_ref(r),
         fields: it.fields.clone(),
         data: it.data.clone(),
-        upstream: side(Direction::Up),
-        downstream: side(Direction::Down),
+        upstream,
+        downstream,
         links_out,
         links_in,
     }
