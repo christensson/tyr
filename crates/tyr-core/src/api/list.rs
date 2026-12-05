@@ -264,7 +264,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                 .into_values()
                 .map(|(values, count)| Group { values, count })
                 .collect();
-            groups.sort_by(|a, b| b.count.cmp(&a.count));
+            groups.sort_by_key(|g| std::cmp::Reverse(g.count));
             groups
         });
         return Ok(ListResult {
