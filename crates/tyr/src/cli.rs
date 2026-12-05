@@ -531,8 +531,10 @@ pub enum Command {
         /// Item id, unique id prefix, or unique field value.
         #[arg(add = ArgValueCompleter::new(complete::items))]
         item: String,
-        /// NAME=VALUE (repeatable in one call).
-        #[arg(value_name = "NAME=VALUE", required_unless_present_any = ["title", "replace", "text", "from"])]
+        /// NAME=VALUE (repeatable in one call); an empty VALUE removes the field. A multiple
+        /// field takes NAME=A,B for all its values, NAME+=C to add values and NAME-=A to
+        /// remove them.
+        #[arg(value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set), required_unless_present_any = ["title", "replace", "text", "from"])]
         fields: Vec<String>,
         /// A new title, written where the current one is (the heading or first line).
         #[arg(long)]
@@ -791,6 +793,8 @@ Examples:
   tyr set REQ-BRK-10 status=approved
   tyr set REQ-BRK-10 asil=B owner=ann
   tyr set REQ-BRK-10 owner=               remove the field (unless it is required)
+  tyr set REQ-BRK-10 market=eu,uk         a multiple field: all its values
+  tyr set REQ-BRK-10 market+=us           add a value; market-=eu removes one
   tyr set REQ-BRK-10 --title 'Brake on pedal press'
   tyr set REQ-BRK-10 --replace 'within 100 ms' --with 'within 80 ms'
 
@@ -848,7 +852,8 @@ pub struct ListCli {
     /// Only items of this type (repeatable).
     #[arg(short = 't', long = "type", value_name = "TYPE", add = ArgValueCompleter::new(complete::item_types))]
     pub types: Vec<String>,
-    /// Only items with this field (NAME) or value (NAME=VALUE); repeatable, all must match.
+    /// Only items with this field (NAME) or value (NAME=VALUE; a multiple field holding
+    /// every value of NAME=A,B), or without it (NAME=); repeatable, all must match.
     #[arg(short = 'f', long, value_name = "NAME[=VALUE]", add = ArgValueCompleter::new(complete::fields_any))]
     pub field: Vec<String>,
     /// Only items directly linked to or from this item.
@@ -993,8 +998,9 @@ pub struct CreateCli {
     /// Title: the first line of the item's text.
     #[arg(long)]
     pub title: Option<String>,
-    /// Field value (repeatable). A value ending in `#` takes the next free number:
-    /// `key=SW-ARCH-#` gives SW-ARCH-8 when SW-ARCH-7 is the highest in use.
+    /// Field value (repeatable); a multiple field takes NAME=A,B. A value ending in `#`
+    /// takes the next free number: `key=SW-ARCH-#` gives SW-ARCH-8 when SW-ARCH-7 is the
+    /// highest in use.
     #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_create))]
     pub field: Vec<String>,
     /// The item's text below the title, instead of the template's placeholder. `-` reads it

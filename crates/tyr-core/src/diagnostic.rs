@@ -82,6 +82,7 @@ codes! {
     InvalidFieldValue = "invalid-field-value": "A field value does not match its type: not a number, out of range, not one of the enum values, or not matching the pattern.",
     DuplicateUniqueValue = "duplicate-unique-value": "Two items share the value of a field that must be unique.",
     MissingField = "missing-field": "A required field is missing.",
+    RepeatedValue = "repeated-value": "A multiple field gives the same value more than once.",
     // Links
     DuplicateLink = "duplicate-link": "The same link is written twice on an item.",
     UnknownLinkType = "unknown-link-type": "A link's type is not defined in the model.",

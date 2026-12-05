@@ -174,3 +174,17 @@ A `require_incoming` or `require_outgoing` rule shall count a link of its name u
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="cc795d23-362b-4ae5-963b-8ad5aa21415e" type="sw-req" status="implemented">
+```
+
+### Multi-valued fields
+
+A field with `multiple: true` shall hold several values of its type, written in one attribute or `<tyr-field>` node separated by commas (`market="eu, uk"`, any spacing read, `, ` written). The model shall refuse `multiple` on a field that is not of type enum, pattern or string, together with `unique`, and on an enum with a value that holds a comma. The typed value shall be a list (also for one value) without duplicates, in the enum's order for an enum and sorted otherwise, so that reordering values changes neither the item's typed fields nor the fingerprint of links to it. `tyr model` shall show the property, and its JSON shall leave it out when false.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-13</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

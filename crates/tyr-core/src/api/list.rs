@@ -23,7 +23,8 @@ pub struct ListArgs {
     /// Only items of these types.
     #[serde(default, rename = "type")]
     pub types: Vec<String>,
-    /// Only items with this field (`name`) or field value (`name=value`). All must match.
+    /// Only items with this field (`name`) or field value (`name=value`; for a multiple
+    /// field, `name=a,b` holds both), or without it (`name=`). All must match.
     #[serde(default)]
     pub field: Vec<String>,
     /// Only items with a direct link, in either direction, to this item (id, id prefix or
@@ -72,7 +73,7 @@ pub struct ListResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<Vec<String>>,
     /// With `select`: one array per item, its values in the order of `columns` (`null`
-    /// for a field the item lacks).
+    /// for a field the item lacks, `[]` for a multiple one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<Vec<serde_json::Value>>>,
     /// How many items match: with `count` or `group_by`, and when `limit` cut the list.
@@ -81,6 +82,10 @@ pub struct ListResult {
     /// With `group_by`: each combination of values that occurs, with its count, by count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<Group>>,
+    /// An item with several values in a `group_by` field (a multiple field) is counted in
+    /// the group of each value, so the counts add up to more than `count`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub groups_overlap: bool,
     /// The paths that limited the list, project-relative, when any did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<Vec<String>>,
@@ -224,9 +229,22 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                 && (k != 0 || scope.contains(&it.file))
                 && (args.types.is_empty() || args.types.contains(&it.item_type))
                 && fields.iter().all(|(k, v)| match (it.fields.get(k), v) {
+                    // A multiple field matches when it holds every value given.
+                    (Some(serde_json::Value::Array(have)), Some(want))
+                        if want.trim().is_empty() =>
+                    {
+                        have.is_empty()
+                    }
+                    (Some(serde_json::Value::Array(have)), Some(want)) => want
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|w| !w.is_empty())
+                        .all(|w| have.iter().any(|h| value_text(h) == w)),
                     (Some(have), Some(want)) => value_text(have) == *want,
                     (Some(_), None) => true,
-                    (None, _) => false,
+                    // `name=`: items without the field.
+                    (None, Some(want)) => want.trim().is_empty(),
+                    (None, None) => false,
                 })
                 && linked.is_none_or(|l| w.edges(at(i)).iter().any(|e| e.other == l))
         })
@@ -265,25 +283,42 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     }
     let total = candidates.len();
     if args.count || !args.group_by.is_empty() {
+        let mut overlap = false;
         let groups = (!args.group_by.is_empty()).then(|| {
             let mut counts: BTreeMap<Vec<String>, (BTreeMap<String, serde_json::Value>, usize)> =
                 BTreeMap::new();
             for &i in &candidates {
                 let it = &p.items[i];
-                let values: BTreeMap<String, serde_json::Value> = args
-                    .group_by
-                    .iter()
-                    .map(|f| {
-                        let v = if f == "type" {
-                            Some(serde_json::Value::from(it.item_type.clone()))
-                        } else {
-                            it.fields.get(f).cloned()
-                        };
-                        (f.clone(), v.unwrap_or(serde_json::Value::Null))
-                    })
-                    .collect();
-                let k: Vec<String> = values.values().map(value_text).collect();
-                counts.entry(k).or_insert((values, 0)).1 += 1;
+                // Every combination of the fields' values: a multiple field gives each of
+                // its values, an empty one or a missing field gives `null`.
+                let mut combos: Vec<BTreeMap<String, serde_json::Value>> = vec![BTreeMap::new()];
+                for f in &args.group_by {
+                    let v = if f == "type" {
+                        Some(serde_json::Value::from(it.item_type.clone()))
+                    } else {
+                        it.fields.get(f).cloned()
+                    };
+                    let options = match v {
+                        Some(serde_json::Value::Array(a)) if !a.is_empty() => a,
+                        Some(serde_json::Value::Array(_)) | None => vec![serde_json::Value::Null],
+                        Some(v) => vec![v],
+                    };
+                    combos = combos
+                        .into_iter()
+                        .flat_map(|c| {
+                            options.iter().map(move |o| {
+                                let mut c = c.clone();
+                                c.insert(f.clone(), o.clone());
+                                c
+                            })
+                        })
+                        .collect();
+                }
+                overlap |= combos.len() > 1;
+                for values in combos {
+                    let k: Vec<String> = values.values().map(value_text).collect();
+                    counts.entry(k).or_insert((values, 0)).1 += 1;
+                }
             }
             let mut groups: Vec<Group> = counts
                 .into_values()
@@ -298,6 +333,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             rows: None,
             count: Some(total),
             groups,
+            groups_overlap: overlap,
             scope: scope_labels,
         });
     }
@@ -354,7 +390,14 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                                     .collect::<Vec<_>>()
                                     .into(),
                             ),
-                            f => it.fields.get(f).cloned(),
+                            // An unset multiple field is an empty list, as in queries.
+                            f => it.fields.get(f).cloned().or_else(|| {
+                                p.model
+                                    .item_type(&it.item_type)
+                                    .and_then(|d| d.field(f))
+                                    .filter(|d| d.multiple)
+                                    .map(|_| serde_json::Value::Array(Vec::new()))
+                            }),
                         };
                         v.unwrap_or(serde_json::Value::Null)
                     })
@@ -367,6 +410,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             rows: Some(rows),
             count,
             groups: None,
+            groups_overlap: false,
             scope: scope_labels,
         });
     }
@@ -375,6 +419,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         rows: None,
         count,
         groups: None,
+        groups_overlap: false,
         scope: scope_labels,
         items: candidates
             .into_iter()

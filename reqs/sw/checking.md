@@ -144,3 +144,17 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="63055caa-f339-48c7-9f5a-6b7646c7cf0b" type="sw-req" status="implemented">
+```
+
+### Check multi-valued fields
+
+`tyr check` shall check each value of a multiple field against the field's type, report a value given twice as a `repeated-value` warning, and report a required multiple field without a value as missing. A field that holds one value but is given several valid values separated by commas shall be reported with the hint to make it `multiple: true` in the model.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-11</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

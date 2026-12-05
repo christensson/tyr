@@ -30,6 +30,10 @@ One MCP server serves a project and the projects it links into: tools take `proj
   other fields, other links or another place in the trace (`stk_req`, `sys_req`, `mech_req`,
   `sw_req`, `test`). A field when only a property differs (`stakeholder: customer|company`,
   `priority`, `market`). Many types that share every field are a field in disguise.
+- **Several values**: `multiple: true` on an enum, pattern or string field when an item can
+  have more than one (`market: eu, uk`); not a combined value such as `eu_uk`. Change it with
+  `tyr_set {fields: ["market+=us"]}` or `["market-=eu"]`, without sending the others. In
+  queries it is a list: `"uk" in market`, never `market == "uk"`.
 - **Keys**: a unique `pattern` field such as `STK-\d+` or `SW-[A-Z]+-\d+`. Write
   `key=SW-BRK-#` and tyr takes the next free number after that prefix; a key with a fixed
   prefix (`STK-\d+`) may be left out altogether.
@@ -83,6 +87,7 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 | Which regulation clauses does nothing take on? | `tyr_list {project: "acme/regs", query: '!linked_from("complies_with")', select: ["key"]}` |
 | What takes on this clause, and what links to these items? | `tyr_list {query: 'related("REG-EU-4")', select: ["key"]}`; `select: ["key", "linked_from"]` |
 | Is anything left? | `tyr_list {query: …, count: true}` |
+| How many requirements per market? (`market` multiple) | `tyr_list {group_by: ["market"]}`: an item counts once per value (`groups_overlap`) |
 | Which items mention trailers? | `tyr_list {query: 'text.matches("(?i)trailer")', select: ["key", "title"]}` |
 | One item in full, with its links | `tyr_show {item}` |
 | Coverage per rule | `tyr_stats {uncovered: false}` (numbers only) |

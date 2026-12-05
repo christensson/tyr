@@ -275,7 +275,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             }
             let v = it_def
                 .and_then(|d| d.field(&f.name))
-                .and_then(|d| d.kind.parse(&f.value).ok())
+                .and_then(|d| d.parse(&f.value).ok())
                 .unwrap_or_else(|| Value::String(f.value.clone()));
             fields.insert(f.name.clone(), v);
         }

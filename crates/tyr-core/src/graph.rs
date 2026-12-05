@@ -451,6 +451,8 @@ pub fn value_text(v: &serde_json::Value) -> String {
     }
     match v {
         serde_json::Value::String(s) => s.clone(),
+        // A multiple field, as it is written.
+        serde_json::Value::Array(a) => a.iter().map(value_text).collect::<Vec<_>>().join(", "),
         other => other.to_string(),
     }
 }

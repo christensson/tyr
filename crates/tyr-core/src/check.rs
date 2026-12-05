@@ -247,7 +247,15 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     ));
                 }
                 Some(fd) => {
-                    if let Err(msg) = fd.kind.parse(&f.value) {
+                    if let Err(mut msg) = fd.parse(&f.value) {
+                        // Several values in a field that holds one.
+                        let parts: Vec<&str> = f.value.split(',').map(str::trim).collect();
+                        if !fd.multiple
+                            && parts.len() > 1
+                            && parts.iter().all(|p| fd.kind.parse(p).is_ok())
+                        {
+                            msg = "it holds one value; give it `multiple: true` in the model to hold several".into();
+                        }
                         out.push(diag(
                             it,
                             f.line,
@@ -255,6 +263,19 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                             e,
                             Code::InvalidFieldValue,
                             format!("field '{}': {msg}", f.name),
+                        ));
+                    } else if fd.multiple && !fd.repeated(&f.value).is_empty() {
+                        out.push(diag(
+                            it,
+                            f.line,
+                            f.col,
+                            Severity::Warning,
+                            Code::RepeatedValue,
+                            format!(
+                                "field '{}' gives {} more than once",
+                                f.name,
+                                fd.repeated(&f.value).join(", ")
+                            ),
                         ));
                     } else if fd.unique {
                         let v = value_text(&it.fields[&f.name]);
@@ -280,7 +301,11 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
             }
         }
         for fd in def.fields.iter().filter(|f| f.required) {
-            if !it.fields.contains_key(&fd.name) {
+            let empty = it
+                .fields
+                .get(&fd.name)
+                .is_none_or(|v| v.as_array().is_some_and(|a| a.is_empty()));
+            if empty {
                 out.push(diag(
                     it,
                     it.line,

@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ItemSummary, Workspace, split_field};
+use super::{ItemSummary, Workspace, split_field_op};
 use crate::graph::value_text;
 use crate::{Result, bail};
 
@@ -17,7 +17,8 @@ pub struct SetArgs {
     /// Item id, unique id prefix, or value of a unique field.
     pub item: String,
     /// `name=value` pairs, or an object `{"name": value}` as `create` takes; an empty value
-    /// removes the field.
+    /// removes the field. A multiple field takes `name=a,b` (or a list) for all its values,
+    /// `name+=c` to add values and `name-=a` to remove them.
     #[serde(default, deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
@@ -60,6 +61,12 @@ pub struct FieldChange {
     pub old: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new: Option<String>,
+    /// For a multiple field: the values it gained.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<String>,
+    /// For a multiple field: the values it lost.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -149,7 +156,13 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     // Check every value before writing any.
     let mut plan: Vec<(String, Option<String>, bool)> = Vec::new();
     for pair in &args.fields {
-        let (name, value) = split_field(pair)?;
+        let (name, op, value) = split_field_op(def, pair)?;
+        if plan.iter().any(|(n, _, _)| *n == name) {
+            bail!(
+                InvalidInput,
+                "field '{name}' is given twice; say it once (a multiple field takes {name}=a,b)"
+            );
+        }
         if let Some((_, why)) = NOT_FIELDS.iter().find(|(n, _)| *n == name) {
             bail!(InvalidInput, "'{name}' is not a field: {why}");
         }
@@ -162,19 +175,35 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
                 names.join(", ")
             );
         };
-        let value = value.trim().to_string();
-        if value.is_empty() {
+        let current = it
+            .raw_fields
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.value.trim().to_string());
+        let value = fd
+            .apply(op, current.as_deref(), &value)
+            .map_err(|msg| crate::err!(InvalidInput, "field '{name}': {msg}"))?;
+        let Some(value) = value else {
             if fd.required {
-                bail!(
-                    InvalidInput,
-                    "field '{name}' is required and cannot be removed"
-                );
+                let what = if fd.multiple {
+                    "is required and needs at least one value"
+                } else {
+                    "is required and cannot be removed"
+                };
+                bail!(InvalidInput, "field '{name}' {what}: give {name}=VALUE");
             }
             plan.push((name, None, fd.show));
             continue;
+        };
+        // The same values in another order or spacing: nothing to change.
+        if fd.multiple
+            && current
+                .as_deref()
+                .is_some_and(|c| fd.values(c).ok() == fd.values(&value).ok())
+        {
+            continue;
         }
         let typed = fd
-            .kind
             .parse(&value)
             .map_err(|msg| crate::err!(InvalidInput, "field '{name}': {msg}"))?;
         if fd.unique {
@@ -265,6 +294,8 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
                 name: "title".into(),
                 old: Some(it.title.clone()),
                 new: Some(title.to_string()),
+                added: Vec::new(),
+                removed: Vec::new(),
             });
         }
     }
@@ -297,10 +328,20 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             show,
         )?;
         if done {
+            let (mut added, mut removed) = (Vec::new(), Vec::new());
+            if let Some(fd) = def.field(&name).filter(|f| f.multiple) {
+                let list =
+                    |v: &Option<String>| fd.values(v.as_deref().unwrap_or("")).unwrap_or_default();
+                let (was, now) = (list(&old), list(&value));
+                added = now.iter().filter(|v| !was.contains(v)).cloned().collect();
+                removed = was.iter().filter(|v| !now.contains(v)).cloned().collect();
+            }
             changed.push(FieldChange {
                 name,
                 old,
                 new: value,
+                added,
+                removed,
             });
         }
     }

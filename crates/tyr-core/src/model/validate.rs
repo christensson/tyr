@@ -431,6 +431,12 @@ impl Model {
                     if RESERVED_FIELD_NAMES.contains(&f.name.as_str()) {
                         bail!(Model, "{fwhat}: the name is reserved");
                     }
+                    if f.name.ends_with('-') {
+                        bail!(
+                            Model,
+                            "{fwhat}: a field name cannot end in '-' (`NAME-=VALUE` removes a value)"
+                        );
+                    }
                     if fields.iter().any(|x| x.name == f.name) {
                         bail!(Model, "{fwhat}: defined twice");
                     }
@@ -458,6 +464,30 @@ impl Model {
                             },
                         },
                     };
+                    if f.multiple {
+                        match &kind {
+                            FieldKind::Enum(values) => {
+                                if let Some(v) = values.iter().find(|v| v.contains(',')) {
+                                    bail!(
+                                        Model,
+                                        "{fwhat}: a multiple field's values are written separated by commas, so the value '{v}' cannot hold one"
+                                    );
+                                }
+                            }
+                            FieldKind::Pattern(_) | FieldKind::String => {}
+                            other => bail!(
+                                Model,
+                                "{fwhat}: only enum, pattern and string fields can be multiple, not {}",
+                                other.describe()
+                            ),
+                        }
+                        if f.unique {
+                            bail!(
+                                Model,
+                                "{fwhat}: a unique field holds one value; it cannot be multiple"
+                            );
+                        }
+                    }
                     fields.push(FieldDef {
                         name: f.name,
                         kind,
@@ -465,6 +495,7 @@ impl Model {
                         unique: f.unique,
                         show: f.show,
                         suspect: f.suspect.unwrap_or(true),
+                        multiple: f.multiple,
                     });
                 }
                 let title = it

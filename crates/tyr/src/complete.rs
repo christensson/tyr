@@ -160,7 +160,66 @@ fn field_value_candidates(kind: &FieldKind) -> Vec<String> {
 pub fn fields_any(current: &OsStr) -> Vec<CompletionCandidate> {
     let Some(m) = model() else { return Vec::new() };
     let defs: Vec<_> = m.items.iter().flat_map(|i| i.fields.iter()).collect();
-    complete_field(current, &defs)
+    complete_field(current, &defs, "")
+}
+
+/// NAME=VALUE for `set`: the fields of the ITEM typed so far; `NAME-=` offers the values it
+/// has.
+pub fn fields_for_set(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(s) = ws() else { return Vec::new() };
+    let words = typed_words();
+    let pos = positionals_after(
+        &words,
+        "set",
+        &[
+            &GLOBAL_OPTS[..],
+            &["--title", "--replace", "--with", "--text", "--from"],
+        ]
+        .concat(),
+    );
+    let Some(i) = pos.first().and_then(|r| s.resolve(r).ok()) else {
+        return Vec::new();
+    };
+    let it = s.item(i);
+    let Some(def) = s.project().model.item_type(&it.item_type) else {
+        return Vec::new();
+    };
+    let cur = current.to_string_lossy();
+    let have = |d: &tyr_core::model::FieldDef| {
+        it.raw_fields
+            .iter()
+            .find(|f| f.name == d.name)
+            .and_then(|f| d.values(&f.value).ok())
+            .unwrap_or_default()
+    };
+    // `NAME-=`: only the values the item has.
+    if let Some((left, _)) = cur.split_once("-=")
+        && let Some(d) = def.field(left).filter(|d| d.multiple)
+    {
+        return filter(
+            current,
+            have(d)
+                .into_iter()
+                .map(|v| cand(format!("{left}-={v}"), ""))
+                .collect(),
+        );
+    }
+    let defs: Vec<_> = def.fields.iter().collect();
+    let out = complete_field(current, &defs, "+-");
+    // `NAME+=`: only the values the item does not have.
+    match cur.split_once("+=").and_then(|(left, _)| def.field(left)) {
+        Some(d) if d.multiple => {
+            let have = have(d);
+            out.into_iter()
+                .filter(|c| {
+                    let v = c.get_value().to_string_lossy();
+                    let last = v.rsplit([',', '=']).next().unwrap_or_default();
+                    !have.iter().any(|h| h == last)
+                })
+                .collect()
+        }
+        _ => out,
+    }
 }
 
 /// `--field` for `create`: fields of the TYPE typed so far.
@@ -182,7 +241,7 @@ pub fn fields_for_create(current: &OsStr) -> Vec<CompletionCandidate> {
         Some(def) => def.fields.iter().collect(),
         None => m.items.iter().flat_map(|i| i.fields.iter()).collect(),
     };
-    let mut out = complete_field(current, &defs);
+    let mut out = complete_field(current, &defs, "+");
     // Unique keys: `key=PREFIX#` for each prefix in use, which takes the next free number.
     let cur = current.to_string_lossy();
     if let Some((name, _)) = cur.split_once('=')
@@ -206,16 +265,38 @@ pub fn fields_for_create(current: &OsStr) -> Vec<CompletionCandidate> {
     filter(current, out)
 }
 
+/// `NAME=` and the values after it; `ops` names the operators (`+`, `-`) a multiple field
+/// takes before the `=` here.
 fn complete_field(
     current: &OsStr,
     defs: &[&tyr_core::model::FieldDef],
+    ops: &str,
 ) -> Vec<CompletionCandidate> {
     let cur = current.to_string_lossy();
     let mut out = Vec::new();
-    if let Some((name, _)) = cur.split_once('=') {
-        for d in defs.iter().filter(|d| d.name == name) {
+    if let Some((left, value)) = cur.split_once('=') {
+        // `name+=` and `name-=` add to and remove from a multiple field.
+        let (name, op) = match left.strip_suffix(['+', '-']) {
+            Some(n) if !defs.iter().any(|d| d.name == left) => (n, &left[n.len()..]),
+            _ => (left, ""),
+        };
+        let allowed = op.is_empty() || ops.contains(op);
+        for d in defs
+            .iter()
+            .filter(|d| d.name == name && allowed && (op.is_empty() || d.multiple))
+        {
+            // A multiple field: the values not given yet, after the last comma.
+            let (prefix, given): (&str, Vec<&str>) = match value.rfind(',') {
+                Some(at) if d.multiple => (
+                    &value[..=at],
+                    value[..at].split(',').map(str::trim).collect(),
+                ),
+                _ => ("", Vec::new()),
+            };
             for v in field_value_candidates(&d.kind) {
-                out.push(cand(format!("{name}={v}"), ""));
+                if !given.contains(&v.as_str()) {
+                    out.push(cand(format!("{name}{op}={prefix}{v}"), ""));
+                }
             }
         }
     } else {
@@ -225,7 +306,12 @@ fn complete_field(
                 .iter()
                 .any(|o: &CompletionCandidate| o.get_value() == c.as_str())
             {
-                out.push(cand(c, d.kind.describe()));
+                let help = if d.multiple {
+                    format!("{}, several separated by commas", d.kind.describe())
+                } else {
+                    d.kind.describe()
+                };
+                out.push(cand(c, help));
             }
         }
     }

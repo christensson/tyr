@@ -883,3 +883,76 @@ fn delete_several_in_one_call() {
     );
     assert!(!d.path().join("r.md").exists());
 }
+
+/// <tyr-item id="00e63435-ce17-427d-9447-fc3449b5ac6e" type="integrationtest">
+/// Over MCP a multiple field takes a list in the object form and the `+=` and `-=` strings
+/// in the list form, a query uses `in`, and the model says the field holds several values.
+/// <tyr-link type="verifies" target="7c2584fc-10f7-47f2-9ec7-5fe171caa675"/>
+/// <tyr-link type="verifies" target="5b3c7569-7b97-4016-a6d8-5ff9ee343ffc"/>
+/// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"/>
+/// </tyr-item>
+#[test]
+fn multiple_fields_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, required: true, unique: true}\n      - {name: market, type: {type: enum, values: [eu, uk, us]}, multiple: true}\n",
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call("tyr_model", json!({}));
+    let m = r["structuredContent"].to_string();
+    assert!(m.contains(r#""multiple":true"#), "{m}");
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "r.md", "items": [
+            {"title": "One", "fields": {"market": ["us", "eu"]}},
+            {"title": "Two", "fields": ["market+=uk"]}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let text = std::fs::read_to_string(d.path().join("r.md")).unwrap();
+    assert!(text.contains(r#"market="eu, us""#), "{text}");
+
+    let r = c.call(
+        "tyr_set",
+        json!({"item": "R-1", "fields": ["market+=uk", "key=R-1"]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["changed"][0]["added"], json!(["uk"]));
+    let r = c.call("tyr_set", json!({"item": "R-2", "fields": {"market": []}}));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call(
+        "tyr_set",
+        json!({"item": "R-1", "fields": {"market": ["eu,uk"]}}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("holds a comma"),
+        "{r}"
+    );
+    let r = c.call("tyr_set", json!({"item": "R-1", "fields": ["market-=us"]}));
+    assert_eq!(r["structuredContent"]["changed"][0]["new"], "eu, uk");
+
+    let r = c.call(
+        "tyr_list",
+        json!({"query": "\"uk\" in market", "select": ["key", "market"]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(
+        r["structuredContent"]["rows"],
+        json!([["R-1", ["eu", "uk"]]])
+    );
+    let r = c.call("tyr_list", json!({"query": "market == \"uk\""}));
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("use \"uk\" in market"),
+        "{r}"
+    );
+}

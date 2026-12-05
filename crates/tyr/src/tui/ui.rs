@@ -1595,7 +1595,16 @@ fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
     let items: Vec<ListItem> = p
         .filtered
         .iter()
-        .map(|&i| ListItem::new(p.options[i].label.clone()))
+        .map(|&i| match &p.checked {
+            Some(c) => ListItem::new(Line::from(vec![
+                Span::styled(
+                    if c[i] { "[x] " } else { "[ ] " },
+                    Style::new().fg(if c[i] { ACCENT } else { Color::DarkGray }),
+                ),
+                Span::raw(p.options[i].label.clone()),
+            ])),
+            None => ListItem::new(p.options[i].label.clone()),
+        })
         .collect();
     let l = List::new(items)
         .highlight_style(

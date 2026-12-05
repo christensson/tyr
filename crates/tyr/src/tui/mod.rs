@@ -2844,4 +2844,87 @@ mod tests {
             assert!(s.contains(&format!("{key} ▌")), "{s}");
         }
     }
+
+    /// <tyr-item id="51d3d35f-b620-41b4-b175-314beeb71bff" type="unittest">
+    /// Setting a multiple enum field opens a checklist of its values with those set ticked;
+    /// space ticks and unticks, typing filters, enter writes the ticked values in one set,
+    /// and esc leaves the item as it was. A multiple string field opens an input holding
+    /// the values separated by commas.
+    /// <tyr-link type="verifies" target="399335c9-c1a1-47aa-8e05-4c498f2b6ef1"/>
+    /// </tyr-item>
+    #[test]
+    fn checklist_for_multiple_fields() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        std::fs::write(
+            p.join("tyr-model.yaml"),
+            "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: market, type: {type: enum, values: [eu, uk, us]}, multiple: true}\n      - {name: tags, type: string, multiple: true}\n",
+        )
+        .unwrap();
+        let file = p.join("r.md");
+        std::fs::write(
+            &file,
+            "```xml tyr\n<tyr-item id=\"94ae5d10-a4d0-4f20-8a3b-0592d6f1b413\" type=\"req\" key=\"R-1\" market=\"uk\" tags=\"b, a\">\n```\n\n### One\n\n```xml tyr\n</tyr-item>\n```\n",
+        )
+        .unwrap();
+        let s = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(s, Some("R-1")).unwrap();
+        let open = |app: &mut App| {
+            app.handle_key(key(KeyCode::Char(' ')));
+            app.handle_key(key(KeyCode::Char('s')));
+            answer(app, "market");
+        };
+        open(&mut app);
+        let s = screen(&app, 100, 30);
+        assert!(
+            s.contains("market of R-1: uk  (space ticks, enter sets)"),
+            "{s}"
+        );
+        assert!(
+            s.contains("[ ] eu") && s.contains("[x] uk") && s.contains("[ ] us"),
+            "{s}"
+        );
+        // Tick eu (the first), filter to us and tick it, untick uk.
+        app.handle_key(key(KeyCode::Char(' ')));
+        typed(&mut app, "us");
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Backspace));
+        app.handle_key(key(KeyCode::Backspace));
+        app.handle_key(key(KeyCode::Down));
+        app.handle_key(key(KeyCode::Char(' ')));
+        let s = screen(&app, 100, 30);
+        assert!(
+            s.contains("[x] eu") && s.contains("[ ] uk") && s.contains("[x] us"),
+            "{s}"
+        );
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.status, "market: uk → eu, us");
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains(r#"market="eu, us""#)
+        );
+
+        // Esc writes nothing.
+        open(&mut app);
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Esc));
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains(r#"market="eu, us""#)
+        );
+
+        // A multiple string: an input holding the values.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('s')));
+        answer(&mut app, "tags");
+        let s = screen(&app, 100, 30);
+        assert!(
+            s.contains("b, a") && s.contains("several separated by commas"),
+            "{s}"
+        );
+        answer(&mut app, "b, c");
+        assert_eq!(app.status, "tags: b, a → b, c");
+    }
 }

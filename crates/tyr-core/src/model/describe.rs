@@ -73,6 +73,9 @@ impl Model {
                 if f.show {
                     flags.push("shown");
                 }
+                if f.multiple {
+                    flags.push("multiple");
+                }
                 if !f.suspect {
                     flags.push("not in review fingerprints");
                 }
@@ -214,6 +217,7 @@ impl Model {
                         ("unique", json!(false)),
                         ("show", json!(false)),
                         ("suspect", json!(true)),
+                        ("multiple", json!(false)),
                     ],
                 );
             }
@@ -277,6 +281,7 @@ impl Model {
                     o.insert("unique".into(), json!(f.unique));
                     o.insert("show".into(), json!(f.show));
                     o.insert("suspect".into(), json!(f.suspect));
+                    o.insert("multiple".into(), json!(f.multiple));
                     v
                 }).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),

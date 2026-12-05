@@ -151,7 +151,8 @@ pub(super) struct RawFieldType {
     /// The name fields use to refer to it; required under `field_types`, left out inline.
     pub(super) name: Option<String>,
     /// The kind of value: `string`, `int`, `float`, `bool`, `url` (`title <https://…>`),
-    /// `enum` (with `values`) or `pattern` (with `regex`). A field holds one value.
+    /// `enum` (with `values`) or `pattern` (with `regex`). A field holds one value, or
+    /// several with `multiple: true` on the field.
     #[serde(rename = "type")]
     pub(super) kind: String,
     /// `enum`: the allowed values.
@@ -224,6 +225,10 @@ pub(super) struct RawField {
     pub(super) show: bool,
     /// Part of the fingerprint of reviewed links (default: yes).
     pub(super) suspect: Option<bool>,
+    /// Holds several values of its type, written separated by commas (`market="eu, uk"`).
+    /// Only for `enum`, `pattern` and `string` fields, and not with `unique`.
+    #[serde(default)]
+    pub(super) multiple: bool,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

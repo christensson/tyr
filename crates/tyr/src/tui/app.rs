@@ -118,6 +118,10 @@ pub struct Picker {
     /// Indices into `options`, best match first.
     pub filtered: Vec<usize>,
     pub selected: usize,
+    /// A checklist (for a multiple field): which options are ticked, by option index.
+    /// Space ticks the selected option; enter answers the ticked values, separated by
+    /// commas.
+    pub checked: Option<Vec<bool>>,
 }
 
 impl Picker {
@@ -128,9 +132,35 @@ impl Picker {
             filtered: Vec::new(),
             options,
             selected: 0,
+            checked: None,
         };
         p.refilter();
         p
+    }
+
+    /// A checklist of `options`, those whose value is in `ticked` ticked.
+    pub fn checklist(title: impl Into<String>, options: Vec<Opt>, ticked: &[String]) -> Picker {
+        let checked = options.iter().map(|o| ticked.contains(&o.value)).collect();
+        Picker {
+            checked: Some(checked),
+            ..Picker::new(title, options)
+        }
+    }
+
+    /// The answer: the selected option's value, or for a checklist the ticked values.
+    pub fn answer(&self) -> Option<String> {
+        match &self.checked {
+            Some(c) => Some(
+                self.options
+                    .iter()
+                    .zip(c)
+                    .filter(|(_, on)| **on)
+                    .map(|(o, _)| o.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            None => self.current().map(|o| o.value.clone()),
+        }
     }
 
     pub fn refilter(&mut self) {
@@ -713,7 +743,7 @@ impl App {
                     KeyCode::Esc => self.status = "cancelled".into(),
                     KeyCode::Enter => {
                         let answer = match &w.prompt {
-                            Prompt::Pick(p) => p.current().map(|o| o.value.clone()),
+                            Prompt::Pick(p) => p.answer(),
                             Prompt::Input(i) => Some(i.value.trim().to_string()),
                         };
                         match answer {
@@ -2910,6 +2940,33 @@ impl App {
                         );
                         let remove = (!f.required && now.is_some())
                             .then(|| opt("(remove the field)".into(), ""));
+                        if f.multiple {
+                            let values = f.values(now.as_deref().unwrap_or("")).unwrap_or_default();
+                            return Ok(Some(match &f.kind {
+                                FieldKind::Enum(all) => Prompt::Pick(Picker::checklist(
+                                    format!(
+                                        "{} of {name}: {}  (space ticks, enter sets)",
+                                        f.name,
+                                        now.as_deref().unwrap_or("(not set)")
+                                    ),
+                                    all.iter().map(|v| opt(v.clone(), v)).collect(),
+                                    &values,
+                                )),
+                                kind => Prompt::Input(Input {
+                                    title,
+                                    hint: format!(
+                                        "{}, several separated by commas{}",
+                                        kind.describe(),
+                                        if f.required {
+                                            ""
+                                        } else {
+                                            "; empty removes the field"
+                                        }
+                                    ),
+                                    value: values.join(", "),
+                                }),
+                            }));
+                        }
                         Ok(Some(match &f.kind {
                             FieldKind::Enum(values) => Prompt::Pick(Picker::new(
                                 title,
@@ -3067,6 +3124,18 @@ impl App {
                 let k = a.len() - base - 1;
                 if let Some(f) = required.get(k) {
                     return Ok(Some(match &f.kind {
+                        FieldKind::Enum(values) if f.multiple => Prompt::Pick(Picker::checklist(
+                            format!("{} ({})  (space ticks, enter sets)", f.name, def.name),
+                            values
+                                .iter()
+                                .map(|v| Opt {
+                                    label: v.clone(),
+                                    search: v.clone(),
+                                    value: v.clone(),
+                                })
+                                .collect(),
+                            &[],
+                        )),
                         FieldKind::Enum(values) => Prompt::Pick(Picker::new(
                             format!("{} ({})", f.name, def.name),
                             values
@@ -3376,6 +3445,11 @@ impl App {
 
 fn picker_key(p: &mut Picker, key: KeyEvent) {
     match key.code {
+        KeyCode::Char(' ') if p.checked.is_some() => {
+            if let (Some(&i), Some(c)) = (p.filtered.get(p.selected), p.checked.as_mut()) {
+                c[i] = !c[i];
+            }
+        }
         KeyCode::Up => p.selected = p.selected.saturating_sub(1),
         KeyCode::Down => {
             if p.selected + 1 < p.filtered.len() {

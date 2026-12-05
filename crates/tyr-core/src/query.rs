@@ -80,6 +80,18 @@ impl Query {
             .iter()
             .flat_map(|i| i.fields.iter().map(|f| f.name.as_str()))
             .collect();
+        // Multiple fields hold lists: a comparison of one with a single value is a mistake
+        // CEL would answer with a silent false. A name that is single in some item type
+        // (a shared field type) can be compared.
+        let all_fields = || project.model.items.iter().flat_map(|i| i.fields.iter());
+        let multiple: BTreeSet<&str> = all_fields()
+            .filter(|f| f.multiple)
+            .map(|f| f.name.as_str())
+            .filter(|n| all_fields().all(|f| f.name != *n || f.multiple))
+            .collect();
+        if !multiple.is_empty() {
+            check_lists(self.program.expression(), &multiple)?;
+        }
         let mut out = Vec::new();
         let mut first_error: Option<String> = None;
         let mut errors = 0;
@@ -99,6 +111,20 @@ impl Query {
             for (k, v) in &it.fields {
                 fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
             }
+            // A multiple field that is not set is an empty list, so that `"uk" in market`
+            // is false rather than an error.
+            let mut empty: Vec<&str> = Vec::new();
+            if let Some(def) = project.model.item_type(&it.item_type) {
+                for f in def.fields.iter().filter(|f| f.multiple) {
+                    if !it.fields.contains_key(&f.name) {
+                        fields.insert(
+                            Key::String(Arc::new(f.name.clone())),
+                            Value::List(Arc::new(Vec::new())),
+                        );
+                        empty.push(&f.name);
+                    }
+                }
+            }
             ctx.add_variable_from_value("fields", Value::Map(Map::from(fields)));
             for name in &field_names {
                 if FUNCTIONS.contains(name) {
@@ -106,6 +132,11 @@ impl Query {
                 }
                 if let Some(v) = it.fields.get(*name) {
                     ctx.add_variable_from_value(name.to_string(), json_to_cel(v));
+                } else if empty.contains(name) {
+                    ctx.add_variable_from_value(
+                        name.to_string(),
+                        Value::List(Arc::new(Vec::new())),
+                    );
                 }
             }
             let links: Vec<Value> = it
@@ -143,7 +174,7 @@ impl Query {
                         known.extend(field_names.iter().filter(|f| !VARIABLES.contains(f)));
                         return Err(err!(
                             InvalidInput,
-                            "unknown variable '{name}' in query (variables: {}; functions: {}, and on strings contains, startsWith, endsWith, matches (a regular expression; (?i) ignores case), size)",
+                            "unknown variable '{name}' in query (variables: {}; functions: {}, and on strings contains, startsWith, endsWith, matches (a regular expression; (?i) ignores case), size; on lists (multiple fields, links) in, size, exists, all, filter, map)",
                             known.join(", "),
                             FUNCTIONS.join(", ")
                         ));
@@ -174,6 +205,144 @@ impl Query {
         }
         Ok(out)
     }
+}
+
+/// Refuse what treats a multiple field (`market`, `fields.market`) as one value: `==`,
+/// `!=` and ordering against it, and string functions called on it. The message names the
+/// list form.
+fn check_lists(e: &cel::IdedExpr, multiple: &BTreeSet<&str>) -> Result<()> {
+    use cel::common::ast::{EntryExpr, Expr, operators};
+    let list_field = |e: &cel::IdedExpr| -> Option<String> {
+        match &e.expr {
+            Expr::Ident(n) if multiple.contains(n.as_str()) => Some(n.clone()),
+            Expr::Select(s) if !s.test && multiple.contains(s.field.as_str()) => {
+                matches!(&s.operand.expr, Expr::Ident(f) if f == "fields")
+                    .then(|| format!("fields.{}", s.field))
+            }
+            _ => None,
+        }
+    };
+    fn shown(e: &cel::IdedExpr) -> String {
+        match &e.expr {
+            Expr::Literal(cel::common::ast::LiteralValue::String(s)) => {
+                format!("\"{}\"", s.inner())
+            }
+            Expr::List(l) => format!(
+                "[{}]",
+                l.elements.iter().map(shown).collect::<Vec<_>>().join(", ")
+            ),
+            _ => "VALUE".into(),
+        }
+    }
+    match &e.expr {
+        Expr::Call(c) => {
+            let (a, b) = (c.args.first(), c.args.get(1));
+            let pair = match (a, b) {
+                (Some(a), Some(b)) => match (list_field(a), list_field(b)) {
+                    (Some(n), None) => Some((n, b)),
+                    (None, Some(n)) => Some((n, a)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            // `market in ["eu", "uk"]` asks whether the list is an element of the other.
+            if c.target.is_none()
+                && c.func_name == operators::IN
+                && let Some(name) = a.and_then(list_field)
+            {
+                let v = b.map(shown).unwrap_or_default();
+                return Err(err!(
+                    InvalidInput,
+                    "{name} holds several values: use {name}.exists(m, m in {v})"
+                ));
+            }
+            // A comparison with a list (`market == ["eu"]`) compares lists, as meant.
+            if c.target.is_none()
+                && let Some((name, other)) = pair
+                && !matches!(other.expr, Expr::List(_))
+            {
+                let v = shown(other);
+                match c.func_name.as_str() {
+                    operators::EQUALS => {
+                        return Err(err!(
+                            InvalidInput,
+                            "{name} holds several values: use {v} in {name}"
+                        ));
+                    }
+                    operators::NOT_EQUALS => {
+                        return Err(err!(
+                            InvalidInput,
+                            "{name} holds several values: use !({v} in {name})"
+                        ));
+                    }
+                    operators::LESS
+                    | operators::LESS_EQUALS
+                    | operators::GREATER
+                    | operators::GREATER_EQUALS => {
+                        return Err(err!(
+                            InvalidInput,
+                            "{name} holds several values: compare each with {name}.exists(m, m {} {v})",
+                            &c.func_name[1..c.func_name.len() - 1]
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(t) = &c.target
+                && let Some(name) = list_field(t)
+                && [
+                    "contains",
+                    "startsWith",
+                    "endsWith",
+                    "matches",
+                    "lowerAscii",
+                    "upperAscii",
+                    "trim",
+                ]
+                .contains(&c.func_name.as_str())
+            {
+                let arg = c.args.first().map(shown).unwrap_or_default();
+                return Err(err!(
+                    InvalidInput,
+                    "{name} holds several values: use {name}.exists(m, m.{}({arg}))",
+                    c.func_name
+                ));
+            }
+            if let Some(t) = &c.target {
+                check_lists(t, multiple)?;
+            }
+            for a in &c.args {
+                check_lists(a, multiple)?;
+            }
+        }
+        Expr::Comprehension(c) => {
+            for x in [
+                &c.iter_range,
+                &c.accu_init,
+                &c.loop_cond,
+                &c.loop_step,
+                &c.result,
+            ] {
+                check_lists(x, multiple)?;
+            }
+        }
+        Expr::List(l) => {
+            for x in &l.elements {
+                check_lists(x, multiple)?;
+            }
+        }
+        Expr::Map(m) => {
+            for en in &m.entries {
+                if let EntryExpr::MapEntry(me) = &en.expr {
+                    check_lists(&me.key, multiple)?;
+                    check_lists(&me.value, multiple)?;
+                }
+            }
+        }
+        Expr::Select(s) => check_lists(&s.operand, multiple)?,
+        _ => {}
+    }
+    Ok(())
 }
 
 /// An item a reference names: of the listed project, or of another loaded one.

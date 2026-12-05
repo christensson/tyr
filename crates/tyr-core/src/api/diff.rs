@@ -136,6 +136,12 @@ pub struct FieldDiff {
     pub old: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new: Option<String>,
+    /// For a multiple field: the values it gained.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<String>,
+    /// For a multiple field: the values it lost.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -538,15 +544,31 @@ fn compare(
             );
         }
         names.extend(own);
+        let def = project.model.item_type(&shown.item_type);
         for name in names {
             let (o, n) = (value(a, name), value(b, name));
-            if o != n && sel.wants_field(name) {
-                d.fields.push(FieldDiff {
-                    name: name.to_string(),
-                    old: o,
-                    new: n,
-                });
+            if o == n || !sel.wants_field(name) {
+                continue;
             }
+            let (mut added, mut removed) = (Vec::new(), Vec::new());
+            if let Some(fd) = def.and_then(|d| d.field(name)).filter(|f| f.multiple) {
+                let list =
+                    |v: &Option<String>| fd.values(v.as_deref().unwrap_or("")).unwrap_or_default();
+                let (was, now) = (list(&o), list(&n));
+                // The same values in another order or spacing: not a change.
+                if was == now {
+                    continue;
+                }
+                added = now.iter().filter(|v| !was.contains(v)).cloned().collect();
+                removed = was.iter().filter(|v| !now.contains(v)).cloned().collect();
+            }
+            d.fields.push(FieldDiff {
+                name: name.to_string(),
+                old: o,
+                new: n,
+                added,
+                removed,
+            });
         }
     }
 
@@ -810,6 +832,8 @@ mod tests {
                 name: "status".into(),
                 old: Some("approved".into()),
                 new: Some("review".into()),
+                added: Vec::new(),
+                removed: Vec::new(),
             }]
         );
         assert_eq!(d.links.len(), 1);
@@ -894,6 +918,8 @@ mod tests {
                 name: "latency_ms".into(),
                 old: Some("10".into()),
                 new: None,
+                added: Vec::new(),
+                removed: Vec::new(),
             }]
         );
         let moved = of(&r, "SW-BRK-2");
@@ -992,6 +1018,8 @@ mod tests {
                 name: "obsolete".into(),
                 old: None,
                 new: Some("true".into()),
+                added: Vec::new(),
+                removed: Vec::new(),
             }]
         );
         assert_eq!(d.links[0].change, LinkChange::Added);

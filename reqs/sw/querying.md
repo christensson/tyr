@@ -29,6 +29,20 @@
 ```
 
 ```xml tyr
+<tyr-item id="5b3c7569-7b97-4016-a6d8-5ff9ee343ffc" type="sw-req" status="implemented">
+```
+
+### Queries over multi-valued fields
+
+In queries a multiple field shall be a list, as a variable and in `fields`, and an empty list on an item of a type that has the field but does not set it, so that `"uk" in market`, `size(market)`, `exists`, `all`, `filter` and `map` work on every item. A comparison of a multiple field with one value (`==`, `!=`, `<`, `>`), the field as the element of `in`, or a string function called on it shall be refused before the query runs, naming the list form to use; a comparison with a list, and any comparison of a name that some item type holds as one value, shall be allowed. `select` shall give `[]` for an unset multiple field. `list -f name=a,b` shall match an item whose list holds every value given, and `name=` an item without the field. `group_by` shall count an item once in the group of each of its values and say that the groups overlap; `select` shall give the list. The same holds wherever queries run: `tyr list`, the MCP `list` tool and the TUI's filter.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-6</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="1735adaf-4ec9-412d-ae62-b6be824ac8f3" type="sw-req" status="implemented">
 ```
 

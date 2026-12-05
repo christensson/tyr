@@ -328,6 +328,17 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
         for f in &d.fields {
             changes.push(out.len() as u16);
             out.push(match (&f.old, &f.new) {
+                // A multiple field: the values it gained and lost.
+                (Some(_), Some(_)) if !f.added.is_empty() || !f.removed.is_empty() => {
+                    let mut spans = vec![Span::raw(format!("~ {}:", f.name))];
+                    for v in &f.added {
+                        spans.push(Span::styled(format!(" +{v}"), add()));
+                    }
+                    for v in &f.removed {
+                        spans.push(Span::styled(format!(" -{v}"), del()));
+                    }
+                    Line::from(spans)
+                }
                 (Some(o), Some(n)) => Line::from(vec![
                     Span::raw(format!("~ {}: ", f.name)),
                     Span::styled(one(o), del()),

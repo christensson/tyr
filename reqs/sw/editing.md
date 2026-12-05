@@ -188,6 +188,20 @@ The `set` operation, `tyr set ITEM NAME=VALUE…` and the MCP tool `tyr_set` sha
 ```
 
 ```xml tyr
+<tyr-item id="7c2584fc-10f7-47f2-9ec7-5fe171caa675" type="sw-req" status="implemented">
+```
+
+### Change multi-valued fields
+
+`set` and `create` (`tyr set ITEM NAME=VALUE…`, `--field`, the `fields` argument over MCP) shall take `name=a,b`, or a list in the object form, for all the values of a multiple field, and `set` also `name+=c` to add values and `name-=a` to remove them. Each value given shall be checked against the field's type before anything is written (`=` and `-=` shall work on a field that holds a value the model refuses, so that it can be repaired), and the field written with its values in their fixed order. Adding a value the field has, removing one it lacks, or giving the same values in another order shall change nothing. `+=` and `-=` on a field that holds one value, `-=` on a new item, the same field twice in one call, and removing the last value of a required field shall be refused, each with what to give instead. The result shall list the values a multiple field gained and lost.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-11</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="1406392e-e4fd-466f-9b07-77f64980315a" type="sw-req" status="implemented">
 ```
 

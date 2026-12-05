@@ -339,6 +339,120 @@ pub struct FieldDef {
     /// Part of the fingerprint a reviewed link records of its target (`suspect: false`
     /// leaves it out, so that changing it does not make links suspect).
     pub suspect: bool,
+    /// Holds several values of its kind (ADR 0014), written separated by commas.
+    pub multiple: bool,
+}
+
+/// How a `fields` entry changes a field: `name=value` sets it, `name+=value` adds values to a
+/// multiple field, `name-=value` removes them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldOp {
+    Set,
+    Add,
+    Remove,
+}
+
+impl FieldDef {
+    /// Validate a value as written and convert it to a typed JSON value: for a multiple
+    /// field, the list of its values (see [`FieldDef::values`]).
+    pub fn parse(&self, raw: &str) -> Result<Value, String> {
+        if !self.multiple {
+            return self.kind.parse(raw);
+        }
+        Ok(Value::Array(
+            self.values(raw)?.into_iter().map(Value::String).collect(),
+        ))
+    }
+
+    /// The values of a multiple field as written (separated by commas), each checked
+    /// against the kind, without duplicates, in a fixed order: the model's for an enum,
+    /// otherwise sorted. Empty for an empty value.
+    pub fn values(&self, raw: &str) -> Result<Vec<String>, String> {
+        let mut out: Vec<String> = Vec::new();
+        for part in raw.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let v = match self.kind.parse(part)? {
+                Value::String(s) => s,
+                other => crate::graph::value_text(&other),
+            };
+            if !out.contains(&v) {
+                out.push(v);
+            }
+        }
+        match &self.kind {
+            FieldKind::Enum(order) => out.sort_by_key(|v| order.iter().position(|o| o == v)),
+            _ => out.sort(),
+        }
+        Ok(out)
+    }
+
+    /// How many values a multiple field's raw value repeats.
+    pub fn repeated(&self, raw: &str) -> Vec<String> {
+        let mut seen: Vec<&str> = Vec::new();
+        let mut twice = Vec::new();
+        for part in raw.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            if seen.contains(&part) {
+                twice.push(part.to_string());
+            } else {
+                seen.push(part);
+            }
+        }
+        twice
+    }
+
+    /// A multiple field's values as tyr writes them: in their fixed order, `, ` between.
+    pub fn write(&self, values: &[String]) -> Result<String, String> {
+        Ok(self.values(&values.join(","))?.join(", "))
+    }
+
+    /// The value written after `op` with `given` on the field's current raw value
+    /// (`None`: not set); `None` when the field is left without a value.
+    pub fn apply(
+        &self,
+        op: FieldOp,
+        current: Option<&str>,
+        given: &str,
+    ) -> Result<Option<String>, String> {
+        if op != FieldOp::Set && !self.multiple {
+            return Err(format!(
+                "it holds one value: give {}=VALUE (+= and -= are for multiple fields)",
+                self.name
+            ));
+        }
+        if !self.multiple {
+            let v = given.trim();
+            if v.is_empty() {
+                return Ok(None);
+            }
+            self.kind.parse(v)?;
+            return Ok(Some(v.to_string()));
+        }
+        // `=` does not read the current value and `-=` reads it as written, so that either
+        // can replace or drop a value the model does not allow.
+        let parts = |raw: &str| -> Vec<String> {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(String::from)
+                .collect()
+        };
+        let after: Vec<String> = match op {
+            FieldOp::Set => self.values(given)?,
+            FieldOp::Add => self
+                .values(current.unwrap_or(""))?
+                .into_iter()
+                .chain(self.values(given)?)
+                .collect(),
+            FieldOp::Remove => {
+                let given = parts(given);
+                parts(current.unwrap_or(""))
+                    .into_iter()
+                    .filter(|v| !given.contains(v))
+                    .collect()
+            }
+        };
+        let text = self.write(&after)?;
+        Ok((!text.is_empty()).then_some(text))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1505,5 +1619,77 @@ items:
         assert_eq!(m.direction("any", "a", "b"), Direction::Up);
         assert_eq!(m.default_link("a", "b"), Ok("l".to_string()));
         assert_eq!(m.default_link("b", "a"), Ok("any".to_string()));
+    }
+
+    /// <tyr-item id="7a670fbe-0a76-4cbd-84da-66ce032fa20d" type="unittest">
+    /// Multiple fields: only enum, pattern and string, not unique, no comma in an enum
+    /// value; values read with any spacing, without duplicates, in the enum's order; `=`,
+    /// `+=` and `-=` give the written value, refused on a single field.
+    /// <tyr-link type="verifies" target="cc795d23-362b-4ae5-963b-8ad5aa21415e"/>
+    /// <tyr-link type="verifies" target="7c2584fc-10f7-47f2-9ec7-5fe171caa675"/>
+    /// </tyr-item>
+    #[test]
+    fn multiple_fields() {
+        let field = |t: &str| {
+            load(&format!(
+                "items:\n  - name: r\n    fields:\n      - {{name: f, type: {t}, multiple: true}}\n"
+            ))
+        };
+        let e = |t: &str| field(t).unwrap_err().to_string();
+        assert!(e("int").contains("only enum, pattern and string fields can be multiple"));
+        assert!(e("bool").contains("not bool"));
+        assert!(e("url").contains("can be multiple"));
+        assert!(e("{type: enum, values: ['a,b', c]}").contains("cannot hold one"));
+        let e = load("items:\n  - name: r\n    fields:\n      - {name: k, type: string, unique: true, multiple: true}\n")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("cannot be multiple"), "{e}");
+        let e = load("items:\n  - name: r\n    fields:\n      - {name: a-, type: string}\n")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("cannot end in '-'"), "{e}");
+        assert!(field("string").is_ok() && field("{type: pattern, regex: 'T\\d'}").is_ok());
+
+        let m = field("{type: enum, values: [eu, uk, us]}").unwrap();
+        let f = m.item_type("r").unwrap().field("f").unwrap();
+        assert!(m.describe().contains("multiple"));
+        assert_eq!(f.parse("us,eu ,  eu").unwrap(), json!(["eu", "us"]));
+        assert_eq!(f.parse("").unwrap(), json!([]));
+        assert!(
+            f.parse("eu, xx")
+                .unwrap_err()
+                .contains("'xx' is not one of")
+        );
+        assert_eq!(f.repeated("eu, us, eu"), ["eu"]);
+        use FieldOp::*;
+        assert_eq!(f.apply(Set, Some("eu"), "us,uk"), Ok(Some("uk, us".into())));
+        assert_eq!(f.apply(Add, Some("us"), "eu"), Ok(Some("eu, us".into())));
+        assert_eq!(f.apply(Add, Some("eu"), "eu"), Ok(Some("eu".into())));
+        assert_eq!(
+            f.apply(Remove, Some("eu, us"), "us,uk"),
+            Ok(Some("eu".into()))
+        );
+        assert_eq!(f.apply(Remove, Some("eu"), "eu"), Ok(None));
+        assert_eq!(f.apply(Add, None, "uk"), Ok(Some("uk".into())));
+
+        let m =
+            load("items:\n  - name: r\n    fields:\n      - {name: s, type: string}\n").unwrap();
+        let s = m.item_type("r").unwrap().field("s").unwrap();
+        assert!(
+            s.apply(Add, None, "x")
+                .unwrap_err()
+                .contains("holds one value")
+        );
+        assert_eq!(s.parse("a, b").unwrap(), json!("a, b"));
+        // Other kinds are sorted, so that the order written never matters.
+        let m = field("{type: pattern, regex: 'T\\d'}").unwrap();
+        let p = m.item_type("r").unwrap().field("f").unwrap();
+        assert_eq!(p.parse("T7, T5").unwrap(), json!(["T5", "T7"]));
+        // `=` and `-=` repair a value the model refuses; `+=` names it.
+        let f = m.item_type("r").unwrap().field("f").unwrap();
+        assert_eq!(f.apply(Set, Some("T1, X"), "T2"), Ok(Some("T2".into())));
+        assert_eq!(f.apply(Remove, Some("T1, X"), "X"), Ok(Some("T1".into())));
+        assert!(f.apply(Add, Some("T1, X"), "T2").is_err());
+        assert!(p.parse("T7, X").is_err());
     }
 }

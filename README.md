@@ -280,6 +280,9 @@ items:
         type: string                      # string, int, float, bool or url need no definition
       - name: standard
         type: url                         # a link: title <https://…> (see "Links" below)
+      - name: market
+        type: {type: enum, values: [eu, uk, us]}
+        multiple: true                    # several values: market="eu, uk" (see below)
   - name: sys_req
     files: [markdown]
   - name: test
@@ -316,6 +319,19 @@ layouts:                   # optional: how the TUI's document view (4) shows ite
 link of its name under any of them; it applies to the items of its own rule (`to` for
 `require_incoming`, `from` for `require_outgoing`). With `any_of`, links of other names
 count too (ADR 0012).
+
+**Several values.** A field with `multiple: true` holds several values of its type, written
+separated by commas: `market="eu, uk"`. Only `enum`, `pattern` and `string` fields can be
+multiple, and not a `unique` one (ADR 0014). `tyr set ITEM market=eu,uk` gives all its
+values, `market+=us` adds one and `market-=eu` removes one; adding a value it has, or
+removing one it lacks, changes nothing. In JSON the value is a list (`["eu", "uk"]`), and so
+it is in queries: `"uk" in market`, `size(market) > 1`, `market.exists(m, m != "us")`. A
+comparison such as `market == "uk"` is refused with the form to use. Values are kept without
+duplicates in one order (the enum's, otherwise sorted), so reordering them changes nothing.
+`tyr list -f market=uk` finds the items whose list holds `uk`, `-f market=eu,uk` those that
+hold both, and `-f market=` (for any field) those without it; `--group-by market` counts an
+item once for each of its values. In the TUI a multiple enum field is set with a checklist: space ticks a value,
+enter sets them.
 
 **Links.** A field of type `url` points to a web page, such as the standard an item follows.
 Write it as `title <address>`, as a Markdown link `[title](address)`, or as the address

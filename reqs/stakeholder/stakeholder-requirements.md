@@ -22,7 +22,7 @@ As a developer, I need requirements kept as plain text files in a directory tree
 
 ### Project-defined information model
 
-As a project lead, I need to define which item types, link types, typed fields and file types my project uses, so that requirements follow our process rather than the tool's.
+As a project lead, I need to define which item types, link types, typed fields (holding one value, or several where a requirement applies to more than one market, variant or group) and file types my project uses, so that requirements follow our process rather than the tool's.
 
 ```xml tyr
 <tyr-field name="key">STK-2</tyr-field>

@@ -5098,3 +5098,356 @@ fn coverage_alternatives_on_the_command_line() {
         r.stdout
     );
 }
+
+/// A project with a multiple enum field `market`, a single field `asil`, and links that
+/// record what they reviewed.
+fn market_project() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    files: [markdown]\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, required: true, unique: true}\n      - {name: market, type: {type: enum, values: [eu, uk, us]}, multiple: true}\n      - {name: asil, type: {type: enum, values: [A, D]}}\n  - name: test\n    files: [markdown]\n    fields:\n      - {name: key, type: string, unique: true}\nlinks:\n  - {name: verifies, from: test, to: req, review: true}\n",
+    )
+    .unwrap();
+    for (key, more) in [
+        ("R-1", vec!["-f", "market=uk, eu"]),
+        ("R-2", vec!["-f", "asil=D"]),
+    ] {
+        let mut args = vec!["create", "req", "reqs.md", "--title", key, "-f"];
+        let k = format!("key={key}");
+        args.push(&k);
+        args.extend(more);
+        let r = tyr(d.path(), &args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    d
+}
+
+/// <tyr-item id="b109d62b-7f11-41c6-8114-37f1b3c00890" type="integrationtest">
+/// `set` and `create` on a multiple field: `=` replaces, `+=` adds and `-=` removes, adding
+/// a value already there or removing one that is not changes nothing, and each mistake is
+/// refused with what to type; the file holds the values in the model's order.
+/// <tyr-link type="verifies" target="7c2584fc-10f7-47f2-9ec7-5fe171caa675"/>
+/// </tyr-item>
+#[test]
+fn set_multiple_fields() {
+    let d = market_project();
+    let p = d.path();
+    assert!(read(p, "reqs.md").contains(r#"market="eu, uk""#));
+    let set = |args: &[&str]| {
+        let mut a = vec!["set"];
+        a.extend(args);
+        a.extend(["--format", "json"]);
+        tyr(p, &a)
+    };
+    let r = set(&["R-1", "market+=us"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let c = &r.json()["changed"][0];
+    assert_eq!(
+        (c["old"].as_str(), c["new"].as_str()),
+        (Some("eu, uk"), Some("eu, uk, us"))
+    );
+    assert_eq!(c["added"], serde_json::json!(["us"]));
+    let r = set(&["R-1", "market-=eu,uk"]);
+    assert_eq!(
+        r.json()["changed"][0]["removed"],
+        serde_json::json!(["eu", "uk"])
+    );
+    assert!(read(p, "reqs.md").contains(r#"market="us""#));
+    // Repeating a call changes nothing.
+    for again in ["market+=us", "market-=eu", "market=us"] {
+        let r = set(&["R-1", again]);
+        assert_eq!(r.code, 0, "{again}: {}", r.stderr);
+        assert_eq!(r.json()["changed"], serde_json::json!([]), "{again}");
+    }
+    let r = tyr(p, &["set", "R-1", "market=uk,eu"]);
+    assert!(
+        r.stdout.contains("market: us → eu, uk  (+eu +uk -us)"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["set", "R-1", "market=eu,uk,"]);
+    assert!(r.stdout.contains("unchanged"), "{}", r.stdout);
+    // Removing every value removes the field.
+    assert_eq!(set(&["R-1", "market-=eu,uk"]).code, 0);
+    assert!(!read(p, "reqs.md").contains("market="));
+
+    // `=` and `-=` repair a value the model refuses.
+    let bad = read(p, "reqs.md").replacen(r#"key="R-2""#, r#"key="R-2" market="eu, xx""#, 1);
+    std::fs::write(p.join("reqs.md"), bad).unwrap();
+    assert_eq!(set(&["R-2", "market-=xx"]).code, 0);
+    assert!(read(p, "reqs.md").contains(r#"market="eu""#));
+    let bad = read(p, "reqs.md").replacen(r#"market="eu""#, r#"market="eu, xx""#, 1);
+    std::fs::write(p.join("reqs.md"), bad).unwrap();
+    assert_eq!(set(&["R-2", "market=uk"]).code, 0);
+    assert_eq!(set(&["R-2", "market="]).code, 0);
+
+    // Refusals.
+    for (args, want) in [
+        (vec!["R-1", "market+=xx"], "'xx' is not one of"),
+        (
+            vec!["R-1", "asil+=A"],
+            "asil=VALUE (+= and -= are for multiple fields)",
+        ),
+        (vec!["R-1", "market=eu", "market+=uk"], "say it once"),
+    ] {
+        let r = tyr(p, &[&["set"][..], &args].concat());
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(r.stderr.contains(want), "{args:?}: {}", r.stderr);
+    }
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "req",
+            "reqs.md",
+            "--title",
+            "N",
+            "-f",
+            "key=R-3",
+            "-f",
+            "market-=eu",
+        ],
+    );
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("no values to remove from 'market'"),
+        "{}",
+        r.stderr
+    );
+    let new = |more: &[&str]| {
+        let mut a = vec!["create", "req", "reqs.md", "--title", "N", "-f", "key=R-3"];
+        a.extend(more);
+        tyr(p, &a)
+    };
+    let r = new(&["-f", "asil-=A"]);
+    assert!(
+        r.stderr.contains("+= and -= are for multiple fields"),
+        "{}",
+        r.stderr
+    );
+    let r = new(&["-f", "market=eu", "-f", "market=uk"]);
+    assert!(r.stderr.contains("say it once"), "{}", r.stderr);
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "req",
+            "reqs.md",
+            "--title",
+            "N",
+            "-f",
+            "key=R-3",
+            "-f",
+            "market+=us,eu",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, "reqs.md").contains(r#"market="eu, us""#));
+
+    // Completion offers values after a comma, and after -= the values the item has.
+    let c = complete(p, &["tyr", "set", "R-3", "market=eu,"]);
+    assert!(c.contains(&"market=eu,uk".to_string()), "{c:?}");
+    let c = complete(p, &["tyr", "set", "R-3", "market-="]);
+    assert_eq!(c, ["market-=eu", "market-=us"]);
+    let c = complete(p, &["tyr", "set", "R-3", "market+="]);
+    assert_eq!(c, ["market+=uk"]);
+    assert!(complete(p, &["tyr", "set", "R-3", "asil-="]).is_empty());
+    assert!(complete(p, &["tyr", "create", "req", "-f", "market-="]).is_empty());
+    let c = complete(p, &["tyr", "create", "req", "-f", "market+="]);
+    assert_eq!(c.len(), 3, "{c:?}");
+}
+
+/// <tyr-item id="4ef1e9af-882a-47b4-81ec-9ec38f6a40e2" type="integrationtest">
+/// Queries see a multiple field as a list (`[]` when unset), refuse comparisons that would
+/// silently match nothing with the form to use, and `-f`, `--select` and `--group-by` treat
+/// each value on its own.
+/// <tyr-link type="verifies" target="5b3c7569-7b97-4016-a6d8-5ff9ee343ffc"/>
+/// </tyr-item>
+#[test]
+fn query_multiple_fields() {
+    let d = market_project();
+    let p = d.path();
+    let keys = |args: &[&str]| {
+        let mut a = vec!["list", "--select", "key", "--format", "json"];
+        a.extend(args);
+        let r = tyr(p, &a);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.json()["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r[0].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    for (q, want) in [
+        (r#""uk" in market"#, vec!["R-1"]),
+        (r#"!("uk" in market)"#, vec!["R-2"]),
+        ("size(market) == 2", vec!["R-1"]),
+        ("size(market) == 0", vec!["R-2"]),
+        (r#"market.exists(m, m.startsWith("e"))"#, vec!["R-1"]),
+        (r#"market.all(m, m != "us")"#, vec!["R-1", "R-2"]),
+        (r#""uk" in fields.market"#, vec!["R-1"]),
+        (r#""uk" in market && asil == "D""#, vec![]),
+        (r#""uk" in market && !linked_from("verifies")"#, vec!["R-1"]),
+    ] {
+        assert_eq!(keys(&["-q", q]), want, "{q}");
+    }
+    assert_eq!(keys(&["-q", r#"market == ["eu", "uk"]"#]), ["R-1"]);
+    for (q, want) in [
+        (
+            r#"market in ["eu", "uk"]"#,
+            r#"use market.exists(m, m in ["eu", "uk"])"#,
+        ),
+        (r#"market == "uk""#, r#"use "uk" in market"#),
+        (
+            r#"fields.market != "uk""#,
+            r#"use !("uk" in fields.market)"#,
+        ),
+        (
+            r#"market.startsWith("e")"#,
+            r#"use market.exists(m, m.startsWith("e"))"#,
+        ),
+    ] {
+        let r = tyr(p, &["list", "-q", q]);
+        assert_eq!(r.code, 2, "{q}");
+        assert!(r.stderr.contains(want), "{q}: {}", r.stderr);
+    }
+    assert_eq!(keys(&["-f", "market=eu"]), ["R-1"]);
+    assert_eq!(keys(&["-f", "market=eu,uk"]), ["R-1"]);
+    assert_eq!(keys(&["-f", "market=eu,us"]), Vec::<String>::new());
+    assert_eq!(keys(&["-f", "market="]), ["R-2"]);
+
+    let r = tyr(p, &["list", "--select", "key,market", "--format", "json"]);
+    assert_eq!(
+        r.json()["rows"][0],
+        serde_json::json!(["R-1", ["eu", "uk"]])
+    );
+    assert_eq!(r.json()["rows"][1], serde_json::json!(["R-2", []]));
+    let r = tyr(p, &["list", "--select", "key,market"]);
+    assert!(r.stdout.contains("eu, uk"), "{}", r.stdout);
+    let r = tyr(p, &["list", "--group-by", "market", "--format", "json"]);
+    let j = r.json();
+    assert_eq!(j["groups_overlap"], true);
+    let n: Vec<_> = j["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["count"].as_u64().unwrap())
+        .collect();
+    assert_eq!(n.iter().sum::<u64>(), 3, "{j}");
+    let r = tyr(p, &["list", "--group-by", "market"]);
+    assert!(
+        r.stdout.contains("count once in each value's group"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["list", "--group-by", "asil", "--format", "json"]);
+    assert!(r.json().get("groups_overlap").is_none());
+
+    // A name that is single in another item type can still be compared.
+    let model = read(p, "tyr-model.yaml").replace(
+        "      - {name: key, type: string, unique: true}\n",
+        "      - {name: key, type: string, unique: true}\n      - {name: market, type: string}\n",
+    );
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let q = r#"type == "test" && market == "eu""#;
+    assert_eq!(keys(&["-q", q]), Vec::<String>::new());
+}
+
+/// <tyr-item id="f3fddd4a-7e27-4992-a25d-31f383cf5180" type="integrationtest">
+/// Check of multiple fields: each value against the type, a repeated value a warning,
+/// several values in a single field an error that names `multiple: true`, and a reviewed
+/// link stays reviewed when the values are only reordered.
+/// <tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"/>
+/// </tyr-item>
+#[test]
+fn check_multiple_fields() {
+    let d = market_project();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "test",
+            "tests.md",
+            "--title",
+            "T",
+            "-f",
+            "key=T-1",
+            "--link",
+            "verifies=R-1",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["review", "T-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+    let edit = |from: &str, to: &str| {
+        let t = read(p, "reqs.md");
+        assert!(t.contains(from), "no '{from}' in {t}");
+        std::fs::write(p.join("reqs.md"), t.replacen(from, to, 1)).unwrap();
+    };
+    edit(r#"market="eu, uk""#, r#"market="uk,eu""#);
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+
+    edit(r#"market="uk,eu""#, r#"market="uk, eu, uk""#);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("field 'market' gives uk more than once"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("repeated-value"), "{}", r.stdout);
+    edit(r#"market="uk, eu, uk""#, r#"market="uk, xx""#);
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(r.stdout.contains("'xx' is not one of"), "{}", r.stdout);
+    edit(r#"asil="D""#, r#"asil="A, D""#);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("give it `multiple: true` in the model"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="9c3089f9-7b70-4d59-92a0-c840ebe19348" type="integrationtest">
+/// `diff` of a multiple field names the values added and removed, and values only
+/// reordered are no change.
+/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+/// </tyr-item>
+#[test]
+fn diff_multiple_fields() {
+    let d = market_project();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    let t = read(p, "reqs.md").replacen(r#"market="eu, uk""#, r#"market="uk,eu""#, 1);
+    std::fs::write(p.join("reqs.md"), t).unwrap();
+    let r = tyr(p, &["diff", "R-1"]);
+    assert!(
+        r.stdout
+            .contains("only the way the item is written changed")
+            && !r.stdout.contains("market"),
+        "{}",
+        r.stdout
+    );
+
+    assert_eq!(tyr(p, &["set", "R-1", "market=us,eu"]).code, 0);
+    let r = tyr(p, &["diff"]);
+    assert!(r.stdout.contains("~ market: +us -uk"), "{}", r.stdout);
+    let r = tyr(p, &["diff", "--format", "json"]);
+    let s = r.stdout;
+    assert!(
+        s.contains(r#""added": ["#) && s.contains(r#""removed": ["#),
+        "{s}"
+    );
+}

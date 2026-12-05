@@ -200,7 +200,21 @@ impl DiffText<'_> {
             out.push_str(&format!("{}\n", s.bold("fields")));
             let one = |v: &str| v.replace('\n', " ⏎ ");
             for f in &d.fields {
+                // A multiple field: the values it gained and lost.
+                let values = || {
+                    f.added
+                        .iter()
+                        .map(|v| paint(s, add(), &format!("+{v}")))
+                        .chain(f.removed.iter().map(|v| paint(s, del(), &format!("-{v}"))))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                };
                 let line = match (&f.old, &f.new) {
+                    _ if (!f.added.is_empty() || !f.removed.is_empty())
+                        && (f.old.is_some() == f.new.is_some()) =>
+                    {
+                        format!("~ {}: {}", f.name, values())
+                    }
                     (Some(o), Some(n)) => format!(
                         "~ {}: {} → {}",
                         f.name,
@@ -684,6 +698,8 @@ mod tests {
                 name: "status".into(),
                 old: Some("draft".into()),
                 new: Some("approved".into()),
+                added: Vec::new(),
+                removed: Vec::new(),
             }],
             links: Vec::new(),
             text_changed: false,

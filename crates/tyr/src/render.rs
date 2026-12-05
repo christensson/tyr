@@ -521,7 +521,21 @@ impl Text for SetResult {
         let mut out = format!("changed: {}\n", self.item.one_line(s));
         for c in &self.changed {
             let line = match (&c.old, &c.new) {
-                (Some(o), Some(n)) => format!("  {}: {} → {}", c.name, s.dim(o), s.ok(n)),
+                (Some(o), Some(n)) => {
+                    // A multiple field also names what it gained and lost, as diff does.
+                    let delta: Vec<String> = c
+                        .added
+                        .iter()
+                        .map(|v| s.ok(&format!("+{v}")))
+                        .chain(c.removed.iter().map(|v| s.err(&format!("-{v}"))))
+                        .collect();
+                    let delta = if delta.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  ({})", delta.join(" "))
+                    };
+                    format!("  {}: {} → {}{delta}", c.name, s.dim(o), s.ok(n))
+                }
                 (None, Some(n)) => format!("  {}: {}", c.name, s.ok(&format!("+ {n}"))),
                 (Some(o), None) => format!("  {}: {}", c.name, s.err(&format!("- {o} (removed)"))),
                 (None, None) => continue,
@@ -649,6 +663,11 @@ impl Text for ListResult {
                 out.push_str(&format!("{:>5}  {}\n", g.count, values.join("  ")));
             }
             out.push_str(&format!("{:>5}  in all\n", self.count.unwrap_or(0)));
+            if self.groups_overlap {
+                out.push_str(
+                    &s.dim("items with several values count once in each value's group\n"),
+                );
+            }
             return out;
         }
         if let Some(rows) = &self.rows {

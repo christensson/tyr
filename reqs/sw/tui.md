@@ -43,6 +43,20 @@ The TUI shall add links from the focused item and create child and sibling items
 ```
 
 ```xml tyr
+<tyr-item id="399335c9-c1a1-47aa-8e05-4c498f2b6ef1" type="sw-req" status="implemented">
+```
+
+### Set a multi-valued field in the TUI
+
+Setting a multiple enum field in the TUI, and giving one when an item is created, shall open a checklist of its values with the current ones ticked: space ticks or clears the selected value, typing filters, enter sets the ticked values and esc cancels. A multiple pattern or string field shall open the text prompt filled with its values separated by commas. The diff view shall show a multiple field's change as the values gained and lost.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-30</tyr-field>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="d72195a8-d16e-4ef7-bab2-9fb273c2708c" type="sw-req" status="implemented">
 ```
 

@@ -188,7 +188,14 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
     let mut assigned: BTreeMap<String, String> = BTreeMap::new();
     for f in &args.fields {
-        let (k, mut v) = split_field(f)?;
+        let (k, op, mut v) = super::split_field_op(def, f)?;
+        let multiple = def.field(&k).is_some_and(|f| f.multiple);
+        if op == crate::model::FieldOp::Remove && multiple {
+            bail!(
+                InvalidInput,
+                "a new item has no values to remove from '{k}': give {k}=VALUE"
+            );
+        }
         // `PREFIX#`: the next free number after PREFIX.
         if let Some(prefix) = v.trim().strip_suffix('#') {
             v = next_free(ws.project(), &k, prefix);
@@ -206,8 +213,16 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                     .join(", ")
             )
         })?;
+        // `+=` on a new item is `=`; a multiple field is written in its fixed order.
+        let v = match fd
+            .apply(op, None, &v)
+            .map_err(|e| err!(InvalidInput, "field '{k}': {e}"))?
+        {
+            Some(v) => v,
+            None if fd.multiple => continue,
+            None => v,
+        };
         let typed = fd
-            .kind
             .parse(&v)
             .map_err(|e| err!(InvalidInput, "field '{k}': {e}"))?;
         if fd.unique {
@@ -227,7 +242,10 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             }
         }
         if fields.insert(k.clone(), v.trim().to_string()).is_some() {
-            bail!(InvalidInput, "field '{k}' is given twice");
+            bail!(
+                InvalidInput,
+                "field '{k}' is given twice; say it once (a multiple field takes {k}=a,b)"
+            );
         }
     }
     // A required unique key whose pattern is a fixed prefix and a number gets the next one.
@@ -246,7 +264,10 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         .fields
         .iter()
         .filter(|f| f.required && !fields.contains_key(&f.name))
-        .map(|f| format!("{} ({})", f.name, f.kind.describe()))
+        .map(|f| {
+            let several = if f.multiple { ", multiple: a,b" } else { "" };
+            format!("{} ({}{several})", f.name, f.kind.describe())
+        })
         .collect();
     if !missing.is_empty() {
         let numbered = def

@@ -32,6 +32,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `invalid-field-value` | A field value does not match its type: not a number, out of range, not one of the enum values, or not matching the pattern. |
 | `duplicate-unique-value` | Two items share the value of a field that must be unique. |
 | `missing-field` | A required field is missing. |
+| `repeated-value` | A multiple field gives the same value more than once. |
 | `duplicate-link` | The same link is written twice on an item. |
 | `unknown-link-type` | A link's type is not defined in the model. |
 | `dangling-link` | A link points to an id that no item has. |

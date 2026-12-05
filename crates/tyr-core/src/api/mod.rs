@@ -516,8 +516,29 @@ pub fn split_field(s: &str) -> Result<(String, String)> {
     }
 }
 
-/// Field values as `name=value` strings or as an object (`{"name": value}`): the one shape
-/// of every operation's `fields` argument.
+/// A `fields` entry with its operation: `name=value`, `name+=value` (add to a multiple
+/// field) or `name-=value` (remove from it). A name that ends in `+` or `-` and is a field of
+/// `def` as it is stays a plain `name=value`.
+pub fn split_field_op(
+    def: &crate::model::ItemType,
+    s: &str,
+) -> Result<(String, crate::model::FieldOp, String)> {
+    use crate::model::FieldOp;
+    let (name, value) = split_field(s)?;
+    if def.field(&name).is_none() {
+        if let Some(n) = name.strip_suffix('+') {
+            return Ok((n.trim().to_string(), FieldOp::Add, value));
+        }
+        if let Some(n) = name.strip_suffix('-') {
+            return Ok((n.trim().to_string(), FieldOp::Remove, value));
+        }
+    }
+    Ok((name, FieldOp::Set, value))
+}
+
+/// Field values as `name=value` strings (`name+=value` and `name-=value` add to and remove
+/// from a multiple field) or as an object (`{"name": value}`, a list for a multiple field):
+/// the one shape of every operation's `fields` argument.
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 #[allow(dead_code)]
@@ -552,12 +573,26 @@ pub(crate) fn pairs_or_object<'de, D: serde::Deserializer<'de>>(
     use serde::Deserialize;
     Ok(match FieldsArg::deserialize(d)? {
         FieldsArg::Pairs(p) => p,
-        FieldsArg::Object(o) => o
-            .into_iter()
-            .map(|(k, v)| match v {
-                serde_json::Value::Null => format!("{k}="),
-                v => format!("{k}={}", crate::graph::value_text(&v)),
-            })
-            .collect(),
+        FieldsArg::Object(o) => {
+            let mut out = Vec::new();
+            for (k, v) in o {
+                // A list's values are joined with commas, so none may hold one.
+                if let serde_json::Value::Array(a) = &v
+                    && let Some(bad) = a
+                        .iter()
+                        .map(crate::graph::value_text)
+                        .find(|t| t.contains(','))
+                {
+                    return Err(serde::de::Error::custom(format!(
+                        "field '{k}': the value '{bad}' holds a comma; give each value on its own"
+                    )));
+                }
+                out.push(match v {
+                    serde_json::Value::Null => format!("{k}="),
+                    v => format!("{k}={}", crate::graph::value_text(&v)),
+                });
+            }
+            out
+        }
     })
 }
