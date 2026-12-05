@@ -584,8 +584,11 @@ a pane below (or beside it: press `s`). Upstream and downstream follow each link
 stand at the right edge. `tyr tui ITEM` starts on an item; `tyr show ITEM --tui` does the
 same, and `tyr doc --tui --containing ITEM` starts on it in the Document perspective.
 
-The left pane shows one of five **perspectives**; the focused item, its links and every key
-stay the same in each, except in the Log, which has panes and keys of its own:
+The left pane shows one of six **perspectives**; the focused item, its links and every key
+stay the same in each, except in the Review and the Log, which have panes and keys of their
+own. `3`, `4` and `5` select the focused item's row when it has one; else the row selected
+there last stays, and its item is focused. The numbers are the same in every project; a
+perspective the project cannot use leaves its number unused:
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
   their downstream items below) or by files (`m`). The rest of the screen follows the

@@ -56,6 +56,8 @@ pub struct ReviewView {
     pub loading: bool,
     /// The perspective to go back to.
     pub from: Perspective,
+    /// The item to select once the list is read: the focused item when Review was entered.
+    pub want: Option<String>,
 }
 
 impl ReviewView {
@@ -72,6 +74,7 @@ impl ReviewView {
             target_max: Cell::new(0),
             loading: true,
             from,
+            want: None,
         }
     }
 
@@ -113,7 +116,35 @@ impl ReviewView {
             .or_else(|| self.link_row(at, false))
             .unwrap_or(0);
         self.follow();
+        if let Some(id) = self.want.take() {
+            self.select_item(&id);
+        }
         Ok(())
+    }
+
+    /// Select a link of item `id`: the selected one when it is written in it or links to it,
+    /// else the first written in it, else the first to it. False when there is none, and
+    /// the selection stays.
+    pub fn select_item(&mut self, id: &str) -> bool {
+        if self
+            .current()
+            .is_some_and(|l| l.item.id == id || l.target.id == id)
+        {
+            return true;
+        }
+        let find = |of: &dyn Fn(&ReviewLink) -> bool| {
+            self.rows
+                .iter()
+                .position(|r| matches!(r, Row::Link(i) if of(&self.links[*i])))
+        };
+        let Some(r) = find(&|l| l.item.id == id).or_else(|| find(&|l| l.target.id == id)) else {
+            return false;
+        };
+        if r != self.sel {
+            self.sel = r;
+            self.follow();
+        }
+        true
     }
 
     /// The selected link.

@@ -1651,7 +1651,9 @@ mod tests {
     /// groups with counts, the selection passing over headings and focusing each problem's
     /// item, enter going on to its links, 1 back to the tree; ✗ and ! beside items in the
     /// tree and the lists; the focused item's problems and the missing link in the pane of
-    /// its side; after a fix and a rescan the problem is gone; a clean project says so.
+    /// its side; 3 selects the focused item's problem, also from Check's own lists, else
+    /// keeps the row selected last and focuses its item; after a fix and a rescan the
+    /// problem is gone; a clean project says so.
     /// <tyr-link type="verifies" target="4f43a673-49b9-42bd-ae9c-c48a445f5465"/>
     /// <tyr-link type="verifies" target="6ff5e026-7d12-4328-9048-2c4f23fbe234"/>
     /// </tyr-item>
@@ -1713,6 +1715,26 @@ mod tests {
         app.focus_key_for_test("SW-BRK-2");
         assert!(line(&screen(&app, 200, 30), "SYS-BRK-2 Brake light").contains('✗'));
 
+        // 3 selects the focused item's problem.
+        app.handle_key(key(KeyCode::Char('1')));
+        app.focus_key_for_test("SW-BRK-2");
+        app.handle_key(key(KeyCode::Char('3')));
+        assert_eq!(app.check_sel, 3);
+        assert_eq!(focused_key(&app), "SW-BRK-2");
+        // An item without a problem: the row selected last, its item focused.
+        app.handle_key(key(KeyCode::Char('1')));
+        app.focus_key_for_test("SYS-BRK-1");
+        app.handle_key(key(KeyCode::Char('3')));
+        assert_eq!(app.check_sel, 3);
+        assert_eq!(focused_key(&app), "SW-BRK-2");
+        // From Check's own lists, on to another item with a problem: 3 selects its row.
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.pane, Pane::Lists);
+        app.focus_key_for_test("SYS-BRK-2");
+        app.handle_key(key(KeyCode::Char('3')));
+        assert_eq!(app.check_sel, 1);
+        assert_eq!(focused_key(&app), "SYS-BRK-2");
+
         // Fixed and rescanned: the problem is gone.
         let sys = d.path().join("requirements/system/brake.md");
         let text = std::fs::read_to_string(&sys)
@@ -1772,7 +1794,8 @@ mod tests {
     /// The Review perspective: no tab without `review: true`, and 4 says how to turn it
     /// on; with it the tab counts the links to review, the list groups the suspect links by
     /// target and the unreviewed ones last, the selection focuses the item a link is written
-    /// in, shown top right, and the diff shows what changed in the target since the
+    /// in, shown top right (4 selects the focused item's link, else one to it, and keeps the
+    /// row back from the Log), and the diff shows what changed in the target since the
     /// reviewed commit; R marks one link reviewed, writes the fingerprint, says how many are
     /// left and moves to the next link of the group, and is refused read-only; Enter goes
     /// to the item in Browse, d opens the target's log with the reviewed version marked,
@@ -1871,7 +1894,8 @@ mod tests {
                 "1cb97a70 verifies SYS-BRK-1"
             ]
         );
-        // The heading is passed over: the first link is selected, its item focused.
+        // SYS-BRK-1 was focused, a target: the first link of its group is selected (the
+        // heading is passed over), and the item it is written in focused.
         assert_eq!(rev(&app).sel, 1);
         let focused = app.focused_id().unwrap();
         assert_eq!(
@@ -1936,13 +1960,26 @@ mod tests {
         assert_eq!(app.focused_id(), Some(focused.clone()));
         press(&mut app, KeyCode::Char('4'));
         assert_eq!(rev(&app).sel, 1);
+        // From an item with a link to review, 4 opens at its link; back from the Log the
+        // row stays.
+        press(&mut app, KeyCode::Char('1'));
+        app.focus_key_for_test("1cb97a70");
+        press(&mut app, KeyCode::Char('4'));
+        assert_eq!(rev(&app).sel, 2);
+        press(&mut app, KeyCode::Char('d'));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(rev(&app).sel, 2);
+        press(&mut app, KeyCode::Up);
+        assert_eq!(rev(&app).sel, 1);
 
-        // Read-only: R is refused and nothing is written.
+        // Read-only: R is refused and nothing is written. Started on 1cb97a70, the list
+        // read on entering opens at its link.
         let sw = d.path().join("requirements/software/brake-sw.md");
         let before = std::fs::read_to_string(&sw).unwrap();
         let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
-        let mut ro = App::new(ws, Some("SYS-BRK-1")).unwrap();
+        let mut ro = App::new(ws, Some("1cb97a70")).unwrap();
         press(&mut ro, KeyCode::Char('4'));
+        assert_eq!(rev(&ro).sel, 2);
         press(&mut ro, KeyCode::Char('R'));
         assert!(ro.status.contains("read-only"), "{}", ro.status);
         assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
@@ -1995,9 +2032,11 @@ mod tests {
     /// <tyr-item id="e57c656d-9b42-465f-a7e6-7f60de51afb5" type="unittest">
     /// Impact, only with version control: without it there is no tab and 5 says why;
     /// with it the tab counts the changed items, the pane lists them and the items affected
-    /// downstream, the selection focuses each item, d shows its diff since the base, b picks
-    /// another base from the log (the current one marked, filtered as typed) or lets one
-    /// be typed, changed items are marked ~; with no commit yet it says so.
+    /// downstream, the selection focuses each item, 5 selects the focused item's row (also
+    /// through a Log opened elsewhere; else the row selected last), d shows its diff since
+    /// the base and Esc comes back to the same row, b picks another base from the log (the
+    /// current one marked, filtered as typed) or lets one be typed, changed items are
+    /// marked ~; with no commit yet it says so.
     /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"/>
     /// </tyr-item>
     #[test]
@@ -2051,6 +2090,31 @@ mod tests {
         assert_eq!(diff_of(&app).versions, Versions::WorkingTree);
         app.handle_key(key(KeyCode::Esc));
         assert_eq!(app.perspective, Perspective::Impact, "back where it was");
+        assert_eq!(focused_key(&app), "SYS-BRK-1", "on the same row");
+
+        // 5 selects the focused item's row; for an item it does not list, the row selected
+        // last stays and its item is focused.
+        app.handle_key(key(KeyCode::Char('1')));
+        app.focus_key_for_test("1cb97a70");
+        app.handle_key(key(KeyCode::Char('5')));
+        let at = app.impact.as_ref().unwrap().selected;
+        assert!(at > 1, "not the first item: {at}");
+        assert_eq!(app.focused_id().unwrap()[..8].to_string(), "1cb97a70");
+        app.handle_key(key(KeyCode::Char('1')));
+        app.focus_key_for_test("SYS-BRK-2");
+        app.handle_key(key(KeyCode::Char('5')));
+        assert_eq!(app.impact.as_ref().unwrap().selected, at);
+        assert_eq!(app.focused_id().unwrap()[..8].to_string(), "1cb97a70");
+        // Through a Log opened elsewhere: the focused item's row all the same.
+        press(&mut app, KeyCode::Char('1'));
+        app.focus_key_for_test("SW-BRK-1");
+        press(&mut app, KeyCode::Char('6'));
+        assert_eq!(app.perspective, Perspective::Log);
+        press(&mut app, KeyCode::Char('5'));
+        assert_eq!(app.perspective, Perspective::Impact);
+        assert_ne!(app.impact.as_ref().unwrap().selected, at);
+        assert_eq!(focused_key(&app), "SW-BRK-1");
+        app.handle_key(key(KeyCode::Home));
 
         // b: the versions from the log, the current one marked and selected.
         let base_picker = |app: &mut App| {

@@ -2264,6 +2264,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "\n",
             "  The focused item is the same in each perspective, and so are the keys,\n",
             "  except in the Review and the Log, which have their own panes and keys.\n",
+            "  3, 4 and 5 select the focused item's row when it has one; else the row\n",
+            "  selected there last stays, and its item is focused.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
             "  since Impact's base.",
         ),

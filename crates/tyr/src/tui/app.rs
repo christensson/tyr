@@ -1564,11 +1564,23 @@ impl App {
         self.perspective = Perspective::Review;
         // As the Log: the list stays hidden where the tree is (under 120 columns at start).
         let list = self.tree.visible;
+        // The focused item's link (SW-TUI-15).
+        let want = self.focused_id();
+        // Back from the Log Review opened: Esc still goes where it went before.
+        let back = from == Perspective::Log
+            && self
+                .hist
+                .as_ref()
+                .is_some_and(|h| h.from == Perspective::Review);
         match &mut self.rev {
             Some(r) => {
-                // Back from the Log it opened: Esc still goes where it went before.
-                if from != Perspective::Log {
+                if !back {
                     r.from = from;
+                }
+                if r.loading {
+                    r.want = want;
+                } else if let Some(id) = want {
+                    r.select_item(&id);
                 }
                 r.pane = if list {
                     super::review::Pane::List
@@ -1583,6 +1595,7 @@ impl App {
             }
             None => {
                 let mut r = ReviewView::new(from);
+                r.want = want;
                 if !list {
                     r.pane = super::review::Pane::Item;
                 }
@@ -1801,6 +1814,10 @@ impl App {
         if p == Perspective::Review {
             return self.open_review();
         }
+        // Check and Impact select the focused item's row (SW-TUI-15): the selected one when
+        // it is the item's, else its first; with none they keep the row selected last and
+        // focus its item, so that the row selected and the item shown never differ.
+        let focus = self.focus.filter(|f| f.is_local()).map(|f| f.item);
         self.perspective = p;
         self.tree.visible = true;
         self.pane = Pane::Tree;
@@ -1825,6 +1842,17 @@ impl App {
                 {
                     self.status = e.clone();
                 }
+                if let Some(r) = &mut self.impact {
+                    let of_focus = |row: Option<&super::impact::Row>| {
+                        focus.is_some()
+                            && matches!(row, Some(super::impact::Row::Item { local, .. }) if *local == focus)
+                    };
+                    if !of_focus(r.rows.get(r.selected))
+                        && let Some(row) = (0..r.rows.len()).find(|&k| of_focus(r.rows.get(k)))
+                    {
+                        r.selected = row;
+                    }
+                }
                 self.follow_impact();
             }
             Perspective::Check => {
@@ -1832,6 +1860,15 @@ impl App {
                     self.status = "no problems: check finds nothing".into();
                 }
                 let rows = self.check.rows();
+                let of_focus = |r: usize| {
+                    focus.is_some()
+                        && matches!(rows.get(r), Some(check::Row::Problem(k)) if self.check.problems[*k].item == focus)
+                };
+                if !of_focus(self.check_sel)
+                    && let Some(row) = (0..rows.len()).find(|&r| of_focus(r))
+                {
+                    self.check_sel = row;
+                }
                 self.check_sel = Self::problem_row(&rows, self.check_sel, true).unwrap_or(0);
                 self.follow_check();
             }
