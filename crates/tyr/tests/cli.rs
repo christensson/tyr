@@ -4816,7 +4816,10 @@ fn review_command() {
     );
     assert_eq!(ok(&["review", "--list"]), r.stdout);
     assert!(!tyr(p, &["review", "--list"]).stderr.contains("hint"));
+    // Without version control, no reviewed version and no diff to see.
+    assert!(!r.stdout.contains("reviewed against") && !r.stderr.contains("tyr diff"));
     let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+    assert!(j["links"][0].get("reviewed_version").is_none(), "{j}");
     assert_eq!(j["reviewed"], false);
     assert_eq!(j["links"][0]["item"]["key"], "SW-BRK-1");
     assert_eq!(j["links"][0]["type"], "refines");
@@ -4894,6 +4897,90 @@ fn review_command() {
         "{}",
         r.stderr
     );
+}
+
+/// <tyr-item id="581e0be3-3e31-402f-90bb-66da457b50c8" type="integrationtest">
+/// With version control, `tyr review --list` names the commit each suspect link was
+/// reviewed against, found in the target's history (`reviewed against`, `reviewed_version` in
+/// JSON), with a hint per target giving the `tyr diff --base` that shows what changed
+/// since; a link reviewed while its target was uncommitted, then changed again, has
+/// neither, while the others keep theirs.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+/// </tyr-item>
+#[test]
+fn review_reviewed_version() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let sys = "requirements/system/brake.md";
+    let edit = |from: &str, to: &str| {
+        let text = read(p, sys);
+        assert!(text.contains(from), "no '{from}'");
+        std::fs::write(path(p, sys), text.replacen(from, to, 1)).unwrap();
+    };
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    let first = tyr(p, &["log", "--format", "json"]).json()["commits"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let short = &first[..8];
+    // SYS-BRK-1 changes in a second commit: its links were reviewed in the first.
+    edit("when the driver presses", "once the driver presses");
+    assert!(git(p, &["commit", "-q", "-am", "Second"]));
+
+    let r = tyr(p, &["review", "--list"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains(&format!(
+            "refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (suspect) reviewed against {short}\n"
+        )),
+        "{}",
+        r.stdout
+    );
+    let hint = format!(
+        "hint: what changed in SYS-BRK-1 since {short}, the version reviewed: `tyr diff SYS-BRK-1 --base {short}`"
+    );
+    assert_eq!(r.stderr.matches(&hint).count(), 1, "{}", r.stderr);
+    let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+    assert_eq!(j["links"][0]["reviewed_version"]["id"], first, "{j}");
+    assert_eq!(j["links"][0]["reviewed_version"]["summary"], "First", "{j}");
+    // The diff the hint names works.
+    let r = tyr(p, &["diff", "SYS-BRK-1", "--base", short]);
+    assert!(
+        r.stdout.contains("once the driver"),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+
+    // Reviewed while uncommitted, then changed again: that version is in no commit.
+    edit("once the driver presses", "as soon as the driver presses");
+    let r = tyr(p, &["review", "SW-BRK-1", "--to", "SYS-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    edit(
+        "as soon as the driver presses",
+        "whenever the driver presses",
+    );
+    let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+    let links = j["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2, "{j}");
+    assert_eq!(links[0]["item"]["key"], "SW-BRK-1");
+    assert!(links[0].get("reviewed_version").is_none(), "{j}");
+    assert_eq!(links[1]["reviewed_version"]["id"], first, "{j}");
+    let r = tyr(p, &["review", "--list"]);
+    assert!(
+        r.stdout.contains("Brake on pedal press (suspect)\n"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(r.stderr.matches(&hint).count(), 1, "{}", r.stderr);
 }
 
 /// <tyr-item id="8f2c6b4d-1e9a-4d73-a5b0-3c7e9d1f6a24" type="integrationtest">

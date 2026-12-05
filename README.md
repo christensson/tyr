@@ -23,7 +23,7 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
   (`check`, `stats`), [queries](#queries), the next free key for new items.
 - **Change impact and history** (with git): [`impact`, `log -p` and `diff`](#version-control),
   by field, link and word.
-- **A terminal UI:** [Browse, Document, Check, Impact and Log](#terminal-ui) perspectives, an actions menu,
+- **A terminal UI:** [Browse, Document, Check, Review, Impact and Log](#terminal-ui) perspectives, an actions menu,
   links that open in your browser, mouse and keyboard.
 - **Several projects:** [link into another tyr project](#several-projects), in the same
   repository or another one, with git worktrees and several agents at once.
@@ -306,7 +306,7 @@ links:
   - name: relates          # no from/to: allowed between any two items
     direction: down
 
-layouts:                   # optional: how the TUI's document view (4) shows items
+layouts:                   # optional: how the TUI's Document perspective (2) shows items
   - name: sw-spec
     paths: [requirements/software/**]  # the default for documents here
     items:                 # by item type; "*" for any other type
@@ -383,8 +383,12 @@ status, say) is left out of it, so approving an item does not flag everything be
 a fingerprint (`unreviewed-link`); `--strict` makes CI fail on them. `tyr show`, `tyr
 trace` and the TUI mark such links `(suspect)` and `(unreviewed)`. `tyr link` and `tyr
 create` write the fingerprint; after reviewing, `tyr review ITEM` (or `space` in the TUI)
-writes the current one, and `tyr review` alone lists what needs review. `check --fix` never
-writes one: a fingerprint says that someone looked. To adopt it in a project:
+writes the current one, and `tyr review` alone lists what needs review: with version
+control, each suspect link with the commit it was reviewed against, and the `tyr diff
+TARGET --base COMMIT` that shows what changed since. The TUI's
+[Review perspective](#terminal-ui) (`4`) goes through them one link at a time, each beside
+that diff. `check --fix` never writes one: a fingerprint says that someone looked. To
+adopt it in a project:
 
 1. add `review: true` to the link types to review (and `suspect: false` to fields that
    should not count); `tyr check` now lists every such link as unreviewed;
@@ -598,11 +602,19 @@ stay the same in each, except in the Log, which has panes and keys of its own:
 - **`3` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
   `Enter` goes on to its links to fix it.
-- **`4` Impact** (only with `vcs:` in the model): the items added, modified and removed since
+- **`4` Review** (only with `review: true` on a link type, see
+  [Reviewed links](#the-model-tyr-modelyaml)): the links to review, one decision at a time.
+  The left pane groups the suspect links under the target that changed, the unreviewed ones
+  last; top right is the item the selected link is written in; below it, what changed in
+  the target since the link was reviewed (with `vcs:`; else the target as it is now, with a
+  note saying why). `R` marks the selected link reviewed, as `tyr review ITEM --to TARGET
+  --link TYPE` does, and moves to the next one. `Enter` goes to the item, `d` opens the
+  target's log with the reviewed version marked, and the diff takes the Log's keys.
+- **`5` Impact** (only with `vcs:` in the model): the items added, modified and removed since
   a version (`b` picks it from a list of commits, or lets you type one; by default the last
   commit), then the items affected downstream of them, as `tyr impact` lists them. `d` shows
   what changed in the selected item, in the Log.
-- **`5` Log** (only with `vcs:` in the model): the history and what changed, in
+- **`6` Log** (only with `vcs:` in the model): the history and what changed, in
   three panes:
 
   ```
@@ -678,7 +690,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` `4` `5` | perspective: Browse, Document, Check, Impact and Log (the last two need `vcs:`) |
+| `1` … `6` | perspective: Browse, Document, Check, Review (needs `review: true`), Impact and Log (the last two need `vcs:`) |
 | `space` | actions for the focused item |
 | `↑` `↓` / `k` `j` | select in the active pane |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
@@ -695,6 +707,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | in the Log | `space` mark a version, `J` `K` move the mark, `<` `>` older and newer, `m` this item or all items, `Tab` next pane, `t` hide the log, `Esc` remove your mark, else back, `f` `l` `x` hide fields, links, text; in the diff `s` inline or side by side, `n` `p` next and previous change, `w` ignore whitespace, `W` compare by words, `v` text rendered or plain |
 | `r` / `P` | rescan / the projects in the tree, the focused item's project selected |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
+| in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `u` | open a link of the focused item in your browser (several: pick one); a click on it does the same |
 | `i` / `Ctrl+↑` `Ctrl+↓` | in Document: hide or show the text outside items / scroll a line |
 | `M` | mouse on / off |

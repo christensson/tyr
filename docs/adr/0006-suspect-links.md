@@ -1,8 +1,9 @@
 # ADR 0006: Suspect links
 
 Status: accepted (2026-12), built: the model settings, the fingerprint, the checks,
-`tyr review`, and the marks and the review action in `show`, `trace` and the TUI. The
-brake example uses them; tyr's own requirements do not (yet).
+`tyr review` with the reviewed version, the marks and the review action in `show`, `trace`
+and the TUI, and the TUI's Review perspective. The brake example uses them; tyr's own
+requirements do not (yet).
 
 ## Context
 
@@ -31,6 +32,13 @@ links as *suspect* until someone confirms them.
   current fingerprint after a review; `tyr review --list` lists what needs review. `tyr
   create` and `tyr link` write a fingerprint for a reviewed type. (Chosen over `tyr link
   --review`, which has no bulk form for adopting the feature.)
+- The fingerprint holds no version, but with version control the version a link was
+  reviewed against is found from it: the newest commit after which the target's
+  fingerprint is the recorded one, looked for among the commits that changed the target
+  (`api::history::reviewed_version`). `tyr review --list` gives it, and the `tyr diff
+  --base` that shows what changed since; the TUI's Review perspective shows that diff
+  beside each link. A link reviewed before its target was committed has no such commit,
+  and is shown with its target as it is now.
 - `tyr impact` (git) already lists what a change touches and what lies downstream. It is the
   reporting half of this design and works without fingerprints.
 

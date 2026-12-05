@@ -82,6 +82,15 @@ pub fn is_fingerprint(value: &str) -> bool {
     })
 }
 
+/// Whether `recorded`, a fingerprint a link records, is that of `it` (by its project's
+/// `model`), compared as [`link_review`] compares them.
+pub fn matches(model: &Model, recorded: &str, it: &Item) -> bool {
+    recorded
+        .strip_prefix(PREFIX)
+        .filter(|_| is_fingerprint(recorded))
+        .is_some_and(|hex| digest(model, it).starts_with(hex))
+}
+
 /// Where a reviewed link stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkReview {

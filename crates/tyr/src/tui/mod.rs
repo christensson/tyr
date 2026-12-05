@@ -9,6 +9,7 @@ pub mod impact;
 pub mod log;
 pub mod markdown;
 pub mod mddiff;
+pub mod review;
 pub mod tree;
 pub mod ui;
 pub mod view;
@@ -368,7 +369,7 @@ mod tests {
         use super::app::Perspective;
         use super::log::{LogView, Pane as LogPane, Subject};
         let (_d, mut app) = example();
-        for k in ['5', 'd'] {
+        for k in ['6', 'd'] {
             press(&mut app, KeyCode::Char(k));
             assert_eq!(app.perspective, Perspective::Browse);
             assert!(
@@ -378,7 +379,7 @@ mod tests {
             );
         }
         let s = screen(&app, 140, 30);
-        assert!(s.contains("3 Check") && !s.contains("5 Log"), "{s}");
+        assert!(s.contains("3 Check") && !s.contains("6 Log"), "{s}");
         let Some((_d, mut app)) = with_history() else {
             return;
         };
@@ -387,11 +388,11 @@ mod tests {
         press(&mut app, KeyCode::Char('L'));
         assert_eq!(app.perspective, Perspective::Browse);
         // The focused item: uncommitted changes, then its commits, newest first.
-        press(&mut app, KeyCode::Char('5'));
+        press(&mut app, KeyCode::Char('6'));
         assert_eq!(app.perspective, Perspective::Log);
         assert_eq!(log_rows(&app), ["uncommitted 0", "Second 0", "First 0"]);
         let s = screen(&app, 140, 36);
-        assert!(s.contains("4 Impact (1)") && s.contains("5 Log"), "{s}");
+        assert!(s.contains("5 Impact (1)") && s.contains("6 Log"), "{s}");
         assert!(
             s.contains("Log of SYS-BRK-1") && s.contains("m: all items"),
             "{s}"
@@ -493,7 +494,7 @@ mod tests {
         assert_eq!(app.focused_id().as_deref(), Some(want.as_str()));
 
         // The log is kept as it was when the perspective is entered again.
-        press(&mut app, KeyCode::Char('5'));
+        press(&mut app, KeyCode::Char('6'));
         assert_eq!(hist(&app).log.subject, Subject::Project);
         assert_eq!(hist(&app).log.selected, 2);
         press(&mut app, KeyCode::Esc);
@@ -503,7 +504,7 @@ mod tests {
         app.focus_key_for_test("SW-BRK-1");
         press(&mut app, KeyCode::Char('m'));
         app.hist = None;
-        press(&mut app, KeyCode::Char('5'));
+        press(&mut app, KeyCode::Char('6'));
         assert_eq!(log_rows(&app), ["First 0"]);
         press(&mut app, KeyCode::Char('m'));
         press(&mut app, KeyCode::Char('m'));
@@ -538,7 +539,7 @@ mod tests {
             .unwrap();
         app.focus = None;
         app.hist = None;
-        press(&mut app, KeyCode::Char('5'));
+        press(&mut app, KeyCode::Char('6'));
         assert_eq!(log_rows(&app).len(), 1);
         let s = screen(&app, 120, 30);
         assert!(s.contains("Log: requirements/software/"), "{s}");
@@ -554,7 +555,7 @@ mod tests {
         app.set_scope(&[]).unwrap();
         app.focus_key_for_test("CUS-BRK-1");
         app.hist = None;
-        press(&mut app, KeyCode::Char('5'));
+        press(&mut app, KeyCode::Char('6'));
         assert_eq!(hist(&app).log.subject, Subject::Project);
         assert!(
             app.status.contains("tyr/brake-customer-reqs"),
@@ -936,7 +937,7 @@ mod tests {
         let Some((_d, mut app)) = with_history() else {
             return;
         };
-        press(&mut app, KeyCode::Char('5'));
+        press(&mut app, KeyCode::Char('6'));
         let log = &hist(&app).log;
         assert_eq!(log.rows.len(), 3);
         let second = log.rev(1).unwrap();
@@ -1063,7 +1064,7 @@ mod tests {
         assert_eq!(app.perspective, Perspective::Browse);
 
         // Impact's d: what changed in the item, in the Log.
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(app.perspective, Perspective::Impact);
         press(&mut app, KeyCode::Char('d'));
         assert_eq!(app.perspective, Perspective::Log);
@@ -1294,8 +1295,8 @@ mod tests {
         };
         app.pane = Pane::Lists;
         let foot = footer(&app, 140, 36);
-        assert!(foot.contains("5 log") && foot.contains("d diff"), "{foot}");
-        app.handle_key(key(KeyCode::Char('5')));
+        assert!(foot.contains("6 log") && foot.contains("d diff"), "{foot}");
+        app.handle_key(key(KeyCode::Char('6')));
         app.load();
         assert_eq!(app.perspective, super::app::Perspective::Log);
         assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::None);
@@ -1745,8 +1746,254 @@ mod tests {
         assert!(screen(&app, 160, 30).contains("No problems."));
     }
 
+    /// The Review perspective's state, or why it is not shown.
+    fn rev(app: &App) -> &super::review::ReviewView {
+        app.review()
+            .unwrap_or_else(|| panic!("not in the Review perspective: {}", app.status))
+    }
+
+    /// The Review perspective's rows: `# label count` for a heading, else `item type target`.
+    fn review_rows(app: &App) -> Vec<String> {
+        use super::review::{Row, name};
+        let r = rev(app);
+        r.rows
+            .iter()
+            .map(|row| match row {
+                Row::Group { label, count } => format!("# {label} {count}"),
+                Row::Link(i) => {
+                    let l = &r.links[*i];
+                    format!("{} {} {}", name(&l.item), l.link_type, name(&l.target))
+                }
+            })
+            .collect()
+    }
+
+    /// <tyr-item id="948dd674-1b69-478f-a8da-8eabd91dd48f" type="unittest">
+    /// The Review perspective: no tab without `review: true`, and 4 says how to turn it
+    /// on; with it the tab counts the links to review, the list groups the suspect links by
+    /// target and the unreviewed ones last, the selection focuses the item a link is written
+    /// in, shown top right, and the diff shows what changed in the target since the
+    /// reviewed commit; R marks one link reviewed, writes the fingerprint, says how many are
+    /// left and moves to the next link of the group, and is refused read-only; Enter goes
+    /// to the item in Browse, d opens the target's log with the reviewed version marked,
+    /// Esc goes back; without version control, and for a link never reviewed, the target is
+    /// shown as it is with a note saying why.
+    /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"/>
+    /// </tyr-item>
+    #[test]
+    fn review_perspective() {
+        use super::app::Perspective;
+        use super::diff::Versions;
+        use super::review::{NEVER, NO_VCS, Pane as RevPane};
+
+        // Without a reviewed link type: no tab, and the key says how to turn it on.
+        let (d, mut app) = example();
+        let model = d.path().join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        std::fs::write(&model, text.replace("review: true", "review: false")).unwrap();
+        app.reload().unwrap();
+        assert!(!screen(&app, 160, 30).contains("Review"));
+        press(&mut app, KeyCode::Char('4'));
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert!(app.status.contains("review: true"), "{}", app.status);
+        std::fs::write(&model, text).unwrap();
+        app.reload().unwrap();
+
+        // Without version control: nothing to review, then a changed target shown as it
+        // is, with why.
+        let s = screen(&app, 160, 30);
+        assert!(s.contains(" 4 Review ") && !s.contains("4 Review ("), "{s}");
+        press(&mut app, KeyCode::Char('4'));
+        assert_eq!(app.perspective, Perspective::Review);
+        assert!(review_rows(&app).is_empty());
+        assert!(screen(&app, 160, 30).contains("Nothing to review."));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Browse);
+        let sys = d.path().join("requirements/system/brake.md");
+        let edit = |file: &Path, from: &str, to: &str| {
+            let text = std::fs::read_to_string(file).unwrap();
+            assert!(text.contains(from), "no '{from}'");
+            std::fs::write(file, text.replacen(from, to, 1)).unwrap();
+        };
+        edit(&sys, "when the driver presses", "once the driver presses");
+        app.reload().unwrap();
+        assert!(screen(&app, 160, 30).contains("4 Review (2)"));
+        press(&mut app, KeyCode::Char('4'));
+        let s = screen(&app, 160, 40);
+        assert!(s.contains(NO_VCS) && s.contains("Target: SYS-BRK-1"), "{s}");
+        assert!(s.contains("once the driver presses"), "{s}");
+        press(&mut app, KeyCode::Char('s'));
+        assert!(
+            app.status.contains("no change to compare"),
+            "{}",
+            app.status
+        );
+
+        // A link never reviewed: in a group of its own, its target shown with why.
+        let sw = d.path().join("requirements/software/brake-sw.md");
+        let text = std::fs::read_to_string(&sw).unwrap();
+        let attr = r#" reviewed="sha256:296df5deee0445fc""#;
+        assert!(text.contains(attr));
+        std::fs::write(&sw, text.replacen(attr, "", 1)).unwrap();
+        press(&mut app, KeyCode::Char('r'));
+        // The event loop reads what is pending once no key waits.
+        assert!(app.pending());
+        app.load();
+        let rows = review_rows(&app);
+        assert_eq!(
+            rows,
+            [
+                "# SYS-BRK-1 changed (suspect) 2",
+                "SW-BRK-1 refines SYS-BRK-1",
+                "1cb97a70 verifies SYS-BRK-1",
+                "# Unreviewed 1",
+                "SW-BRK-2 refines SYS-BRK-2",
+            ],
+            "{rows:?}"
+        );
+        press(&mut app, KeyCode::End);
+        assert_eq!(rev(&app).sel, 4);
+        assert!(screen(&app, 160, 40).contains(NEVER));
+        drop(app);
+
+        // With version control: SYS-BRK-1 changed after its links were reviewed in First.
+        let Some((d, mut app)) = with_history() else {
+            return;
+        };
+        assert!(screen(&app, 160, 30).contains("4 Review (2)"));
+        press(&mut app, KeyCode::Char('4'));
+        assert_eq!(app.perspective, Perspective::Review);
+        assert_eq!(
+            review_rows(&app),
+            [
+                "# SYS-BRK-1 changed (suspect) 2",
+                "SW-BRK-1 refines SYS-BRK-1",
+                "1cb97a70 verifies SYS-BRK-1"
+            ]
+        );
+        // The heading is passed over: the first link is selected, its item focused.
+        assert_eq!(rev(&app).sel, 1);
+        let focused = app.focused_id().unwrap();
+        assert_eq!(
+            app.ws
+                .summary(app.ws.graph().by_id[&focused])
+                .key
+                .as_deref(),
+            Some("SW-BRK-1")
+        );
+        let l = rev(&app).current().unwrap();
+        let first = l.reviewed_version.clone().expect("the reviewed commit");
+        assert_eq!(first.summary, "First");
+        let diff = rev(&app).diff.as_ref().unwrap();
+        assert_eq!(
+            diff.versions,
+            Versions::Range {
+                base: first.id.clone(),
+                head: None
+            }
+        );
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("SW-BRK-1  refines → SYS-BRK-1"), "{s}");
+        assert!(s.contains("Pedal to actuator latency"), "{s}");
+        assert!(
+            s.contains(&format!(
+                "Diff: SYS-BRK-1 since {}, the reviewed version",
+                &first.id[..8]
+            )),
+            "{s}"
+        );
+        assert!(s.contains("brakes once"), "{s}");
+        // The diff's keys work as in the Log.
+        press(&mut app, KeyCode::Char('W'));
+        assert!(rev(&app).diff.as_ref().unwrap().words);
+        // Tab goes through the panes; t hides the list.
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(rev(&app).pane, RevPane::Item);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(rev(&app).pane, RevPane::Diff);
+        press(&mut app, KeyCode::Char('t'));
+        assert!(!screen(&app, 160, 30).contains("2 links to review"));
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(rev(&app).pane, RevPane::List);
+
+        // d: the target's log, the reviewed version marked; Esc comes back.
+        press(&mut app, KeyCode::Char('d'));
+        assert_eq!(app.perspective, Perspective::Log);
+        assert_eq!(
+            diff_of(&app).versions,
+            Versions::Range {
+                base: first.id.clone(),
+                head: None
+            }
+        );
+        assert!(hist(&app).log.mark.is_some());
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Review);
+
+        // Enter: the item in Browse; 4 comes back to the same link.
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert_eq!(app.focused_id(), Some(focused.clone()));
+        press(&mut app, KeyCode::Char('4'));
+        assert_eq!(rev(&app).sel, 1);
+
+        // Read-only: R is refused and nothing is written.
+        let sw = d.path().join("requirements/software/brake-sw.md");
+        let before = std::fs::read_to_string(&sw).unwrap();
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
+        let mut ro = App::new(ws, Some("SYS-BRK-1")).unwrap();
+        press(&mut ro, KeyCode::Char('4'));
+        press(&mut ro, KeyCode::Char('R'));
+        assert!(ro.status.contains("read-only"), "{}", ro.status);
+        assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+
+        // R on the group's last link: reviewed, and the link of the same group left
+        // above it selected.
+        press(&mut app, KeyCode::Down);
+        assert_eq!(rev(&app).sel, 2);
+        press(&mut app, KeyCode::Char('R'));
+        assert_eq!(
+            app.status, "reviewed 1cb97a70 verifies → SYS-BRK-1; 1 left",
+            "{}",
+            app.status
+        );
+        assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+        assert_eq!(
+            review_rows(&app),
+            [
+                "# SYS-BRK-1 changed (suspect) 1",
+                "SW-BRK-1 refines SYS-BRK-1"
+            ]
+        );
+        assert_eq!(rev(&app).sel, 1);
+        assert!(screen(&app, 160, 30).contains("4 Review (1)"));
+        // R again: the fingerprint is written, nothing is left.
+        press(&mut app, KeyCode::Char('R'));
+        assert_eq!(
+            app.status, "reviewed SW-BRK-1 refines → SYS-BRK-1; nothing left to review",
+            "{}",
+            app.status
+        );
+        assert!(
+            !std::fs::read_to_string(&sw)
+                .unwrap()
+                .contains("sha256:2ffd28f07a1355b7")
+        );
+        press(&mut app, KeyCode::Char('R'));
+        assert_eq!(app.status, "nothing to review");
+        let s = screen(&app, 160, 30);
+        assert!(
+            s.contains(" 4 Review ") && s.contains("Nothing to review."),
+            "{s}"
+        );
+        // The help opens at the Review keys.
+        press(&mut app, KeyCode::Char('?'));
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("mark the selected link reviewed"), "{s}");
+    }
+
     /// <tyr-item id="e57c656d-9b42-465f-a7e6-7f60de51afb5" type="unittest">
-    /// Impact, only with version control: without it there is no tab and 4 says why;
+    /// Impact, only with version control: without it there is no tab and 5 says why;
     /// with it the tab counts the changed items, the pane lists them and the items affected
     /// downstream, the selection focuses each item, d shows its diff since the base, b picks
     /// another base from the log (the current one marked, filtered as typed) or lets one
@@ -1762,8 +2009,8 @@ mod tests {
         assert!(app.impact.is_none());
         let s = screen(&app, 160, 30);
         assert!(!s.lines().next().unwrap().contains("Impact"), "{s}");
-        assert!(!footer(&app, 200, 30).contains("4 impact"));
-        app.handle_key(key(KeyCode::Char('4')));
+        assert!(!footer(&app, 200, 30).contains("5 impact"));
+        app.handle_key(key(KeyCode::Char('5')));
         assert_eq!(app.perspective, Perspective::Browse);
         assert!(
             app.status.contains("needs version control"),
@@ -1776,9 +2023,9 @@ mod tests {
             return;
         };
         let head = screen(&app, 160, 30).lines().next().unwrap().to_string();
-        assert!(head.contains("4 Impact (1)"), "{head}");
-        assert!(footer(&app, 200, 30).contains("4 impact"));
-        app.handle_key(key(KeyCode::Char('4')));
+        assert!(head.contains("5 Impact (1)"), "{head}");
+        assert!(footer(&app, 200, 30).contains("5 impact"));
+        app.handle_key(key(KeyCode::Char('5')));
         assert_eq!(app.perspective, Perspective::Impact);
         assert_eq!(focused_key(&app), "SYS-BRK-1");
         let s = screen(&app, 160, 30);
@@ -1886,7 +2133,7 @@ mod tests {
         assert!(git(p, &["init", "-q"]));
         let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
         let mut app = App::new(ws, None).unwrap();
-        app.handle_key(key(KeyCode::Char('4')));
+        app.handle_key(key(KeyCode::Char('5')));
         assert!(screen(&app, 160, 30).contains("no commits yet"));
     }
 

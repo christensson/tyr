@@ -331,6 +331,39 @@ fn external_changes(
     Ok(out)
 }
 
+/// How many of an item's commits are searched for the version a link was reviewed against.
+const REVIEWED_DEPTH: usize = 500;
+
+/// The version of item `i` that a link recording fingerprint `recorded` was reviewed
+/// against: the newest of the commits that changed the item after which it had that
+/// fingerprint. `None` without version control, for an item without an id, and when no
+/// such commit is among its last commits (reviewed while uncommitted, or the history was
+/// rewritten).
+pub fn reviewed_version(ws: &Workspace, i: usize, recorded: &str) -> Result<Option<Commit>> {
+    let it = ws.item(i);
+    let model = &ws.project().model;
+    if model.vcs.is_none() {
+        return Ok(None);
+    }
+    let vcs = vcs::open(model, &model.root)?;
+    let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) else {
+        return Ok(None);
+    };
+    let mut cache = ScanCache::default();
+    // The item only changes in these commits, so its version after each is all there is.
+    for commit in vcs.item_history(&it.file, id, REVIEWED_DEPTH)? {
+        let cc = vcs.show(&commit.id)?;
+        let at = (At::Nowhere, At::Nowhere);
+        let (_, now) = versions(model, vcs.as_ref(), &mut cache, at, &cc.files)?;
+        if let Some((v, _)) = now.get(&it.id)
+            && crate::review::matches(model, recorded, v)
+        {
+            return Ok(Some(commit));
+        }
+    }
+    Ok(None)
+}
+
 /// The items of changed files, by id, each with the version of the file it is in.
 pub(super) type ItemsById = BTreeMap<String, (Item, Rc<Scanned>)>;
 

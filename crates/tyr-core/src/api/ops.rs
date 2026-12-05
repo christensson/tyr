@@ -447,7 +447,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "review",
             title: "Review links",
-            description: "Mark links reviewed after their targets changed: write each target's current fingerprint (`reviewed=\"sha256:…\"`) on the links of `items` (items or paths; `.` for the project) whose type has `review: true` in the model and that are suspect (the target changed since the fingerprint was written) or unreviewed (no fingerprint). `link` and `to` narrow the links. With `list`, only list them (the whole project without `items`). Refused when no link type is reviewed.",
+            description: "Mark links reviewed after their targets changed: write each target's current fingerprint (`reviewed=\"sha256:…\"`) on the links of `items` (items or paths; `.` for the project) whose type has `review: true` in the model and that are suspect (the target changed since the fingerprint was written) or unreviewed (no fingerprint). `link` and `to` narrow the links. With `list`, only list them (the whole project without `items`); with version control a suspect link then carries `reviewed_version`, the commit its target was reviewed against, to give `diff` as `base` (for the target) to see what changed since. Refused when no link type is reviewed.",
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,

@@ -610,11 +610,15 @@ impl Text for ReviewResult {
                 out.push_str(&format!("{head}{}\n", l.item.one_line(s)));
                 last = Some(&l.item.id);
             }
-            let mark = if let Some(was) = &l.was {
+            let mut mark = if let Some(was) = &l.was {
                 s.dim(&format!("(was {was})"))
             } else {
                 review_mark(s, &l.state)
             };
+            if let Some(c) = &l.reviewed_version {
+                let id = &c.id[..c.id.len().min(8)];
+                mark.push_str(&s.dim(&format!(" reviewed against {id}")));
+            }
             out.push_str(&format!(
                 "  {} → {} {mark}\n",
                 s.link(&l.link_type),

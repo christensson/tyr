@@ -1061,6 +1061,24 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             };
             let r = review::run(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
+            if f == Format::Text && !r.reviewed {
+                // What changed in each target since the version its links were reviewed
+                // against, once for each target and version.
+                let mut seen = Vec::new();
+                for l in &r.links {
+                    if let Some(c) = &l.reviewed_version {
+                        let name = l.target.key.as_deref().unwrap_or(&l.target.short_id);
+                        let short = &c.id[..c.id.len().min(8)];
+                        let hint = format!("tyr diff {name} --base {short}");
+                        if !seen.contains(&hint) {
+                            eprintln!(
+                                "hint: what changed in {name} since {short}, the version reviewed: `{hint}`"
+                            );
+                            seen.push(hint);
+                        }
+                    }
+                }
+            }
             if bare && f == Format::Text && !r.links.is_empty() {
                 eprintln!("hint: give ITEM|PATH to mark these reviewed (`tyr review .` for all)");
             }

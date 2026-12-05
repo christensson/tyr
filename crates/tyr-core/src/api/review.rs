@@ -7,10 +7,14 @@
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::HashMap;
+
+use super::history::reviewed_version;
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::graph::ItemRef;
 use crate::review::{LinkReview, fingerprint_in, link_review};
+use crate::vcs::Commit;
 use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -45,6 +49,12 @@ pub struct ReviewLink {
     /// Once marked: where the link stood before, `suspect` or `unreviewed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
+    /// When listed, for a suspect link with version control: the commit after which the
+    /// target was as the link records it, the version it was reviewed against. What
+    /// changed since is `tyr diff TARGET --base` that commit. Absent when it is not in the
+    /// history (reviewed before it was committed), and for a target in another project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_version: Option<Commit>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -102,16 +112,34 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         None => None,
     };
     let pending = pending(ws, &items, args.link_type.as_deref(), to);
-    let links = pending
-        .iter()
-        .map(|p| ReviewLink {
+    // The reviewed versions, looked up once per target and fingerprint, only when listed.
+    let mut found: HashMap<(usize, String), Option<Commit>> = HashMap::new();
+    let mut links = Vec::with_capacity(pending.len());
+    for p in &pending {
+        let link = &ws.item(p.item).links[p.link];
+        let reviewed_version = match (&link.reviewed, p.target.is_local()) {
+            (Some(recorded), true) if args.list && p.state == LinkReview::Suspect => {
+                let key = (p.target.item, recorded.clone());
+                match found.get(&key) {
+                    Some(v) => v.clone(),
+                    None => {
+                        let v = reviewed_version(ws, p.target.item, recorded)?;
+                        found.insert(key, v.clone());
+                        v
+                    }
+                }
+            }
+            _ => None,
+        };
+        links.push(ReviewLink {
             item: ws.summary(p.item),
-            link_type: ws.item(p.item).links[p.link].link_type.clone(),
+            link_type: link.link_type.clone(),
             target: ws.summary_ref(p.target),
             state: p.state.word().unwrap_or_default().to_string(),
             was: None,
-        })
-        .collect::<Vec<_>>();
+            reviewed_version,
+        });
+    }
     if args.list || pending.is_empty() {
         return Ok(ReviewResult {
             links,

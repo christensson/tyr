@@ -108,7 +108,7 @@ links:
     direction: up
     require_incoming: true   # every sw_req needs at least one incoming `verifies` link
 
-# How the TUI's document view (`4`) shows items: which fields, and where. A document picks
+# How the TUI's Document perspective (`2`) shows items: which fields, and where. A document picks
 # a layout with `<tyr-doc layout="…"/>`; otherwise the first whose paths match it applies,
 # else the key on the left and the status on the right.
 # layouts:

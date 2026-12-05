@@ -12,6 +12,7 @@ use super::app::{App, Entry, Hits, Mode, Pane, Perspective, Picker, Prompt, Side
 use super::check;
 use super::diff::{self, DiffView, Versions};
 use super::log::{History, Pane as LogPane, Subject};
+use super::review::{self, Pane as RevPane, ReviewView};
 use super::tree::RowKind;
 use super::view;
 use tyr_core::api::diff::{ItemChange, ItemDiff};
@@ -33,6 +34,8 @@ pub fn draw(f: &mut Frame, app: &App) {
     draw_header(f, app, header);
     if let Some(h) = app.history() {
         draw_history(f, app, h, body);
+    } else if let Some(r) = app.review() {
+        draw_review(f, app, r, body);
     } else {
         draw_body(f, app, body);
     }
@@ -150,18 +153,30 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             },
         ),
     ];
+    // Review only with a link type that is reviewed.
+    if app.reviews_links() {
+        let n = app.to_review;
+        tabs.push((
+            Perspective::Review,
+            if n == 0 {
+                "4 Review".to_string()
+            } else {
+                format!("4 Review ({n})")
+            },
+        ));
+    }
     // Impact and Log only with version control.
     if let Some(r) = &app.impact {
         let n = r.changes();
         tabs.push((
             Perspective::Impact,
             if n == 0 {
-                "4 Impact".to_string()
+                "5 Impact".to_string()
             } else {
-                format!("4 Impact ({n})")
+                format!("5 Impact ({n})")
             },
         ));
-        tabs.push((Perspective::Log, "5 Log".to_string()));
+        tabs.push((Perspective::Log, "6 Log".to_string()));
     }
     for (p, label) in tabs {
         let style = if app.perspective == p {
@@ -635,7 +650,7 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
         Perspective::Document => return draw_outline(f, app, area),
         Perspective::Check => return draw_check(f, app, area),
         Perspective::Impact => return draw_impact(f, app, area),
-        Perspective::Browse | Perspective::Log => {}
+        Perspective::Browse | Perspective::Log | Perspective::Review => {}
     }
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let mut title = vec![
@@ -839,6 +854,47 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
         );
         return;
     };
+    let (lines, links) = item_lines(app, i);
+    // Wrapped here, not by the paragraph, to know on which rows the links end up.
+    let b = block(" Item ", false);
+    let inner = b.inner(area);
+    let rows = wrap_with_links(app, lines, &links, inner, 0);
+    f.render_widget(Paragraph::new(rows).block(b), area);
+}
+
+/// `lines` wrapped to the width of `inner`, with the rows the web links in `links` end up
+/// on recorded for the mouse; `top` rows are scrolled away.
+fn wrap_with_links(
+    app: &App,
+    lines: Vec<Line<'static>>,
+    links: &[(usize, String)],
+    inner: Rect,
+    top: usize,
+) -> Vec<Line<'static>> {
+    let mut rows: Vec<Line> = Vec::new();
+    let mut hits = app.hits.borrow_mut();
+    for (k, line) in lines.into_iter().enumerate() {
+        let wrapped = wrap_line(line, inner.width as usize);
+        if let Some((_, url)) = links.iter().find(|(at, _)| *at == k) {
+            for r in rows.len()..rows.len() + wrapped.len() {
+                if (top..top + inner.height as usize).contains(&r) {
+                    let y = inner.y + (r - top) as u16;
+                    hits.links
+                        .push((Rect::new(inner.x, y, inner.width, 1), url.clone()));
+                }
+            }
+        }
+        rows.extend(wrapped);
+    }
+    rows
+}
+
+/// What the item pane says about item `i`: key, type and status, title, fields, and what
+/// check finds in it; with the lines that hold a web link, and its address.
+fn item_lines(
+    app: &App,
+    i: tyr_core::graph::ItemRef,
+) -> (Vec<Line<'static>>, Vec<(usize, String)>) {
     let it = app.ws.item_ref(i);
     let sum = app.ws.summary_ref(i);
     let snap = app.ws.snapshot();
@@ -923,25 +979,56 @@ fn draw_center(f: &mut Frame, app: &App, area: Rect) {
             ));
         }
     }
-    // Wrapped here, not by the paragraph, to know on which rows the links end up.
-    let b = block(" Item ", false);
-    let inner = b.inner(area);
-    let mut rows: Vec<Line> = Vec::new();
-    let mut hits = app.hits.borrow_mut();
-    for (k, line) in lines.into_iter().enumerate() {
-        let wrapped = wrap_line(line, inner.width as usize);
-        if let Some((_, url)) = links.iter().find(|(at, _)| *at == k) {
-            for r in rows.len()..rows.len() + wrapped.len() {
-                if r < inner.height as usize {
-                    let y = inner.y + r as u16;
-                    hits.links
-                        .push((Rect::new(inner.x, y, inner.width, 1), url.clone()));
-                }
-            }
-        }
-        rows.extend(wrapped);
+    (lines, links)
+}
+
+/// An item's text as the text pane shows it, `width` columns wide: rendered when `v` is
+/// on and a visualization applies, else as tyr read it; with the mode for a title.
+fn text_lines(app: &App, it: &tyr_core::scan::Item, width: u16) -> (Vec<Line<'static>>, String) {
+    match app.rendered.then(|| view::for_item(it)).flatten() {
+        Some(v) => (v.render(&it.data, width), format!("rendered {}", v.name())),
+        None => (
+            it.data
+                .lines()
+                .flat_map(|l| wrap_line(Line::raw(l.to_string()), width as usize))
+                .collect(),
+            "plain text".to_string(),
+        ),
     }
-    f.render_widget(Paragraph::new(rows).block(b), area);
+}
+
+/// Lines in a block, scrolled to `scroll` (at most to the end, which is recorded in
+/// `max`), with which lines show at the bottom when they do not all fit.
+fn scrolled(
+    f: &mut Frame,
+    lines: Vec<Line<'static>>,
+    b: Block<'static>,
+    area: Rect,
+    scroll: u16,
+    max: &std::cell::Cell<u16>,
+) {
+    let inner = b.inner(area);
+    let (total, height) = (lines.len(), inner.height as usize);
+    let most = total.saturating_sub(height);
+    max.set(most as u16);
+    let top = (scroll as usize).min(most);
+    let b = if total > height {
+        let more = match (top > 0, top < most) {
+            (true, true) => "↑↓",
+            (true, false) => "↑",
+            (false, _) => "↓",
+        };
+        b.title_bottom(
+            Line::styled(
+                format!(" {}–{} of {total} {more} ", top + 1, top + height),
+                Style::new().fg(Color::DarkGray),
+            )
+            .right_aligned(),
+        )
+    } else {
+        b
+    };
+    f.render_widget(Paragraph::new(lines).scroll((top as u16, 0)).block(b), area);
 }
 
 /// A line wrapped to `width` columns, at a blank where there is one, its styles kept.
@@ -1301,7 +1388,189 @@ fn draw_history(f: &mut Frame, app: &App, h: &History, area: Rect) {
     let [top, bottom] =
         Layout::vertical([Constraint::Length(height), Constraint::Min(3)]).areas(right);
     draw_commit(f, app, h, head, items, top);
-    draw_diff(f, app, &h.diff, bottom, h.pane == LogPane::Diff);
+    draw_diff(f, app, &h.diff, bottom, h.pane == LogPane::Diff, None);
+}
+
+/// The Review perspective: the links to review on the left; on the right the item a link
+/// is written in, over what changed in its target since the link was reviewed.
+fn draw_review(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
+    let right = if app.tree.visible {
+        let w = (area.width * 3 / 10).clamp(28.min(area.width), 48);
+        let [left, right] =
+            Layout::horizontal([Constraint::Length(w), Constraint::Min(20)]).areas(area);
+        draw_review_rows(f, app, r, left);
+        right
+    } else {
+        area
+    };
+    let Some(l) = r.current() else {
+        let text = if r.loading {
+            "reading links to review…"
+        } else {
+            "Nothing to review."
+        };
+        let dim = Style::new().fg(Color::DarkGray);
+        f.render_widget(
+            Paragraph::new(text).style(dim).block(block("", false)),
+            right,
+        );
+        return;
+    };
+    let [top, bottom] =
+        Layout::vertical([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(right);
+    draw_review_item(f, app, r, l, top);
+    let what = format!(
+        "{} since {}, the reviewed version",
+        review::name(&l.target),
+        l.reviewed_version
+            .as_ref()
+            .map(|c| c.id[..c.id.len().min(8)].to_string())
+            .unwrap_or_default()
+    );
+    match &r.diff {
+        Some(d) => draw_diff(
+            f,
+            app,
+            d,
+            bottom,
+            r.pane == RevPane::Diff,
+            Some((what, review::name(&l.target))),
+        ),
+        None => draw_review_target(f, app, r, l, bottom),
+    }
+}
+
+/// The links to review, grouped by the target that changed; the unreviewed ones last.
+fn draw_review_rows(f: &mut Frame, app: &App, r: &ReviewView, area: Rect) {
+    let dim = Style::new().fg(Color::DarkGray);
+    let n = r.links.len();
+    let title = if r.loading && r.links.is_empty() {
+        " Review ".to_string()
+    } else {
+        format!(" {n} link{} to review ", if n == 1 { "" } else { "s" })
+    };
+    let active = r.pane == RevPane::List && matches!(app.mode, Mode::Browse);
+    let b = block(title, active);
+    if r.rows.is_empty() {
+        let text = if r.loading {
+            "reading links to review…"
+        } else {
+            "Nothing to review."
+        };
+        f.render_widget(Paragraph::new(text).style(dim).block(b), area);
+        return;
+    }
+    let width = area.width.saturating_sub(4) as usize;
+    let rows: Vec<ListItem> = r
+        .rows
+        .iter()
+        .map(|kind| match kind {
+            review::Row::Group { label, count } => ListItem::new(row(
+                vec![Span::styled(
+                    label.clone(),
+                    Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+                )],
+                vec![Span::styled(count.to_string(), dim)],
+                width,
+            )),
+            review::Row::Link(i) => {
+                let l = &r.links[*i];
+                let mut left = vec![
+                    Span::styled(review::name(&l.item), Style::new().fg(ACCENT)),
+                    Span::raw("  "),
+                    Span::styled(l.link_type.clone(), Style::new().fg(Color::Magenta)),
+                ];
+                // An unreviewed link's target: the group does not name it.
+                if l.state != "suspect" {
+                    left.push(Span::styled(" → ", dim));
+                    left.push(Span::raw(review::name(&l.target)));
+                }
+                ListItem::new(row(left, vec![], width))
+            }
+        })
+        .collect();
+    let list = List::new(rows)
+        .highlight_style(if active {
+            highlight()
+        } else {
+            Style::new().add_modifier(Modifier::BOLD)
+        })
+        .highlight_symbol(if active { "▶ " } else { "  " })
+        .block(b);
+    let mut state = ListState::default().with_selected(Some(r.sel));
+    f.render_stateful_widget(list, area, &mut state);
+    app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
+}
+
+/// The item the selected link is written in, the one that claims to refine, satisfy or
+/// verify its target: as the item pane shows it, its text below.
+fn draw_review_item(
+    f: &mut Frame,
+    app: &App,
+    r: &ReviewView,
+    l: &tyr_core::api::review::ReviewLink,
+    area: Rect,
+) {
+    let dim = Style::new().fg(Color::DarkGray);
+    let title = Line::from(vec![
+        Span::raw(format!(" {}  ", review::name(&l.item))),
+        Span::styled(format!("{} → ", l.link_type), dim),
+        Span::raw(format!("{} ", review::name(&l.target))),
+    ]);
+    let active = r.pane == RevPane::Item;
+    let b = block(title, active);
+    let inner = b.inner(area);
+    let Some(i) = app.focus.filter(|i| app.ws.item_ref(*i).id == l.item.id) else {
+        f.render_widget(Paragraph::new("").block(b), area);
+        return;
+    };
+    let (mut lines, links) = item_lines(app, i);
+    lines.push(Line::raw(""));
+    let (text, _) = text_lines(app, app.ws.item_ref(i), inner.width.max(1));
+    lines.extend(text);
+    let top = r.item_scroll.min(r.item_max.get()) as usize;
+    let rows = wrap_with_links(app, lines, &links, inner, top);
+    app.hits.borrow_mut().text = Some(inner);
+    scrolled(f, rows, b, area, r.item_scroll, &r.item_max);
+}
+
+/// The selected link's target as it is now, when what changed in it cannot be shown,
+/// under a note saying why.
+fn draw_review_target(
+    f: &mut Frame,
+    app: &App,
+    r: &ReviewView,
+    l: &tyr_core::api::review::ReviewLink,
+    area: Rect,
+) {
+    let active = r.pane == RevPane::Diff;
+    let title = format!(" Target: {} ", review::name(&l.target));
+    let b = block(title, active);
+    let inner = b.inner(area);
+    let why = r.no_diff_reason(app.ws.project().model.vcs.is_some());
+    let mut lines = vec![
+        Line::styled(
+            why.unwrap_or_default().to_string(),
+            Style::new().fg(Color::Yellow),
+        ),
+        Line::styled("The target as it is now:", Style::new().fg(Color::DarkGray)),
+        Line::raw(""),
+    ];
+    match app.by_id(&l.target.id) {
+        Some(t) => {
+            let (head, _) = item_lines(app, t);
+            lines.extend(head);
+            lines.push(Line::raw(""));
+            lines.extend(text_lines(app, app.ws.item_ref(t), inner.width.max(1)).0);
+        }
+        None => lines.push(Line::raw(l.target.title.clone())),
+    }
+    let rows: Vec<Line> = lines
+        .into_iter()
+        .flat_map(|line| wrap_line(line, inner.width as usize))
+        .collect();
+    app.hits.borrow_mut().diff = Some(inner);
+    scrolled(f, rows, b, area, r.target_scroll, &r.target_max);
 }
 
 /// The commits, newest first, the selected one and the marked one standing out.
@@ -1493,10 +1762,22 @@ fn draw_commit(
 }
 
 /// The diff pane: what changed between the two versions.
-fn draw_diff(f: &mut Frame, app: &App, v: &DiffView, area: Rect, active: bool) {
+fn draw_diff(
+    f: &mut Frame,
+    app: &App,
+    v: &DiffView,
+    area: Rect,
+    active: bool,
+    what: Option<(String, String)>,
+) {
     let inner = block("", active).inner(area);
     let side = v.is_side_by_side(inner.width);
-    let mut title = vec![Span::raw(format!(" Diff: {}  ", v.versions.describe()))];
+    // What is compared, and a shorter name for it when the title is too wide.
+    let (what, short) = match what {
+        Some((what, short)) => (what, Some(short)),
+        None => (v.versions.describe(), None),
+    };
+    let mut title = vec![Span::raw(format!(" Diff: {what}  "))];
     if v.loading {
         title.push(Span::styled("comparing… ", Style::new().fg(Color::Yellow)));
     }
@@ -1534,7 +1815,7 @@ fn draw_diff(f: &mut Frame, app: &App, v: &DiffView, area: Rect, active: bool) {
     // (the diff's first line names them, and the commit pane the commit).
     let wide: usize = title.iter().map(Span::width).sum();
     if wide > inner.width as usize {
-        title[0] = Span::raw(" Diff  ");
+        title[0] = Span::raw(short.map_or(" Diff  ".to_string(), |s| format!(" Diff: {s}  ")));
     }
     let b = block(Line::from(title), active);
     let drawn = diff::lines(v, inner.width);
@@ -1603,6 +1884,44 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("v", if app.rendered { "plain" } else { "rendered" }),
             ],
         };
+        key_hints(&keys, width)
+    } else if let Some(r) = app.review() {
+        let list = if app.tree.visible {
+            "hide list"
+        } else {
+            "show list"
+        };
+        // Tab names the pane it goes to.
+        let next = match r.pane {
+            RevPane::List => "item",
+            RevPane::Item => "diff",
+            RevPane::Diff if app.tree.visible => "list",
+            RevPane::Diff => "item",
+        };
+        let first = match r.pane {
+            RevPane::List => ("↑↓", "link"),
+            _ => ("↑↓", "scroll"),
+        };
+        let mut keys: Vec<(&str, &str)> = vec![first, ("R", "mark reviewed")];
+        let diff = r.diff.as_ref().filter(|_| r.pane == RevPane::Diff);
+        if diff.is_some() {
+            keys.extend([("n p", "next/prev change"), ("s", "side by side/inline")]);
+        }
+        keys.extend([
+            ("enter", "go to item"),
+            ("d", "log"),
+            ("tab", next),
+            ("t", list),
+            ("esc", "back"),
+        ]);
+        if let Some(d) = diff {
+            // Their state is in the title: these hints can give way first.
+            keys.extend([
+                ("f l x", "fields, links, text"),
+                ("W", if d.words { "lines" } else { "words" }),
+                ("v", if app.rendered { "plain" } else { "rendered" }),
+            ]);
+        }
         key_hints(&keys, width)
     } else if app.perspective == Perspective::Document && app.pane == Pane::Tree && app.tree.visible
     {
@@ -1678,8 +1997,11 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             keys.push(("u", "open link"));
         }
         keys.extend([("⌫", "back"), ("/", "search"), ("3", "check")]);
+        if app.reviews_links() {
+            keys.push(("4", "review"));
+        }
         if vcs {
-            keys.extend([("4", "impact"), ("5", "log"), ("d", "diff")]);
+            keys.extend([("5", "impact"), ("6", "log"), ("d", "diff")]);
         }
         keys.extend([
             ("a", "link"),
@@ -1929,16 +2251,19 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  3             Check: what tyr check finds, grouped: errors, gaps (links a\n",
             "                rule requires and an item lacks), warnings; ↑↓ goes from problem\n",
             "                to problem with the item beside it, enter goes to its links\n",
-            "  4             Impact (with vcs: in the model): the items added, modified or\n",
+            "  4             Review (with review: true on a link type): the links to\n",
+            "                review, grouped by the target that changed, each beside the item\n",
+            "                it is written in and what changed in the target since review\n",
+            "  5             Impact (with vcs: in the model): the items added, modified or\n",
             "                removed since a version (b picks it from a list of commits,\n",
             "                or lets you type one; default: the last commit), then the items\n",
             "                affected downstream of them; d shows what changed in the\n",
             "                selected item, in the Log\n",
-            "  5             Log (with vcs: in the model): the commits that changed the\n",
+            "  6             Log (with vcs: in the model): the commits that changed the\n",
             "                focused item, the one selected, and what changed\n",
             "\n",
             "  The focused item is the same in each perspective, and so are the keys,\n",
-            "  except in the Log, which has its own panes and keys.\n",
+            "  except in the Review and the Log, which have their own panes and keys.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
             "  since Impact's base.",
         ),
@@ -2009,9 +2334,34 @@ pub(super) const HELP: &[(&str, &str)] = &[
         ),
     ),
     (
+        "Review (needs review: true on a link type)",
+        concat!(
+            "  4             the links to review: left, grouped by the target that\n",
+            "                changed (unreviewed links last); top right, the item the\n",
+            "                selected link is written in; below, what changed in the target\n",
+            "                since the link was reviewed (with vcs: in the model)\n",
+            "  ↑ ↓  k j      in the list: the link; in the other panes: scroll\n",
+            "  R             mark the selected link reviewed (as tyr review ITEM --to\n",
+            "                TARGET --link TYPE) and go to the next one\n",
+            "  enter         go to the item the link is written in, in Browse\n",
+            "  d             the target in the Log, the version it was reviewed against\n",
+            "                marked\n",
+            "  tab           next pane: list, item, diff (shift+tab: back)\n",
+            "  s W v w       in the diff, as in the Log: side by side, words, rendered,\n",
+            "                whitespace; f l x the parts, n p the next / previous change\n",
+            "  space e u     actions, editor and web links of the item, as elsewhere\n",
+            "  t             hide or show the list (as the tree: hidden under 120 columns)\n",
+            "  esc q         back to the perspective Review was opened from\n",
+            "\n",
+            "  Without the reviewed version (no vcs, reviewed before it was committed, a\n",
+            "  target in another project, or an unreviewed link) the target is shown as it\n",
+            "  is now, with a note saying why.",
+        ),
+    ),
+    (
         "Log (needs vcs: in the model)",
         concat!(
-            "  5             the log of the focused item, or of all items when none is\n",
+            "  6             the log of the focused item, or of all items when none is\n",
             "                focused: commits left, the one selected top right, what\n",
             "                changed below it\n",
             "  d             the focused item's uncommitted changes, else the last commit\n",
@@ -2082,6 +2432,8 @@ pub fn help_text(first: &str) -> String {
 fn draw_help(f: &mut Frame, app: &App, area: Rect) {
     let first = if app.perspective == Perspective::Log {
         "Log"
+    } else if app.perspective == Perspective::Review {
+        "Review"
     } else if app.perspective == Perspective::Document {
         "Document"
     } else if app.pane == Pane::Tree && app.tree.visible {

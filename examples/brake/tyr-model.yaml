@@ -74,7 +74,7 @@ links:
   - name: relates
     direction: down
 
-# How the TUI's document view (`4`) shows the items of each specification: which fields
+# How the TUI's Document perspective (`2`) shows the items of each specification: which fields
 # (or the built-in id, type, file and line), and where. A document can also name one with
 # <tyr-doc layout="…"/>.
 layouts:

@@ -17,6 +17,7 @@ use super::document::{DocView, Laid, OutlineRow, Shown};
 use super::fuzzy;
 use super::impact::Impact;
 use super::log::{History, Subject};
+use super::review::ReviewView;
 use super::tree::Tree;
 use tyr_core::api::create::CreateArgs;
 use tyr_core::api::link::LinkArgs;
@@ -31,6 +32,8 @@ const NO_VCS: &str =
     "Impact needs version control: add `vcs: git` to the model to compare versions";
 /// Why there is no log, nor diff.
 const NO_LOG: &str = "Log needs version control: add `vcs: git` to the model to see the history";
+const NO_REVIEW: &str =
+    "Review needs a reviewed link type: add `review: true` to a link type in tyr-model.yaml";
 
 /// The title of the base picker.
 const BASE_TITLE: &str = "Impact: changes since";
@@ -57,6 +60,9 @@ pub enum Perspective {
     Document,
     /// What `tyr check` finds: errors, gaps in coverage, warnings.
     Check,
+    /// The links to review, each beside what changed in its target since it was reviewed
+    /// (with a link type that has `review: true`).
+    Review,
     /// What changed since a base version and what it affects downstream (with version control).
     Impact,
     /// The commits, the one selected and what changed (with version control).
@@ -370,6 +376,10 @@ pub struct App {
     pub doc: Option<DocView>,
     /// The log and diff of the Log perspective; kept when another perspective is shown.
     pub hist: Option<History>,
+    /// The links of the Review perspective; kept when another perspective is shown.
+    pub rev: Option<ReviewView>,
+    /// How many links need review (suspect or unreviewed), counted at every scan.
+    pub to_review: usize,
 }
 
 /// The neighbours of item `r` in one direction, also across projects, sorted by link
@@ -403,6 +413,108 @@ pub fn project_neighbours(ws: &Workspace, r: ItemRef, dir: Direction) -> Vec<Ent
         .into_iter()
         .filter(|e| e.item.project == r.project)
         .collect()
+}
+
+/// The keys of a diff that work from any pane of the perspective showing it: the parts
+/// (`f` `l` `x`), the layout (`s`), rendered or plain (`v`, the item pane's setting too),
+/// words or lines (`W`), whitespace (`w`) and the next or previous change (`n` `p`).
+/// `None` for other keys.
+fn diff_key(
+    d: &mut DiffView,
+    rendered: &mut bool,
+    status: &mut String,
+    key: KeyEvent,
+) -> Option<Action> {
+    match key.code {
+        KeyCode::Char('f') | KeyCode::Char('l') | KeyCode::Char('x') => {
+            let show = &mut d.show;
+            let part = match key.code {
+                KeyCode::Char('f') => &mut show.fields,
+                KeyCode::Char('l') => &mut show.links,
+                _ => &mut show.text,
+            };
+            *part = !*part;
+        }
+        KeyCode::Char('s') => {
+            let side = !d.is_side_by_side(d.seen.get().0);
+            d.side_by_side = Some(side);
+            d.scroll = 0;
+            *status = if side { "side by side" } else { "inline" }.into();
+        }
+        KeyCode::Char('v') => {
+            *rendered = !*rendered;
+            d.rendered = *rendered;
+            d.scroll = 0;
+            *status = if *rendered {
+                "text: rendered"
+            } else {
+                "text: plain"
+            }
+            .into();
+        }
+        KeyCode::Char('W') => {
+            d.words = !d.words;
+            d.scroll = 0;
+            *status = if d.words {
+                "compared by words"
+            } else {
+                "compared by lines"
+            }
+            .into();
+        }
+        KeyCode::Char('w') => {
+            d.ignore_whitespace = !d.ignore_whitespace;
+            d.loading = true;
+            return Some(Action::Load);
+        }
+        KeyCode::Char('n') => {
+            if !d.jump(true) {
+                *status = "no change further down".into();
+            }
+        }
+        KeyCode::Char('p') => {
+            if !d.jump(false) {
+                *status = "no change further up".into();
+            }
+        }
+        _ => return None,
+    }
+    Some(Action::None)
+}
+
+/// Scroll a diff pane with the arrows, the page keys, space, Home and End.
+fn diff_scroll_key(d: &mut DiffView, key: KeyEvent) {
+    let page = 10;
+    match key.code {
+        KeyCode::Up | KeyCode::Char('k') => d.scroll_by(-1),
+        KeyCode::Down | KeyCode::Char('j') => d.scroll_by(1),
+        KeyCode::PageUp => d.scroll_by(-page),
+        KeyCode::PageDown | KeyCode::Char(' ') => d.scroll_by(page),
+        KeyCode::Home | KeyCode::Char('g') => d.scroll = 0,
+        KeyCode::End | KeyCode::Char('G') => d.scroll_by(i32::from(u16::MAX)),
+        _ => {}
+    }
+}
+
+/// In a perspective of panes of its own (Log, Review), the keys of browsing that move
+/// the focus or change the tree do nothing: neither is shown. `None` for the rest.
+fn none_or_swallow(key: KeyEvent) -> Option<Action> {
+    match key.code {
+        KeyCode::Up
+        | KeyCode::Down
+        | KeyCode::Left
+        | KeyCode::Right
+        | KeyCode::Enter
+        | KeyCode::Home
+        | KeyCode::End
+        | KeyCode::PageUp
+        | KeyCode::PageDown
+        | KeyCode::Backspace
+        | KeyCode::Char('h' | 'j' | 'k' | 'g' | 'G' | 'F' | '/' | 'a' | 'c' | 'n' | 'o' | 'P') => {
+            Some(Action::None)
+        }
+        _ => None,
+    }
 }
 
 impl App {
@@ -447,9 +559,12 @@ impl App {
             under_help: None,
             doc: None,
             hist: None,
+            rev: None,
+            to_review: 0,
         };
         app.tree.rebuild(&app.ws);
         app.check = Check::compute(&app.ws);
+        app.to_review = app.count_to_review();
         if app.has_vcs() {
             app.impact = Some(Impact::compute(&app.ws, None, &[]));
         }
@@ -546,7 +661,7 @@ impl App {
     }
 
     /// The item with this id, here or in an external project.
-    fn by_id(&self, id: &str) -> Option<ItemRef> {
+    pub fn by_id(&self, id: &str) -> Option<ItemRef> {
         if let Some(&i) = self.ws.graph().by_id.get(id) {
             return Some(ItemRef::local(i));
         }
@@ -581,6 +696,7 @@ impl App {
         }
         self.tree.rebuild(&self.ws);
         self.check = Check::compute(&self.ws);
+        self.to_review = self.count_to_review();
         // The model may have gained or lost its version control since the last scan.
         self.impact = self.has_vcs().then(|| {
             let old = self.impact.as_ref();
@@ -606,6 +722,15 @@ impl App {
         } else if let Some(h) = &mut self.hist {
             h.log.loading = true;
             h.diff.loading = true;
+        }
+        // The links to review are listed again; without a reviewed link type there are none.
+        if !self.reviews_links() {
+            self.rev = None;
+            if self.perspective == Perspective::Review {
+                self.perspective = Perspective::Browse;
+            }
+        } else if let Some(r) = &mut self.rev {
+            r.loading = true;
         }
         self.disk = self.disk_state();
         let rows = self.check.rows();
@@ -781,6 +906,11 @@ impl App {
         {
             return action;
         }
+        if self.perspective == Perspective::Review
+            && let Some(action) = self.review_key(key)
+        {
+            return action;
+        }
         if self.pane == Pane::Tree && self.tree.visible {
             let used = match self.perspective {
                 Perspective::Browse => self.tree_key(key),
@@ -790,7 +920,7 @@ impl App {
                     None => false,
                 },
                 Perspective::Document => self.outline_key(key),
-                Perspective::Log => false,
+                Perspective::Log | Perspective::Review => false,
             };
             if used {
                 return Action::None;
@@ -871,8 +1001,13 @@ impl App {
             KeyCode::Char('1') => return self.set_perspective(Perspective::Browse),
             KeyCode::Char('2') => return self.set_perspective(Perspective::Document),
             KeyCode::Char('3') => return self.set_perspective(Perspective::Check),
-            KeyCode::Char('4') => return self.set_perspective(Perspective::Impact),
-            KeyCode::Char('5') => {
+            KeyCode::Char('4') => {
+                if self.perspective != Perspective::Review {
+                    return self.set_perspective(Perspective::Review);
+                }
+            }
+            KeyCode::Char('5') => return self.set_perspective(Perspective::Impact),
+            KeyCode::Char('6') => {
                 if self.perspective != Perspective::Log {
                     return self.set_perspective(Perspective::Log);
                 }
@@ -908,7 +1043,7 @@ impl App {
         Action::None
     }
 
-    /// Open the Log perspective (`5`): the log of the focused item, or of all items
+    /// Open the Log perspective (`6`): the log of the focused item, or of all items
     /// in the tree's scope when no item of this project is focused. A log already open
     /// on the same item, or on all items, is shown as it was left.
     fn open_log(&mut self) -> Action {
@@ -1057,10 +1192,65 @@ impl App {
             .filter(|_| self.perspective == Perspective::Log)
     }
 
+    /// The state of the Review perspective, when it is shown.
+    pub fn review(&self) -> Option<&ReviewView> {
+        self.rev
+            .as_ref()
+            .filter(|_| self.perspective == Perspective::Review)
+    }
+
     /// Whether something slow is still to be read (see [`App::load`]).
     pub fn pending(&self) -> bool {
         self.history().is_some_and(History::pending)
+            || self.review().is_some_and(ReviewView::pending)
             || matches!(&self.mode, Mode::BasePicker(p) if p.options.is_empty())
+    }
+
+    /// Read the links to review, and what changed in the selected one's target. A list
+    /// that cannot be read closes the perspective with the reason.
+    fn load_review(&mut self) {
+        let Some(r) = &mut self.rev else {
+            return;
+        };
+        if r.loading {
+            if let Err(e) = r.load(&mut self.ws) {
+                self.status = e.message;
+                let from = r.from;
+                self.rev = None;
+                self.set_perspective(from);
+                return;
+            }
+            if self.status == "reading links to review…" {
+                self.status.clear();
+            }
+            self.follow_review();
+        }
+        let Some(d) = self.rev.as_mut().and_then(|r| r.diff.as_mut()) else {
+            return;
+        };
+        if d.loading
+            && let Err(e) = d.load(&self.ws)
+        {
+            d.note = e.message.clone();
+            self.status = e.message;
+        }
+    }
+
+    /// Focus the item the selected link is written in, so that the item keys act on it.
+    fn follow_review(&mut self) {
+        let id = self
+            .rev
+            .as_ref()
+            .and_then(|r| r.current())
+            .map(|l| l.item.id.clone());
+        if let Some(r) = id.and_then(|id| self.by_id(&id))
+            && self.focus != Some(r)
+        {
+            self.focus_only(r, false);
+        }
+        if let Some(d) = self.rev.as_mut().and_then(|r| r.diff.as_mut()) {
+            d.rendered = self.rendered;
+        }
     }
 
     /// Read what the current view waits for. A log that cannot be read closes with the
@@ -1080,6 +1270,10 @@ impl App {
                     self.type_base();
                 }
             }
+        }
+        if self.perspective == Perspective::Review {
+            self.load_review();
+            return;
         }
         if self.perspective != Perspective::Log {
             return;
@@ -1214,17 +1408,6 @@ impl App {
                 h.pane = order[next];
                 return Some(Action::None);
             }
-            // The parts of the diff, from any pane.
-            KeyCode::Char('f') | KeyCode::Char('l') | KeyCode::Char('x') => {
-                let show = &mut h.diff.show;
-                let part = match key.code {
-                    KeyCode::Char('f') => &mut show.fields,
-                    KeyCode::Char('l') => &mut show.links,
-                    _ => &mut show.text,
-                };
-                *part = !*part;
-                return Some(Action::None);
-            }
             KeyCode::Char('t') => {
                 self.tree.visible = !visible;
                 h.pane = match (visible, h.pane) {
@@ -1233,43 +1416,6 @@ impl App {
                     (false, _) => LogPane::Log,
                 };
                 return Some(Action::None);
-            }
-            KeyCode::Char('s') => {
-                let side = !h.diff.is_side_by_side(h.diff.seen.get().0);
-                h.diff.side_by_side = Some(side);
-                h.diff.scroll = 0;
-                self.status = if side { "side by side" } else { "inline" }.into();
-                return Some(Action::None);
-            }
-            // The text rendered or plain: the same setting as the item pane's.
-            KeyCode::Char('v') => {
-                self.rendered = !self.rendered;
-                h.diff.rendered = self.rendered;
-                h.diff.scroll = 0;
-                self.status = if self.rendered {
-                    "text: rendered"
-                } else {
-                    "text: plain"
-                }
-                .into();
-                return Some(Action::None);
-            }
-            // Compared by words or by lines, in either layout.
-            KeyCode::Char('W') => {
-                h.diff.words = !h.diff.words;
-                h.diff.scroll = 0;
-                self.status = if h.diff.words {
-                    "compared by words"
-                } else {
-                    "compared by lines"
-                }
-                .into();
-                return Some(Action::None);
-            }
-            KeyCode::Char('w') => {
-                h.diff.ignore_whitespace = !h.diff.ignore_whitespace;
-                h.diff.loading = true;
-                return Some(Action::Load);
             }
             // In the log of all items: the item selected in the commit pane, in its own log
             // with the same versions.
@@ -1296,19 +1442,10 @@ impl App {
                     false,
                 ));
             }
-            KeyCode::Char('n') => {
-                if !h.diff.jump(true) {
-                    self.status = "no change further down".into();
-                }
-                return Some(Action::None);
-            }
-            KeyCode::Char('p') => {
-                if !h.diff.jump(false) {
-                    self.status = "no change further up".into();
-                }
-                return Some(Action::None);
-            }
             _ => {}
+        }
+        if let Some(action) = diff_key(&mut h.diff, &mut self.rendered, &mut self.status, key) {
+            return Some(action);
         }
         match h.pane {
             LogPane::Log => match key.code {
@@ -1364,15 +1501,9 @@ impl App {
                     return Some(self.go_to_compared());
                 }
             }
-            LogPane::Diff => match key.code {
-                KeyCode::Up | KeyCode::Char('k') => h.diff.scroll_by(-1),
-                KeyCode::Down | KeyCode::Char('j') => h.diff.scroll_by(1),
-                KeyCode::PageUp => h.diff.scroll_by(-page as i32),
-                KeyCode::PageDown | KeyCode::Char(' ') => h.diff.scroll_by(page as i32),
-                KeyCode::Home | KeyCode::Char('g') => h.diff.scroll = 0,
-                KeyCode::End | KeyCode::Char('G') => h.diff.scroll_by(i32::from(u16::MAX)),
-                _ => {}
-            },
+            LogPane::Diff => {
+                diff_scroll_key(&mut h.diff, key);
+            }
         }
         // Keys of browsing that act on the focused item, move it, or change the tree do
         // nothing here: neither is shown.
@@ -1422,6 +1553,242 @@ impl App {
         }
     }
 
+    /// Open the Review perspective (`4`): the links to review, as they were left when it
+    /// was open before, else from the first.
+    fn open_review(&mut self) -> Action {
+        if !self.reviews_links() {
+            self.status = NO_REVIEW.into();
+            return Action::None;
+        }
+        let from = self.perspective;
+        self.perspective = Perspective::Review;
+        // As the Log: the list stays hidden where the tree is (under 120 columns at start).
+        let list = self.tree.visible;
+        match &mut self.rev {
+            Some(r) => {
+                // Back from the Log it opened: Esc still goes where it went before.
+                if from != Perspective::Log {
+                    r.from = from;
+                }
+                r.pane = if list {
+                    super::review::Pane::List
+                } else {
+                    super::review::Pane::Item
+                };
+                self.follow_review();
+                if self.review().is_some_and(ReviewView::pending) {
+                    return Action::Load;
+                }
+                Action::None
+            }
+            None => {
+                let mut r = ReviewView::new(from);
+                if !list {
+                    r.pane = super::review::Pane::Item;
+                }
+                self.rev = Some(r);
+                self.status = "reading links to review…".into();
+                Action::Load
+            }
+        }
+    }
+
+    /// Keys of the Review perspective: `None` for keys it leaves to browsing.
+    fn review_key(&mut self, key: KeyEvent) -> Option<Action> {
+        use super::review::Pane as RevPane;
+        let visible = self.tree.visible;
+        let r = self.rev.as_mut()?;
+        let page = 10;
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                let from = r.from;
+                return Some(self.set_perspective(from));
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                let mut order = vec![RevPane::Item, RevPane::Diff];
+                if visible {
+                    order.insert(0, RevPane::List);
+                }
+                let at = order.iter().position(|p| *p == r.pane).unwrap_or(0);
+                let n = order.len();
+                let next = if key.code == KeyCode::Tab {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                };
+                r.pane = order[next];
+                return Some(Action::None);
+            }
+            KeyCode::Char('t') => {
+                self.tree.visible = !visible;
+                r.pane = match (visible, r.pane) {
+                    (true, RevPane::List) => RevPane::Item,
+                    (true, pane) => pane,
+                    (false, _) => RevPane::List,
+                };
+                return Some(Action::None);
+            }
+            KeyCode::Char('R') => return Some(self.review_one()),
+            KeyCode::Enter => return Some(self.go_to_reviewed()),
+            KeyCode::Char('d') => return Some(self.review_log()),
+            // The text rendered or plain, in the item pane, the target and the diff.
+            KeyCode::Char('v') if r.diff.is_none() => {
+                self.rendered = !self.rendered;
+                self.status = if self.rendered {
+                    "text: rendered"
+                } else {
+                    "text: plain"
+                }
+                .into();
+                return Some(Action::None);
+            }
+            _ => {}
+        }
+        match &mut r.diff {
+            Some(d) => {
+                if let Some(action) = diff_key(d, &mut self.rendered, &mut self.status, key) {
+                    return Some(action);
+                }
+            }
+            None => {
+                if let KeyCode::Char('f' | 'l' | 'x' | 's' | 'W' | 'w' | 'n' | 'p') = key.code {
+                    let has_vcs = self.has_vcs();
+                    let r = self.rev.as_ref()?;
+                    self.status = match r.no_diff_reason(has_vcs) {
+                        Some(_) => "no change to compare: the target is shown as it is now".into(),
+                        None => "no link selected".into(),
+                    };
+                    return Some(Action::None);
+                }
+            }
+        }
+        let r = self.rev.as_mut()?;
+        let step = match (r.pane, key.code) {
+            (RevPane::List, KeyCode::Up | KeyCode::Char('k')) => Some(-1),
+            (RevPane::List, KeyCode::Down | KeyCode::Char('j')) => Some(1),
+            (RevPane::List, KeyCode::PageUp) => Some(-page),
+            (RevPane::List, KeyCode::PageDown) => Some(page),
+            (RevPane::List, KeyCode::Home | KeyCode::Char('g')) => Some(-(r.rows.len() as isize)),
+            (RevPane::List, KeyCode::End | KeyCode::Char('G')) => Some(r.rows.len() as isize),
+            _ => None,
+        };
+        if let Some(by) = step {
+            if r.step(by) {
+                self.follow_review();
+                return Some(Action::Load);
+            }
+            return Some(Action::None);
+        }
+        let (scroll, max) = match (r.pane, &mut r.diff) {
+            (RevPane::Diff, Some(d)) => {
+                diff_scroll_key(d, key);
+                return none_or_swallow(key);
+            }
+            (RevPane::Diff, None) => (&mut r.target_scroll, r.target_max.get()),
+            _ => (&mut r.item_scroll, r.item_max.get()),
+        };
+        if r.pane != RevPane::List {
+            match key.code {
+                KeyCode::Up | KeyCode::Char('k') => *scroll = (*scroll).min(max).saturating_sub(1),
+                KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1).min(max),
+                KeyCode::PageUp => *scroll = (*scroll).min(max).saturating_sub(page as u16),
+                KeyCode::PageDown => *scroll = scroll.saturating_add(page as u16).min(max),
+                KeyCode::Home | KeyCode::Char('g') => *scroll = 0,
+                KeyCode::End | KeyCode::Char('G') => *scroll = max,
+                _ => {}
+            }
+        }
+        none_or_swallow(key)
+    }
+
+    /// Mark the selected link reviewed (`R`), as `tyr review ITEM --to TARGET --link TYPE`
+    /// does, and move to the next one.
+    fn review_one(&mut self) -> Action {
+        if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            self.status = READ_ONLY.into();
+            return Action::None;
+        }
+        let Some(r) = &self.rev else {
+            return Action::None;
+        };
+        let Some(l) = r.current().cloned() else {
+            self.status = "nothing to review".into();
+            return Action::None;
+        };
+        let before = r.links.len();
+        let args = tyr_core::api::review::ReviewArgs {
+            items: vec![l.item.id.clone()],
+            link_type: Some(l.link_type.clone()),
+            to: Some(l.target.id.clone()),
+            list: false,
+        };
+        let done = tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from);
+        let what = format!(
+            "{} {} → {}",
+            super::review::name(&l.item),
+            l.link_type,
+            super::review::name(&l.target)
+        );
+        self.status = match done.and_then(|d| self.reload().map(|()| d)) {
+            Ok(d) => match before.saturating_sub(d.links.len()) {
+                0 => format!("reviewed {what}; nothing left to review"),
+                1 => format!("reviewed {what}; 1 left"),
+                n => format!("reviewed {what}; {n} left"),
+            },
+            Err(e) => format!("{what}: {e:#}"),
+        };
+        Action::Load
+    }
+
+    /// Go to the item the selected link is written in, in the Browse perspective (`Enter`).
+    fn go_to_reviewed(&mut self) -> Action {
+        let Some(l) = self.rev.as_ref().and_then(|r| r.current()) else {
+            self.status = "no link selected".into();
+            return Action::None;
+        };
+        let (id, name) = (l.item.id.clone(), super::review::name(&l.item));
+        match self.by_id(&id) {
+            Some(r) => {
+                self.set_focus_ref(r, true);
+                self.set_perspective(Perspective::Browse)
+            }
+            None => {
+                self.status = format!("{name} is not in the project any more");
+                Action::None
+            }
+        }
+    }
+
+    /// The selected link's target in the Log perspective (`d`), with the version it was
+    /// reviewed against marked, when that is known.
+    fn review_log(&mut self) -> Action {
+        let Some(l) = self.rev.as_ref().and_then(|r| r.current()).cloned() else {
+            self.status = "no link selected".into();
+            return Action::None;
+        };
+        if !self.has_vcs() {
+            self.status = NO_LOG.into();
+            return Action::None;
+        }
+        if let Some(f) = self.by_id(&l.target.id).filter(|f| !f.is_local()) {
+            self.status = self.elsewhere(f);
+            return Action::None;
+        }
+        let id = l.target.id.clone();
+        let (versions, match_rows) = match &l.reviewed_version {
+            Some(c) => (
+                Versions::Range {
+                    base: c.id.clone(),
+                    head: None,
+                },
+                true,
+            ),
+            None => (Versions::WorkingTree, false),
+        };
+        let diff = DiffView::new(Some(id.clone()), versions);
+        self.open_history(Subject::Item(id.clone()), Some(id), diff, match_rows, false)
+    }
+
     /// Show `p` in the left pane, and make it the active pane.
     pub fn set_perspective(&mut self, p: Perspective) -> Action {
         if p == Perspective::Impact && self.impact.is_none() {
@@ -1430,6 +1797,9 @@ impl App {
         }
         if p == Perspective::Log {
             return self.open_log();
+        }
+        if p == Perspective::Review {
+            return self.open_review();
         }
         self.perspective = p;
         self.tree.visible = true;
@@ -1465,7 +1835,7 @@ impl App {
                 self.check_sel = Self::problem_row(&rows, self.check_sel, true).unwrap_or(0);
                 self.follow_check();
             }
-            Perspective::Log => {}
+            Perspective::Log | Perspective::Review => {}
         }
         Action::None
     }
@@ -1835,6 +2205,34 @@ impl App {
                     }
                     let k = if up { KeyCode::Up } else { KeyCode::Down };
                     return self.browse_key(KeyEvent::new(k, KeyModifiers::NONE));
+                }
+                if self.perspective == Perspective::Review
+                    && let Some(r) = &mut self.rev
+                {
+                    use super::review::Pane as RevPane;
+                    let pane = if hits.diff.is_some_and(|r| r.contains(at)) {
+                        RevPane::Diff
+                    } else if hits.text.is_some_and(|r| r.contains(at)) {
+                        RevPane::Item
+                    } else if hits.left.is_some_and(|(r, _)| r.contains(at)) {
+                        RevPane::List
+                    } else {
+                        return Action::None;
+                    };
+                    r.pane = pane;
+                    if let (RevPane::Diff, Some(d)) = (pane, &mut r.diff) {
+                        d.scroll_by(if up { -3 } else { 3 });
+                        return Action::None;
+                    }
+                    let k = if up { KeyCode::Up } else { KeyCode::Down };
+                    let key = KeyEvent::new(k, KeyModifiers::NONE);
+                    if pane == RevPane::List {
+                        return self.browse_key(key);
+                    }
+                    for _ in 0..3 {
+                        self.browse_key(key);
+                    }
+                    return Action::None;
                 }
                 if hits.doc.is_some_and(|(r, _)| r.contains(at)) {
                     self.scroll_doc(if up { -3 } else { 3 });
@@ -2227,6 +2625,17 @@ impl App {
                     h.follow();
                 }
             }
+            Perspective::Review => {
+                if let Some(r) = &mut self.rev {
+                    r.pane = super::review::Pane::List;
+                    if row != r.sel && matches!(r.rows.get(row), Some(super::review::Row::Link(_)))
+                    {
+                        r.sel = row;
+                        r.follow();
+                        self.follow_review();
+                    }
+                }
+            }
         }
     }
 
@@ -2272,6 +2681,27 @@ impl App {
     /// Whether the model reviews links: some link type has `review: true`.
     pub fn reviews_links(&self) -> bool {
         !self.ws.project().model.reviewed_types().is_empty()
+    }
+
+    /// How many links of the project need review: suspect or unreviewed, as `tyr review
+    /// --list` lists them.
+    fn count_to_review(&self) -> usize {
+        if !self.reviews_links() {
+            return 0;
+        }
+        let w = self.ws.snapshot().world();
+        (0..self.ws.project().items.len())
+            .map(|i| {
+                let r = ItemRef::local(i);
+                let mut edges: Vec<_> = w.edges(r).into_iter().filter(|e| e.outgoing).collect();
+                edges.sort_by_key(|e| e.link);
+                edges.dedup_by_key(|e| e.link);
+                edges
+                    .iter()
+                    .filter(|e| tyr_core::review::edge_word(&w, r, e).is_some())
+                    .count()
+            })
+            .sum()
     }
 
     /// How many links written in `r` are suspect, and how many unreviewed.
