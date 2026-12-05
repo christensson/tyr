@@ -2,6 +2,7 @@
 name: Brake controller
 version: 1
 id: tyr/brake-example
+vcs: git
 
 # The customer's requirements are a project of their own, with their own model, beside
 # this one in the repository. Its items can be link targets here.
