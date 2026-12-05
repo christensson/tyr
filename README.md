@@ -70,7 +70,9 @@ tyr tui
 
 `examples/brake` is a small complete project to try the commands on, and
 `examples/markdown` a specification of how tyr shows Markdown, each requirement written in
-the syntax it describes.
+the syntax it describes. `examples/tractor` is the top of a larger requirements set, a model
+and 47 stakeholder requirements that an AI assistant wrote through `tyr mcp`, linking into a
+regulations library, `examples/tractor-regulations`.
 
 tyr's own requirements are managed with tyr: the [model](tyr-model.yaml) at the repository
 root, stakeholder requirements in [reqs/stakeholder](reqs/stakeholder/), software
@@ -322,16 +324,14 @@ count too (ADR 0012).
 
 **Several values.** A field with `multiple: true` holds several values of its type, written
 separated by commas: `market="eu, uk"`. Only `enum`, `pattern` and `string` fields can be
-multiple, and not a `unique` one (ADR 0014). `tyr set ITEM market=eu,uk` gives all its
-values, `market+=us` adds one and `market-=eu` removes one; adding a value it has, or
-removing one it lacks, changes nothing. In JSON the value is a list (`["eu", "uk"]`), and so
-it is in queries: `"uk" in market`, `size(market) > 1`, `market.exists(m, m != "us")`. A
-comparison such as `market == "uk"` is refused with the form to use. Values are kept without
-duplicates in one order (the enum's, otherwise sorted), so reordering them changes nothing.
+multiple, and not a `unique` one (ADR 0014). Values are kept without duplicates in one order
+(the enum's, otherwise sorted), so reordering them changes nothing, not even a review
+fingerprint. `tyr set ITEM market=eu,uk` gives all the values, `market+=us` adds one and
+`market-=eu` removes one; adding a value it has, or removing one it lacks, changes nothing.
+In JSON the value is a list (`["eu", "uk"]`), and so it is in [queries](#queries).
 `tyr list -f market=uk` finds the items whose list holds `uk`, `-f market=eu,uk` those that
-hold both, and `-f market=` (for any field) those without it; `--group-by market` counts an
-item once for each of its values. In the TUI a multiple enum field is set with a checklist: space ticks a value,
-enter sets them.
+hold both; `--group-by market` counts an item once for each of its values. In the TUI a
+multiple enum field is set with a checklist: space ticks a value, enter sets them.
 
 **Links.** A field of type `url` points to a web page, such as the standard an item follows.
 Write it as `title <address>`, as a Markdown link `[title](address)`, or as the address
@@ -391,7 +391,7 @@ writes one: a fingerprint says that someone looked. To adopt it in a project:
 2. run `tyr review .` once to record the targets as they are, and commit.
 
 Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and `obsolete` are
-reserved.
+reserved, and a field name cannot end in `-` (`NAME-=VALUE` removes a value).
 YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 
 ## Commands
@@ -404,7 +404,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr init [--id ID]` | Create a starter tyr-model.yaml here. Commented, with `vcs: git` when the directory is in a git repository; the project id is `--id` or made from the directory's name. |
+| `tyr init [--id ID] [--force]` | Create a starter tyr-model.yaml here. Commented, with `vcs: git` when the directory is in a git repository; the project id is `--id` or made from the directory's name. `--force` overwrites an existing model file. |
 | `tyr config [--init]` | Show your tyr-config.yml and the settings in use: where it is, the editor tyr uses, and whether the TUI starts with the mouse on. `--init` writes a commented one. |
 | `tyr completions SHELL` | Print a shell script for tab completion. See [Tab completion](#tab-completion). |
 
@@ -412,7 +412,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--obsolete] [--project ID] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. With `--format json`, `--full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
+| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--select NAME,…] [--count] [--group-by FIELD,…] [--limit N] [--obsolete] [--project ID] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. `-f NAME=` lists the items without the field. With `--format json`, `--full` adds each item's fields, text and outgoing links. `--select`, `--count`, `--group-by` and `--limit` answer with less than whole items (see [Queries](#queries)). Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is). Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`); a file or directory stands for its items, in the order they are written. On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--use-layout` shows each item as the TUI's document view does, by its file's [layout](#the-model-tyr-modelyaml): only the fields the layout names, in the margin and on the lines before and after the text, under a line naming each file and its layout; no links and no text outside items (`tyr show requirements/software --use-layout` reads a specification's requirements). `--tui` opens one item in the terminal UI instead. |
 | `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. |
@@ -430,7 +430,7 @@ entry starts with the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
-| `tyr set ITEM [NAME=VALUE…] [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the whole text; the changed lines are shown. Values are checked against the model first, and the field keeps the way it is written. |
+| `tyr set ITEM [NAME=VALUE…] [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the whole text; the changed lines are shown. Values are checked against the model first, and the field keeps the way it is written. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
@@ -443,7 +443,7 @@ entry starts with the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr log [ITEM \| PATH…] [-n N] [-p]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. |
-| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value, links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI. |
+| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value (a multiple field as the values gained and lost: `~ market: +uk -eu`), links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI. |
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and what depends on them: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first; changes in external projects count, with the items here that link to them. What to review after a change. |
 
 **Projects**
@@ -498,6 +498,8 @@ of `refines`).
 | `obsolete` | bool; a query that uses it also sees obsolete items |
 | `fields` | map of all fields; each field is also a variable of its own, typed by the model |
 | `links` | list of `{type, target}` |
+| a multiple field | list of its values, `[]` when not set |
+| `x in l`, `size(l)`, `l.exists(m, …)`, `l.all(m, …)`, `filter`, `map` | list tests, for multiple fields and `links` |
 | `reaches(item[, link])` | a path of outgoing links leads to item |
 | `reached_by(item[, link])` | item has a path of outgoing links to this one |
 | `related(item)` | a direct link to or from item |
@@ -512,7 +514,13 @@ tyr list -q 'type == "sw_req" && !linked_from("verifies")'   # unverified requir
 tyr list -q 'reaches("SYS-BRK-1", "refines")'                # everything refining SYS-BRK-1
 tyr list -q 'status == "draft"' requirements/software       # only below that directory
 tyr list -q 'standard.url.contains("ISO_26262")'            # a part of a link field
+tyr list -q '"uk" in market && asil == "D"'                 # a value of a multiple field
+tyr list -q 'market.exists(m, m.startsWith("e"))'           # any value starting with e
 ```
+
+A multiple field is a list, so `market == "uk"` would match nothing: tyr refuses it, and
+`!=`, `<`, `market in [...]` and string functions called on the list, and names the form to
+use (`"uk" in market`).
 
 With `--project`, `linked_from` also counts the links this project writes into the other
 one, so this lists the obligations of a regulations library that nothing here takes on:
@@ -526,8 +534,9 @@ or as `PROJECT:REF`, and follow the links between the two; the paths stay inside
 project. `tyr list -q 'reaches("CUS-BRK-1")'` lists everything here that leads to that
 customer requirement.
 
-An item that lacks a field used in the query does not match. A name that is neither a
-built-in variable nor a field of the model is an error, so typos are caught.
+An item that lacks a field used in the query does not match; a multiple field it lacks is an
+empty list, so `"uk" in market` is false for it. A name that is neither a built-in variable
+nor a field of the model is an error, so typos are caught.
 
 A list can answer with less than whole items, which keeps an answer short for a script or
 an assistant: `--select key,title,priority` gives only those columns (`links` gives the outgoing links
@@ -602,7 +611,8 @@ review, or a CEL query
 you write (the query language of `tyr list`). The TUI notices files changed on disk (by your
 editor, a pull, an agent) and rescans within a few seconds.
 
-**`space`** opens the actions for the focused item: set a field (from its allowed values),
+**`space`** opens the actions for the focused item: set a field (from its allowed values,
+ticked in a checklist for a multiple field),
 add or remove a link, new child or sibling, mark obsolete or bring back, review its links
 (see [Reviewed links](#the-model-tyr-modelyaml)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
 
@@ -767,16 +777,18 @@ has the same layout.
 
 ## MCP server
 
-`tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants:
-`tyr_model`, `tyr_check`, `tyr_stats`, `tyr_projects`, `tyr_list`, `tyr_show`, `tyr_doc`,
-`tyr_trace`, `tyr_impact`, `tyr_log`, `tyr_diff`, and the write tools `tyr_init`,
-`tyr_create`, `tyr_set`, `tyr_edit_doc`, `tyr_link`, `tyr_unlink`, `tyr_obsolete`,
-`tyr_delete`, `tyr_review` and `tyr_assign_ids`. The tools are generated from tyr's operations
-registry, with the schemas `tyr schema` prints. With `--readonly` only the read tools are
-offered and write calls fail. Started in a directory without a model, it offers `tyr_init`
-and the model reference (`tyr_model` with `schema`); the other tools answer that there is no
-project yet; `tyr_edit_model` writes the model, so an assistant never edits a file by hand. Hints in messages name tools rather than commands (`tyr_assign_ids`, not
-`tyr check --fix`).
+`tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants. The read tools
+are `tyr_model`, `tyr_check`, `tyr_stats`, `tyr_projects`, `tyr_list`, `tyr_show`,
+`tyr_doc`, `tyr_trace`, `tyr_impact`, `tyr_log` and `tyr_diff`; the write tools are
+`tyr_init`, `tyr_edit_model`, `tyr_create`, `tyr_set`, `tyr_edit_doc`, `tyr_link`,
+`tyr_unlink`, `tyr_obsolete`, `tyr_delete`, `tyr_review` and `tyr_assign_ids`, so an
+assistant writes the model, the items and the prose around them without editing a file by
+hand. The tools are generated from tyr's operations registry, with the schemas `tyr schema`
+prints. With `--readonly` only the read tools are offered and write calls fail.
+
+Started in a directory without a model, the server offers `tyr_init` and the model
+reference (`tyr_model` with `schema`); the other tools answer that there is no project yet.
+Hints in messages name tools rather than commands (`tyr_assign_ids`, not `tyr check --fix`).
 
 The server's instructions tell an assistant the order of work and how to keep answers
 small. The longer guide, on choosing item types and fields, phrasing requirements and
@@ -834,7 +846,9 @@ file there.
 ## Tab completion
 
 Completion is dynamic: item types, link types (only those FROM may use), field names and
-enum values, and item keys and ids come from the project you are in.
+enum values, and item keys and ids come from the project you are in. For a multiple field it
+offers the values after each comma, after `+=` the values the item lacks and after `-=`
+those it has.
 
 | Shell | Add to | Line |
 |---|---|---|
@@ -846,10 +860,12 @@ enum values, and item keys and ids come from the project you are in.
 
 ## Editing behaviour
 
-`create`, `set`, `link`, `unlink`, `obsolete` and `check --fix`, and the TUI's actions,
-which go through the same operations, re-read the file they change, keep its line endings
+`create`, `set`, `link`, `unlink`, `obsolete`, `delete`, `review`, `doc --replace|--add`,
+`model --replace|--content` and `check --fix`, over MCP too, and the TUI's actions, which go
+through the same operations, re-read the file they change, keep its line endings
 (LF or CRLF), byte-order mark, indentation and comment style, change nothing else, check
-that the result parses back to the intended change, and replace the file atomically. A link is written in
+that the result parses back to the intended change (the model: that it is a valid model),
+and replace the file atomically. A link is written in
 the style of the item it is added to: into the tag block of its closing tag, or as a plain
 tag.
 
