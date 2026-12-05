@@ -22,10 +22,16 @@ use tyr_core::api::Workspace;
 pub enum Start {
     /// The focused item between its neighbours.
     Browse,
-    /// The diff of one item (`tyr diff ITEM --tui`).
-    Diff(Box<diff::DiffView>),
-    /// The log of all items in the scope (`tyr diff [PATH…] --tui`).
-    ProjectLog,
+    /// The Log perspective (`tyr diff --tui`, `tyr log --tui`): the log of the diff's
+    /// item, or of all items in the scope, the diff beside it.
+    Log {
+        diff: Box<diff::DiffView>,
+        /// Compare the diff's versions and select them in the log; else what the newest
+        /// row changed.
+        match_rows: bool,
+        /// With no uncommitted change, show the last commit and say so.
+        explain: bool,
+    },
     /// The focused item's document (`tyr doc --tui`).
     Document,
 }
@@ -34,12 +40,24 @@ pub enum Start {
 fn begin(app: &mut App, view: Start) -> bool {
     match view {
         Start::Browse => false,
-        Start::Diff(v) => {
-            app.comparing(*v);
-            true
-        }
-        Start::ProjectLog => {
-            app.open_project_log();
+        Start::Log {
+            diff,
+            match_rows,
+            explain,
+        } => {
+            // The focused item, to switch to with m from the log of all items.
+            let item = diff.item.clone().or_else(|| {
+                app.focus
+                    .filter(|f| f.is_local())
+                    .map(|f| app.ws.item_ref(f).id.clone())
+            });
+            let subject = match &diff.item {
+                Some(id) => log::Subject::Item(id.clone()),
+                None => log::Subject::Project,
+            };
+            // Not the hint for browsing: the Log has its own keys in the footer.
+            app.status.clear();
+            app.open_history(subject, item, *diff, match_rows, explain);
             true
         }
         Start::Document => {
@@ -67,7 +85,11 @@ pub fn run(
     // (no version control, an unknown revision) is an ordinary error message.
     if begin(&mut app, view) {
         app.load();
-        if matches!(app.mode, app::Mode::Browse) {
+        let failed = match app.history() {
+            None => true,
+            Some(h) => h.error.is_some(),
+        };
+        if failed {
             anyhow::bail!("{}", app.status);
         }
     }
@@ -101,8 +123,16 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
     app.fit(terminal.size()?.width);
     loop {
         terminal.draw(|f| ui::draw(f, app))?;
-        // Wake now and then to notice files changed on disk (an editor, a pull, an agent).
-        if !event::poll(std::time::Duration::from_secs(2))? {
+        if app.pending() {
+            // Read what the view waits for once the keys stop: holding ↓ in the log does
+            // not compare every commit passed.
+            if !event::poll(std::time::Duration::ZERO)? {
+                app.load();
+                continue;
+            }
+        } else if !event::poll(std::time::Duration::from_secs(2))? {
+            // Wake now and then to notice files changed on disk (an editor, a pull, an
+            // agent).
             app.files_changed();
             continue;
         }
@@ -123,10 +153,8 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
                     Err(e) => format!("error: {e:#}"),
                 };
             }
-            Action::Load => {
-                terminal.draw(|f| ui::draw(f, app))?;
-                app.load();
-            }
+            // Read at the top of the loop, after drawing.
+            Action::Load => {}
             Action::Edit(path, line, col) => {
                 set_mouse(false);
                 ratatui::restore();
@@ -251,140 +279,35 @@ mod tests {
         }
     }
 
-    /// <tyr-item id="c60fff07-985f-4d3d-946a-1184916f2cd5" type="unittest">
-    /// The log view: refused without version control and for an external item; the
-    /// focused item's commits with a row for uncommitted changes; switching to all items
-    /// with the items each commit changed; going to one of them; reading older commits
-    /// past the last row; the view as drawn.
-    /// <tyr-link type="verifies" target="0edd2537-b09a-4ef1-a304-ecf0f67f3f43"/>
-    /// </tyr-item>
-    #[test]
-    fn log_view() {
-        use super::log::{LogView, Subject};
-        let (d, mut app) = example();
-        let p = d.path().to_path_buf();
-        press(&mut app, KeyCode::Char('L'));
-        assert!(matches!(app.mode, Mode::Browse));
-        assert!(app.status.contains("no version control"), "{}", app.status);
-        if !git(&p, &["--version"]) {
-            eprintln!("git is not installed: skipped");
-            return;
+    /// Press a key with modifiers, and read what the view then waits for.
+    fn press_key(app: &mut App, k: KeyEvent) {
+        if app.handle_key(k) == Action::Load {
+            app.load();
         }
+    }
 
-        let file = p.join("requirements/system/brake.md");
-        let edit = |from: &str, to: &str| {
-            let text = std::fs::read_to_string(&file).unwrap();
-            assert!(text.contains(from));
-            std::fs::write(&file, text.replace(from, to)).unwrap();
-        };
-        let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
-        std::fs::write(p.join("tyr-model.yaml"), model + "vcs: git\n").unwrap();
-        assert!(git(&p, &["init", "-q"]));
-        assert!(git(&p, &["add", "-A"]));
-        assert!(git(&p, &["commit", "-qm", "First"]));
-        edit("when the driver presses", "as soon as the driver presses");
-        assert!(git(&p, &["commit", "-qam", "Second"]));
-        edit("as soon as the driver presses", "once the driver presses");
-        app.reload().unwrap();
+    /// The Log perspective's state, or why it is not shown.
+    fn hist(app: &App) -> &super::log::History {
+        app.history()
+            .unwrap_or_else(|| panic!("not in the Log perspective: {}", app.status))
+    }
 
-        // The focused item: uncommitted changes, then its commits, newest first.
-        press(&mut app, KeyCode::Char('L'));
-        let rows = |app: &App| -> Vec<String> {
-            let Mode::Log(v) = &app.mode else {
-                panic!("not in the log view: {}", app.status)
-            };
-            v.rows
-                .iter()
-                .map(|r| match &r.commit {
-                    Some(c) => format!("{} {}", c.summary, r.changed.len()),
-                    None => format!("uncommitted {}", r.changed.len()),
-                })
-                .collect()
-        };
-        assert_eq!(rows(&app), ["uncommitted 0", "Second 0", "First 0"]);
-        let s = screen(&app, 120, 30);
-        assert!(s.contains("Log of SYS-BRK-1"), "{s}");
-        assert!(
-            s.contains("Not committed yet") && s.contains("Second"),
-            "{s}"
-        );
-        press(&mut app, KeyCode::Down);
-        let s = screen(&app, 120, 30);
-        assert!(s.contains("author: tyr"), "{s}");
+    fn diff_of(app: &App) -> &super::diff::DiffView {
+        &hist(app).diff
+    }
 
-        // All items: each commit with the items it changed.
-        press(&mut app, KeyCode::Tab);
-        let all = rows(&app);
-        assert_eq!(all[..2], ["uncommitted 1", "Second 1"]);
-        assert!(
-            all[2].starts_with("First ") && all[2] != "First 1",
-            "{all:?}"
-        );
-        let s = screen(&app, 120, 30);
-        assert!(s.contains("Log: all items"), "{s}");
-        assert!(s.contains("modified  SYS-BRK-1"), "{s}");
-        // Help opens over the view and returns to it.
-        press(&mut app, KeyCode::Char('?'));
-        assert!(matches!(app.mode, Mode::Help));
-        press(&mut app, KeyCode::Char('x'));
-        assert!(matches!(app.mode, Mode::Log(_)));
-
-        // Into the first commit's items, to the second of them.
-        press(&mut app, KeyCode::End);
-        press(&mut app, KeyCode::Right);
-        press(&mut app, KeyCode::Down);
-        let Mode::Log(v) = &app.mode else { panic!() };
-        assert!(v.in_items);
-        let want = v.rows[v.selected].changed[1].item.id.clone();
-        press(&mut app, KeyCode::Enter);
-        assert!(matches!(app.mode, Mode::Browse));
-        assert_eq!(app.focused_id().as_deref(), Some(want.as_str()));
-
-        // A commit with one item: enter goes straight to it. Tab returns to the item.
-        app.focus_key_for_test("SW-BRK-1");
-        press(&mut app, KeyCode::Char('L'));
-        assert_eq!(rows(&app), ["First 0"]);
-        press(&mut app, KeyCode::Tab);
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Enter);
-        assert_eq!(focused_key(&app), "SYS-BRK-1");
-        press(&mut app, KeyCode::Char('L'));
-        press(&mut app, KeyCode::Esc);
-        assert!(matches!(app.mode, Mode::Browse));
-
-        // Older commits are read when moving past the last one read.
-        let mut v = LogView::new(Subject::Project, None);
-        v.limit = 1;
-        v.load(&app.ws, &[]).unwrap();
-        assert!(v.more);
-        assert_eq!(v.rows.len(), 2);
-        v.selected = 1;
-        assert!(v.step(1) && v.loading);
-        v.load(&app.ws, &[]).unwrap();
-        assert_eq!((v.rows.len(), v.selected, v.more), (3, 2, false));
-        assert!(!v.step(1));
-        assert!(!v.switch(), "no item to switch to");
-
-        // The log is limited to the tree's scope.
-        app.set_scope(&["requirements/software".to_string()])
-            .unwrap();
-        app.focus = None;
-        press(&mut app, KeyCode::Char('L'));
-        assert_eq!(rows(&app).len(), 1);
-        let s = screen(&app, 120, 30);
-        assert!(s.contains("Log: requirements/software/"), "{s}");
-        press(&mut app, KeyCode::Esc);
-
-        // An item of an external project has no history here.
-        app.set_scope(&[]).unwrap();
-        app.focus_key_for_test("CUS-BRK-1");
-        press(&mut app, KeyCode::Char('L'));
-        assert!(matches!(app.mode, Mode::Browse));
-        assert!(
-            app.status.contains("tyr/brake-customer-reqs"),
-            "{}",
-            app.status
-        );
+    /// The log's rows: the commit's summary, or `uncommitted`, and how many items each
+    /// changed.
+    fn log_rows(app: &App) -> Vec<String> {
+        hist(app)
+            .log
+            .rows
+            .iter()
+            .map(|r| match &r.commit {
+                Some(c) => format!("{} {}", c.summary, r.changed.len()),
+                None => format!("uncommitted {}", r.changed.len()),
+            })
+            .collect()
     }
 
     /// The example in a git repository: SYS-BRK-1 added in "First", its text and status
@@ -419,28 +342,225 @@ mod tests {
         Some((d, app))
     }
 
-    fn diff_of(app: &App) -> &super::diff::DiffView {
-        match &app.mode {
-            Mode::Diff(v) => v,
-            _ => panic!("not in the diff view: {}", app.status),
+    /// <tyr-item id="c60fff07-985f-4d3d-946a-1184916f2cd5" type="unittest">
+    /// The Log perspective: not there without version control; the focused item's
+    /// commits with a row for uncommitted changes, the selected commit over what it
+    /// changed; switching to all items, with the items each commit changed stacked in the
+    /// diff and listed in the commit pane, which scrolls the diff to one and goes to it;
+    /// reading older commits past the last row; the log of the tree's scope; the log of
+    /// all items for an external item; kept as it was when the perspective is left and
+    /// entered again; the panes as drawn, the log hidden with t.
+    /// <tyr-link type="verifies" target="0edd2537-b09a-4ef1-a304-ecf0f67f3f43"/>
+    /// </tyr-item>
+    #[test]
+    fn log_perspective() {
+        use super::app::Perspective;
+        use super::log::{LogView, Pane as LogPane, Subject};
+        let (_d, mut app) = example();
+        for k in ['L', '5', 'd'] {
+            press(&mut app, KeyCode::Char(k));
+            assert_eq!(app.perspective, Perspective::Browse);
+            assert!(
+                app.status.contains("needs version control"),
+                "{}",
+                app.status
+            );
         }
+        let s = screen(&app, 140, 30);
+        assert!(s.contains("3 Audit") && !s.contains("5 Log"), "{s}");
+        let Some((_d, mut app)) = with_history() else {
+            return;
+        };
+
+        // The focused item: uncommitted changes, then its commits, newest first.
+        press(&mut app, KeyCode::Char('L'));
+        assert_eq!(app.perspective, Perspective::Log);
+        assert_eq!(log_rows(&app), ["uncommitted 0", "Second 0", "First 0"]);
+        let s = screen(&app, 140, 36);
+        assert!(s.contains("4 Review (1)") && s.contains("5 Log"), "{s}");
+        assert!(
+            s.contains("Log of SYS-BRK-1") && s.contains("m: all items"),
+            "{s}"
+        );
+        assert!(
+            s.contains("Uncommitted changes") && s.contains("Second"),
+            "{s}"
+        );
+        assert!(s.contains("Diff: uncommitted changes"), "{s}");
+        assert!(
+            s.contains("the item did not change") || s.contains("1 item changed"),
+            "{s}"
+        );
+        // The commit pane is above the diff, beside the log.
+        let at = |s: &str, t: &str| {
+            s.lines()
+                .enumerate()
+                .find_map(|(y, l)| l.find(t).map(|x| (y, l[..x].chars().count())))
+                .unwrap_or_else(|| panic!("no {t}: {s}"))
+        };
+        let (log_y, log_x) = at(&s, "Log of");
+        let (commit_y, commit_x) = at(&s, "Uncommitted changes ─");
+        let (diff_y, diff_x) = at(&s, "Diff:");
+        assert!(
+            log_y == commit_y && commit_x > log_x && diff_y > commit_y,
+            "{s}"
+        );
+        assert_eq!(diff_x, commit_x, "{s}");
+        press(&mut app, KeyCode::Down);
+        let s = screen(&app, 140, 36);
+        assert!(
+            s.contains(" Commit ") && s.contains("Second") && s.contains("tyr"),
+            "{s}"
+        );
+        assert!(s.contains("Diff: commit "), "{s}");
+
+        // All items: each commit with the items it changed.
+        press(&mut app, KeyCode::Char('m'));
+        assert_eq!(hist(&app).log.subject, Subject::Project);
+        let all = log_rows(&app);
+        assert_eq!(all[..2], ["uncommitted 1", "Second 1"]);
+        assert!(
+            all[2].starts_with("First ") && all[2] != "First 1",
+            "{all:?}"
+        );
+        let s = screen(&app, 140, 36);
+        assert!(
+            s.contains("Log: all items") && s.contains("m: this item"),
+            "{s}"
+        );
+        assert!(s.contains("modified   SYS-BRK-1"), "{s}");
+        // Help opens over the perspective, its section first, and returns to it.
+        press(&mut app, KeyCode::Char('?'));
+        assert!(matches!(app.mode, Mode::Help));
+        let s = screen(&app, 140, 60);
+        assert!(s.contains("│Log (needs vcs"), "{s}");
+        press(&mut app, KeyCode::Char('x'));
+        assert_eq!(app.perspective, Perspective::Log);
+
+        // The first commit added several items: stacked in the diff, listed in the
+        // commit pane, which scrolls the diff to one of them and goes to it.
+        press(&mut app, KeyCode::End);
+        let n = diff_of(&app).result.as_ref().unwrap().items.len();
+        assert!(n > 2, "{n}");
+        let s = screen(&app, 140, 36);
+        assert!(s.contains(&format!("{n} items changed:")), "{s}");
+        let starts = super::diff::lines(diff_of(&app), diff_of(&app).seen.get().0).starts;
+        assert_eq!(starts.len(), n);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(hist(&app).pane, LogPane::Commit);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(hist(&app).item_sel, 2);
+        let max = diff_of(&app).seen.get().1;
+        assert_eq!(diff_of(&app).scroll, starts[2].min(max));
+        let want = diff_of(&app).result.as_ref().unwrap().items[2]
+            .item
+            .id
+            .clone();
+        // Keys of browsing that act on the hidden focused item do nothing here.
+        let focus = app.focus;
+        for k in [KeyCode::Char('/'), KeyCode::Char('a'), KeyCode::Backspace] {
+            press(&mut app, k);
+            assert!(matches!(app.mode, Mode::Browse), "{k:?}");
+            assert_eq!(app.focus, focus, "{k:?}");
+        }
+        // d: the selected item in its own log, the same commit compared.
+        let commit = diff_of(&app).versions.clone();
+        press(&mut app, KeyCode::Char('d'));
+        assert_eq!(hist(&app).log.subject, Subject::Item(want.clone()));
+        assert_eq!(diff_of(&app).versions, commit);
+        press(&mut app, KeyCode::Char('m'));
+        press(&mut app, KeyCode::End);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert_eq!(app.focused_id().as_deref(), Some(want.as_str()));
+
+        // The log is kept as it was when the perspective is entered again.
+        press(&mut app, KeyCode::Char('5'));
+        assert_eq!(hist(&app).log.subject, Subject::Project);
+        assert_eq!(hist(&app).log.selected, 2);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Browse);
+
+        // Another item: its own log; m and back.
+        app.focus_key_for_test("SW-BRK-1");
+        press(&mut app, KeyCode::Char('m'));
+        app.hist = None;
+        press(&mut app, KeyCode::Char('L'));
+        assert_eq!(log_rows(&app), ["First 0"]);
+        press(&mut app, KeyCode::Char('m'));
+        press(&mut app, KeyCode::Char('m'));
+        assert_eq!(log_rows(&app), ["First 0"]);
+        // Hidden log: the commit and diff take the width; t shows it again.
+        press(&mut app, KeyCode::Char('t'));
+        assert!(!app.tree.visible);
+        assert_eq!(hist(&app).pane, LogPane::Diff);
+        let s = screen(&app, 120, 30);
+        assert!(!s.contains("Log of") && s.contains("Diff: commit"), "{s}");
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Char('t'));
+        assert!(app.tree.visible);
+        press(&mut app, KeyCode::Char('q'));
+        assert_eq!(app.perspective, Perspective::Browse);
+
+        // Older commits are read when moving past the last one read.
+        let mut v = LogView::new(Subject::Project, None);
+        v.limit = 1;
+        v.load(&app.ws, &[]).unwrap();
+        assert!(v.more);
+        assert_eq!(v.rows.len(), 2);
+        v.selected = 1;
+        assert!(v.step(1) && v.loading);
+        v.load(&app.ws, &[]).unwrap();
+        assert_eq!((v.rows.len(), v.selected, v.more), (3, 2, false));
+        assert!(!v.step(1));
+        assert!(!v.switch(), "no item to switch to");
+
+        // The log is limited to the tree's scope.
+        app.set_scope(&["requirements/software".to_string()])
+            .unwrap();
+        app.focus = None;
+        app.hist = None;
+        press(&mut app, KeyCode::Char('L'));
+        assert_eq!(log_rows(&app).len(), 1);
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("Log: requirements/software/"), "{s}");
+        press(&mut app, KeyCode::Char('m'));
+        assert!(
+            app.status.contains("no item of this project"),
+            "{}",
+            app.status
+        );
+        press(&mut app, KeyCode::Esc);
+
+        // An item of an external project: the log of all items, saying why.
+        app.set_scope(&[]).unwrap();
+        app.focus_key_for_test("CUS-BRK-1");
+        app.hist = None;
+        press(&mut app, KeyCode::Char('L'));
+        assert_eq!(hist(&app).log.subject, Subject::Project);
+        assert!(
+            app.status.contains("tyr/brake-customer-reqs"),
+            "{}",
+            app.status
+        );
     }
 
     /// <tyr-item id="e4be3c11-ca66-49b5-9ace-75576d55e635" type="unittest">
-    /// The diff view: refused without version control and for an external item; the
-    /// focused item's uncommitted changes side by side, inline when narrow or chosen;
-    /// stepping to older and newer versions; the last commit for an item with no
-    /// uncommitted change; hiding parts, ignoring whitespace, jumping between changes;
-    /// help and back.
+    /// The diff in the Log perspective: refused for an external item; the focused item's
+    /// uncommitted changes side by side, inline when narrow or chosen; stepping to older
+    /// and newer versions from any pane; the last commit for an item with no uncommitted
+    /// change, with a note; hiding parts, ignoring whitespace, jumping between changes and
+    /// scrolling in the diff pane; help and back.
     /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
     /// </tyr-item>
     #[test]
-    fn diff_view() {
+    fn diff_in_log() {
+        use super::app::Perspective;
         use super::diff::Versions;
-        let (_d, mut app) = example();
-        press(&mut app, KeyCode::Char('d'));
-        assert!(matches!(app.mode, Mode::Browse));
-        assert!(app.status.contains("no version control"), "{}", app.status);
         let Some((_d, mut app)) = with_history() else {
             return;
         };
@@ -448,7 +568,8 @@ mod tests {
         // Uncommitted changes of the focused item, side by side on a wide screen.
         press(&mut app, KeyCode::Char('d'));
         assert_eq!(diff_of(&app).versions, Versions::WorkingTree);
-        let s = screen(&app, 160, 40);
+        assert_eq!(hist(&app).log.selected, 0);
+        let s = screen(&app, 180, 40);
         assert!(
             s.contains("Diff: uncommitted changes") && s.contains("side by side (s)"),
             "{s}"
@@ -459,12 +580,12 @@ mod tests {
         );
         let row = s
             .lines()
-            .find(|l| l.contains("as soon as the driver presses"))
+            .find(|l| l.contains("- The brake controller"))
             .unwrap_or_else(|| panic!("{s}"));
         let (left, right) = row.split_once(" │ ").unwrap();
-        assert!(left.contains("- The brake controller"), "{row}");
+        assert!(left.contains("as soon as"), "{row}");
         assert!(
-            right.contains("+ The brake controller") && right.contains("once the driver"),
+            right.contains("+ The brake controller") && right.contains("once the"),
             "{row}"
         );
         assert!(!s.contains("Fields"), "no field changed: {s}");
@@ -482,45 +603,48 @@ mod tests {
         assert_eq!(marked, ["as soon as", "once"]);
 
         // Inline when narrow, or when chosen.
-        let s = screen(&app, 80, 40);
-        // No column divider below the header (which has its own).
-        let body: String = s.lines().skip(1).collect::<Vec<_>>().join("\n");
-        assert!(s.contains("inline (s)") && !body.contains(" │ "), "{s}");
+        let s = screen(&app, 110, 40);
+        assert!(s.contains("inline (s)"), "{s}");
         assert!(
             s.contains("- The brake controller") && s.contains("+ The brake controller"),
             "{s}"
         );
-        screen(&app, 160, 40);
+        screen(&app, 180, 40);
         press(&mut app, KeyCode::Char('s'));
         assert_eq!(diff_of(&app).side_by_side, Some(false));
-        assert!(screen(&app, 160, 40).contains("inline (s)"));
+        assert!(screen(&app, 180, 40).contains("inline (s)"));
         press(&mut app, KeyCode::Char('s'));
-        assert!(screen(&app, 160, 40).contains("side by side (s)"));
+        assert!(screen(&app, 180, 40).contains("side by side (s)"));
 
         // Older versions: the second commit also changed a field; the first added it.
         press(&mut app, KeyCode::Char('<'));
         assert!(matches!(diff_of(&app).versions, Versions::Commit(_)));
-        let s = screen(&app, 160, 40);
+        assert_eq!(hist(&app).log.selected, 1);
+        let s = screen(&app, 180, 40);
         assert!(s.contains("Diff: commit ") && s.contains("Second"), "{s}");
         assert!(
             s.contains("Fields") && s.contains("~ status: approved → review"),
             "{s}"
         );
+        // f l t hide parts in the diff pane.
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(hist(&app).pane, super::log::Pane::Diff);
         press(&mut app, KeyCode::Char('f'));
-        let s = screen(&app, 160, 40);
+        let s = screen(&app, 180, 40);
         assert!(
             !s.contains("~ status") && s.contains("hidden: fields"),
             "{s}"
         );
         press(&mut app, KeyCode::Char('f'));
         press(&mut app, KeyCode::Char('<'));
-        let s = screen(&app, 160, 40);
+        let s = screen(&app, 180, 40);
         assert!(
             s.contains("added  SYS-BRK-1") && s.contains("+ satisfies → CUS-BRK-1"),
             "{s}"
         );
         assert!(s.contains("[tyr/brake-customer-reqs]"), "{s}");
-        press(&mut app, KeyCode::Left);
+        press(&mut app, KeyCode::Char('<'));
         assert!(app.status.contains("oldest"), "{}", app.status);
         press(&mut app, KeyCode::Char('>'));
         press(&mut app, KeyCode::Char('>'));
@@ -529,7 +653,7 @@ mod tests {
         assert!(app.status.contains("newest"), "{}", app.status);
 
         // Jump between changes and scroll, within what is drawn.
-        screen(&app, 160, 8);
+        screen(&app, 180, 12);
         assert!(diff_of(&app).seen.get().1 > 0);
         press(&mut app, KeyCode::Char('n'));
         let at = diff_of(&app).scroll;
@@ -547,16 +671,16 @@ mod tests {
         press(&mut app, KeyCode::Home);
         assert_eq!(diff_of(&app).scroll, 0);
 
-        // Whitespace is ignored on request; help opens over the view.
+        // Whitespace is ignored on request; help opens over the perspective.
         press(&mut app, KeyCode::Char('w'));
         assert!(diff_of(&app).ignore_whitespace);
-        assert!(screen(&app, 160, 40).contains("whitespace ignored"));
+        assert!(screen(&app, 180, 40).contains("whitespace ignored"));
         press(&mut app, KeyCode::Char('?'));
         assert!(matches!(app.mode, Mode::Help));
         press(&mut app, KeyCode::Char('x'));
-        assert!(matches!(app.mode, Mode::Diff(_)));
+        assert_eq!(app.perspective, Perspective::Log);
         press(&mut app, KeyCode::Esc);
-        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.perspective, Perspective::Browse);
 
         // No uncommitted change: the last commit that changed the item.
         app.focus_key_for_test("SW-BRK-1");
@@ -564,17 +688,19 @@ mod tests {
         let v = diff_of(&app);
         assert!(matches!(v.versions, Versions::Commit(_)));
         assert!(v.note.contains("no uncommitted changes"), "{}", v.note);
-        let s = screen(&app, 160, 40);
+        let s = screen(&app, 180, 40);
         assert!(s.contains("added  SW-BRK-1") && s.contains("First"), "{s}");
+        // The diff pane's choices stay for the next diff.
+        assert!(diff_of(&app).ignore_whitespace);
         // q goes back one level, as Esc does; it quits only from browsing.
         assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::None);
-        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.perspective, Perspective::Browse);
         assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
 
         // An item of another project is compared there.
         app.focus_key_for_test("CUS-BRK-1");
         press(&mut app, KeyCode::Char('d'));
-        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.perspective, Perspective::Browse);
         assert!(
             app.status.contains("tyr/brake-customer-reqs"),
             "{}",
@@ -583,49 +709,42 @@ mod tests {
     }
 
     /// <tyr-item id="832fe3dc-597e-467f-bb55-8b7b186710a0" type="unittest">
-    /// From the log view to the diff and back: a commit's change to the item, the
-    /// uncommitted changes, two marked versions with the older as base, a mark removed,
-    /// and in the log of all items the change a commit made to one of its items.
+    /// Choosing the versions in the log: the selected commit's change; a marked version
+    /// compared with the selected one, the older as base, as either moves; the mark moved
+    /// with J and K and shift+arrows; the mark removed with space and esc; marking in the
+    /// log of all items; a version that is not in the log (the Review's base, `tyr diff
+    /// --base`) kept as the old version; the Review's d opening the Log.
     /// <tyr-link type="verifies" target="495db402-f27f-4187-9e2b-09ca68984f35"/>
     /// </tyr-item>
     #[test]
-    fn log_selects_versions() {
-        use super::diff::Versions;
+    fn log_marks_versions() {
+        use super::app::Perspective;
+        use super::diff::{DiffView, Versions};
         use super::log::Subject;
+        let shift = |c| KeyEvent::new(c, KeyModifiers::SHIFT);
         let Some((_d, mut app)) = with_history() else {
             return;
         };
-        let log_of = |app: &App| match &app.mode {
-            Mode::Log(v) => v.clone(),
-            _ => panic!("not in the log view: {}", app.status),
-        };
         press(&mut app, KeyCode::Char('L'));
-        let log = log_of(&app);
+        let log = &hist(&app).log;
         assert_eq!(log.rows.len(), 3);
         let second = log.rev(1).unwrap();
         let first = log.rev(2).unwrap();
+        let versions = |app: &App| diff_of(app).versions.clone();
 
-        // Enter: the uncommitted changes, then one commit; esc returns to the log.
-        press(&mut app, KeyCode::Enter);
-        assert_eq!(diff_of(&app).versions, Versions::WorkingTree);
-        press(&mut app, KeyCode::Esc);
-        assert_eq!(log_of(&app).selected, 0);
+        // The selected commit's change.
         press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Char('d'));
-        assert_eq!(diff_of(&app).versions, Versions::Commit(second.clone()));
+        assert_eq!(versions(&app), Versions::Commit(second.clone()));
         assert!(screen(&app, 160, 40).contains("~ status: approved → review"));
-        press(&mut app, KeyCode::Esc);
-        assert_eq!(log_of(&app).selected, 1);
 
-        // Two marked versions, in either order: the older is the base.
+        // A mark: the marked and the selected versions, the older as base.
         press(&mut app, KeyCode::Char(' '));
-        assert_eq!(log_of(&app).mark, Some(1));
+        assert_eq!(hist(&app).log.mark, Some(1));
         assert!(app.status.contains("marked"), "{}", app.status);
         assert!(screen(&app, 160, 30).contains("● "));
         press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Char(' '));
         assert_eq!(
-            diff_of(&app).versions,
+            versions(&app),
             Versions::Range {
                 base: first.clone(),
                 head: Some(second.clone()),
@@ -633,22 +752,25 @@ mod tests {
         );
         let s = screen(&app, 160, 40);
         assert!(
-            s.contains("Diff: two versions") && s.contains("First"),
+            s.contains("Two versions") && s.contains("1 commit after the old version"),
             "{s}"
         );
         assert!(s.contains("~ status: approved → review"), "{s}");
-        press(&mut app, KeyCode::Char('<'));
-        assert!(app.status.contains("two chosen versions"), "{}", app.status);
-        press(&mut app, KeyCode::Esc);
-        assert_eq!(log_of(&app).mark, None);
-        // The first commit against the working tree.
-        press(&mut app, KeyCode::Char(' '));
         press(&mut app, KeyCode::Home);
-        press(&mut app, KeyCode::Char(' '));
         assert_eq!(
-            diff_of(&app).versions,
+            versions(&app),
             Versions::Range {
-                base: first,
+                base: second.clone(),
+                head: None,
+            }
+        );
+        // The mark moves too.
+        press_key(&mut app, shift(KeyCode::Down));
+        assert_eq!(hist(&app).log.mark, Some(2));
+        assert_eq!(
+            versions(&app),
+            Versions::Range {
+                base: first.clone(),
                 head: None,
             }
         );
@@ -657,31 +779,128 @@ mod tests {
             s.contains("working tree") && s.contains("once the driver"),
             "{s}"
         );
-        press(&mut app, KeyCode::Esc);
-        // Marking the marked row again removes the mark.
-        press(&mut app, KeyCode::Char(' '));
-        press(&mut app, KeyCode::Char(' '));
-        assert_eq!(log_of(&app).mark, None);
-        assert!(app.status.contains("mark removed"), "{}", app.status);
+        press(&mut app, KeyCode::Char('K'));
+        press(&mut app, KeyCode::Char('K'));
+        assert_eq!(hist(&app).log.mark, Some(0));
+        assert_eq!(
+            versions(&app),
+            Versions::WorkingTree,
+            "the mark on the selected row"
+        );
+        press(&mut app, KeyCode::Char('J'));
+        press(&mut app, KeyCode::Char('<'));
+        assert_eq!(versions(&app), Versions::Commit(second.clone()));
 
-        // All items: the change a commit made to one of its items.
-        press(&mut app, KeyCode::Tab);
-        assert_eq!(log_of(&app).subject, Subject::Project);
-        press(&mut app, KeyCode::Char(' '));
-        assert_eq!(log_of(&app).mark, None, "marking is for one item's log");
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Char('d'));
-        assert_eq!(diff_of(&app).versions, Versions::Commit(second));
-        assert!(screen(&app, 160, 40).contains("modified  SYS-BRK-1"));
+        // Esc removes the mark first; space on the marked row too.
+        assert!(footer(&app, 160, 30).contains("remove mark"));
         press(&mut app, KeyCode::Esc);
-        assert_eq!(log_of(&app).subject, Subject::Project);
-        // A commit with several items: one of them is chosen first.
+        assert_eq!(hist(&app).log.mark, None);
+        assert_eq!(app.perspective, Perspective::Log);
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(hist(&app).log.mark, None);
+        assert!(app.status.contains("mark removed"), "{}", app.status);
+        // J without a mark marks the next older row.
+        press(&mut app, KeyCode::Char('J'));
+        assert_eq!(hist(&app).log.mark, Some(2));
+
+        // All items: marking works there too, and switching removes the mark.
+        press(&mut app, KeyCode::Char('m'));
+        assert_eq!(hist(&app).log.subject, Subject::Project);
+        assert_eq!(hist(&app).log.mark, None);
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::End);
+        assert_eq!(
+            versions(&app),
+            Versions::Range {
+                base: first.clone(),
+                head: None,
+            }
+        );
+        assert!(screen(&app, 160, 40).contains("modified  SYS-BRK-1"));
+
+        // A version that is not in the log is kept as the old one, as the head moves.
+        let id = app.focused_id().unwrap();
+        let v = DiffView::new(
+            Some(id.clone()),
+            Versions::Range {
+                base: "HEAD~1".into(),
+                head: None,
+            },
+        );
+        press_open(&mut app, |app| {
+            app.open_history(Subject::Item(id.clone()), Some(id.clone()), v, true, false)
+        });
+        assert_eq!(hist(&app).log.pinned.as_deref(), Some("HEAD~1"));
+        assert_eq!(hist(&app).log.selected, 0);
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("the old version, HEAD~1, is not in this log"),
+            "{s}"
+        );
         press(&mut app, KeyCode::Down);
+        assert_eq!(
+            versions(&app),
+            Versions::Range {
+                base: "HEAD~1".into(),
+                head: Some(second.clone()),
+            }
+        );
+        // A version given when the Log opened: esc leaves at once.
+        assert!(footer(&app, 160, 30).contains("esc back"));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Browse);
+
+        // The Review's d: what changed in the item, in the Log.
+        press(&mut app, KeyCode::Char('4'));
+        assert_eq!(app.perspective, Perspective::Review);
         press(&mut app, KeyCode::Char('d'));
-        assert!(app.status.contains("select one"), "{}", app.status);
-        press(&mut app, KeyCode::Right);
-        press(&mut app, KeyCode::Char('d'));
-        assert!(screen(&app, 160, 40).contains("added  "));
+        assert_eq!(app.perspective, Perspective::Log);
+        assert_eq!(versions(&app), Versions::WorkingTree);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Review);
+
+        // Started with versions (`tyr diff ITEM --tui --commit`), they are selected.
+        app.perspective = Perspective::Browse;
+        let v = DiffView::new(Some(id.clone()), Versions::Commit(first[..8].to_string()));
+        assert!(begin(
+            &mut app,
+            Start::Log {
+                diff: Box::new(v),
+                match_rows: true,
+                explain: false,
+            }
+        ));
+        app.load();
+        assert_eq!(hist(&app).log.selected, 2);
+        assert_eq!(hist(&app).log.subject, Subject::Item(id.clone()));
+        // Without an item, all items with versions (`tyr diff --tui --base`).
+        let v = DiffView::new(
+            None,
+            Versions::Range {
+                base: first.clone(),
+                head: None,
+            },
+        );
+        assert!(begin(
+            &mut app,
+            Start::Log {
+                diff: Box::new(v),
+                match_rows: true,
+                explain: true,
+            }
+        ));
+        app.load();
+        assert_eq!(hist(&app).log.subject, Subject::Project);
+        assert_eq!(hist(&app).log.mark, Some(2));
+        assert!(hist(&app).error.is_none());
+    }
+
+    /// Run `open`, and read what the view then waits for.
+    fn press_open(app: &mut App, open: impl FnOnce(&mut App) -> Action) {
+        if open(app) == Action::Load {
+            app.load();
+        }
     }
 
     /// <tyr-item id="2b7c9e4c-f189-4ca0-834f-6a8443671851" type="unittest">
@@ -838,8 +1057,7 @@ mod tests {
 
         // The help opens on the view it was opened from.
         assert!(ui::help_text("Browse").starts_with("Browse\n"));
-        assert!(ui::help_text("Diff").starts_with("Diff (needs vcs"));
-        assert!(ui::help_text("History").starts_with("History"));
+        assert!(ui::help_text("Log").starts_with("Log (needs vcs"));
         app.pane = Pane::Tree;
         app.handle_key(key(KeyCode::Char('?')));
         assert!(screen(&app, 140, 60).contains("Help ─"));
@@ -868,9 +1086,9 @@ mod tests {
         assert!(foot.contains("L log") && foot.contains("d diff"), "{foot}");
         app.handle_key(key(KeyCode::Char('L')));
         app.load();
-        assert!(matches!(app.mode, Mode::Log(_)));
+        assert_eq!(app.perspective, super::app::Perspective::Log);
         assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::None);
-        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.perspective, super::app::Perspective::Browse);
     }
 
     /// The actions menu, or why it is not open.
@@ -1217,7 +1435,7 @@ mod tests {
     }
 
     /// <tyr-item id="96e09844-92fe-44e5-92a1-b08bd4748b64" type="unittest">
-    /// Perspectives and Audit: the header tabs and counts; 2 shows what check finds in
+    /// Perspectives and Audit: the header tabs and counts; 3 shows what check finds in
     /// groups with counts, the selection passing over headings and focusing each problem's
     /// item, enter going on to its links, 1 back to the tree; ✗ and ! beside items in the
     /// tree and the lists; the focused item's problems and the missing link in the pane of
@@ -1232,7 +1450,7 @@ mod tests {
         let (d, mut app) = broken();
         let head = screen(&app, 160, 30).lines().next().unwrap().to_string();
         assert!(
-            head.contains("1 Browse") && head.contains("2 Audit (2)"),
+            head.contains("1 Browse") && head.contains("3 Audit (2)"),
             "{head}"
         );
         assert!(head.contains("1 error") && head.contains("1 gap"), "{head}");
@@ -1249,7 +1467,7 @@ mod tests {
         assert!(!line(&s, "SYS-BRK-1 Brake on").contains('✗'), "{s}");
 
         // Audit: headings with counts; the selection starts on the first problem.
-        app.handle_key(key(KeyCode::Char('2')));
+        app.handle_key(key(KeyCode::Char('3')));
         assert_eq!(app.perspective, Perspective::Audit);
         assert_eq!(app.pane, Pane::Tree);
         let rows = app.audit.rows();
@@ -1296,7 +1514,7 @@ mod tests {
                 .lines()
                 .next()
                 .unwrap()
-                .contains("2 Audit (1)")
+                .contains("3 Audit (1)")
         );
         app.handle_key(key(KeyCode::Char('1')));
         assert_eq!(app.perspective, Perspective::Browse);
@@ -1311,13 +1529,13 @@ mod tests {
                 .unwrap()
                 .contains("✓ no problems")
         );
-        app.handle_key(key(KeyCode::Char('2')));
+        app.handle_key(key(KeyCode::Char('3')));
         assert!(app.status.contains("no problems"), "{}", app.status);
         assert!(screen(&app, 160, 30).contains("No problems."));
     }
 
     /// <tyr-item id="e57c656d-9b42-465f-a7e6-7f60de51afb5" type="unittest">
-    /// Review, only with version control: without it there is no tab and 3 says why;
+    /// Review, only with version control: without it there is no tab and 4 says why;
     /// with it the tab counts the changed items, the pane lists them and those to review
     /// again, the selection focuses each item, d shows its diff since the base, b picks
     /// another base from the log (the current one marked, filtered as typed) or lets one
@@ -1333,8 +1551,8 @@ mod tests {
         assert!(app.review.is_none());
         let s = screen(&app, 160, 30);
         assert!(!s.lines().next().unwrap().contains("Review"), "{s}");
-        assert!(!footer(&app, 200, 30).contains("3 review"));
-        app.handle_key(key(KeyCode::Char('3')));
+        assert!(!footer(&app, 200, 30).contains("4 review"));
+        app.handle_key(key(KeyCode::Char('4')));
         assert_eq!(app.perspective, Perspective::Browse);
         assert!(
             app.status.contains("needs version control"),
@@ -1347,9 +1565,9 @@ mod tests {
             return;
         };
         let head = screen(&app, 160, 30).lines().next().unwrap().to_string();
-        assert!(head.contains("3 Review (1)"), "{head}");
-        assert!(footer(&app, 200, 30).contains("3 review"));
-        app.handle_key(key(KeyCode::Char('3')));
+        assert!(head.contains("4 Review (1)"), "{head}");
+        assert!(footer(&app, 200, 30).contains("4 review"));
+        app.handle_key(key(KeyCode::Char('4')));
         assert_eq!(app.perspective, Perspective::Review);
         assert_eq!(focused_key(&app), "SYS-BRK-1");
         let s = screen(&app, 160, 30);
@@ -1457,7 +1675,7 @@ mod tests {
         assert!(git(p, &["init", "-q"]));
         let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
         let mut app = App::new(ws, None).unwrap();
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         assert!(screen(&app, 160, 30).contains("no commits yet"));
     }
 
@@ -1610,7 +1828,7 @@ mod tests {
         assert_ne!(focused_key(&app), "SYS-BRK-1");
         // A tab.
         screen(&app, 160, 30);
-        let tab = app.hits.borrow().tabs[1];
+        let tab = app.hits.borrow().tabs[2];
         assert_eq!(tab.1, Perspective::Audit);
         app.handle_mouse(click(tab.0.x + 1, tab.0.y));
         assert_eq!(app.perspective, Perspective::Audit);
@@ -1870,7 +2088,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.pane, Pane::Lists);
         let (_e, mut app) = broken();
-        app.handle_key(key(KeyCode::Char('2')));
+        app.handle_key(key(KeyCode::Char('3')));
         let sel = app.audit_sel;
         assert_eq!(focused_key(&app), "SYS-BRK-2");
         app.handle_key(key(KeyCode::Right));
@@ -2598,7 +2816,7 @@ mod tests {
     }
 
     /// <tyr-item id="b0839896-4bc6-4f31-a827-1370c8f735ee" type="unittest">
-    /// The Document perspective shares the focus: `4` opens the file of the item focused in
+    /// The Document perspective shares the focus: `2` opens the file of the item focused in
     /// Browse and scrolls it into view, selected, with its layout's fields in the margins
     /// and no tag; the item selected in the document is the focus in Browse (selected in
     /// the tree) and in Audit, and back in Document.
@@ -2609,7 +2827,7 @@ mod tests {
         use super::app::Perspective;
         let (d, mut app) = example();
         app.focus_key_for_test("SYS-BRK-2");
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('2'));
         assert_eq!(app.perspective, Perspective::Document);
         assert_eq!(app.pane, Pane::Doc);
         let s = screen(&app, 130, 16);
@@ -2629,17 +2847,17 @@ mod tests {
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         assert_eq!(app.tree.selected().and_then(|r| r.item()), app.focus);
         // Through Audit and back.
-        press(&mut app, KeyCode::Char('2'));
+        press(&mut app, KeyCode::Char('3'));
         assert_eq!(focus_key(&app), "SYS-BRK-1");
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('2'));
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Char('2'));
+        press(&mut app, KeyCode::Char('3'));
         assert_eq!(focus_key(&app), "SYS-BRK-2");
 
         // An item in another file opens that file.
         app.focus_key_for_test("SW-BRK-2");
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('2'));
         let s = screen(&app, 130, 30);
         assert!(s.contains("requirements/software/brake-sw.md"), "{s}");
         assert!(s.contains("SW-BRK-2 ▌"), "{s}");
@@ -2655,7 +2873,7 @@ mod tests {
         std::fs::write(&model, m).unwrap();
         let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
         let mut app = App::new(ws, Some("SW-BRK-2")).unwrap();
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('2'));
         let s = screen(&app, 130, 30);
         let it = app.ws.item_ref(app.focus.unwrap());
         assert!(s.contains(&format!("▌ id {} · key SW-BRK-2", it.id)), "{s}");
@@ -2673,7 +2891,7 @@ mod tests {
     fn document_navigation() {
         use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
         let (_d, mut app) = example();
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('2'));
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         let _ = screen(&app, 130, 30);
         press(&mut app, KeyCode::Down);
@@ -2788,7 +3006,7 @@ mod tests {
     #[test]
     fn document_items_only_and_item_pane() {
         let (_d, mut app) = example();
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('2'));
         let s = screen(&app, 200, 40);
         assert!(s.contains("This document holds"), "{s}");
         // Beside on a wide screen: fields and links.
@@ -3008,7 +3226,7 @@ mod tests {
         app.set_focus_ref(r, true);
         app.handle_key(key(KeyCode::Char('F')));
         assert_eq!(selected(&app), "CUS-BRK-1");
-        app.handle_key(key(KeyCode::Char('4')));
+        app.handle_key(key(KeyCode::Char('2')));
         app.handle_key(key(KeyCode::Char('1')));
         assert_eq!(selected(&app), "CUS-BRK-1");
         app.pane = super::app::Pane::Lists;
@@ -3054,7 +3272,7 @@ mod tests {
         // The outline of an external document: that project's files, named in its title.
         let r = app.ws.resolve_any("CUS-BRK-2").unwrap();
         app.set_focus_ref(r, true);
-        app.handle_key(key(KeyCode::Char('4')));
+        app.handle_key(key(KeyCode::Char('2')));
         let s = screen(&app, 160, 40);
         assert!(s.contains(&format!("Outline of ↗ {ext}")), "{s}");
         assert!(s.contains("requirements/customer.md"), "{s}");
@@ -3110,7 +3328,7 @@ mod tests {
         assert!(app.tree.rows.iter().all(|r| r.project().is_none()));
         assert_eq!(app.tree.rows[0].depth, 0);
         // P only says so, and leaves the view as it is.
-        app.handle_key(key(KeyCode::Char('2')));
+        app.handle_key(key(KeyCode::Char('3')));
         app.handle_key(key(KeyCode::Char('P')));
         assert_eq!(app.perspective, super::app::Perspective::Audit);
         assert!(

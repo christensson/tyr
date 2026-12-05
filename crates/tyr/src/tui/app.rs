@@ -15,7 +15,7 @@ use super::audit::{self, Audit};
 use super::diff::{DiffView, Versions};
 use super::document::{DocView, Laid, OutlineRow, Shown};
 use super::fuzzy;
-use super::log::{LogView, Subject};
+use super::log::{History, Subject};
 use super::review::Review;
 use super::tree::Tree;
 use tyr_core::api::create::CreateArgs;
@@ -26,9 +26,11 @@ use tyr_core::graph::{ItemRef, item_key};
 use tyr_core::model::{Direction, FieldKind};
 use tyr_core::query::Query;
 
-/// Why there is no Review, nor history.
+/// Why there is no Review.
 const NO_VCS: &str =
     "Review needs version control: add `vcs: git` to the model to compare versions";
+/// Why there is no log, nor diff.
+const NO_LOG: &str = "Log needs version control: add `vcs: git` to the model to see the history";
 
 /// The title of the base picker.
 const BASE_TITLE: &str = "Review the changes since";
@@ -51,12 +53,14 @@ pub enum Side {
 pub enum Perspective {
     /// The tree of all items.
     Browse,
+    /// One file read as a document, its items marked, with an outline.
+    Document,
     /// What `tyr check` finds: errors, gaps in coverage, warnings.
     Audit,
     /// What changed since a base version and what to look at again (with version control).
     Review,
-    /// One file read as a document, its items marked, with an outline.
-    Document,
+    /// The commits, the one selected and what changed (with version control).
+    Log,
 }
 
 /// A filter of the tree that a query cannot express.
@@ -255,10 +259,6 @@ pub enum Mode {
     Search(Picker),
     Wizard(Wizard),
     Filter(FilterPrompt),
-    /// The history of an item or of the project.
-    Log(LogView),
-    /// What changed in an item between two versions.
-    Diff(Box<DiffView>),
     /// The actions menu for the focused item.
     Actions(ActionsMenu),
     /// The quick filters of the tree, and the way to a query.
@@ -277,7 +277,8 @@ pub enum Action {
     Quit,
     /// Open the file in an editor at the line and column, then rescan.
     Edit(PathBuf, usize, usize),
-    /// Draw, then call [`App::load`]: something slow is about to be read.
+    /// Something slow is to be read: the event loop draws, then calls [`App::load`] once
+    /// no key is waiting.
     Load,
     /// Put the text on the terminal's clipboard.
     Copy(String),
@@ -304,6 +305,10 @@ pub struct Hits {
     pub doc: Option<(Rect, usize)>,
     /// The document's items, with their first and last row.
     pub doc_items: Vec<(ItemRef, usize, usize)>,
+    /// The Log perspective's commit pane items, and the index of the first one shown.
+    pub commit: Option<(Rect, usize)>,
+    /// The Log perspective's diff pane.
+    pub diff: Option<Rect>,
 }
 
 pub struct App {
@@ -363,6 +368,8 @@ pub struct App {
     under_help: Option<Mode>,
     /// The document the Document perspective shows.
     pub doc: Option<DocView>,
+    /// The log and diff of the Log perspective; kept when another perspective is shown.
+    pub hist: Option<History>,
 }
 
 /// The neighbours of item `r` in one direction, also across projects, sorted by link
@@ -439,6 +446,7 @@ impl App {
             help_scroll: 0,
             under_help: None,
             doc: None,
+            hist: None,
         };
         app.tree.rebuild(&app.ws);
         app.audit = Audit::compute(&app.ws);
@@ -589,6 +597,16 @@ impl App {
         if self.review.is_none() && self.perspective == Perspective::Review {
             self.perspective = Perspective::Browse;
         }
+        // The log and the diff are read again; without version control there are none.
+        if !self.has_vcs() {
+            self.hist = None;
+            if self.perspective == Perspective::Log {
+                self.perspective = Perspective::Browse;
+            }
+        } else if let Some(h) = &mut self.hist {
+            h.log.loading = true;
+            h.diff.loading = true;
+        }
         self.disk = self.disk_state();
         let rows = self.audit.rows();
         self.audit_sel = Self::problem_row(&rows, self.audit_sel, false).unwrap_or(0);
@@ -650,8 +668,6 @@ impl App {
                 }
                 Action::None
             }
-            Mode::Log(v) => self.log_key(v, key),
-            Mode::Diff(v) => self.diff_key(v, key),
             Mode::Actions(m) => self.actions_key(m, key),
             Mode::LinkPicker(mut p) => match key.code {
                 KeyCode::Esc => Action::None,
@@ -756,6 +772,11 @@ impl App {
         if self.perspective == Perspective::Document && self.document_key(key) {
             return Action::None;
         }
+        if self.perspective == Perspective::Log
+            && let Some(action) = self.log_key(key)
+        {
+            return action;
+        }
         if self.pane == Pane::Tree && self.tree.visible {
             let used = match self.perspective {
                 Perspective::Browse => self.tree_key(key),
@@ -765,6 +786,7 @@ impl App {
                     None => false,
                 },
                 Perspective::Document => self.outline_key(key),
+                Perspective::Log => false,
             };
             if used {
                 return Action::None;
@@ -842,24 +864,17 @@ impl App {
                 };
                 return Action::Mouse(self.mouse);
             }
-            KeyCode::Char('1') => self.set_perspective(Perspective::Browse),
-            KeyCode::Char('2') => self.set_perspective(Perspective::Audit),
-            KeyCode::Char('3') => self.set_perspective(Perspective::Review),
-            KeyCode::Char('4') => self.set_perspective(Perspective::Document),
-            KeyCode::Char('L') => return self.open_log(),
-            KeyCode::Char(' ') => self.open_actions(),
-            KeyCode::Char('d') => match self.focus {
-                Some(f) => {
-                    // An external item is refused when the comparison is read, by name.
-                    let s = self.ws.summary_ref(f);
-                    let item = match (f.is_local(), &s.project) {
-                        (false, Some(p)) => format!("{p}:{}", s.id),
-                        _ => s.id,
-                    };
-                    return self.comparing(DiffView::new(item, Versions::WorkingTree));
+            KeyCode::Char('1') => return self.set_perspective(Perspective::Browse),
+            KeyCode::Char('2') => return self.set_perspective(Perspective::Document),
+            KeyCode::Char('3') => return self.set_perspective(Perspective::Audit),
+            KeyCode::Char('4') => return self.set_perspective(Perspective::Review),
+            KeyCode::Char('5') | KeyCode::Char('L') => {
+                if self.perspective != Perspective::Log {
+                    return self.set_perspective(Perspective::Log);
                 }
-                None => self.status = "no item to compare".into(),
-            },
+            }
+            KeyCode::Char(' ') => self.open_actions(),
+            KeyCode::Char('d') => return self.open_diff(),
             KeyCode::Char('f') => self.open_filters(),
             KeyCode::Char('o') => self.toggle_obsolete(),
             KeyCode::Char('F') => {
@@ -889,25 +904,113 @@ impl App {
         Action::None
     }
 
-    /// Open the log of the focused item, or of the project when nothing is focused.
+    /// Open the Log perspective (`L`, `5`): the log of the focused item, or of all items
+    /// in the tree's scope when no item of this project is focused. A log already open
+    /// on the same item, or on all items, is shown as it was left.
     fn open_log(&mut self) -> Action {
+        if !self.has_vcs() {
+            self.status = NO_LOG.into();
+            return Action::None;
+        }
         let item = match self.focus {
             Some(f) if f.is_local() => Some(self.ws.item_ref(f).id.clone()),
             Some(f) => {
-                let sum = self.ws.summary_ref(f);
-                self.status = format!(
-                    "the history of an item of project {} is shown from that project",
-                    sum.project.unwrap_or_default()
-                );
-                return Action::None;
+                self.status = format!("{}: this is the log of all items here", self.elsewhere(f));
+                None
             }
             None => None,
         };
-        let subject = match &item {
-            Some(id) => Subject::Item(id.clone()),
-            None => Subject::Project,
+        let from = self.perspective;
+        if let Some(h) = &mut self.hist {
+            let same = match &h.log.subject {
+                Subject::Project => true,
+                Subject::Item(id) => item.as_ref() == Some(id),
+            };
+            if same {
+                if item.is_some() {
+                    h.log.item = item;
+                }
+                if from != Perspective::Log {
+                    h.from = from;
+                }
+                self.perspective = Perspective::Log;
+                self.tree.visible = true;
+                h.pane = super::log::Pane::Log;
+                return Action::None;
+            }
+        }
+        let subject = item.clone().map_or(Subject::Project, Subject::Item);
+        let diff = DiffView::new(item.clone(), Versions::WorkingTree);
+        self.open_history(subject, item, diff, false, false)
+    }
+
+    /// Show the Log perspective on `subject`, `diff` beside it. With `match_rows`, the
+    /// versions of `diff` are compared and selected in the log once it is read; else
+    /// what the newest row changed. With `explain`, an item with no uncommitted change
+    /// shows its last commit, with a note.
+    pub fn open_history(
+        &mut self,
+        subject: Subject,
+        item: Option<String>,
+        mut diff: DiffView,
+        match_rows: bool,
+        explain: bool,
+    ) -> Action {
+        diff.paths = self.scope_paths.clone();
+        diff.loading = true;
+        diff.result = None;
+        // The layout and parts chosen in the last log stay.
+        if let Some(old) = &self.hist {
+            diff.side_by_side = old.diff.side_by_side;
+            diff.show = old.diff.show;
+            diff.ignore_whitespace = old.diff.ignore_whitespace;
+        }
+        let from = match (&self.hist, self.perspective) {
+            (Some(h), Perspective::Log) => h.from,
+            (_, p) => p,
         };
-        self.reading(LogView::new(subject, item))
+        let mut h = History::new(subject, item, diff, from);
+        h.match_rows = match_rows;
+        h.explain = explain;
+        if !self.tree.visible {
+            h.pane = super::log::Pane::Diff;
+        }
+        self.hist = Some(h);
+        self.perspective = Perspective::Log;
+        if self.status.is_empty() {
+            self.status = "reading history…".into();
+        }
+        Action::Load
+    }
+
+    /// Where the history of external item `f` is: `CUS-1 is in project acme/x: run tyr
+    /// log CUS-1 there`.
+    fn elsewhere(&self, f: ItemRef) -> String {
+        let sum = self.ws.summary_ref(f);
+        let name = sum.key.unwrap_or(sum.short_id);
+        format!(
+            "{name} is in project {}: run `tyr log {name}` there for its history",
+            sum.project.unwrap_or_default()
+        )
+    }
+
+    /// The diff of the focused item (`d`): its uncommitted changes, else its last commit.
+    fn open_diff(&mut self) -> Action {
+        let Some(f) = self.focus else {
+            self.status = "no item to compare".into();
+            return Action::None;
+        };
+        if !self.has_vcs() {
+            self.status = NO_LOG.into();
+            return Action::None;
+        }
+        if !f.is_local() {
+            self.status = self.elsewhere(f);
+            return Action::None;
+        }
+        let id = self.ws.item_ref(f).id.clone();
+        let diff = DiffView::new(Some(id.clone()), Versions::WorkingTree);
+        self.open_history(Subject::Item(id.clone()), Some(id), diff, true, true)
     }
 
     #[cfg(test)]
@@ -929,38 +1032,38 @@ impl App {
             if self.pane == Pane::Tree {
                 self.pane = Pane::Lists;
             }
+            // Without the log, the keys act on the diff.
+            if let Some(h) = &mut self.hist
+                && h.pane == super::log::Pane::Log
+            {
+                h.pane = super::log::Pane::Diff;
+            }
         }
         if width < 80 {
             self.split = Split::Vertical;
         }
     }
 
-    /// The log view, when it is shown (also under the help).
-    pub fn log_view(&self) -> Option<&LogView> {
-        match (&self.mode, &self.under_help) {
-            (Mode::Log(v), _) | (Mode::Help, Some(Mode::Log(v))) => Some(v),
-            _ => None,
-        }
+    /// The state of the Log perspective, when it is shown.
+    pub fn history(&self) -> Option<&History> {
+        self.hist
+            .as_ref()
+            .filter(|_| self.perspective == Perspective::Log)
     }
 
-    /// Show `v` and have its history read after the next draw.
-    fn reading(&mut self, v: LogView) -> Action {
-        self.status = "reading history…".into();
-        self.mode = Mode::Log(v);
-        Action::Load
+    /// Whether something slow is still to be read (see [`App::load`]).
+    pub fn pending(&self) -> bool {
+        self.history().is_some_and(History::pending)
+            || matches!(&self.mode, Mode::BasePicker(p) if p.options.is_empty())
     }
 
-    /// Read what the current view waits for. On failure the view closes with the reason.
+    /// Read what the current view waits for. A log that cannot be read closes with the
+    /// reason; a comparison that fails says why in the diff pane.
     pub fn load(&mut self) {
-        match &mut self.mode {
-            Mode::Log(v) if v.loading => match v.load(&self.ws, &self.scope_paths) {
-                Ok(()) => self.status.clear(),
-                Err(e) => {
-                    self.status = e.message;
-                    self.mode = Mode::Browse;
-                }
-            },
-            Mode::BasePicker(p) if p.options.is_empty() => match self.base_options() {
+        if let Mode::BasePicker(p) = &self.mode
+            && p.options.is_empty()
+        {
+            match self.base_options() {
                 Ok(picker) => {
                     self.status.clear();
                     self.mode = Mode::BasePicker(picker);
@@ -970,238 +1073,325 @@ impl App {
                         format!("cannot read the history ({}): type a version", e.message);
                     self.type_base();
                 }
-            },
-            Mode::Diff(v) if v.loading => match v.load(&self.ws) {
-                Ok(()) => self.status.clear(),
+            }
+        }
+        if self.perspective != Perspective::Log {
+            return;
+        }
+        let Some(h) = &mut self.hist else {
+            return;
+        };
+        if h.log.loading {
+            let first = h.log.rows.is_empty();
+            match h.log.load(&self.ws, &self.scope_paths) {
+                Ok(()) => {
+                    if self.status == "reading history…" {
+                        self.status.clear();
+                    }
+                    if first {
+                        h.settle();
+                    } else {
+                        h.follow();
+                    }
+                }
                 Err(e) => {
                     self.status = e.message;
-                    // Back to where the diff was opened from.
-                    self.mode = match v.back.take() {
-                        Some(log) => Mode::Log(*log),
-                        None => Mode::Browse,
-                    };
+                    let from = h.from;
+                    self.hist = None;
+                    self.set_perspective(from);
+                    return;
                 }
-            },
-            _ => {}
+            }
+        }
+        if h.diff.loading {
+            match h.diff.load(&self.ws) {
+                Ok(()) => h.error = None,
+                Err(e) => {
+                    h.diff.note = e.message.clone();
+                    h.error = Some(e.message.clone());
+                    self.status = e.message;
+                }
+            }
         }
     }
 
-    /// The diff view, when it is shown (also under the help).
-    pub fn diff_view(&self) -> Option<&DiffView> {
-        match (&self.mode, &self.under_help) {
-            (Mode::Diff(v), _) | (Mode::Help, Some(Mode::Diff(v))) => Some(v),
+    /// Move the log's selection by `by` rows (positive: older) and compare what it now
+    /// says. With `tell`, say so when there is no row further that way.
+    fn move_head(&mut self, by: isize, tell: bool) -> Action {
+        let Some(h) = &mut self.hist else {
+            return Action::None;
+        };
+        let before = h.log.selected;
+        if h.log.step(by) {
+            return Action::Load;
+        }
+        if tell && h.log.selected == before {
+            self.status = if by > 0 {
+                "this is the oldest version in the log"
+            } else {
+                "this is the newest version in the log"
+            }
+            .into();
+        }
+        h.follow();
+        if h.pending() {
+            Action::Load
+        } else {
+            Action::None
+        }
+    }
+
+    /// Keys of the Log perspective: `None` for keys it leaves to browsing.
+    fn log_key(&mut self, key: KeyEvent) -> Option<Action> {
+        use super::log::Pane as LogPane;
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let visible = self.tree.visible;
+        let h = self.hist.as_mut()?;
+        let page = 10;
+        // Keys of every pane.
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                if h.esc_clears() && h.log.clear_mark() {
+                    h.follow();
+                    self.status = "mark removed".into();
+                    return Some(Action::Load);
+                }
+                let from = h.from;
+                return Some(self.set_perspective(from));
+            }
+            KeyCode::Char('<') | KeyCode::Char(',') => return Some(self.move_head(1, true)),
+            KeyCode::Char('>') | KeyCode::Char('.') => return Some(self.move_head(-1, true)),
+            KeyCode::Char('J') | KeyCode::Char('K') => {
+                h.mark_given = false;
+                h.log.move_mark(if key.code == KeyCode::Char('J') {
+                    1
+                } else {
+                    -1
+                });
+                h.follow();
+                return Some(Action::Load);
+            }
+            KeyCode::Down | KeyCode::Up if shift => {
+                h.mark_given = false;
+                h.log
+                    .move_mark(if key.code == KeyCode::Down { 1 } else { -1 });
+                h.follow();
+                return Some(Action::Load);
+            }
+            KeyCode::Char('m') => {
+                if !h.log.switch() {
+                    self.status =
+                        "no item of this project is focused: this is the log of all items".into();
+                    return Some(Action::None);
+                }
+                h.diff.item = match &h.log.subject {
+                    Subject::Item(id) => Some(id.clone()),
+                    Subject::Project => None,
+                };
+                h.diff.result = None;
+                h.diff.note.clear();
+                self.status = "reading history…".into();
+                return Some(Action::Load);
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                let mut order = vec![LogPane::Commit, LogPane::Diff];
+                if visible {
+                    order.insert(0, LogPane::Log);
+                }
+                let at = order.iter().position(|p| *p == h.pane).unwrap_or(0);
+                let n = order.len();
+                let next = if key.code == KeyCode::Tab {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                };
+                h.pane = order[next];
+                return Some(Action::None);
+            }
+            KeyCode::Char('t') if h.pane != LogPane::Diff => {
+                self.tree.visible = !visible;
+                h.pane = match (visible, h.pane) {
+                    (true, LogPane::Log) => LogPane::Diff,
+                    (true, pane) => pane,
+                    (false, _) => LogPane::Log,
+                };
+                return Some(Action::None);
+            }
+            KeyCode::Char('s') => {
+                let side = !h.diff.is_side_by_side(h.diff.seen.get().0);
+                h.diff.side_by_side = Some(side);
+                h.diff.scroll = 0;
+                self.status = if side { "side by side" } else { "inline" }.into();
+                return Some(Action::None);
+            }
+            KeyCode::Char('w') => {
+                h.diff.ignore_whitespace = !h.diff.ignore_whitespace;
+                h.diff.loading = true;
+                return Some(Action::Load);
+            }
+            // In the log of all items: the item selected in the commit pane, in its own log
+            // with the same versions.
+            KeyCode::Char('d') => {
+                let item = (h.log.subject == Subject::Project)
+                    .then(|| h.diff.result.as_ref()?.items.get(h.item_sel))
+                    .flatten()
+                    .map(|d| d.item.id.clone());
+                let Some(id) = item else {
+                    self.status = match h.log.subject {
+                        Subject::Item(_) => "this is the item's diff already",
+                        Subject::Project => "select an item in the commit pane first (tab)",
+                    }
+                    .into();
+                    return Some(Action::None);
+                };
+                let mut diff = h.diff.clone();
+                diff.item = Some(id.clone());
+                return Some(self.open_history(
+                    Subject::Item(id.clone()),
+                    Some(id),
+                    diff,
+                    true,
+                    false,
+                ));
+            }
+            KeyCode::Char('n') => {
+                if !h.diff.jump(true) {
+                    self.status = "no change further down".into();
+                }
+                return Some(Action::None);
+            }
+            KeyCode::Char('p') => {
+                if !h.diff.jump(false) {
+                    self.status = "no change further up".into();
+                }
+                return Some(Action::None);
+            }
+            _ => {}
+        }
+        match h.pane {
+            LogPane::Log => match key.code {
+                KeyCode::Up | KeyCode::Char('k') => return Some(self.move_head(-1, false)),
+                KeyCode::Down | KeyCode::Char('j') => return Some(self.move_head(1, false)),
+                KeyCode::PageUp => return Some(self.move_head(-page, false)),
+                KeyCode::PageDown => {
+                    // Never past the commits read: the next step down reads more.
+                    let last = h.log.rows.len().saturating_sub(1);
+                    let by = (last.saturating_sub(h.log.selected) as isize).min(page);
+                    return Some(self.move_head(by, false));
+                }
+                KeyCode::Home | KeyCode::Char('g') => {
+                    let by = -(h.log.selected as isize);
+                    return Some(self.move_head(by, false));
+                }
+                KeyCode::End | KeyCode::Char('G') => {
+                    let last = h.log.rows.len().saturating_sub(1);
+                    let by = last.saturating_sub(h.log.selected) as isize;
+                    return Some(self.move_head(by, false));
+                }
+                KeyCode::Char(' ') => {
+                    h.mark_given = false;
+                    self.status = if h.log.toggle_mark() {
+                        "marked: move ↑↓ to compare it with another version"
+                    } else {
+                        "mark removed"
+                    }
+                    .into();
+                    h.follow();
+                    return Some(Action::Load);
+                }
+                KeyCode::Enter => h.pane = LogPane::Diff,
+                _ => {}
+            },
+            LogPane::Commit => {
+                let n = h.diff.result.as_ref().map_or(0, |r| r.items.len());
+                let to = match key.code {
+                    KeyCode::Up | KeyCode::Char('k') => Some(h.item_sel.saturating_sub(1)),
+                    KeyCode::Down | KeyCode::Char('j') => Some(h.item_sel + 1),
+                    KeyCode::PageUp => Some(h.item_sel.saturating_sub(page as usize)),
+                    KeyCode::PageDown => Some(h.item_sel + page as usize),
+                    KeyCode::Home | KeyCode::Char('g') => Some(0),
+                    KeyCode::End | KeyCode::Char('G') => Some(usize::MAX),
+                    _ => None,
+                };
+                if let Some(to) = to {
+                    h.item_sel = to.min(n.saturating_sub(1));
+                    h.diff.scroll_to_item(h.item_sel);
+                    return Some(Action::None);
+                }
+                if key.code == KeyCode::Enter {
+                    return Some(self.go_to_compared());
+                }
+            }
+            LogPane::Diff => match key.code {
+                KeyCode::Up | KeyCode::Char('k') => h.diff.scroll_by(-1),
+                KeyCode::Down | KeyCode::Char('j') => h.diff.scroll_by(1),
+                KeyCode::PageUp => h.diff.scroll_by(-page as i32),
+                KeyCode::PageDown | KeyCode::Char(' ') => h.diff.scroll_by(page as i32),
+                KeyCode::Home | KeyCode::Char('g') => h.diff.scroll = 0,
+                KeyCode::End | KeyCode::Char('G') => h.diff.scroll_by(i32::from(u16::MAX)),
+                KeyCode::Char('f') => h.diff.show.fields = !h.diff.show.fields,
+                KeyCode::Char('l') => h.diff.show.links = !h.diff.show.links,
+                KeyCode::Char('t') => h.diff.show.text = !h.diff.show.text,
+                _ => {}
+            },
+        }
+        // Keys of browsing that act on the focused item, move it, or change the tree do
+        // nothing here: neither is shown.
+        match key.code {
+            KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Enter
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+            | KeyCode::Backspace
+            | KeyCode::Char(
+                'h' | 'j' | 'k' | 'l' | 'g' | 'G' | ' ' | 'f' | 'F' | '/' | 'a' | 'c' | 'e' | 'u'
+                | 'v' | 'o' | 'P',
+            ) => Some(Action::None),
             _ => None,
         }
     }
 
-    /// Show `v` and have it compared after the next draw.
-    pub fn comparing(&mut self, mut v: DiffView) -> Action {
-        v.loading = true;
-        self.status = "comparing…".into();
-        self.mode = Mode::Diff(Box::new(v));
-        Action::Load
-    }
-
-    /// Open the log of all items in the tree's scope (`tyr diff PATH… --tui`).
-    pub fn open_project_log(&mut self) -> Action {
-        let item = self
-            .focus
-            .filter(|f| f.is_local())
-            .map(|f| self.ws.item_ref(f).id.clone());
-        self.reading(LogView::new(Subject::Project, item))
-    }
-
-    fn diff_key(&mut self, mut v: Box<DiffView>, key: KeyEvent) -> Action {
-        self.status.clear();
-        let page = 10;
-        match key.code {
-            // Back to where the diff was opened from; `q` quits only from browsing.
-            KeyCode::Esc | KeyCode::Char('q') => {
-                if let Some(log) = v.back.take() {
-                    self.mode = Mode::Log(*log);
-                }
-                return Action::None;
+    /// Go to the item selected in the commit pane, in the Browse perspective.
+    fn go_to_compared(&mut self) -> Action {
+        let Some(h) = &self.hist else {
+            return Action::None;
+        };
+        let Some(d) = h.diff.result.as_ref().and_then(|r| r.items.get(h.item_sel)) else {
+            self.status = "no item to go to".into();
+            return Action::None;
+        };
+        let (id, name) = (
+            d.item.id.clone(),
+            d.item
+                .key
+                .clone()
+                .unwrap_or_else(|| d.item.short_id.clone()),
+        );
+        match self.by_id(&id) {
+            Some(r) => {
+                self.set_focus_ref(r, true);
+                self.set_perspective(Perspective::Browse)
             }
-            KeyCode::Char('?') => {
-                self.under_help = Some(Mode::Diff(v));
-                self.mode = Mode::Help;
-                return Action::None;
+            None => {
+                self.status = format!("{name} is not in the project any more");
+                Action::None
             }
-            KeyCode::Up | KeyCode::Char('k') => v.scroll_by(-1),
-            KeyCode::Down | KeyCode::Char('j') => v.scroll_by(1),
-            KeyCode::PageUp => v.scroll_by(-page),
-            KeyCode::PageDown | KeyCode::Char(' ') => v.scroll_by(page),
-            KeyCode::Home | KeyCode::Char('g') => v.scroll = 0,
-            KeyCode::End | KeyCode::Char('G') => v.scroll_by(i32::from(u16::MAX)),
-            KeyCode::Char('n') => {
-                if !v.jump(true) {
-                    self.status = "no change further down".into();
-                }
-            }
-            KeyCode::Char('p') => {
-                if !v.jump(false) {
-                    self.status = "no change further up".into();
-                }
-            }
-            KeyCode::Char('s') => {
-                let side = !v.is_side_by_side(v.seen.get().0);
-                v.side_by_side = Some(side);
-                v.scroll = 0;
-                self.status = if side { "side by side" } else { "inline" }.into();
-            }
-            KeyCode::Char('w') => {
-                v.ignore_whitespace = !v.ignore_whitespace;
-                return self.comparing(*v);
-            }
-            KeyCode::Char('f') => v.show.fields = !v.show.fields,
-            KeyCode::Char('l') => v.show.links = !v.show.links,
-            KeyCode::Char('t') => v.show.text = !v.show.text,
-            KeyCode::Char('<')
-            | KeyCode::Char(',')
-            | KeyCode::Left
-            | KeyCode::Char('>')
-            | KeyCode::Char('.')
-            | KeyCode::Right => {
-                let older = matches!(
-                    key.code,
-                    KeyCode::Char('<') | KeyCode::Char(',') | KeyCode::Left
-                );
-                match v.step(&self.ws, older) {
-                    Ok(None) => return self.comparing(*v),
-                    Ok(Some(why)) => self.status = why,
-                    Err(e) => self.status = e.message,
-                }
-            }
-            _ => {}
         }
-        self.mode = Mode::Diff(v);
-        Action::None
-    }
-
-    fn log_key(&mut self, mut v: LogView, key: KeyEvent) -> Action {
-        self.status.clear();
-        match key.code {
-            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') if v.in_items => v.in_items = false,
-            // Back to browsing.
-            KeyCode::Esc | KeyCode::Char('q') => return Action::None,
-            KeyCode::Char('?') => {
-                self.under_help = Some(Mode::Log(v));
-                self.mode = Mode::Help;
-                return Action::None;
-            }
-            KeyCode::Tab | KeyCode::BackTab => {
-                if v.switch() {
-                    return self.reading(v);
-                }
-                self.status = "no item is focused: this is the log of all items".into();
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                v.step(-1);
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                if v.step(1) {
-                    return self.reading(v);
-                }
-            }
-            KeyCode::PageUp => {
-                v.step(-10);
-            }
-            KeyCode::PageDown => {
-                // Never past the commits read: the next step down reads more.
-                let last = v.rows.len().saturating_sub(1);
-                if v.in_items || v.selected + 10 <= last {
-                    v.step(10);
-                } else {
-                    v.selected = last;
-                    v.item_sel = 0;
-                }
-            }
-            KeyCode::Home | KeyCode::Char('g') => {
-                v.step(isize::MIN / 2);
-            }
-            KeyCode::End | KeyCode::Char('G') => {
-                if v.in_items {
-                    v.step(isize::MAX / 2);
-                } else {
-                    v.selected = v.rows.len().saturating_sub(1);
-                    v.item_sel = 0;
-                }
-            }
-            // The focused item's log: a commit's change, or two marked versions.
-            KeyCode::Enter | KeyCode::Char('d') if matches!(v.subject, Subject::Item(_)) => {
-                if let (Subject::Item(id), Some(row)) = (&v.subject, v.current()) {
-                    let versions = match &row.commit {
-                        Some(c) => Versions::Commit(c.id.clone()),
-                        None => Versions::WorkingTree,
-                    };
-                    let mut d = DiffView::new(id.clone(), versions);
-                    d.back = Some(Box::new(v));
-                    return self.comparing(d);
-                }
-            }
-            KeyCode::Char(' ') if matches!(v.subject, Subject::Item(_)) => {
-                if let Some((base, head)) = v.mark_or_pair() {
-                    let Subject::Item(id) = &v.subject else {
-                        unreachable!("checked by the guard")
-                    };
-                    let mut d = DiffView::new(id.clone(), Versions::Range { base, head });
-                    d.back = Some(Box::new(v));
-                    return self.comparing(d);
-                }
-                self.status = match v.mark {
-                    Some(_) => "marked: press space on another version to compare the two",
-                    None => "mark removed",
-                }
-                .into();
-            }
-            // All items: what the commit changed in the selected item.
-            KeyCode::Char('d') => {
-                let n = v.current().map_or(0, |r| r.changed.len());
-                if n > 0 && (v.in_items || n == 1) {
-                    let row = &v.rows[v.selected];
-                    let item = row.changed[v.item_sel.min(n - 1)].item.id.clone();
-                    let versions = match &row.commit {
-                        Some(c) => Versions::Commit(c.id.clone()),
-                        None => Versions::WorkingTree,
-                    };
-                    let mut d = DiffView::new(item, versions);
-                    d.back = Some(Box::new(v));
-                    return self.comparing(d);
-                }
-                self.status = "select one of the commit's items first (→)".into();
-            }
-            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
-                let n = v.current().map_or(0, |r| r.changed.len());
-                let go = key.code == KeyCode::Enter && (v.in_items || n == 1);
-                if go {
-                    let c = &v.rows[v.selected].changed[v.item_sel.min(n - 1)];
-                    match self.by_id(&c.item.id) {
-                        Some(r) => {
-                            self.set_focus_ref(r, true);
-                            return Action::None;
-                        }
-                        None => {
-                            self.status = format!(
-                                "{} is not in the project any more",
-                                c.item.key.as_deref().unwrap_or(&c.item.short_id)
-                            )
-                        }
-                    }
-                } else if n > 0 {
-                    v.in_items = true;
-                }
-            }
-            _ => {}
-        }
-        self.mode = Mode::Log(v);
-        Action::None
     }
 
     /// Show `p` in the left pane, and make it the active pane.
-    pub fn set_perspective(&mut self, p: Perspective) {
+    pub fn set_perspective(&mut self, p: Perspective) -> Action {
         if p == Perspective::Review && self.review.is_none() {
             self.status = NO_VCS.into();
-            return;
+            return Action::None;
+        }
+        if p == Perspective::Log {
+            return self.open_log();
         }
         self.perspective = p;
         self.tree.visible = true;
@@ -1237,7 +1427,9 @@ impl App {
                 self.audit_sel = Self::problem_row(&rows, self.audit_sel, true).unwrap_or(0);
                 self.follow_audit();
             }
+            Perspective::Log => {}
         }
+        Action::None
     }
 
     /// Keys of the Audit pane. Returns false for keys it does not use.
@@ -1309,8 +1501,15 @@ impl App {
                     },
                     None => Versions::WorkingTree,
                 };
-                let v = DiffView::new(item.id.clone(), versions);
-                return Some(self.comparing(v));
+                let id = item.id.clone();
+                let v = DiffView::new(Some(id.clone()), versions);
+                return Some(self.open_history(
+                    Subject::Item(id.clone()),
+                    Some(id),
+                    v,
+                    true,
+                    false,
+                ));
             }
             // Compare with another version.
             // Pick the version to compare with from the log.
@@ -1547,11 +1746,26 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.status.clear();
                 if let Some((_, p)) = hits.tabs.iter().find(|(r, _)| r.contains(at)) {
-                    self.set_perspective(*p);
+                    if *p != self.perspective {
+                        return self.set_perspective(*p);
+                    }
                 } else if let Some((_, url)) = hits.links.iter().find(|(r, _)| r.contains(at)) {
                     return Action::Open(url.clone());
                 } else if let Some(row) = row_in(hits.doc) {
                     self.click_doc(row, &hits.doc_items);
+                } else if let Some(row) = row_in(hits.commit) {
+                    if let Some(h) = &mut self.hist {
+                        h.pane = super::log::Pane::Commit;
+                        let n = h.diff.result.as_ref().map_or(0, |r| r.items.len());
+                        if row < n {
+                            h.item_sel = row;
+                            h.diff.scroll_to_item(row);
+                        }
+                    }
+                } else if hits.diff.is_some_and(|r| r.contains(at)) {
+                    if let Some(h) = &mut self.hist {
+                        h.pane = super::log::Pane::Diff;
+                    }
                 } else if let Some(row) = row_in(hits.left) {
                     self.click_left(row);
                 } else if let Some(row) = row_in(hits.up) {
@@ -1562,6 +1776,28 @@ impl App {
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let up = ev.kind == MouseEventKind::ScrollUp;
+                if self.perspective == Perspective::Log
+                    && let Some(h) = &mut self.hist
+                {
+                    use super::log::Pane as LogPane;
+                    let over = |r: Option<(Rect, usize)>| r.is_some_and(|(r, _)| r.contains(at));
+                    let pane = if hits.diff.is_some_and(|r| r.contains(at)) {
+                        LogPane::Diff
+                    } else if over(hits.commit) {
+                        LogPane::Commit
+                    } else if over(hits.left) {
+                        LogPane::Log
+                    } else {
+                        return Action::None;
+                    };
+                    h.pane = pane;
+                    if pane == LogPane::Diff {
+                        h.diff.scroll_by(if up { -3 } else { 3 });
+                        return Action::None;
+                    }
+                    let k = if up { KeyCode::Up } else { KeyCode::Down };
+                    return self.browse_key(KeyEvent::new(k, KeyModifiers::NONE));
+                }
                 if hits.doc.is_some_and(|(r, _)| r.contains(at)) {
                     self.scroll_doc(if up { -3 } else { 3 });
                     return Action::None;
@@ -1942,6 +2178,15 @@ impl App {
             Perspective::Document => {
                 if row < self.outline().len() {
                     self.outline_select(row, true);
+                }
+            }
+            Perspective::Log => {
+                if let Some(h) = &mut self.hist
+                    && row < h.log.rows.len()
+                {
+                    h.pane = super::log::Pane::Log;
+                    h.log.selected = row;
+                    h.follow();
                 }
             }
         }

@@ -48,7 +48,7 @@ The TUI shall add links from the focused item and create child and sibling items
 
 ### Set a multi-valued field in the TUI
 
-Setting a multiple enum field in the TUI, and giving one when an item is created, shall open a checklist of its values with the current ones ticked: space ticks or clears the selected value, typing filters, enter sets the ticked values and esc cancels. A multiple pattern or string field shall open the text prompt filled with its values separated by commas. The diff view shall show a multiple field's change as the values gained and lost.
+Setting a multiple enum field in the TUI, and giving one when an item is created, shall open a checklist of its values with the current ones ticked: space ticks or clears the selected value, typing filters, enter sets the ticked values and esc cancels. A multiple pattern or string field shall open the text prompt filled with its values separated by commas. The diff pane of the Log perspective shall show a multiple field's change as the values gained and lost.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-30</tyr-field>
@@ -134,9 +134,9 @@ The TUI shall list linked items of external projects in the upstream and downstr
 <tyr-item id="0edd2537-b09a-4ef1-a304-ecf0f67f3f43" type="sw-req" status="implemented">
 ```
 
-### History in the TUI
+### Log perspective
 
-When the model names a version control system, a key in the TUI shall open a log view of the focused item: the commits that changed it, newest first, with a first row for changes not committed yet, and the selected commit's id, author, date and summary beside the list. A key in the view shall switch between the focused item and all items within the tree's scope; for all items, each commit shall list the items it added, modified or removed, and the user shall be able to go to one of them. The view shall read a limited number of commits and read older ones when the user moves past the last, and shall say that it is reading before it does. Without version control, or for an item of an external project, the key shall say why there is no history instead of opening the view.
+When the model names a version control system, the TUI shall offer a perspective `5 Log`, also opened with `L`, of three panes. The left pane shall list the commits that changed the focused item, newest first, with a first row for changes not committed yet. Top right, a commit pane shall show the selected commit's summary, id, author and date (or, for two versions compared, both and how many commits lie between them), then the items compared, as high as it needs within a third of the height. Below it, a diff pane shall show what changed between the versions chosen in the log. A key shall switch the log between the focused item and all items within the tree's scope, and say why when no item of this project is focused; for all items, each row shall count the items the commit changed. Tab shall move between the panes, a key shall hide and show the log pane, which starts hidden on a terminal under 120 columns, and in the commit pane the arrows shall scroll the diff to the selected item, and Enter shall go to it in the Browse perspective. The log shall read a limited number of commits and read older ones when the user moves past the last, and shall say that it is reading before it does; the diff shall be read once the keys stop, not for every row passed. Leaving the perspective and entering it again shall show the log as it was left, unless the focus moved to another item. Esc shall return to the perspective the Log was entered from. Without version control the key shall say why there is no history; for an item of an external project the Log shall show all items of this project and say why.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-9</tyr-field>
@@ -164,9 +164,9 @@ A key in the TUI shall show the keys of every view, those of the view it was ope
 <tyr-item id="3572b5d0-e9e7-4f7f-b226-98bb95250f08" type="sw-req" status="implemented">
 ```
 
-### Diff of an item in the TUI
+### The diff in the Log perspective
 
-When the model names a version control system, a key in the TUI shall show what changed in the focused item: its changes not committed yet, or, when there are none, what the last commit that changed it did, with a note saying so. The view shall name the two versions and show changed fields, added and removed links, and the whole text with the old version left and the new right, rows aligned, long lines wrapped and changed words marked. A key shall switch to an inline layout with old lines over new ones, which shall also be the start layout on a narrow terminal. Keys shall scroll, jump to the next and previous change, step to the next older and newer version of the item (also with left and right), ignore whitespace, and hide or show fields, links and text. Leaving the view shall return to where it was opened. Without version control, or for an item of an external project, the key shall say why nothing is compared.
+When the model names a version control system, a key in the TUI shall open the Log perspective on the focused item with its changes not committed yet, or, when there are none, what the last commit that changed it did, with a note saying so. The diff pane shall name the two versions and show, for each item compared under a heading of its own with a rule between items, changed fields, added and removed links, and the text with the old version left and the new right, rows aligned, long lines wrapped and changed words marked: one item's whole text, or for all items each change with a few lines around it. A key shall switch to an inline layout with old lines over new ones, which shall also be the start layout when the pane is narrow. Keys shall scroll, jump to the next and previous change, step to the next older and newer version in the log from any pane, ignore whitespace, and hide or show fields, links and text; the layout, parts and whitespace setting shall stay for the next diff. Without version control, or for an item of an external project, the key shall say why nothing is compared.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-11</tyr-field>
@@ -179,9 +179,9 @@ When the model names a version control system, a key in the TUI shall show what 
 <tyr-item id="495db402-f27f-4187-9e2b-09ca68984f35" type="sw-req" status="implemented">
 ```
 
-### Choosing versions in the log view
+### Choosing versions in the Log
 
-In the log view of one item, a key shall open the diff of what the selected commit changed in the item, or of the changes not committed yet. Another key shall mark a version; marking a second one shall open the diff between the two, the older as the old version whichever was marked first, and marking the marked version again shall remove the mark. The marked row shall be shown as marked. In the log view of all items, a key shall open the diff of what the selected commit changed in the selected item. Leaving the diff shall return to the log view as it was.
+In the Log perspective the diff shall show what the selected commit changed, or the changes not committed yet, and follow the selection as it moves. A key shall mark the selected version, shown as marked; while a version is marked the diff shall compare it with the selected one, the older as the old version, and both the selection and the mark shall move with their own keys. Marking the marked version again, or Esc, shall remove the mark; a version given when the Log was opened (the Review's base, `tyr diff --base`) shall be marked, or kept as the old version when the log does not list it, and Esc shall then leave at once. This shall work in the log of one item and in that of all items; switching between them shall remove the mark.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-12</tyr-field>
@@ -226,7 +226,7 @@ A key in the TUI shall open a menu of what can be done to the focused item, each
 
 ### Perspectives
 
-The TUI shall offer perspectives that change only what its left pane shows, keeping the item, its links, its text and every key the same: Browse, the tree of all items, and Audit, what the project's check finds. A number key shall switch to each, and the header shall show them as tabs with the current one marked and the number of problems beside Audit.
+The TUI shall offer perspectives that change only what its left pane shows, keeping the item, its links, its text and every key the same: Browse, the tree of all items, Document (SW-TUI-25), Audit, what the project's check finds, and Review (SW-TUI-17); the Log (SW-TUI-9) is the exception, with panes and keys of its own. A number key shall switch to each, in the order 1 Browse, 2 Document, 3 Audit, 4 Review and 5 Log (the last two with version control), and the header shall show them as tabs in that order with the current one marked and the number of problems beside Audit.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-15</tyr-field>
@@ -256,7 +256,7 @@ The Audit perspective shall list what `tyr check` finds in groups, each with a h
 
 ### Review perspective
 
-When the model names a version control system, the TUI shall offer a third perspective, Review, listing the items added, modified and removed since a base version (by default the last commit), then the items downstream of them to look at again with the link they were reached by. Moving through it shall pass over the headings and focus each item the project still has; a key shall show what changed in the selected item since the base, and another shall choose the base from a list of the last commit and the commits that changed items, newest first, filtered as the user types, with the current base marked and selected, or let the user type a revision. Its tab shall count the changed items, and items changed since the base shall be marked ~ where items are listed, unless a problem mark says more. Without version control the Review tab, its key's hint and the history keys' hints shall not be shown, and the key shall say why there is no Review; with version control but no commit yet, the Review shall say so.
+When the model names a version control system, the TUI shall offer a perspective `4 Review` listing the items added, modified and removed since a base version (by default the last commit), then the items downstream of them to look at again with the link they were reached by. Moving through it shall pass over the headings and focus each item the project still has; a key shall show what changed in the selected item since the base, and another shall choose the base from a list of the last commit and the commits that changed items, newest first, filtered as the user types, with the current base marked and selected, or let the user type a revision. Its tab shall count the changed items, and items changed since the base shall be marked ~ where items are listed, unless a problem mark says more. Without version control the Review and Log tabs, their keys' hints and the history keys' hints shall not be shown, and the key shall say why there is no Review; with version control but no commit yet, the Review shall say so.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-17</tyr-field>
@@ -374,7 +374,7 @@ The Markdown view shall show math and diagrams, which GitHub and GitLab draw and
 
 ### Document perspective
 
-The TUI shall have a perspective `4 Document` that shows one file as a document: the text outside items, rendered as Markdown (or, in a source file, as dim code), and each item with a coloured bar in its margin, the selected one bright with its left margin reversed, and never a tyr tag or a block holding only tags. The fields of the layout chosen for the document shall be shown where the layout puts them: bare in the left margin and at the right edge of the first line, as `name value` on a line before or after the item. The left pane shall be an outline of the files with items, the open one unfolded into its headings and items in document order. The focused item shall be one state across the perspectives: switching to Document opens the file holding the focused item and scrolls that item into view, selected; switching away keeps the item selected in the document as the focused item, selected in the destination perspective.
+The TUI shall have a perspective `2 Document` that shows one file as a document: the text outside items, rendered as Markdown (or, in a source file, as dim code), and each item with a coloured bar in its margin, the selected one bright with its left margin reversed, and never a tyr tag or a block holding only tags. The fields of the layout chosen for the document shall be shown where the layout puts them: bare in the left margin and at the right edge of the first line, as `name value` on a line before or after the item. The left pane shall be an outline of the files with items, the open one unfolded into its headings and items in document order. The focused item shall be one state across the perspectives: switching to Document opens the file holding the focused item and scrolls that item into view, selected; switching away keeps the item selected in the document as the focused item, selected in the destination perspective.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-25</tyr-field>

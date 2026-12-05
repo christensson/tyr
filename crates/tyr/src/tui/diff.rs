@@ -1,7 +1,8 @@
-//! The diff view: what changed in one item between two versions, side by side or inline.
+//! The diff pane of the Log perspective: what changed between two versions, in one item
+//! or in each item changed, side by side or inline.
 //!
 //! The comparison comes from `tyr_core::api::diff`, as for `tyr diff`; this module holds
-//! the view's state and lays the result out in terminal lines.
+//! the pane's state and lays the result out in terminal lines.
 
 use std::cell::Cell;
 
@@ -9,12 +10,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use tyr_core::api::Workspace;
-use tyr_core::api::diff::{self, DiffArgs, DiffResult, ItemChange, LinkChange};
-use tyr_core::api::history::{self, LogArgs};
+use tyr_core::api::diff::{self, DiffArgs, DiffResult, ItemChange, ItemDiff, LinkChange};
 use tyr_core::diff::Op;
-use tyr_core::vcs::Commit;
 
-use super::log::LogView;
 use crate::difftext::{pieces, rows, version, wrap};
 
 /// Narrower than this, the view starts inline.
@@ -29,6 +27,22 @@ pub enum Versions {
     Commit(String),
     /// Two revisions; no head means the working tree.
     Range { base: String, head: Option<String> },
+}
+
+impl Versions {
+    /// `uncommitted changes`, `commit 1a2b3c4d`, `1a2b3c4d → working tree`.
+    pub fn describe(&self) -> String {
+        let short = |c: &str| c[..c.len().min(8)].to_string();
+        match self {
+            Versions::WorkingTree => "uncommitted changes".to_string(),
+            Versions::Commit(c) => format!("commit {}", short(c)),
+            Versions::Range { base, head } => format!(
+                "{} → {}",
+                short(base),
+                head.as_deref().map_or("working tree".to_string(), short)
+            ),
+        }
+    }
 }
 
 /// Which parts are shown.
@@ -51,22 +65,22 @@ impl Default for Parts {
 
 #[derive(Debug, Clone)]
 pub struct DiffView {
-    /// The item: its id, or a reference `tyr diff` takes.
-    pub item: String,
+    /// One item: its id, or a reference `tyr diff` takes. `None`: every item changed in
+    /// `paths`, or in the whole project.
+    pub item: Option<String>,
+    /// The files and directories compared when there is no item (the tree's scope).
+    pub paths: Vec<String>,
     pub versions: Versions,
     /// Only these fields, when not empty (`tyr diff --field`).
     pub fields: Vec<String>,
+    /// Unchanged lines around each change when several items are compared (`-U`).
+    pub context: Option<usize>,
     pub result: Option<DiffResult>,
     /// Old and new text side by side, or inline; `None` until chosen: by width.
     pub side_by_side: Option<bool>,
     pub ignore_whitespace: bool,
     pub show: Parts,
     pub scroll: u16,
-    /// The versions `<` and `>` step through, newest first; `None` is the working tree.
-    /// Read on first use.
-    pub steps: Option<Vec<Option<Commit>>>,
-    /// The log view the diff was opened from, to return to.
-    pub back: Option<Box<LogView>>,
     /// Something to tell about what is shown.
     pub note: String,
     /// The comparison is still to be read (see `App::load`).
@@ -76,18 +90,18 @@ pub struct DiffView {
 }
 
 impl DiffView {
-    pub fn new(item: impl Into<String>, versions: Versions) -> DiffView {
+    pub fn new(item: Option<String>, versions: Versions) -> DiffView {
         DiffView {
-            item: item.into(),
+            item,
+            paths: Vec::new(),
             versions,
             fields: Vec::new(),
+            context: None,
             result: None,
             side_by_side: None,
             ignore_whitespace: false,
             show: Parts::default(),
             scroll: 0,
-            steps: None,
-            back: None,
             note: String::new(),
             loading: true,
             seen: Cell::new((0, 0)),
@@ -101,97 +115,38 @@ impl DiffView {
             Versions::Range { base, head } => (Some(base.clone()), head.clone(), None),
         };
         DiffArgs {
-            item: Some(self.item.clone()),
+            item: self.item.clone(),
+            paths: if self.item.is_none() {
+                self.paths.clone()
+            } else {
+                Vec::new()
+            },
             base,
             head,
             commit,
             fields: self.fields.clone(),
-            // The whole text: a requirement is read in full when reviewed.
-            context: Some(usize::MAX),
+            // One item's whole text: a requirement is read in full when reviewed. Of
+            // several items, the changes with a few lines around them, as `tyr diff`.
+            context: match &self.item {
+                Some(_) => Some(usize::MAX),
+                None => self.context,
+            },
             ignore_whitespace: self.ignore_whitespace,
             ..DiffArgs::default()
         }
     }
 
-    /// Compare. An item with no uncommitted change shows the last commit that changed it.
+    /// Compare the two versions.
     pub fn load(&mut self, ws: &Workspace) -> tyr_core::Result<()> {
-        let mut r = diff::diff(ws, &self.args())?;
-        self.note.clear();
-        if self.versions == Versions::WorkingTree
-            && !r.differs()
-            && let Some(c) = r.last_change.take()
-        {
-            self.versions = Versions::Commit(c.id);
-            self.note = "no uncommitted changes: this is the last commit that changed it".into();
-            r = diff::diff(ws, &self.args())?;
-        }
-        self.result = Some(r);
-        self.scroll = 0;
         self.loading = false;
+        let r = diff::diff(ws, &self.args())?;
+        self.result = Some(r);
         Ok(())
     }
 
     /// Whether old and new are side by side at this width.
     pub fn is_side_by_side(&self, width: u16) -> bool {
         self.side_by_side.unwrap_or(width >= SIDE_BY_SIDE_MIN)
-    }
-
-    /// Move to the next older or newer version of the item. `Ok(None)` when the view
-    /// must be read again, else why it did not move.
-    pub fn step(&mut self, ws: &Workspace, older: bool) -> tyr_core::Result<Option<String>> {
-        let current = match &self.versions {
-            Versions::Range { .. } => {
-                return Ok(Some(
-                    "two chosen versions are shown: < and > step one commit at a time".into(),
-                ));
-            }
-            Versions::WorkingTree => None,
-            Versions::Commit(c) => Some(c.clone()),
-        };
-        if self.steps.is_none() {
-            let r = history::log(
-                ws,
-                &LogArgs {
-                    item: Some(self.item.clone()),
-                    limit: Some(500),
-                    ..LogArgs::default()
-                },
-            )?;
-            let mut steps: Vec<Option<Commit>> = Vec::new();
-            if r.uncommitted == Some(true) {
-                steps.push(None);
-            }
-            steps.extend(r.commits.into_iter().map(|c| Some(c.commit)));
-            self.steps = Some(steps);
-        }
-        let steps = self.steps.as_deref().unwrap_or_default();
-        let at = steps.iter().position(|s| match (s, &current) {
-            (None, None) => true,
-            (Some(c), Some(id)) => c.id.starts_with(id.as_str()) || id.starts_with(&c.id),
-            _ => false,
-        });
-        let next = match (at, older) {
-            (Some(i), true) => Some(i + 1),
-            (Some(i), false) => i.checked_sub(1),
-            // Not one of the item's versions: start from the newest.
-            (None, _) => Some(0),
-        };
-        let Some(step) = next.and_then(|i| steps.get(i)) else {
-            return Ok(Some(
-                if older {
-                    "this is the oldest version of the item"
-                } else {
-                    "this is the newest version of the item"
-                }
-                .into(),
-            ));
-        };
-        self.versions = match step {
-            Some(c) => Versions::Commit(c.id.clone()),
-            None => Versions::WorkingTree,
-        };
-        self.loading = true;
-        Ok(None)
     }
 
     /// Scroll by `by` rows, within what was last drawn.
@@ -219,12 +174,22 @@ impl DiffView {
             None => false,
         }
     }
+
+    /// Scroll to the heading of the `n`th item compared.
+    pub fn scroll_to_item(&mut self, n: usize) {
+        let (width, max) = self.seen.get();
+        if let Some(&row) = lines(self, width).starts.get(n) {
+            self.scroll = row.min(max);
+        }
+    }
 }
 
-/// The view as lines, and the rows at which its changes start.
+/// The view as lines, the rows at which its changes start, and those of each item's
+/// heading.
 pub struct Drawn {
     pub lines: Vec<Line<'static>>,
     pub changes: Vec<u16>,
+    pub starts: Vec<u16>,
 }
 
 fn del() -> Style {
@@ -270,10 +235,17 @@ fn heading(text: &str) -> Line<'static> {
 pub fn lines(v: &DiffView, width: u16) -> Drawn {
     let mut out: Vec<Line<'static>> = Vec::new();
     let mut changes: Vec<u16> = Vec::new();
+    let mut starts: Vec<u16> = Vec::new();
     let Some(r) = &v.result else {
+        let text = if v.note.is_empty() {
+            "comparing…".to_string()
+        } else {
+            v.note.clone()
+        };
         return Drawn {
-            lines: vec![Line::raw("comparing…")],
+            lines: vec![Line::raw(text)],
             changes,
+            starts,
         };
     };
     out.push(Line::styled(
@@ -283,13 +255,37 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
     if !v.note.is_empty() {
         out.push(Line::styled(v.note.clone(), Style::new().fg(Color::Yellow)));
     }
-    let Some(d) = r.items.first() else {
-        out.push(Line::raw("The item is in neither version."));
-        return Drawn {
-            lines: out,
-            changes,
-        };
-    };
+    if r.items.is_empty() {
+        out.push(Line::raw(if v.item.is_some() {
+            "The item is in neither version."
+        } else {
+            "No item changed between these versions."
+        }));
+    }
+    for (n, d) in r.items.iter().enumerate() {
+        // Between items, a rule: where one ends and the next begins.
+        if n > 0 {
+            out.push(Line::raw(""));
+            out.push(Line::styled("─".repeat(width as usize), dim()));
+        }
+        starts.push(out.len() as u16);
+        item_lines(&mut out, &mut changes, v, d, width);
+    }
+    Drawn {
+        lines: out,
+        changes,
+        starts,
+    }
+}
+
+/// The lines of one item compared: a heading, then its fields, links and text.
+fn item_lines(
+    out: &mut Vec<Line<'static>>,
+    changes: &mut Vec<u16>,
+    v: &DiffView,
+    d: &ItemDiff,
+    width: u16,
+) {
     let (what, color) = match d.change {
         ItemChange::Added => ("added", Color::Green),
         ItemChange::Modified => ("modified", Color::Yellow),
@@ -408,7 +404,7 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
                 }
                 in_change = changed;
                 if side {
-                    side_rows(&mut out, left, right, width);
+                    side_rows(out, left, right, width);
                 } else {
                     // Inline: an unchanged line once, else the old line over the new.
                     let both = [left, right];
@@ -431,10 +427,6 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
                 }
             }
         }
-    }
-    Drawn {
-        lines: out,
-        changes,
     }
 }
 

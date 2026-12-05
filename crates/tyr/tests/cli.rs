@@ -1656,9 +1656,10 @@ fn diff_with_git() {
 }
 
 /// <tyr-item id="e83cfc72-4d0e-4de2-bda7-305e42c9bff3" type="integrationtest">
-/// `tyr diff --tui` reports what cannot be compared as an ordinary error, without starting
-/// the terminal UI: no version control, an unknown revision or item, versions without an
-/// item, and `--exit-code`, which has no meaning there.
+/// `tyr diff --tui` and `tyr log --tui` report what cannot be compared as an ordinary
+/// error, without starting the terminal UI: no version control, an unknown revision or
+/// item, also for all items with versions, and options that have no meaning there
+/// (`--exit-code`, `--patch`).
 /// <tyr-link type="verifies" target="1b9ae097-34d2-4877-a5f7-e55332b79d7d"/>
 /// </tyr-item>
 #[test]
@@ -1688,19 +1689,30 @@ fn diff_tui_refusals() {
     let r = tyr(p, &["diff", "SYS-BRK-1", "-c", "nope", "--tui"]);
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("unknown revision 'nope'"), "{}", r.stderr);
-    let r = tyr(p, &["diff", "NOPE-1", "--tui"]);
-    assert_eq!(r.code, 2);
-    assert!(r.stderr.contains("no item 'NOPE-1'"), "{}", r.stderr);
+    for args in [
+        &["diff", "NOPE-1", "--tui"][..],
+        &["log", "NOPE-1", "--tui"],
+    ] {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(
+            r.stderr.contains("no item") && r.stderr.contains("'NOPE-1'"),
+            "{}",
+            r.stderr
+        );
+    }
     let r = tyr(p, &["diff", "CUS-BRK-1", "--tui"]);
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("tyr/brake-customer-reqs"), "{}", r.stderr);
-    let r = tyr(p, &["diff", "--base", "HEAD", "--tui"]);
+    // All items with versions are compared too: an unknown one is refused.
+    let r = tyr(p, &["diff", "--base", "nope", "--tui"]);
     assert_eq!(r.code, 2);
-    assert!(r.stderr.contains("needs one item"), "{}", r.stderr);
+    assert!(r.stderr.contains("unknown revision 'nope'"), "{}", r.stderr);
     assert_ne!(
         tyr(p, &["diff", "SYS-BRK-1", "--tui", "--exit-code"]).code,
         0
     );
+    assert_ne!(tyr(p, &["log", "--tui", "-p"]).code, 0);
 }
 
 /// <tyr-item id="2fa0aca6-b9e1-4194-9048-5203a2eb01ca" type="integrationtest">

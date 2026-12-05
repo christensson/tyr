@@ -11,10 +11,10 @@ use ratatui::widgets::{
 use super::app::{App, Entry, Hits, Mode, Pane, Perspective, Picker, Prompt, Side, Split};
 use super::audit;
 use super::diff::{self, DiffView, Versions};
-use super::log::{LogView, Subject};
+use super::log::{History, Pane as LogPane, Subject};
 use super::tree::RowKind;
 use super::view;
-use tyr_core::api::history::{Change, ChangedItem};
+use tyr_core::api::diff::{ItemChange, ItemDiff};
 use tyr_core::graph::{item_key, value_text};
 
 const ACCENT: Color = Color::Cyan;
@@ -31,11 +31,18 @@ pub fn draw(f: &mut Frame, app: &App) {
     .areas(area);
 
     draw_header(f, app, header);
-    // A diff takes the whole width: two texts side by side need it.
-    let body = if let Some(v) = app.diff_view() {
-        draw_diff(f, v, body);
-        Rect::default()
-    } else if app.tree.visible {
+    if let Some(h) = app.history() {
+        draw_history(f, app, h, body);
+    } else {
+        draw_body(f, app, body);
+    }
+    draw_footer(f, app, footer);
+    draw_dialog(f, app, area);
+}
+
+/// The panes of every perspective but Log: the left pane, and the focused item.
+fn draw_body(f: &mut Frame, app: &App, body: Rect) {
+    let body = if app.tree.visible {
         // A third of the width, within reason, so titles stay readable on both sides.
         let w = (body.width * 3 / 10).clamp(24.min(body.width), 48);
         let [tree, rest] =
@@ -46,12 +53,6 @@ pub fn draw(f: &mut Frame, app: &App) {
         body
     };
     match app.split {
-        _ if app.diff_view().is_some() => {}
-        _ if app.log_view().is_some() => {
-            if let Some(v) = app.log_view() {
-                draw_log(f, v, body);
-            }
-        }
         _ if app.perspective == Perspective::Document => draw_document(f, app, body),
         Split::Horizontal => {
             let [nav, data] =
@@ -84,10 +85,12 @@ pub fn draw(f: &mut Frame, app: &App) {
             draw_data(f, app, data);
         }
     }
-    draw_footer(f, app, footer);
+}
 
+/// The dialog over the panes, if any.
+fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
     match &app.mode {
-        Mode::Browse | Mode::Log(_) | Mode::Diff(_) => {}
+        Mode::Browse => {}
         Mode::Help => draw_help(f, app, area),
         Mode::Actions(m) => draw_actions(f, area, m),
         Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) => draw_picker(f, area, p),
@@ -135,30 +138,31 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     ];
     // The perspectives, the current one standing out.
     let problems = app.audit.problems.len();
-    let tabs = [
+    let mut tabs = vec![
         (Perspective::Browse, "1 Browse".to_string()),
+        (Perspective::Document, "2 Document".to_string()),
         (
             Perspective::Audit,
             if problems == 0 {
-                "2 Audit".to_string()
+                "3 Audit".to_string()
             } else {
-                format!("2 Audit ({problems})")
+                format!("3 Audit ({problems})")
             },
         ),
     ];
-    let mut tabs = tabs.to_vec();
+    // Review and Log only with version control.
     if let Some(r) = &app.review {
         let n = r.changes();
         tabs.push((
             Perspective::Review,
             if n == 0 {
-                "3 Review".to_string()
+                "4 Review".to_string()
             } else {
-                format!("3 Review ({n})")
+                format!("4 Review ({n})")
             },
         ));
+        tabs.push((Perspective::Log, "5 Log".to_string()));
     }
-    tabs.push((Perspective::Document, "4 Document".to_string()));
     for (p, label) in tabs {
         let style = if app.perspective == p {
             Style::new()
@@ -631,7 +635,7 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
         Perspective::Document => return draw_outline(f, app, area),
         Perspective::Audit => return draw_audit(f, app, area),
         Perspective::Review => return draw_review(f, app, area),
-        Perspective::Browse => {}
+        Perspective::Browse | Perspective::Log => {}
     }
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let mut title = vec![
@@ -1229,10 +1233,10 @@ fn draw_outline(f: &mut Frame, app: &App, area: Rect) {
     app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
 }
 
-/// `2026-12-03  1019174a  summary  author`, or the row of changes not committed yet.
+/// `2026-12-03  1019174a  summary`, or the row of changes not committed yet.
 fn commit_row(c: Option<&tyr_core::vcs::Commit>) -> Line<'static> {
     let Some(c) = c else {
-        return Line::styled("Not committed yet", Style::new().fg(Color::Yellow));
+        return Line::styled("Uncommitted changes", Style::new().fg(Color::Yellow));
     };
     Line::from(vec![
         Span::styled(
@@ -1243,19 +1247,19 @@ fn commit_row(c: Option<&tyr_core::vcs::Commit>) -> Line<'static> {
             format!("{}  ", &c.id[..c.id.len().min(8)]),
             Style::new().fg(Color::Yellow),
         ),
-        Span::raw(format!("{}  ", c.summary)),
-        Span::styled(c.author.clone(), Style::new().fg(Color::DarkGray)),
+        Span::raw(c.summary.clone()),
     ])
 }
 
-/// `modified  SW-VCS-2  sw-req  Title`.
-fn changed_row(c: &ChangedItem) -> Line<'static> {
-    let (what, color) = match c.change {
-        Change::Added => ("added   ", Color::Green),
-        Change::Modified => ("modified", Color::Yellow),
-        Change::Removed => ("removed ", Color::Red),
+/// `modified  SW-VCS-2  sw-req  Title`, for an item compared.
+fn compared_row(d: &ItemDiff) -> Line<'static> {
+    let (what, color) = match d.change {
+        ItemChange::Added => ("added    ", Color::Green),
+        ItemChange::Modified => ("modified ", Color::Yellow),
+        ItemChange::Removed => ("removed  ", Color::Red),
+        ItemChange::Unchanged => ("unchanged", Color::DarkGray),
     };
-    let it = &c.item;
+    let it = &d.item;
     Line::from(vec![
         Span::styled(format!("{what}  "), Style::new().fg(color)),
         Span::styled(
@@ -1276,15 +1280,43 @@ fn highlight() -> Style {
         .add_modifier(Modifier::BOLD)
 }
 
-/// The log view: commits on the left, the selected one on the right.
-fn draw_log(f: &mut Frame, v: &LogView, area: Rect) {
-    let [left, right] =
-        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
-    let what = match v.subject {
-        Subject::Item(_) => "Log of",
-        Subject::Project => "Log:",
+/// The Log perspective: the commits on the left; on the right the commit, or the two
+/// versions, compared, over what changed.
+fn draw_history(f: &mut Frame, app: &App, h: &History, area: Rect) {
+    let right = if app.tree.visible {
+        // Wider than the tree: a commit row holds a date, an id and a summary.
+        let w = (area.width * 35 / 100).clamp(30.min(area.width), 60);
+        let [left, right] =
+            Layout::horizontal([Constraint::Length(w), Constraint::Min(20)]).areas(area);
+        draw_log_rows(f, app, h, left);
+        right
+    } else {
+        area
     };
-    let b = block(format!(" {what} {} ", v.heading), !v.in_items);
+    // The commit pane as high as what it holds, within a third of the height.
+    let (head, items) = commit_lines(h);
+    let want = (head.len() + items.len().max(1)) as u16 + 2;
+    let high = (right.height / 3).max(4);
+    let height = want.clamp(4, high).min(right.height.saturating_sub(3));
+    let [top, bottom] =
+        Layout::vertical([Constraint::Length(height), Constraint::Min(3)]).areas(right);
+    draw_commit(f, app, h, head, items, top);
+    draw_diff(f, app, &h.diff, bottom, h.pane == LogPane::Diff);
+}
+
+/// The commits, newest first, the selected one and the marked one standing out.
+fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
+    let v = &h.log;
+    let dim = Style::new().fg(Color::DarkGray);
+    let (what, other) = match v.subject {
+        Subject::Item(_) => (format!(" Log of {} ", v.heading), "· m: all items "),
+        Subject::Project => (format!(" Log: {} ", v.heading), "· m: this item "),
+    };
+    let mut title = vec![Span::raw(what)];
+    if v.subject != Subject::Project || v.item.is_some() {
+        title.push(Span::styled(other, dim));
+    }
+    let b = block(Line::from(title), h.pane == LogPane::Log);
     if v.rows.is_empty() {
         let text = if v.loading {
             "reading history…"
@@ -1293,101 +1325,185 @@ fn draw_log(f: &mut Frame, v: &LogView, area: Rect) {
         } else {
             "No commit changed this item yet."
         };
-        f.render_widget(Paragraph::new(text).block(b), left);
-    } else {
-        let mut rows: Vec<ListItem> = v
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(i, r)| {
-                let mut line = commit_row(r.commit.as_ref());
-                // A version marked to be compared with another.
-                let mark = if v.mark == Some(i) { "● " } else { "  " };
-                line.spans
-                    .insert(0, Span::styled(mark, Style::new().fg(ACCENT)));
-                ListItem::new(line)
-            })
-            .collect();
-        if v.more {
-            rows.push(ListItem::new(Line::styled(
-                "↓ older commits",
-                Style::new().fg(Color::DarkGray),
-            )));
-        }
-        let l = List::new(rows)
-            .highlight_style(highlight())
-            .highlight_symbol("▶ ")
-            .block(b);
-        let mut state = ListState::default().with_selected(Some(v.selected));
-        f.render_stateful_widget(l, left, &mut state);
-    }
-
-    let b = block(" Commit ", v.in_items);
-    let Some(row) = v.current() else {
-        f.render_widget(Paragraph::new("").block(b), right);
+        f.render_widget(Paragraph::new(text).block(b), area);
         return;
-    };
-    let dim = Style::new().fg(Color::DarkGray);
-    let mut head = match &row.commit {
-        Some(c) => vec![
-            Line::styled(c.summary.clone(), Style::new().add_modifier(Modifier::BOLD)),
-            Line::styled(c.id.clone(), Style::new().fg(Color::Yellow)),
-            Line::from(vec![
-                Span::styled("author: ", dim),
-                Span::raw(c.author.clone()),
-            ]),
-            Line::from(vec![Span::styled("date: ", dim), Span::raw(c.date.clone())]),
-        ],
-        None => vec![Line::styled(
-            "Changes in the working tree, not committed yet",
-            Style::new().add_modifier(Modifier::BOLD),
-        )],
-    };
-    if !row.changed.is_empty() {
-        head.push(Line::raw(""));
-        head.push(Line::styled(
-            format!(
-                "{} item{} changed:",
-                row.changed.len(),
-                if row.changed.len() == 1 { "" } else { "s" }
-            ),
-            dim,
-        ));
     }
-    let inner = b.inner(right);
-    f.render_widget(b, right);
-    let h = (head.len() as u16).min(inner.height);
-    let [top, items] = Layout::vertical([Constraint::Length(h), Constraint::Min(0)]).areas(inner);
-    f.render_widget(Paragraph::new(head).wrap(Wrap { trim: false }), top);
-    let rows: Vec<ListItem> = row
-        .changed
+    // The row's width inside the borders, after the selection mark.
+    let width = area.width.saturating_sub(4) as usize;
+    let mut rows: Vec<ListItem> = v
+        .rows
         .iter()
-        .map(|c| ListItem::new(changed_row(c)))
+        .enumerate()
+        .map(|(i, r)| {
+            // The version marked to be compared with the selected one.
+            let mark = if v.mark == Some(i) { "● " } else { "  " };
+            let mut left = vec![Span::styled(mark, Style::new().fg(ACCENT))];
+            left.extend(commit_row(r.commit.as_ref()).spans);
+            // How many items the commit changed, else who made it, at the right edge.
+            let right = match &r.commit {
+                _ if v.subject == Subject::Project => {
+                    let n = r.changed.len();
+                    format!("{n} item{}", if n == 1 { "" } else { "s" })
+                }
+                Some(c) => c.author.clone(),
+                None => String::new(),
+            };
+            ListItem::new(row(left, vec![Span::styled(right, dim)], width))
+        })
         .collect();
+    if v.more {
+        rows.push(ListItem::new(Line::styled("  ↓ older commits", dim)));
+    }
     let l = List::new(rows)
         .highlight_style(highlight())
-        .highlight_symbol("▶ ");
-    let mut state = ListState::default().with_selected(v.in_items.then_some(v.item_sel));
-    f.render_stateful_widget(l, items, &mut state);
+        .highlight_symbol("▶ ")
+        .block(b);
+    let mut state = ListState::default().with_selected(Some(v.selected));
+    f.render_stateful_widget(l, area, &mut state);
+    app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
 }
 
-/// The diff view: one item between two versions.
-fn draw_diff(f: &mut Frame, v: &DiffView, area: Rect) {
-    let b = block("", true);
-    let inner = b.inner(area);
-    let side = v.is_side_by_side(inner.width);
-    let what = match &v.versions {
-        Versions::WorkingTree => "uncommitted changes".to_string(),
-        Versions::Commit(c) => format!("commit {}", &c[..c.len().min(8)]),
-        Versions::Range { .. } => "two versions".to_string(),
+/// What the commit pane says about the versions compared, and the items compared.
+fn commit_lines(h: &History) -> (Vec<Line<'static>>, Vec<ListItem<'static>>) {
+    let dim = Style::new().fg(Color::DarkGray);
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    let short = |c: &str| c[..c.len().min(8)].to_string();
+    let log = &h.log;
+    let mut head = match &h.diff.versions {
+        Versions::WorkingTree => vec![Line::styled(
+            "In the working tree, since the last commit",
+            bold,
+        )],
+        Versions::Commit(c) => match log
+            .row_of(Some(c))
+            .and_then(|r| log.rows[r].commit.as_ref())
+        {
+            Some(c) => vec![
+                Line::styled(c.summary.clone(), bold),
+                Line::from(vec![
+                    Span::styled(
+                        format!("{}  ", short(&c.id)),
+                        Style::new().fg(Color::Yellow),
+                    ),
+                    Span::styled(format!("{}  ", c.author), dim),
+                    // `2026-12-03T10:15:07+01:00` as `2026-12-03 10:15`.
+                    Span::styled(
+                        c.date
+                            .chars()
+                            .take(16)
+                            .collect::<String>()
+                            .replace('T', " "),
+                        dim,
+                    ),
+                ]),
+            ],
+            None => vec![Line::styled(format!("commit {}", short(c)), bold)],
+        },
+        Versions::Range { base, head } => {
+            let mut lines = vec![Line::styled(
+                format!(
+                    "{}  →  {}",
+                    short(base),
+                    head.as_deref().map_or("working tree".to_string(), short)
+                ),
+                bold,
+            )];
+            let rows = (log.row_of(Some(base)), log.row_of(head.as_deref()));
+            lines.push(match rows {
+                (Some(older), Some(newer)) => {
+                    // The commits after the base, up to the head.
+                    let n =
+                        older.saturating_sub(newer) - usize::from(log.rows[newer].commit.is_none());
+                    Line::styled(
+                        match n {
+                            0 => "the uncommitted changes since this commit".to_string(),
+                            n => format!(
+                                "{n} commit{} after the old version",
+                                if n == 1 { "" } else { "s" }
+                            ),
+                        },
+                        dim,
+                    )
+                }
+                (None, _) => Line::styled(
+                    format!("the old version, {}, is not in this log", short(base)),
+                    dim,
+                ),
+                _ => Line::styled("", dim),
+            });
+            lines
+        }
     };
-    let mut title = vec![
-        Span::raw(format!(" Diff: {what}  ")),
-        Span::styled(
-            format!("{} (s) ", if side { "side by side" } else { "inline" }),
-            Style::new().fg(Color::DarkGray),
-        ),
-    ];
+    let mut items = Vec::new();
+    match &h.diff.result {
+        _ if h.diff.loading => head.push(Line::styled("comparing…", dim)),
+        None => {}
+        Some(r) => {
+            let n = r
+                .items
+                .iter()
+                .filter(|d| d.change != ItemChange::Unchanged)
+                .count();
+            head.push(Line::styled(
+                match (n, h.log.subject == Subject::Project) {
+                    (0, true) => "no item changed".to_string(),
+                    (0, false) => "the item did not change".to_string(),
+                    (n, _) => format!("{n} item{} changed:", if n == 1 { "" } else { "s" }),
+                },
+                dim,
+            ));
+            items = r
+                .items
+                .iter()
+                .map(|d| ListItem::new(compared_row(d)))
+                .collect();
+        }
+    }
+    (head, items)
+}
+
+/// The commit pane: the versions compared, and the items compared, one of them to scroll
+/// the diff to.
+fn draw_commit(
+    f: &mut Frame,
+    app: &App,
+    h: &History,
+    head: Vec<Line<'static>>,
+    items: Vec<ListItem<'static>>,
+    area: Rect,
+) {
+    let title = match &h.diff.versions {
+        Versions::WorkingTree => " Uncommitted changes ",
+        Versions::Commit(_) => " Commit ",
+        Versions::Range { .. } => " Two versions ",
+    };
+    let active = h.pane == LogPane::Commit;
+    let b = block(title, active);
+    let inner = b.inner(area);
+    f.render_widget(b, area);
+    let n = (head.len() as u16).min(inner.height);
+    let [top, list] = Layout::vertical([Constraint::Length(n), Constraint::Min(0)]).areas(inner);
+    f.render_widget(Paragraph::new(head), top);
+    let l = List::new(items)
+        .highlight_style(if active { highlight() } else { Style::new() })
+        .highlight_symbol(if active { "▶ " } else { "  " });
+    let mut state = ListState::default().with_selected(Some(h.item_sel));
+    f.render_stateful_widget(l, list, &mut state);
+    app.hits.borrow_mut().commit = Some((list, state.offset()));
+}
+
+/// The diff pane: what changed between the two versions.
+fn draw_diff(f: &mut Frame, app: &App, v: &DiffView, area: Rect, active: bool) {
+    let inner = block("", active).inner(area);
+    let side = v.is_side_by_side(inner.width);
+    let mut title = vec![Span::raw(format!(" Diff: {}  ", v.versions.describe()))];
+    if v.loading {
+        title.push(Span::styled("comparing… ", Style::new().fg(Color::Yellow)));
+    }
+    title.push(Span::styled(
+        format!("{} (s) ", if side { "side by side" } else { "inline" }),
+        Style::new().fg(Color::DarkGray),
+    ));
     if v.ignore_whitespace {
         title.push(Span::styled(
             "whitespace ignored (w) ",
@@ -1409,7 +1525,7 @@ fn draw_diff(f: &mut Frame, v: &DiffView, area: Rect) {
             Style::new().fg(Color::Yellow),
         ));
     }
-    let b = b.title(Line::from(title));
+    let b = block(Line::from(title), active);
     let drawn = diff::lines(v, inner.width);
     let max = (drawn.lines.len() as u16).saturating_sub(inner.height);
     v.seen.set((inner.width, max));
@@ -1419,6 +1535,7 @@ fn draw_diff(f: &mut Frame, v: &DiffView, area: Rect) {
             .block(b),
         area,
     );
+    app.hits.borrow_mut().diff = Some(inner);
 }
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
@@ -1426,36 +1543,52 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let vcs = app.ws.project().model.vcs.is_some();
     let line = if !app.status.is_empty() {
         Line::styled(format!(" {}", app.status), Style::new().fg(Color::Yellow))
-    } else if app.diff_view().is_some() {
-        key_hints(
-            &[
+    } else if let Some(h) = app.history() {
+        let esc = if h.esc_clears() {
+            "remove mark"
+        } else {
+            "back"
+        };
+        let other = match h.log.subject {
+            Subject::Item(_) => "all items",
+            Subject::Project => "this item",
+        };
+        let log = if app.tree.visible {
+            "hide log"
+        } else {
+            "show log"
+        };
+        let keys: Vec<(&str, &str)> = match h.pane {
+            LogPane::Log => vec![
+                ("↑↓", "version"),
+                ("space", "mark"),
+                ("J K", "move mark"),
+                ("m", other),
+                ("tab", "commit, diff"),
+                ("enter", "diff"),
+                ("t", log),
+                ("esc", esc),
+            ],
+            LogPane::Commit => vec![
+                ("↑↓", "item"),
+                ("enter", "go to item"),
+                ("< >", "older/newer"),
+                ("m", other),
+                ("t", log),
+                ("tab", "diff"),
+                ("esc", esc),
+            ],
+            LogPane::Diff => vec![
                 ("↑↓", "scroll"),
                 ("n p", "next/prev change"),
                 ("< >", "older/newer"),
                 ("s", "side by side/inline"),
-                ("esc", "back"),
-            ],
-            width,
-        )
-    } else if let Some(v) = app.log_view() {
-        let keys: &[(&str, &str)] = match v.subject {
-            Subject::Item(_) => &[
-                ("↑↓", "select"),
-                ("enter", "diff"),
-                ("space", "mark two to compare"),
-                ("tab", "all items"),
-                ("esc", "back"),
-            ],
-            Subject::Project => &[
-                ("↑↓", "select"),
-                ("→", "items"),
-                ("enter", "go to item"),
-                ("d", "diff"),
-                ("tab", "this item"),
-                ("esc", "back"),
+                ("f l t", "fields, links, text"),
+                ("tab", if app.tree.visible { "log" } else { "commit" }),
+                ("esc", esc),
             ],
         };
-        key_hints(keys, width)
+        key_hints(&keys, width)
     } else if app.perspective == Perspective::Document && app.pane == Pane::Tree && app.tree.visible
     {
         key_hints(
@@ -1529,9 +1662,9 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         if !app.links().is_empty() {
             keys.push(("u", "open link"));
         }
-        keys.extend([("⌫", "back"), ("/", "search"), ("2", "audit")]);
+        keys.extend([("⌫", "back"), ("/", "search"), ("3", "audit")]);
         if vcs {
-            keys.extend([("3", "review"), ("L", "log"), ("d", "diff")]);
+            keys.extend([("4", "review"), ("L", "log"), ("d", "diff")]);
         }
         keys.extend([
             ("a", "link"),
@@ -1776,18 +1909,21 @@ pub(super) const HELP: &[(&str, &str)] = &[
         "Perspectives",
         concat!(
             "  1             Browse: the tree of all items in the left pane\n",
-            "  2             Audit: what check finds, grouped: errors, gaps (links a rule\n",
+            "  2             Document: the focused item's file read as a document, its\n",
+            "                items marked in the margin with the fields its layout names\n",
+            "  3             Audit: what check finds, grouped: errors, gaps (links a rule\n",
             "                requires and an item lacks), warnings; ↑↓ goes from problem to\n",
             "                problem with the item beside it, enter goes to its links\n",
-            "  3             Review (with vcs: in the model): the items added, modified or\n",
-            "                removed since a version (b picks it from the log, or lets you\n",
-            "                type one; default: the last commit), then the items downstream\n",
-            "                of them to look at again; d shows what changed in the selected\n",
-            "                item\n",
-            "  4             Document: the focused item's file read as a document, its\n",
-            "                items marked in the margin with the fields its layout names\n",
+            "  4             Review (with vcs: in the model): the items added, modified or\n",
+            "                removed since a version (b picks it from a list of commits,\n",
+            "                or lets you type one; default: the last commit), then the items\n",
+            "                downstream of them to look at again; d shows what changed in\n",
+            "                the selected item, in the Log\n",
+            "  5  L          Log (with vcs: in the model): the commits that changed the\n",
+            "                focused item, the one selected, and what changed\n",
             "\n",
-            "  The focused item is the same in each perspective, and so are the keys.\n",
+            "  The focused item is the same in each perspective, and so are the keys,\n",
+            "  except in the Log, which has its own panes and keys.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
             "  since the Review's version.",
         ),
@@ -1858,30 +1994,34 @@ pub(super) const HELP: &[(&str, &str)] = &[
         ),
     ),
     (
-        "History (needs vcs: in the model)",
+        "Log (needs vcs: in the model)",
         concat!(
-            "  L             log of the focused item: the commits that changed it\n",
-            "  tab           in the log: switch between this item and all items\n",
-            "  enter d       in the log of an item: what the selected commit changed in it\n",
-            "  space         in the log of an item: mark a version; on a second one,\n",
-            "                compare the two\n",
-            "  → enter       in the log of all items: to the commit's items, and to an item\n",
-            "  d             in the log of all items: what the commit changed in the\n",
-            "                selected item\n",
-            "  esc q         leave the log",
-        ),
-    ),
-    (
-        "Diff (needs vcs: in the model)",
-        concat!(
-            "  d             what changed in the focused item: its uncommitted changes,\n",
-            "                else the last commit that changed it\n",
+            "  5  L          the log of the focused item, or of all items when none is\n",
+            "                focused: commits left, the one selected top right, what\n",
+            "                changed below it\n",
+            "  d             the focused item's uncommitted changes, else the last commit\n",
+            "                that changed it, in the Log\n",
+            "  ↑ ↓  k j      in the log: the version shown; what that commit changed\n",
+            "  space         mark the selected version (●); the diff then compares the\n",
+            "                marked and the selected ones, the older as the old version\n",
+            "  J K           move the mark (also shift+↓ shift+↑)\n",
+            "  < >  , .      the next older / newer version, from any pane\n",
+            "  m             the log of this item or of all items\n",
+            "  tab           next pane: log, commit, diff (shift+tab: back)\n",
+            "  enter         in the log: to the diff\n",
+            "  enter         in the commit pane: go to the item; ↑↓ there scrolls the\n",
+            "                diff to an item\n",
+            "  d             in the log of all items: the commit pane's item in its own log\n",
             "  s             old and new side by side, or inline\n",
             "  n p           next / previous change\n",
-            "  < >  ← →      the next older / newer version of the item\n",
             "  w             ignore changes in whitespace only\n",
-            "  f l t         hide or show fields, links, text\n",
-            "  esc q         back to where the diff was opened",
+            "  f l t         in the diff: hide or show fields, links, text\n",
+            "  t             in the log and commit panes: hide or show the log\n",
+            "  esc q         remove a mark you set; else back to the perspective the Log\n",
+            "                was opened from (also when it opened with a version marked)\n",
+            "\n",
+            "  The diff shows one item's whole text; of all items, each changed item\n",
+            "  with a few lines around its changes.",
         ),
     ),
     (
@@ -1919,10 +2059,8 @@ pub fn help_text(first: &str) -> String {
 }
 
 fn draw_help(f: &mut Frame, app: &App, area: Rect) {
-    let first = if app.diff_view().is_some() {
-        "Diff"
-    } else if app.log_view().is_some() {
-        "History"
+    let first = if app.perspective == Perspective::Log {
+        "Log"
     } else if app.perspective == Perspective::Document {
         "Document"
     } else if app.pane == Pane::Tree && app.tree.visible {

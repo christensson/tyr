@@ -616,6 +616,11 @@ pub struct LogCli {
     pub patch: bool,
     #[command(flatten)]
     pub opts: DiffOpts,
+    /// Open the log in the terminal UI's Log perspective, with what the selected commit
+    /// changed beside it. Older commits are read as you scroll (not with -n or -p);
+    /// --only and --field set what the diff shows, without leaving out commits.
+    #[arg(long, conflicts_with_all = ["patch", "limit"])]
+    pub tui: bool,
 }
 
 #[derive(Args, Debug)]
@@ -974,7 +979,7 @@ pub struct DiffOpts {
     /// Without --only, nothing but the named fields is compared.
     #[arg(long = "field", value_name = "NAME")]
     pub fields: Vec<String>,
-    /// How the text is laid out [default: unified; for `tyr diff --tui`: side-by-side].
+    /// How the text is laid out [default: unified; with --tui: side-by-side when wide].
     #[arg(long, value_enum, value_name = "STYLE")]
     pub style: Option<DiffStyle>,
     /// Unchanged lines shown around each change of the text [default: 3].
@@ -1021,9 +1026,9 @@ pub struct DiffCli {
     /// whether the text changed, without values and text.
     #[arg(long, conflicts_with = "tui")]
     pub summary: bool,
-    /// Open the diff in the terminal UI: one item side by side (inline with --style
-    /// unified); with paths or no argument, the log of the items changed there, from
-    /// which each change can be opened.
+    /// Open the diff in the terminal UI's Log perspective: the log of the item, or of
+    /// all items in the paths, with the versions compared selected in it, and the diff
+    /// beside it, side by side (inline with --style unified).
     #[arg(long, conflicts_with = "exit_code")]
     pub tui: bool,
 }

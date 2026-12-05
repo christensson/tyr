@@ -442,8 +442,8 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr log [ITEM \| PATH…] [-n N] [-p]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. |
-| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value (a multiple field as the values gained and lost: `~ market: +uk -eu`), links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI. |
+| `tyr log [ITEM \| PATH…] [-n N] [-p] [--tui]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. `--tui` opens the log in the terminal UI's Log perspective. |
+| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value (a multiple field as the values gained and lost: `~ market: +uk -eu`), links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI's Log perspective, the versions given selected in the log. |
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and what depends on them: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first; changes in external projects count, with the items here that link to them. What to review after a change. |
 
 **Projects**
@@ -580,19 +580,13 @@ a pane below (or beside it: press `s`). Upstream and downstream follow each link
 stand at the right edge. `tyr tui ITEM` starts on an item; `tyr show ITEM --tui` does the
 same, and `tyr doc --tui --containing ITEM` starts on it in the Document perspective.
 
-The left pane shows one of four **perspectives**; the focused item, its links and every key
-stay the same in each:
+The left pane shows one of five **perspectives**; the focused item, its links and every key
+stay the same in each, except in the Log, which has panes and keys of its own:
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
   their downstream items below) or by files (`m`). The rest of the screen follows the
   tree's selection.
-- **`2` Audit:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
-  item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
-  `Enter` goes on to its links to fix it.
-- **`3` Review** (only with `vcs:` in the model): the items added, modified and removed since
-  a version (`b` picks it from the log, or lets you type one; by default the last commit), then the items downstream of them
-  to look at again. `d` shows what changed in the selected item.
-- **`4` Document:** the focused item's file read as a document: its headings and text, and
+- **`2` Document:** the focused item's file read as a document: its headings and text, and
   each item marked with a bar in the margin, the fields of the document's
   [layout](#the-model-tyr-modelyaml) beside it, and no tyr tag. The left pane outlines the
   files and the open one's headings and items; a pane beside the document (below it under
@@ -601,6 +595,38 @@ stay the same in each:
   `Ctrl+↑` `Ctrl+↓` a line, `←` `→` walk to a linked item, opening its document, and `i`
   hides the text outside items. The item selected in the document is the focused item when
   you switch back.
+- **`3` Audit:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
+  item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
+  `Enter` goes on to its links to fix it.
+- **`4` Review** (only with `vcs:` in the model): the items added, modified and removed since
+  a version (`b` picks it from a list of commits, or lets you type one; by default the last commit),
+  then the items downstream of them to look at again. `d` shows what changed in the
+  selected item, in the Log.
+- **`5` Log** (only with `vcs:` in the model; also `L`): the history and what changed, in
+  three panes:
+
+  ```
+  ╭ Log of SYS-BRK-1 · m: all items ─╮╭ Commit ─────────────────────────────────╮
+  │    Uncommitted changes           ││Sooner braking                           │
+  │▶   2026-12-01  a1b2c3d4  Sooner… ││a1b2c3d4  ana  2026-12-01 10:15          │
+  │    2026-11-28  4d5e6f70  First   ││1 item changed:                          │
+  │                                  ││  modified   SYS-BRK-1  Brake on pedal…  │
+  │                                  │╰─────────────────────────────────────────╯
+  │                                  │╭ Diff: commit a1b2c3d4  side by side (s) ╮
+  │                                  ││modified  SYS-BRK-1  …                   │
+  ╰──────────────────────────────────╯╰─────────────────────────────────────────╯
+  ```
+
+  The log on the left lists the commits that changed the focused item (`m`: all items, each
+  with how many it changed). Top right, the selected commit; below it, what that commit
+  changed. `space` marks a version (`●`): the diff then compares the marked and the
+  selected versions, the older as the old one, as you move either (`↑` `↓` the selection,
+  `J` `K` or `Shift+↑` `Shift+↓` the mark). `<` `>` step to an older or newer version from
+  any pane, `Tab` moves between the panes, and `t` hides the log for a wider diff. The
+  commit pane lists the items compared: `↑` `↓` there scroll the diff to one, `Enter` goes
+  to it, and in the log of all items `d` opens that item's own log. `Esc` removes a mark
+  you set, else goes back to where you opened the Log. `d` elsewhere opens the Log on the
+  focused item's uncommitted changes, else on its last commit.
 
 The header counts errors, gaps and warnings. Wherever items are listed, `✗` marks one with an
 error, `!` one with a gap or warning and `~` one changed since the Review's version; a
@@ -648,7 +674,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` `4` | perspective: Browse, Audit, Review (needs `vcs:`), Document |
+| `1` `2` `3` `4` `5` | perspective: Browse, Document, Audit, Review and Log (both need `vcs:`) |
 | `space` | actions for the focused item |
 | `↑` `↓` / `k` `j` | select in the active pane |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
@@ -661,8 +687,8 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `e` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) |
 | `t` / `m` / `f` `F` / `o` | show or hide the tree / trace or files / filter (quick filters or a query), remove filter / show obsolete items |
 | `s` / `v` / `PgUp` `PgDn` | horizontal or vertical split / text rendered or plain / scroll the text |
-| `L` | log: the commits that changed the focused item; `tab` there switches to all items, `enter` or `d` shows what a commit changed, `space` on two versions compares them (needs `vcs:`) |
-| `d` | diff: what changed in the focused item, old and new side by side; `s` inline, `n` `p` next and previous change, `<` `>` or `←` `→` older and newer version (needs `vcs:`) |
+| `L` / `d` | the Log perspective on the focused item / on its uncommitted changes, else its last commit (needs `vcs:`) |
+| in the Log | `space` mark a version, `J` `K` move the mark, `<` `>` older and newer, `m` this item or all items, `Tab` next pane, `t` hide the log, `Esc` remove your mark, else back; in the diff `s` inline or side by side, `n` `p` next and previous change, `w` ignore whitespace, `f` `l` `t` hide fields, links, text |
 | `r` / `P` | rescan / the projects in the tree, the focused item's project selected |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | `u` | open a link of the focused item in your browser (several: pick one); a click on it does the same |
@@ -688,7 +714,8 @@ tyr diff SW-FMT-1            # what my uncommitted changes did to SW-FMT-1
 tyr diff SW-FMT-1 -c 1a2b3c4 # what that commit changed in it
 tyr diff --base v1.0         # every item changed since v1.0, part by part
 tyr diff reqs/ --base v1.0 --only text --style words
-tyr diff SW-FMT-1 --tui      # the same in the terminal UI, side by side
+tyr diff SW-FMT-1 --tui      # the same in the terminal UI's Log perspective
+tyr log reqs/sw --tui        # browse the commits under reqs/sw and what each changed
 ```
 
 An item is modified when a changed line is inside it or it moved to another file. Affected

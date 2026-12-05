@@ -332,30 +332,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(feature = "tui")]
         Command::Diff(a) if a.tui => {
-            use crate::tui::diff::{DiffView, Parts, Versions};
+            use crate::tui::diff::Versions;
             let ws = open(Access::ReadWrite)?;
-            let Some(item) = item_target(&ws, &a.targets)? else {
-                // Several items: their log, from which each change is opened.
-                if a.commit.is_some() || a.base.is_some() || a.head.is_some() {
-                    bail!(
-                        "--tui with versions needs one item; without an item it shows the log of the items changed, where each change can be opened"
-                    );
-                }
-                query_hint(&ws, &a.targets)?;
-                crate::tui::run(
-                    ws,
-                    None,
-                    None,
-                    &a.targets,
-                    crate::tui::Start::ProjectLog,
-                    tui_mouse(false),
-                )?;
-                return Ok(ExitCode::SUCCESS);
-            };
             let versions = match (a.commit, a.base, a.head) {
-                (Some(c), _, _) => Versions::Commit(c),
-                (None, None, None) => Versions::WorkingTree,
-                (None, base, head) => Versions::Range {
+                (Some(c), _, _) => Some(Versions::Commit(c)),
+                (None, None, None) => None,
+                (None, base, head) => Some(Versions::Range {
                     // The last commit, as `tyr diff` without --base.
                     base: match base {
                         Some(b) => b,
@@ -364,41 +346,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
                             .to_string(),
                     },
                     head,
-                },
+                }),
             };
-            let mut v = DiffView::new(item.clone(), versions);
-            v.fields = a.opts.fields.clone();
-            v.ignore_whitespace = a.opts.ignore_whitespace;
-            v.side_by_side = match a.opts.style {
-                None => None,
-                Some(DiffStyle::SideBySide) => Some(true),
-                Some(DiffStyle::Unified | DiffStyle::Words) => Some(false),
-            };
-            if !a.opts.only.is_empty() {
-                let has = |p: &str| a.opts.only.iter().any(|o| o == p);
-                v.show = Parts {
-                    fields: has("fields") || !v.fields.is_empty(),
-                    links: has("links"),
-                    text: has("text"),
-                };
-            } else if !v.fields.is_empty() {
-                v.show = Parts {
-                    fields: true,
-                    links: false,
-                    text: false,
-                };
-            }
-            // Start on the item when the project still has it.
-            let focus = ws.resolve_any(&item).is_ok().then_some(item);
-            crate::tui::run(
-                ws,
-                focus.as_deref(),
-                None,
-                &[],
-                crate::tui::Start::Diff(Box::new(v)),
-                tui_mouse(false),
-            )?;
-            Ok(ExitCode::SUCCESS)
+            log_tui(ws, &a.targets, versions, &a.opts, true)
+        }
+        #[cfg(feature = "tui")]
+        Command::Log(a) if a.tui => {
+            let ws = open(Access::ReadWrite)?;
+            log_tui(ws, &a.targets, None, &a.opts, false)
+        }
+        #[cfg(not(feature = "tui"))]
+        Command::Log(a) if a.tui => {
+            bail!("this tyr was built without the terminal UI (feature 'tui')")
         }
         #[cfg(not(feature = "tui"))]
         Command::Diff(a) if a.tui => {
@@ -657,6 +616,67 @@ fn missing_path(ws: &Workspace, arg: &str) -> Option<anyhow::Error> {
 /// to the current directory). Anything else is an item reference.
 fn is_path(ws: &Workspace, arg: &str) -> bool {
     arg.contains(['*', '?', '[', '{']) || ws.locate(arg).exists()
+}
+
+/// Open the TUI's Log perspective (`tyr diff --tui`, `tyr log --tui`): the log of one
+/// item, or of all items in the paths given, with `versions` compared and selected, else
+/// the newest row. With `explain`, an item with no uncommitted change shows its last
+/// commit with a note.
+#[cfg(feature = "tui")]
+fn log_tui(
+    ws: Workspace,
+    targets: &[String],
+    versions: Option<crate::tui::diff::Versions>,
+    opts: &crate::cli::DiffOpts,
+    explain: bool,
+) -> Result<ExitCode> {
+    use crate::tui::diff::{DiffView, Parts, Versions};
+    let item = item_target(&ws, targets)?;
+    let paths = if item.is_some() {
+        Vec::new()
+    } else {
+        query_hint(&ws, targets)?;
+        targets.to_vec()
+    };
+    let match_rows = versions.is_some() || explain;
+    let mut v = DiffView::new(item.clone(), versions.unwrap_or(Versions::WorkingTree));
+    v.fields = opts.fields.clone();
+    v.context = opts.context;
+    v.ignore_whitespace = opts.ignore_whitespace;
+    v.side_by_side = match opts.style {
+        None => None,
+        Some(DiffStyle::SideBySide) => Some(true),
+        Some(DiffStyle::Unified | DiffStyle::Words) => Some(false),
+    };
+    if !opts.only.is_empty() {
+        let has = |p: &str| opts.only.iter().any(|o| o == p);
+        v.show = Parts {
+            fields: has("fields") || !v.fields.is_empty(),
+            links: has("links"),
+            text: has("text"),
+        };
+    } else if !v.fields.is_empty() {
+        v.show = Parts {
+            fields: true,
+            links: false,
+            text: false,
+        };
+    }
+    // Start on the item when the project still has it.
+    let focus = item.filter(|i| ws.resolve_any(i).is_ok());
+    crate::tui::run(
+        ws,
+        focus.as_deref(),
+        None,
+        &paths,
+        crate::tui::Start::Log {
+            diff: Box::new(v),
+            match_rows,
+            explain,
+        },
+        tui_mouse(false),
+    )?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Whether the TUI starts with the mouse on: not with --no-mouse, else as tyr-config.yml
@@ -1082,6 +1102,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             limit,
             patch,
             opts,
+            tui: _,
         }) => {
             let item = item_target(ws, &targets)?;
             if let Some(t) = &item
