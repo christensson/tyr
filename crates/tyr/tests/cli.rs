@@ -5451,3 +5451,49 @@ fn diff_multiple_fields() {
         "{s}"
     );
 }
+
+/// <tyr-item id="4f734c10-b9de-43dd-a5c9-d21cfb742930" type="integrationtest">
+/// tyr runs its commands on a thread with a stack of its own size: with the main thread
+/// limited to 256 KB, help, check, a query and the MCP server's start still work.
+/// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"/>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn runs_with_a_small_main_stack() {
+    let d = example();
+    let run = |args: &str, input: &str| {
+        use std::io::Write;
+        let mut child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("ulimit -s 256 && exec \"$0\" {args}"))
+            .arg(env!("CARGO_BIN_EXE_tyr"))
+            .current_dir(d.path())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+        )
+    };
+    for args in ["--help", "check", "list -q 'type == \"sw_req\"'"] {
+        let (code, out) = run(args, "");
+        assert_eq!(code, Some(0), "{args}: {out}");
+    }
+    #[cfg(feature = "mcp")]
+    {
+        let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}"#;
+        let (code, out) = run("mcp --readonly", &format!("{init}\n"));
+        assert_eq!(code, Some(0), "{out}");
+        assert!(out.contains("\"serverInfo\""), "{out}");
+    }
+}

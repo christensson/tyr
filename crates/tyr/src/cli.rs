@@ -258,55 +258,19 @@ pub enum Command {
     /// Create a starter tyr-model.yaml here.
     ///
     /// In the current directory, commented, with `vcs: git` when it is in a git repository.
-    Init {
-        /// Overwrite an existing model file.
-        #[arg(long)]
-        force: bool,
-        /// The project id to write; by default one made from the directory's name.
-        #[arg(long, value_name = "ID")]
-        id: Option<String>,
-    },
+    Init(InitCli),
 
     /// Validate items against the model.
     ///
     /// Fields, links and the coverage the link rules require. Exits with status 1 when
     /// there are errors.
-    Check {
-        /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style and
-        /// wrap long opening tags, then check (the `assign_ids` operation, `tyr_assign_ids`
-        /// over MCP).
-        #[arg(long)]
-        fix: bool,
-        /// Also check wording: every item has a title, and items whose type sets
-        /// `required_words` in the model (e.g. shall, should, must) use one of them.
-        #[arg(long)]
-        strict: bool,
-        /// Fail when an external project is not available, instead of warning that links
-        /// into it were not checked.
-        #[arg(long)]
-        require_externals: bool,
-        /// Count the problems per code instead of listing each, with the first three of each.
-        #[arg(long)]
-        summary: bool,
-        /// Only report problems in these files or directories (relative to the current
-        /// directory; globs allowed). The whole project is still read, so links resolve.
-        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
-        paths: Vec<String>,
-    },
+    Check(CheckCli),
 
     /// Show counts, coverage and load time.
     ///
     /// Counts per item and link type, coverage of each required link with the items that
     /// lack it, and the load time per phase.
-    Stats {
-        /// Only count items in these files or directories (relative to the current
-        /// directory; globs allowed).
-        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
-        paths: Vec<String>,
-        /// Give each rule's coverage as numbers, without listing the uncovered items.
-        #[arg(long)]
-        no_uncovered: bool,
-    },
+    Stats(StatsCli),
 
     /// List items, by path, query or field.
     ///
@@ -321,36 +285,7 @@ pub enum Command {
     /// checked before anything is shown. With `--format json` one item is an object;
     /// several, or any path, give `{"items": [...]}`. With `--use-layout` each item is shown
     /// as the TUI's document view shows it, by the layout of its file.
-    Show {
-        /// Items (ids, unique id prefixes, or unique field values), or files and
-        /// directories whose items are shown in the order they are written (relative to
-        /// the current directory; globs allowed). An argument that is not an existing path
-        /// is taken as an item.
-        #[arg(required = true, value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
-        items: Vec<String>,
-        /// Show the text exactly as written. By default it is rendered (as in the TUI) on
-        /// a terminal, and shown as written when the output is piped.
-        #[arg(long, conflicts_with = "rendered")]
-        plain: bool,
-        /// Render the text as the TUI does (headings, lists, tables, clickable links),
-        /// also when the output is piped.
-        #[arg(long)]
-        rendered: bool,
-        /// Show each item as the TUI's document view does: only the fields its document's
-        /// layout names, where the layout puts them, under a line naming each file and its
-        /// layout; no links and no text outside items.
-        #[arg(long)]
-        use_layout: bool,
-        /// Open the item in the terminal UI instead, as `tyr tui ITEM` does.
-        #[arg(long, conflicts_with_all = ["plain", "rendered", "use_layout"])]
-        tui: bool,
-        /// With --tui: browse without changing any file.
-        #[arg(long, requires = "tui")]
-        readonly: bool,
-        /// With --tui: start without the mouse.
-        #[arg(long, requires = "tui")]
-        no_mouse: bool,
-    },
+    Show(ShowCli),
 
     /// List documents with items, or show one by its layout.
     ///
@@ -361,73 +296,12 @@ pub enum Command {
     /// titles, and `--item-text` adds the items' text (the `doc` operation). `--containing
     /// ITEM` lists the document holding an item; `--tui` opens a document in the terminal
     /// UI's Document perspective.
-    Doc {
-        /// A directory, pattern or file (relative to the current directory; globs
-        /// allowed).
-        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
-        path: Option<String>,
-        /// List the document that holds ITEM (an id, unique id prefix or key);
-        /// repeatable. With --tui: open it with ITEM focused.
-        #[arg(long, value_name = "ITEM", conflicts_with = "path", add = ArgValueCompleter::new(complete::items))]
-        containing: Vec<String>,
-        /// Show the documents as a tree of their directories.
-        #[arg(long, conflicts_with_all = ["plain", "rendered"])]
-        tree: bool,
-        /// Open the terminal UI in its Document perspective: at ITEM's document with ITEM
-        /// focused, at a FILE, or at the first document of a directory or the project.
-        #[arg(long, conflicts_with_all = ["tree", "plain", "rendered"])]
-        tui: bool,
-        /// With --tui: browse without changing any file.
-        #[arg(long, requires = "tui")]
-        readonly: bool,
-        /// With --tui: start without the mouse.
-        #[arg(long, requires = "tui")]
-        no_mouse: bool,
-        /// For a file: show the text exactly as written.
-        #[arg(long, conflicts_with = "rendered")]
-        plain: bool,
-        /// For a file: render the text as the TUI does, also when piped.
-        #[arg(long)]
-        rendered: bool,
-        /// For a file: its prose and its items' keys and titles, without item text.
-        #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered"])]
-        outline: bool,
-        /// For a file: the outline with each item's text, prose and items in file order (the
-        /// `item_text` argument of the `doc` operation).
-        #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered", "add", "replace", "from"])]
-        item_text: bool,
-        /// Prose of the file to replace (outside every item); it must occur once. With --add,
-        /// the `edit_doc` operation (`tyr_edit_doc` over MCP).
-        #[arg(long, value_name = "OLD", requires = "with", conflicts_with_all = ["tree", "tui", "outline", "add"])]
-        replace: Option<String>,
-        /// The text to put in place of --replace (empty: remove it).
-        #[arg(long, value_name = "NEW", requires = "replace")]
-        with: Option<String>,
-        /// Prose to add: at the end of the file (created if missing), or by --before/--after.
-        #[arg(long, value_name = "TEXT", conflicts_with_all = ["tree", "tui", "outline"])]
-        add: Option<String>,
-        /// With --add: just before this item.
-        #[arg(long, value_name = "ITEM", requires = "add", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
-        before: Option<String>,
-        /// With --add: just after this item.
-        #[arg(long, value_name = "ITEM", requires = "add", add = ArgValueCompleter::new(complete::items))]
-        after: Option<String>,
-        /// Several edits in one go: a JSON list of edits, each with the arguments of the
-        /// `edit_doc` operation (replace, with, add, before, after, file), from a file or `-`;
-        /// all or nothing.
-        #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
-              conflicts_with_all = ["replace", "add", "tree", "tui", "outline"])]
-        from: Option<String>,
-    },
+    Doc(DocCli),
 
     /// Open an item in your editor, then check its file.
     ///
     /// At the item's line, in the editor `tyr config` shows.
-    Edit {
-        /// Item id, unique id prefix, or unique field value.
-        #[arg(add = ArgValueCompleter::new(complete::items))]
-        item: String,
-    },
+    Edit(EditCli),
 
     /// Show the tree upstream and downstream of an item.
     Trace(TraceCli),
@@ -437,30 +311,13 @@ pub enum Command {
     /// The items a change added, modified or removed, and every item downstream of them.
     /// Needs `vcs: git` in the model.
     #[command(after_help = IMPACT_HELP)]
-    Impact {
-        /// The version to compare with [default: the last commit].
-        #[arg(long, value_name = "REV")]
-        base: Option<String>,
-        /// The changed version [default: the working tree, with files not committed yet].
-        #[arg(long, value_name = "REV")]
-        head: Option<String>,
-        /// Only changes in these files or directories (relative to the current directory;
-        /// globs allowed). Affected items elsewhere are still listed.
-        #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
-        paths: Vec<String>,
-    },
+    Impact(ImpactCli),
 
     /// Show this project and the projects it links into.
     ///
     /// With where each was found. Subcommands record where projects are on this machine.
     #[command(after_help = PROJECTS_HELP)]
-    Projects {
-        /// Also list projects the location files know that this project does not use.
-        #[arg(long)]
-        all: bool,
-        #[command(subcommand)]
-        action: Option<ProjectsAction>,
-    },
+    Projects(ProjectsCli),
 
     /// Show the commits that changed items.
     ///
@@ -470,24 +327,7 @@ pub enum Command {
     /// With no argument, or with paths: the commits that changed items there, each with
     /// those items, after the items changed and not committed yet.
     #[command(after_help = LOG_HELP)]
-    Log {
-        /// An item (id, unique id prefix, or unique field value), or files and directories
-        /// (relative to the current directory; globs allowed). An argument that is not an
-        /// existing path is taken as an item.
-        #[arg(value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
-        targets: Vec<String>,
-        /// At most this many commits.
-        #[arg(short = 'n', long, value_name = "N", default_value_t = 20)]
-        limit: usize,
-        /// Under each commit, show what it changed, as `tyr diff -c` does: fields, links
-        /// and text of the item, or of each item the commit changed. The options below
-        /// imply it; with --only or --field, commits that changed nothing in those parts
-        /// are left out.
-        #[arg(short = 'p', long)]
-        patch: bool,
-        #[command(flatten)]
-        opts: DiffOpts,
-    },
+    Log(LogCli),
 
     /// Show what changed in items: fields, links, text.
     ///
@@ -507,54 +347,19 @@ pub enum Command {
     ///
     /// The link is written into FROM. LINKTYPE may be left out when the model allows only
     /// one link type between the two items' types.
-    Link {
-        /// FROM [LINKTYPE] TO
-        #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::link_args))]
-        args: Vec<String>,
-    },
+    Link(LinkCli),
 
     /// Remove a link: FROM [LINKTYPE] TO.
     ///
     /// Without LINKTYPE, links of every type are removed.
-    Unlink {
-        /// FROM [LINKTYPE] TO
-        #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::unlink_args))]
-        args: Vec<String>,
-    },
+    Unlink(UnlinkCli),
 
     /// Change fields of an item: NAME=VALUE, and its title or text.
     ///
     /// An empty value removes the field. Values are checked against the model before anything is written; the field keeps
     /// the way it is written, and the rest of the file stays as it is.
     #[command(after_help = SET_HELP)]
-    Set {
-        /// Item id, unique id prefix, or unique field value.
-        #[arg(add = ArgValueCompleter::new(complete::items))]
-        item: String,
-        /// NAME=VALUE (repeatable in one call); an empty VALUE removes the field. A multiple
-        /// field takes NAME=A,B for all its values, NAME+=C to add values and NAME-=A to
-        /// remove them.
-        #[arg(value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set), required_unless_present_any = ["title", "replace", "text", "from"])]
-        fields: Vec<String>,
-        /// A new title, written where the current one is (the heading or first line).
-        #[arg(long)]
-        title: Option<String>,
-        /// Text of the item to replace; it must occur once, between the item's tags.
-        #[arg(long, value_name = "OLD", requires = "with")]
-        replace: Option<String>,
-        /// The text to put in place of --replace (empty: remove it).
-        #[arg(long, value_name = "NEW", requires = "replace")]
-        with: Option<String>,
-        /// The item's whole new text, title line included when the title is in the text;
-        /// `-` reads it from standard input.
-        #[arg(long, value_name = "TEXT", conflicts_with_all = ["replace", "from", "title"])]
-        text: Option<String>,
-        /// Several replacements, applied in order, all or nothing: a JSON list of
-        /// `{"replace": …, "with": …}` from FILE, or `-` for standard input (the `edits`
-        /// argument).
-        #[arg(long, value_name = "FILE")]
-        from: Option<String>,
-    },
+    Set(SetCli),
 
     /// Delete items that nothing else links to.
     ///
@@ -562,25 +367,14 @@ pub enum Command {
     /// their Markdown files, all or nothing. Links between the items deleted together do not
     /// count. A released item is retired with `tyr obsolete` instead, so that its key and
     /// history stay.
-    Delete {
-        /// Item ids, unique id prefixes, or unique field values.
-        #[arg(required = true, add = ArgValueCompleter::new(complete::items))]
-        item: Vec<String>,
-    },
+    Delete(DeleteCli),
 
     /// Retire an item, or bring it back.
     ///
     /// An obsolete item keeps its id, key and links, so references and history stay
     /// valid, but it is left out of listings, stats and coverage by default. It is still
     /// checked.
-    Obsolete {
-        /// Item id, unique id prefix, or unique field value.
-        #[arg(add = ArgValueCompleter::new(complete::items))]
-        item: String,
-        /// Make the item active again.
-        #[arg(long)]
-        undo: bool,
-    },
+    Obsolete(ObsoleteCli),
 
     /// Mark links reviewed after their targets changed.
     ///
@@ -591,20 +385,7 @@ pub enum Command {
     /// the files and directories given (`.` for all). Without ITEM|PATH, or with --list, it
     /// lists the links to review and changes nothing.
     #[command(after_help = REVIEW_HELP)]
-    Review {
-        /// Items (id, unique id prefix or key) or paths (files, directories, globs).
-        #[arg(value_name = "ITEM|PATH", add = ArgValueCompleter::new(complete::items))]
-        targets: Vec<String>,
-        /// Only links of this type.
-        #[arg(long, value_name = "LINKTYPE", add = ArgValueCompleter::new(complete::link_types))]
-        link: Option<String>,
-        /// Only links to this item.
-        #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
-        to: Option<String>,
-        /// List the links to review instead of marking them reviewed.
-        #[arg(long)]
-        list: bool,
-    },
+    Review(ReviewCli),
 
     /// Print the model as tyr understands it.
     ///
@@ -613,86 +394,24 @@ pub enum Command {
     /// --content, or several replacements with --from, change tyr-model.yaml as text (the
     /// `edit_model` operation): it is written only when the result is a valid model, and
     /// every problem is reported otherwise.
-    Model {
-        /// Print the JSON Schema of tyr-model.yaml.
-        #[arg(long, conflicts_with_all = ["replace", "content", "check", "raw", "from"])]
-        schema: bool,
-        /// Print tyr-model.yaml as written, with its comments, even when it is not valid.
-        #[arg(long, conflicts_with_all = ["replace", "content", "check", "from"])]
-        raw: bool,
-        /// Text of tyr-model.yaml to replace; it must occur once.
-        #[arg(
-            long,
-            value_name = "OLD",
-            requires = "with",
-            conflicts_with = "content"
-        )]
-        replace: Option<String>,
-        /// The text to put in place of --replace (empty: remove it).
-        #[arg(long, value_name = "NEW", requires = "replace")]
-        with: Option<String>,
-        /// The whole new tyr-model.yaml; `-` reads it from standard input.
-        #[arg(long, value_name = "TEXT")]
-        content: Option<String>,
-        /// Several replacements, applied in order, all or nothing: a JSON list of
-        /// `{"replace": …, "with": …}` from FILE, or `-` for standard input (the `edits`
-        /// argument).
-        #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
-              conflicts_with_all = ["replace", "content"])]
-        from: Option<String>,
-        /// Only validate (the change, or the current file); write nothing.
-        #[arg(long)]
-        check: bool,
-    },
+    Model(ModelCli),
 
     /// Print the JSON Schemas of tyr's operations.
     ///
     /// The operations of tyr's API with the schemas of their arguments and results: what
     /// `--format json`, the MCP tools and other frontends exchange.
-    Schema {
-        /// Only this operation.
-        operation: Option<String>,
-    },
+    Schema(SchemaCli),
 
     /// Browse and edit items in a terminal UI.
     ///
     /// With an item: start with it focused, shown with its text and links and selected
     /// in the tree. With paths: limit the tree to them.
-    Tui {
-        /// Start focused on this item; needed only to give an item together with paths,
-        /// or an item named like an existing file (otherwise: `tyr tui ITEM`).
-        #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
-        id: Option<String>,
-        /// Start with the tree filtered by this CEL query (see `tyr list --help`).
-        #[arg(short = 'q', long, value_name = "QUERY")]
-        query: Option<String>,
-        /// Browse without changing any file: for reviews and audits.
-        #[arg(long)]
-        readonly: bool,
-        /// Start without the mouse, so that the terminal selects text as usual (M turns
-        /// it on; see `tui: mouse` in tyr-config.yml).
-        #[arg(long)]
-        no_mouse: bool,
-        /// An item to start on (id, unique id prefix, or unique field value), or files and
-        /// directories to limit the tree to (relative to the current directory; globs
-        /// allowed). One argument that is not an existing path is taken as an item.
-        #[arg(value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
-        targets: Vec<String>,
-    },
+    Tui(TuiCli),
 
     /// Serve tyr's commands as MCP tools on stdin/stdout.
     ///
     /// For AI assistants. With --readonly only the read tools are offered.
-    Mcp {
-        /// Only expose read tools (model, check, stats, projects, list, show, doc, trace, impact,
-        /// log, diff); without a project it does not start.
-        #[arg(long, conflicts_with = "write_externals")]
-        readonly: bool,
-        /// Let tools with `project` change the external projects too, each checked against
-        /// its own model; without it they are read-only from here.
-        #[arg(long)]
-        write_externals: bool,
-    },
+    Mcp(McpCli),
 
     /// Print the guide for AI assistants working with tyr.
     ///
@@ -705,19 +424,363 @@ pub enum Command {
     /// Where tyr-config.yml is, the editor tyr will use, and whether the TUI starts with
     /// the mouse on.
     #[command(after_help = CONFIG_HELP)]
-    Config {
-        /// Write a commented tyr-config.yml there (refused if one exists).
-        #[arg(long)]
-        init: bool,
-    },
+    Config(ConfigCli),
 
     /// Print a shell script for tab completion.
     #[command(after_help = COMPLETIONS_HELP)]
-    Completions {
-        /// Shell to enable completion for.
-        #[arg(value_enum)]
-        shell: ShellArg,
-    },
+    Completions(CompletionsCli),
+}
+
+#[derive(Args, Debug)]
+pub struct InitCli {
+    /// Overwrite an existing model file.
+    #[arg(long)]
+    pub force: bool,
+    /// The project id to write; by default one made from the directory's name.
+    #[arg(long, value_name = "ID")]
+    pub id: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct CheckCli {
+    /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style and
+    /// wrap long opening tags, then check (the `assign_ids` operation, `tyr_assign_ids`
+    /// over MCP).
+    #[arg(long)]
+    pub fix: bool,
+    /// Also check wording: every item has a title, and items whose type sets
+    /// `required_words` in the model (e.g. shall, should, must) use one of them.
+    #[arg(long)]
+    pub strict: bool,
+    /// Fail when an external project is not available, instead of warning that links
+    /// into it were not checked.
+    #[arg(long)]
+    pub require_externals: bool,
+    /// Count the problems per code instead of listing each, with the first three of each.
+    #[arg(long)]
+    pub summary: bool,
+    /// Only report problems in these files or directories (relative to the current
+    /// directory; globs allowed). The whole project is still read, so links resolve.
+    #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub paths: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct StatsCli {
+    /// Only count items in these files or directories (relative to the current
+    /// directory; globs allowed).
+    #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub paths: Vec<String>,
+    /// Give each rule's coverage as numbers, without listing the uncovered items.
+    #[arg(long)]
+    pub no_uncovered: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ShowCli {
+    /// Items (ids, unique id prefixes, or unique field values), or files and
+    /// directories whose items are shown in the order they are written (relative to
+    /// the current directory; globs allowed). An argument that is not an existing path
+    /// is taken as an item.
+    #[arg(required = true, value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
+    pub items: Vec<String>,
+    /// Show the text exactly as written. By default it is rendered (as in the TUI) on
+    /// a terminal, and shown as written when the output is piped.
+    #[arg(long, conflicts_with = "rendered")]
+    pub plain: bool,
+    /// Render the text as the TUI does (headings, lists, tables, clickable links),
+    /// also when the output is piped.
+    #[arg(long)]
+    pub rendered: bool,
+    /// Show each item as the TUI's document view does: only the fields its document's
+    /// layout names, where the layout puts them, under a line naming each file and its
+    /// layout; no links and no text outside items.
+    #[arg(long)]
+    pub use_layout: bool,
+    /// Open the item in the terminal UI instead, as `tyr tui ITEM` does.
+    #[arg(long, conflicts_with_all = ["plain", "rendered", "use_layout"])]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct DocCli {
+    /// A directory, pattern or file (relative to the current directory; globs
+    /// allowed).
+    #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub path: Option<String>,
+    /// List the document that holds ITEM (an id, unique id prefix or key);
+    /// repeatable. With --tui: open it with ITEM focused.
+    #[arg(long, value_name = "ITEM", conflicts_with = "path", add = ArgValueCompleter::new(complete::items))]
+    pub containing: Vec<String>,
+    /// Show the documents as a tree of their directories.
+    #[arg(long, conflicts_with_all = ["plain", "rendered"])]
+    pub tree: bool,
+    /// Open the terminal UI in its Document perspective: at ITEM's document with ITEM
+    /// focused, at a FILE, or at the first document of a directory or the project.
+    #[arg(long, conflicts_with_all = ["tree", "plain", "rendered"])]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
+    /// For a file: show the text exactly as written.
+    #[arg(long, conflicts_with = "rendered")]
+    pub plain: bool,
+    /// For a file: render the text as the TUI does, also when piped.
+    #[arg(long)]
+    pub rendered: bool,
+    /// For a file: its prose and its items' keys and titles, without item text.
+    #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered"])]
+    pub outline: bool,
+    /// For a file: the outline with each item's text, prose and items in file order (the
+    /// `item_text` argument of the `doc` operation).
+    #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered", "add", "replace", "from"])]
+    pub item_text: bool,
+    /// Prose of the file to replace (outside every item); it must occur once. With --add,
+    /// the `edit_doc` operation (`tyr_edit_doc` over MCP).
+    #[arg(long, value_name = "OLD", requires = "with", conflicts_with_all = ["tree", "tui", "outline", "add"])]
+    pub replace: Option<String>,
+    /// The text to put in place of --replace (empty: remove it).
+    #[arg(long, value_name = "NEW", requires = "replace")]
+    pub with: Option<String>,
+    /// Prose to add: at the end of the file (created if missing), or by --before/--after.
+    #[arg(long, value_name = "TEXT", conflicts_with_all = ["tree", "tui", "outline"])]
+    pub add: Option<String>,
+    /// With --add: just before this item.
+    #[arg(long, value_name = "ITEM", requires = "add", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
+    pub before: Option<String>,
+    /// With --add: just after this item.
+    #[arg(long, value_name = "ITEM", requires = "add", add = ArgValueCompleter::new(complete::items))]
+    pub after: Option<String>,
+    /// Several edits in one go: a JSON list of edits, each with the arguments of the
+    /// `edit_doc` operation (replace, with, add, before, after, file), from a file or `-`;
+    /// all or nothing.
+    #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
+          conflicts_with_all = ["replace", "add", "tree", "tui", "outline"])]
+    pub from: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct EditCli {
+    /// Item id, unique id prefix, or unique field value.
+    #[arg(add = ArgValueCompleter::new(complete::items))]
+    pub item: String,
+}
+
+#[derive(Args, Debug)]
+pub struct ImpactCli {
+    /// The version to compare with [default: the last commit].
+    #[arg(long, value_name = "REV")]
+    pub base: Option<String>,
+    /// The changed version [default: the working tree, with files not committed yet].
+    #[arg(long, value_name = "REV")]
+    pub head: Option<String>,
+    /// Only changes in these files or directories (relative to the current directory;
+    /// globs allowed). Affected items elsewhere are still listed.
+    #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub paths: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct ProjectsCli {
+    /// Also list projects the location files know that this project does not use.
+    #[arg(long)]
+    pub all: bool,
+    #[command(subcommand)]
+    pub action: Option<ProjectsAction>,
+}
+
+#[derive(Args, Debug)]
+pub struct LogCli {
+    /// An item (id, unique id prefix, or unique field value), or files and directories
+    /// (relative to the current directory; globs allowed). An argument that is not an
+    /// existing path is taken as an item.
+    #[arg(value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
+    pub targets: Vec<String>,
+    /// At most this many commits.
+    #[arg(short = 'n', long, value_name = "N", default_value_t = 20)]
+    pub limit: usize,
+    /// Under each commit, show what it changed, as `tyr diff -c` does: fields, links
+    /// and text of the item, or of each item the commit changed. The options below
+    /// imply it; with --only or --field, commits that changed nothing in those parts
+    /// are left out.
+    #[arg(short = 'p', long)]
+    pub patch: bool,
+    #[command(flatten)]
+    pub opts: DiffOpts,
+}
+
+#[derive(Args, Debug)]
+pub struct LinkCli {
+    /// FROM [LINKTYPE] TO
+    #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::link_args))]
+    pub args: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct UnlinkCli {
+    /// FROM [LINKTYPE] TO
+    #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::unlink_args))]
+    pub args: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct SetCli {
+    /// Item id, unique id prefix, or unique field value.
+    #[arg(add = ArgValueCompleter::new(complete::items))]
+    pub item: String,
+    /// NAME=VALUE (repeatable in one call); an empty VALUE removes the field. A multiple
+    /// field takes NAME=A,B for all its values, NAME+=C to add values and NAME-=A to
+    /// remove them.
+    #[arg(value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set), required_unless_present_any = ["title", "replace", "text", "from"])]
+    pub fields: Vec<String>,
+    /// A new title, written where the current one is (the heading or first line).
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Text of the item to replace; it must occur once, between the item's tags.
+    #[arg(long, value_name = "OLD", requires = "with")]
+    pub replace: Option<String>,
+    /// The text to put in place of --replace (empty: remove it).
+    #[arg(long, value_name = "NEW", requires = "replace")]
+    pub with: Option<String>,
+    /// The item's whole new text, title line included when the title is in the text;
+    /// `-` reads it from standard input.
+    #[arg(long, value_name = "TEXT", conflicts_with_all = ["replace", "from", "title"])]
+    pub text: Option<String>,
+    /// Several replacements, applied in order, all or nothing: a JSON list of
+    /// `{"replace": …, "with": …}` from FILE, or `-` for standard input (the `edits`
+    /// argument).
+    #[arg(long, value_name = "FILE")]
+    pub from: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct DeleteCli {
+    /// Item ids, unique id prefixes, or unique field values.
+    #[arg(required = true, add = ArgValueCompleter::new(complete::items))]
+    pub item: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct ObsoleteCli {
+    /// Item id, unique id prefix, or unique field value.
+    #[arg(add = ArgValueCompleter::new(complete::items))]
+    pub item: String,
+    /// Make the item active again.
+    #[arg(long)]
+    pub undo: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ReviewCli {
+    /// Items (id, unique id prefix or key) or paths (files, directories, globs).
+    #[arg(value_name = "ITEM|PATH", add = ArgValueCompleter::new(complete::items))]
+    pub targets: Vec<String>,
+    /// Only links of this type.
+    #[arg(long, value_name = "LINKTYPE", add = ArgValueCompleter::new(complete::link_types))]
+    pub link: Option<String>,
+    /// Only links to this item.
+    #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+    pub to: Option<String>,
+    /// List the links to review instead of marking them reviewed.
+    #[arg(long)]
+    pub list: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ModelCli {
+    /// Print the JSON Schema of tyr-model.yaml.
+    #[arg(long, conflicts_with_all = ["replace", "content", "check", "raw", "from"])]
+    pub schema: bool,
+    /// Print tyr-model.yaml as written, with its comments, even when it is not valid.
+    #[arg(long, conflicts_with_all = ["replace", "content", "check", "from"])]
+    pub raw: bool,
+    /// Text of tyr-model.yaml to replace; it must occur once.
+    #[arg(
+        long,
+        value_name = "OLD",
+        requires = "with",
+        conflicts_with = "content"
+    )]
+    pub replace: Option<String>,
+    /// The text to put in place of --replace (empty: remove it).
+    #[arg(long, value_name = "NEW", requires = "replace")]
+    pub with: Option<String>,
+    /// The whole new tyr-model.yaml; `-` reads it from standard input.
+    #[arg(long, value_name = "TEXT")]
+    pub content: Option<String>,
+    /// Several replacements, applied in order, all or nothing: a JSON list of
+    /// `{"replace": …, "with": …}` from FILE, or `-` for standard input (the `edits`
+    /// argument).
+    #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
+          conflicts_with_all = ["replace", "content"])]
+    pub from: Option<String>,
+    /// Only validate (the change, or the current file); write nothing.
+    #[arg(long)]
+    pub check: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SchemaCli {
+    /// Only this operation.
+    pub operation: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct TuiCli {
+    /// Start focused on this item; needed only to give an item together with paths,
+    /// or an item named like an existing file (otherwise: `tyr tui ITEM`).
+    #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+    pub id: Option<String>,
+    /// Start with the tree filtered by this CEL query (see `tyr list --help`).
+    #[arg(short = 'q', long, value_name = "QUERY")]
+    pub query: Option<String>,
+    /// Browse without changing any file: for reviews and audits.
+    #[arg(long)]
+    pub readonly: bool,
+    /// Start without the mouse, so that the terminal selects text as usual (M turns
+    /// it on; see `tui: mouse` in tyr-config.yml).
+    #[arg(long)]
+    pub no_mouse: bool,
+    /// An item to start on (id, unique id prefix, or unique field value), or files and
+    /// directories to limit the tree to (relative to the current directory; globs
+    /// allowed). One argument that is not an existing path is taken as an item.
+    #[arg(value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
+    pub targets: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct McpCli {
+    /// Only expose read tools (model, check, stats, projects, list, show, doc, trace, impact,
+    /// log, diff); without a project it does not start.
+    #[arg(long, conflicts_with = "write_externals")]
+    pub readonly: bool,
+    /// Let tools with `project` change the external projects too, each checked against
+    /// its own model; without it they are read-only from here.
+    #[arg(long)]
+    pub write_externals: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ConfigCli {
+    /// Write a commented tyr-config.yml there (refused if one exists).
+    #[arg(long)]
+    pub init: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct CompletionsCli {
+    /// Shell to enable completion for.
+    #[arg(value_enum)]
+    pub shell: ShellArg,
 }
 
 const CONFIG_HELP: &str = "\

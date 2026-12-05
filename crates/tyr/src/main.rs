@@ -21,7 +21,11 @@ mod render;
 #[cfg(feature = "tui")]
 mod tui;
 
-use crate::cli::{Cli, ColorArg, Command, DiffStyle, Format};
+use crate::cli::{
+    CheckCli, Cli, ColorArg, Command, CompletionsCli, ConfigCli, DeleteCli, DiffStyle, DocCli,
+    EditCli, Format, ImpactCli, InitCli, LinkCli, LogCli, McpCli, ModelCli, ObsoleteCli,
+    ProjectsCli, ReviewCli, SchemaCli, SetCli, ShowCli, StatsCli, TuiCli, UnlinkCli,
+};
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
 use tyr_core::graph::ItemRef;
@@ -67,7 +71,29 @@ pub(crate) fn guide() -> &'static str {
         .map_or(GUIDE_FILE, |(_, body)| body.trim_start())
 }
 
+/// The stack of the thread tyr runs on: what Linux and macOS give a main thread, where
+/// Windows gives 1 MB.
+const STACK_SIZE: usize = 8 * 1024 * 1024;
+
 fn main() -> ExitCode {
+    // Run on a thread with a stack of known size, the same on every system.
+    match std::thread::Builder::new()
+        .name("main".into())
+        .stack_size(STACK_SIZE)
+        .spawn(tyr_main)
+        .map(|t| t.join())
+    {
+        Ok(Ok(code)) => code,
+        // A panic was reported by the thread already.
+        Ok(Err(_)) => ExitCode::from(101),
+        Err(e) => {
+            eprintln!("error: cannot start: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn tyr_main() -> ExitCode {
     // When the shell asks for completions, answer and exit before normal parsing.
     CompleteEnv::with_factory(Cli::command).complete();
 
@@ -153,7 +179,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Some(p) => {
             let s = api::projects::served(&dir, config::locations(), p)?;
-            if let Command::Init { id, .. } = &mut cli.command
+            if let Command::Init(InitCli { id, .. }) = &mut cli.command
                 && !s.home
                 && id.is_none()
             {
@@ -171,11 +197,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
     };
     let f = cli.format;
     match cli.command {
-        Command::Init { force, id } => init(&dir, force, id),
-        Command::Projects {
+        Command::Init(InitCli { force, id }) => init(&dir, force, id),
+        Command::Projects(ProjectsCli {
             action: Some(action),
             ..
-        } => {
+        }) => {
             let loc = config::locations();
             let (r, verb) = match action {
                 cli::ProjectsAction::Add { args, local, force } => {
@@ -201,30 +227,32 @@ fn run(cli: Cli) -> Result<ExitCode> {
             })?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Completions { shell } => completions(shell.name()),
+        Command::Completions(CompletionsCli { shell }) => completions(shell.name()),
         Command::Guide => {
             print!("{}", guide());
             Ok(ExitCode::SUCCESS)
         }
-        Command::Config { init } => config_command(init, f),
+        Command::Config(ConfigCli { init }) => config_command(init, f),
         #[cfg(feature = "mcp")]
-        Command::Mcp {
+        Command::Mcp(McpCli {
             readonly,
             write_externals,
-        } => {
+        }) => {
             crate::mcp::run(&dir, readonly, write_externals)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(feature = "mcp"))]
-        Command::Mcp { .. } => bail!("this tyr was built without the MCP server (feature 'mcp')"),
+        Command::Mcp(McpCli { .. }) => {
+            bail!("this tyr was built without the MCP server (feature 'mcp')")
+        }
         #[cfg(feature = "tui")]
-        Command::Tui {
+        Command::Tui(TuiCli {
             id,
             query,
             targets,
             readonly,
             no_mouse,
-        } => {
+        }) => {
             let ws = open(access(readonly))?;
             // One argument that is not a path names the item to start on.
             let (item, paths) = match (item_target(&ws, &targets)?, id) {
@@ -237,13 +265,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             start_tui(ws, item.as_deref(), query.as_deref(), &paths, no_mouse)
         }
         #[cfg(feature = "tui")]
-        Command::Show {
+        Command::Show(ShowCli {
             items,
             tui: true,
             readonly,
             no_mouse,
             ..
-        } => {
+        }) => {
             if !matches!(f, Format::Text) {
                 bail!("--tui opens the terminal UI: it cannot be combined with --format");
             }
@@ -257,18 +285,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
             start_tui(ws, Some(item), None, &[], no_mouse)
         }
         #[cfg(not(feature = "tui"))]
-        Command::Tui { .. } | Command::Show { tui: true, .. } | Command::Doc { tui: true, .. } => {
+        Command::Tui(TuiCli { .. })
+        | Command::Show(ShowCli { tui: true, .. })
+        | Command::Doc(DocCli { tui: true, .. }) => {
             bail!("this tyr was built without the terminal UI (feature 'tui')")
         }
         #[cfg(feature = "tui")]
-        Command::Doc {
+        Command::Doc(DocCli {
             path,
             containing,
             tui: true,
             readonly,
             no_mouse,
             ..
-        } => {
+        }) => {
             if !matches!(f, Format::Text) {
                 bail!("--tui opens the terminal UI: it cannot be combined with --format");
             }
@@ -374,14 +404,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Diff(a) if a.tui => {
             bail!("this tyr was built without the terminal UI (feature 'tui')")
         }
-        Command::Model {
+        Command::Model(ModelCli {
             replace,
             with,
             content,
             check,
             from,
             ..
-        } if replace.is_some() || content.is_some() || from.is_some() || check => {
+        }) if replace.is_some() || content.is_some() || from.is_some() || check => {
             let content = text_or_stdin(content, "the model")?;
             let r = api::edit_model::run(
                 &dir,
@@ -400,23 +430,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
             emit(f, &r, |s| r.text(s))?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Model { raw: true, .. } => {
+        Command::Model(ModelCli { raw: true, .. }) => {
             let raw = api::edit_model::raw(&dir)?;
             emit(f, &raw, |_| raw.text.clone())?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Model { schema: true, .. } => {
+        Command::Model(ModelCli { schema: true, .. }) => {
             // JSON either way: the schema is the content.
             let v = tyr_core::model::file_schema();
             out(&format!("{}\n", serde_json::to_string_pretty(&v)?))?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Model { schema: false, .. } => {
+        Command::Model(ModelCli { schema: false, .. }) => {
             let m = Model::discover(&dir)?;
             emit(f, &m.to_json(), |_| m.describe())?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Schema { operation } => {
+        Command::Schema(SchemaCli { operation }) => {
             let v = api::ops::describe(operation.as_deref())?;
             // JSON either way: the schemas are the content.
             out(&format!("{}\n", serde_json::to_string_pretty(&v)?))?;
@@ -688,13 +718,13 @@ fn start_tui_in(
 fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> {
     use api::*;
     match cmd {
-        Command::Check {
+        Command::Check(CheckCli {
             fix,
             strict,
             require_externals,
             summary,
             paths,
-        } => {
+        }) => {
             query_hint(ws, &paths)?;
             let r = check::run(
                 ws,
@@ -713,11 +743,11 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 ExitCode::from(1)
             });
         }
-        Command::Projects { all, .. } => {
+        Command::Projects(ProjectsCli { all, .. }) => {
             let r = projects::run(ws, &projects::ProjectsArgs { all })?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Doc {
+        Command::Doc(DocCli {
             path,
             replace,
             with,
@@ -726,7 +756,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             after,
             from,
             ..
-        } if replace.is_some() || add.is_some() || from.is_some() => {
+        }) if replace.is_some() || add.is_some() || from.is_some() => {
             let args = api::document::EditDocArgs {
                 file: path,
                 replace,
@@ -742,12 +772,12 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = api::document::run_edit_doc(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Doc {
+        Command::Doc(DocCli {
             path: Some(file),
             outline,
             item_text,
             ..
-        } if outline || item_text => {
+        }) if outline || item_text => {
             let r = api::document::run_doc(
                 ws,
                 &api::document::DocArgs {
@@ -757,19 +787,19 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             )?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Doc {
+        Command::Doc(DocCli {
             outline, item_text, ..
-        } if outline || item_text => {
+        }) if outline || item_text => {
             bail!("--outline and --item-text show one file; give its path");
         }
-        Command::Doc {
+        Command::Doc(DocCli {
             path,
             containing,
             tree,
             plain,
             rendered,
             ..
-        } => {
+        }) => {
             if !containing.is_empty() {
                 let r = documents_containing(ws, &containing)?;
                 emit(f, &r, |s| if tree { r.tree_text(s) } else { r.text(s) })?;
@@ -804,10 +834,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             };
             emit(f, &r, |s| if tree { r.tree_text(s) } else { r.text(s) })?;
         }
-        Command::Stats {
+        Command::Stats(StatsCli {
             paths,
             no_uncovered,
-        } => {
+        }) => {
             query_hint(ws, &paths)?;
             let r = stats::run(
                 ws,
@@ -837,13 +867,13 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = list::list(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Show {
+        Command::Show(ShowCli {
             items,
             plain,
             rendered,
             use_layout,
             ..
-        } => {
+        }) => {
             let mode = show_mode(plain, rendered)?;
             if let Some(item) = item_target(ws, &items)?.filter(|_| !use_layout) {
                 let r = list::show(ws, &list::ShowArgs { item })?;
@@ -916,7 +946,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 }
             }
         }
-        Command::Edit { item } => {
+        Command::Edit(EditCli { item }) => {
             // An external item can be opened too; it is changed in its own project.
             let r = ws.resolve_any(&item)?;
             let (path, line, col) = {
@@ -952,7 +982,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let r = list::trace(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Set {
+        Command::Set(SetCli {
             item,
             fields,
             title,
@@ -960,7 +990,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             with,
             text,
             from,
-        } => {
+        }) => {
             let r = set::run(
                 ws,
                 &set::SetArgs {
@@ -978,20 +1008,20 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             )?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Delete { item } => {
+        Command::Delete(DeleteCli { item }) => {
             let r = api::delete::run(ws, &api::delete::DeleteArgs { items: item })?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Obsolete { item, undo } => {
+        Command::Obsolete(ObsoleteCli { item, undo }) => {
             let r = obsolete::run(ws, &obsolete::ObsoleteArgs { item, undo })?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Review {
+        Command::Review(ReviewCli {
             targets,
             link,
             to,
             list,
-        } => {
+        }) => {
             for t in &targets {
                 if !is_path(ws, t)
                     && ws.resolve_any(t).is_err()
@@ -1014,7 +1044,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 eprintln!("hint: give ITEM|PATH to mark these reviewed (`tyr review .` for all)");
             }
         }
-        Command::Impact { base, head, paths } => {
+        Command::Impact(ImpactCli { base, head, paths }) => {
             query_hint(ws, &paths)?;
             let r = history::impact(ws, &history::ImpactArgs { base, head, paths })?;
             emit(f, &r, |s| r.text(s))?;
@@ -1047,12 +1077,12 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 return Ok(ExitCode::from(1));
             }
         }
-        Command::Log {
+        Command::Log(LogCli {
             targets,
             limit,
             patch,
             opts,
-        } => {
+        }) => {
             let item = item_target(ws, &targets)?;
             if let Some(t) = &item
                 && let Err(e) = ws.resolve_own(t, "show the history of")
@@ -1157,22 +1187,22 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 }
             }
         }
-        Command::Link { args } => {
+        Command::Link(LinkCli { args }) => {
             let r = link::link(ws, &link::LinkArgs::from_positional(&args)?)?;
             emit(f, &r, |s| r.text(s, false))?;
         }
-        Command::Unlink { args } => {
+        Command::Unlink(UnlinkCli { args }) => {
             let r = link::unlink(ws, &link::LinkArgs::from_positional(&args)?)?;
             emit(f, &r, |s| r.text(s, true))?;
         }
-        Command::Init { .. }
-        | Command::Completions { .. }
-        | Command::Config { .. }
-        | Command::Mcp { .. }
+        Command::Init(InitCli { .. })
+        | Command::Completions(CompletionsCli { .. })
+        | Command::Config(ConfigCli { .. })
+        | Command::Mcp(McpCli { .. })
         | Command::Guide
-        | Command::Model { .. }
-        | Command::Schema { .. }
-        | Command::Tui { .. } => {
+        | Command::Model(ModelCli { .. })
+        | Command::Schema(SchemaCli { .. })
+        | Command::Tui(TuiCli { .. }) => {
             unreachable!("handled before loading the project")
         }
     }
@@ -1435,5 +1465,34 @@ mod tests {
                 assert!(sub.get_arguments().any(|a| a.get_id() == f), "no --{f}");
             }
         }
+    }
+
+    /// <tyr-item id="ef634947-21c6-49ec-afbb-f0a76c8d2a4d" type="unittest">
+    /// The command line is built and parsed within a 512 KB stack, half of what Windows gives
+    /// a main thread, in the debug build the tests use, where frames are largest.
+    /// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"/>
+    /// </tyr-item>
+    #[test]
+    fn command_line_fits_a_small_stack() {
+        let parse = || {
+            for args in [
+                &["tyr", "--help"][..],
+                &["tyr", "doc", "--help"],
+                &["tyr", "check", "--strict"],
+                &["tyr", "set", "SW-1", "market+=uk"],
+                &["tyr", "list", "-q", "true", "--group-by", "type"],
+            ] {
+                let m = crate::cli::Cli::command_with_logo(None).try_get_matches_from(args);
+                if let Ok(m) = m {
+                    <crate::cli::Cli as clap::FromArgMatches>::from_arg_matches(&m).unwrap();
+                }
+            }
+        };
+        std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(parse)
+            .unwrap()
+            .join()
+            .expect("the command line needs more than 512 KB of stack");
     }
 }

@@ -43,3 +43,16 @@ Paths that tyr prints, matches against globs and passes to queries shall be rela
 </tyr-item>
 ```
 
+```xml tyr
+<tyr-item id="338105a8-f20c-4afb-9622-298371feacdc" type="sw-req" status="implemented">
+```
+
+### The same stack on every system
+
+tyr shall run its commands on a thread with an 8 MB stack on every system, as Linux and macOS give a main thread and Windows does not (1 MB), and a debug build shall parse its command line and check a small project within a 512 KB stack, so that no system runs out of stack where another does not.
+
+```xml tyr
+<tyr-field name="key">SW-PLAT-4</tyr-field>
+<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
+</tyr-item>
+```
