@@ -8,7 +8,8 @@ pub const EXE: &str = env!("CARGO_BIN_EXE_tyr");
 /// A temporary copy of the examples: `examples/brake`, with the project it links into,
 /// `examples/brake-customer-reqs`, beside it as in the repository.
 pub struct Example {
-    tmp: tempfile::TempDir,
+    _tmp: tempfile::TempDir,
+    top: PathBuf,
     root: PathBuf,
 }
 
@@ -19,7 +20,19 @@ impl Example {
     }
     /// The directory holding both projects.
     pub fn top(&self) -> &Path {
-        self.tmp.path()
+        &self.top
+    }
+}
+
+/// `p` with symlinks and short names resolved, as the operating system reports a working
+/// directory: macOS's temporary directory is under the symlink `/var` (`/private/var`),
+/// and Windows' may be a short `RUNNER~1` name. Without the `\\?\` prefix that
+/// `canonicalize` gives on Windows, which a working directory does not have.
+pub fn real_path(p: &Path) -> PathBuf {
+    let c = p.canonicalize().unwrap();
+    match c.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(s) if !s.starts_with("UNC") => PathBuf::from(s),
+        _ => c,
     }
 }
 
@@ -29,8 +42,13 @@ pub fn example() -> Example {
     for name in ["brake", "brake-customer-reqs"] {
         copy_dir(&examples.join(name), &tmp.path().join(name));
     }
-    let root = tmp.path().join("brake");
-    Example { tmp, root }
+    let top = real_path(tmp.path());
+    let root = top.join("brake");
+    Example {
+        _tmp: tmp,
+        top,
+        root,
+    }
 }
 
 /// The brake example without review: no `review: true` or `suspect: false` in its model,

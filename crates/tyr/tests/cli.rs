@@ -2758,7 +2758,7 @@ fn long_tags_wrapped() {
 #[test]
 fn projects_command() {
     let d = tempfile::tempdir().unwrap();
-    let top = d.path().canonicalize().unwrap();
+    let top = real_path(d.path());
     let items = "items:\n  - name: req\n";
     let project = |dir: &std::path::Path, model: &str| {
         std::fs::create_dir_all(dir).unwrap();
@@ -3438,11 +3438,17 @@ fn paths_with_dir_option() {
         "{}",
         r.stderr
     );
-    let r = run(&["show", "/nonexistent/requirements/markdown.md"]);
+    // An absolute path is not looked up relative to anything.
+    let gone = if cfg!(windows) {
+        r"C:\nonexistent\requirements\markdown.md"
+    } else {
+        "/nonexistent/requirements/markdown.md"
+    };
+    let r = run(&["show", gone]);
     assert!(
-        r.stderr.contains(
-            "no file or directory '/nonexistent/requirements/markdown.md', and no item matches it"
-        ),
+        r.stderr.contains(&format!(
+            "no file or directory '{gone}', and no item matches it"
+        )),
         "{}",
         r.stderr
     );
