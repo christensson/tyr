@@ -438,7 +438,7 @@ As a requirements engineer working with an AI assistant, I need the assistant to
 
 ### Refer to items in text
 
-As a requirements author, I need to refer to other items from a requirement's text and from a document's prose, written so that the reference reads as a link on the code host, is checked like a link, and is kept up to date when the item's key, title or place changes. A list in the text must also be able to show the items a query finds, kept up to date in the file so that the code host shows them. A document that only refers to items must be part of the project.
+As a requirements author, I need to refer to other items from a requirement's text and from a document's prose, written so that the reference reads as a link on the code host, is checked like a link, and is kept up to date when the item's key, title or place changes. A list in the text must also be able to show the items a query finds, and a table chosen fields of the items it names or finds, kept up to date in the file so that the code host shows them, also in a source comment, where only plain ASCII text fits. A document that only refers to items must be part of the project.
 
 ```xml tyr
 <tyr-field name="key">STK-34</tyr-field>

@@ -1014,9 +1014,25 @@ fn references_over_mcp() {
     let r = c.call("tyr_doc", json!({"file": "requirements/overview.md"}));
     let parts = r["structuredContent"]["parts"].as_array().unwrap();
     let listed: Vec<&serde_json::Value> = parts.iter().filter(|p| p["listed"] == true).collect();
-    assert_eq!(listed.len(), 4, "{r}");
+    assert_eq!(listed.len(), 5, "{r}");
     assert_eq!(listed[0]["item"]["item"], "SW-BRK-1", "{r}");
     assert_eq!(listed[3]["item"]["item"], "SYS-BRK-2", "{r}");
+    // And its table, with its columns and rows.
+    assert_eq!(
+        listed[4]["table"]["columns"],
+        json!(["key", "title", "asil"]),
+        "{r}"
+    );
+    assert_eq!(
+        listed[4]["table"]["rows"][1]["cells"],
+        json!(["SYS-BRK-2", "Brake light", "B"]),
+        "{r}"
+    );
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("  41  Key        Title                 Asil\n      ---------"),
+        "{text}"
+    );
     // tyr_show names the queries that find an item.
     let r = c.call("tyr_show", json!({"item": "SYS-BRK-2"}));
     assert_eq!(

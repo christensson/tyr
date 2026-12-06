@@ -312,6 +312,18 @@ pub(crate) fn scan_refs(
             );
         }
         lists.push(RefList {
+            columns: l.columns.as_deref().map(|c| {
+                c.split(',')
+                    .map(str::trim)
+                    .filter(|c| !c.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            }),
+            content: l
+                .rows()
+                .map(|r| content_lines(&views.data[r]))
+                .unwrap_or_default(),
+            indent: 0,
             file: rel.to_string(),
             line,
             col,
@@ -492,7 +504,21 @@ pub fn name(project: &Project, it: &Item) -> String {
 /// `key-title`), as a Markdown link to where the target is written when `r` is in a
 /// Markdown file and a link can be made.
 pub fn expected(w: &World, r: &Ref, t: ItemRef) -> String {
+    if in_table(w.own().project, r) {
+        // The table shows it.
+        return String::new();
+    }
     text_for(w, &r.file, t, r.show)
+}
+
+/// Whether reference `r` of `project` is a row of a `<tyr-table>`.
+pub fn in_table(project: &Project, r: &Ref) -> bool {
+    r.list.is_some_and(|l| project.lists[l].columns.is_some())
+}
+
+/// Whether a reference holds `want`: a self-closing one holds nothing.
+fn holds(r: &Ref, want: &str) -> bool {
+    r.content.as_deref().unwrap_or_default() == want
 }
 
 /// The text tyr writes for `t` in `file`: its label, as a Markdown link to where it is
@@ -709,9 +735,11 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// The lines tyr writes between the tags of query `q` of the opened project for its rows:
 /// `- ` and the row as a reference in that file reads it (a Markdown link in a Markdown
-/// file). None when the model has `write_results: false`.
+/// file). None when `write_results` is false for the file or the query is in a table,
+/// which shows its rows.
 pub fn query_lines(w: &World, q: &RefQuery, rows: &[ItemRef]) -> Vec<String> {
-    if !w.own().project.model.write_results {
+    let own = w.own().project;
+    if !own.model.writes_results(&q.file) || own.lists[q.list].columns.is_some() {
         return Vec::new();
     }
     rows.iter()
@@ -808,7 +836,10 @@ pub fn check_queries(
             1 => "1 item".to_string(),
             n => format!("{n} items"),
         };
-        let message = if !own.model.write_results {
+        let message = if own.lists[q.list].columns.is_some() {
+            "<tyr-query> in a table holds text, which the table shows; `tyr check --fix` removes it"
+                .to_string()
+        } else if !own.model.writes_results(&q.file) {
             "<tyr-query> holds text, which the model keeps out of files (`write_results: false`); \
              `tyr check --fix` removes it"
                 .to_string()
@@ -825,6 +856,368 @@ pub fn check_queries(
             )
         };
         out.push(d(Severity::Warning, Code::StaleQuery, message));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tables
+
+/// A child of a list or table: a reference or a query, by its index in the project's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Child {
+    Ref(usize),
+    Query(usize),
+}
+
+/// The children of list (or table) `li` of `project`, in file order.
+pub fn children(project: &Project, li: usize) -> Vec<Child> {
+    let mut out: Vec<((usize, usize), Child)> = Vec::new();
+    for (r, x) in project.refs.iter().enumerate() {
+        if x.list == Some(li) {
+            out.push(((x.line, x.col), Child::Ref(r)));
+        }
+    }
+    for (q, x) in project.queries.iter().enumerate() {
+        if x.list == li {
+            out.push(((x.line, x.col), Child::Query(q)));
+        }
+    }
+    out.sort_by_key(|(at, _)| *at);
+    out.into_iter().map(|(_, c)| c).collect()
+}
+
+/// A row of a table: an item, or a reference to none, as it reads (`SW-9 (missing)`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Row {
+    Item(ItemRef),
+    Broken(String),
+}
+
+/// The rows of table `li` of project `k`: the targets of its references and the items its
+/// queries find, in file order. A query that fails adds none (`tyr check` reports it).
+pub fn table_rows(w: &World, k: usize, li: usize) -> Vec<Row> {
+    let Some(m) = w.member(k) else {
+        return Vec::new();
+    };
+    let p = m.project;
+    let mut rows = Vec::new();
+    for c in children(p, li) {
+        match c {
+            Child::Ref(r) => {
+                let x = &p.refs[r];
+                match target_in(w, k, &x.target, x.project.as_deref()) {
+                    Target::Found { item, .. } => rows.push(Row::Item(item)),
+                    Target::Missing => {}
+                    _ => rows.push(Row::Broken(broken(&x.target, x.project.as_deref()))),
+                }
+            }
+            Child::Query(q) => {
+                let x = &p.queries[q];
+                if x.valid
+                    && let Ok(found) = query_rows(w, k, &x.spec)
+                {
+                    rows.extend(found.into_iter().map(Row::Item));
+                }
+            }
+        }
+    }
+    rows
+}
+
+/// A column's heading: its name with a capital first letter, `_` as a space.
+pub fn heading(column: &str) -> String {
+    let mut c = column.replace('_', " ");
+    if let Some(f) = c.get(..1) {
+        let up = f.to_uppercase();
+        c.replace_range(..1, &up);
+    }
+    c
+}
+
+/// The value of `column` for `t`, as one line of text: the names `tyr list --select` takes
+/// (`key` is the key, else the short id), else a field's value.
+pub fn cell(w: &World, t: ItemRef, column: &str) -> String {
+    let it = w.item(t);
+    let m = w.member(t.project).expect("a found item");
+    let refer = |r: ItemRef| {
+        let n = name(w.member(r.project).expect("loaded").project, w.item(r));
+        match w.member(r.project).and_then(|m| m.project.model.id.clone()) {
+            Some(p) if r.project != t.project => format!("{p}:{n}"),
+            _ => n,
+        }
+    };
+    let v = match column {
+        "key" => name(m.project, it),
+        "id" => it.id.clone(),
+        "short_id" => it.short_id().to_string(),
+        "type" => it.item_type.clone(),
+        "title" => it.title.clone(),
+        "file" => it.file.clone(),
+        "line" => it.line.to_string(),
+        "text" => without_tags(&it.data).into_owned(),
+        "obsolete" => if it.obsolete { "yes" } else { "no" }.to_string(),
+        "links" | "linked_from" => {
+            let out = column == "links";
+            w.edges(t)
+                .into_iter()
+                .filter(|e| e.outgoing == out)
+                .map(|e| format!("{} {}", w.link(&e).link_type, refer(e.other)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+        f => it
+            .fields
+            .get(f)
+            .map(crate::graph::value_text)
+            .unwrap_or_default(),
+    };
+    v.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The cells of `rows` for `columns`: plain text, a broken reference in the first column.
+pub fn table_cells(w: &World, columns: &[String], rows: &[Row]) -> Vec<Vec<String>> {
+    rows.iter()
+        .map(|r| match r {
+            Row::Item(t) => columns.iter().map(|c| cell(w, *t, c)).collect(),
+            Row::Broken(b) => {
+                let mut v = vec![String::new(); columns.len()];
+                if let Some(first) = v.first_mut() {
+                    *first = b.clone();
+                }
+                v
+            }
+        })
+        .collect()
+}
+
+/// The lines tyr writes as table `l`'s text, for its rows. In a Markdown file: a pipe table,
+/// its `key` column a link to each item. In a source comment (ASCII): a grid of columns
+/// two spaces apart under a row of dashes when it fits in `width` after the rows' prefix,
+/// else one record per row (`Heading: value`, values aligned and wrapped, `---` between
+/// records). None when `write_results` is false for the file, or the columns are invalid.
+pub fn table_lines(w: &World, l: &RefList, rows: &[Row]) -> Vec<String> {
+    let own = w.own().project;
+    let columns = l.columns.as_deref().unwrap_or_default();
+    if !own.model.writes_results(&l.file) || columns.is_empty() {
+        return Vec::new();
+    }
+    let ft = own.model.file_type_for(Path::new(&l.file));
+    let markdown = ft.is_some_and(|f| f.is_markdown());
+    let width = ft
+        .and_then(|f| f.line_width)
+        .unwrap_or(crate::model::TABLE_WIDTH);
+    let mut cells = table_cells(w, columns, rows);
+    let headings: Vec<String> = columns.iter().map(|c| heading(c)).collect();
+    if markdown {
+        for (row, r) in cells.iter_mut().zip(rows) {
+            for (c, v) in row.iter_mut().enumerate() {
+                *v = v
+                    .replace('\\', "\\\\")
+                    .replace('|', "\\|")
+                    .replace('<', "&lt;");
+                if let (Row::Item(t), "key") = (r, columns[c].as_str()) {
+                    *v = text_for(w, &l.file, *t, Show::Key).replace('|', "\\|");
+                }
+            }
+        }
+        return grid(&headings, &cells, true);
+    }
+    // A tag in a value (a title quoting `<tyr-ref>`) is text, not a tag, in a comment too.
+    for v in cells.iter_mut().flatten() {
+        if v.contains("<tyr-") || v.contains("</tyr-") {
+            *v = v
+                .replace("<tyr-", "&lt;tyr-")
+                .replace("</tyr-", "&lt;/tyr-");
+        }
+    }
+    let lines = grid(&headings, &cells, false);
+    let longest = lines.iter().map(|x| x.chars().count()).max().unwrap_or(0);
+    if l.indent + longest <= width {
+        return lines;
+    }
+    records(&headings, &cells, width.saturating_sub(l.indent))
+}
+
+/// Rows as a grid: in Markdown a pipe table, else columns two spaces apart.
+pub fn grid(headings: &[String], cells: &[Vec<String>], markdown: bool) -> Vec<String> {
+    let n = headings.len();
+    let widths: Vec<usize> = (0..n)
+        .map(|c| {
+            cells
+                .iter()
+                .map(|r| r[c].chars().count())
+                .chain([headings[c].chars().count(), if markdown { 3 } else { 1 }])
+                .max()
+                .unwrap_or(1)
+        })
+        .collect();
+    let pad = |s: &str, w: usize| format!("{s}{}", " ".repeat(w - s.chars().count()));
+    let line = |vals: &[String]| -> String {
+        let padded: Vec<String> = vals.iter().zip(&widths).map(|(v, w)| pad(v, *w)).collect();
+        if markdown {
+            format!("| {} |", padded.join(" | "))
+        } else {
+            padded.join("  ").trim_end().to_string()
+        }
+    };
+    let rule: Vec<String> = widths.iter().map(|w| "-".repeat(*w)).collect();
+    let mut out = vec![line(headings)];
+    out.push(if markdown {
+        format!("| {} |", rule.join(" | "))
+    } else {
+        rule.join("  ")
+    });
+    out.extend(cells.iter().map(|r| line(r)));
+    out
+}
+
+/// Rows as records, one `Heading: value` line per column, the values aligned after the
+/// longest heading and wrapped to `width`, `---` between records.
+fn records(headings: &[String], cells: &[Vec<String>], width: usize) -> Vec<String> {
+    let label = headings
+        .iter()
+        .map(|h| h.chars().count())
+        .max()
+        .unwrap_or(0)
+        + 2;
+    let room = width.saturating_sub(label).max(20);
+    let mut out = Vec::new();
+    for (k, row) in cells.iter().enumerate() {
+        if k > 0 {
+            out.push("---".to_string());
+        }
+        for (h, v) in headings.iter().zip(row) {
+            let head = format!("{h}:");
+            let wrapped = wrap(v, room);
+            let mut first = true;
+            for part in wrapped {
+                let lead = if first {
+                    format!("{head}{}", " ".repeat(label - head.chars().count()))
+                } else {
+                    " ".repeat(label)
+                };
+                first = false;
+                out.push(format!("{lead}{part}").trim_end().to_string());
+            }
+        }
+    }
+    out
+}
+
+/// `text` in lines of at most `width` characters, broken at spaces (a longer word alone on
+/// its lines, cut). At least one line.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let mut word = word.to_string();
+        loop {
+            let n = cur.chars().count();
+            let wn = word.chars().count();
+            if n == 0 && wn > width {
+                let cut: String = word.chars().take(width).collect();
+                word = word.chars().skip(width).collect();
+                lines.push(cut);
+                continue;
+            }
+            if n > 0 && n + 1 + wn > width {
+                lines.push(std::mem::take(&mut cur));
+                continue;
+            }
+            if n > 0 {
+                cur.push(' ');
+            }
+            cur.push_str(&word);
+            break;
+        }
+    }
+    if !cur.is_empty() || lines.is_empty() {
+        lines.push(cur);
+    }
+    lines
+}
+
+/// Lines as they are compared with a table's text: as the scan reads that text
+/// ([`content_lines`]), so that a row starting with `>` compares equal too.
+pub(crate) fn compared(lines: &[String]) -> Vec<String> {
+    content_lines(&lines.join("\n"))
+}
+
+/// What `tyr check --fix` writes in one table: the lines of its text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableFix {
+    /// The table's place among the file's lists and tables, in file order.
+    pub nth: usize,
+    pub lines: Vec<String>,
+}
+
+/// The tables of the opened project whose text is not their rows as tyr writes them, by
+/// file.
+pub fn table_fixes(w: &World) -> BTreeMap<String, Vec<TableFix>> {
+    let own = w.own().project;
+    let mut out: BTreeMap<String, Vec<TableFix>> = BTreeMap::new();
+    let mut nth = 0;
+    let mut file = "";
+    for (li, l) in own.lists.iter().enumerate() {
+        if l.file != file {
+            file = &l.file;
+            nth = 0;
+        }
+        let n = nth;
+        nth += 1;
+        if l.columns.as_ref().is_none_or(|c| c.is_empty()) {
+            continue;
+        }
+        let lines = table_lines(w, l, &table_rows(w, 0, li));
+        if compared(&lines) != l.content {
+            out.entry(l.file.clone())
+                .or_default()
+                .push(TableFix { nth: n, lines });
+        }
+    }
+    out
+}
+
+/// Whether table `li` of the opened project holds the text tyr writes for it.
+pub fn table_current(w: &World, li: usize) -> bool {
+    let l = &w.own().project.lists[li];
+    l.columns.as_ref().is_none_or(|c| c.is_empty())
+        || compared(&table_lines(w, l, &table_rows(w, 0, li))) == l.content
+}
+
+/// The diagnostics about the tables of the opened project: text not what tyr writes.
+pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
+    let own = w.own().project;
+    for (li, l) in own.lists.iter().enumerate() {
+        if l.columns.as_ref().is_none_or(|c| c.is_empty()) || table_current(w, li) {
+            continue;
+        }
+        let rows = table_rows(w, 0, li);
+        let n = match rows.len() {
+            1 => "1 row".to_string(),
+            n => format!("{n} rows"),
+        };
+        let message = if !own.model.writes_results(&l.file) {
+            "<tyr-table> holds text, which the model keeps out of files (`write_results: false`); \
+             `tyr check --fix` removes it"
+                .to_string()
+        } else if l.content.is_empty() {
+            format!("<tyr-table> has no text; `tyr check --fix` writes its {n}")
+        } else {
+            format!(
+                "<tyr-table>'s text is out of date: its {n} are not written as they are now; \
+                 `tyr check --fix` rewrites all text after its last child"
+            )
+        };
+        out.push(Diagnostic {
+            item: None,
+            file: l.file.clone(),
+            line: l.line,
+            col: l.col,
+            severity: Severity::Warning,
+            code: Code::StaleTable,
+            message,
+        });
     }
 }
 
@@ -870,6 +1263,7 @@ pub fn display_in(w: &World, k: usize, text: &str) -> String {
     if !text.contains("<tyr-") {
         return text.to_string();
     }
+    let text = &*display_tables(w, k, text);
     let text = &*display_queries(w, k, text);
     let out = outside_code(text, &RE, |text, c| {
         let whole = c.get(0).expect("whole match");
@@ -906,6 +1300,85 @@ pub fn display_in(w: &World, k: usize, text: &str) -> String {
         }
     });
     without_tags(&out).into_owned()
+}
+
+/// `text` with each `<tyr-table>` (tags, children and the text tyr wrote) made a pipe table
+/// of its rows as they are now, the `key` column a `[KEY](tyr:…)` link.
+fn display_tables<'a>(w: &World, k: usize, text: &'a str) -> std::borrow::Cow<'a, str> {
+    if !text.contains("<tyr-table") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    outside_code(text, &TABLE, |text, c| {
+        let attrs_of = |node: &str| {
+            crate::parse::attr_spans(node, 0..node.len())
+                .map(|(a, _)| a)
+                .unwrap_or_default()
+        };
+        let open = format!(
+            "<tyr-table{}>",
+            &text[c.get(1).expect("attributes").range()]
+        );
+        let columns: Vec<String> = attrs_of(&open)
+            .iter()
+            .find(|a| a.name == "columns")
+            .map(|a| {
+                a.value
+                    .split(',')
+                    .map(|c| c.trim().to_string())
+                    .filter(|c| !c.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if columns.is_empty() {
+            return String::new();
+        }
+        let body = c.get(3).map_or("", |b| &text[b.range()]);
+        let mut rows = Vec::new();
+        for m in CHILD.captures_iter(body) {
+            let node = m.get(0).expect("whole").as_str();
+            let open_end = node.find('>').map_or(node.len(), |p| p + 1);
+            let attrs = attrs_of(&node[..open_end]);
+            if &m[1] == "ref" {
+                let get = |n: &str| {
+                    attrs
+                        .iter()
+                        .find(|a| a.name == n)
+                        .map(|a| a.value.trim().to_string())
+                };
+                let target = crate::scan::canonical_id(&get("target").unwrap_or_default());
+                let project = get("project").filter(|p| !p.is_empty());
+                match target_in(w, k, &target, project.as_deref()) {
+                    Target::Found { item, .. } => rows.push(Row::Item(item)),
+                    _ if target.is_empty() => {}
+                    _ => rows.push(Row::Broken(broken(&target, project.as_deref()))),
+                }
+            } else if let Ok(spec) =
+                QuerySpec::from_attrs(attrs.iter().map(|a| (a.name.as_str(), a.value.as_str())))
+                && let Ok(found) = query_rows(w, k, &spec)
+            {
+                rows.extend(found.into_iter().map(Row::Item));
+            }
+        }
+        if rows.is_empty() {
+            return "*No item matches the table.*".to_string();
+        }
+        let mut cells = table_cells(w, &columns, &rows);
+        for (row, r) in cells.iter_mut().zip(&rows) {
+            for (c, v) in row.iter_mut().enumerate() {
+                *v = escape_label(v).replace('|', "\\|");
+                if let (Row::Item(t), "key") = (r, columns[c].as_str()) {
+                    *v = format!(
+                        "[{}]({})",
+                        escape_label(&cell(w, *t, "key")),
+                        address(w, *t)
+                    )
+                    .replace('|', "\\|");
+                }
+            }
+        }
+        let headings: Vec<String> = columns.iter().map(|c| heading(c)).collect();
+        format!("\n{}\n", grid(&headings, &cells, true).join("\n"))
+    })
 }
 
 /// `text` with each `<tyr-query>` (tags and the text tyr wrote) made the items it finds
@@ -1007,7 +1480,7 @@ pub fn fixes(w: &World) -> BTreeMap<String, Vec<RefFix>> {
             continue;
         };
         let content = expected(w, r, item);
-        if by_key || r.content.as_deref() != Some(content.as_str()) {
+        if by_key || !holds(r, &content) {
             out.entry(r.file.clone()).or_default().push(RefFix {
                 nth: n,
                 target: by_key.then(|| w.item(item).id.clone()),
@@ -1036,7 +1509,7 @@ pub fn state(w: &World, r: &Ref) -> State {
     match target(w, r) {
         Target::Found { by_key: true, .. } => State::Stale,
         Target::Found { item, .. } => {
-            if r.content.as_deref() == Some(expected(w, r, item).as_str()) {
+            if holds(r, &expected(w, r, item)) {
                 State::Current
             } else {
                 State::Stale
@@ -1120,6 +1593,13 @@ pub fn check(w: &World, out: &mut Vec<Diagnostic>, unchecked: &mut BTreeMap<Stri
                     "key"
                 }
             ))
+        } else if holds(r, &want) {
+            None
+        } else if want.is_empty() {
+            Some(format!(
+                "reference to {shown} in a table holds text, which the table shows; \
+                 `tyr check --fix` removes it"
+            ))
         } else {
             match r.content.as_deref() {
                 None => Some(format!(
@@ -1164,22 +1644,66 @@ fn outside_code<'a>(
     std::borrow::Cow::Owned(out)
 }
 
+/// A `<tyr-table>` node: its attributes (1), and its body (3) unless self-closing.
+static TABLE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r#"(?s)<tyr-table\b((?:[^>"']|"[^"]*"|'[^']*')*?)(/>|>(.*?)</tyr-table>)"#)
+        .expect("valid regex")
+});
+
+/// A reference or query node, in a table's body.
+static CHILD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r#"(?s)<tyr-(ref|query)\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:/>|>.*?</tyr-(?:ref|query)>)"#,
+    )
+    .expect("valid regex")
+});
+
+/// Each table in `text` made its attributes and its children, without the text tyr wrote.
+fn tables_without_text(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("<tyr-table") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    outside_code(text, &TABLE, |text, c| {
+        let attrs = &text[c.get(1).expect("attributes").range()];
+        let body = c.get(3).map_or("", |b| &text[b.range()]);
+        let kids: String = CHILD.find_iter(body).map(|m| m.as_str()).collect();
+        format!("<tyr-table{attrs}>{kids}</tyr-table>")
+    })
+}
+
 /// Text with its reference and list tags removed and their content kept: what titles are
 /// taken from.
 pub fn without_tags(data: &str) -> std::borrow::Cow<'_, str> {
     static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"</?tyr-(?:ref|list|query)\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
+        regex::Regex::new(r#"</?tyr-(?:ref|list|query|table)\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
             .expect("valid regex")
     });
-    if !data.contains("<tyr-ref") && !data.contains("<tyr-list") && !data.contains("<tyr-query") {
+    if !data.contains("<tyr-") {
         return std::borrow::Cow::Borrowed(data);
     }
-    outside_code(data, &RE, |_, _| String::new())
+    // A table's text is rows tyr wrote, not the item's words.
+    let data = tables_without_text(data);
+    match outside_code(&data, &RE, |_, _| String::new()) {
+        std::borrow::Cow::Borrowed(_) => data,
+        std::borrow::Cow::Owned(s) => std::borrow::Cow::Owned(s),
+    }
 }
 
-/// Text with every reference and query left out, tags and content: what stays the same when
-/// `tyr check --fix` rewrites references.
+/// Text with every reference, query and table left out, tags and content: what stays the
+/// same when `tyr check --fix` rewrites references.
 pub fn without_refs(data: &str) -> std::borrow::Cow<'_, str> {
+    let data = if data.contains("<tyr-table") {
+        outside_code(data, &TABLE, |_, _| String::new())
+    } else {
+        std::borrow::Cow::Borrowed(data)
+    };
+    match without_refs_only(&data) {
+        std::borrow::Cow::Borrowed(_) => data,
+        std::borrow::Cow::Owned(s) => std::borrow::Cow::Owned(s),
+    }
+}
+
+fn without_refs_only(data: &str) -> std::borrow::Cow<'_, str> {
     static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
             r#"(?s)<tyr-(ref|query)\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:/>|>.*?</tyr-(?:ref|query)>)"#,
@@ -1207,14 +1731,19 @@ pub fn without_contents(data: &str) -> std::borrow::Cow<'_, str> {
         )
         .expect("valid regex")
     });
+    // A table counts by its columns and children, not the rows tyr wrote.
+    let data = tables_without_text(data);
     let data = if data.contains("<tyr-query") {
         // A query counts by what it asks, not by the items it found when tyr wrote them.
-        outside_code(data, &QUERY, |text, c| {
-            let attrs = c.get(1).expect("attributes").range();
-            format!("<tyr-query{}/>", &text[attrs])
-        })
+        std::borrow::Cow::Owned(
+            outside_code(&data, &QUERY, |text, c| {
+                let attrs = c.get(1).expect("attributes").range();
+                format!("<tyr-query{}/>", &text[attrs])
+            })
+            .into_owned(),
+        )
     } else {
-        std::borrow::Cow::Borrowed(data)
+        data
     };
     if !data.contains("<tyr-ref") {
         return data;
@@ -1262,6 +1791,64 @@ mod tests {
         let anchors: Vec<_> = fs.items.iter().map(|i| i.anchor.as_deref()).collect();
         assert_eq!(anchors, [Some("intro-2"), Some("uses-x-1-b-here")]);
         assert_eq!(escape_url("a b/100%(1).md"), "a%20b/100%25%281%29.md");
+    }
+
+    /// <tyr-item id="0c4e7a2d-91b3-4f5a-8d6e-2b7c9a1f3e58" type="unittest">
+    /// A table's rows as a grid (pipe table in Markdown, columns two spaces apart in a
+    /// comment) and as records (values aligned after the longest heading, wrapped there,
+    /// `---` between records); headings from column names; a table counts in the
+    /// fingerprint by its columns and children, not its rows, and titles leave it out.
+    /// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+    /// </tyr-item>
+    #[test]
+    fn table_grids_and_records() {
+        let h = vec![heading("key"), heading("linked_from")];
+        assert_eq!(h, ["Key", "Linked from"]);
+        let cells = vec![
+            vec!["A-1".to_string(), "x".to_string()],
+            vec!["A-10".to_string(), "a longer value".to_string()],
+        ];
+        assert_eq!(
+            grid(&h, &cells, false),
+            [
+                "Key   Linked from",
+                "----  --------------",
+                "A-1   x",
+                "A-10  a longer value"
+            ]
+        );
+        assert_eq!(
+            grid(&h, &cells, true)[..2],
+            ["| Key  | Linked from    |", "| ---- | -------------- |"]
+        );
+        let long = vec![
+            "A-1".to_string(),
+            "one two three four five six seven eight nine ten eleven".to_string(),
+        ];
+        let r = records(&h, &[long, cells[0].clone()], 40);
+        assert_eq!(
+            r,
+            [
+                "Key:         A-1",
+                "Linked from: one two three four five six",
+                "             seven eight nine ten eleven",
+                "---",
+                "Key:         A-1",
+                "Linked from: x",
+            ]
+        );
+        assert_eq!(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
+        assert_eq!(wrap("", 4), [""]);
+
+        let a =
+            "x\n<tyr-table columns=\"key\">\n<tyr-query q='true'/>\nKey\n---\nA-1\n</tyr-table>\n";
+        let b =
+            "x\n<tyr-table columns=\"key\">\n<tyr-query q='true'/>\nKey\n---\nA-2\n</tyr-table>\n";
+        assert_eq!(without_contents(a), without_contents(b));
+        let c = a.replace("columns=\"key\"", "columns=\"key, title\"");
+        assert_ne!(without_contents(a), without_contents(&c));
+        assert_eq!(without_tags(a), "x\n\n");
+        assert_eq!(without_refs(a), "x\n\n");
     }
 
     /// <tyr-item id="bb795ab9-0cc2-4e67-bce5-f2b70bebba44" type="unittest">

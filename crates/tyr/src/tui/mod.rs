@@ -2461,8 +2461,9 @@ mod tests {
         app.handle_key(key(KeyCode::Char('u')));
         let s = screen(&app, 160, 30);
         assert!(
-            s.contains("Open a link or go to a reference (2/2)")
-                && s.contains("ref ← requirements/overview.md"),
+            s.contains("Open a link or go to a reference (3/3)")
+                && s.contains("ref ← requirements/overview.md")
+                && s.contains("query ← requirements/overview.md"),
             "{s}"
         );
         assert_eq!(
@@ -2559,8 +2560,8 @@ mod tests {
         let Mode::LinkPicker(p) = &app.mode else {
             panic!("no link picker")
         };
-        // The two web links and the reference from overview.md.
-        assert_eq!(p.options.len(), 3);
+        // The two web links, the reference from overview.md and its table's query.
+        assert_eq!(p.options.len(), 4);
         typed(&mut app, "brake");
         assert_eq!(
             app.handle_key(key(KeyCode::Enter)),
@@ -3933,6 +3934,42 @@ mod tests {
         let s = screen(&app, 160, 50);
         assert!(s.contains("╎ no item matches the query"), "{s}");
         assert!(s.contains("╎ the query fails:"), "{s}");
+    }
+
+    /// <tyr-item id="5e1d9c47-3a2b-4c8d-9e6f-0a1b2c3d4e5f" type="unittest">
+    /// A document's table is drawn as a table, heading, rule and a row per item, whose
+    /// rows the arrow keys reach like items, the focused one highlighted; a row too wide
+    /// is cut with `…`.
+    /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"/>
+    /// </tyr-item>
+    #[test]
+    fn tables_in_documents() {
+        let (d, _) = example();
+        std::fs::write(
+            d.path().join("requirements/table.md"),
+            "# Table\n\n<tyr-table columns=\"key, title, asil\">\n<tyr-query q='type == \"sys_req\"' sort=\"key\"/>\n</tyr-table>\n",
+        )
+        .unwrap();
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, Some("SYS-BRK-1")).unwrap();
+        let file = Some("requirements/table.md".to_string());
+        assert!(!begin(&mut app, Start::Document { file }));
+        app.focus_key_for_test("SYS-BRK-1");
+        let s = screen(&app, 160, 40);
+        for t in [
+            "╎ Key        Title                 Asil",
+            "╎ ─────────  ────────────────────  ────",
+            "╎ SYS-BRK-1  Brake on pedal press  D",
+            "╎ SYS-BRK-2  Brake light           B",
+        ] {
+            assert!(s.contains(t), "{t}: {s}");
+        }
+        press(&mut app, KeyCode::Down);
+        assert_eq!(focus_key(&app), "SYS-BRK-2");
+        press(&mut app, KeyCode::Up);
+        assert_eq!(focus_key(&app), "SYS-BRK-1");
+        let s = screen(&app, 30, 40);
+        assert!(s.contains("…"), "{s}");
     }
 
     /// <tyr-item id="fe817c7b-c5c5-4609-8ae3-5665b6137bff" type="unittest">

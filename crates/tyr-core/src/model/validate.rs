@@ -27,6 +27,7 @@ fn builtin_files(registry: &Registry) -> Vec<FileType> {
             comment: None,
             title: None,
             line_width: None,
+            write_results: None,
             anchors: AnchorStyle::default(),
         })
         .collect()
@@ -218,6 +219,18 @@ impl Model {
         let registry = Registry::builtin();
         let mut files = builtin_files(&registry);
         let mut seen = BTreeSet::new();
+        // The model's `line_width`: the default of every file type that sets none.
+        let top_width = match raw.line_width {
+            None | Some(0) => None,
+            Some(w) if w < MIN_LINE_WIDTH => {
+                errors.push(err!(
+                    Model,
+                    "line_width {w} is too small (at least {MIN_LINE_WIDTH}, or 0 for off)"
+                ));
+                None
+            }
+            Some(w) => Some(w),
+        };
         for f in raw.files {
             let r: Result<()> = (|| {
                 if !seen.insert(f.name.clone()) {
@@ -288,7 +301,7 @@ impl Model {
                     ),
                 };
                 let line_width = match f.line_width {
-                    None => builtin.as_ref().and_then(|b| b.line_width),
+                    None => builtin.as_ref().and_then(|b| b.line_width).or(top_width),
                     Some(0) => None,
                     Some(w) if w < MIN_LINE_WIDTH => bail!(
                         Model,
@@ -350,6 +363,9 @@ impl Model {
                     comment,
                     title,
                     line_width,
+                    write_results: f
+                        .write_results
+                        .or_else(|| builtin.as_ref().and_then(|b| b.write_results)),
                     anchors,
                 };
                 match files.iter_mut().find(|x| x.name == ft.name) {
@@ -361,6 +377,9 @@ impl Model {
             if let Err(e) = r {
                 errors.push(e);
             }
+        }
+        for ft in files.iter_mut().filter(|f| !seen.contains(&f.name)) {
+            ft.line_width = top_width;
         }
 
         // Named field types.

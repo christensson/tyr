@@ -104,8 +104,16 @@ pub struct RefStats {
     pub dangling: usize,
     /// The items referred to, each once.
     pub items_referred_to: usize,
+    /// Lists (`<tyr-list>`).
     pub lists: usize,
-    /// Queries (`<tyr-query>`) in lists.
+    /// Tables (`<tyr-table>`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tables: usize,
+    /// Tables whose text is not their rows as tyr writes them (`stale-table`; `tyr check
+    /// --fix` rewrites them).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stale_tables: usize,
+    /// Queries (`<tyr-query>`) in lists and tables.
     pub queries: usize,
     /// Queries whose text is not the items they find (`stale-query`; `tyr check --fix`
     /// rewrites them).
@@ -234,6 +242,9 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
     let p = w.own().project;
     let refs: Vec<_> = p.refs.iter().filter(|r| scope.contains(&r.file)).collect();
     let lists = p.lists.iter().filter(|l| scope.contains(&l.file)).count();
+    let tables: Vec<usize> = (0..p.lists.len())
+        .filter(|&li| p.lists[li].columns.is_some() && scope.contains(&p.lists[li].file))
+        .collect();
     let queries: Vec<_> = p
         .queries
         .iter()
@@ -249,7 +260,12 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
         stale: 0,
         dangling: 0,
         items_referred_to: 0,
-        lists,
+        lists: lists - tables.len(),
+        tables: tables.len(),
+        stale_tables: tables
+            .iter()
+            .filter(|&&li| !crate::refs::table_current(w, li))
+            .count(),
         queries: queries.len(),
         stale_queries: 0,
         invalid_queries: 0,
@@ -288,6 +304,10 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
         }
     }
     Some(stats)
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 fn is_error(s: &crate::diagnostic::Severity) -> bool {

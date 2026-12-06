@@ -57,6 +57,15 @@ written apart from the text.
   (`write_results: false`, default `true`): then the content is to be empty and only
   tyr's views show the items. The content is left out of the fingerprint; the query's
   attributes stay in it. A query runs once per snapshot (cached in the project's graph).
+- A `<tyr-table columns="…">` holds references and queries like a list and shows one row
+  per item, with the columns it names (`tyr list --select` names and fields). Its
+  children hold no text; tyr writes the rows after them: a pipe table in Markdown (the key
+  a link), and in a source comment, where only ASCII fits, a grid of columns two spaces
+  apart, or, when the grid is wider than the file type's `line_width` (100 without one),
+  one record per row (`Heading: value`, aligned, wrapped, `---` between records), as a
+  terminal shows a table too wide for it. A model-wide `line_width` is the default for
+  every file type, and a file type's `write_results` overrides the model's. `stale-table`
+  warns about rows not as tyr writes them; they are left out of the fingerprint.
 - A file with references, lists or a `<tyr-doc>` tag is a document even without items:
   `tyr doc` lists it and `tyr check` checks it.
 

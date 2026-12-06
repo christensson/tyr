@@ -18,6 +18,10 @@ pub const RESERVED_FIELD_NAMES: [&str; 9] = [
     "id", "type", "file", "line", "title", "data", "fields", "links", "obsolete",
 ];
 
+/// The width a `<tyr-table>` in a source comment is fitted to when its file type has no
+/// `line_width`.
+pub const TABLE_WIDTH: usize = 100;
+
 /// The built-in properties a layout may name besides the item type's fields: those with one
 /// short value. `key` is the item's key, else its short id.
 pub const LAYOUT_PROPERTIES: [&str; 5] = ["key", "id", "type", "file", "line"];
@@ -36,9 +40,14 @@ pub struct FileType {
     pub comment: Option<CommentStyle>,
     /// Where items in these files take their title from, instead of the format's default.
     pub title: Option<TitleSource>,
-    /// The longest line an opening tag may have (in chars, the whole line including any
-    /// comment marker); a longer one is wrapped one attribute per line. `None`: never wrap.
+    /// The longest line tyr writes (in chars, the whole line including any comment
+    /// marker): a longer opening tag is wrapped one attribute per line, and a table in a
+    /// source comment that does not fit becomes records. `None`: tags never wrapped,
+    /// tables fitted to [`TABLE_WIDTH`].
     pub line_width: Option<usize>,
+    /// Whether tyr writes the results of queries and tables in these files; `None`: as the
+    /// model's `write_results` says.
+    pub write_results: Option<bool>,
     /// Markdown only: how rendered Markdown names heading anchors, for links that
     /// references write to items in these files.
     pub anchors: AnchorStyle,
@@ -840,6 +849,14 @@ impl Model {
             .find(|f| f.extensions.contains(&ext))
     }
 
+    /// Whether tyr writes the results of queries and tables in `file` (project-relative):
+    /// its file type's `write_results`, else the model's.
+    pub fn writes_results(&self, file: &str) -> bool {
+        self.file_type_for(Path::new(file))
+            .and_then(|f| f.write_results)
+            .unwrap_or(self.write_results)
+    }
+
     /// Distinct link names, in model order.
     pub fn link_names(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
@@ -1098,6 +1115,7 @@ vcs: svn
                 "name" | "description" | "author" => format!("{key}: x\n"),
                 "version" => "version: 1\n".to_string(),
                 "write_results" => "write_results: false\n".to_string(),
+                "line_width" => "line_width: 80\n".to_string(),
                 "items" => String::new(),
                 other => format!("{other}: []\n"),
             };

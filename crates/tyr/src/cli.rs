@@ -461,8 +461,8 @@ pub struct InitCli {
 #[derive(Args, Debug)]
 pub struct CheckCli {
     /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style,
-    /// wrap long opening tags, rewrite stale references and the items stale queries find,
-    /// then check (the `assign_ids`
+    /// wrap long opening tags, rewrite stale references, the items stale queries find and
+    /// the rows of stale tables, then check (the `assign_ids`
     /// operation, `tyr_assign_ids` over MCP).
     #[arg(long)]
     pub fix: bool,

@@ -189,6 +189,13 @@ impl Text for StatsResult {
                     queries(r.stale_queries)
                 )));
             }
+            if r.stale_tables > 0 {
+                problems.push(s.warn(&format!(
+                    "{} stale table{}",
+                    r.stale_tables,
+                    plural(r.stale_tables)
+                )));
+            }
             if r.invalid_queries > 0 {
                 problems.push(s.err(&format!(
                     "{} invalid {}",
@@ -211,7 +218,8 @@ impl Text for StatsResult {
                 ("in items", r.in_items),
                 ("outside items", r.outside_items),
                 ("lists", r.lists),
-                ("queries in lists", r.queries),
+                ("tables", r.tables),
+                ("queries", r.queries),
                 ("documents without items", r.documents_without_items),
             ];
             let w = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
@@ -354,6 +362,14 @@ impl Text for CheckResult {
                     } else {
                         format!("{} queries", f.queries)
                     }
+                ));
+            }
+            if f.tables > 0 {
+                out.push_str(&format!(
+                    "{}: rewrote the rows of {} table{}\n",
+                    f.file,
+                    f.tables,
+                    plural(f.tables)
                 ));
             }
         }
@@ -513,6 +529,18 @@ impl Text for DocResult {
             out.push_str(&format!("{}\n\n", s.bold(f)));
         }
         for p in &self.parts {
+            if let Some(t) = &p.table {
+                // The table as a grid, its rows as they are now.
+                let headings: Vec<String> = t
+                    .columns
+                    .iter()
+                    .map(|c| tyr_core::refs::heading(c))
+                    .collect();
+                let cells: Vec<Vec<String>> = t.rows.iter().map(|r| r.cells.clone()).collect();
+                let lines = tyr_core::refs::grid(&headings, &cells, false);
+                out.push_str(&format!("{:>4}  {}\n\n", p.line, lines.join("\n      ")));
+                continue;
+            }
             if let Some(t) = &p.text {
                 out.push_str(&format!(
                     "{:>4}  {}\n\n",
@@ -1786,6 +1814,9 @@ fn doc_count(d: &tyr_core::api::document::DocCount) -> String {
     }
     if d.lists > 0 {
         t.push_str(&format!(", {}", count_of(d.lists, "list")));
+    }
+    if d.tables > 0 {
+        t.push_str(&format!(", {}", count_of(d.tables, "table")));
     }
     if let Some(p) = &d.project {
         t.push_str(&format!("  in project {p}"));

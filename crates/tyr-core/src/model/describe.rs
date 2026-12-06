@@ -39,6 +39,11 @@ impl Model {
             if let Some(w) = f.line_width {
                 tags.push_str(&format!(", line width {w}"));
             }
+            match f.write_results {
+                Some(false) => tags.push_str(", results not written"),
+                Some(true) => tags.push_str(", results written"),
+                None => {}
+            }
             if f.is_markdown() && f.anchors != crate::model::AnchorStyle::default() {
                 tags.push_str(&format!(", {} anchors", f.anchors.name()));
             }
@@ -267,6 +272,9 @@ impl Model {
                 }
                 if let Some(w) = f.line_width {
                     v["line_width"] = json!(w);
+                }
+                if let Some(w) = f.write_results {
+                    v["write_results"] = json!(w);
                 }
                 v
             }).collect::<Vec<_>>(),

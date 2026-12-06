@@ -50,8 +50,9 @@ vcs: none
 #   - name: markdown
 #     tags: hidden           # write plain tags, hidden when GitLab and GitHub render the
 #                            # file (default: fenced, in ```xml tyr blocks they show)
-#     line_width: 100        # wrap opening tags longer than this, one attribute per line
-#                            # (any file type; default: never wrap)
+#     line_width: 100        # wrap opening tags longer than this, one attribute per line,
+#                            # and fit tables in comments (any file type; default: the
+#                            # model's line_width, else never wrap)
 
 # Reusable field types: string, int, float, bool, enum, pattern.
 field_types:

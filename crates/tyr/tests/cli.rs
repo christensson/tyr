@@ -4355,7 +4355,7 @@ fn doc_command() {
     };
     assert_eq!(
         ok(&["doc"]),
-        "requirements/overview.md           0 items, 6 references, 2 lists\n\
+        "requirements/overview.md           0 items, 6 references, 2 lists, 1 table\n\
          requirements/software/brake-sw.md  3 items, 1 reference\n\
          requirements/system/brake.md       2 items\n\
          src/lib.rs                         1 item, 1 reference\n\
@@ -4372,7 +4372,7 @@ fn doc_command() {
          │  │  └─ brake-sw.md    3 items, 1 reference\n\
          │  ├─ system/\n\
          │  │  └─ brake.md       2 items\n\
-         │  └─ overview.md       0 items, 6 references, 2 lists\n\
+         │  └─ overview.md       0 items, 6 references, 2 lists, 1 table\n\
          ├─ src/\n\
          │  └─ lib.rs            1 item, 1 reference\n\
          └─ tests/\n   \
@@ -4388,7 +4388,7 @@ fn doc_command() {
          │  └─ brake-sw.md  3 items, 1 reference\n\
          ├─ system/\n\
          │  └─ brake.md     2 items\n\
-         └─ overview.md     0 items, 6 references, 2 lists\n\
+         └─ overview.md     0 items, 6 references, 2 lists, 1 table\n\
          \n\
          5 items in 3 documents\n"
     );
@@ -4421,7 +4421,7 @@ fn doc_command() {
         serde_json::json!({
             "scope": "requirements/",
             "documents": [
-                {"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 6, "lists": 2},
+                {"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 6, "lists": 2, "tables": 1},
                 {"file": "requirements/software/brake-sw.md", "items": 3, "obsolete": 0, "refs": 1},
                 {"file": "requirements/system/brake.md", "items": 2, "obsolete": 0}
             ],
@@ -4448,7 +4448,7 @@ fn doc_command() {
         ok(&["doc", "--containing", "SW-BRK-1"]),
         "requirements/software/brake-sw.md  3 items, 1 reference\n\n3 items in 1 document\n\n\
          Documents that refer to SW-BRK-1\n\
-         requirements/overview.md  0 items, 6 references, 2 lists\n"
+         requirements/overview.md  0 items, 6 references, 2 lists, 1 table\n"
     );
     let many = ok(&[
         "doc",
@@ -4470,7 +4470,7 @@ fn doc_command() {
          8 items in 3 documents\n\
          \n\
          Documents that refer to SYS-BRK-2, SW-BRK-1, SW-BRK-2, CUS-BRK-1\n\
-         requirements/overview.md  0 items, 6 references, 2 lists\n\
+         requirements/overview.md  0 items, 6 references, 2 lists, 1 table\n\
          src/lib.rs                1 item, 1 reference\n"
     );
     let j = tyr(p, &["doc", "--containing", "CUS-BRK-1", "--format", "json"]).json();
@@ -5903,7 +5903,7 @@ fn queries_in_lists() {
         r.stdout
     );
     let j = tyr(p, &["stats", "--format", "json"]).json();
-    assert_eq!(j["refs"]["queries"], 1);
+    assert_eq!(j["refs"]["queries"], 2);
     assert_eq!(j["refs"]["stale_queries"], 1);
     let r = tyr(p, &["check", "--fix"]);
     assert!(
@@ -6002,7 +6002,7 @@ fn queries_in_lists() {
 
     // show names the queries that find an item; doc shows their items in place.
     let r = tyr(p, &["show", "SYS-BRK-2"]);
-    assert!(r.stdout.contains("Listed by (3)"), "{}", r.stdout);
+    assert!(r.stdout.contains("Listed by (4)"), "{}", r.stdout);
     assert!(
         r.stdout.contains("query ← requirements/overview.md:27"),
         "{}",
@@ -6010,8 +6010,9 @@ fn queries_in_lists() {
     );
     let j = tyr(p, &["show", "SYS-BRK-2", "--format", "json"]).json();
     assert_eq!(j["listed_by"][0]["file"], "requirements/overview.md");
-    assert_eq!(j["listed_by"][1]["file"], "src/lib.rs");
-    assert_eq!(j["listed_by"][2]["item"]["short_id"], "1cb97a70");
+    assert_eq!(j["listed_by"][1]["file"], "requirements/overview.md");
+    assert_eq!(j["listed_by"][2]["file"], "src/lib.rs");
+    assert_eq!(j["listed_by"][3]["item"]["short_id"], "1cb97a70");
     let j = tyr(p, &["doc", f, "--outline", "--format", "json"]).json();
     let listed: Vec<&str> = j["parts"]
         .as_array()
@@ -6039,7 +6040,7 @@ fn queries_in_lists() {
         "requirements/notes.md:5:1: error[invalid-query]: <tyr-query q='frob(1)'>: unknown variable 'frob' in query",
         "requirements/notes.md:7:1: error[malformed-tag]: <tyr-query> has sort=\"size\"; it takes file or key",
         "requirements/notes.md:9:1: error[malformed-tag]: <tyr-query> has limit=\"0\"; it takes a number above 0",
-        "requirements/notes.md:13:1: error[misplaced-ref]: <tyr-query> outside a <tyr-list>; put it in one",
+        "requirements/notes.md:13:1: error[misplaced-ref]: <tyr-query> outside a <tyr-list> or <tyr-table>; put it in one",
     ] {
         assert!(r.stdout.contains(t), "{t}\n{}", r.stdout);
     }
@@ -6052,11 +6053,7 @@ fn queries_in_lists() {
     let r = tyr(p, &["check"]);
     assert!(r.stdout.contains("warning[stale-query]: <tyr-query> holds text, which the model keeps out of files (`write_results: false`)"), "{}", r.stdout);
     tyr(p, &["check", "--fix"]);
-    assert!(
-        read(p, f).contains("sort=\"key\"></tyr-query>"),
-        "{}",
-        read(p, f)
-    );
+    assert!(read(p, f).contains("sort=\"key\"/>"), "{}", read(p, f));
     let r = tyr(p, &["check"]);
     assert!(!r.stdout.contains("query"), "{}", r.stdout);
     // Its items are still shown.
@@ -6103,7 +6100,7 @@ fn reference_counts_in_stats() {
     let r = tyr(p, &["stats", "--no-uncovered"]);
     assert!(
         r.stdout.contains(
-            "References 11 (1 stale, 1 dangling), to 6 items\n  in items                    3\n  outside items               8\n  lists                       3\n  queries in lists            1\n  documents without items     2\n"
+            "References 11 (1 stale, 1 dangling), to 6 items\n  in items                    3\n  outside items               8\n  lists                       3\n  tables                      1\n  queries                     2\n  documents without items     2\n"
         ),
         "{}",
         r.stdout
@@ -6112,7 +6109,7 @@ fn reference_counts_in_stats() {
     assert_eq!(
         j["refs"],
         json!({"total": 11, "in_items": 3, "outside_items": 8, "stale": 1, "dangling": 1,
-               "items_referred_to": 6, "lists": 3, "queries": 1, "stale_queries": 0,
+               "items_referred_to": 6, "lists": 3, "tables": 1, "queries": 2, "stale_queries": 0,
                "invalid_queries": 0, "documents_without_items": 2})
     );
     let j = tyr(p, &["stats", "requirements/system", "--format", "json"]).json();
@@ -6400,4 +6397,203 @@ fn references_written_where_they_belong() {
         notes.starts_with("# About SYS-BRK-2\n\nSee [SYS-BRK-2 here](system/brake.md) and <https://x.org/SYS-BRK-2>; <tyr-ref "),
         "{notes}"
     );
+}
+
+/// <tyr-item id="b3f2a7c1-5d4e-4f60-9a8b-7c6d5e4f3a21" type="integrationtest">
+/// A `<tyr-table>` mixes references and queries: `check` reports it without text, `--fix`
+/// writes a pipe table in Markdown (the key a link, the reference left without text) and an
+/// ASCII grid in a source comment, records when it does not fit `line_width`; an unknown
+/// column is reported; `write_results: false` on a file type keeps its tables empty and
+/// `model` shows it; the text is not in the fingerprint; `stats` counts tables and `doc`
+/// gives the rows; a value starting with `>` or quoting a tag is written as text and
+/// converges.
+/// <tyr-link type="verifies" target="ae6c8a00-bc5a-4c45-b5a0-180950d9008e"/>
+/// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+/// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"/>
+/// <tyr-link type="verifies" target="319f5f52-c081-494c-9458-8eb74bd3c9f2"/>
+/// </tyr-item>
+#[test]
+fn tables_in_documents() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/overview.md";
+    let src = "src/lib.rs";
+    let suspect = |p: &std::path::Path| tyr(p, &["review", "--list", "--format", "json"]).json();
+    let unchanged = suspect(p);
+    write_file(
+        p,
+        f,
+        &format!(
+            "{}\n## All\n\n<tyr-table columns=\"key, title, asil\">\n<tyr-ref target=\"SW-BRK-1\"/>\n<tyr-query q='type == \"sys_req\"' sort=\"key\"/>\n</tyr-table>\n",
+            read(p, f)
+        ),
+    );
+    write_file(
+        p,
+        src,
+        &read(p, src).replacen(
+            "    /// Brake light switches on while braking,",
+            "    /// Covers:\n    /// <tyr-table columns=\"key, title, status\">\n    /// <tyr-query q='type == \"sys_req\"'/>\n    /// </tyr-table>\n    /// Brake light switches on while braking,",
+            1,
+        ),
+    );
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "warning[stale-table]: <tyr-table> has no text; `tyr check --fix` writes its 3 rows"
+        ),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("src/lib.rs:12:9: warning[stale-table]"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["stats", "--format", "json"]).json();
+    assert_eq!(j["refs"]["tables"], 3);
+    assert_eq!(j["refs"]["stale_tables"], 2);
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(
+        r.stdout
+            .contains("requirements/overview.md: rewrote the rows of 1 table"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("src/lib.rs: rewrote the rows of 1 table"),
+        "{}",
+        r.stdout
+    );
+    let table = concat!(
+        "<tyr-table columns=\"key, title, asil\">\n",
+        "<tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\"/>\n",
+        "<tyr-query q='type == \"sys_req\"' sort=\"key\"/>\n\n",
+        "| Key                                                        | Title                     | Asil |\n",
+        "| ---------------------------------------------------------- | ------------------------- | ---- |\n",
+        "| [SW-BRK-1](software/brake-sw.md#pedal-to-actuator-latency) | Pedal to actuator latency | D    |\n",
+        "| [SYS-BRK-1](system/brake.md#brake-on-pedal-press)          | Brake on pedal press      | D    |\n",
+        "| [SYS-BRK-2](system/brake.md#brake-light)                   | Brake light               | B    |\n\n",
+        "</tyr-table>",
+    );
+    assert!(read(p, f).contains(table), "{}", read(p, f));
+    let grid = concat!(
+        "    /// <tyr-query q='type == \"sys_req\"'/>\n",
+        "    /// Key        Title                 Status\n",
+        "    /// ---------  --------------------  --------\n",
+        "    /// SYS-BRK-1  Brake on pedal press  approved\n",
+        "    /// SYS-BRK-2  Brake light           review\n",
+        "    /// </tyr-table>",
+    );
+    assert!(read(p, src).contains(grid), "{}", read(p, src));
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
+    // The rows tyr wrote do not make links suspect.
+    assert_eq!(suspect(p)["items"], unchanged["items"]);
+
+    // The rows, as `doc` gives them.
+    let j = tyr(p, &["doc", f, "--outline", "--format", "json"]).json();
+    let t = j["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.get("table"))
+        .next_back()
+        .unwrap()
+        .clone();
+    assert_eq!(t["columns"], serde_json::json!(["key", "title", "asil"]));
+    assert_eq!(t["rows"][2]["item"]["item"], "SYS-BRK-2");
+    assert_eq!(
+        t["rows"][2]["cells"],
+        serde_json::json!(["SYS-BRK-2", "Brake light", "B"])
+    );
+
+    // Too wide for line_width: one record per row.
+    let model = path(p, "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, format!("line_width: 40\n{m}")).unwrap();
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(
+        r.stdout.contains("src/lib.rs: rewrote the rows of 1 table"),
+        "{}",
+        r.stdout
+    );
+    let records = "    /// Key:    SYS-BRK-1\n    /// Title:  Brake on pedal press\n    /// Status: approved\n    /// ---\n    /// Key:    SYS-BRK-2\n";
+    assert!(read(p, src).contains(records), "{}", read(p, src));
+    std::fs::write(&model, &m).unwrap();
+
+    // An unknown column.
+    write_file(
+        p,
+        src,
+        &read(p, src).replacen("key, title, status", "key, colour", 1),
+    );
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout
+            .contains("<tyr-table> has column 'colour', which is no field"),
+        "{}",
+        r.stdout
+    );
+    write_file(
+        p,
+        src,
+        &read(p, src).replacen("key, colour", "key, title, status", 1),
+    );
+
+    // write_results: false on Markdown files only.
+    std::fs::write(
+        &model,
+        format!("{m}\nfiles:\n  - name: markdown\n    write_results: false\n"),
+    )
+    .unwrap();
+    let r = tyr(p, &["model"]);
+    assert!(r.stdout.contains("results not written"), "{}", r.stdout);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("requirements/overview.md:53:1: warning[stale-table]: <tyr-table> holds text, which the model keeps out of files (`write_results: false`)"),
+        "{}",
+        r.stdout
+    );
+    tyr(p, &["check", "--fix"]);
+    assert!(
+        read(p, f).contains("sort=\"key\"/>\n</tyr-table>"),
+        "{}",
+        read(p, f)
+    );
+    // Source files still get theirs.
+    assert!(read(p, src).contains("Brake light           review"));
+    assert!(tyr(p, &["check"]).stdout.contains("0 warnings"));
+    std::fs::write(&model, &m).unwrap();
+
+    // A value starting with `>`, and a title quoting a tag, read back and converge.
+    write_file(
+        p,
+        "src/quoted.rs",
+        concat!(
+            "// <tyr-item id=\"0f0e0d0c-0b0a-4908-8706-050403020100\" type=\"test\">\n",
+            "// > 5 bar, as `<tyr-ref target=\"SYS-BRK-1\">` says\n",
+            "// </tyr-item>\n",
+            "\n",
+            "// <tyr-table columns=\"title, key\">\n",
+            "// <tyr-query q='id.startsWith(\"0f0e0d0c\")'/>\n",
+            "// </tyr-table>\n",
+        ),
+    );
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(
+        r.stdout
+            .contains("src/quoted.rs: rewrote the rows of 1 table"),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    assert!(
+        read(p, "src/quoted.rs")
+            .contains("// > 5 bar, as `&lt;tyr-ref target=\"SYS-BRK-1\">` says  0f0e0d0c\n"),
+        "{}",
+        read(p, "src/quoted.rs")
+    );
+    let r = tyr(p, &["check", "src/quoted.rs"]);
+    assert!(!r.stdout.contains("table"), "{}", r.stdout);
 }

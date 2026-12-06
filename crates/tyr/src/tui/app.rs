@@ -2540,9 +2540,10 @@ impl App {
             let rows = self.outline();
             if let Some(d) = &mut self.doc {
                 d.shown = Some(f);
-                if let Some(p) = rows
-                    .iter()
-                    .position(|r| *r == OutlineRow::Item(f) || *r == OutlineRow::Listed(f))
+                let at = |r: &OutlineRow| *r == OutlineRow::Item(f) || *r == OutlineRow::Listed(f);
+                // An item shown twice (in a list and a table) keeps the row selected.
+                if !rows.get(d.outline_sel).is_some_and(at)
+                    && let Some(p) = rows.iter().position(at)
                 {
                     d.outline_sel = p;
                 }

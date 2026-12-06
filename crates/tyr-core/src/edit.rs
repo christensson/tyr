@@ -1482,7 +1482,12 @@ pub fn update_refs(model: &Model, path: &Path, fixes: &[crate::refs::RefFix]) ->
     for f in fixes {
         let raw = doc.parsed.raw_refs.get(f.nth).ok_or_else(conflict)?;
         match &raw.content {
+            // Nothing to hold (a row of a table): `<tyr-ref target="…"/>`.
+            Some(_) if f.content.is_empty() => {
+                edits.push((raw.open.end - 1..raw.span.end, "/>".to_string()))
+            }
             Some(c) => edits.push((c.clone(), f.content.clone())),
+            None if f.content.is_empty() => {}
             None => {
                 // `<tyr-ref target="…" />` → `<tyr-ref target="…">content</tyr-ref>`
                 let tag = &doc.text[raw.open.clone()];
@@ -1513,9 +1518,13 @@ pub fn update_refs(model: &Model, path: &Path, fixes: &[crate::refs::RefFix]) ->
             .collect()
     };
     let read_back = check.parsed.raw_refs.len() == doc.parsed.raw_refs.len()
-        && fixes
-            .iter()
-            .all(|f| check.parsed.refs[f.nth].content.as_deref() == Some(f.content.as_str()))
+        && fixes.iter().all(|f| {
+            check.parsed.refs[f.nth]
+                .content
+                .as_deref()
+                .unwrap_or_default()
+                == f.content
+        })
         && strip(&doc.parsed) == strip(&check.parsed)
         && doc.parsed.items.len() == check.parsed.items.len()
         && doc
@@ -1580,7 +1589,11 @@ pub fn update_queries(
             format!("{nl}{}{nl}{prefix}", rows.join(nl))
         };
         match &raw.content {
+            Some(_) if content.is_empty() => {
+                edits.push((raw.open.end - 1..raw.span.end, "/>".to_string()))
+            }
             Some(c) => edits.push((c.clone(), content)),
+            None if content.is_empty() => {}
             None => {
                 // `<tyr-query q="…"/>` → `<tyr-query q="…">rows</tyr-query>`
                 let tag = &doc.text[raw.open.clone()];
@@ -1626,6 +1639,83 @@ pub fn update_queries(
         bail!(
             Internal,
             "internal error: rewriting the queries in {} did not read back as intended",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(fixes.len())
+}
+
+/// Rewrite the text of the tables named by `fixes` (see [`crate::refs::table_fixes`]) in
+/// the file at `path`: after the table's last child up to its closing tag, one line each,
+/// with the prefix a wrapped opening tag there continues with, and in Markdown a blank
+/// line before and after so that the pipe table renders. The rest of the file keeps every
+/// byte. Returns how many tables were rewritten.
+pub fn update_tables(model: &Model, path: &Path, fixes: &[crate::refs::TableFix]) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    let nl = doc.nl;
+    let conflict = || {
+        err!(
+            Conflict,
+            "the tables in {} changed while tyr read them; run `tyr check --fix` again",
+            path.display()
+        )
+    };
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    for f in fixes {
+        let raw = doc.parsed.raw_lists.get(f.nth).ok_or_else(conflict)?;
+        if raw.columns.is_none() || raw.close.is_empty() {
+            return Err(conflict());
+        }
+        let ls = doc.text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1);
+        let first = doc.scan_view[ls..raw.open.start]
+            .find("<tyr-")
+            .map_or(raw.open.start, |p| ls + p);
+        let prefix = doc.lines().continuation_prefix(first);
+        let blank = prefix.trim_end();
+        let rows: Vec<String> = f.lines.iter().map(|l| format!("{prefix}{l}")).collect();
+        let content = if f.lines.is_empty() {
+            format!("{nl}{prefix}")
+        } else if doc.layout.markdown {
+            format!("{nl}{blank}{nl}{}{nl}{blank}{nl}{prefix}", rows.join(nl))
+        } else {
+            format!("{nl}{}{nl}{prefix}", rows.join(nl))
+        };
+        edits.push((raw.children_end..raw.close.start, content));
+    }
+    if edits.is_empty() {
+        return Ok(0);
+    }
+    let out = apply_edits(&doc.text, edits);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let strip = |s: &FileScan| -> Vec<String> {
+        s.items
+            .iter()
+            .map(|it| crate::refs::without_contents(&it.data).into_owned())
+            .collect()
+    };
+    let read_back = check.parsed.raw_lists.len() == doc.parsed.raw_lists.len()
+        && fixes
+            .iter()
+            .all(|f| check.parsed.lists[f.nth].content == crate::refs::compared(&f.lines))
+        && strip(&doc.parsed) == strip(&check.parsed)
+        && check.parsed.raw_refs.len() == doc.parsed.raw_refs.len()
+        && check.parsed.raw_queries.len() == doc.parsed.raw_queries.len()
+        && doc.parsed.items.len() == check.parsed.items.len()
+        && doc
+            .parsed
+            .items
+            .iter()
+            .zip(&check.parsed.items)
+            .all(|(a, b)| {
+                a.raw_id == b.raw_id
+                    && a.raw_fields.len() == b.raw_fields.len()
+                    && a.links.len() == b.links.len()
+            });
+    if !read_back {
+        bail!(
+            Internal,
+            "internal error: rewriting the tables in {} did not read back as intended",
             path.display()
         );
     }
@@ -1701,8 +1791,15 @@ fn host_text(doc: &Doc, host: &RefHost, path: &Path) -> Result<HostText> {
         not_text.push(from..to);
     }
     not_text.extend(doc.parsed.raw_refs.iter().map(|r| r.span.clone()));
-    // A query, its attributes and the rows tyr wrote.
+    // A query, its attributes and the rows tyr wrote; a table, whole.
     not_text.extend(doc.parsed.raw_queries.iter().map(|q| q.span.clone()));
+    not_text.extend(
+        doc.parsed
+            .raw_lists
+            .iter()
+            .filter(|l| l.columns.is_some())
+            .map(|l| l.open.start..l.close.end),
+    );
     not_text.extend(
         doc.parsed
             .raw_lists

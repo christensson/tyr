@@ -101,7 +101,8 @@ codes! {
     RefToObsolete = "ref-to-obsolete": "A <tyr-ref> outside an obsolete item names an obsolete item.",
     MisplacedRef = "misplaced-ref": "A <tyr-ref>, <tyr-list> or <tyr-query> is where it does not render: in an `xml tyr` block, over several lines, inside a <tyr-field> or <tyr-link>, or a <tyr-query> outside a list; or a <tyr-list> holds an item or another list.",
     InvalidQuery = "invalid-query": "A <tyr-query>'s query does not compile or fails on an item, or it names a project the model does not list under externals.",
-    StaleQuery = "stale-query": "A <tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` in the model, its text is to be empty.",
+    StaleTable = "stale-table": "A <tyr-table>'s text is no longer its rows as tyr writes them (a row was added, changed or removed, or the line width changed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty.",
+    StaleQuery = "stale-query": "A <tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty.",
     // Wording (only with `tyr check --strict`)
     MissingRequiredWord = "missing-required-word": "With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must).",
     MissingTitle = "missing-title": "With --strict: the item has no title (its text is empty, or the model's title source finds nothing).",

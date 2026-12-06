@@ -104,9 +104,18 @@ pub struct Ref {
     pub list: Option<usize>,
 }
 
-/// A `<tyr-list>`: the items of its `<tyr-ref>` children shown as blocks.
+/// A `<tyr-list>`: the items of its `<tyr-ref>` and `<tyr-query>` children shown as
+/// blocks; or a `<tyr-table>`, which shows them as rows.
 #[derive(Debug, Clone)]
 pub struct RefList {
+    /// For a table: its columns, as `tyr list --select` names them.
+    pub columns: Option<Vec<String>>,
+    /// For a table: the lines of its text (the rows tyr writes), trimmed, without comment
+    /// markers, a blockquote's `>` or empty lines.
+    pub content: Vec<String>,
+    /// For a table: the width of the prefix its rows are written with (a comment marker,
+    /// indentation), for fitting it to the line width.
+    pub indent: usize,
     pub file: String,
     pub line: usize,
     pub col: usize,
@@ -409,8 +418,62 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
     if ft.is_markdown() {
         crate::refs::set_anchors(&mut items, text, ft.anchors);
     }
-    let (refs, lists, queries) =
+    let (refs, mut lists, queries) =
         crate::refs::scan_refs(&parsed, &views, text, rel, &idx, &mut diagnostics);
+    // Tables: the prefix their rows take, and columns the model knows.
+    if parsed.lists.iter().any(|l| l.columns.is_some()) {
+        let styles = ft.format.comment_styles();
+        let lines = crate::edit::TextLines {
+            text,
+            scan: &views.scan,
+            styles: &styles,
+        };
+        for (l, raw) in lists.iter_mut().zip(&parsed.lists) {
+            let Some(columns) = &l.columns else { continue };
+            if views.tag_blocks.iter().any(|b| b.contains(&raw.open.start)) {
+                // Misplaced (reported as such): rows written there would show as code.
+                l.columns = Some(Vec::new());
+                continue;
+            }
+            let ls = text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1);
+            let first = views.scan[ls..raw.open.start]
+                .find("<tyr-")
+                .map_or(raw.open.start, |p| ls + p);
+            l.indent = lines.continuation_prefix(first).chars().count();
+            let message = if columns.is_empty() {
+                Some(
+                    "<tyr-table> needs columns, as `tyr list --select` names them: columns=\"key, title, status\""
+                        .to_string(),
+                )
+            } else {
+                columns
+                    .iter()
+                    .find(|c| {
+                        !crate::api::list::SELECTABLE.contains(&c.as_str())
+                            && !model.items.iter().any(|t| t.field(c).is_some())
+                    })
+                    .map(|c| {
+                        format!(
+                            "<tyr-table> has column '{c}', which is no field of the model nor one of {}",
+                            crate::api::list::SELECTABLE.join(", ")
+                        )
+                    })
+            };
+            if let Some(message) = message {
+                let (line, col) = idx.pos(text, raw.open.start);
+                diagnostics.push(Diagnostic {
+                    item: None,
+                    file: rel.to_string(),
+                    line,
+                    col,
+                    severity: Severity::Error,
+                    code: Code::MalformedTag,
+                    message,
+                });
+                l.columns = Some(Vec::new());
+            }
+        }
+    }
     // As written; `Project::scan` resolves keys and short ids.
     for r in &refs {
         if let Some(i) = r.item {
@@ -455,6 +518,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
     tags.extend(parsed.doc.iter().map(|d| d.span.clone()));
     // References and lists in a tag block are reported as misplaced, not as stray text.
     tags.extend(parsed.refs.iter().map(|r| r.span.clone()));
+    tags.extend(parsed.queries.iter().map(|q| q.span.clone()));
     tags.extend(
         parsed
             .lists

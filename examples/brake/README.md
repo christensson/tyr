@@ -51,10 +51,12 @@ test in `src/lib.rs` refer to the item they follow the same way. tyr writes thei
 link in Markdown and plain text in code; change a referred item's title and `tyr check`
 reports the reference as stale until `tyr check --fix` rewrites it. Its last list holds a
 `<tyr-query>`: the requirements not yet approved, which tyr finds and writes into the file;
-approve one, and `tyr check` reports the list as stale until `tyr check --fix`:
+approve one, and `tyr check` reports the list as stale until `tyr check --fix`. Its last
+section is a `<tyr-table>`: the system requirements with their title and ASIL, a row each,
+which tyr writes as a pipe table:
 
 ```sh
-tyr doc                       # overview.md listed with its references and its lists
+tyr doc                       # overview.md listed with its references, lists and table
 tyr stats                     # the references counted
 ```
 

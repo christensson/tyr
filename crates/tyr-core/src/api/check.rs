@@ -53,6 +53,9 @@ pub struct Fixed {
     /// Queries whose text (the items they find) was rewritten.
     #[serde(skip_serializing_if = "is_zero")]
     pub queries: usize,
+    /// Tables whose text (their rows) was rewritten.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub tables: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -197,6 +200,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     rewrapped: 0,
                     refs: 0,
                     queries: 0,
+                    tables: 0,
                 });
             }
         }
@@ -224,6 +228,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     rewrapped: 0,
                     refs: 0,
                     queries: 0,
+                    tables: 0,
                 }),
             }
         }
@@ -255,6 +260,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     rewrapped: n,
                     refs: 0,
                     queries: 0,
+                    tables: 0,
                 }),
             }
         }
@@ -283,6 +289,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     rewrapped: 0,
                     refs: n,
                     queries: 0,
+                    tables: 0,
                 }),
             }
         }
@@ -311,6 +318,35 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     rewrapped: 0,
                     refs: 0,
                     queries: n,
+                    tables: 0,
+                }),
+            }
+        }
+        if rewrote {
+            ws.refresh()?;
+        }
+        let stale = crate::refs::table_fixes(&ws.snapshot().world());
+        let mut rewrote = false;
+        for (rel, list) in stale {
+            if !scope.contains(&rel) {
+                continue;
+            }
+            let path = ws.project().model.root.join(&rel);
+            let n = crate::edit::update_tables(&ws.project().model, &path, &list)?;
+            if n == 0 {
+                continue;
+            }
+            rewrote = true;
+            match fixed.iter_mut().find(|f| f.file == rel) {
+                Some(f) => f.tables = n,
+                None => fixed.push(Fixed {
+                    file: rel,
+                    ids: Vec::new(),
+                    restyled: 0,
+                    rewrapped: 0,
+                    refs: 0,
+                    queries: 0,
+                    tables: n,
                 }),
             }
         }

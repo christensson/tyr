@@ -174,7 +174,7 @@ A `<tyr-query q="CEL"/>` inside a `<tyr-list>` shall add to the list the items i
 
 ### Query text
 
-The text between a query's tags shall be tyr's: `tyr check --fix` shall write the items it finds one per line, `- ` and the item as a reference in that file reads it (a Markdown link in a Markdown file, with blank lines around them so that they render as a list; in a source comment each line with the comment's prefix), and the rest of the file shall keep every byte. `tyr check` shall warn when the text is not what the query finds (`stale-query`) and report a query that fails as an error (`invalid-query`). With `write_results: false` in the model the text shall stay empty. The text shall not count in an item's review fingerprint, but the query shall. `tyr stats` shall count queries and the stale and invalid ones.
+The text between a query's tags shall be tyr's: `tyr check --fix` shall write the items it finds one per line, `- ` and the item as a reference in that file reads it (a Markdown link in a Markdown file, with blank lines around them so that they render as a list; in a source comment each line with the comment's prefix), and the rest of the file shall keep every byte. `tyr check` shall warn when the text is not what the query finds (`stale-query`) and report a query that fails as an error (`invalid-query`). With `write_results: false` in the model, or on the file type (which wins), the text shall stay empty. A query in a table shall hold no text: the table shows its items. The text shall not count in an item's review fingerprint, but the query shall. `tyr stats` shall count queries and the stale and invalid ones.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-13</tyr-field>
@@ -192,6 +192,62 @@ The text between a query's tags shall be tyr's: `tyr check --fix` shall write th
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-14</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ae6c8a00-bc5a-4c45-b5a0-180950d9008e" type="sw-req" status="implemented">
+```
+
+### Tables
+
+A `<tyr-table columns="key, title, status">` in a Markdown file or a source comment shall hold `<tyr-ref>` and `<tyr-query>` children, mixed, and show one row per item they name or find, in file order. Its columns shall take the names `tyr list --select` takes and the model's fields; `key` shall be the key, else the short id. A table without columns, with an unknown column, or holding a list or a table, shall be reported with what it takes. A reference in a table shall hold no text: the table shows its item.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-15</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1a733861-d0f6-4399-8c09-bbd3fdc0cf65" type="sw-req" status="implemented">
+```
+
+### Table text
+
+The text after a table's last child shall be tyr's: `tyr check --fix` shall write its rows, and the rest of the file shall keep every byte. In a Markdown file the rows shall be a pipe table between blank lines, the `key` column a link to each item. In a source comment they shall be ASCII only: a heading row, a row of dashes and a row per item, columns two spaces apart, when that fits the file type's `line_width` (100 when it has none); else one record per item, `Heading: value` lines with the values aligned after the longest heading and wrapped there, `---` between records; a tag in a value shall be written as text (`&lt;tyr-`). `tyr check --fix` shall replace all text after the last child, and a table in an `xml tyr` block shall not be written. `tyr check` shall warn when the text is not the rows (`stale-table`); with `write_results` false for the file it shall stay empty. The text shall not count in an item's review fingerprint, but the columns and children shall. `tyr stats` shall count tables and the stale ones.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-16</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a9821e23-943c-4fd0-ab15-6e4960161bff" type="sw-req" status="implemented">
+```
+
+### Tables shown
+
+`tyr doc FILE` shall give a document's table with its columns and rows (each with its item and cells), and the terminal UI's Document view shall draw it as a table whose rows can be selected like items, cutting rows too wide with `…`. Rendered item text shall show a table as a pipe table of its rows as they are now, the `key` column a link.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-17</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="319f5f52-c081-494c-9458-8eb74bd3c9f2" type="sw-req" status="implemented">
+```
+
+### Results written per file type
+
+A file type's `write_results` shall override the model's for its files, and `tyr model` shall show it.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-18</tyr-field>
 <tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
 </tyr-item>
 ```

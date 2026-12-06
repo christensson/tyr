@@ -337,7 +337,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "doc",
             title: "Document",
-            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order, with the items a `<tyr-list>` names and its `<tyr-query>` queries find where the list stands (`listed`; a query that lists nothing says why as `text`); with `item_text`, each item's text too, so that it reads as a reader sees it. Without `file`: the documents (files with items, references, lists or a `<tyr-doc>` tag), with their counts of items, references and lists.",
+            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order, with the items a `<tyr-list>` names and its `<tyr-query>` queries find where the list stands (`listed`; a query that lists nothing says why as `text`), and each `<tyr-table>` with its columns and rows (`table`); with `item_text`, each item's text too, so that it reads as a reader sees it. Without `file`: the documents (files with items, references, lists or a `<tyr-doc>` tag), with their counts of items, references, lists and tables.",
             kind: Kind::Read,
             args_schema: schema::<DocArgs>,
             result_schema: schema::<DocResult>,
@@ -468,7 +468,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "assign_ids",
             title: "Assign ids",
-            description: "Give a new UUIDv4 to every item that has no id, rewrite Markdown tags in the style the model asks for, wrap long opening tags, rewrite stale references (their text, and the id of a target named by key or short id) and the items stale `<tyr-query>` queries find, then check the project.",
+            description: "Give a new UUIDv4 to every item that has no id, rewrite Markdown tags in the style the model asks for, wrap long opening tags, rewrite stale references (their text, and the id of a target named by key or short id) the items stale `<tyr-query>` queries find and the rows of stale `<tyr-table>` tables, then check the project.",
             kind: Kind::Write,
             args_schema: schema::<NoArgs>,
             result_schema: schema::<CheckResult>,

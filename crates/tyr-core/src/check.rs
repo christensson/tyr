@@ -502,6 +502,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     crate::refs::check(w, &mut out, &mut unchecked_refs);
     let mut unchecked_queries = std::collections::BTreeMap::new();
     crate::refs::check_queries(w, &mut out, &mut unchecked_queries);
+    crate::refs::check_tables(w, &mut out);
 
     // External projects that could not be loaded, and rules naming types they lack.
     for x in &model.externals {

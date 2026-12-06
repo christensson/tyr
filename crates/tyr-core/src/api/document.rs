@@ -37,6 +37,12 @@ pub enum Part {
     Found { q: usize, item: ItemRef },
     /// A query of such a list that lists nothing, and why: no item matches, or it fails.
     QueryNote { q: usize, text: String },
+    /// A `<tyr-table>` in the text outside items, by its index in the project's lists, and
+    /// its rows as they are now.
+    Table {
+        li: usize,
+        rows: Vec<crate::refs::Row>,
+    },
 }
 
 /// A document (a file with items, references, lists or a `<tyr-doc>` tag) and how many
@@ -54,6 +60,9 @@ pub struct DocCount {
     /// Its lists (`<tyr-list>`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub lists: usize,
+    /// Its tables (`<tyr-table>`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tables: usize,
     /// The id of the project it belongs to, for a document of an external project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
@@ -83,7 +92,16 @@ pub fn document_of(project: &Project, file: &str) -> Option<DocCount> {
         items: 0,
         obsolete: 0,
         refs: project.refs.iter().filter(|r| r.file == file).count(),
-        lists: project.lists.iter().filter(|l| l.file == file).count(),
+        lists: project
+            .lists
+            .iter()
+            .filter(|l| l.file == file && l.columns.is_none())
+            .count(),
+        tables: project
+            .lists
+            .iter()
+            .filter(|l| l.file == file && l.columns.is_some())
+            .count(),
         project: None,
     };
     for it in project.items.iter().filter(|it| it.file == file) {
@@ -254,7 +272,14 @@ pub fn document(w: &World, k: usize, file: &str) -> Result<Document> {
             Some(o @ Owner::List(li)) => {
                 flush(&mut pending, &mut parts);
                 if last != Some(o) {
-                    parts.extend(list_parts(w, k, li));
+                    if project.lists[li].columns.is_some() {
+                        parts.push(Part::Table {
+                            li,
+                            rows: crate::refs::table_rows(w, k, li),
+                        });
+                    } else {
+                        parts.extend(list_parts(w, k, li));
+                    }
                     last = Some(o);
                 }
             }
@@ -398,6 +423,7 @@ mod tests {
                 Part::Listed { r } => format!("listed {}", p.refs[*r].target),
                 Part::Found { item, .. } => format!("found {}", p.items[item.item].title),
                 Part::QueryNote { text, .. } => format!("query: {text}"),
+                Part::Table { rows, .. } => format!("table of {}", rows.len()),
             })
             .collect();
         assert_eq!(
@@ -571,6 +597,7 @@ mod tests {
             obsolete,
             refs: 0,
             lists: 0,
+            tables: 0,
             project: None,
         };
         assert_eq!(docs, [row("specs/a.md", 2, 0), row("specs/b.md", 2, 1)]);
@@ -626,6 +653,28 @@ pub struct DocPart {
     /// The item is not held here: a `<tyr-ref>` in a `<tyr-list>` on this line names it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub listed: bool,
+    /// A `<tyr-table>` starting on this line, its rows as they are now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<DocTable>,
+}
+
+/// A table of a document: its columns and its rows.
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+pub struct DocTable {
+    /// The column names, as `tyr list --select` takes them.
+    pub columns: Vec<String>,
+    pub rows: Vec<DocRow>,
+}
+
+/// A row of a table: the item (or, for a reference to none, its target as `text`) and the
+/// value of each column.
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+pub struct DocRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<DocItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    pub cells: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
@@ -647,7 +696,7 @@ pub struct DocItem {
 
 fn doc_item(project: &Project, it: &Item, external: Option<String>, text: bool) -> DocItem {
     DocItem {
-        item: crate::graph::item_key(project, it).unwrap_or_else(|| it.short_id().to_string()),
+        item: crate::graph::key_or_short(project, it),
         project: external,
         item_type: it.item_type.clone(),
         title: it.title.clone(),
@@ -690,6 +739,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 text: Some(text),
                 item: None,
                 listed: false,
+                table: None,
             },
             Part::Item { index } => {
                 let it = &project.items[index];
@@ -698,6 +748,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     text: None,
                     item: Some(doc_item(project, it, None, args.item_text)),
                     listed: false,
+                    table: None,
                 }
             }
             Part::Listed { r } => {
@@ -714,6 +765,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                             text: None,
                             item: Some(doc_item(m.project, w.item(item), external, args.item_text)),
                             listed: true,
+                            table: None,
                         }
                     }
                     _ => DocPart {
@@ -721,6 +773,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         text: Some(crate::refs::broken(&rf.target, rf.project.as_deref())),
                         item: None,
                         listed: true,
+                        table: None,
                     },
                 }
             }
@@ -739,6 +792,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         args.item_text,
                     )),
                     listed: true,
+                    table: None,
                 }
             }
             Part::QueryNote { q, text } => DocPart {
@@ -746,7 +800,47 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 text: Some(text),
                 item: None,
                 listed: true,
+                table: None,
             },
+            Part::Table { li, rows } => {
+                let l = &project.lists[li];
+                let columns = l.columns.clone().unwrap_or_default();
+                let cells = crate::refs::table_cells(&world, &columns, &rows);
+                let rows = rows
+                    .iter()
+                    .zip(cells)
+                    .map(|(r, cells)| match r {
+                        crate::refs::Row::Item(item) => {
+                            let m = world.member(item.project).expect("a found item");
+                            let external = (item.project != 0)
+                                .then(|| m.project.model.id.clone())
+                                .flatten();
+                            DocRow {
+                                item: Some(doc_item(
+                                    m.project,
+                                    world.item(*item),
+                                    external,
+                                    args.item_text,
+                                )),
+                                text: None,
+                                cells,
+                            }
+                        }
+                        crate::refs::Row::Broken(b) => DocRow {
+                            item: None,
+                            text: Some(b.clone()),
+                            cells,
+                        },
+                    })
+                    .collect();
+                DocPart {
+                    line: l.line,
+                    text: None,
+                    item: None,
+                    listed: true,
+                    table: Some(DocTable { columns, rows }),
+                }
+            }
         })
         .collect();
     Ok(DocResult {

@@ -128,7 +128,8 @@ within 10 ms.
 
 #### Long opening tags
 
-An opening tag may span lines. With `line_width: N` on a file type, tyr writes an opening
+An opening tag may span lines. With `line_width: N` on a file type (or at the top of the
+model, for every file type that sets none), tyr writes an opening
 tag that would be longer than N characters with id and type on the first line and every
 other attribute on a line of its own:
 
@@ -257,8 +258,53 @@ shows them and a change shows in the diff:
 In a source comment the items are plain lines (`- SYS-BRK-2`) with the comment's prefix.
 `tyr check` warns when the text is not what the query finds now (`stale-query`), and
 reports a query that fails as an error (`invalid-query`). With `write_results: false` in
-the model, the text stays empty and tyr shows the items only in its own views. The text is
-left out of the item's fingerprint; the query itself counts.
+the model, or on the file type (which wins), the text stays empty and tyr shows the items
+only in its own views. The text is left out of the item's fingerprint; the query itself
+counts.
+
+A `<tyr-table columns="…">` shows the items its references name and its queries find, in
+file order, one row each, with the columns it names: those `tyr list --select` takes
+(`key`, the key or else the short id; `title`, `type`, `file`, `links`, …) and the model's
+fields. References and queries in a table hold no text; `tyr check --fix` writes the rows
+after them. In a Markdown file they are a pipe table, the key a link to the item:
+
+```markdown
+<tyr-table columns="key, title, asil">
+<tyr-query q='type == "sys_req"' sort="key"/>
+
+| Key                                               | Title                | Asil |
+| ------------------------------------------------- | -------------------- | ---- |
+| [SYS-BRK-1](system/brake.md#brake-on-pedal-press) | Brake on pedal press | D    |
+| [SYS-BRK-2](system/brake.md#brake-light)          | Brake light          | B    |
+
+</tyr-table>
+```
+
+In a source comment they are plain ASCII: a grid, columns two spaces apart, when it fits
+the file type's `line_width` (100 when it has none), else one record per row, the values
+aligned and wrapped, `---` between records:
+
+```rust
+/// <tyr-table columns="key, title, status">
+/// <tyr-query q='type == "sys_req"'/>
+/// Key        Title                 Status
+/// ---------  --------------------  --------
+/// SYS-BRK-1  Brake on pedal press  approved
+/// SYS-BRK-2  Brake light           review
+/// </tyr-table>
+```
+
+```rust
+/// Key:    SYS-BRK-1
+/// Title:  Brake on pedal press
+/// Status: approved
+/// ---
+/// Key:    SYS-BRK-2
+```
+
+`tyr check` warns when the rows are not as tyr writes them now (`stale-table`), and
+`write_results` keeps them out of files as it does a query's items. The rows are left out
+of the item's fingerprint; the columns and children count.
 
 `tyr check` reports a reference to an item that does not exist (`dangling-ref`), and warns
 about one whose text is empty or out of date (the target's key, title, file, anchor or
@@ -275,7 +321,8 @@ checks it.
 queries that find it (`query ←`), and its rendered text shows each reference as its
 target's label as it is now and each query as the items it finds. `tyr doc FILE` shows
 the items a list names and its queries find where the list stands, with a dashed bar `╎` and where each
-is held, by the list's `layout="…"` or else the document's; `tyr doc --containing ITEM`
+is held, by the list's `layout="…"` or else the document's, and a table's rows as they are
+now; `tyr doc --containing ITEM`
 also lists the documents that only refer to ITEM.
 
 ### Referring to items
@@ -304,7 +351,8 @@ name: Brake controller
 version: 1
 # Also optional: `id` and `externals` (see Several projects below), `description`, `author`.
 vcs: git              # optional: git or none (default); `tyr impact`, `tyr log` and `tyr diff` need git
-write_results: true   # optional: tyr check --fix writes the items a <tyr-query> finds (default true)
+write_results: true   # optional: tyr check --fix writes what a <tyr-query> finds and a <tyr-table>'s rows (default true)
+line_width: 100       # optional: the default line_width of every file type that sets none
 
 # File types. Every built-in format has a built-in file type of the same name (see the
 # table above). List one here only to change a built-in one (same name; unlisted keys are
@@ -322,7 +370,8 @@ files:
       strings: ['"']      # optional quote characters ('"', "'", '"""') of string literals
   - name: markdown
     tags: hidden         # markdown only: plain tags instead of `xml tyr` blocks (fenced, the default)
-    line_width: 100      # any file type: wrap longer opening tags (see "Long opening tags")
+    line_width: 100      # any file type: wrap longer opening tags (see "Long opening tags"), fit tables
+    write_results: false # any file type: overrides the model's write_results for these files
     anchors: gitlab      # markdown only: heading anchors in reference links (github, the default)
 
 # Reusable field types.
@@ -507,7 +556,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text) and the items stale queries find. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
+| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text), the items stale queries find and the rows of stale tables. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
 | `tyr stats [--no-uncovered] [PATH]…` | Show counts, coverage and load time: counts per item and link type, [references](#references-in-text) (when there are any: in items and outside them, stale and dangling ones, the items they refer to, lists, queries with the stale and invalid ones, and documents without items), coverage of each `require_*` rule with the uncovered items (numbers only with `--no-uncovered`), and the load time per phase (model, scan, index) with the bytes scanned. |
 
 **Change**
@@ -687,7 +736,8 @@ perspective the project cannot use leaves its number unused:
   `Ctrl+↑` `Ctrl+↓` a line, `←` `→` walk to a linked item, opening its document, and `i`
   hides the text outside items. The items a `<tyr-list>` names or its `<tyr-query>` finds
   stand where the list is, with a dashed bar `╎` and the place each is held (a query that
-  finds nothing says so); a file with only references is in the outline with their count,
+  finds nothing says so), and a `<tyr-table>` is drawn as a table whose rows `↑` `↓` reach
+like items; a file with only references is in the outline with their count,
   and opens on the first item it lists. References in text show as links to their
   targets. `u` goes from a listed item to the document that holds it, and from any item to
   what it refers to, what refers to it and the lists whose query finds it. The item

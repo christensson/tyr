@@ -136,6 +136,23 @@ pub struct RawQuery {
     pub list: usize,
 }
 
+impl RawList {
+    /// The tag as messages name it.
+    pub fn tag(&self) -> &'static str {
+        if self.columns.is_some() {
+            "<tyr-table>"
+        } else {
+            "<tyr-list>"
+        }
+    }
+
+    /// For a table: its text, between its last child and its closing tag.
+    pub fn rows(&self) -> Option<Range<usize>> {
+        (self.columns.is_some() && self.close.start > self.children_end)
+            .then_some(self.children_end..self.close.start)
+    }
+}
+
 impl RawQuery {
     pub fn attr(&self, name: &str) -> Option<&str> {
         self.attrs
@@ -145,11 +162,17 @@ impl RawQuery {
     }
 }
 
-/// A `<tyr-list>`: items shown as blocks, from its `<tyr-ref>` and `<tyr-query>` children.
+/// A `<tyr-list>`: items shown as blocks, from its `<tyr-ref>` and `<tyr-query>` children;
+/// or a `<tyr-table>`, which shows them as the rows of a table.
 #[derive(Debug, Clone)]
 pub struct RawList {
     /// The layout it shows its items by (`layout="…"`).
     pub layout: Option<String>,
+    /// For a `<tyr-table>`: its `columns` attribute, as written (`""` when it has none).
+    pub columns: Option<String>,
+    /// Where its children end: after the last `<tyr-ref>` or `<tyr-query>` in it, else
+    /// after its opening tag. A table's text (the rows tyr writes) follows.
+    pub children_end: usize,
     pub open: Range<usize>,
     /// The closing tag; empty at the end of the opening one when self-closing.
     pub close: Range<usize>,
@@ -194,6 +217,7 @@ enum TagName {
     Ref,
     List,
     Query,
+    Table,
 }
 
 #[derive(Debug)]
@@ -231,6 +255,8 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
             Some((TagName::List, 8))
         } else if rest.starts_with("tyr-query") {
             Some((TagName::Query, 9))
+        } else if rest.starts_with("tyr-table") {
+            Some((TagName::Table, 9))
         } else {
             None
         };
@@ -637,6 +663,9 @@ pub fn parse(views: &Views) -> Parsed {
                         .find(|(n, _)| n == k)
                         .map(|(_, v)| v.clone())
                 };
+                if let Some(l) = list.as_mut() {
+                    l.children_end = end;
+                }
                 out.refs.push(RawRef {
                     target: get("target"),
                     project: get("project"),
@@ -683,16 +712,17 @@ pub fn parse(views: &Views) -> Parsed {
                     }
                 };
                 pos = end;
-                if list.is_none() {
+                let Some(l) = list.as_mut() else {
                     issue(
                         &mut out,
                         tag.span.start,
                         Code::MisplacedRef,
-                        "<tyr-query> outside a <tyr-list>; put it in one, where its items are listed"
+                        "<tyr-query> outside a <tyr-list> or <tyr-table>; put it in one, where its items are listed"
                             .into(),
                     );
                     continue;
-                }
+                };
+                l.children_end = end;
                 out.queries.push(RawQuery {
                     attrs: tag.attrs,
                     open: tag.span.clone(),
@@ -708,23 +738,36 @@ pub fn parse(views: &Views) -> Parsed {
                 Code::StrayClose,
                 "</tyr-query> without a matching <tyr-query>".into(),
             ),
-            (TagName::List, false) => {
-                if list.is_some() {
+            (TagName::List | TagName::Table, false) => {
+                let name = if tag.name == TagName::Table {
+                    "<tyr-table>"
+                } else {
+                    "<tyr-list>"
+                };
+                if let Some(open) = &list {
                     issue(
                         &mut out,
                         tag.span.start,
                         Code::MisplacedRef,
-                        "<tyr-list> inside another <tyr-list>; is the first missing </tyr-list>?"
-                            .into(),
+                        format!(
+                            "{name} inside a {}; is it missing </{}?",
+                            open.tag(),
+                            &open.tag()[1..]
+                        ),
                     );
                     continue;
                 }
-                let l = RawList {
-                    layout: tag
-                        .attrs
+                let get = |k: &str| {
+                    tag.attrs
                         .iter()
-                        .find(|(k, _)| k == "layout")
-                        .map(|(_, v)| v.clone()),
+                        .find(|(n, _)| n == k)
+                        .map(|(_, v)| v.clone())
+                };
+                let l = RawList {
+                    layout: get("layout"),
+                    columns: (tag.name == TagName::Table)
+                        .then(|| get("columns").unwrap_or_default()),
+                    children_end: tag.span.end,
                     open: tag.span.clone(),
                     close: tag.span.end..tag.span.end,
                     item: cur.is_some().then_some(out.items.len()),
@@ -735,18 +778,28 @@ pub fn parse(views: &Views) -> Parsed {
                     list = Some(l);
                 }
             }
-            (TagName::List, true) => match list.take() {
-                Some(mut l) => {
-                    l.close = tag.span.clone();
-                    out.lists.push(l);
+            (TagName::List | TagName::Table, true) => {
+                let table = tag.name == TagName::Table;
+                match list.take() {
+                    Some(mut l) if l.columns.is_some() == table => {
+                        l.close = tag.span.clone();
+                        out.lists.push(l);
+                    }
+                    other => {
+                        list = other;
+                        issue(
+                            &mut out,
+                            tag.span.start,
+                            Code::StrayClose,
+                            if table {
+                                "</tyr-table> without a matching <tyr-table>".into()
+                            } else {
+                                "</tyr-list> without a matching <tyr-list>".into()
+                            },
+                        );
+                    }
                 }
-                None => issue(
-                    &mut out,
-                    tag.span.start,
-                    Code::StrayClose,
-                    "</tyr-list> without a matching <tyr-list>".into(),
-                ),
-            },
+            }
             (TagName::Doc, true) => issue(
                 &mut out,
                 tag.span.start,
@@ -789,9 +842,13 @@ fn unterminated_list(out: &mut Parsed, l: &RawList) {
         offset: l.open.start,
         code: Code::UnterminatedNode,
         message: if l.item.is_some() {
-            "<tyr-list> is not closed with </tyr-list> before its item ends".into()
+            format!(
+                "{} is not closed with </{} before its item ends",
+                l.tag(),
+                &l.tag()[1..]
+            )
         } else {
-            "<tyr-list> is not closed with </tyr-list>".into()
+            format!("{} is not closed with </{}", l.tag(), &l.tag()[1..])
         },
     });
 }

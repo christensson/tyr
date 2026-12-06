@@ -32,3 +32,18 @@ the items it finds and keeps them up to date.
 </tyr-query>
 
 </tyr-list>
+
+## Safety levels
+
+The system requirements and their ASIL, in a `<tyr-table>`: tyr writes a row per item
+its query finds, with the columns it names.
+
+<tyr-table columns="key, title, asil">
+<tyr-query q='type == "sys_req"' sort="key"/>
+
+| Key                                               | Title                | Asil |
+| ------------------------------------------------- | -------------------- | ---- |
+| [SYS-BRK-1](system/brake.md#brake-on-pedal-press) | Brake on pedal press | D    |
+| [SYS-BRK-2](system/brake.md#brake-light)          | Brake light          | B    |
+
+</tyr-table>

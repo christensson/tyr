@@ -10,6 +10,7 @@ use tyr_core::api::Workspace;
 use tyr_core::api::document::{Document, LaidItem, Part, lay_item};
 use tyr_core::graph::{ItemRef, value_text};
 use tyr_core::model::WebLink;
+use tyr_core::refs::Row;
 use tyr_core::scan::Item;
 
 const ACCENT: Color = Color::Cyan;
@@ -136,14 +137,15 @@ impl DocView {
         self.doc
             .parts
             .iter()
-            .filter_map(|p| match p {
-                Part::Item { index } => Some(ItemRef {
+            .flat_map(|p| match p {
+                Part::Item { index } => vec![ItemRef {
                     project: self.project,
                     item: *index,
-                }),
-                Part::Listed { r } => self.listed_item(*r),
-                Part::Found { item, .. } => Some(*item),
-                Part::Text { .. } | Part::QueryNote { .. } => None,
+                }],
+                Part::Listed { r } => self.listed_item(*r).into_iter().collect(),
+                Part::Found { item, .. } => vec![*item],
+                Part::Table { rows, .. } => table_items(rows).collect(),
+                Part::Text { .. } | Part::QueryNote { .. } => Vec::new(),
             })
             .collect()
     }
@@ -215,6 +217,14 @@ impl DocView {
                             rows.push(OutlineRow::Listed(*item));
                         }
                     }
+                    Part::Table { rows: trows, .. } => {
+                        rows.extend(
+                            table_items(trows)
+                                .filter(|&t| !hidden(t))
+                                .map(OutlineRow::Listed)
+                                .collect::<Vec<_>>(),
+                        );
+                    }
                     Part::QueryNote { .. } => {}
                 }
             }
@@ -285,6 +295,90 @@ fn plain_lines(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
     out
 }
 
+/// The items of a table's rows.
+fn table_items(rows: &[Row]) -> impl Iterator<Item = ItemRef> + '_ {
+    rows.iter().filter_map(|r| match r {
+        Row::Item(t) => Some(*t),
+        Row::Broken(_) => None,
+    })
+}
+
+/// Draw table `li`: a heading row, a rule and a row per item (each selectable), as the
+/// table's columns give them, behind the dashed bar of items held elsewhere. Rows too wide
+/// for the view are cut with `…`.
+#[allow(clippy::too_many_arguments)]
+fn lay_table(
+    out: &mut Laid,
+    w: &tyr_core::graph::World,
+    s: &Shown,
+    project: &tyr_core::scan::Project,
+    li: usize,
+    rows: &[Row],
+    margin: usize,
+    width: usize,
+) {
+    let dim = Style::new().fg(Color::DarkGray);
+    let columns = project.lists[li].columns.clone().unwrap_or_default();
+    let pad = || Span::raw(" ".repeat(margin + 1));
+    let bar = || Span::styled("╎ ", dim);
+    let rows: Vec<Row> = rows
+        .iter()
+        .filter(|r| !matches!(r, Row::Item(t) if (s.hidden)(*t)))
+        .cloned()
+        .collect();
+    if columns.is_empty() || rows.is_empty() {
+        let note = if columns.is_empty() {
+            "a table without valid columns (see `tyr check`)"
+        } else {
+            "no item matches the table"
+        };
+        out.lines
+            .push(Line::from(vec![pad(), bar(), Span::styled(note, dim)]));
+        out.lines.push(Line::default());
+        return;
+    }
+    let headings: Vec<String> = columns.iter().map(|c| tyr_core::refs::heading(c)).collect();
+    let cells = tyr_core::refs::table_cells(w, &columns, &rows);
+    let lines = tyr_core::refs::grid(&headings, &cells, false);
+    let room = width.saturating_sub(margin + 3).max(10);
+    let clip = |l: &str| -> String {
+        if l.chars().count() > room {
+            let mut c: String = l.chars().take(room - 1).collect();
+            c.push('…');
+            c
+        } else {
+            l.to_string()
+        }
+    };
+    out.lines.push(Line::from(vec![
+        pad(),
+        bar(),
+        Span::styled(clip(&lines[0]), Style::new().add_modifier(Modifier::BOLD)),
+    ]));
+    out.lines.push(Line::from(vec![
+        pad(),
+        bar(),
+        Span::styled(clip(&lines[1].replace('-', "─")), dim),
+    ]));
+    for (r, l) in rows.iter().zip(&lines[2..]) {
+        let row = out.lines.len();
+        let style = match r {
+            Row::Item(t) if s.focus == Some(*t) => {
+                Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            }
+            Row::Item(t) if s.ws.item_ref(*t).obsolete || (s.unmatched)(*t) => dim,
+            Row::Item(_) => Style::new(),
+            Row::Broken(_) => Style::new().fg(Color::Red),
+        };
+        out.lines
+            .push(Line::from(vec![pad(), bar(), Span::styled(clip(l), style)]));
+        if let Row::Item(t) = r {
+            out.items.push((*t, row, row));
+        }
+    }
+    out.lines.push(Line::default());
+}
+
 /// Lay out the document for `width` columns.
 pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
     let snap = s.ws.snapshot();
@@ -334,7 +428,8 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 .listed_item(*r)
                 .map(|t| (t, Some(project.refs[*r].list.unwrap_or_default()))),
             Part::Found { q, item } => Some((*item, Some(project.queries[*q].list))),
-            Part::Text { .. } | Part::QueryNote { .. } => None,
+            // Rows of a table: drawn in the table, without a margin label.
+            Part::Text { .. } | Part::QueryNote { .. } | Part::Table { .. } => None,
         })
         .collect();
     let margin = shown_items
@@ -419,6 +514,10 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 ]));
                 out.lines.push(Line::default());
             }
+            Part::Table { li, rows } => {
+                flush_hidden(&mut hidden_run, &mut out);
+                lay_table(&mut out, &w, s, project, *li, rows, margin, width);
+            }
             Part::Item { .. } | Part::Listed { .. } | Part::Found { .. } => {
                 let (r, from) = match p {
                     Part::Found { q, item } => (*item, Some(project.queries[*q].list)),
@@ -449,7 +548,9 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                         },
                         None,
                     ),
-                    Part::Text { .. } | Part::QueryNote { .. } => unreachable!("matched above"),
+                    Part::Text { .. } | Part::QueryNote { .. } | Part::Table { .. } => {
+                        unreachable!("matched above")
+                    }
                 };
                 if (s.hidden)(r) {
                     hidden_run += 1;

@@ -50,10 +50,16 @@ pub(super) struct RawModel {
     /// How the document view (`tyr doc`) shows items: which fields, where.
     #[serde(default)]
     pub(super) layouts: Vec<RawLayout>,
-    /// Whether `tyr check --fix` writes the items a `<tyr-query>` finds between its tags,
-    /// so that the code host shows them and a change shows in the diff (default `true`).
-    /// With `false` the text stays empty and tyr shows the items only in its own views.
+    /// Whether `tyr check --fix` writes the items a `<tyr-query>` finds and the rows of a
+    /// `<tyr-table>` between their tags, so that the code host shows them and a change
+    /// shows in the diff (default `true`). With `false` the text stays empty and tyr shows
+    /// them only in its own views. A file type's `write_results` overrides it.
     pub(super) write_results: Option<bool>,
+    /// The longest line tyr writes, in characters, for every file type that sets no
+    /// `line_width` of its own: longer opening tags are wrapped, and a `<tyr-table>` in a
+    /// source comment that does not fit is written as one record per row. 0 or absent: no
+    /// wrapping, and tables are fitted to 100.
+    pub(super) line_width: Option<usize>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -112,8 +118,14 @@ pub(super) struct RawFileType {
     /// Markdown only: how tyr writes tags, `fenced` (in ```` ```xml tyr ```` blocks, the
     /// default) or `hidden` (plain tags).
     pub(super) tags: Option<String>,
-    /// Longest line for an opening tag tyr writes; longer ones are wrapped. 0 means off.
+    /// The longest line tyr writes in these files: longer opening tags are wrapped, and a
+    /// `<tyr-table>` in a source comment that does not fit is written one record per row.
+    /// 0 means off (tags unwrapped, tables fitted to 100). Default: the model's
+    /// `line_width`.
     pub(super) line_width: Option<usize>,
+    /// Whether tyr writes the results of queries and tables in these files. Default: the
+    /// model's `write_results`.
+    pub(super) write_results: Option<bool>,
     /// Markdown only: how rendered Markdown names heading anchors, for the links references
     /// write to items in these files: `github` (the default) or `gitlab`.
     pub(super) anchors: Option<String>,

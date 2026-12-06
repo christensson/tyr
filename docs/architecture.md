@@ -80,7 +80,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr-core/src/markdown.rs` | The few Markdown rules the core needs (alerts, left out by the wording check), shared with the TUI's Markdown view. |
 | `crates/tyr-core/src/query.rs` | CEL queries over items. |
 | `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites, writing references and query results. |
-| `crates/tyr-core/src/refs.rs` | References in text, lists and queries (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`): their targets, the items a query finds, the text tyr writes in them, heading anchors, their checks and fixes ([ADR 0015](adr/0015-references-in-text.md)). |
+| `crates/tyr-core/src/refs.rs` | References in text, lists, queries and tables (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`): their targets, the items a query finds, a table's rows (pipe table, ASCII grid or records), the text tyr writes in them, heading anchors, their checks and fixes ([ADR 0015](adr/0015-references-in-text.md)). |
 | `crates/tyr-core/src/review.rs` | Fingerprints of link targets for suspect links ([ADR 0006](adr/0006-suspect-links.md)). |
 | `crates/tyr-core/src/diff.rs` | What changed in an item between two versions: fields, links, text. |
 | `crates/tyr-core/src/resolver.rs` | Where external projects are found (`tyr-projects.yml`, `--project-path`). |
