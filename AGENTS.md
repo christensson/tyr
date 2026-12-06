@@ -106,5 +106,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   does not render Markdown.
 - `info`/`coverage` limited to paths show rules on external types as 0/0 (100%).
 - Ideas not started: trace matrix report, baselines, ReqIF/CSV, JUnit import.
+- Idea (trial finding 20): a status that a text change resets, opt-in on the status
+  field: record the item's fingerprint when the status is set, and `check` warns
+  `changed-since-status` when the text changed after.
 - Idea: an MCP mode for local files (answers give `file:start-end`, the agent edits with its
   own tools, then `tyr_check`), with `tyr guide` describing the tag format completely.
