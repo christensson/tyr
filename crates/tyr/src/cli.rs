@@ -44,7 +44,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     (
         "Change",
         &[
-            "create", "set", "link", "unlink", "obsolete", "delete", "review", "edit",
+            "create", "set", "link", "unlink", "ref", "obsolete", "delete", "review", "edit",
         ],
     ),
     (
@@ -355,6 +355,17 @@ pub enum Command {
     /// one link type between the two items' types.
     Link(LinkCli),
 
+    /// Refer to items in text: FROM TO….
+    ///
+    /// Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file
+    /// (its text outside items), with the reference's text as `tyr check --fix` writes it.
+    /// By default TO's key (or `--mention TEXT`), where it stands once in the text as a
+    /// word of its own, becomes the reference. With `--list`, the items are added to the
+    /// last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show
+    /// them as blocks. A reference is not a link: it counts for no coverage rule.
+    #[command(after_help = REF_HELP)]
+    Ref(RefCli),
+
     /// Remove a link: FROM [LINKTYPE] TO.
     ///
     /// Without LINKTYPE, links of every type are removed.
@@ -637,6 +648,27 @@ pub struct LinkCli {
 }
 
 #[derive(Args, Debug)]
+pub struct RefCli {
+    /// The item, or the Markdown document's file, to write the reference in.
+    #[arg(value_name = "FROM", add = ArgValueCompleter::new(complete::items))]
+    pub from: String,
+    /// The items referred to (several with --list); PROJECT:ITEM for another project's.
+    #[arg(value_name = "TO", required = true, add = ArgValueCompleter::new(complete::items))]
+    pub to: Vec<String>,
+    /// How the reference shows its target: key (its key, else its short id) or key-title.
+    #[arg(long, value_parser = ["key", "key-title"])]
+    pub show: Option<String>,
+    /// The text that becomes the reference (default: the target's key); it must stand once
+    /// in the text, outside tags and code.
+    #[arg(long, conflicts_with = "list")]
+    pub mention: Option<String>,
+    /// Add the items to a `<tyr-list>` instead: the last one in FROM, else a new one at the
+    /// end of its text.
+    #[arg(long)]
+    pub list: bool,
+}
+
+#[derive(Args, Debug)]
 pub struct UnlinkCli {
     /// FROM [LINKTYPE] TO
     #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::unlink_args))]
@@ -874,6 +906,16 @@ Examples:
   tyr set REQ-BRK-10 --replace 'within 100 ms' --with 'within 80 ms'
 
 `id`, `type` and `obsolete` are not fields; retire an item with `tyr obsolete`.";
+
+const REF_HELP: &str = "\
+Examples:
+  tyr ref SW-BRK-2 SYS-BRK-2              SW-BRK-2's mention of SYS-BRK-2 becomes a reference
+  tyr ref SW-BRK-2 SYS-BRK-2 --show key-title
+  tyr ref SW-BRK-2 1cb97a70 --mention 'the latency test'
+  tyr ref docs/overview.md SW-BRK-1 SW-BRK-2 --list
+  tyr ref docs/overview.md tyr/regulations:REG-7
+
+`tyr show ITEM` lists the references an item writes and those that name it.";
 
 const LOG_HELP: &str = "\
 With -p each commit is a rule across the screen, and what it changed stands below it

@@ -14,6 +14,7 @@ use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, RefView, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
 use tyr_core::api::projects::{ProjectsResult, Role};
+use tyr_core::api::reference::RefResult;
 use tyr_core::api::review::ReviewResult;
 use tyr_core::api::set::SetResult;
 use tyr_core::api::stats::StatsResult;
@@ -434,6 +435,41 @@ impl LinkText for LinkResult {
             s.link(&self.link_types.join(",")),
             self.to.one_line(s)
         )
+    }
+}
+
+impl Text for RefResult {
+    /// `referred: SW-2 …` (or the document), then `ref → SYS-1 …` per item, and where.
+    fn text(&self, s: &Styles) -> String {
+        let host = match &self.from {
+            Some(it) => it.one_line(s),
+            None => self.file.clone(),
+        };
+        if !self.changed {
+            return format!(
+                "already listed: {}\n  {}\n",
+                self.to
+                    .iter()
+                    .map(|t| t.one_line(s))
+                    .collect::<Vec<_>>()
+                    .join("\n  "),
+                s.dim(&format!("in {host}"))
+            );
+        }
+        let mut out = format!("referred: {host}\n");
+        for t in &self.to {
+            out.push_str(&format!("  {} → {}\n", s.link("ref"), t.one_line(s)));
+        }
+        out.push_str(&format!(
+            "  {}\n",
+            s.dim(&format!(
+                "{}{}:{}",
+                if self.list { "in a list at " } else { "at " },
+                self.file,
+                self.line
+            ))
+        ));
+        out
     }
 }
 

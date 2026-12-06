@@ -1539,6 +1539,313 @@ pub fn update_refs(model: &Model, path: &Path, fixes: &[crate::refs::RefFix]) ->
     Ok(fixes.len())
 }
 
+/// Where [`add_refs`] writes: into an item's text, or into a document's text outside items.
+pub enum RefHost<'a> {
+    Item(&'a str),
+    Document,
+}
+
+/// How [`add_refs`] writes: in place of a mention, or into a list.
+pub enum RefPlace<'a> {
+    /// Replace this text, which must stand once in the host's text outside tags and code,
+    /// as a word of its own, with the one reference.
+    Mention(&'a str),
+    /// Add the references to the host's last `<tyr-list>`, or to a new list at the end of
+    /// its text.
+    List,
+}
+
+/// The host's text for [`add_refs`]: its region of the file, the item's index (`None` for
+/// a document), and the spans in the region that are not text a reference may replace.
+struct HostText {
+    region: Range<usize>,
+    host_index: Option<usize>,
+    not_text: Vec<Range<usize>>,
+}
+
+fn host_text(doc: &Doc, host: &RefHost, path: &Path) -> Result<HostText> {
+    let (region, host_index) = match host {
+        RefHost::Item(id) => {
+            let raw = doc.item(id)?;
+            let Some(close) = raw.close.clone() else {
+                bail!(InvalidInput, "the item is not terminated; fix it first");
+            };
+            let k = doc
+                .parsed
+                .raw
+                .iter()
+                .position(|r| std::ptr::eq(r, raw))
+                .expect("found");
+            (raw.open.end..close.start, Some(k))
+        }
+        RefHost::Document => {
+            if !doc.layout.markdown {
+                bail!(
+                    NotAllowed,
+                    "{} is not Markdown: references outside items go in a Markdown document; write it in an item's text instead",
+                    path.display()
+                );
+            }
+            (0..doc.text.len(), None)
+        }
+    };
+    let mut not_text: Vec<Range<usize>> = Vec::new();
+    for (k, raw) in doc.parsed.raw.iter().enumerate() {
+        if Some(k) == host_index {
+            not_text.extend(raw.tag_spans());
+        } else {
+            let end = raw.close.as_ref().map_or(raw.open.end, |c| c.end);
+            not_text.push(raw.open.start..end);
+        }
+    }
+    for b in &doc.tag_blocks {
+        // The fences around a tag block, with its content.
+        let from = doc.text[..b.start.saturating_sub(1)]
+            .rfind('\n')
+            .map_or(0, |p| p + 1);
+        let to = doc.line_end(b.end);
+        not_text.push(from..to);
+    }
+    not_text.extend(doc.parsed.raw_refs.iter().map(|r| r.span.clone()));
+    not_text.extend(
+        doc.parsed
+            .raw_lists
+            .iter()
+            .flat_map(|l| [l.open.clone(), l.close.clone()]),
+    );
+    if let Some(d) = &doc.parsed.doc {
+        not_text.push(d.span.clone());
+    }
+    // Links (their label and address), autolinks and bare addresses: a reference there
+    // would nest links or break the address.
+    static LINKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"!?\[[^\]\n]*\]\([^)\n]*\)|\[[^\]\n]*\]\[[^\]\n]*\]|<[a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]*>|https?://[^\s)>\]]+")
+            .expect("valid regex")
+    });
+    not_text.extend(LINKS.find_iter(&doc.scan_view).map(|m| m.range()));
+    // Headings: a reference there would change the heading's anchor.
+    let mut ls = region.start;
+    while ls < region.end {
+        let le = doc.line_end(ls).min(region.end);
+        let line = doc.scan_view[ls..le].trim_start();
+        if line.starts_with('#') && line.trim_start_matches('#').starts_with([' ', '\t']) {
+            not_text.push(ls..le);
+        }
+        ls = le + 1;
+    }
+    Ok(HostText {
+        region,
+        host_index,
+        not_text,
+    })
+}
+
+/// Where `text` stands in the host's text as a word of its own.
+fn mention_hits(
+    doc: &Doc,
+    region: &Range<usize>,
+    not_text: &[Range<usize>],
+    text: &str,
+) -> Vec<Range<usize>> {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
+    doc.scan_view[region.clone()]
+        .match_indices(text)
+        .map(|(i, m)| region.start + i..region.start + i + m.len())
+        .filter(|r| !not_text.iter().any(|t| t.start < r.end && r.start < t.end))
+        .filter(|r| {
+            !word(doc.scan_view[..r.start].chars().next_back())
+                && !word(doc.scan_view[r.end..].chars().next())
+        })
+        .collect()
+}
+
+/// How often `text` is mentioned in `host` as [`add_refs`] finds mentions: what can become
+/// a reference (once).
+pub fn mention_count(model: &Model, path: &Path, host: RefHost, text: &str) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    let h = host_text(&doc, &host, path)?;
+    Ok(mention_hits(&doc, &h.region, &h.not_text, text).len())
+}
+
+/// `pos` (a line's end), moved before the line's `\r` in a CRLF file.
+fn before_cr(text: &str, pos: usize) -> usize {
+    if text[..pos].ends_with('\r') {
+        pos - 1
+    } else {
+        pos
+    }
+}
+
+/// Write `tags` (`<tyr-ref …/>` tags) into `host` of the file at `path`, as `place` says.
+/// The file is parsed again before it is written, and the edit is refused if any item's
+/// tags, fields or links, or another item's text, would change. Returns the offset of the
+/// first tag written, in the new text.
+pub fn add_refs(
+    model: &Model,
+    path: &Path,
+    host: RefHost,
+    tags: &[String],
+    place: RefPlace,
+) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    let nl = doc.nl;
+    let HostText {
+        region,
+        host_index,
+        not_text,
+    } = host_text(&doc, &host, path)?;
+    let in_text = |r: &Range<usize>| {
+        region.start <= r.start
+            && r.end <= region.end
+            && !not_text.iter().any(|t| t.start < r.end && r.start < t.end)
+    };
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    let at = match place {
+        RefPlace::Mention(text) => {
+            let [tag] = tags else {
+                bail!(InvalidInput, "a mention becomes one reference");
+            };
+            let hits = mention_hits(&doc, &region, &not_text, text);
+            match hits.as_slice() {
+                [] => bail!(NotFound, "'{text}' is not mentioned in the text"),
+                [r] => {
+                    edits.push((r.clone(), tag.clone()));
+                    r.start
+                }
+                many => bail!(
+                    Ambiguous,
+                    "'{text}' is mentioned {} times in the text; give a longer piece of it",
+                    many.len()
+                ),
+            }
+        }
+        RefPlace::List => {
+            let last = doc.parsed.raw_lists.iter().enumerate().rfind(|(_, l)| {
+                l.item == host_index && region.start <= l.open.start && l.close.end <= region.end
+            });
+            match last {
+                Some((li, l)) => {
+                    // After the list's last reference, else after its opening tag.
+                    let after = doc
+                        .parsed
+                        .raw_refs
+                        .iter()
+                        .filter(|r| r.list == Some(li))
+                        .map(|r| r.span.end)
+                        .max();
+                    let end = after.unwrap_or(l.open.end);
+                    let pos = before_cr(&doc.text, doc.line_end(end));
+                    // The comment marker (or quote) of the line, up to its content.
+                    let prefix = doc.prefix_at(end);
+                    // A blank line after the opening tag, so that the items read as a list.
+                    let mut add = match after {
+                        Some(_) => String::new(),
+                        None => format!("{nl}{}", prefix.trim_end()),
+                    };
+                    let first = pos + add.len() + nl.len() + prefix.len() + 2;
+                    for t in tags {
+                        add.push_str(&format!("{nl}{prefix}- {t}"));
+                    }
+                    edits.push((pos..pos, add));
+                    first
+                }
+                None => {
+                    // A new list after the host's last line of text (a code block's closing
+                    // fence included: code is blank in the scan view); in a document, at its
+                    // end.
+                    let mut pos = None;
+                    let mut fenced = false;
+                    let mut ls = region.start;
+                    while ls < region.end && host_index.is_some() {
+                        let le = doc.line_end(ls).min(region.end);
+                        let has_text = doc.scan_view[ls..le].char_indices().any(|(i, c)| {
+                            !c.is_whitespace() && in_text(&(ls + i..ls + i + c.len_utf8()))
+                        });
+                        // The line without its comment marker (code is blank in the scan
+                        // view, so the marker is read from the text).
+                        let content = doc.text[ls..le]
+                            .trim_start_matches(|c: char| c.is_whitespace() || "/#*;!".contains(c))
+                            .trim_end();
+                        let fence = (content.starts_with("```") || content.starts_with("~~~"))
+                            && in_text(&(ls..le));
+                        if fence {
+                            fenced = !fenced;
+                        }
+                        if has_text || fence || fenced {
+                            pos = Some(le);
+                        }
+                        ls = le + 1;
+                    }
+                    let (pos, prefix) = match pos {
+                        _ if host_index.is_none() => (doc.text.trim_end().len(), String::new()),
+                        Some(p) => {
+                            let p = before_cr(&doc.text, p);
+                            (p, doc.prefix_at(p))
+                        }
+                        None => bail!(
+                            InvalidInput,
+                            "the item has no text to add a list after; write some first"
+                        ),
+                    };
+                    let blank = prefix.trim_end();
+                    let mut add = format!("{nl}{blank}{nl}{prefix}<tyr-list>{nl}{blank}");
+                    let first = add.len();
+                    for t in tags {
+                        add.push_str(&format!("{nl}{prefix}- {t}"));
+                    }
+                    add.push_str(&format!("{nl}{blank}{nl}{prefix}</tyr-list>"));
+                    if host_index.is_none() {
+                        add.push_str(nl);
+                        edits.push((pos..doc.text.len(), add));
+                    } else {
+                        edits.push((pos..pos, add.clone()));
+                    }
+                    pos + first + nl.len() + prefix.len() + 2
+                }
+            }
+        }
+    };
+    let out = apply_edits(&doc.text, edits);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let host_id = host_index.map(|k| doc.parsed.items[k].id.clone());
+    let tags_of = |r: &RawItem| {
+        (
+            r.attrs.clone(),
+            r.fields
+                .iter()
+                .map(|f| (f.name.clone(), f.value.clone()))
+                .collect::<Vec<_>>(),
+            r.links
+                .iter()
+                .map(|l| (l.link_type.clone(), l.target.clone()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let same = check.parsed.items.len() == doc.parsed.items.len()
+        && check.parsed.raw_refs.len() == doc.parsed.raw_refs.len() + tags.len()
+        && check.parsed.diagnostics.len() <= doc.parsed.diagnostics.len()
+        && check
+            .parsed
+            .items
+            .iter()
+            .zip(&doc.parsed.items)
+            .all(|(a, b)| a.id == b.id && (Some(&a.id) == host_id.as_ref() || a.data == b.data))
+        && check
+            .parsed
+            .raw
+            .iter()
+            .zip(&doc.parsed.raw)
+            .all(|(a, b)| tags_of(a) == tags_of(b));
+    if !same {
+        bail!(
+            InvalidInput,
+            "writing the reference there would change the file's items or tags; write it by hand where it belongs"
+        );
+    }
+    doc.save(&out)?;
+    Ok(at)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Long opening tags
 

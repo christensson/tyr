@@ -24,7 +24,7 @@ mod tui;
 use crate::cli::{
     CheckCli, Cli, ColorArg, Command, CompletionsCli, ConfigCli, DeleteCli, DiffStyle, DocCli,
     EditCli, Format, ImpactCli, InitCli, LinkCli, LogCli, McpCli, ModelCli, ObsoleteCli,
-    ProjectsCli, ReviewCli, SchemaCli, SetCli, ShowCli, StatsCli, TuiCli, UnlinkCli,
+    ProjectsCli, RefCli, ReviewCli, SchemaCli, SetCli, ShowCli, StatsCli, TuiCli, UnlinkCli,
 };
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
@@ -1333,6 +1333,25 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         Command::Link(LinkCli { args }) => {
             let r = link::link(ws, &link::LinkArgs::from_positional(&args)?)?;
             emit(f, &r, |s| r.text(s, false))?;
+        }
+        Command::Ref(RefCli {
+            from,
+            to,
+            show,
+            mention,
+            list,
+        }) => {
+            let r = tyr_core::api::reference::run(
+                ws,
+                &tyr_core::api::reference::RefArgs {
+                    from,
+                    to,
+                    show,
+                    mention,
+                    list,
+                },
+            )?;
+            emit(f, &r, |s| r.text(s))?;
         }
         Command::Unlink(UnlinkCli { args }) => {
             let r = link::unlink(ws, &link::LinkArgs::from_positional(&args)?)?;

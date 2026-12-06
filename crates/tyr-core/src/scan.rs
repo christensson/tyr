@@ -207,6 +207,7 @@ pub struct FileScan {
     /// References and lists; their `item` indexes `items`.
     pub refs: Vec<Ref>,
     pub raw_refs: Vec<crate::parse::RawRef>,
+    pub raw_lists: Vec<crate::parse::RawList>,
     pub lists: Vec<RefList>,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -508,6 +509,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         doc: parsed.doc,
         refs,
         raw_refs: parsed.refs,
+        raw_lists: parsed.lists,
         lists,
         diagnostics,
     })

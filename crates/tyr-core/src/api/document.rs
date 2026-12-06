@@ -568,7 +568,10 @@ fn doc_item(project: &Project, it: &Item, external: Option<String>, text: bool) 
 }
 
 /// The project-relative path of `file`, given relative to the workspace's directory.
-fn rel_file(ws: &crate::api::Workspace, file: &str) -> Result<(std::path::PathBuf, String)> {
+pub(crate) fn rel_file(
+    ws: &crate::api::Workspace,
+    file: &str,
+) -> Result<(std::path::PathBuf, String)> {
     let model = &ws.project().model;
     let path = crate::edit::project_path(model, ws.cwd(), &ws.locate(file))?;
     let rel = model.rel_path(&path);

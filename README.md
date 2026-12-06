@@ -209,7 +209,9 @@ A `<tyr-ref>` names another item in an item's text, or in a document's text outs
 The pedal signal is filtered as <tyr-ref target="8454cb39-8c77-495a-a5b4-a4a71848f773" show="key-title">[SW-BRK-3: Debounce pedal input](../software/brake-sw.md#debounce-pedal-input)</tyr-ref> requires.
 ```
 
-Write it with the target alone, by id, key or short id (`<tyr-ref target="SW-BRK-3"/>`):
+`tyr ref ITEM SW-BRK-3` turns the item's mention of `SW-BRK-3` into such a reference, and
+`tyr ref FILE SW-BRK-1 SW-BRK-2 --list` lists items in a document. Or write it with the
+target alone, by id, key or short id (`<tyr-ref target="SW-BRK-3"/>`):
 `tyr check --fix` writes the target's id and the text. The text is tyr's: the target's key
 (else its short id), with `show="key-title"` also its title. In a Markdown file it is a link
 to where the target is written, relative to the file: with the anchor of the target's first
@@ -485,6 +487,7 @@ entry starts with the command's summary from the help.
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
 | `tyr set ITEM [NAME=VALUE…] [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the whole text; the changed lines are shown. Values are checked against the model first, and the field keeps the way it is written. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. |
+| `tyr ref FROM TO… [--show key\|key-title] [--mention TEXT] [--list]` | Refer to items in text: FROM TO…. Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as `tyr check --fix` writes it. By default TO's key (or `--mention TEXT`), where it stands once in the text as a word of its own, becomes the reference. With `--list`, the items are added to the last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show them as blocks. A reference is not a link: it counts for no coverage rule. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
 | `tyr delete ITEM…` | Delete items that nothing else links to: samples or drafts that were never released. Several go all or nothing, in any order; refused, naming them, while other items link in. |
@@ -655,7 +658,8 @@ perspective the project cannot use leaves its number unused:
   hides the text outside items. The items a `<tyr-list>` names stand where the list is, with
   a dashed bar `╎` and the place each is held; a file with only references is in the
   outline with their count, and opens on the first item it lists. References in text show
-  as links to their targets. The item selected in the document is the focused item when
+  as links to their targets. `u` goes from a listed item to the document that holds it,
+  and from any item to what it refers to or what refers to it. The item selected in the document is the focused item when
   you switch back.
 - **`3` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
@@ -715,7 +719,8 @@ external projects it links into.
 
 **`space`** opens the actions for the focused item: set a field (from its allowed values,
 ticked in a checklist for a multiple field),
-add or remove a link, new child or sibling, mark obsolete or bring back, review its links
+add or remove a link, new child or sibling, mark obsolete or bring back, refer to an item
+its text mentions or list one in it (as `tyr ref` does), review its links
 (see [Reviewed links](#the-model-tyr-modelyaml)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
 
 Linked items of [external projects](#several-projects) appear marked `↗` and with their
@@ -768,7 +773,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `r` / `P` | rescan / the projects in the tree, the focused item's project selected |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
-| `u` | open a link of the focused item in your browser, or go to an item it refers to or that refers to it, or to the document a reference to it stands in (several: pick one); a click on it does the same |
+| `u` | open a link of the focused item in your browser, or go to a [reference](#references-in-text): an item it refers to, one that refers to it, or the document a reference to it stands in; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
 | `i` / `Ctrl+↑` `Ctrl+↓` | in Document: hide or show the text outside items / scroll a line |
 | `M` | mouse on / off |
 | `Esc` `q` | back one level; `q` quits when browsing, `Ctrl+C` anywhere |
@@ -892,7 +897,7 @@ has the same layout.
 are `tyr_model`, `tyr_check`, `tyr_stats`, `tyr_projects`, `tyr_list`, `tyr_show`,
 `tyr_doc`, `tyr_trace`, `tyr_impact`, `tyr_log` and `tyr_diff`; the write tools are
 `tyr_init`, `tyr_edit_model`, `tyr_create`, `tyr_set`, `tyr_edit_doc`, `tyr_link`,
-`tyr_unlink`, `tyr_obsolete`, `tyr_delete`, `tyr_review` and `tyr_assign_ids`, so an
+`tyr_unlink`, `tyr_ref`, `tyr_obsolete`, `tyr_delete`, `tyr_review` and `tyr_assign_ids`, so an
 assistant writes the model, the items and the prose around them without editing a file by
 hand. The tools are generated from tyr's operations registry, with the schemas `tyr schema`
 prints. With `--readonly` only the read tools are offered and write calls fail.

@@ -2014,11 +2014,13 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         )
     } else if app.perspective == Perspective::Document && app.pane == Pane::Doc {
         let items_only = app.doc.as_ref().is_some_and(|d| d.items_only);
+        let u = u_hint(app);
         with_targets(
             app,
             &[
                 ("↑↓", "item"),
                 ("pgup pgdn", "scroll"),
+                u.map_or(("", ""), |w| ("u", w)),
                 ("i", if items_only { "all text" } else { "items only" }),
                 ("v", if app.rendered { "plain" } else { "rendered" }),
                 ("enter", "links"),
@@ -2069,8 +2071,8 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     } else {
         // The most used first; history only where there is any.
         let mut keys = vec![("space", "actions")];
-        if !app.links().is_empty() {
-            keys.push(("u", "open link"));
+        if let Some(what) = u_hint(app) {
+            keys.push(("u", what));
         }
         keys.extend([("⌫", "back"), ("/", "search"), ("3", "check")]);
         if app.reviews_links() {
@@ -2091,7 +2093,24 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
 }
 
 /// Key hints led by where ← and → go, when the line has room for it and some keys.
+/// What `u` does for the focused item, for the footer: `None` when it does nothing.
+fn u_hint(app: &App) -> Option<&'static str> {
+    match (app.links().is_empty(), app.references().is_empty()) {
+        (true, true) => None,
+        (false, true) => Some("open link"),
+        (true, false) => Some("go to ref"),
+        (false, false) => Some("links/refs"),
+    }
+}
+
 fn with_targets(app: &App, keys: &[(&str, &str)], width: usize) -> Line<'static> {
+    // An empty key is a hint left out here.
+    let keys: Vec<(&str, &str)> = keys
+        .iter()
+        .copied()
+        .filter(|(k, _)| !k.is_empty())
+        .collect();
+    let keys = keys.as_slice();
     // Where ← and → go, first, when the line has room for it and some keys.
     let name = |e: Option<&Entry>| {
         e.map(|e| {
@@ -2371,8 +2390,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
         "Actions",
         concat!(
             "  space         actions for the focused item: set a field, add or remove a\n",
-            "                link, new child or sibling, mark obsolete or bring back, review\n",
-            "                its links (with review: true in the model), open in the editor,\n",
+            "                link, new child or sibling, mark obsolete or bring back, refer\n",
+            "                to an item the text mentions or list one (tyr ref), review its\n",
+            "                links (with review: true in the model), open in the editor,\n",
             "                copy its key or id; what cannot be done says why\n",
             "  /             fuzzy search all items\n",
             "  a             add a link from this item\n",
@@ -2383,8 +2403,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  s             switch between horizontal and vertical split\n",
             "  r             rescan files\n",
             "  P             the projects in the tree, the focused item's project selected\n",
-            "  u             open a link of the focused item in your browser, or go to\n",
-            "                an item it refers to or that refers to it (several: pick one)\n",
+            "  u             open a link of the focused item in your browser, or go to a\n",
+            "                reference: an item it refers to, one that refers to it, the\n",
+            "                document a reference stands in; in Document, also where a\n",
+            "                listed item is held (several: pick one)\n",
             "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
             "                while it is on, hold Shift (Option on macOS) to select text",
         ),

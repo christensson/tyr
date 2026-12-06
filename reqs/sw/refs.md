@@ -118,10 +118,38 @@ tyr show shall list an item's references (`ref →`, the item each names) and th
 
 ### References in the terminal UI
 
-The terminal UI shall show a document with references but no items in the Document perspective's outline, with its count of references, and open it on the first item it lists. The Document view shall show the items a list names as cards with a dashed bar and the place each is held, also in the outline, as stops for the arrow keys, and shall render references in text as links. The Item pane shall show the focused item's references both ways; following one (a click or u) focuses the item named, or opens the document a reference outside items is written in.
+The terminal UI shall show a document with references but no items in the Document perspective's outline, with its count of references, and open it on the first item it lists. The Document view shall show the items a list names as cards with a dashed bar and the place each is held, also in the outline, as stops for the arrow keys, and shall render references in text as links. The Item pane shall show the focused item's references both ways; following one (a click, or u, which also opens web links, with a choice when there are several) focuses the item named, or opens the document a reference outside items is written in, keeping the item in focus where that document lists it. In the Document perspective u shall also offer, for a listed item, the document that holds it, opened on the item. The footer shall name what u does for the focused item: open a link, go to a reference, or both.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-9</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="15bd7c8b-0138-4327-8548-5009a7a6e88f" type="sw-req" status="implemented">
+```
+
+### Writing references
+
+The `ref` operation (`tyr ref FROM TO…`, MCP `tyr_ref`) shall write a reference to TO into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as tyr check --fix writes it and every other byte kept: by default in place of TO's key (or a given mention) where it stands once in the text, outside tags and code, as a word of its own; with `list`, into the last list in FROM or a new one at the end of its text, leaving out items it lists already. It shall refuse a mention that is missing or ambiguous with a hint naming `--mention` and `--list`, and say what it wrote and where.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-10</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="c225937b-987d-46ea-8328-9ccef0362f76" type="sw-req" status="implemented">
+```
+
+### Writing references in the terminal UI
+
+The terminal UI's actions menu shall offer, for an item of this project, to refer to an item its text mentions by key (picking among those mentioned; refused when it mentions none) and to list an item in its text, both through the `ref` operation, saying in the status line what was written and where.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-11</tyr-field>
 <tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
 </tyr-item>
 ```

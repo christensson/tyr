@@ -22,6 +22,7 @@ use super::link::{LinkArgs, LinkResult};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
 use super::obsolete::{ObsoleteArgs, ObsoleteResult};
 use super::projects::{ProjectsArgs, ProjectsResult};
+use super::reference::{RefArgs, RefResult};
 use super::review::{ReviewArgs, ReviewResult};
 use super::set::{SetArgs, SetResult};
 use super::stats::{StatsArgs, StatsResult};
@@ -157,6 +158,7 @@ pub enum Output {
     Create(CreateOutput),
     Link(LinkResult),
     Unlink(LinkResult),
+    Ref(RefResult),
     Obsolete(ObsoleteResult),
     Review(ReviewResult),
     Doc(DocResult),
@@ -183,6 +185,7 @@ impl Output {
             Output::Set(r) => j(r),
             Output::Create(r) => j(r),
             Output::Link(r) | Output::Unlink(r) => j(r),
+            Output::Ref(r) => j(r),
             Output::Obsolete(r) => j(r),
             Output::Review(r) => j(r),
             Output::Doc(r) => j(r),
@@ -427,6 +430,15 @@ pub fn operations() -> Vec<Operation> {
             run: Runner::Project(|ws, a| Ok(Output::Unlink(link::unlink(ws, &args(a)?)?))),
         },
         Operation {
+            name: "ref",
+            title: "Refer to items",
+            description: "Write a `<tyr-ref>` to `to` into the text of `from` (an item, or a Markdown document's file for its text outside items), with its text written as `check` with `fix` writes it. By default the target's key (or `mention`) where it is mentioned in the text, once and as a word of its own, becomes the reference. With `list`, the items are added to the last `<tyr-list>` in `from` (a new one at the end of its text), where documents show them as blocks; items it lists already are left out. `show: key-title` shows the title too. A reference is not a link: it counts for no coverage rule.",
+            kind: Kind::Write,
+            args_schema: schema::<RefArgs>,
+            result_schema: schema::<RefResult>,
+            run: Runner::Project(|ws, a| Ok(Output::Ref(super::reference::run(ws, &args(a)?)?))),
+        },
+        Operation {
             name: "obsolete",
             title: "Mark obsolete",
             description: "Retire an item without deleting it (`obsolete=\"true\"` on its tag), or make it active again with `undo`. Obsolete items keep their id, key and links, are left out of list, trace, stats and coverage by default, and are still checked. Returns the active items that still link to it.",
@@ -610,7 +622,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(writes, 11); // init, edit_model, edit_doc and delete among them
+        assert_eq!(writes, 12); // init, edit_model, edit_doc, ref and delete among them
         // The library functions check too, not only the registry.
         let l = link::LinkArgs {
             from: "SW-BRK-1".into(),

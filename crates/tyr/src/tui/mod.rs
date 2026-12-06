@@ -1374,13 +1374,13 @@ mod tests {
         let m = menu(&app);
         assert_eq!(m.title, "Actions for SW-BRK-1");
         let keys: String = m.items.iter().map(|i| i.key).collect();
-        assert_eq!(keys, "saxcnorueyi");
-        // All can be used but reviewing links (they are reviewed) and opening a link:
-        // SW-BRK-1 has none.
+        assert_eq!(keys, "saxcnoflrueyi");
+        // All can be used but reviewing links (they are reviewed); u goes to the reference
+        // from overview.md.
         assert!(
             m.items
                 .iter()
-                .all(|i| i.blocked.is_none() == !matches!(i.key, 'u' | 'r')),
+                .all(|i| i.blocked.is_none() == !matches!(i.key, 'r')),
             "{:?}",
             m.items
         );
@@ -1507,7 +1507,8 @@ mod tests {
         app.handle_key(key(KeyCode::Char(' ')));
         let m = menu(&app);
         for i in &m.items {
-            let free = matches!(i.key, 'e' | 'y' | 'i');
+            // u changes nothing: overview.md refers to CUS-BRK-1.
+            let free = matches!(i.key, 'e' | 'y' | 'i' | 'u');
             assert_eq!(i.blocked.is_none(), free, "{i:?}");
         }
         assert!(
@@ -1537,7 +1538,8 @@ mod tests {
             .filter(|i| i.blocked.is_some())
             .map(|i| i.key)
             .collect();
-        assert_eq!(blocked, "saxcnoru", "u: no links");
+        // u still goes to the reference from overview.md.
+        assert_eq!(blocked, "saxcnoflr");
         assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
         app.handle_key(key(KeyCode::Esc));
         app.handle_key(key(KeyCode::Char('a')));
@@ -2454,12 +2456,13 @@ mod tests {
         // The address is not shown: the link has a title.
         assert!(!screen(&app, 220, 30).contains(url));
 
-        // u offers it with the reference to the item (overview.md names SYS-BRK-1); so does
-        // the actions menu.
+        // u offers it with the reference to the item (overview.md names SYS-BRK-1), as the
+        // actions menu does.
         app.handle_key(key(KeyCode::Char('u')));
         let s = screen(&app, 160, 30);
         assert!(
-            s.contains("Open a link (2/2)") && s.contains("ref ← requirements/overview.md"),
+            s.contains("Open a link or go to a reference (2/2)")
+                && s.contains("ref ← requirements/overview.md"),
             "{s}"
         );
         assert_eq!(
@@ -2472,7 +2475,7 @@ mod tests {
             app.handle_key(key(KeyCode::Enter)),
             Action::Open(url.into())
         );
-        assert!(footer(&app, 200, 30).contains("u open link"));
+        assert!(footer(&app, 200, 30).contains("u links/refs"));
 
         // A click on it opens it.
         let hits = app.hits.borrow().clone();
@@ -2573,8 +2576,12 @@ mod tests {
         app.reload().unwrap();
         app.focus_key_for_test("SYS-BRK-1");
         assert!(screen(&app, 220, 30).contains("spec: https://example.com/brake"));
-        // Its one link a reference from a document's text: u opens the document there.
+        // No web link, one reference standing in a document's text: the footer says u goes
+        // to it, and u opens the document there with the item still in focus.
         app.focus_key_for_test("SW-BRK-1");
+        app.pane = Pane::Lists;
+        let f = footer(&app, 200, 30);
+        assert!(f.contains("u go to ref"), "{f}");
         assert_eq!(app.handle_key(key(KeyCode::Char('u'))), Action::None);
         assert_eq!(app.perspective, Perspective::Document);
         assert_eq!(
@@ -2595,7 +2602,7 @@ mod tests {
         app.set_perspective(Perspective::Browse);
         app.focus_key_for_test("CUS-BRK-3");
         assert_eq!(app.handle_key(key(KeyCode::Char('u'))), Action::None);
-        assert_eq!(app.status, "this item has no links");
+        assert_eq!(app.status, "this item has no links or references");
     }
 
     /// <tyr-item id="8051e321-13df-4a4b-9fd6-263b8270a349" type="unittest">
@@ -3802,7 +3809,8 @@ mod tests {
     /// A document of references only (`tyr doc requirements/overview.md --tui`): open on
     /// the first item it lists, its references rendered as their targets' labels, the
     /// listed items as dashed cards and outline rows that the arrow keys go between
-    /// without leaving the document; the Item pane shows where the item is referred to.
+    /// without leaving the document; the Item pane shows where the item is referred to;
+    /// `u` goes from a listed item to the document holding it, and back to the list.
     /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"/>
     /// </tyr-item>
     #[test]
@@ -3838,6 +3846,24 @@ mod tests {
         );
         assert!(screen(&app, 160, 50).contains("SW-BRK-2 ╎"));
 
+        // u on a listed item: where it is held, and what else refers to it. Going home
+        // opens its own document on it; u there comes back to the list, the item in focus.
+        press(&mut app, KeyCode::Up);
+        assert_eq!(focus_key(&app), "SW-BRK-1");
+        // One place to go (overview.md, open already, is not offered): u goes there.
+        press(&mut app, KeyCode::Char('u'));
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/software/brake-sw.md"
+        );
+        assert_eq!(focus_key(&app), "SW-BRK-1");
+        press(&mut app, KeyCode::Char('u'));
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/overview.md"
+        );
+        assert_eq!(focus_key(&app), "SW-BRK-1");
+
         // An item listed twice is one stop; a reference to no item says so.
         std::fs::write(
             d.path().join("requirements/notes.md"),
@@ -3852,6 +3878,74 @@ mod tests {
         press(&mut app, KeyCode::Down);
         assert_eq!(focus_key(&app), "SW-BRK-1");
         assert_eq!(app.status, "the last item");
+    }
+
+    /// <tyr-item id="fe817c7b-c5c5-4609-8ae3-5665b6137bff" type="unittest">
+    /// The actions menu refers to an item the text mentions (offering only those) and lists
+    /// an item in the text, through the `ref` operation, saying what it wrote and where; an
+    /// item that mentions no other item's key has the first action greyed with why.
+    /// <tyr-link type="verifies" target="c225937b-987d-46ea-8328-9ccef0362f76"/>
+    /// </tyr-item>
+    #[test]
+    fn references_from_the_actions_menu() {
+        let (d, mut app) = example();
+        app.focus_key_for_test("SW-BRK-1");
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('f'));
+        let Mode::Wizard(w) = &app.mode else {
+            panic!("no picker: {}", app.status)
+        };
+        let super::app::Prompt::Pick(p) = &w.prompt else {
+            panic!("not a picker")
+        };
+        assert_eq!(p.options.len(), 1);
+        assert!(
+            p.options[0].label.contains("CUS-BRK-2"),
+            "{:?}",
+            p.options[0]
+        );
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.status,
+            "referred to CUS-BRK-2 at requirements/software/brake-sw.md:25"
+        );
+        let sw =
+            std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
+        assert!(
+            sw.contains("project=\"tyr/brake-customer-reqs\">[CUS-BRK-2]("),
+            "{sw}"
+        );
+
+        // Listing: any item; the list is added after the text.
+        app.focus_key_for_test("SW-BRK-2");
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('l'));
+        typed(&mut app, "SYS-BRK-1");
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            app.status
+                .starts_with("listed SYS-BRK-1 in a list at requirements/software/brake-sw.md:"),
+            "{}",
+            app.status
+        );
+        let sw =
+            std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
+        assert!(
+            sw.contains("<tyr-list>\n\n- <tyr-ref target=\"7712bd70"),
+            "{sw}"
+        );
+        assert!(
+            tyr_core::api::check::run(&mut app.ws, &Default::default())
+                .unwrap()
+                .errors
+                == 0
+        );
+
+        // Sensor filtering mentions no key.
+        app.focus_key_for_test("224333b9");
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('f'));
+        assert_eq!(app.status, "its text mentions no item by key");
     }
 
     /// <tyr-item id="51d3d35f-b620-41b4-b175-314beeb71bff" type="unittest">

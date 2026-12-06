@@ -693,7 +693,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 22);
+    assert_eq!(ops.len(), 23);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -5984,5 +5984,207 @@ fn references_shown() {
     assert_eq!(
         j["items"][1]["listed_in"], "requirements/overview.md",
         "{j}"
+    );
+}
+
+/// <tyr-item id="ac965bdb-cac5-48e1-a24e-7fb91a02d0dc" type="integrationtest">
+/// `tyr ref` turns an item's mention of a key into a reference with its text written,
+/// `--show key-title` included, refuses a missing mention with the hint naming
+/// `--mention` and `--list`, adds items to a document's list (a new one first, then the
+/// same one, leaving out an item listed already), says what it wrote and where, and
+/// refuses a file that does not exist with the command that starts one.
+/// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"/>
+/// </tyr-item>
+#[test]
+fn references_written() {
+    let d = example();
+    let p = d.path();
+    let run = |args: &[&str]| tyr(p, args);
+    let read = |f: &str| std::fs::read_to_string(p.join(f)).unwrap();
+
+    // SW-BRK-1's footnote mentions CUS-BRK-2, an item of the customer project.
+    let r = run(&["ref", "SW-BRK-1", "CUS-BRK-2", "--show", "key-title"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.starts_with(
+            "referred: SW-BRK-1 8b8e724f sw_req  Pedal to actuator latency\n  ref → CUS-BRK-2"
+        ),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("at requirements/software/brake-sw.md:25"),
+        "{}",
+        r.stdout
+    );
+    let sw = read("requirements/software/brake-sw.md");
+    assert!(
+        sw.contains("allows (<tyr-ref target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\" show=\"key-title\">[CUS-BRK-2: Short reaction time]("),
+        "{sw}"
+    );
+    // Nothing for check to fix.
+    let c = run(&["check"]);
+    assert!(!c.stdout.contains("stale-ref"), "{}", c.stdout);
+
+    // Not mentioned: the hint names both ways on.
+    let r = run(&["ref", "SW-BRK-2", "SYS-BRK-1"]);
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr
+            .contains("'SYS-BRK-1' is not mentioned in the text")
+            && r.stderr
+                .contains("`tyr ref SW-BRK-2 SYS-BRK-1 --mention TEXT`")
+            && r.stderr.contains("`tyr ref SW-BRK-2 SYS-BRK-1 --list`"),
+        "{}",
+        r.stderr
+    );
+    let r = run(&[
+        "ref",
+        "SW-BRK-2",
+        "SYS-BRK-1",
+        "--mention",
+        "the actuator command",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    // A document of prose only gets a new list at its end, then more in the same list.
+    std::fs::write(p.join("requirements/notes.md"), "# Notes\n\nSome prose.\n").unwrap();
+    let r = run(&["ref", "requirements/notes.md", "SW-BRK-1", "--list"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.starts_with("referred: requirements/notes.md\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("in a list at requirements/notes.md:7"),
+        "{}",
+        r.stdout
+    );
+    let r = run(&[
+        "ref",
+        "requirements/notes.md",
+        "SW-BRK-1",
+        "SW-BRK-2",
+        "--list",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        !r.stdout.contains("ref → SW-BRK-1") && r.stdout.contains("ref → SW-BRK-2"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(
+        read("requirements/notes.md"),
+        concat!(
+            "# Notes\n\nSome prose.\n\n<tyr-list>\n\n",
+            "- <tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\">[SW-BRK-1](software/brake-sw.md#pedal-to-actuator-latency)</tyr-ref>\n",
+            "- <tyr-ref target=\"53f01fb8-6050-41b0-82f1-4868135b4f67\">[SW-BRK-2](software/brake-sw.md#brake-light-output)</tyr-ref>\n",
+            "\n</tyr-list>\n"
+        )
+    );
+    let r = run(&["ref", "requirements/notes.md", "SW-BRK-2", "--list"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.starts_with("already listed: SW-BRK-2"),
+        "{}",
+        r.stdout
+    );
+
+    let j = tyr(
+        p,
+        &[
+            "ref",
+            "requirements/notes.md",
+            "SYS-BRK-1",
+            "--list",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["file"], "requirements/notes.md", "{j}");
+    assert_eq!(j["list"], true, "{j}");
+    assert_eq!(j["to"][0]["key"], "SYS-BRK-1", "{j}");
+
+    let r = run(&["ref", "requirements/nope.md", "SW-BRK-1", "--list"]);
+    assert!(
+        r.code != 0
+            && r.stderr
+                .contains("`tyr doc requirements/nope.md --add TITLE`"),
+        "{}",
+        r.stderr
+    );
+    let r = run(&["ref", "SW-BRK-1", "SW-BRK-2", "SYS-BRK-1"]);
+    assert!(
+        r.code != 0 && r.stderr.contains("give one item, or `list`"),
+        "{}",
+        r.stderr
+    );
+}
+
+/// <tyr-item id="ccf38b94-6b9e-4ad0-ade9-0c48105be78a" type="integrationtest">
+/// `tyr ref` writes in every kind of host as the file is written: a new list and then more
+/// in it inside a Python comment item, with its comment marker; a list after an item's
+/// closing code fence; CRLF kept in a CRLF file; a key in a link's label or address or in
+/// a heading is no mention.
+/// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"/>
+/// </tyr-item>
+#[test]
+fn references_written_where_they_belong() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let read = |f: &str| std::fs::read_to_string(p.join(f)).unwrap();
+
+    // A comment item: the list in its comment, and a second item in the same list.
+    ok(&["ref", "4a31d54d", "SW-BRK-1", "--list"]);
+    ok(&["ref", "4a31d54d", "SW-BRK-2", "--list"]);
+    let py = read("tests/test_light.py");
+    assert!(
+        py.contains(concat!(
+            "    # The brake light output follows the actuator command.\n",
+            "    #\n",
+            "    # <tyr-list>\n",
+            "    #\n",
+            "    # - <tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\">SW-BRK-1</tyr-ref>\n",
+            "    # - <tyr-ref target=\"53f01fb8-6050-41b0-82f1-4868135b4f67\">SW-BRK-2</tyr-ref>\n",
+            "    #\n",
+            "    # </tyr-list>\n",
+            "    # <tyr-link"
+        )),
+        "{py}"
+    );
+
+    // After a closing code fence, in a CRLF file.
+    let sw = p.join("requirements/software/brake-sw.md");
+    let text = read("requirements/software/brake-sw.md").replace(
+        "filtered with a 3-sample median before use.\n",
+        "filtered with a 3-sample median before use.\n\n```c\nmedian3(x);\n```\n",
+    );
+    std::fs::write(&sw, text.replace('\n', "\r\n")).unwrap();
+    ok(&["ref", "224333b9", "SW-BRK-2", "--list"]);
+    let text = read("requirements/software/brake-sw.md");
+    assert!(!text.replace("\r\n", "").contains('\n'), "{text:?}");
+    assert!(
+        text.contains("median3(x);\r\n```\r\n\r\n<tyr-list>\r\n\r\n- <tyr-ref"),
+        "{text:?}"
+    );
+
+    // Links and headings are no mentions.
+    std::fs::write(
+        p.join("requirements/notes.md"),
+        "# About SYS-BRK-2\n\nSee [SYS-BRK-2 here](system/brake.md) and <https://x.org/SYS-BRK-2>; SYS-BRK-2 matters.\n",
+    )
+    .unwrap();
+    ok(&["ref", "requirements/notes.md", "SYS-BRK-2"]);
+    let notes = read("requirements/notes.md");
+    assert!(
+        notes.starts_with("# About SYS-BRK-2\n\nSee [SYS-BRK-2 here](system/brake.md) and <https://x.org/SYS-BRK-2>; <tyr-ref "),
+        "{notes}"
     );
 }

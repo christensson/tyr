@@ -205,7 +205,7 @@ pub enum Prompt {
 }
 
 /// What a multi-step dialog builds.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum WizardKind {
     /// Add a link from the focused item.
     Link,
@@ -221,6 +221,10 @@ pub enum WizardKind {
     Obsolete,
     /// The version the Impact compares with.
     ImpactBase,
+    /// Turn a mention of an item's key in the focused item's text into a reference.
+    RefMention,
+    /// Add an item to a `<tyr-list>` in the focused item's text.
+    RefList,
 }
 
 /// One entry of the actions menu.
@@ -2142,6 +2146,22 @@ impl App {
     /// Document perspective. Other actions pass.
     pub fn follow(&mut self, a: Action) -> Action {
         let Action::Open(url) = &a else { return a };
+        // The document that holds the item, opened on it.
+        if let Some(target) = url.strip_prefix("tyr-home:tyr:") {
+            match self.ws.resolve_any(target) {
+                Ok(r) => {
+                    let file = self.ws.item_ref(r).file.clone();
+                    if self.open_doc(r.project, &file) {
+                        self.focus_only(r, true);
+                        if let Some(d) = &mut self.doc {
+                            d.shown = None;
+                        }
+                    }
+                }
+                Err(e) => self.status = e.message,
+            }
+            return Action::None;
+        }
         if let Some(target) = url.strip_prefix("tyr:") {
             match self.ws.resolve_any(target) {
                 Ok(r) => self.set_focus_ref(r, true),
@@ -2157,8 +2177,19 @@ impl App {
             if !self.open_doc(0, &file) {
                 return Action::None;
             }
-            if let Some(r) = self.doc_stops().first().copied() {
-                self.focus_only(r, true);
+            // The item stays in focus where the document lists it.
+            let stops = self.doc_stops();
+            match self.focus.filter(|f| stops.contains(f)) {
+                Some(_) => {
+                    if let Some(d) = &mut self.doc {
+                        d.shown = None;
+                    }
+                }
+                None => {
+                    if let Some(r) = stops.first().copied() {
+                        self.focus_only(r, true);
+                    }
+                }
             }
             return Action::None;
         }
@@ -2215,17 +2246,50 @@ impl App {
         out
     }
 
-    /// Open the focused item's link, or let the user pick one of several.
+    /// The references `u` goes to from the focused item: what it refers to and what refers to it, and,
+    /// for an item the open document lists, the document that holds it.
+    pub fn references(&self) -> Vec<(String, String)> {
+        let Some(f) = self.focus else {
+            return Vec::new();
+        };
+        let mut out: Vec<(String, String)> = Vec::new();
+        if self.perspective == Perspective::Document
+            && let Some(d) = &self.doc
+        {
+            let it = self.ws.item_ref(f);
+            if d.project != f.project || d.doc.file != it.file {
+                let name = self.ws.summary_ref(f);
+                let name = name.key.unwrap_or(name.short_id);
+                let snap = self.ws.snapshot();
+                out.push((
+                    format!("{name} is held in {}:{}", it.file, it.line),
+                    format!("tyr-home:{}", tyr_core::refs::address(&snap.world(), f)),
+                ));
+            }
+        }
+        // The document open already is no place to go.
+        let here = (self.perspective == Perspective::Document)
+            .then(|| {
+                self.doc
+                    .as_ref()
+                    .map(|d| format!("tyr-file:{}", d.doc.file))
+            })
+            .flatten();
+        out.extend(
+            self.ref_links()
+                .into_iter()
+                .filter(|(_, url)| !url.is_empty() && Some(url) != here.as_ref()),
+        );
+        out
+    }
+
+    /// `u`: open the focused item's web link or go to its reference, or pick one of several.
     fn open_link(&mut self) -> Action {
         let links = self.links();
-        let refs: Vec<(String, String)> = self
-            .ref_links()
-            .into_iter()
-            .filter(|(_, url)| !url.is_empty())
-            .collect();
+        let refs = self.references();
         match (links.as_slice(), refs.as_slice()) {
             ([], []) => {
-                self.status = "this item has no links".into();
+                self.status = "this item has no links or references".into();
                 Action::None
             }
             ([(_, l)], []) => Action::Open(l.url.clone()),
@@ -2241,13 +2305,14 @@ impl App {
                             value: l.url.clone(),
                         }
                     })
-                    .chain(refs.iter().map(|(label, url)| Opt {
+                    .chain(refs.into_iter().map(|(label, url)| Opt {
                         search: label.clone(),
-                        label: label.clone(),
-                        value: url.clone(),
+                        label,
+                        value: url,
                     }))
                     .collect();
-                self.mode = Mode::LinkPicker(Picker::new("Open a link", options));
+                self.mode =
+                    Mode::LinkPicker(Picker::new("Open a link or go to a reference", options));
                 Action::None
             }
         }
@@ -2953,6 +3018,19 @@ impl App {
                 label: obsolete.into(),
                 blocked: w(None),
             },
+            MenuItem {
+                key: 'f',
+                label: "refer to an item it mentions".into(),
+                blocked: w(self
+                    .mentioned(f)
+                    .is_empty()
+                    .then(|| "its text mentions no item by key".to_string())),
+            },
+            MenuItem {
+                key: 'l',
+                label: "list an item in its text (<tyr-list>)".into(),
+                blocked: w(None),
+            },
         ];
         // Only when the model reviews links.
         let mut items = items;
@@ -2980,11 +3058,9 @@ impl App {
         items.extend([
             MenuItem {
                 key: 'u',
-                label: "open a link".into(),
-                blocked: self
-                    .links()
-                    .is_empty()
-                    .then(|| "it has no links".to_string()),
+                label: "open a link or go to a reference".into(),
+                blocked: (self.links().is_empty() && self.references().is_empty())
+                    .then(|| "it has no links or references".to_string()),
             },
             MenuItem {
                 key: 'e',
@@ -3043,6 +3119,8 @@ impl App {
             'c' => self.start(WizardKind::Child),
             'n' => self.start(WizardKind::Sibling),
             'o' => self.start(WizardKind::Obsolete),
+            'f' => self.start(WizardKind::RefMention),
+            'l' => self.start(WizardKind::RefList),
             'r' => self.review_links(),
             'e' => {
                 if let Some(f) = self.focus {
@@ -3645,6 +3723,51 @@ impl App {
         out
     }
 
+    /// The items whose key item `f`'s text mentions once, as `tyr ref` finds mentions: those
+    /// it can turn into references.
+    pub fn mentioned(&self, f: ItemRef) -> Vec<ItemRef> {
+        let it = self.ws.item_ref(f);
+        let text = tyr_core::refs::without_refs(&it.data);
+        let model = &self.ws.project().model;
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
+        let snap = self.ws.snapshot();
+        let w = snap.world();
+        let mut out = Vec::new();
+        for k in 0..w.members.len() {
+            let Some(m) = w.member(k) else { continue };
+            for (i, x) in m.project.items.iter().enumerate() {
+                let r = ItemRef {
+                    project: k,
+                    item: i,
+                };
+                if r == f {
+                    continue;
+                }
+                let Some(key) = item_key(m.project, x) else {
+                    continue;
+                };
+                let found = text.match_indices(key.as_str()).any(|(at, _)| {
+                    !word(text[..at].chars().next_back())
+                        && !word(text[at + key.len()..].chars().next())
+                });
+                // A quick look first, then as `tyr ref` would find it.
+                let once = || {
+                    tyr_core::edit::mention_count(
+                        model,
+                        &it.path,
+                        tyr_core::edit::RefHost::Item(&it.id),
+                        &key,
+                    )
+                    .is_ok_and(|n| n == 1)
+                };
+                if found && f.is_local() && once() {
+                    out.push(r);
+                }
+            }
+        }
+        out
+    }
+
     /// Picker over items, optionally limited to some, followed by `external` items of
     /// other projects.
     pub fn item_picker(&self, title: &str, only: Option<&[usize]>, external: &[ItemRef]) -> Picker {
@@ -3810,6 +3933,35 @@ impl App {
                     _ => Ok(None),
                 }
             }
+            WizardKind::RefMention | WizardKind::RefList if a.is_empty() => {
+                let from = self
+                    .origin(w)
+                    .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                let all = self.external_items(|_| true);
+                if w.kind == WizardKind::RefMention {
+                    let found = self.mentioned(ItemRef::local(from));
+                    let local: Vec<usize> = found
+                        .iter()
+                        .filter(|r| r.is_local())
+                        .map(|r| r.item)
+                        .collect();
+                    let external: Vec<ItemRef> =
+                        found.into_iter().filter(|r| !r.is_local()).collect();
+                    Ok(Some(Prompt::Pick(self.item_picker(
+                        "Refer to the item it mentions",
+                        Some(&local),
+                        &external,
+                    ))))
+                } else {
+                    let local: Vec<usize> = (0..items.len()).filter(|&i| i != from).collect();
+                    Ok(Some(Prompt::Pick(self.item_picker(
+                        "List the item",
+                        Some(&local),
+                        &all,
+                    ))))
+                }
+            }
+            WizardKind::RefMention | WizardKind::RefList => Ok(None),
             WizardKind::SetField => {
                 let o = self
                     .origin(w)
@@ -4230,6 +4382,36 @@ impl App {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());
                 return self.set_impact_base(base);
             }
+            WizardKind::RefMention | WizardKind::RefList => {
+                let list = w.kind == WizardKind::RefList;
+                let r = tyr_core::api::reference::run(
+                    &mut self.ws,
+                    &tyr_core::api::reference::RefArgs {
+                        from: w.origin.clone(),
+                        to: vec![a[0].clone()],
+                        show: None,
+                        mention: None,
+                        list,
+                    },
+                )?;
+                self.reload()?;
+                let names: Vec<String> =
+                    r.to.iter()
+                        .map(|t| t.key.clone().unwrap_or(t.short_id.clone()))
+                        .collect();
+                return Ok(match (r.changed, list) {
+                    (false, _) => format!("already listed: {}", names.join(", ")),
+                    (true, true) => format!(
+                        "listed {} in a list at {}:{}",
+                        names.join(", "),
+                        r.file,
+                        r.line
+                    ),
+                    (true, false) => {
+                        format!("referred to {} at {}:{}", names.join(", "), r.file, r.line)
+                    }
+                });
+            }
             _ => {}
         }
         let model = &self.ws.project().model;
@@ -4256,7 +4438,9 @@ impl App {
             WizardKind::SetField
             | WizardKind::Unlink
             | WizardKind::Obsolete
-            | WizardKind::ImpactBase => {
+            | WizardKind::ImpactBase
+            | WizardKind::RefMention
+            | WizardKind::RefList => {
                 unreachable!("handled above")
             }
             WizardKind::Child | WizardKind::Sibling => {

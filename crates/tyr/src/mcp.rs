@@ -295,6 +295,7 @@ fn text(out: &Output) -> String {
         Output::Create(r) => r.text(&s),
         Output::Link(r) => r.text(&s, false),
         Output::Unlink(r) => r.text(&s, true),
+        Output::Ref(r) => r.text(&s),
         Output::Obsolete(r) => r.text(&s),
         Output::Review(r) => r.text(&s),
         Output::Doc(r) => r.text(&s),
@@ -306,7 +307,7 @@ fn text(out: &Output) -> String {
 const INSTRUCTIONS: &str = "\
 tyr manages requirements stored as <tyr-item> nodes in Markdown and source-code comments, validated against tyr-model.yaml. Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).
 
-Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link and tyr_edit_doc; then tyr_check and fix what it reports.
+Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; then tyr_check and fix what it reports.
 
 - Refer to items by key (a unique field such as STK-12), id or unique id prefix.
 - tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.

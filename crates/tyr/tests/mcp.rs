@@ -125,6 +125,7 @@ fn read_write_server() {
             "tyr_edit_doc",
             "tyr_link",
             "tyr_unlink",
+            "tyr_ref",
             "tyr_obsolete",
             "tyr_delete",
             "tyr_review",
@@ -1018,4 +1019,31 @@ fn references_over_mcp() {
     let s = &r["structuredContent"];
     assert_eq!(s["refs"][0]["item"]["key"], "SYS-BRK-2", "{r}");
     assert_eq!(s["referenced_by"].as_array().unwrap().len(), 2, "{r}");
+}
+
+/// <tyr-item id="ea7eaa17-19b3-4b52-a76d-86de7aecebe0" type="integrationtest">
+/// `tyr_ref` takes `to` as a list: several items added to a document's list in one call;
+/// a mention that is not in the text is refused with hints naming `tyr_ref`.
+/// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"/>
+/// </tyr-item>
+#[test]
+fn references_written_over_mcp() {
+    let d = example();
+    std::fs::write(d.path().join("requirements/notes.md"), "# Notes\n").unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call(
+        "tyr_ref",
+        json!({"from": "requirements/notes.md", "to": ["SW-BRK-1", "SW-BRK-2"], "list": true}),
+    );
+    let s = &r["structuredContent"];
+    assert_eq!(s["to"].as_array().unwrap().len(), 2, "{r}");
+    assert_eq!(s["changed"], true, "{r}");
+    let text = std::fs::read_to_string(d.path().join("requirements/notes.md")).unwrap();
+    assert_eq!(text.matches("<tyr-ref ").count(), 2, "{text}");
+    let r = c.call("tyr_ref", json!({"from": "SW-BRK-2", "to": ["SYS-BRK-1"]}));
+    let msg = r.to_string();
+    assert!(
+        msg.contains("tyr_ref") && !msg.contains("`tyr ref"),
+        "{msg}"
+    );
 }
