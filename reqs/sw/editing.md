@@ -6,7 +6,7 @@
 
 ### Create from template
 
-`tyr create` shall render the item type's template (or a built-in one), wrap it with a new id, fields and links in the file's comment style, and append it to a file, insert it after another item or, in a Markdown file, before one, or print it. In a Markdown file, a `--text` whose first line is a heading (`### Title`) shall give the title, as `set` takes it; with `--title` as well it shall be refused. A text holding a tyr tag outside code, which would end or start an item, shall be refused; one shown as code (between backticks) shall be written.
+`tyr create` shall render the item type's template (or a built-in one), wrap it with a new id, fields and links in the file's comment style, and append it to a file, insert it after another item or, in a Markdown file, before one, or print it. In a Markdown file, a `--text` whose first line is a heading (`#### Title`) shall give the title, as `set` takes it, and its level: the title shall keep it, a template that does not use `level` having its title heading set to it, one that does placing it (the built-in template, at `###` without one); with `--title` as well it shall be refused. A text holding a tyr tag outside code, which would end or start an item, shall be refused; one shown as code (between backticks) shall be written.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-1</tyr-field>

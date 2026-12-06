@@ -122,6 +122,8 @@ A document is a Markdown file: a `#` title, an introduction, `##` sections, the 
 under them. Write a new one in one call:
 `tyr_create {type, file, doc_title, intro, items: [{title, heading: "Comfort", …}, {title, …}]}`
 writes the title, the introduction, each `heading` before its item, and the items in order.
+An item's `text` may start with its title as a heading one level below its section's
+(`heading: "### Brakes"`, `text: "#### Hold\n\nThe tractor shall …"`); the level is kept.
 `{after|before: KEY}` places next to an item. To refer to another item in text, write its
 key and run `tyr_ref {from, to: [KEY]}`: the mention becomes a `<tyr-ref>` with its id and
 a link (`show: "key-title"` adds the title); `list: true` lists the items in a `<tyr-list>`

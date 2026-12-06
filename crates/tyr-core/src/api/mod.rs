@@ -690,10 +690,10 @@ enum OneOrMany {
     Many(Vec<String>),
 }
 
-/// A text whose first line is a Markdown heading (`### Title`): the title and the text
-/// after it, blank lines before it left out. `None` for any other text, `#hashtag` and
-/// `#!` included.
-pub(crate) fn heading_and_rest(text: &str) -> Option<(String, String)> {
+/// A text whose first line is a Markdown heading (`### Title`): the title, the text after
+/// it (blank lines before it left out) and the heading's level, 1 to 6. `None` for any
+/// other text, `#hashtag` and `#!` included.
+pub(crate) fn heading_and_rest(text: &str) -> Option<(String, String, u8)> {
     let t = text.trim_start_matches(['\n', '\r']);
     let (first, rest) = t.split_once('\n').unwrap_or((t, ""));
     let first = first.trim_end_matches('\r');
@@ -703,6 +703,7 @@ pub(crate) fn heading_and_rest(text: &str) -> Option<(String, String)> {
         (
             title.to_string(),
             rest.trim_start_matches(['\n', '\r']).to_string(),
+            hashes as u8,
         )
     })
 }

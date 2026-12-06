@@ -44,8 +44,8 @@ pub struct CreateArgs {
     #[serde(default)]
     pub link: Vec<String>,
     /// The item's text below the title, instead of the template's placeholder text. In a
-    /// Markdown file, a heading first (`### Title`) is the title, as in `set`; `title` is
-    /// then left out.
+    /// Markdown file, a heading first (`#### Title`) is the title, as in `set`, and keeps
+    /// its level (the template's `level`); `title` is then left out.
     #[serde(default)]
     pub text: Option<String>,
     /// A section heading written before the item (`## ` is added unless it starts with
@@ -314,7 +314,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     }
 
     let id = edit::new_id();
-    let (title, text) = title_and_text(
+    let (title, text, level) = title_and_text(
         ft.is_markdown(),
         args.title.as_deref(),
         args.text.as_deref(),
@@ -330,6 +330,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             fields: &fields,
             file: &rel,
             text: text.as_deref().filter(|t| !t.trim().is_empty()),
+            level,
         },
     )?;
     let key = def
@@ -449,22 +450,23 @@ pub enum CreateOutput {
     Many(CreateManyResult),
 }
 
-/// The title and the text below it. In a Markdown file, a `text` whose first line is a
-/// heading (`### Title`) carries the title, as `set` takes it; with `title` given as well
-/// it is refused, since the title would be written twice.
+/// The title, the text below it, and the title's heading level. In a Markdown file, a
+/// `text` whose first line is a heading (`### Title`) carries the title, as `set` takes
+/// it, and its level (1 to 6; `None` otherwise); with `title` given as well it is
+/// refused, since the title would be written twice.
 fn title_and_text(
     markdown: bool,
     title: Option<&str>,
     text: Option<&str>,
-) -> Result<(Option<String>, Option<String>)> {
+) -> Result<(Option<String>, Option<String>, Option<u8>)> {
     let heading = text.filter(|_| markdown).and_then(super::heading_and_rest);
     match (heading, title) {
         (Some(_), Some(_)) => bail!(
             InvalidInput,
             "the title is given twice: in `title` and as the heading that starts `text`; give one of them"
         ),
-        (Some((t, rest)), None) => Ok((Some(t), Some(rest))),
-        (None, _) => Ok((title.map(str::to_string), text.map(str::to_string))),
+        (Some((t, rest, level)), None) => Ok((Some(t), Some(rest), Some(level))),
+        (None, _) => Ok((title.map(str::to_string), text.map(str::to_string), None)),
     }
 }
 

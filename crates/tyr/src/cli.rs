@@ -1264,8 +1264,8 @@ pub struct CreateCli {
     #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_create))]
     pub field: Vec<String>,
     /// The item's text below the title, instead of the template's placeholder. Starting
-    /// with a Markdown heading (`### Title`), the heading is the title, as in `set`. `-`
-    /// reads it from standard input.
+    /// with a Markdown heading (`#### Title`), the heading is the title, as in `set`, and
+    /// keeps its level (the template's `level`). `-` reads it from standard input.
     #[arg(long, value_name = "TEXT")]
     pub text: Option<String>,
     /// Insert after this item, in its file.

@@ -4258,6 +4258,64 @@ fn review_skips_links_to_fix() {
     assert!(!r.stdout.contains("suspect-link"), "{}", r.stdout);
 }
 
+/// <tyr-item id="5c0ffb45-9f5f-446b-abad-424a855ffbfa" type="integrationtest">
+/// A heading that starts `--text` keeps its level: the built-in template writes the title
+/// at it (else at `###`), a template of its own gets it as `level`, and one that does not
+/// use `level` has its title heading set to it; seven `#` or `#hashtag` are no heading.
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_keeps_heading_level() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &real_path(d.path());
+    std::fs::create_dir_all(p.join("t")).unwrap();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        concat!(
+            "items:\n  - name: req\n  - name: deep\n    template: t/deep.md.j2\n",
+            "  - name: plain\n    template: t/plain.md.j2\n",
+            "  - name: fixed\n    template: t/fixed.md.j2\n"
+        ),
+    )
+    .unwrap();
+    // Templates without `level`: one placing the text, one leaving it out.
+    std::fs::write(p.join("t/plain.md.j2"), "### {{ title }}\n\n{{ text }}\n").unwrap();
+    std::fs::write(p.join("t/fixed.md.j2"), "### {{ title }}\n\nShall ...\n").unwrap();
+    std::fs::write(
+        p.join("t/deep.md.j2"),
+        "{{ \"#\" * (level or 2) }} {{ title }}\n\n{{ text }}\n",
+    )
+    .unwrap();
+    for (ty, args) in [
+        ("req", &["--text", "#### Deep\n\nBody one."][..]),
+        ("req", &["--title", "Flat", "--text", "Body two."]),
+        ("deep", &["--text", "##### Five\n\nBody three."]),
+        ("deep", &["--title", "Two", "--text", "Body four."]),
+        ("plain", &["--text", "#### Plain\n\nBody five."]),
+        ("fixed", &["--text", "# Fixed\n\nBody six."]),
+        ("req", &["--text", "####### Seven"]),
+        ("req", &["--text", "#hashtag"]),
+    ] {
+        let mut all = vec!["create", ty, "a.md"];
+        all.extend(args);
+        let r = tyr(p, &all);
+        assert_eq!(r.code, 0, "{all:?}: {}", r.stderr);
+    }
+    let text = read(p, "a.md");
+    for want in [
+        "#### Deep\n\nBody one.\n",
+        "### Flat\n\nBody two.\n",
+        "##### Five\n\nBody three.\n",
+        "## Two\n\nBody four.\n",
+        "#### Plain\n\nBody five.\n",
+        "# Fixed\n\nBody six.\n",
+        "### TODO: title\n\n####### Seven\n",
+        "### TODO: title\n\n#hashtag\n",
+    ] {
+        assert!(text.contains(want), "{want:?}: {text}");
+    }
+}
+
 /// <tyr-item id="4729abb0-f61e-4647-b44a-e3d7a6fb1042" type="integrationtest">
 /// `create` takes a heading that starts `--text` as the title and refuses it with
 /// `--title` too; the template's placeholders left in an item are a `placeholder` warning

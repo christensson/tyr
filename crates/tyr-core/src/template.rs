@@ -19,6 +19,12 @@ pub struct TemplateContext<'a> {
     /// The item's text when given on creation (`tyr create --text`); templates can place it
     /// with `{{ text }}`.
     pub text: Option<&'a str>,
+    /// The level (1 to 6) of the heading that started the text given, when the title came
+    /// from it (`--text "#### Title\n\n…"`), else undefined. A template that does not use
+    /// it gets its title heading set to it; one that does places it, as with
+    /// `{{ "#" * (level or 3) }}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
 }
 
 /// The title `create` writes when none is given; `check` warns while it is left in.
@@ -30,7 +36,7 @@ pub fn has_text_placeholder(text: &str) -> bool {
         .any(|l| l.trim_start().starts_with("TODO: describe the ") && l.trim_end().ends_with('.'))
 }
 
-const DEFAULT_MARKDOWN: &str = "### {{ title }}\n\n{% if text %}{{ text }}{% else %}TODO: describe the {{ type }}.{% endif %}\n";
+const DEFAULT_MARKDOWN: &str = "{{ \"#\" * (level or 3) }} {{ title }}\n\n{% if text %}{{ text }}{% else %}TODO: describe the {{ type }}.{% endif %}\n";
 const DEFAULT_CODE: &str = "{{ title }}\n{% if text %}\n{{ text }}\n{% endif %}";
 
 /// Render the body of a new item: the type's template, or a built-in one.
@@ -70,7 +76,33 @@ pub fn render(def: &ItemType, markdown: bool, ctx: &TemplateContext) -> Result<S
         Some(text) if !source.contains("text") => with_text(&out, ctx.title, text),
         _ => out,
     };
+    // A template that does not place the level: its title heading takes it.
+    let out = match ctx.level {
+        Some(level) if !source.contains("level") => with_level(&out, ctx.title, level),
+        _ => out,
+    };
     Ok(out)
+}
+
+/// `rendered` with its first heading line holding `title` (`### Title`) at `level`.
+fn with_level(rendered: &str, title: &str, level: u8) -> String {
+    let mut done = false;
+    let mut out: Vec<String> = Vec::new();
+    for line in rendered.split_inclusive('\n') {
+        let hashes = line.len() - line.trim_start_matches('#').len();
+        if !done
+            && (1..=6).contains(&hashes)
+            && line[hashes..].starts_with(' ')
+            && !title.is_empty()
+            && line.contains(title)
+        {
+            done = true;
+            out.push(format!("{}{}", "#".repeat(level.into()), &line[hashes..]));
+        } else {
+            out.push(line.to_string());
+        }
+    }
+    out.concat()
 }
 
 /// `rendered` up to and including its first line holding `title`, then `text`.
@@ -113,6 +145,7 @@ mod tests {
         f.insert("asil".to_string(), "B".to_string());
         let ctx = TemplateContext {
             text: None,
+            level: None,
             id: "x",
             item_type: "a",
             title: "Brake",

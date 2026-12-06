@@ -328,7 +328,8 @@ fn start_a_project_over_mcp() {
 
 /// <tyr-item id="4f1c2a7e-5b3d-4e8a-9c6f-2d7b1e0a9c41" type="integrationtest">
 /// One `tyr_create` call with `items` writes them in order with counting keys and fields as
-/// an object, links to an item of the same call, and on an error names what it kept.
+/// an object, links to an item of the same call, keeps the level of a title given as a
+/// heading in the text, and on an error names what it kept.
 /// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -362,6 +363,19 @@ fn create_many_in_one_call() {
     assert_eq!(rows[2][1], "Three");
     let r = c.call("tyr_trace", json!({"item": "R-2"}));
     assert!(r.to_string().contains("R-1"), "{r}");
+    // A title given as a heading in the text keeps its level under its section.
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "h.md", "items": [
+            {"heading": "### Brakes", "text": "#### Hold\n\nIt holds."}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let text = std::fs::read_to_string(d.path().join("h.md")).unwrap();
+    assert!(
+        text.starts_with("### Brakes\n") && text.contains("#### Hold\n\nIt holds.\n"),
+        "{text}"
+    );
 
     let r = c.call(
         "tyr_create",
@@ -372,7 +386,7 @@ fn create_many_in_one_call() {
     );
     assert_eq!(r["isError"], true, "{r}");
     let msg = r["content"][0]["text"].as_str().unwrap();
-    assert!(msg.contains("item 2 of 2") && msg.contains("R-4"), "{msg}");
+    assert!(msg.contains("item 2 of 2") && msg.contains("R-5"), "{msg}");
 
     // A key the pattern cannot number by itself: the message names the PREFIX-# form.
     std::fs::write(

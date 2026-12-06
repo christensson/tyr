@@ -269,7 +269,8 @@ pub(super) struct RawItem {
     #[serde(default)]
     pub(super) paths: OneOrMany,
     /// A MiniJinja file, relative to the model, for the text `create` writes (variables:
-    /// id, type, title, text, fields, file). Without it: a `###` heading and the text.
+    /// id, type, title, text, fields, file, level). Without it: a heading (`###`, or the
+    /// level of the heading that started the text) and the text.
     pub(super) template: Option<String>,
     /// The fields items of this type may have.
     #[serde(default)]
