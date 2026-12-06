@@ -7961,7 +7961,8 @@ fn one_diagnostic_per_cause() {
 /// <tyr-item id="3e8d1c47-9b2a-4f65-8c0e-7a4d2b9f6e15" type="integrationtest">
 /// `log` and `diff` of the whole project show what commits did to the model, a line each,
 /// and the external project's changes, marked with its project; a commit of the repository
-/// both share is one entry, and the external's uncommitted changes head the log.
+/// both share is one entry, also when a clock set wrong dates the commit after it earlier,
+/// and the external's uncommitted changes head the log.
 /// <tyr-link type="verifies" target="8b5fed53-0f6c-4d15-b009-8027e0b7913d"></tyr-link>
 /// <tyr-link type="verifies" target="9da51da3-2803-4f55-abad-cd6ce59057d0"></tyr-link>
 /// </tyr-item>
@@ -8081,6 +8082,25 @@ fn history_of_model_and_externals() {
         out.starts_with("uncommitted changes\n") && out.contains("EU-1-C1"),
         "{out}"
     );
+
+    // A clock set wrong: a commit dated before the one it follows still comes first, and
+    // a commit of both projects stays one entry.
+    let reqs = read(&home, "reqs.md").replace("Hold on a slope.", "Hold on any slope.");
+    std::fs::write(home.join("reqs.md"), reqs).unwrap();
+    assert!(git_at(
+        &top,
+        "2026-01-11T10:00:00+00:00",
+        &["commit", "-q", "-am", "Both"]
+    ));
+    amend("22 %", "24 %");
+    assert!(git_at(
+        &top,
+        "2026-01-09T10:00:00+00:00",
+        &["commit", "-q", "-am", "Skewed"]
+    ));
+    let out = tyr(&home, &["log"]).stdout;
+    assert_eq!(out.matches("Both").count(), 1, "{out}");
+    assert!(out.find("Skewed") < out.find("Both"), "{out}");
 }
 
 /// <tyr-item id="b2c94e1d-6a7f-4d38-9e05-3f8a1c6d7b24" type="integrationtest">

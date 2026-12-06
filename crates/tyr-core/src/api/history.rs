@@ -760,6 +760,9 @@ pub struct LogStart {
 pub enum LogEvent {
     Start(Box<LogStart>),
     Commit(Box<CommitLog>),
+    /// Something to say that was found after the start: an external project whose history
+    /// could not be read further.
+    Note(String),
 }
 
 pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
@@ -782,6 +785,11 @@ pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
             LogEvent::Commit(c) => {
                 if let Some(r) = &mut result {
                     r.commits.push(*c)
+                }
+            }
+            LogEvent::Note(n) => {
+                if let Some(r) = &mut result {
+                    r.notes.push(n)
                 }
             }
         }
@@ -976,13 +984,15 @@ pub fn project_log_each(
         Err(e) if e.kind == crate::ErrorKind::NotFound => (Vec::new(), Vec::new(), Vec::new()),
         Err(e) => return Err(e),
     };
-    // The external projects' commits, each read through its own version control, newest
-    // first; a commit of a repository both share is one entry.
+    // The external projects: their uncommitted changes now, their commits read as the log
+    // reaches their dates, each through its own version control; a commit of a
+    // repository both share is one entry.
     let (mut working_tree, mut working_tree_diffs) = (working_tree, working_tree_diffs);
     let mut notes = Vec::new();
-    let mut pending: Vec<CommitLog> = Vec::new();
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let mut opened: Vec<(usize, &crate::scan::Project, Box<dyn Vcs>)> = Vec::new();
     if scope.is_all() {
-        let w = ws.snapshot().world();
         for k in 1..w.members.len() {
             let pid = w.ids[k].unwrap_or_default();
             let Some(m) = w.member(k) else {
@@ -992,28 +1002,50 @@ pub fn project_log_each(
                 ));
                 continue;
             };
-            match external_log(ws, k, m.project, args, limit) {
-                Ok((wt, wtd, commits)) => {
-                    working_tree.extend(wt);
-                    working_tree_diffs.extend(wtd);
-                    for c in commits {
-                        match pending.iter_mut().find(|p| p.commit.id == c.commit.id) {
-                            Some(p) => {
-                                p.changed.extend(c.changed);
-                                p.diffs.extend(c.diffs);
-                            }
-                            None => pending.push(c),
-                        }
-                    }
-                }
+            match vcs::open_external(model, &m.project.model) {
+                Ok(Some(v)) => opened.push((k, m.project, v)),
+                // Without version control of its own, and not in this project's: no history.
+                Ok(None) => {}
                 Err(e) => notes.push(format!(
                     "project '{pid}': its commits are not listed: {}",
                     e.message
                 )),
             }
         }
-        // Newest first, as the log lists them.
-        pending.sort_by_key(|c| std::cmp::Reverse(date_key(&c.commit.committed)));
+    }
+    // Asked only with external projects: it runs the version control.
+    let own_repository = if opened.is_empty() {
+        None
+    } else {
+        vcs.repository()
+    };
+    let mut externals: Vec<ExternalLog> = Vec::new();
+    for (k, project, ev) in &opened {
+        let pid = w.ids[*k].unwrap_or_default().to_string();
+        let started = external_working_tree(ws, args, *k, project, ev.as_ref())
+            .and_then(|wt| Ok((wt, ev.history(&[])?)));
+        match started {
+            Ok(((wt, wtd), stream)) => {
+                working_tree.extend(wt);
+                working_tree_diffs.extend(wtd);
+                let shared = own_repository.is_some() && ev.repository() == own_repository;
+                externals.push(ExternalLog {
+                    k: *k,
+                    project,
+                    vcs: ev.as_ref(),
+                    pid,
+                    shared,
+                    stream: Some(stream),
+                    cache: ScanCache::default(),
+                    ahead: VecDeque::new(),
+                    failed: None,
+                });
+            }
+            Err(e) => notes.push(format!(
+                "project '{pid}': its commits are not listed: {}",
+                e.message
+            )),
+        }
     }
     if !on(LogEvent::Start(Box::new(LogStart {
         vcs: vcs.name().to_string(),
@@ -1050,20 +1082,20 @@ pub fn project_log_each(
         }
         // External commits newer than this one come first; this one itself is merged.
         let key = date_key(&cc.commit.committed);
-        while pending
-            .first()
-            .is_some_and(|p| p.commit.id != cc.commit.id && date_key(&p.commit.committed) > key)
-        {
-            let p = pending.remove(0);
+        let before = Some((key, cc.commit.id.as_str()));
+        while let Some(p) = next_external(&mut externals, ws, args, before, limit) {
             found += 1;
             if !on(LogEvent::Commit(Box::new(p)))? || found == limit {
                 return Ok(());
             }
         }
-        if let Some(i) = pending.iter().position(|p| p.commit.id == cc.commit.id) {
-            let p = pending.remove(i);
-            changed.extend(p.changed);
-            diffs.extend(p.diffs);
+        let (c, d) = same_external(&mut externals, ws, args, &cc.commit.id, limit);
+        changed.extend(c);
+        diffs.extend(d);
+        for n in externals.iter_mut().filter_map(|e| e.failed.take()) {
+            if !on(LogEvent::Note(n))? {
+                return Ok(());
+            }
         }
         let more = on(LogEvent::Commit(Box::new(CommitLog {
             commit: cc.commit,
@@ -1077,96 +1109,243 @@ pub fn project_log_each(
             return Ok(());
         }
     }
-    for p in pending {
+    while let Some(p) = next_external(&mut externals, ws, args, None, limit) {
         found += 1;
         if !on(LogEvent::Commit(Box::new(p)))? || found == limit {
+            return Ok(());
+        }
+    }
+    for n in externals.iter_mut().filter_map(|e| e.failed.take()) {
+        if !on(LogEvent::Note(n))? {
             break;
         }
     }
     Ok(())
 }
 
-/// External project `k`'s uncommitted changes (items, and with diffs what they are) and
-/// its last `limit` commits that changed its items, newest first, read through its own
-/// version control.
-#[allow(clippy::type_complexity)]
-fn external_log(
-    ws: &Workspace,
+/// An external project's commits that changed its items, read from its history as the
+/// log reaches them.
+struct ExternalLog<'a> {
     k: usize,
-    project: &crate::scan::Project,
-    args: &LogArgs,
-    limit: usize,
-) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>, Vec<CommitLog>)> {
-    let model = &project.model;
-    let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
-        // Without version control of its own, and not in this project's: no history.
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
-    };
-    let pid = ws.snapshot().world().ids[k].unwrap_or_default().to_string();
-    let diffs = args.with_diffs();
-    let mut cache = ScanCache::default();
-    let changed_in = |cache: &mut ScanCache,
-                      at: (At, At),
-                      files: &[FileChange]|
-     -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
-        let working_tree = matches!(at.1, At::WorkingTree);
-        let (before, now) = versions(model, vcs.as_ref(), cache, at, files)?;
-        let mut changed = classify_external(ws, k, project, &before, &now, working_tree);
-        if !diffs {
-            return Ok((changed, Vec::new()));
-        }
-        let found = super::diff::external_item_diffs(
-            ws,
-            project,
-            &pid,
-            &before,
-            &now,
-            &args.selection(),
-            &args.options(),
-        );
-        changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
-        Ok((changed, found))
-    };
-    let relevant = |c: &FileChange| in_project(model, &c.path);
-    let (wt, wtd) = match vcs.changed(vcs.head(), None) {
-        Ok(changes) => {
-            let changes: Vec<FileChange> = changes.into_iter().filter(|c| relevant(c)).collect();
-            changed_in(&mut cache, (At::Rev(vcs.head()), At::WorkingTree), &changes)?
-        }
-        Err(e) if e.kind == crate::ErrorKind::NotFound => (Vec::new(), Vec::new()),
-        Err(e) => return Err(e),
-    };
-    // Whether this project's repository is the external's too: it has the external's
-    // last commit.
-    let own = vcs::open(&ws.project().model, &ws.project().model.root)?;
-    let shared = vcs.show(vcs.head()).ok().is_some_and(|c| {
-        own.show(&c.commit.id)
-            .is_ok_and(|o| o.commit.id == c.commit.id)
-    });
-    let mut commits = Vec::new();
-    for cc in vcs.history(&[])? {
-        let cc = cc?;
-        let files: Vec<FileChange> = cc.files.into_iter().filter(|c| relevant(c)).collect();
-        if files.is_empty() {
-            continue;
-        }
-        cache.next_generation();
-        let (changed, diffs) = changed_in(&mut cache, (At::Nowhere, At::Nowhere), &files)?;
-        if changed.is_empty() {
-            continue;
-        }
-        commits.push(CommitLog {
-            commit: cc.commit,
-            changed,
-            diffs,
-            model: Vec::new(),
-            project: (!shared).then(|| pid.clone()),
-        });
-        if commits.len() == limit {
-            break;
+    project: &'a crate::scan::Project,
+    vcs: &'a dyn Vcs,
+    pid: String,
+    /// Whether its repository is this project's: its commits are this project's too, and
+    /// come in the same order.
+    shared: bool,
+    /// `None` once read to the end, or when it could not be read further.
+    stream: Option<vcs::CommitStream<'a>>,
+    cache: ScanCache,
+    /// Its commits read but not yet listed, newest first.
+    ahead: VecDeque<CommitLog>,
+    /// Why its history could not be read further, to say once.
+    failed: Option<String>,
+}
+
+impl ExternalLog<'_> {
+    /// Read its next commit that changed its items into [`ExternalLog::ahead`]; false at
+    /// the end of its history, or when it cannot be read (said in `failed`).
+    fn read_one(&mut self, ws: &Workspace, args: &LogArgs) -> bool {
+        match self.next_commit(ws, args) {
+            Ok(Some(c)) => {
+                self.ahead.push_back(c);
+                true
+            }
+            Ok(None) => {
+                self.stream = None;
+                false
+            }
+            Err(e) => {
+                self.stream = None;
+                self.failed = Some(format!(
+                    "project '{}': its older commits are not listed: {}",
+                    self.pid, e.message
+                ));
+                false
+            }
         }
     }
-    Ok((wt, wtd, commits))
+
+    fn next_commit(&mut self, ws: &Workspace, args: &LogArgs) -> Result<Option<CommitLog>> {
+        let Some(stream) = &mut self.stream else {
+            return Ok(None);
+        };
+        for cc in stream.by_ref() {
+            let cc = cc?;
+            let files: Vec<FileChange> = (cc.files.into_iter())
+                .filter(|c| in_project(&self.project.model, &c.path))
+                .collect();
+            if files.is_empty() {
+                continue;
+            }
+            self.cache.next_generation();
+            let (changed, diffs) = external_changed_in(
+                ws,
+                args,
+                (self.k, self.project, self.vcs),
+                &mut self.cache,
+                (At::Nowhere, At::Nowhere),
+                &files,
+            )?;
+            if changed.is_empty() {
+                continue;
+            }
+            return Ok(Some(CommitLog {
+                commit: cc.commit,
+                changed,
+                diffs,
+                model: Vec::new(),
+                project: (!self.shared).then(|| self.pid.clone()),
+            }));
+        }
+        Ok(None)
+    }
+
+    /// Have its next commit read, if any.
+    fn fill(&mut self, ws: &Workspace, args: &LogArgs) {
+        if self.ahead.is_empty() {
+            self.read_one(ws, args);
+        }
+    }
+
+    /// Where commit `id` is among its commits not yet listed, reading ahead up to `limit`
+    /// of them: in a shared repository, the commits before it come before it in the log
+    /// whatever their dates say (a clock set wrong).
+    fn position(
+        &mut self,
+        ws: &Workspace,
+        args: &LogArgs,
+        id: &str,
+        limit: usize,
+    ) -> Option<usize> {
+        loop {
+            if let Some(i) = self.ahead.iter().position(|c| c.commit.id == id) {
+                return Some(i);
+            }
+            if self.ahead.len() >= limit || !self.read_one(ws, args) {
+                return None;
+            }
+        }
+    }
+}
+
+/// The next external commit to list, its entries of every external project merged; with
+/// `before` (this project's next commit's date and id), only one that comes before that
+/// commit: newer, or before it in a shared repository's order.
+fn next_external(
+    externals: &mut [ExternalLog],
+    ws: &Workspace,
+    args: &LogArgs,
+    before: Option<(i64, &str)>,
+    limit: usize,
+) -> Option<CommitLog> {
+    let mut first = None;
+    for (i, e) in externals.iter_mut().enumerate() {
+        e.fill(ws, args);
+        let Some(date) = e.ahead.front().map(|c| date_key(&c.commit.committed)) else {
+            continue;
+        };
+        let comes_first = match before {
+            None => true,
+            Some((key, id)) => {
+                let at = if e.shared {
+                    e.position(ws, args, id, limit)
+                } else {
+                    None
+                };
+                match at {
+                    Some(at) => at > 0,
+                    None => date > key,
+                }
+            }
+        };
+        if comes_first && first.is_none_or(|(_, d)| date > d) {
+            first = Some((i, date));
+        }
+    }
+    let mut c = externals[first?.0].ahead.pop_front()?;
+    let (changed, diffs) = same_external(externals, ws, args, &c.commit.id, limit);
+    c.changed.extend(changed);
+    c.diffs.extend(diffs);
+    Some(c)
+}
+
+/// What the external projects' entries for commit `id` changed, taken from those not yet
+/// listed: a commit of a repository they share with this project, or with each other.
+fn same_external(
+    externals: &mut [ExternalLog],
+    ws: &Workspace,
+    args: &LogArgs,
+    id: &str,
+    limit: usize,
+) -> (Vec<ChangedItem>, Vec<ItemDiff>) {
+    let (mut changed, mut diffs) = (Vec::new(), Vec::new());
+    for e in externals.iter_mut() {
+        e.fill(ws, args);
+        let at = if e.shared {
+            e.position(ws, args, id, limit)
+        } else {
+            e.ahead.front().filter(|c| c.commit.id == id).map(|_| 0)
+        };
+        if let Some(c) = at.and_then(|i| e.ahead.remove(i)) {
+            changed.extend(c.changed);
+            diffs.extend(c.diffs);
+        }
+    }
+    (changed, diffs)
+}
+
+/// The items of external project `k` changed between two versions (`at`) of `files`, and
+/// with diffs what the change did to each; an item counts as changed only when its diff
+/// shows something.
+fn external_changed_in(
+    ws: &Workspace,
+    args: &LogArgs,
+    (k, project, vcs): (usize, &crate::scan::Project, &dyn Vcs),
+    cache: &mut ScanCache,
+    at: (At, At),
+    files: &[FileChange],
+) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
+    let working_tree = matches!(at.1, At::WorkingTree);
+    let (before, now) = versions(&project.model, vcs, cache, at, files)?;
+    let mut changed = classify_external(ws, k, project, &before, &now, working_tree);
+    if !args.with_diffs() {
+        return Ok((changed, Vec::new()));
+    }
+    let pid = ws.snapshot().world().ids[k].unwrap_or_default().to_string();
+    let found = super::diff::external_item_diffs(
+        ws,
+        project,
+        &pid,
+        &before,
+        &now,
+        &args.selection(),
+        &args.options(),
+    );
+    changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
+    Ok((changed, found))
+}
+
+/// External project `k`'s uncommitted changes: its items, and with diffs what they are.
+fn external_working_tree(
+    ws: &Workspace,
+    args: &LogArgs,
+    k: usize,
+    project: &crate::scan::Project,
+    vcs: &dyn Vcs,
+) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
+    match vcs.changed(vcs.head(), None) {
+        Ok(changes) => {
+            let changes: Vec<FileChange> = (changes.into_iter())
+                .filter(|c| in_project(&project.model, &c.path))
+                .collect();
+            let at = (At::Rev(vcs.head()), At::WorkingTree);
+            let mut cache = ScanCache::default();
+            external_changed_in(ws, args, (k, project, vcs), &mut cache, at, &changes)
+        }
+        Err(e) if e.kind == crate::ErrorKind::NotFound => Ok((Vec::new(), Vec::new())),
+        Err(e) => Err(e),
+    }
 }
 
 /// An ISO 8601 date (`2026-12-03T10:15:07+01:00`) as seconds since 1970 in UTC, to order

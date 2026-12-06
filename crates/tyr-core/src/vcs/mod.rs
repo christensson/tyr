@@ -140,6 +140,11 @@ pub trait Vcs {
     /// commits yet gives nothing. Commits are produced as they are read, so a caller that
     /// stops early does not pay for the rest of the history.
     fn history<'a>(&'a self, paths: &[String]) -> Result<CommitStream<'a>>;
+    /// Which history a directory sees: the same for every directory of one work tree, so
+    /// that two projects can tell whether they share their commits, their last commit
+    /// included (another worktree of the repository has its own); `None` when it cannot be
+    /// told.
+    fn repository(&self) -> Option<std::path::PathBuf>;
 }
 
 /// Commits as a backend reads them, newest first.

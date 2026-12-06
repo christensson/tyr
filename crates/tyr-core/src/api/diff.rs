@@ -452,9 +452,18 @@ fn external_diffs(
         return Ok(Vec::new());
     };
     // A revision names a commit of this project's history: the external project is
-    // compared at it only when its repository has the same commit (it is the same one).
+    // compared at it when it is in the same repository, or when its own has the same
+    // commit.
     let own = vcs::open(&ws.project().model, &ws.project().model.root)?;
+    // Asked only for a revision: it runs the version control.
+    let shared = std::cell::OnceCell::new();
     let same = |rev: &str| -> Result<()> {
+        if *shared.get_or_init(|| {
+            let mine = own.repository();
+            mine.is_some() && vcs.repository() == mine
+        }) {
+            return Ok(());
+        }
         let mine = own.show(rev)?.commit.id;
         match vcs.show(rev) {
             Ok(c) if c.commit.id == mine => Ok(()),

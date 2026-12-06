@@ -1491,6 +1491,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                             crate::render::commit_log_text(&c, for_item, &s)
                         }
                     }
+                    history::LogEvent::Note(n) => format!("{}\n", s.warn(&n)),
                 };
                 out_more(&piece)
             })?;

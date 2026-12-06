@@ -227,6 +227,13 @@ impl Vcs for Git {
         "git"
     }
 
+    fn repository(&self) -> Option<PathBuf> {
+        // The work tree's own git directory: one for every directory of a work tree, and
+        // another for each further worktree, whose HEAD and branch are its own.
+        let dir = self.run(&["rev-parse", "--absolute-git-dir"]).ok()?;
+        PathBuf::from(dir.trim()).canonicalize().ok()
+    }
+
     fn head(&self) -> &'static str {
         "HEAD"
     }
@@ -656,6 +663,39 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
             .output()
             .is_ok_and(|o| o.status.success());
         assert!(ok, "git {args:?}");
+    }
+
+    /// <tyr-item id="1b311700-5d8d-403c-be60-6aa5a7acac18" type="unittest">
+    /// Two directories of one work tree name the same history; another worktree of the
+    /// repository (its own HEAD) and another repository name another.
+    /// <tyr-link type="verifies" target="9da51da3-2803-4f55-abad-cd6ce59057d0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn repository_tells_shared_history() {
+        if Command::new("git").arg("--version").output().is_err() {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let (repo, other) = (d.path().join("repo"), d.path().join("other"));
+        for dir in [repo.join("a"), repo.join("b"), other.clone()] {
+            std::fs::create_dir_all(&dir).unwrap();
+        }
+        git(&repo, &["init", "-q"]);
+        git(&other, &["init", "-q"]);
+        std::fs::write(repo.join("a/x.md"), "x\n").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-qm", "First"]);
+        let tree = d.path().join("tree");
+        git(&repo, &["worktree", "add", "-q", tree.to_str().unwrap()]);
+        let id = |dir: &Path| Git::open(dir).unwrap().repository();
+        let a = id(&repo.join("a"));
+        assert!(a.is_some());
+        assert_eq!(a, id(&repo.join("b")));
+        assert_eq!(a, id(&repo));
+        assert_ne!(a, id(&tree.join("a")));
+        assert_eq!(id(&tree), id(&tree.join("a")));
+        assert_ne!(a, id(&other));
     }
 
     /// <tyr-item id="2f608230-fdd8-41e2-828f-3e9583f95535" type="unittest">
