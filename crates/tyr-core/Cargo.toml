@@ -25,3 +25,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# The web app (crates/tyr-web) uses the core's types and pure functions in the browser.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { workspace = true, features = ["js"] }

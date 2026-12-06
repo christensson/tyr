@@ -26,3 +26,6 @@ rustc-ice-*.txt
 # Claude Code: local settings and state (project skills under .claude/skills are kept)
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# Built by `cargo xtask web`
+crates/tyr-server/assets/

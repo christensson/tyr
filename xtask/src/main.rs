@@ -1,0 +1,144 @@
+//! Build tasks: `cargo xtask web` builds the browser app (`crates/tyr-web`) for wasm32,
+//! runs `wasm-bindgen` on it and writes the result with the app's static files into
+//! `crates/tyr-server/assets`, which `tyr-server` embeds.
+//!
+//! Needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` of the version in
+//! `crates/tyr-web/Cargo.lock` (`cargo install wasm-bindgen-cli --version V`). `wasm-opt`
+//! (binaryen) is used when found.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("web") => web(args.iter().any(|a| a == "--dev")),
+        _ => Err(
+            "usage: cargo xtask web [--dev]\n  builds the web UI into crates/tyr-server/assets"
+                .into(),
+        ),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+fn run(cmd: &mut Command) -> Result<(), String> {
+    let status = cmd
+        .status()
+        .map_err(|e| format!("cannot run {cmd:?}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{cmd:?} failed: {status}"))
+    }
+}
+
+/// The wasm-bindgen version the app's lock file holds.
+fn locked_bindgen(web: &Path) -> Result<String, String> {
+    let lock = std::fs::read_to_string(web.join("Cargo.lock"))
+        .map_err(|e| format!("cannot read crates/tyr-web/Cargo.lock: {e}"))?;
+    let mut lines = lock.lines();
+    while let Some(l) = lines.next() {
+        if l == "name = \"wasm-bindgen\""
+            && let Some(v) = lines.next().and_then(|v| v.strip_prefix("version = \""))
+        {
+            return Ok(v.trim_end_matches('"').to_string());
+        }
+    }
+    Err("no wasm-bindgen in crates/tyr-web/Cargo.lock".into())
+}
+
+fn web(dev: bool) -> Result<(), String> {
+    let root = root();
+    let web = root.join("crates/tyr-web");
+    let out = root.join("crates/tyr-server/assets");
+    let profile = if dev { "debug" } else { "release" };
+
+    let want = locked_bindgen(&web)?;
+    let have = Command::new("wasm-bindgen")
+        .arg("--version")
+        .output()
+        .map_err(|_| {
+            format!("wasm-bindgen not found: `cargo install wasm-bindgen-cli --version {want}`")
+        })?;
+    let have = String::from_utf8_lossy(&have.stdout);
+    if !have.split_whitespace().any(|w| w == want) {
+        return Err(format!(
+            "wasm-bindgen is {}, the app needs {want}: `cargo install wasm-bindgen-cli --version {want}`",
+            have.trim()
+        ));
+    }
+
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let mut build = Command::new(cargo);
+    build
+        .current_dir(&web)
+        .args(["build", "--locked", "--target", "wasm32-unknown-unknown"]);
+    if !dev {
+        build.arg("--release");
+    }
+    run(&mut build)?;
+
+    if out.exists() {
+        std::fs::remove_dir_all(&out)
+            .map_err(|e| format!("cannot clear {}: {e}", out.display()))?;
+    }
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let wasm = web.join(format!(
+        "target/wasm32-unknown-unknown/{profile}/tyr-web.wasm"
+    ));
+    run(Command::new("wasm-bindgen")
+        .args([
+            "--target",
+            "web",
+            "--no-typescript",
+            "--out-name",
+            "tyr-web",
+            "--out-dir",
+        ])
+        .arg(&out)
+        .arg(&wasm))?;
+
+    let bg = out.join("tyr-web_bg.wasm");
+    if !dev && Command::new("wasm-opt").arg("--version").output().is_ok() {
+        run(Command::new("wasm-opt")
+            .args([
+                "-Oz",
+                "--enable-bulk-memory",
+                "--enable-nontrapping-float-to-int",
+                "-o",
+            ])
+            .arg(&bg)
+            .arg(&bg))?;
+    }
+    copy_dir(&web.join("static"), &out)?;
+    let size = std::fs::metadata(&bg).map(|m| m.len()).unwrap_or(0);
+    println!("built {} ({} kB wasm)", out.display(), size / 1024);
+    Ok(())
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+    for entry in std::fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let target = to.join(entry.file_name());
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}

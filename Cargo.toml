@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/tyr-core", "crates/tyr"]
+members = ["crates/tyr-core", "crates/tyr", "xtask"]
+exclude = ["crates/tyr-web"]
 
 [workspace.package]
 version = "0.2.0"

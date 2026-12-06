@@ -33,11 +33,16 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build without optional frontends
         run: cargo build -p tyr --no-default-features --locked
+      - name: Core compiles to wasm32 (the web UI uses its types)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build -p tyr-core --target wasm32-unknown-unknown --locked
       - name: Core has no frontend dependencies
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
-          if cargo tree -p tyr-core -e normal --prefix none | grep -E '^(clap|clap_complete|ratatui|crossterm|rmcp|tokio) '; then
+          if cargo tree -p tyr-core -e normal --prefix none | grep -E '^(clap|clap_complete|ratatui|crossterm|rmcp|tokio|axum|notify|leptos|web-sys|wasm-bindgen) '; then
             echo "tyr-core must not depend on frontend crates" >&2
             exit 1
           fi

@@ -1,0 +1,47 @@
+# ADR 0021: Our own Markdown viewer and editor
+
+Status: accepted (2026-12).
+
+## Context
+
+The web UI edits item text and document prose in every file type tyr reads: Markdown
+documents, and items in source comments. People want to edit rendered Markdown
+(WYSIWYG) and switch to the text as written. tyr's files are the database: an edit must
+keep every byte it did not mean to change (ADR 0008, `edit.rs`), and text tyr owns
+(references, lists, query rows, tables) must stay tyr's.
+
+## Decision
+
+- **Plain mode first.** Item text and prose are edited as written, in a text area over a
+  highlighted copy that knows tyr's tags, and saved through the core (`set` with `text`,
+  `edit_doc` by part). Every edit the web makes works in plain mode before rendered
+  editing exists.
+- **The rendered editor is our own**, not a JavaScript library: a model of blocks
+  (paragraph, heading, list, quote and alert, code, table, rule, and tyr's lists, queries
+  and tables as atoms) and inlines (text with marks, references as chips, breaks), with
+  transactions and undo. Anything it does not understand is a raw block, kept and edited
+  as source.
+- **Source preservation:** each block keeps its original slice; an unchanged block is
+  written back byte for byte, and an edited one follows the document's own conventions.
+  A test checks that parsing and writing back every `.md` file of the repository gives
+  the same bytes.
+- **An item in a source comment** is edited on its data view, without comment markers;
+  `set` writes it back with the comment's prefix (ADR 0008).
+- **Explicit save** (Ctrl+S, or Esc with a prompt) for text; fields and links are saved
+  at once. A draft is kept in the browser's storage until saved or discarded.
+- **Keys work on Nordic layouts**: no binding needs AltGr, and a test checks the web and
+  TUI bindings against the Swedish, Norwegian, Danish and Finnish layouts.
+
+## Alternatives considered
+
+- **ProseMirror, TipTap, Milkdown.** They own the document model and serialise it their
+  way; keeping every untouched byte and tyr's own text would fight them, and they bring a
+  JavaScript toolchain.
+- **A Markdown text area only.** Rejected as the end state: reviewers read rendered text,
+  and asked to edit it where they read it. It is the first step.
+
+## Consequences
+
+- More code of our own, tested natively (the model needs no browser).
+- The risk of input-method and browser differences is met by shipping plain mode first,
+  raw blocks, and a narrow scope of Markdown.

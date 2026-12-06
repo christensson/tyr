@@ -9,7 +9,7 @@ and how to add a command, a frontend or a file format. Decisions are recorded in
 | Goal | What it means for the code |
 |---|---|
 | Plain text is the database | Items live in the files people already edit. tyr never owns a hidden store; every edit is a minimal, verified text change. |
-| Many ways in | CLI, TUI and MCP today; a REST service, an editor plugin (LSP) or a GUI later. All of them go through one library API. |
+| Many ways in | CLI, TUI, MCP (stdio and HTTP) and a web UI; an editor plugin (LSP) or a desktop app later. All of them go through one library API. |
 | Easy new file formats | A comment-based language is data (in code or in `tyr-model.yaml`); other formats implement one trait. |
 | Multi-platform | Linux, macOS and Windows behave the same. The core has no terminal- or OS-specific code. |
 | Fast enough to run on every save | A whole-project scan is parallel and skips files without tags; `tyr info` reports its time. |
@@ -23,7 +23,7 @@ flowchart TB
     comp["Completion\ncomplete.rs"]
     tui["TUI\ntui/ (feature tui)"]
     mcp["MCP server\nmcp.rs (feature mcp)"]
-    rest["REST server\n(future)"]
+    web["Web UI + MCP over HTTP\ntyr-server, tyr-web (features webui, mcp-http)"]
   end
   subgraph api["API (tyr_core::api)"]
     ws["Workspace + Snapshot\nAccess, refresh"]
@@ -149,7 +149,7 @@ workspace's `Access`, so a read-only workspace refuses them whichever frontend a
    (`Deserialize`, `JsonSchema`) and a result struct (`Serialize`, `JsonSchema`). Call
    `ws.require_write(...)` before changing files.
 2. Register it in `api::ops::operations()` with name, title, description and kind. The MCP
-   server and `tyr schema` pick it up automatically; a REST server would too.
+   server and `tyr schema` pick it up automatically; and the web server routes to it.
 3. Add the CLI subcommand in `crates/tyr/src/cli.rs` and its text rendering in
    `render.rs`. The test `every_operation_has_a_command` fails until you do.
 4. Add a requirement and tests, as tyr items.
@@ -167,7 +167,7 @@ let out = op.run(&mut ws, serde_json::json!({"type": ["sw_req"], "full": true}))
 let json = out.to_json();
 ```
 
-Generic frontends (MCP, REST) iterate over `ops::operations()` and use the schemas; rich
+Generic frontends (MCP, the HTTP API) iterate over `ops::operations()` and use the schemas; rich
 frontends (CLI, TUI) call the typed functions. Errors carry an `ErrorKind` to map to the
 frontend's conventions (see the table below).
 
@@ -191,7 +191,7 @@ the more general ones. The Markdown renderer in `tui/markdown.rs` is the referen
 
 Operations return `tyr_core::Error { kind, message }`. Frontends map the kind:
 
-| `ErrorKind` | JSON name | Meaning | CLI | MCP | HTTP (REST) |
+| `ErrorKind` | JSON name | Meaning | CLI | MCP | HTTP |
 |---|---|---|---|---|---|
 | `NotFound` | `not-found` | No item, file or operation by that name | exit 2 | tool error with kind | 404 |
 | `Ambiguous` | `ambiguous` | A reference matches several items | exit 2 | tool error with kind | 409 |
@@ -258,33 +258,30 @@ opened project keeps using `Project` and `Graph`; `show`, `trace`, `check` and c
 use the `World`. `Workspace::resolve` finds local items, `resolve_any` also external
 ones, and `resolve_own` refuses those for commands that change items.
 
-## Extension points kept open
+## Long-running frontends
 
-These are not built, but every change must keep them possible:
+The CLI rescans per command and the MCP server (stdio) per call: a fresh `Workspace`, no
+state kept. The TUI is long-running: after 2 s without a key it compares file times from
+`scan::disk_state`, which shares its walk with `Project::scan`, and rescans fully when any
+file it reads changed. The web UI and MCP over HTTP run in one server, `tyr-server`
+([ADR 0020](adr/0020-web-ui.md)):
 
-- **Long-running frontends**: see the next section.
-
-## Long-running frontends (designed, not built)
-
-The CLI rescans per command and the MCP server per call (a fresh `Workspace`, no state
-kept), which is fast enough for those. The TUI is long-running but needs no more: after 2 s
-without a key it compares file times from `scan::disk_state`, which shares its walk with
-`Project::scan`, and rescans fully when any file it reads changed (no file watcher).
-A long-running server (REST, LSP) will need the following, built when the first such
-frontend arrives:
-
-- **Incremental refresh.** `Workspace` keeps a fingerprint (modification time, size) and
-  the `FileScan` of each file. `refresh()` re-reads only changed files (scanning is already
-  per file) and swaps in a new `Arc<Snapshot>`. Readers holding the old snapshot are not
-  disturbed.
-- **One writer at a time.** A mutex in the process and a lock file across processes.
-- **Optimistic concurrency.** Edits take an optional expected content hash of the file and
-  fail with `Conflict` if it changed, so clients do not overwrite each other.
-- **Sync core.** The core stays synchronous. Async servers call it via `spawn_blocking`.
-  File watching (`notify`) and change events live in the frontend.
+- **Hub.** One `Workspace` per served project (the opened one and each external). Each
+  request runs on a clone of the current snapshot (an `Arc`), so reads run in parallel;
+  the sync core runs on `spawn_blocking` ([ADR 0005](adr/0005-sync-core-with-snapshots.md)).
+- **Writes** take the lock of [ADR 0022](adr/0022-concurrent-writes.md), refresh inside
+  it, check `expected` and run. A changed snapshot raises the project's revision.
+- **Watching.** `notify` watches the directories the scan walks, non-recursively, and
+  falls back to polling every 2 s (`TYR_WATCH=poll`). Each trigger rescans and compares
+  snapshots by item id and hash (`Delta::between`); only a non-empty delta is sent.
+- **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
+  its JSON arguments; the operation's kind gates writes and the error kind gives the status
+  (table above). `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source, actor,
+  items added, changed and removed, check counts), `vcs`, `navigate`. Every response and
+  event carries the revision.
+- **Security.** Loopback by default, an exact `Host`, a same-origin `Origin` and a JSON
+  content type on every non-GET request, a one-time code exchanged for a session cookie
+  (browser) or a bearer token (API, MCP). `Access` comes from an `Authenticator`.
 - **Storage abstraction only when needed.** A `Store` trait (list, read, write) in front
-  of `ignore` and `std::fs` is added only when a non-filesystem backend (a git revision,
-  WASM in a browser) becomes real.
-- **REST mapping.** Routes come from the operations registry (`GET /ops/{name}` for read
-  operations, `POST` for writes, schemas from `tyr schema`). Status codes come from the
-  error-kind table above, and `Access` comes from authentication.
+  of `ignore` and `std::fs` is added only when a non-filesystem backend becomes real. The
+  core compiles to `wasm32` for its types and pure functions; it never reads files there.

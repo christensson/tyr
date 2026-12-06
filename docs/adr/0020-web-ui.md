@@ -1,0 +1,66 @@
+# ADR 0020: A web UI, and a server for it and for MCP over HTTP
+
+Status: accepted (2026-12).
+
+## Context
+
+tyr has three front ends: the CLI, the MCP server (stdio) and the TUI. People who review
+and maintain requirements, often written or changed by an AI assistant, want to read a
+specification as a document, see what changed while an assistant works, review suspect
+links and edit text without a terminal. Assistants that are not started by the client
+(a shared agent, a second editor) want to reach the same project over the network.
+The plan is in `docs/plans/web-ui.md`.
+
+## Decision
+
+- **`tyr webui`** serves a browser front end from the same binary (cargo feature `webui`,
+  on by default). The browser app is written in Rust with **Leptos (client-side
+  rendering)**, compiled to WebAssembly and embedded in the binary. It is a front end like
+  the TUI: the same operations, words, rows and opt-in absence (ADR 0003, `tyr-ux`).
+- **`tyr mcp --port N`** serves MCP over Streamable HTTP (feature `mcp-http`, on by
+  default). `tyr webui --mcp` and `tyr tui --mcp` serve the same endpoint beside the UI.
+- **Crates, dependencies pointing down:**
+
+  | Crate | Role |
+  |---|---|
+  | `tyr-core` | Domain and operations, unchanged in role. Compiles to `wasm32` as well, so the web app deserializes the core's own argument and result types and reuses pure functions (word diff, fuzzy search, Markdown parsing). |
+  | `tyr-server` (lib) | The hub of workspaces, authentication, Host and Origin checks, the HTTP API, events, the file watcher, the embedded assets, the MCP HTTP endpoint. No UI knowledge, no Leptos. |
+  | `tyr-web` (wasm) | The Leptos app: all UI knowledge. Not a default workspace member; built by `cargo xtask web`. |
+  | `tyr` | Subcommands; `webui` and `mcp-http` are features that pull in `tyr-server`. |
+
+- **One HTTP route per operation:** `POST /api/v1/projects/{project}/ops/{name}` with the
+  JSON arguments of the registry. The kind gates writes, status codes come from the error
+  kinds. What the web needs beyond today's operations becomes a registry read operation
+  (with a CLI command and an MCP tool), not a private endpoint.
+- **Live updates** over a WebSocket (`/api/v1/events`): `changed` (with the source: web,
+  MCP or disk, and the items added, changed and removed), `vcs`. Every response carries
+  the project's revision; the client drops anything older than what it has.
+- **Local security:** loopback only by default, an exact `Host` check, a same-origin
+  `Origin` and a JSON content type on every write, a one-time code exchanged for an
+  HttpOnly, SameSite=Strict session cookie; API clients use a bearer token. An
+  `Authenticator` trait gives a `Principal` with access per project, so a multi-user
+  service can come later without a new API.
+- **Build without new tools beyond the wasm target:** `cargo xtask web` runs `cargo build
+  --target wasm32-unknown-unknown` and `wasm-bindgen` (the version in `Cargo.lock`), and
+  writes the files into `crates/tyr-server/assets/`. A build without them serves a page
+  that says how to build them; `TYR_REQUIRE_WEB=1` fails such a build instead (release CI).
+- **No git writes**: the web UI reads history through `tyr_core::vcs` only (ADR 0007).
+
+## Alternatives considered
+
+- **A JavaScript front end (TypeScript, React).** Rejected: a second toolchain and a
+  second copy of every result type; the maintainers work in Rust.
+- **Dioxus.** Its desktop mode runs Rust outside the WebView, so the editor's selection
+  handling would cross a process boundary.
+- **A separate wire-types crate (`tyr-types`)** with the types the web needs moved out of
+  the core. Measured in the M0 spike: the core compiles to `wasm32` once uuid gets its
+  `js` randomness on that target, and link-time optimisation leaves only what the web
+  uses. Moving 120 types would have churned every operation for no gain in size. The
+  CI checks that the core keeps compiling to wasm32.
+- **Trunk** as the bundler. Rejected: one more tool to pin; two commands do the job.
+
+## Consequences
+
+- Four front ends share one registry; a new operation reaches the web without a route.
+- The binary grows by the embedded app (budgeted in CI).
+- Long-running servers need the write lock, hashes and revisions of ADR 0022.
