@@ -310,3 +310,28 @@ dl.keys dd { margin: 0; }
   .doc-item { grid-template-columns: 1fr; }
   .margin { flex-direction: row; justify-content: flex-start; }
 }
+
+/* Editing */
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+button.primary:disabled { opacity: .5; cursor: default; }
+button.danger { background: var(--err); border-color: var(--err); color: #fff; }
+button.mini { font: 11px var(--sans); padding: 0 6px; margin-left: 8px; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
+button.x { border: 0; background: none; color: var(--muted); padding: 0 4px; margin-left: auto; }
+button.x:hover { color: var(--err); }
+.small { font-size: 12px; }
+.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.edit-form { display: grid; gap: 8px; margin: 6px 0 10px; padding: 10px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); }
+.edit-form.inline { grid-template-columns: auto 1fr; }
+.edit-form.inline button { width: max-content; }
+.edit-form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.edit-form h4 { margin: 0; font-size: 13px; }
+.form-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.confirm { display: inline-flex; gap: 6px; align-items: center; color: var(--err); font-size: 12px; }
+.text-editor { margin-top: 8px; }
+textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); padding: 10px 12px; resize: vertical; tab-size: 4; }
+.banner { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: var(--r); padding: 8px 12px; margin: 8px 0; }
+.banner.err { border-color: var(--err); background: var(--err-soft); }
+.notice { color: var(--accent); font-size: 12px; margin: 4px 0; }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+.compare pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); padding: 8px; max-height: 300px; overflow: auto; margin: 0; }
+.compare h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); }

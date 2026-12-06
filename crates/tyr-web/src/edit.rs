@@ -1,0 +1,673 @@
+//! Editing (ADR 0021, plain mode): fields, title, text, links, new items, obsolete,
+//! delete, review and `check --fix`, each one operation as on the CLI. Writes carry the
+//! item's hash as `expected`, so a change made meanwhile (by an agent, say) is refused
+//! with a conflict instead of overwritten; unsaved text is kept as a draft.
+
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use serde_json::{Value, json};
+
+use crate::api::{self, ApiError};
+use crate::state::{Row, save, saved, store};
+
+/// Whether the current project can be written.
+pub fn writable() -> bool {
+    store().served().is_some_and(|p| !p.readonly)
+}
+
+/// What a write's answer says, for its notice: the item it wrote and what the check now
+/// finds about it (`findings`).
+fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
+    let item = v["item"]["key"]
+        .as_str()
+        .or(v["item"]["short_id"].as_str())
+        .or(v["from"]["key"].as_str())
+        .unwrap_or("");
+    let findings: Vec<String> = v["findings"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| f["message"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut t = if item.is_empty() {
+        match (v["file"].as_str(), v["line"].as_u64()) {
+            (Some(f), Some(l)) => format!("{done} at {f}:{l}"),
+            _ => done.to_string(),
+        }
+    } else {
+        format!("{done}: {item}")
+    };
+    if !findings.is_empty() {
+        t.push_str(&format!(" — check: {}", findings.join("; ")));
+    }
+    let _ = name;
+    (t, !findings.is_empty())
+}
+
+/// Run a write operation on the current project, tell its result, read the project again.
+pub fn write(
+    name: &'static str,
+    args: Value,
+    done: &'static str,
+    then: impl FnOnce(Result<Value, ApiError>) + 'static,
+) {
+    let s = store();
+    let p = s.project();
+    spawn_local(async move {
+        let r = api::read(&p, name, args).await;
+        match &r {
+            Ok(v) => {
+                let (t, warn) = told(name, v, done);
+                s.toast(t, warn);
+                s.reload();
+            }
+            Err(e) if e.kind == "conflict" => {}
+            Err(e) => s.toast(e.message.clone(), true),
+        }
+        then(r);
+    });
+}
+
+/// The model's fields of an item type: name, type, allowed values, several values.
+pub fn type_fields(ty: &str) -> Vec<(String, String, Vec<String>, bool)> {
+    store().model.with_untracked(|m| {
+        m["items"]
+            .as_array()
+            .and_then(|a| a.iter().find(|t| t["name"] == ty))
+            .and_then(|t| t["fields"].as_array())
+            .map(|f| {
+                f.iter()
+                    .map(|f| {
+                        (
+                            f["name"].as_str().unwrap_or("").to_string(),
+                            f["type"].as_str().unwrap_or("").to_string(),
+                            f["values"]
+                                .as_array()
+                                .map(|v| {
+                                    v.iter()
+                                        .filter_map(|x| x.as_str().map(str::to_string))
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                            f["multiple"].as_bool().unwrap_or(false),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+/// Link types an item of type `from` may have, with the types they reach (`[]`: any).
+pub fn link_types(from: &str) -> Vec<(String, Vec<String>)> {
+    store().model.with_untracked(|m| link_types_in(m, from))
+}
+
+/// The same, read from the model as `tyr model` gives it.
+pub fn link_types_in(m: &Value, from: &str) -> Vec<(String, Vec<String>)> {
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .map(|t| {
+                t.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    m["links"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|l| {
+                    let f = names(&l["from"]);
+                    f.is_empty() || f.iter().any(|x| x == from)
+                })
+                .map(|l| {
+                    (
+                        l["name"].as_str().unwrap_or("").to_string(),
+                        names(&l["to"]),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn value_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| {
+                x.as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| x.to_string())
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::Null => String::new(),
+        v => v.to_string(),
+    }
+}
+
+/// The inspector's fields, with an editor: a widget per field from the model.
+pub fn fields_editor(v: &Value) -> AnyView {
+    let item = v["id"].as_str().unwrap_or("").to_string();
+    let hash = v["hash"].as_str().unwrap_or("").to_string();
+    let ty = v["type"].as_str().unwrap_or("").to_string();
+    let title = v["title"].as_str().unwrap_or("").to_string();
+    let current = v["fields"].as_object().cloned().unwrap_or_default();
+    let editing = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let shown: Vec<(String, String)> = current
+        .iter()
+        .filter(|(k, _)| k.as_str() != "key")
+        .map(|(k, v)| (k.clone(), value_text(v)))
+        .collect();
+    let model = type_fields(&ty);
+    let values: Vec<(String, String, Vec<String>, RwSignal<String>)> = model
+        .iter()
+        .map(|(n, t, vals, _)| {
+            let cur = current.get(n).map(value_text).unwrap_or_default();
+            (n.clone(), t.clone(), vals.clone(), RwSignal::new(cur))
+        })
+        .collect();
+    let title_sig = RwSignal::new(title.clone());
+    let values2 = values.clone();
+    let save_fields = move || {
+        let mut pairs = Vec::new();
+        for (n, _, _, sig) in &values2 {
+            let new = sig.get_untracked();
+            let old = current.get(n).map(value_text).unwrap_or_default();
+            if new != old {
+                pairs.push(format!("{n}={new}"));
+            }
+        }
+        let new_title = title_sig.get_untracked();
+        if pairs.is_empty() && new_title == title {
+            editing.set(false);
+            return;
+        }
+        let mut args = json!({"item": item, "expected": hash});
+        if !pairs.is_empty() {
+            args["fields"] = json!(pairs);
+        }
+        if new_title != title {
+            args["title"] = json!(new_title);
+        }
+        busy.set(true);
+        write("set", args, "Saved", move |r| {
+            busy.set(false);
+            match r {
+                Ok(_) => editing.set(false),
+                Err(e) if e.kind == "conflict" => store().toast(
+                    format!("{} Your values are still in the form: read them against the new ones, then save again.", e.message),
+                    true,
+                ),
+                Err(_) => {}
+            }
+        });
+    };
+    let save_fields = StoredValue::new(save_fields);
+    view! {
+        <section>
+            <h3>"Fields"
+                {move || (writable() && !editing.get()).then(|| view! {
+                    <button class="mini" on:click=move |_| editing.set(true) title="Set a field or the title (tyr set)">"Edit"</button>
+                })}
+            </h3>
+            {move || if editing.get() {
+                view! {
+                    <form class="edit-form" on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }>
+                        <label>"title"<input type="text" prop:value=move || title_sig.get() on:input=move |ev| title_sig.set(event_target_value(&ev))/></label>
+                        {values.iter().filter(|(n, ..)| n != "key").map(|(n, t, vals, sig)| {
+                            let sig = *sig;
+                            let widget = if !vals.is_empty() {
+                                let vals = vals.clone();
+                                view! {
+                                    <select prop:value=move || sig.get() on:change=move |ev| sig.set(event_target_value(&ev))>
+                                        <option value="">"—"</option>
+                                        {vals.into_iter().map(|v| { let v2 = v.clone(); view! { <option value=v selected=move || sig.get() == v2>{v.clone()}</option> } }).collect_view()}
+                                    </select>
+                                }.into_any()
+                            } else {
+                                view! { <input type="text" placeholder=t.clone() prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))/> }.into_any()
+                            };
+                            view! { <label>{n.clone()}{widget}</label> }
+                        }).collect_view()}
+                        <div class="form-actions">
+                            <button type="submit" class="primary" disabled=move || busy.get()>"Save"</button>
+                            <button type="button" on:click=move |_| editing.set(false)>"Cancel"</button>
+                        </div>
+                    </form>
+                }.into_any()
+            } else if shown.is_empty() {
+                view! { <p class="muted">"No fields."</p> }.into_any()
+            } else {
+                view! { <dl class="fields">{shown.iter().map(|(k, v)| view! { <dt>{k.clone()}</dt><dd>{v.clone()}</dd> }).collect_view()}</dl> }.into_any()
+            }}
+        </section>
+    }
+    .into_any()
+}
+
+/// Remove a link (tyr unlink), from the item that writes it.
+pub fn unlink_button(this: &Value, l: &Value) -> AnyView {
+    if !writable() || l["project"].is_string() && l["outgoing"] == false {
+        return ().into_any();
+    }
+    let this_id = this["id"].as_str().unwrap_or("").to_string();
+    let other = l["item"]["id"].as_str().unwrap_or("").to_string();
+    let outgoing = l["outgoing"].as_bool().unwrap_or(true);
+    let (from, to) = if outgoing {
+        (this_id, other)
+    } else {
+        (other, this_id)
+    };
+    let ty = l["type"].as_str().unwrap_or("").to_string();
+    view! {
+        <button class="x" title=format!("Remove the link (tyr unlink {ty})") on:click=move |_| {
+            write("unlink", json!({"from": from, "to": to, "link_type": ty}), "Removed the link", |_| {});
+        }>"×"</button>
+    }
+    .into_any()
+}
+
+/// Add a link from the item: the link types its type may have, then the target by key.
+pub fn add_link(v: &Value) -> AnyView {
+    if !writable() {
+        return ().into_any();
+    }
+    let s = store();
+    let from = v["id"].as_str().unwrap_or("").to_string();
+    let hash = v["hash"].as_str().unwrap_or("").to_string();
+    let types = link_types(v["type"].as_str().unwrap_or(""));
+    if types.is_empty() {
+        return ().into_any();
+    }
+    let open = RwSignal::new(false);
+    let ty = RwSignal::new(types[0].0.clone());
+    let target = RwSignal::new(String::new());
+    let types2 = types.clone();
+    let options = move || {
+        let t = ty.get();
+        let reach: Vec<String> = types2
+            .iter()
+            .find(|(n, _)| *n == t)
+            .map(|(_, r)| r.clone())
+            .unwrap_or_default();
+        s.index.with(|i| {
+            i.rows
+                .iter()
+                .filter(|r| r.id != from && (reach.is_empty() || reach.contains(&r.ty)))
+                .map(|r| (r.name(), r.title()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let from2 = v["id"].as_str().unwrap_or("").to_string();
+    view! {
+        {move || if open.get() {
+            let options = options.clone();
+            let from = from2.clone();
+            let hash = hash.clone();
+            view! {
+                <form class="edit-form inline" on:submit=move |ev| {
+                    ev.prevent_default();
+                    let to = target.get_untracked();
+                    let to = to.split(':').next().unwrap_or("").trim().to_string();
+                    if to.is_empty() { return; }
+                    write("link", json!({"from": from, "to": to, "link_type": ty.get_untracked(), "expected": hash}), "Linked", move |r| {
+                        if r.is_ok() { open.set(false); target.set(String::new()); }
+                    });
+                }>
+                    <select aria-label="Link type" prop:value=move || ty.get() on:change=move |ev| ty.set(event_target_value(&ev))>
+                        {types.iter().map(|(n, _)| view! { <option value=n.clone()>{n.clone()}</option> }).collect_view()}
+                    </select>
+                    <input type="text" list="link-targets" placeholder="Key of the item to link to" aria-label="Target"
+                        prop:value=move || target.get() on:input=move |ev| target.set(event_target_value(&ev))/>
+                    <datalist id="link-targets">
+                        {move || options().into_iter().map(|(n, t)| view! { <option value=n>{t}</option> }).collect_view()}
+                    </datalist>
+                    <button type="submit" class="primary">"Link"</button>
+                    <button type="button" on:click=move |_| open.set(false)>"Cancel"</button>
+                </form>
+            }.into_any()
+        } else {
+            view! { <button class="mini" on:click=move |_| open.set(true) title="Add a link (tyr link)">"+ Add link"</button> }.into_any()
+        }}
+    }
+    .into_any()
+}
+
+/// The inspector's actions that write: new items, obsolete, delete.
+pub fn item_actions(v: &Value) -> AnyView {
+    if !writable() {
+        return view! { <p class="muted small">"Read-only: started with --readonly, or the item is in another project."</p> }.into_any();
+    }
+    let s = store();
+    let id = v["id"].as_str().unwrap_or("").to_string();
+    let name = v["key"]
+        .as_str()
+        .or(v["short_id"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let hash = v["hash"].as_str().unwrap_or("").to_string();
+    let ty = v["type"].as_str().unwrap_or("").to_string();
+    let file = v["file"].as_str().unwrap_or("").to_string();
+    let obsolete = s
+        .index
+        .with_untracked(|i| i.find(&id).is_some_and(|r| r.obsolete));
+    let confirm = RwSignal::new(false);
+    let creating = RwSignal::new(None::<bool>);
+    let (id1, id2, h1, h2) = (id.clone(), id.clone(), hash.clone(), hash.clone());
+    view! {
+        <div class="actions">
+            <button on:click=move |_| creating.set(Some(false)) title="New item after this one, of its type, in its file (tyr create --after)">"New after"</button>
+            <button on:click=move |_| creating.set(Some(true)) title="New item downstream, linked to this one (tyr create --link)">"New downstream"</button>
+            <button on:click=move |_| {
+                write("obsolete", json!({"item": id1, "undo": obsolete, "expected": h1}), if obsolete { "Brought back" } else { "Marked obsolete" }, |_| {});
+            } title="tyr obsolete">{if obsolete { "Bring back" } else { "Mark obsolete" }}</button>
+            {move || if confirm.get() {
+                let (id, h) = (id2.clone(), h2.clone());
+                view! {
+                    <span class="confirm">"Delete it from its file?"
+                        <button class="danger" on:click=move |_| {
+                            write("delete", json!({"items": [id], "expected": [h]}), "Deleted", |_| {});
+                            confirm.set(false);
+                        }>"Delete"</button>
+                        <button on:click=move |_| confirm.set(false)>"Keep"</button>
+                    </span>
+                }.into_any()
+            } else {
+                view! { <button on:click=move |_| confirm.set(true) title="tyr delete: only an item nothing links to">"Delete…"</button> }.into_any()
+            }}
+        </div>
+        {move || creating.get().map(|down| new_item_form(down, &id, &name, &ty, &file, creating))}
+    }
+    .into_any()
+}
+
+fn new_item_form(
+    down: bool,
+    id: &str,
+    name: &str,
+    ty: &str,
+    file: &str,
+    open: RwSignal<Option<bool>>,
+) -> AnyView {
+    let s = store();
+    // Downstream: the types with a link type that reaches this item's type.
+    let mut choices: Vec<(String, String)> = Vec::new();
+    if down {
+        s.model.with_untracked(|m| {
+            for l in m["links"].as_array().into_iter().flatten() {
+                let reaches = l["to"]
+                    .as_array()
+                    .is_some_and(|t| t.iter().any(|x| x == ty));
+                if !reaches || l["direction"] == "down" {
+                    continue;
+                }
+                for f in l["from"].as_array().into_iter().flatten() {
+                    if let (Some(f), Some(n)) = (f.as_str(), l["name"].as_str()) {
+                        choices.push((f.to_string(), n.to_string()));
+                    }
+                }
+            }
+        });
+        if choices.is_empty() {
+            return view! { <p class="muted small">"No link type in the model reaches this item's type from another."</p> }.into_any();
+        }
+    } else {
+        choices.push((ty.to_string(), String::new()));
+    }
+    let pick = RwSignal::new(0usize);
+    let title = RwSignal::new(String::new());
+    let file_for = move |t: &str| -> String {
+        s.index.with_untracked(|i| {
+            i.rows
+                .iter()
+                .find(|r| r.ty == t)
+                .map(|r| r.file.clone())
+                .unwrap_or_default()
+        })
+    };
+    let target_file = RwSignal::new(if down {
+        file_for(&choices[0].0)
+    } else {
+        file.to_string()
+    });
+    let choices2 = choices.clone();
+    let (id, name) = (id.to_string(), name.to_string());
+    view! {
+        <form class="edit-form" on:submit=move |ev| {
+            ev.prevent_default();
+            let (t, link) = choices2[pick.get_untracked()].clone();
+            let mut args = json!({"type": t, "title": title.get_untracked()});
+            if down {
+                args["link"] = json!([format!("{link}={id}")]);
+                args["file"] = json!(target_file.get_untracked());
+            } else {
+                args["after"] = json!(id);
+            }
+            write("create", args, "Created", move |r| {
+                if let Ok(v) = r {
+                    open.set(None);
+                    if let Some(k) = v["id"].as_str().or(v["items"][0]["id"].as_str()) {
+                        store().focus(k);
+                    }
+                }
+            });
+        }>
+            <h4>{if down { format!("New item downstream of {name}") } else { format!("New item after {name}") }}</h4>
+            {down.then(|| view! {
+                <label>"type"<select on:change=move |ev| {
+                    let k: usize = event_target_value(&ev).parse().unwrap_or(0);
+                    pick.set(k);
+                    target_file.set(file_for(&choices[k].0));
+                }>{choices.iter().enumerate().map(|(k, (t, l))| view! { <option value=k.to_string()>{format!("{t} ({l} {name})")}</option> }).collect_view()}</select></label>
+                <label>"file"<input type="text" placeholder="reqs/new.md" prop:value=move || target_file.get() on:input=move |ev| target_file.set(event_target_value(&ev))/></label>
+            })}
+            <label>"title"<input type="text" required placeholder="What it requires, in a few words" prop:value=move || title.get() on:input=move |ev| title.set(event_target_value(&ev))/></label>
+            <div class="form-actions">
+                <button type="submit" class="primary">"Create"</button>
+                <button type="button" on:click=move |_| open.set(None)>"Cancel"</button>
+            </div>
+        </form>
+    }
+    .into_any()
+}
+
+/// A draft of an item's text: the hash it started from and the text.
+fn draft_key(project: &str, id: &str) -> String {
+    format!("tyr-draft:{project}:{id}")
+}
+
+pub fn load_draft(project: &str, id: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(&saved(&draft_key(project, id))?).ok()?;
+    Some((
+        v["base"].as_str()?.to_string(),
+        v["text"].as_str()?.to_string(),
+    ))
+}
+
+fn store_draft(project: &str, id: &str, base: &str, text: &str) {
+    save(
+        &draft_key(project, id),
+        &json!({"base": base, "text": text}).to_string(),
+    );
+}
+
+pub fn drop_draft(project: &str, id: &str) {
+    if let Some(st) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = st.remove_item(&draft_key(project, id));
+    }
+}
+
+/// The plain-mode text editor of an item: its text as written (the data view: without
+/// comment markers), saved with `tyr set --text` and the hash it started from. When the
+/// item changes meanwhile, a banner offers to compare, keep mine or use theirs.
+pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
+    let s = store();
+    let project = s.project();
+    let id = row.id.clone();
+    let name = row.name();
+    let (base, text, restored) = match load_draft(&project, &id) {
+        Some((b, t)) if t != row.data => (b, t, true),
+        _ => (row.hash.clone(), row.data.clone(), false),
+    };
+    let orig = RwSignal::new(text.clone());
+    let base = RwSignal::new(base);
+    let text = RwSignal::new(text);
+    let compare = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let saved_err = RwSignal::new(None::<String>);
+    let i1 = id.clone();
+    // Theirs: the item as it is now, when it differs from where the draft started.
+    let theirs = Memo::new(move |_| {
+        let i = i1.clone();
+        s.index.with(|x| x.find(&i).cloned())
+    });
+    // Not edited yet: follow the item as it changes.
+    Effect::new(move |_| {
+        if let Some(r) = theirs.get()
+            && r.hash != base.get_untracked()
+            && text.get_untracked() == orig.get_untracked()
+        {
+            text.set(r.data.clone());
+            orig.set(r.data.clone());
+            base.set(r.hash.clone());
+        }
+    });
+    let conflict = move || match theirs.get() {
+        None => Some(None),
+        Some(r) if r.hash != base.get() => Some(Some(r)),
+        _ => None,
+    };
+    let (p2, i2) = (project.clone(), id.clone());
+    let do_save = move |expected: String| {
+        let (p, i) = (p2.clone(), i2.clone());
+        busy.set(true);
+        write(
+            "set",
+            json!({"item": i, "text": text.get_untracked(), "expected": expected}),
+            "Saved",
+            move |r| {
+                busy.set(false);
+                match r {
+                    Ok(_) => {
+                        drop_draft(&p, &i);
+                        close();
+                    }
+                    Err(e) if e.kind == "conflict" => saved_err.set(Some(e.message)),
+                    Err(e) => saved_err.set(Some(e.message)),
+                }
+            },
+        );
+    };
+    let do_save = StoredValue::new_local(do_save);
+    let (p3, i3) = (project.clone(), id.clone());
+    let n2 = name.clone();
+    view! {
+        <div class="text-editor">
+            {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
+            {move || conflict().map(|c| match c {
+                None => view! {
+                    <div class="banner err">
+                        <strong>{format!("{n2} was deleted outside this window.")}</strong>
+                        " Your text is kept here; copy it, or discard it."
+                    </div>
+                }.into_any(),
+                Some(r) => {
+                    let (r2, r3) = (r.clone(), r.clone());
+                    view! {
+                        <div class="banner">
+                            <strong>{format!("{} changed outside this window.", r.name())}</strong>
+                            " Compare your text with theirs, then keep one."
+                            <div class="form-actions">
+                                <button on:click=move |_| compare.update(|c| *c = !*c)>{move || if compare.get() { "Hide compare" } else { "Compare" }}</button>
+                                <button on:click=move |_| base.set(r2.hash.clone()) title="Save yours over theirs">"Keep mine"</button>
+                                <button on:click=move |_| { text.set(r3.data.clone()); base.set(r3.hash.clone()); } title="Drop yours and take theirs">"Use theirs"</button>
+                            </div>
+                        </div>
+                    }.into_any()
+                }
+            })}
+            {move || (compare.get()).then(|| theirs.get().map(|r| view! {
+                <div class="compare">
+                    <div><h4>"Theirs (now on disk)"</h4><pre>{r.data.clone()}</pre></div>
+                    <div><h4>"Yours"</h4><pre>{move || text.get()}</pre></div>
+                </div>
+            }))}
+            <textarea class="plain" spellcheck="true" aria-label=format!("Text of {name}")
+                prop:value=move || text.get()
+                on:input=move |ev| {
+                    let t = event_target_value(&ev);
+                    store_draft(&p3, &i3, &base.get_untracked(), &t);
+                    text.set(t);
+                }
+                on:keydown=move |ev: web_sys::KeyboardEvent| {
+                    if (ev.ctrl_key() || ev.meta_key()) && ev.key() == "Enter" {
+                        ev.prevent_default();
+                        if conflict().is_none() { do_save.with_value(|f| f(base.get_untracked())); }
+                    }
+                }></textarea>
+            {move || saved_err.get().map(|e| view! { <p class="error-text">{e}</p> })}
+            <div class="form-actions">
+                <button class="primary" disabled=move || busy.get() || conflict().is_some()
+                    on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
+                    title="Save (Ctrl+Enter): tyr set --text, refused if the item changed meanwhile">"Save"</button>
+                <button on:click=move |_| { drop_draft(&project, &id); close(); }>"Cancel"</button>
+                <span class="muted small">"Markdown, as written in the file. Ctrl+Enter saves."</span>
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+/// Mark a link reviewed (tyr review ITEM --to TARGET --link TYPE).
+pub fn mark_reviewed(item: &str, target: &str, ty: &str) {
+    write(
+        "review",
+        json!({"items": [item], "to": target, "link": ty}),
+        "Marked reviewed",
+        |_| {},
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="c7a91e3d-4b25-4f86-9d10-2e8b5f6a7c04" type="unittest">
+    /// "Add link" offers the link types the model allows from the item's type (a link
+    /// type without `from` allows every type), and a write's notice names the item, or
+    /// where a new item went, and what the check now finds about it.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_offered_and_writes_told() {
+        let m = json!({"links": [
+            {"name": "refines", "from": ["sw_req"], "to": ["sys_req"]},
+            {"name": "verifies", "from": ["test"], "to": ["sw_req"]},
+            {"name": "relates", "from": [], "to": []}
+        ]});
+        let names: Vec<String> = link_types_in(&m, "sw_req")
+            .into_iter()
+            .map(|l| l.0)
+            .collect();
+        assert_eq!(names, ["refines", "relates"]);
+        assert_eq!(link_types_in(&m, "test")[0].1, ["sw_req"]);
+        let set = json!({"item": {"key": "SW-1"}, "findings": [{"message": "SW-1 lacks a link"}]});
+        assert_eq!(
+            told("set", &set, "Saved"),
+            ("Saved: SW-1 — check: SW-1 lacks a link".to_string(), true)
+        );
+        let created = json!({"id": "7bb0", "file": "src/lib.rs", "line": 12});
+        assert_eq!(
+            told("create", &created, "Created"),
+            ("Created at src/lib.rs:12".to_string(), false)
+        );
+    }
+}

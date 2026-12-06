@@ -209,3 +209,62 @@ fn mcp_over_http() {
         again.lines
     );
 }
+
+/// <tyr-item id="d3e8b1f6-2a47-4c95-8e0d-7f1a9c5b3e06" type="integrationtest">
+/// A write from the web UI carries the item's hash as read: with the current hash it is
+/// made, with a stale one (another writer changed the item meanwhile) it is refused as a
+/// conflict and the file keeps its bytes.
+/// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn web_writes_refuse_stale_hashes() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let s = start(
+        d.path(),
+        runtime.path(),
+        &["webui", "--no-open", "--port", "0"],
+        2,
+    );
+    let port = port_of(&s.lines[0]);
+    let file = std::fs::read_dir(runtime.path().join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("webui-"))
+        .unwrap()
+        .path();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let (_, shown) = http(
+        port,
+        "POST",
+        "/api/v1/projects/_/ops/show",
+        &headers,
+        r#"{"item":"SW-BRK-2"}"#,
+    );
+    let hash = shown.split("\"hash\":\"").nth(1).unwrap()[..16].to_string();
+    let path = d.path().join("requirements/software/brake-sw.md");
+    let set = |expected: &str| {
+        http(
+            port,
+            "POST",
+            "/api/v1/projects/_/ops/set",
+            &headers,
+            &format!(
+                r#"{{"item":"SW-BRK-2","fields":["status=approved"],"expected":"{expected}"}}"#
+            ),
+        )
+    };
+    let (status, answer) = set(&hash);
+    assert_eq!(status, 200, "{answer}");
+    let before = std::fs::read(&path).unwrap();
+    let (status, answer) = set(&hash);
+    assert_eq!(status, 409, "{answer}");
+    assert!(answer.contains("changed since it was read"), "{answer}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}

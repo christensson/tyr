@@ -57,3 +57,32 @@ The web UI shall render items and documents from Markdown (headings, paragraphs,
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31" type="sw-req" status="implemented">
+```
+
+### Edit items in the browser
+
+Unless served read-only, the web UI shall edit items through the operations the CLI has: the fields and the title with a widget per field from the model (`set`), the text as written in the file (`set --text`, Ctrl+Enter saves), links of the types the model allows from the item's type with the target by key (`link`, `unlink`), a new item after the item or downstream of it, linked (`create`), marking it obsolete or bringing it back (`obsolete`), deleting it after a confirmation (`delete`), marking a suspect link reviewed (`review`, R) and `check --fix`. Each write shall be followed by a notice naming the item and what the check now finds about it (`findings`).
+
+```xml tyr
+<tyr-field name="key">SW-WEB-5</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="b83aaa98-f91c-4af6-bb1f-dcf77872eab5" type="sw-req" status="implemented">
+```
+
+### Never overwrite another writer's change
+
+Every write of an item from the web UI shall carry the item's hash as read (`expected`), so that a change made meanwhile by an agent, the command line or another window is refused instead of overwritten. The text being edited shall be kept as a draft in the browser until saved or cancelled, and restored when the item is opened again; when the item changes while it is edited, the editor shall follow the change if nothing was typed, and else show who changed it with Compare (both texts side by side), Keep mine (save over theirs) and Use theirs, or, if it was deleted, keep the text for copying.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-6</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```

@@ -36,10 +36,16 @@ pub fn absent_reason(p: Persp) -> &'static str {
 
 pub fn perspective() -> AnyView {
     let s = store();
+    // Built again only when the perspective changes, not on every change of the project:
+    // an open editor keeps its state.
+    let which = Memo::new(move |_| {
+        let p = s.route.with(|r| r.persp);
+        (p, available(p, s.served().as_ref()))
+    });
     view! {
         {move || {
-            let p = s.route.with(|r| r.persp);
-            if !available(p, s.served().as_ref()) {
+            let (p, on) = which.get();
+            if !on {
                 return view! { <div class="pad"><p class="muted">{absent_reason(p)}</p></div> }.into_any();
             }
             match p {
@@ -88,9 +94,26 @@ fn card(r: &Row, rel: Option<String>) -> AnyView {
 
 fn browse() -> AnyView {
     let s = store();
+    let editing = RwSignal::new(None::<String>);
     view! {
         {move || {
             let item = s.route.with(|r| r.item.clone());
+            // The editor is built once: changes to the project reach it through its own
+            // signals (the conflict banner), not by building it again.
+            if let Some(eid) = editing.get()
+                && item.is_some()
+                && let Some(row) = s.index.with_untracked(|x| x.find(&eid).cloned())
+                && item.as_deref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone()))) == Some(eid)
+            {
+                return view! {
+                    <div class="browse">
+                        <article class="item-page">
+                            <div class="item-meta"><span class="key">{row.name()}</span><span class="type">{row.ty.clone()}</span><span class="muted">"Editing the text as written"</span></div>
+                            {crate::edit::text_editor(&row, move || editing.set(None))}
+                        </article>
+                    </div>
+                }.into_any();
+            }
             let Some(row) = item.and_then(|i| s.index.with(|x| x.find(&i).cloned())) else {
                 return overview();
             };
@@ -123,8 +146,19 @@ fn browse() -> AnyView {
                             {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
                             {fields.into_iter().filter(|(k, _)| k != "key").map(|(k, v)| view! { <span class="field"><span class="muted">{k}": "</span>{v}</span> }).collect_view()}
                         </div>
-                        <h1 class="item-title">{row.title()}</h1>
-                        <div class="md" on:click=follow_refs inner_html=html></div>
+                        {{
+                            let id = row.id.clone();
+                            let draft = crate::edit::load_draft(&s.project(), &row.id).is_some();
+                            view! {
+                                <h1 class="item-title">{row.title()}</h1>
+                                <div class="md" on:click=follow_refs inner_html=html></div>
+                                {crate::edit::writable().then(|| view! {
+                                    <div class="form-actions">
+                                        <button id="edit-text" on:click=move |_| editing.set(Some(id.clone())) title="Edit the item's text as written (e)">{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
+                                    </div>
+                                })}
+                            }.into_any()
+                        }}
                     </article>
                     <section class="lane down" aria-label="Downstream">
                         <h3>{format!("Downstream ({}) →", down.len())}</h3>
@@ -310,9 +344,15 @@ fn check() -> AnyView {
     });
     view! {
         <div class="pad check-view">
-            <div class="seg" role="tablist">
-                <button class:active=move || !tab.get() on:click=move |_| tab.set(false)>"Problems"</button>
-                <button class:active=move || tab.get() on:click=move |_| tab.set(true)>"Coverage"</button>
+            <div class="toolbar">
+                <div class="seg" role="tablist">
+                    <button class:active=move || !tab.get() on:click=move |_| tab.set(false)>"Problems"</button>
+                    <button class:active=move || tab.get() on:click=move |_| tab.set(true)>"Coverage"</button>
+                </div>
+                {crate::edit::writable().then(|| view! {
+                    <button on:click=move |_| crate::edit::write("check", json!({"fix": true}), "Fixed what tyr can fix", |_| {})
+                        title="Write the text tyr keeps (references, lists, queries, tables): tyr check --fix">"Fix (tyr check --fix)"</button>
+                })}
             </div>
             {move || if tab.get() {
                 match coverage.get() {
@@ -494,7 +534,7 @@ fn review() -> AnyView {
                         }
                         view! {
                             <h2>{if links.len() == 1 { "1 link to review".to_string() } else { format!("{} links to review", links.len()) }}</h2>
-                            <p class="muted">"A link becomes suspect when its target changes. Read both items and the change, then mark it reviewed (editing comes with the next version)."</p>
+                            <p class="muted">"A link becomes suspect when its target changes. Read both items and the change, then mark it reviewed (R). Agents' changes to requirements show up here first."</p>
                             <ul class="queue">{links.into_iter().map(|l| {
                                 let l2 = l.clone();
                                 let state = l["state"].as_str().unwrap_or("").to_string();
@@ -519,6 +559,15 @@ fn review() -> AnyView {
                 {move || chosen.get().map(|l| view! {
                     <h3>{format!("What changed in {} since the link was reviewed", name_of(&l["target"]))}</h3>
                     {l["reviewed_version"]["summary"].as_str().map(|c| view! { <p class="muted">{format!("Reviewed at: {c}")}</p> })}
+                })}
+                {move || chosen.get().filter(|_| crate::edit::writable()).map(|l| {
+                    let (i, t, ty) = (
+                        l["item"]["id"].as_str().unwrap_or("").to_string(),
+                        l["target"]["id"].as_str().unwrap_or("").to_string(),
+                        l["type"].as_str().unwrap_or("").to_string(),
+                    );
+                    view! { <div class="form-actions"><button class="primary" id="mark-reviewed" on:click=move |_| crate::edit::mark_reviewed(&i, &t, &ty)
+                        title="The link still holds: tyr review ITEM --to TARGET (R)">"Mark reviewed (R)"</button></div> }
                 })}
                 {diff_panel(args)}
             </div>

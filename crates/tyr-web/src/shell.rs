@@ -105,8 +105,10 @@ pub fn App() -> impl IntoView {
         p
     });
     keys();
+    // Only whether the app can start, not every change of hello (revisions), rebuilds it.
+    let state = Memo::new(move |_| (s.fatal.get(), s.hello.with(Option::is_some)));
     view! {
-        {move || match (s.fatal.get(), s.hello.with(Option::is_some)) {
+        {move || match state.get() {
             (Some(e), _) => view! { <div class="fatal"><h1>"tyr"</h1><p>{e}</p></div> }.into_any(),
             (None, false) => view! { <div class="fatal"><p class="muted">"Loading…"</p></div> }.into_any(),
             (None, true) => view! {
@@ -208,6 +210,21 @@ fn keys() {
                 s.toast("Read the project again", false);
             }
             "a" => s.feed.update(|f| *f = !*f),
+            "R" | "e" => {
+                let id = if k == "R" {
+                    "mark-reviewed"
+                } else {
+                    "edit-text"
+                };
+                if let Some(b) = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.get_element_by_id(id))
+                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+                {
+                    e.prevent_default();
+                    b.click();
+                }
+            }
             "f" => {
                 if let Some(el) = web_sys::window()
                     .and_then(|w| w.document())
@@ -651,7 +668,7 @@ fn Inspector() -> impl IntoView {
     }
 }
 
-fn link_row(l: &Value) -> AnyView {
+fn link_row(this: &Value, l: &Value) -> AnyView {
     let item = &l["item"];
     let name = item["key"]
         .as_str()
@@ -668,6 +685,7 @@ fn link_row(l: &Value) -> AnyView {
             {item_chip(name, title.clone())}
             <span class="ltitle">{title}</span>
             {review.map(|r| view! { <span class=format!("state {r}")>{format!("({r})")}</span> })}
+            {crate::edit::unlink_button(this, l)}
         </li>
     }
     .into_any()
@@ -685,22 +703,6 @@ fn inspector_body(v: Value) -> AnyView {
     let ty = v["type"].as_str().unwrap_or("").to_string();
     let file = v["file"].as_str().unwrap_or("").to_string();
     let line = v["line"].as_u64().unwrap_or(0);
-    let fields: Vec<(String, String)> = v["fields"]
-        .as_object()
-        .map(|o| {
-            o.iter()
-                .filter(|(k, _)| k.as_str() != "key")
-                .map(|(k, v)| {
-                    (
-                        k.clone(),
-                        v.as_str()
-                            .map(str::to_string)
-                            .unwrap_or_else(|| v.to_string()),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     let all: Vec<Value> = v["links_out"]
         .as_array()
         .into_iter()
@@ -758,20 +760,17 @@ fn inspector_body(v: Value) -> AnyView {
                     }).collect_view()}
                 </ul></section>
             })}
-            <section>
-                <h3>"Fields"</h3>
-                {if fields.is_empty() { view! { <p class="muted">"No fields."</p> }.into_any() } else { view! {
-                    <dl class="fields">{fields.into_iter().map(|(k, v)| view! { <dt>{k}</dt><dd>{v}</dd> }).collect_view()}</dl>
-                }.into_any() }}
-            </section>
+            {crate::edit::fields_editor(&v)}
             <section>
                 <h3>{format!("← Upstream ({})", up.len())}</h3>
-                <ul class="links">{up.iter().map(link_row).collect_view()}</ul>
+                <ul class="links">{up.iter().map(|l| link_row(&v, l)).collect_view()}</ul>
+                {crate::edit::add_link(&v)}
             </section>
             <section>
                 <h3>{format!("Downstream ({}) →", down.len())}</h3>
-                <ul class="links">{down.iter().map(link_row).collect_view()}</ul>
+                <ul class="links">{down.iter().map(|l| link_row(&v, l)).collect_view()}</ul>
             </section>
+            <section><h3>"Actions"</h3>{crate::edit::item_actions(&v)}</section>
             {(!refs.is_empty() || !by.is_empty() || !listed.is_empty()).then(|| view! {
                 <section>
                     <h3>"References"</h3>
@@ -971,6 +970,8 @@ fn Help() -> impl IntoView {
         ("f", "filter the tree (text, or a query as in tyr list)"),
         ("y, Y", "copy the item's key, its id"),
         ("a", "activity: changes by you, agents and on disk"),
+        ("e", "edit the item's text (Browse); Ctrl+Enter saves"),
+        ("R", "mark the link reviewed (Review)"),
         ("r", "read the project again"),
         ("Alt+← →", "back and forward (the browser's)"),
         ("esc", "close"),

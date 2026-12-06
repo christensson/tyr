@@ -1129,8 +1129,18 @@ made them. A second `tyr webui` for the same project opens the running server.
 | `f` | Filter the tree: text, or a query as in `tyr list` |
 | `y`, `Y` | Copy the item's key, its id |
 | `a` | Activity: changes by you, agents and on disk, newest first |
+| `e` | Edit the item's text as written (Browse); Ctrl+Enter saves |
+| `R` | Mark the link reviewed (Review) |
 | `r` | Read the project again |
 | `?` | Keys and help |
+
+Unless started with `--readonly`, it edits as the command line does: fields and title
+(**Edit** beside Fields), the text as written (**Edit text**), links (**+ Add link**, ×),
+new items after or downstream of an item, obsolete, delete, review, and **Fix (tyr check
+--fix)**. Each write sends the item's hash as read, so a change an agent made meanwhile is
+never overwritten: the editor shows who changed the item, with **Compare**, **Keep mine**
+and **Use theirs**. Text not yet saved is kept in the browser and comes back when the item
+is opened again.
 
 Marks: ✗ an error, ! a warning, ● changed by an agent or on disk since you looked. Every
 view has its own address, so the browser's back and forward, bookmarks and shared links

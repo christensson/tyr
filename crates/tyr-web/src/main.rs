@@ -3,6 +3,7 @@
 //! project live over the event WebSocket.
 
 mod api;
+mod edit;
 mod md;
 mod shell;
 mod state;
