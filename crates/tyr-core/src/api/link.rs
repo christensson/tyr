@@ -7,7 +7,7 @@ use super::{ItemSummary, Workspace};
 use crate::graph::ItemRef;
 use crate::model::Model;
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct LinkArgs {
     /// Source item: the link is written into this item.
     pub from: String,
@@ -17,6 +17,11 @@ pub struct LinkArgs {
     pub link_type: Option<String>,
     /// Target item.
     pub to: String,
+    /// Leave out `findings` (the check after the write): for a front end that loads the
+    /// project again anyway (the TUI). Not an argument of the operations.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub quiet: bool,
 }
 
 impl LinkArgs {
@@ -27,11 +32,13 @@ impl LinkArgs {
                 from: from.clone(),
                 link_type: None,
                 to: to.clone(),
+                quiet: false,
             }),
             [from, lt, to] => Ok(LinkArgs {
                 from: from.clone(),
                 link_type: Some(lt.clone()),
                 to: to.clone(),
+                quiet: false,
             }),
             _ => bail!(InvalidInput, "expected FROM [LINKTYPE] TO"),
         }
@@ -49,6 +56,10 @@ pub struct LinkResult {
     /// reviewed until the target changes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reviewed: bool,
+    /// What `check --strict` now reports about the item the link is written in
+    /// (`code: message`), such as a link to an obsolete item or a missing required link.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
 }
 
 /// Pick the link type for a link between two item types: the one given (checked), or the only
@@ -151,6 +162,15 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         .iter()
         .any(|l| l.link_type == lt && l.target == to.id && l.project == to.project);
     let born_reviewed = !exists && model.reviewed_type(&lt);
+    let mut ids = vec![from.id.as_str()];
+    if to.project.is_none() {
+        ids.push(to.id.as_str());
+    }
+    let before = if exists || args.quiet {
+        Vec::new()
+    } else {
+        ws.findings(&ids, false, true)?
+    };
     if !exists {
         // Whoever links an item of a reviewed type has reviewed the target as it is.
         let reviewed = model
@@ -166,12 +186,18 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
             reviewed.as_deref(),
         )?;
     }
+    let findings = if exists || args.quiet {
+        Vec::new()
+    } else {
+        super::new_findings(&before, ws.findings_after_write(&ids))
+    };
     Ok(LinkResult {
         from: ws.summary(f),
         link_types: vec![lt],
         to: ws.summary_ref(to.item),
         changed: !exists,
         reviewed: born_reviewed,
+        findings,
     })
 }
 
@@ -193,7 +219,13 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
                     canon.clone(),
                     ItemSummary {
                         id: canon.clone(),
-                        short_id: crate::scan::short_id(&canon).to_string(),
+                        // A target written as something other than an id is named as
+                        // written, not cut to an id's length.
+                        short_id: if uuid::Uuid::parse_str(&canon).is_ok() {
+                            crate::scan::short_id(&canon).to_string()
+                        } else {
+                            canon.clone()
+                        },
                         key: None,
                         item_type: String::new(),
                         title: "(missing item)".into(),
@@ -233,6 +265,16 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
             have.join(", ")
         );
     }
+    // The check before, for the source and a local target, to report only what changed.
+    let mut ids = vec![from.id.as_str()];
+    if to_summary.project.is_none() && to_summary.line > 0 {
+        ids.push(to_id.as_str());
+    }
+    let before = if args.quiet {
+        Vec::new()
+    } else {
+        ws.findings(&ids, false, true)?
+    };
     let removed = crate::edit::remove_link(
         &ws.project().model,
         &from.path,
@@ -240,11 +282,17 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         args.link_type.as_deref(),
         &to_id,
     )?;
+    let findings = if removed.is_empty() || args.quiet {
+        Vec::new()
+    } else {
+        super::new_findings(&before, ws.findings_after_write(&ids))
+    };
     Ok(LinkResult {
         from: ws.summary(f),
         changed: !removed.is_empty(),
         link_types: removed,
         to: to_summary,
         reviewed: false,
+        findings,
     })
 }

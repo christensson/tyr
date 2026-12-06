@@ -231,7 +231,7 @@ fn markdown_edits_round_trip_in_both_tag_styles() {
         let req = op(
             dir,
             "create",
-            json!({"type": "req", "file": "r.md", "title": "R"}),
+            json!({"type": "req", "file": "r.md", "title": "R", "text": "Text."}),
         )
         .unwrap();
         let req = req["id"].as_str().unwrap().to_string();
@@ -240,7 +240,7 @@ fn markdown_edits_round_trip_in_both_tag_styles() {
         let created = op(
             dir,
             "create",
-            json!({"type": "impl", "file": "i.md", "title": "T", "link": [format!("implements={req}")]}),
+            json!({"type": "impl", "file": "i.md", "title": "T", "text": "Text.", "link": [format!("implements={req}")]}),
         )
         .unwrap();
         let id = created["id"].as_str().unwrap().to_string();
@@ -267,7 +267,7 @@ fn markdown_edits_round_trip_in_both_tag_styles() {
         let after = op(
             dir,
             "create",
-            json!({"type": "impl", "after": id, "title": "U"}),
+            json!({"type": "impl", "after": id, "title": "U", "text": "Text."}),
         )
         .unwrap();
         let show = op(dir, "show", json!({"item": after["id"]})).unwrap();

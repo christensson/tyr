@@ -30,6 +30,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `invalid-obsolete` | An item's obsolete attribute is neither "true" nor "false". |
 | `duplicate-field` | A field is given more than once on an item. |
 | `unknown-field` | A field is not defined for the item's type. |
+| `unknown-attribute` | A &lt;tyr-link>, &lt;tyr-field>, &lt;tyr-ref>, &lt;tyr-list> or &lt;tyr-table> has an attribute it does not take, such as a misspelt `reviewd`; it is kept as it is but means nothing to tyr (a warning: another tool may have written it). |
 | `invalid-field-value` | A field value does not match its type: not a number, out of range, not one of the enum values, or not matching the pattern. |
 | `duplicate-unique-value` | Two items share the value of a field that must be unique. |
 | `missing-field` | A required field is missing. |
@@ -54,3 +55,4 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `stale-query` | A &lt;tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty. |
 | `missing-required-word` | With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must). |
 | `missing-title` | With --strict: the item has no title (its text is empty, or the model's title source finds nothing). |
+| `placeholder` | The item's title or text is still the placeholder of the template `create` writes (`TODO: title`, `TODO: describe the …`). A warning; an error with --strict. |

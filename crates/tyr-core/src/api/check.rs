@@ -199,6 +199,11 @@ pub fn diagnostics(
         }
     }
     if strict {
+        for d in &mut diagnostics {
+            if d.code == crate::diagnostic::Code::Placeholder {
+                d.severity = Severity::Error;
+            }
+        }
         diagnostics.extend(crate::check::strict(ws.project()));
         crate::diagnostic::sort_diagnostics(&mut diagnostics);
     }

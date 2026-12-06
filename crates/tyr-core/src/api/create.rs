@@ -43,7 +43,9 @@ pub struct CreateArgs {
     /// allowed.
     #[serde(default)]
     pub link: Vec<String>,
-    /// The item's text below the title, instead of the template's placeholder text.
+    /// The item's text below the title, instead of the template's placeholder text. In a
+    /// Markdown file, a heading first (`### Title`) is the title, as in `set`; `title` is
+    /// then left out.
     #[serde(default)]
     pub text: Option<String>,
     /// A section heading written before the item (`## ` is added unless it starts with
@@ -67,7 +69,8 @@ pub struct CreateArgs {
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct CreateResult {
     pub id: String,
-    /// What `check --strict` finds in the new item, such as a missing required word.
+    /// What `check --strict` now reports about the new item (`code: message`), such as a
+    /// missing required link or word, or a link to an obsolete item.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
     /// The new item's key (its field `key`, else its first unique field), when it has one.
@@ -307,10 +310,12 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     }
 
     let id = edit::new_id();
-    let title = args
-        .title
-        .clone()
-        .unwrap_or_else(|| "TODO: title".to_string());
+    let (title, text) = title_and_text(
+        ft.is_markdown(),
+        args.title.as_deref(),
+        args.text.as_deref(),
+    )?;
+    let title = title.unwrap_or_else(|| template::TITLE_PLACEHOLDER.to_string());
     let body = template::render(
         def,
         ft.is_markdown(),
@@ -320,7 +325,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             title: &title,
             fields: &fields,
             file: &rel,
-            text: args.text.as_deref().filter(|t| !t.trim().is_empty()),
+            text: text.as_deref().filter(|t| !t.trim().is_empty()),
         },
     )?;
     let key = def
@@ -440,6 +445,25 @@ pub enum CreateOutput {
     Many(CreateManyResult),
 }
 
+/// The title and the text below it. In a Markdown file, a `text` whose first line is a
+/// heading (`### Title`) carries the title, as `set` takes it; with `title` given as well
+/// it is refused, since the title would be written twice.
+fn title_and_text(
+    markdown: bool,
+    title: Option<&str>,
+    text: Option<&str>,
+) -> Result<(Option<String>, Option<String>)> {
+    let heading = text.filter(|_| markdown).and_then(super::heading_and_rest);
+    match (heading, title) {
+        (Some(_), Some(_)) => bail!(
+            InvalidInput,
+            "the title is given twice: in `title` and as the heading that starts `text`; give one of them"
+        ),
+        (Some((t, rest)), None) => Ok((Some(t), Some(rest))),
+        (None, _) => Ok((title.map(str::to_string), text.map(str::to_string))),
+    }
+}
+
 /// Either form is an object; clients that want an object at the root (MCP) get one.
 fn object_root(s: &mut schemars::Schema) {
     s.insert("type".into(), "object".into());
@@ -477,19 +501,18 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
         i = j;
         r.line = Some(ws.item(i).line);
     }
-    r.findings = crate::check::strict(ws.project())
-        .iter()
-        .filter(|d| inside(ws, i, d))
-        .map(|d| format!("{}: {}", d.code, d.message))
-        .collect();
     Ok(())
 }
 
 /// `create`, with or without `items`.
 pub fn run_any(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateOutput> {
     if args.items.is_empty() {
+        let before = ws.findings(&[], false, false)?;
         let mut r = run(ws, args)?;
         settle(ws, &mut r)?;
+        if r.file.is_some() {
+            r.findings = super::new_findings(&before, ws.findings(&[r.id.as_str()], false, false)?);
+        }
         Ok(CreateOutput::One(r))
     } else {
         Ok(CreateOutput::Many(run_many(ws, args)?))
@@ -562,6 +585,24 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
             }
         }
         created.push(r);
+    }
+    // What the check finds in each, once all are written (later ones may link to earlier).
+    let ids: Vec<&str> = created
+        .iter()
+        .filter(|c| c.file.is_some())
+        .map(|c| c.id.as_str())
+        .collect();
+    if !ids.is_empty() {
+        let (each, stale) = ws.findings_each(&ids, false, false)?;
+        let written = created.iter_mut().filter(|c| c.file.is_some());
+        for (c, f) in written.zip(each) {
+            c.findings = f;
+        }
+        if let (Some(line), Some(last)) =
+            (stale, created.iter_mut().rev().find(|c| c.file.is_some()))
+        {
+            last.findings.push(line);
+        }
     }
     Ok(CreateManyResult { created })
 }

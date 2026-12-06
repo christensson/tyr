@@ -1288,13 +1288,15 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         }
         Command::Set(SetCli {
             item,
-            fields,
+            mut fields,
+            field,
             title,
             replace,
             with,
             text,
             from,
         }) => {
+            fields.extend(field);
             let r = set::run(
                 ws,
                 &set::SetArgs {

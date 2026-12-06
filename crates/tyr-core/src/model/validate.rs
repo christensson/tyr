@@ -870,6 +870,7 @@ impl Model {
             links,
             layouts,
             write_results: raw.write_results.unwrap_or(true),
+            link_text: raw.link_text.unwrap_or(false),
         })
     }
 }

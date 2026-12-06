@@ -38,7 +38,7 @@ pub struct SetArgs {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<TextEdit>,
     /// The item's whole new text, title line included when the title is written in the
-    /// text. Not with `replace` or `edits`.
+    /// text; with `title`, the text below the title. Not with `replace` or `edits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }
@@ -83,6 +83,10 @@ pub struct SetResult {
     /// one, so that the change can be seen without reading the item again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<String>,
+    /// What `check --strict` now reports about the item (`code: message`), and the links
+    /// to it that are suspect.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
 }
 
 /// Names that are not fields of the model: set by other commands.
@@ -100,6 +104,97 @@ const NOT_FIELDS: &[(&str, &str)] = &[
 
 pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     ws.require_write("change fields")?;
+    let id = ws.item(ws.resolve_own(&args.item, "change")?).id.clone();
+    let checked = ws.findings(&[id.as_str()], true, true)?;
+    let mut r = match (&args.title, &args.text) {
+        (Some(title), Some(text)) => title_then_text(ws, args, &id, title, text)?,
+        _ => apply(ws, args)?,
+    };
+    if !r.changed.is_empty() || r.text_changed {
+        r.findings = super::new_findings(&checked, ws.findings(&[id.as_str()], true, true)?);
+    }
+    Ok(r)
+}
+
+/// `title` with `text`: the title written where and as it is (`title` alone), then `text`
+/// as the text below it, the title's line (and a setext underline) kept above it.
+fn title_then_text(
+    ws: &mut Workspace,
+    args: &SetArgs,
+    id: &str,
+    title: &str,
+    text: &str,
+) -> Result<SetResult> {
+    let it = ws.item(ws.resolve(id)?);
+    let markdown = ws
+        .project()
+        .model
+        .file_type_for(&it.path)
+        .is_some_and(|ft| ft.is_markdown());
+    if markdown && super::heading_and_rest(text).is_some() {
+        bail!(
+            InvalidInput,
+            "the title is given twice: in `title` and as the heading that starts `text`; give one of them"
+        );
+    }
+    if it.data.trim().is_empty() {
+        bail!(
+            InvalidInput,
+            "the item has no text to replace; give `title`, or add text with `tyr doc FILE --add TEXT --after ITEM`"
+        );
+    }
+    // All or nothing: the file as it was, put back when the text cannot be written.
+    let path = it.path.clone();
+    let saved = std::fs::read(&path)?;
+    let first = apply(
+        ws,
+        &SetArgs {
+            item: id.to_string(),
+            title: Some(title.to_string()),
+            ..Default::default()
+        },
+    )?;
+    let it = ws.item(ws.resolve(id)?);
+    let data = it.data.trim_matches(['\n', '\r']);
+    let mut lines = data.lines();
+    let mut head = lines.next().unwrap_or_default().to_string();
+    if let Some(u) = lines.next()
+        && !u.trim().is_empty()
+        && (u.trim().chars().all(|c| c == '=') || u.trim().chars().all(|c| c == '-'))
+    {
+        head = format!("{head}\n{u}");
+    }
+    let body = text.trim_matches(['\n', '\r']).trim_end();
+    let second = apply(
+        ws,
+        &SetArgs {
+            title: None,
+            text: Some(format!("{head}\n\n{body}")),
+            ..args.clone()
+        },
+    );
+    let second = match second {
+        Ok(r) => r,
+        Err(e) => {
+            std::fs::write(&path, saved)?;
+            ws.refresh()?;
+            return Err(e);
+        }
+    };
+    let mut changed = first.changed;
+    changed.extend(second.changed);
+    let mut lines = first.lines;
+    lines.extend(second.lines);
+    Ok(SetResult {
+        item: second.item,
+        changed,
+        text_changed: first.text_changed || second.text_changed,
+        lines,
+        findings: Vec::new(),
+    })
+}
+
+fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     if args.fields.is_empty()
         && args.title.is_none()
         && args.replace.is_none()
@@ -109,12 +204,6 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         bail!(
             InvalidInput,
             "give at least one name=value, a title, a text to replace, edits, or the whole text"
-        );
-    }
-    if args.text.is_some() && args.title.is_some() {
-        bail!(
-            InvalidInput,
-            "give the whole `text` with its title line in it, or `title`, not both"
         );
     }
     if args.text.is_some() && (args.replace.is_some() || !args.edits.is_empty()) {
@@ -371,5 +460,6 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         changed,
         text_changed,
         lines,
+        findings: Vec::new(),
     })
 }

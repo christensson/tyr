@@ -526,7 +526,9 @@ Reformatting does not change the fingerprint, and a field with `suspect: false` 
 status, say) is left out of it, so approving an item does not flag everything below it.
 `tyr check` warns about a link whose target changed since (`suspect-link`) and one without
 a fingerprint (`unreviewed-link`); `--strict` makes CI fail on them. `tyr show`, `tyr
-trace` and the TUI mark such links `(suspect)` and `(unreviewed)`. `tyr link` and `tyr
+trace` and the TUI mark such links `(suspect)` and `(unreviewed)`. A link the model does
+not allow, or one to an obsolete item, gets neither: `check` reports it on its own, and
+`tyr review` leaves it out (`not reviewed:`), since it is to be removed or retargeted. `tyr link` and `tyr
 create` write the fingerprint; after reviewing, `tyr review ITEM` (or `space` in the TUI)
 writes the current one, and `tyr review` alone lists what needs review: with version
 control, each suspect link with the commit it was reviewed against, and the `tyr diff
@@ -579,15 +581,20 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
-| `tyr set ITEM [NAME=VALUE…] [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the whole text; the changed lines are shown. Values are checked against the model first, and the field keeps the way it is written. |
+| `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title, or with a heading first (`### Title`) the title too (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
+| `tyr set ITEM [NAME=VALUE…] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the whole text (with `--title`, the text below it); the changed lines are shown. `-f NAME=VALUE` is the same as NAME=VALUE. Values are checked against the model first, and the field keeps the way it is written. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. |
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N]] [--table] [--columns C,…]` | Refer to items in text: FROM TO…. Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as `tyr check --fix` writes it. By default TO's key (or `--mention TEXT`), where it stands once in the text as a word of its own, becomes the reference. With `--list`, the items are added to the last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show them as blocks. With `--query`, a `<tyr-query>` shows the items a CEL query finds, kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and the query go into a `<tyr-table>`, a row each. A reference is not a link: it counts for no coverage rule. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
 | `tyr delete ITEM…` | Delete items that nothing else links to: samples or drafts that were never released. Several go all or nothing, in any order; refused, naming them, while other items link in. |
-| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--tui]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. `--tui` opens them in the terminal UI's Review perspective: all, or with `--list ITEM\|PATH` an item focused or the tree limited to the paths. |
+| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--tui]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. A link the model does not allow, or one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be removed or retargeted. `--tui` opens them in the terminal UI's Review perspective: all, or with `--list ITEM\|PATH` an item focused or the tree limited to the paths. |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
+
+`create`, `set`, `link` and `unlink` end with what the write changed in `check`'s report
+about the items it touched, one line each as `check` prints it: a missing required link,
+a placeholder, links that turned suspect, references out of date (`findings` in JSON). A
+new item's missing incoming link is left out: the item that links to it may come next.
 
 **History (needs vcs: git in the model)**
 
@@ -715,7 +722,8 @@ Variables: `id`, `type`, `title`, `fields` (map of the values given), `file`, an
 ```
 
 A template that does not use `text` is kept up to its title line, and the text follows it.
-Item types without a template get a heading and a placeholder line.
+Item types without a template get a heading and a placeholder line; `tyr check` warns
+(`placeholder`) while `TODO: title` or that line is left in, and `--strict` makes it an error.
 
 **Next free key.** A field value ending in `#` becomes the prefix plus the next number after
 the highest in use with that prefix, over all items, keeping zero padding (`-f key=SW-ARCH-#`

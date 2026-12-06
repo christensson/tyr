@@ -80,6 +80,7 @@ codes! {
     // Fields
     DuplicateField = "duplicate-field": "A field is given more than once on an item.",
     UnknownField = "unknown-field": "A field is not defined for the item's type.",
+    UnknownAttribute = "unknown-attribute": "A <tyr-link>, <tyr-field>, <tyr-ref>, <tyr-list> or <tyr-table> has an attribute it does not take, such as a misspelt `reviewd`; it is kept as it is but means nothing to tyr (a warning: another tool may have written it).",
     InvalidFieldValue = "invalid-field-value": "A field value does not match its type: not a number, out of range, not one of the enum values, or not matching the pattern.",
     DuplicateUniqueValue = "duplicate-unique-value": "Two items share the value of a field that must be unique.",
     MissingField = "missing-field": "A required field is missing.",
@@ -107,12 +108,48 @@ codes! {
     // Wording (only with `tyr check --strict`)
     MissingRequiredWord = "missing-required-word": "With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must).",
     MissingTitle = "missing-title": "With --strict: the item has no title (its text is empty, or the model's title source finds nothing).",
+    Placeholder = "placeholder": "The item's title or text is still the placeholder of the template `create` writes (`TODO: title`, `TODO: describe the …`). A warning; an error with --strict.",
 }
 
 impl std::fmt::Display for Code {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// The candidate `word` was probably meant to be: the nearest by edit distance, at most 2
+/// edits away and fewer than the word's length, or `None`.
+pub fn did_you_mean<'a>(word: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    let w: Vec<char> = word.to_lowercase().chars().collect();
+    let distance = |c: &str| {
+        let c: Vec<char> = c.to_lowercase().chars().collect();
+        let mut row: Vec<usize> = (0..=c.len()).collect();
+        for (i, a) in w.iter().enumerate() {
+            let mut prev = row[0];
+            row[0] = i + 1;
+            for (j, b) in c.iter().enumerate() {
+                let next = (row[j + 1] + 1)
+                    .min(row[j] + 1)
+                    .min(prev + usize::from(a != b));
+                prev = row[j + 1];
+                row[j + 1] = next;
+            }
+        }
+        row[c.len()]
+    };
+    candidates
+        .iter()
+        .map(|c| (distance(c), *c))
+        .filter(|&(d, _)| d > 0 && d <= 2 && d < w.len())
+        .min_by_key(|&(d, _)| d)
+        .map(|(_, c)| c)
+}
+
+/// `; did you mean 'x'?` for [`did_you_mean`], to end a message; or nothing.
+pub fn suggestion(word: &str, candidates: &[&str]) -> String {
+    did_you_mean(word, candidates)
+        .map(|c| format!("; did you mean '{c}'?"))
+        .unwrap_or_default()
 }
 
 /// The diagnostics reference, `docs/diagnostics.md`, generated from [`Code::ALL`].

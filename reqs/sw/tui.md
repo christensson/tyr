@@ -432,7 +432,7 @@ In the Document perspective the view menu (`z i`) shall hide or show the text ou
 
 ### Links to review in the TUI
 
-When the model has a link type with `review: true`, the TUI shall mark a link in the upstream and downstream lists `(suspect)` in the warning colour or `(unreviewed)` dimmed, at the right edge of the row, in the words `tyr show` and `tyr trace` use. The actions menu (space) shall offer to review the focused item's links, naming how many are suspect and unreviewed, and mark them reviewed as `tyr review ITEM` does; it shall say why it cannot when there is nothing to review, in a read-only session and for an item of another project. The quick filters (f) shall offer the items with links to review, and the Review perspective (SW-TUI-31) shall go through them link by link. Without a reviewed link type, none of these shall appear.
+When the model has a link type with `review: true`, the TUI shall mark a link in the upstream and downstream lists `(suspect)` in the warning colour or `(unreviewed)` dimmed, at the right edge of the row, in the words `tyr show` and `tyr trace` use. The actions menu (space) shall offer to review the focused item's links, naming how many are suspect and unreviewed, and mark them reviewed as `tyr review ITEM` does, the status line naming a link it left out as `tyr review` does (`not reviewed: …`); it shall say why it cannot when there is nothing to review, in a read-only session and for an item of another project. The quick filters (f) shall offer the items with links to review, and the Review perspective (SW-TUI-31) shall go through them link by link. Without a reviewed link type, none of these shall appear.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-29</tyr-field>

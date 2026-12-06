@@ -22,7 +22,10 @@ One MCP server serves a project and the projects it links into: tools take `proj
    `tyr_doc {file}` for a document's outline with its prose.
 3. Write: `tyr_create` (several at once with `items`), `tyr_set`, `tyr_link`,
    `tyr_ref` for references in text, `tyr_edit_doc` for headings and prose between items.
-4. `tyr_check` (with `strict` for wording rules), and fix what it reports.
+   `tyr_create`, `tyr_set`, `tyr_link` and `tyr_unlink` answer with `findings`: what the
+   write changed in the check (a missing required link, a placeholder, links that turned
+   suspect, text out of date). Fix them as you go.
+4. `tyr_check` (with `strict` for wording rules) once at the end, and fix what it reports.
 
 ## The model
 

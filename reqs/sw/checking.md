@@ -57,6 +57,34 @@
 ```
 
 ```xml tyr
+<tyr-item id="ce13f460-8685-474f-a122-23b32e2f33be" type="sw-req" status="implemented">
+```
+
+### Unknown attributes
+
+`tyr check` shall warn (`unknown-attribute`) about an attribute that a `<tyr-link>`, `<tyr-field>`, `<tyr-ref>`, `<tyr-list>` or `<tyr-table>` does not take, naming the attributes it takes; the attribute is kept but means nothing to tyr (another tool may have written it, SW-EDIT-2). That message, `unknown-field` and a `<tyr-query>`'s unknown attribute shall end in `did you mean 'NAME'?` when a known name is at most two edits away.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-15</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="76ab6d7b-da3e-4fbc-8ea0-2ca070d519f5" type="sw-req" status="implemented">
+```
+
+### Template placeholders
+
+`tyr check` shall warn (`placeholder`) about an item, not obsolete, whose title is still the placeholder `create` writes (`TODO: title`) or whose text still holds the built-in template's `TODO: describe the …` line, naming the `tyr set` that replaces it; with `--strict` it shall be an error.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-14</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="eaecbcee-e22d-431b-8830-4f63abd2814f" type="sw-req" status="implemented">
 ```
 
@@ -135,7 +163,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 
 ### Suspect and unreviewed links
 
-`tyr check` shall report a link of a reviewed type whose fingerprint no longer matches its target as `suspect-link`, and one without a fingerprint as `unreviewed-link`, both warnings naming the `tyr review` command that confirms the link, and a `reviewed` value that is not a fingerprint as a malformed tag. It shall report nothing for links of other types, links from obsolete items, or dangling links. `tyr check --fix` shall never write a fingerprint.
+`tyr check` shall report a link of a reviewed type whose fingerprint no longer matches its target as `suspect-link`, and one without a fingerprint as `unreviewed-link`, both warnings naming the `tyr review` command that confirms the link, and a `reviewed` value that is not a fingerprint as a malformed tag. It shall report nothing for links of other types, links from obsolete items, dangling links, links to obsolete items or links the model does not allow (each reported on its own, and to be retargeted or removed, not reviewed). `tyr check --fix` shall never write a fingerprint.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-9</tyr-field>

@@ -3344,15 +3344,25 @@ impl App {
         self.status = match done.and_then(|r| self.reload().map(|()| r)) {
             Ok(r) => {
                 let n = r.links.len();
-                let name = r
-                    .links
-                    .first()
-                    .map(|l| l.item.key.clone().unwrap_or(l.item.short_id.clone()))
-                    .unwrap_or_default();
-                match n {
-                    0 => "nothing to review".into(),
+                let name = r.links.first().map(|l| l.item.name()).unwrap_or_default();
+                let done = match n {
+                    0 => "nothing to review".to_string(),
                     1 => format!("reviewed 1 link of {name}"),
                     n => format!("reviewed {n} links of {name}"),
+                };
+                match r.skipped.first() {
+                    // As `tyr review` says it: the link is retargeted or removed instead.
+                    Some(k) => format!(
+                        "{done}; not reviewed: {} → {}: {}{}",
+                        k.link_type,
+                        k.target.name(),
+                        k.reason,
+                        match r.skipped.len() {
+                            1 => String::new(),
+                            n => format!(", and {} more (`tyr review --list`)", n - 1),
+                        }
+                    ),
+                    None => done,
                 }
             }
             Err(e) => format!("{e:#}"),
@@ -4802,6 +4812,7 @@ impl App {
                         from: w.origin.clone(),
                         link_type: (!lt.is_empty()).then(|| lt.to_string()),
                         to: to.to_string(),
+                        quiet: true,
                     },
                 )?;
                 self.reload()?;
@@ -4898,6 +4909,7 @@ impl App {
                     from: w.origin.clone(),
                     link_type: a.get(1).cloned(),
                     to: a[0].clone(),
+                    quiet: true,
                 };
                 let r = link::link(&self.ws, &args)?;
                 self.reload()?;
@@ -5004,6 +5016,7 @@ impl App {
                             from: w.origin.clone(),
                             link_type: Some(lt),
                             to: r.id.clone(),
+                            quiet: true,
                         },
                     )?;
                 }

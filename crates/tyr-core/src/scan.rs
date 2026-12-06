@@ -25,6 +25,10 @@ pub struct Link {
     /// of a reviewed type (see [`crate::review`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reviewed: Option<String>,
+    /// The text between the link's tags: with `link_text: true`, the target's key, written
+    /// by tyr (ADR 0016).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     #[serde(skip)]
     pub line: usize,
     #[serde(skip)]
@@ -277,7 +281,12 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                 file: rel.to_string(),
                 line,
                 col,
-                severity: Severity::Error,
+                // Another tool's attribute is kept (SW-EDIT-2): only a warning.
+                severity: if i.code == Code::UnknownAttribute {
+                    Severity::Warning
+                } else {
+                    Severity::Error
+                },
                 code: i.code,
                 message: i.message.clone(),
             }
@@ -351,6 +360,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                         .map(|p| p.trim().to_string())
                         .filter(|p| !p.is_empty()),
                     reviewed: l.reviewed.as_ref().map(|r| r.trim().to_string()),
+                    text: l.text.clone(),
                     line: ll,
                     col: lc,
                 }),

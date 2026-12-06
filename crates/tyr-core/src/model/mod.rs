@@ -644,6 +644,9 @@ pub struct Model {
     /// Whether the items a `<tyr-query>` finds are written between its tags
     /// (`write_results:`, default `true`).
     pub write_results: bool,
+    /// Whether each link carries its target's key between its tags (`link_text:`, default
+    /// `false`; ADR 0016).
+    pub link_text: bool,
 }
 
 /// Where the document view shows an item's fields: in the left margin and at the right
@@ -1115,6 +1118,7 @@ vcs: svn
                 "name" | "description" | "author" => format!("{key}: x\n"),
                 "version" => "version: 1\n".to_string(),
                 "write_results" => "write_results: false\n".to_string(),
+                "link_text" => "link_text: true\n".to_string(),
                 "line_width" => "line_width: 80\n".to_string(),
                 "items" => String::new(),
                 other => format!("{other}: []\n"),

@@ -21,6 +21,15 @@ pub struct TemplateContext<'a> {
     pub text: Option<&'a str>,
 }
 
+/// The title `create` writes when none is given; `check` warns while it is left in.
+pub const TITLE_PLACEHOLDER: &str = "TODO: title";
+
+/// Whether `text` holds the built-in template's placeholder line `TODO: describe the …`.
+pub fn has_text_placeholder(text: &str) -> bool {
+    text.lines()
+        .any(|l| l.trim_start().starts_with("TODO: describe the ") && l.trim_end().ends_with('.'))
+}
+
 const DEFAULT_MARKDOWN: &str = "### {{ title }}\n\n{% if text %}{{ text }}{% else %}TODO: describe the {{ type }}.{% endif %}\n";
 const DEFAULT_CODE: &str = "{{ title }}\n{% if text %}\n{{ text }}\n{% endif %}";
 

@@ -136,8 +136,9 @@ impl QuerySpec {
                 }
                 other => {
                     return Err(format!(
-                        "<tyr-query> has no attribute '{other}' (it takes {})",
-                        QUERY_ATTRIBUTES.join(", ")
+                        "<tyr-query> has no attribute '{other}' (it takes {}){}",
+                        QUERY_ATTRIBUTES.join(", "),
+                        crate::diagnostic::suggestion(other, &QUERY_ATTRIBUTES)
                     ));
                 }
             }

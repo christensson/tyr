@@ -459,11 +459,7 @@ impl Text for CreateResult {
                     .filter(|k| !self.assigned.values().any(|v| v == k))
                     .map(|k| format!("  {k}"))
                     .unwrap_or_default();
-                let findings: String = self
-                    .findings
-                    .iter()
-                    .map(|m| format!("  {}\n", s.warn(m)))
-                    .collect();
+                let findings = findings_text(s, &self.findings);
                 format!(
                     "{}{key}  {}{assigned}\n{findings}",
                     s.id(&self.id),
@@ -654,12 +650,22 @@ impl LinkText for LinkResult {
             String::new()
         };
         format!(
-            "{what}: {}\n  {} → {}{reviewed}\n",
+            "{what}: {}\n  {} → {}{reviewed}\n{}",
             self.from.one_line(s),
             s.link(&self.link_types.join(",")),
-            self.to.one_line(s)
+            self.to.one_line(s),
+            findings_text(s, &self.findings)
         )
     }
+}
+
+/// What `check` now reports about the items a write touched, one indented line each in the
+/// warning colour (`code: message`).
+fn findings_text(s: &Styles, findings: &[String]) -> String {
+    findings
+        .iter()
+        .map(|m| format!("  {}\n", s.warn(m)))
+        .collect()
 }
 
 impl Text for RefResult {
@@ -883,6 +889,7 @@ impl Text for SetResult {
                 out.push_str(&format!("    {line}\n"));
             }
         }
+        out.push_str(&findings_text(s, &self.findings));
         out
     }
 }
@@ -926,11 +933,9 @@ pub fn review_mark(s: &Styles, state: &str) -> String {
 }
 
 impl Text for ReviewResult {
-    /// Each item once, with its links below it as `tyr link` shows them, then a count.
+    /// Each item once, with its links below it as `tyr link` shows them, then the links not
+    /// reviewed with the reason and the `tyr unlink` that removes one, then a count.
     fn text(&self, s: &Styles) -> String {
-        if self.links.is_empty() {
-            return "nothing to review\n".to_string();
-        }
         let mut out = String::new();
         let mut last: Option<&str> = None;
         for l in &self.links {
@@ -954,9 +959,31 @@ impl Text for ReviewResult {
                 l.target.one_line(s)
             ));
         }
+        let mut last: Option<&str> = None;
+        for l in &self.skipped {
+            if last != Some(l.item.id.as_str()) {
+                out.push_str(&format!("not reviewed: {}\n", l.item.one_line(s)));
+                last = Some(&l.item.id);
+            }
+            out.push_str(&format!(
+                "  {} → {}: {} (`tyr unlink {} {} {}`, or link another item)\n",
+                s.link(&l.link_type),
+                l.target.one_line(s),
+                l.reason,
+                l.item.name(),
+                l.link_type,
+                l.target.name()
+            ));
+        }
         let n = self.links.len();
-        if self.reviewed {
-            out.push_str(&format!("reviewed {n} link{}\n", plural(n)));
+        let skipped = match self.skipped.len() {
+            0 => String::new(),
+            k => format!("; {k} not reviewed"),
+        };
+        if n == 0 {
+            out.push_str(&format!("nothing to review{skipped}\n"));
+        } else if self.reviewed {
+            out.push_str(&format!("reviewed {n} link{}{skipped}\n", plural(n)));
         } else {
             let suspect = self.links.iter().filter(|l| l.state == "suspect").count();
             let mut parts = Vec::new();
@@ -967,7 +994,7 @@ impl Text for ReviewResult {
                 parts.push(format!("{} unreviewed", n - suspect));
             }
             out.push_str(&format!(
-                "{n} link{} to review ({})\n",
+                "{n} link{} to review ({}){skipped}\n",
                 plural(n),
                 parts.join(", ")
             ));

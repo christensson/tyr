@@ -1237,7 +1237,7 @@ fn create_next_free_key() {
         ],
     );
     assert!(
-        r.stdout.trim_end().ends_with("key=SW-NEW-2"),
+        r.stdout.lines().next().unwrap().ends_with("key=SW-NEW-2"),
         "{}",
         r.stdout
     );
@@ -4147,6 +4147,416 @@ fn suspect_link_into_another_project() {
     assert!(r.stdout.contains("0 errors, 0 warnings"), "{}", r.stdout);
 }
 
+/// <tyr-item id="e64c66a1-6660-4e39-b264-c8d330de32fb" type="integrationtest">
+/// A link the model does not allow, or one to an obsolete item, is not to be reviewed:
+/// `check` reports it without asking for a review, `review` leaves it unchanged and lists
+/// it under `not reviewed:` with the reason and the `tyr unlink` command (`skipped` in
+/// JSON), and `show` does not mark it.
+/// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_skips_links_to_fix() {
+    let d = market_project();
+    let p = d.path();
+    for (key, link) in [("T-1", "verifies=R-1"), ("T-2", "verifies=R-2")] {
+        let k = format!("key={key}");
+        let args = [
+            "create", "test", "tests.md", "--title", key, "--text", "Text.", "-f", &k, "--link",
+            link,
+        ];
+        assert_eq!(tyr(p, &args).code, 0);
+    }
+    // T-2 also `verifies` T-1: a test to a test is not allowed. Written by hand.
+    let t1 = tyr(p, &["show", "T-1", "--format", "json"]).json()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let file = p.join("tests.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let at = text.rfind("</tyr-item>").unwrap();
+    let text = format!(
+        "{}<tyr-link type=\"verifies\" target=\"{t1}\"/>\n{}",
+        &text[..at],
+        &text[at..]
+    );
+    std::fs::write(&file, &text).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("error[link-not-allowed]: T-2"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("unreviewed-link"), "{}", r.stdout);
+
+    let r = tyr(p, &["review", "T-2"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("not reviewed: T-2 "), "{}", r.stdout);
+    assert!(
+        r.stdout.contains(
+            ": the model does not allow it (`tyr unlink T-2 verifies T-1`, or link another item)"
+        ),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.ends_with("\nnothing to review; 1 not reviewed\n"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+    assert_eq!(j["links"], json!([]), "{j}");
+    assert_eq!(j["skipped"][0]["target"]["key"], "T-1", "{j}");
+    assert_eq!(
+        j["skipped"][0]["reason"], "the model does not allow it",
+        "{j}"
+    );
+    let s = tyr(p, &["show", "T-2"]).stdout;
+    assert!(!s.contains("(unreviewed)"), "{s}");
+
+    // An obsolete target whose text changed: the link is retargeted, not reviewed.
+    let r1 = p.join("reqs.md");
+    let text = std::fs::read_to_string(&r1)
+        .unwrap()
+        .replacen("Text.", "Changed.", 1);
+    std::fs::write(&r1, text).unwrap();
+    assert!(tyr(p, &["review", "--list"]).stdout.contains("(suspect)"));
+    assert_eq!(tyr(p, &["obsolete", "R-1"]).code, 0);
+    let r = tyr(p, &["review", "T-1"]);
+    assert!(
+        r.stdout.contains("verifies → R-1 ") && r.stdout.contains(": its target is obsolete"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("warning[link-to-obsolete]: T-1"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("suspect-link"), "{}", r.stdout);
+}
+
+/// <tyr-item id="4729abb0-f61e-4647-b44a-e3d7a6fb1042" type="integrationtest">
+/// `create` takes a heading that starts `--text` as the title and refuses it with
+/// `--title` too; the template's placeholders left in an item are a `placeholder` warning
+/// naming the `tyr set` to run, an error with `--strict`.
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+/// <tyr-link type="verifies" target="76ab6d7b-da3e-4fbc-8ea0-2ca070d519f5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_title_from_heading_and_placeholders() {
+    let d = market_project();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "req",
+            "reqs.md",
+            "--text",
+            "### Quiet cab\n\nThe cab is quiet.",
+            "-f",
+            "key=R-3",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = tyr(p, &["show", "R-3", "--format", "json"]).json();
+    assert_eq!(j["title"], "Quiet cab", "{j}");
+    let text = std::fs::read_to_string(p.join("reqs.md")).unwrap();
+    assert!(
+        text.contains("### Quiet cab\n\nThe cab is quiet.\n"),
+        "{text}"
+    );
+    assert!(!text.contains("TODO"), "{text}");
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "req",
+            "reqs.md",
+            "--title",
+            "X",
+            "--text",
+            "## Y\n\nZ.",
+            "-f",
+            "key=R-4",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("the title is given twice"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+
+    // No title and no text: the template's placeholders.
+    assert_eq!(
+        tyr(p, &["create", "req", "reqs.md", "-f", "key=R-5"]).code,
+        0
+    );
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains(concat!(
+            "warning[placeholder]: R-5: the title is still the template's placeholder ",
+            "(`TODO: …`): write the real one (`tyr set R-5 --title TITLE`)"
+        )),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.stdout.contains("error[placeholder]: R-5"), "{}", r.stdout);
+    assert_eq!(tyr(p, &["set", "R-5", "--title", "Real"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("R-5: the text is still")
+            && r.stdout.contains("(`tyr set R-5 --text TEXT`)"),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="125a6eb8-ae46-485e-8c17-91360fe5e50b" type="integrationtest">
+/// A misspelt attribute on a link is an `unknown-attribute` warning naming what the tag
+/// takes and the likely name, and stays one after `review`; a misspelt field gets the
+/// likely name too.
+/// <tyr-link type="verifies" target="ce13f460-8685-474f-a122-23b32e2f33be"></tyr-link>
+/// </tyr-item>
+#[test]
+fn misspelt_attributes() {
+    let d = market_project();
+    let p = d.path();
+    let args = [
+        "create",
+        "test",
+        "tests.md",
+        "--title",
+        "T",
+        "--text",
+        "Text.",
+        "-f",
+        "key=T-1",
+        "--link",
+        "verifies=R-1",
+    ];
+    assert_eq!(tyr(p, &args).code, 0);
+    let file = p.join("tests.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains(" reviewed=\"sha256:"), "{text}");
+    std::fs::write(
+        &file,
+        text.replace(" reviewed=\"sha256:", " reviewd=\"sha256:"),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains(concat!(
+            "warning[unknown-attribute]: T-1: <tyr-link> has no attribute 'reviewd', so it is ",
+            "ignored (it takes type, target, project, reviewed); did you mean 'reviewed'?"
+        )),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(p, &["review", "T-1"]).code, 0);
+    assert!(
+        tyr(p, &["check"])
+            .stdout
+            .contains("warning[unknown-attribute]")
+    );
+
+    let r1 = p.join("reqs.md");
+    let text = std::fs::read_to_string(&r1).unwrap();
+    std::fs::write(&r1, text.replacen("asil=\"D\"", "asl=\"D\"", 1)).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "unknown field 'asl' for req (known: key, market, asil); did you mean 'asil'?"
+        ),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="68a5074f-8975-4a62-987b-810f251c85d7" type="integrationtest">
+/// Every write says what it changed in `check`'s report about the items it touched, as
+/// `check` prints it: `create` a missing required link (not the missing incoming one; a
+/// batch once all are written), `link` and `unlink` for both ends, `set` the links to the
+/// item that turned suspect (the exact `tyr review` for one) and text out of date; what was
+/// reported before the write, and a write that changed nothing, report none. `set` takes
+/// `-f NAME=VALUE` as `create` does, `--title` with `--text` for the text below the title,
+/// and `unlink` names a missing target as written.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
+/// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"></tyr-link>
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn writes_report_the_check() {
+    let d = example();
+    let p = d.path();
+    let new = "requirements/software/new.md";
+    let missing =
+        "error[missing-outgoing-link]: needs at least one outgoing 'refines' link to sys_req";
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            new,
+            "--title",
+            "Ramp",
+            "--text",
+            "The software shall ramp.",
+            "-f",
+            "key=SW-BRK-3",
+            "-f",
+            "asil=B",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["findings"], json!([missing]));
+
+    // Both ends: the link fixes SW-BRK-3, unlinking the only test of it breaks SW-BRK-3.
+    let r = tyr(p, &["link", "SW-BRK-3", "refines", "SYS-BRK-1"]);
+    assert!(
+        !r.stdout.contains("missing") && !r.stdout.contains("error"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["link", "SW-BRK-3", "refines", "SYS-BRK-1"]);
+    assert!(
+        r.stdout.starts_with("already linked") && r.stdout.lines().count() == 2,
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["unlink", "SW-BRK-3", "SYS-BRK-1"]);
+    assert!(
+        r.stdout.contains(&format!("\n  {missing}\n")),
+        "{}",
+        r.stdout
+    );
+    // A batch: what each has once all are written; the test then unlinked leaves SW-BRK-4
+    // without one, which is reported at that end.
+    let batch = json!([
+        {"type": "sw_req", "file": new, "title": "Hold", "text": "The software shall hold.", "fields": {"key": "SW-BRK-4", "asil": "B"}, "link": ["SYS-BRK-1"]},
+        {"type": "test", "file": "tests/hold_test.py", "title": "Hold test", "link": ["SW-BRK-4"]}
+    ]);
+    let r = tyr_stdin(
+        p,
+        &["create", "sw_req", "--from", "-", "--format", "json"],
+        &batch.to_string(),
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = r.json();
+    assert_eq!(j["created"][0]["findings"], json!(null), "{j}");
+    assert_eq!(j["created"][1]["findings"], json!(null), "{j}");
+    let test = j["created"][1]["id"].as_str().unwrap().to_string();
+    let r = tyr(p, &["unlink", &test, "SW-BRK-4"]);
+    assert!(
+        r.stdout.contains("\n  error[missing-incoming-link]: needs at least one incoming 'verifies' link from test\n"),
+        "{}",
+        r.stdout
+    );
+
+    // `set`: the links to the item that turned suspect, and text out of date elsewhere.
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-1",
+            "--title",
+            "Brake when the pedal is pressed",
+            "--text",
+            "The brake controller shall apply the brakes.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("title: Brake on pedal press → Brake when the pedal is pressed"),
+        "{}",
+        r.stdout
+    );
+    assert!(read(p, "requirements/system/brake.md").contains(
+        "### Brake when the pedal is pressed\n\nThe brake controller shall apply the brakes.\n"
+    ));
+    assert!(
+        r.stdout.contains("warning[suspect-link]: ")
+            && r.stdout
+                .contains(" links to SYS-BRK-1 are suspect now, from ")
+            && r.stdout.contains("(`tyr review --list`)"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("are out of date (`tyr check --fix`)"),
+        "{}",
+        r.stdout
+    );
+    // Already reported: not again.
+    let r = tyr(
+        p,
+        &["set", "SYS-BRK-1", "--replace", "apply", "--with", "engage"],
+    );
+    assert!(!r.stdout.contains("suspect"), "{}", r.stdout);
+    let r = tyr(p, &["set", "SW-BRK-1", "-f", "status=review"]);
+    assert!(
+        r.stdout.contains("status: approved → review") && !r.stdout.contains("suspect"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(
+        p,
+        &["set", "SW-BRK-1", "-f", "status=review", "--format", "json"],
+    );
+    assert_eq!(r.json()["findings"], json!(null));
+    // One suspect link: the command that confirms it.
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SW-BRK-1",
+            "--replace",
+            "within 10 ms",
+            "--with",
+            "in 10 ms",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let list = tyr(p, &["review", "--list", "--format", "json"]).json();
+    let from = list["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["target"]["key"] == "SW-BRK-1")
+        .map(|l| l["item"]["short_id"].as_str().unwrap().to_string())
+        .unwrap();
+    assert!(r.stdout.contains(&format!("warning[suspect-link]: the link from {from} to SW-BRK-1 is suspect now (`tyr review {from} --to SW-BRK-1` once it is checked)")), "{}", r.stdout);
+
+    // A missing target is named as written.
+    let file = p.join(new);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let at = text.find("</tyr-item>").unwrap();
+    std::fs::write(
+        &file,
+        format!(
+            "{}<tyr-link type=\"refines\" target=\"SYS-BRK-99\"/>\n{}",
+            &text[..at],
+            &text[at..]
+        ),
+    )
+    .unwrap();
+    let j = tyr(p, &["unlink", "SW-BRK-3", "SYS-BRK-99", "--format", "json"]).json();
+    assert_eq!(j["to"]["short_id"], "SYS-BRK-99", "{j}");
+}
+
 /// <tyr-item id="c94400f5-a395-44b0-a30b-23e21ef07ecc" type="integrationtest">
 /// `show`, `trace` and `list --linked-to` cross into the customer project in both
 /// directions and mark its items; `list --project` lists them, and a query over them counts
@@ -5333,7 +5743,7 @@ fn a_command_in_an_external_project() {
 /// <tyr-item id="2d7f4a9c-8b1e-4c63-9e05-6a3b8d1f7c42" type="integrationtest">
 /// `tyr set` applies several replacements from `--from` in order and shows the changed
 /// lines; when one fails nothing is written and the failing one is named; `--text` replaces
-/// the whole text, also from standard input.
+/// the whole text, also from standard input, and with `--title` the text below the title.
 /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -5400,9 +5810,41 @@ fn set_several_edits_and_the_whole_text() {
         text.contains("while braking.") && !text.contains("emergency"),
         "{text}"
     );
-    // The whole text holds the title: not both.
-    let r = tyr(p, &["set", "SYS-BRK-2", "--title", "Light", "--text", "x"]);
+    // With --title, --text is the text below it; a heading in it as well is refused.
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-2",
+            "--title",
+            "Light",
+            "--text",
+            "## Light\n\nx",
+        ],
+    );
     assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("the title is given twice"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-2",
+            "--title",
+            "Light",
+            "--text",
+            "The lamp shall glow.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, file);
+    assert!(
+        text.contains("### Light\n\nThe lamp shall glow.\n"),
+        "{text}"
+    );
 }
 
 /// <tyr-item id="6c4e9b2a-7d1f-4a85-b3e0-9f2d5c8a1e76" type="integrationtest">
@@ -5527,7 +5969,9 @@ fn market_project() -> tempfile::TempDir {
         ("R-1", vec!["-f", "market=uk, eu"]),
         ("R-2", vec!["-f", "asil=D"]),
     ] {
-        let mut args = vec!["create", "req", "reqs.md", "--title", key, "-f"];
+        let mut args = vec![
+            "create", "req", "reqs.md", "--title", key, "--text", "Text.", "-f",
+        ];
         let k = format!("key={key}");
         args.push(&k);
         args.extend(more);
@@ -5787,6 +6231,8 @@ fn check_multiple_fields() {
             "tests.md",
             "--title",
             "T",
+            "--text",
+            "The test shows it.",
             "-f",
             "key=T-1",
             "--link",

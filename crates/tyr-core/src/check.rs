@@ -9,7 +9,8 @@ use crate::scan::{Item, Project};
 
 /// For a link of a reviewed type written in `it` (of `src`) to `target` (of `dst`): a
 /// fingerprint tyr cannot read, a suspect link, or one never reviewed. Nothing for other
-/// link types, or from an obsolete item.
+/// link types, from an obsolete item, or for a link that is not reviewable (an obsolete
+/// target, a link the model does not allow): that one is retargeted or removed.
 fn review_diags(
     out: &mut Vec<Diagnostic>,
     src: &Project,
@@ -18,7 +19,10 @@ fn review_diags(
     dst: &Project,
     target: &Item,
 ) {
-    if it.obsolete || !src.model.reviewed_type(&l.link_type) {
+    if it.obsolete
+        || !src.model.reviewed_type(&l.link_type)
+        || crate::review::not_reviewable(src, it, l, target).is_some()
+    {
         return;
     }
     let name = |p: &Project, x: &Item| {
@@ -238,10 +242,11 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                             )
                         } else {
                             format!(
-                                "unknown field '{}' for {} (known: {})",
+                                "unknown field '{}' for {} (known: {}){}",
                                 f.name,
                                 def.name,
-                                known.join(", ")
+                                known.join(", "),
+                                crate::diagnostic::suggestion(&f.name, &known)
                             )
                         },
                     ));
@@ -635,6 +640,29 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 },
             ));
         }
+    }
+
+    // Text of the template that `create` writes when no title or text is given.
+    for it in items.iter().filter(|it| !it.obsolete) {
+        let (what, flag, value) = if it.title.trim() == crate::template::TITLE_PLACEHOLDER {
+            ("the title", "--title", "TITLE")
+        } else if crate::template::has_text_placeholder(&it.data) {
+            ("the text", "--text", "TEXT")
+        } else {
+            continue;
+        };
+        out.push(diag(
+            it,
+            it.line,
+            it.col,
+            Severity::Warning,
+            Code::Placeholder,
+            format!(
+                "{what} is still the template's placeholder (`TODO: …`): write the real one \
+                 (`tyr set {} {flag} {value}`)",
+                crate::graph::key_or_short(project, it)
+            ),
+        ));
     }
 
     sort_diagnostics(&mut out);

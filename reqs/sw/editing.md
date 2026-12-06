@@ -6,7 +6,7 @@
 
 ### Create from template
 
-`tyr create` shall render the item type's template (or a built-in one), wrap it with a new id, fields and links in the file's comment style, and append it to a file, insert it after another item or, in a Markdown file, before one, or print it.
+`tyr create` shall render the item type's template (or a built-in one), wrap it with a new id, fields and links in the file's comment style, and append it to a file, insert it after another item or, in a Markdown file, before one, or print it. In a Markdown file, a `--text` whose first line is a heading (`### Title`) shall give the title, as `set` takes it; with `--title` as well it shall be refused.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-1</tyr-field>
@@ -105,7 +105,7 @@
 
 ### Remove links
 
-`tyr unlink` shall remove the matching links, together with the lines they occupied.
+`tyr unlink` shall remove the matching links, together with the lines they occupied; a link to an item that does not exist shall be named by its target as written (not cut to an id's length).
 
 ```xml tyr
 <tyr-field name="key">SW-LINK-2</tyr-field>
@@ -179,7 +179,7 @@ When a file type sets `line_width` (a model-wide `line_width` sets it for every 
 
 ### Change fields
 
-The `set` operation, `tyr set ITEM NAME=VALUE…` and the MCP tool `tyr_set` shall change fields of an item; an empty value shall remove the field. Every value shall be checked against the model before anything is written: the field must belong to the item's type, its value must suit the field's type, a unique field's value must not be used by another item, and a required field cannot be removed. `id`, `type` and `obsolete` shall be refused with what to do instead. A field written as an attribute shall stay an attribute and one written as a `<tyr-field>` node shall stay a node; a new field shall be written as a node when the model's `show` says so (after the other field nodes, else before the links, else above the close tag), otherwise as an attribute. A value holding `<` or `&` shall be written so that it reads back. The rest of the file shall stay byte for byte, line endings included, and removing a field that was added shall give back the file as it was. The result shall list each field that changed with its old and new value.
+The `set` operation, `tyr set ITEM NAME=VALUE…` (also `-f NAME=VALUE`, as `create` takes it) and the MCP tool `tyr_set` shall change fields of an item; an empty value shall remove the field. Every value shall be checked against the model before anything is written: the field must belong to the item's type, its value must suit the field's type, a unique field's value must not be used by another item, and a required field cannot be removed. `id`, `type` and `obsolete` shall be refused with what to do instead. A field written as an attribute shall stay an attribute and one written as a `<tyr-field>` node shall stay a node; a new field shall be written as a node when the model's `show` says so (after the other field nodes, else before the links, else above the close tag), otherwise as an attribute. A value holding `<` or `&` shall be written so that it reads back. The rest of the file shall stay byte for byte, line endings included, and removing a field that was added shall give back the file as it was. The result shall list each field that changed with its old and new value.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-5</tyr-field>
@@ -207,12 +207,26 @@ The `set` operation, `tyr set ITEM NAME=VALUE…` and the MCP tool `tyr_set` sha
 
 ### Change title and text
 
-The `set` operation shall also change an item's title and text, so that a wording fix needs neither an editor nor the whole item sent again: `title` (`--title`) shall replace the current title where it is written, and refuse when the title comes from a field; `replace` with `with` (`--replace OLD --with NEW`) shall replace a piece of text that occurs exactly once between the item's tags, and refuse, writing nothing, when it is not found, occurs more than once, holds a tyr tag, or would change the item's tags, fields or links or another item. In a source comment a line break in `replace` may be given without the comment marker, and a line break in `with` shall continue the comment of its line. All parts of one call shall be checked before any is written. `edits` (`--from FILE|-`) shall apply several replacements in order, each seeing the ones before, and write nothing when one fails, naming it; `text` (`--text TEXT|-`) shall replace the whole text. The result shall give the lines that changed.
+The `set` operation shall also change an item's title and text, so that a wording fix needs neither an editor nor the whole item sent again: `title` (`--title`) shall replace the current title where it is written, and refuse when the title comes from a field; `replace` with `with` (`--replace OLD --with NEW`) shall replace a piece of text that occurs exactly once between the item's tags, and refuse, writing nothing, when it is not found, occurs more than once, holds a tyr tag, or would change the item's tags, fields or links or another item. In a source comment a line break in `replace` may be given without the comment marker, and a line break in `with` shall continue the comment of its line. All parts of one call shall be checked before any is written. `edits` (`--from FILE|-`) shall apply several replacements in order, each seeing the ones before, and write nothing when one fails, naming it; `text` (`--text TEXT|-`) shall replace the whole text, and with `title` the text below the title: the title first, written as `title` alone writes it, then the text below the title's line (and its setext underline), all or nothing; in Markdown a `text` starting with a heading as well shall be refused (the title given twice). The result shall give the lines that changed.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-7</tyr-field>
 <tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
 <tyr-link type="refines" target="40883d24-fb3c-4280-aba0-78cd400d3a38"/>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1685da31-4904-4d08-b5df-5a878300808d" type="sw-req" status="implemented">
+```
+
+### Writes report the check
+
+The `create`, `link`, `unlink` and `set` operations shall return as `findings` what the write changed in `check --strict`'s report about the items it touched, one line each as `check` prints it without the place (`error[code]: message`, indented in the warning colour in text): the diagnostics inside the item written (and inside the target of `link` and `unlink`, when local), a new item's `missing-incoming-link` left out; for `set`, one line naming the links of other items to the item that are suspect, with the `tyr review` command for a single one; and one line counting the references, lists and tables out of date anywhere. A line that was already reported before the write, and every line of a write that changed nothing, shall be left out. `create` with `items` shall report each item's findings once all are written. The TUI shall skip them, as it loads the project again.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-12</tyr-field>
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>
 ```

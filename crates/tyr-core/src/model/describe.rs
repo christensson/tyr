@@ -14,6 +14,9 @@ impl Model {
         if let Some(id) = &m.id {
             s.push_str(&format!("id: {id}\n"));
         }
+        if m.link_text {
+            s.push_str("link text: each link carries its target's key\n");
+        }
         if !m.externals.is_empty() {
             s.push_str("externals:\n");
             for e in &m.externals {
@@ -256,6 +259,7 @@ impl Model {
             "name": self.name,
             "root": self.root.to_string_lossy(),
             "vcs": self.vcs.map_or("none", |v| v.name()),
+            "link_text": self.link_text,
             "files": self.files.iter().map(|f| {
                 let mut v = json!({
                     "name": f.name, "syntax": f.format.name(), "extensions": f.extensions,

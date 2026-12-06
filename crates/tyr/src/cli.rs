@@ -355,13 +355,15 @@ pub enum Command {
     Diff(DiffCli),
 
     /// Create an item from its type's template.
+    ///
+    /// It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON). A new item's missing incoming link is left out.
     #[command(after_help = CREATE_HELP)]
     Create(CreateCli),
 
     /// Add a link: FROM [LINKTYPE] TO.
     ///
     /// The link is written into FROM. LINKTYPE may be left out when the model allows only
-    /// one link type between the two items' types.
+    /// one link type between the two items' types. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     Link(LinkCli),
 
     /// Refer to items in text: FROM TO….
@@ -380,13 +382,13 @@ pub enum Command {
 
     /// Remove a link: FROM [LINKTYPE] TO.
     ///
-    /// Without LINKTYPE, links of every type are removed.
+    /// Without LINKTYPE, links of every type are removed. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     Unlink(UnlinkCli),
 
     /// Change fields of an item: NAME=VALUE, and its title or text.
     ///
     /// An empty value removes the field. Values are checked against the model before anything is written; the field keeps
-    /// the way it is written, and the rest of the file stays as it is.
+    /// the way it is written, and the rest of the file stays as it is. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     #[command(after_help = SET_HELP)]
     Set(SetCli),
 
@@ -412,7 +414,9 @@ pub enum Command {
     /// unreviewed without a fingerprint; `tyr check` warns about both. This writes the
     /// targets' current fingerprints on the links of the items given, or of the items in
     /// the files and directories given (`.` for all). Without ITEM|PATH, or with --list, it
-    /// lists the links to review and changes nothing.
+    /// lists the links to review and changes nothing. A link the model does not allow, or
+    /// one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be
+    /// removed or retargeted.
     #[command(after_help = REVIEW_HELP)]
     Review(ReviewCli),
 
@@ -767,8 +771,11 @@ pub struct SetCli {
     /// NAME=VALUE (repeatable in one call); an empty VALUE removes the field. A multiple
     /// field takes NAME=A,B for all its values, NAME+=C to add values and NAME-=A to
     /// remove them.
-    #[arg(value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set), required_unless_present_any = ["title", "replace", "text", "from"])]
+    #[arg(value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set), required_unless_present_any = ["title", "replace", "text", "from", "field"])]
     pub fields: Vec<String>,
+    /// NAME=VALUE as `create` takes it (repeatable): the same as the positional form.
+    #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set))]
+    pub field: Vec<String>,
     /// A new title, written where the current one is (the heading or first line).
     #[arg(long)]
     pub title: Option<String>,
@@ -778,9 +785,9 @@ pub struct SetCli {
     /// The text to put in place of --replace (empty: remove it).
     #[arg(long, value_name = "NEW", requires = "replace")]
     pub with: Option<String>,
-    /// The item's whole new text, title line included when the title is in the text;
-    /// `-` reads it from standard input.
-    #[arg(long, value_name = "TEXT", conflicts_with_all = ["replace", "from", "title"])]
+    /// The item's whole new text, title line included when the title is in the text; with
+    /// --title, the text below the title. `-` reads it from standard input.
+    #[arg(long, value_name = "TEXT", conflicts_with_all = ["replace", "from"])]
     pub text: Option<String>,
     /// Several replacements, applied in order, all or nothing: a JSON list of
     /// `{"replace": …, "with": …}` from FILE, or `-` for standard input (the `edits`
@@ -1241,8 +1248,9 @@ pub struct CreateCli {
     /// highest in use.
     #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_create))]
     pub field: Vec<String>,
-    /// The item's text below the title, instead of the template's placeholder. `-` reads it
-    /// from standard input.
+    /// The item's text below the title, instead of the template's placeholder. Starting
+    /// with a Markdown heading (`### Title`), the heading is the title, as in `set`. `-`
+    /// reads it from standard input.
     #[arg(long, value_name = "TEXT")]
     pub text: Option<String>,
     /// Insert after this item, in its file.

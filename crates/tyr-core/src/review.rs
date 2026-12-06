@@ -48,9 +48,40 @@ pub fn fingerprint_in(w: &crate::graph::World, r: crate::graph::ItemRef) -> Stri
     fingerprint(&m.project.model, w.item(r))
 }
 
+/// Why a link of a reviewed type takes no part in review: its target is obsolete, or the
+/// model does not allow it between these item types. `check` reports such a link on its
+/// own (`link-to-obsolete`, `link-not-allowed`); it is retargeted or removed, not
+/// reviewed, so neither `check` nor `review` asks for a review of it. `source` is an item
+/// of `src`, `link` one of its links, `target` the item it points to.
+pub fn not_reviewable(
+    src: &crate::scan::Project,
+    source: &Item,
+    link: &Link,
+    target: &Item,
+) -> Option<&'static str> {
+    if target.obsolete {
+        return Some("its target is obsolete");
+    }
+    let model = &src.model;
+    let local = crate::graph::is_local(src, link);
+    if model.item_type(&source.item_type).is_none()
+        || (local && model.item_type(&target.item_type).is_none())
+    {
+        return None; // an unknown item type, reported on its own
+    }
+    let to = match (&link.project, local) {
+        (Some(p), false) => crate::model::qualified(p, &target.item_type),
+        _ => target.item_type.clone(),
+    };
+    model
+        .link_rule(&link.link_type, &source.item_type, &to)
+        .is_none()
+        .then_some("the model does not allow it")
+}
+
 /// The review word (`suspect`, `unreviewed`) of edge `e` of the world, seen from item
-/// `from`; `None` for a current link, a link of a type that is not reviewed, and a link
-/// from an obsolete item (which `check` leaves alone too).
+/// `from`; `None` for a current link, a link of a type that is not reviewed, a link from
+/// an obsolete item (which `check` leaves alone too) and one [`not_reviewable`].
 pub fn edge_word(
     w: &crate::graph::World,
     from: crate::graph::ItemRef,
@@ -67,6 +98,9 @@ pub fn edge_word(
     }
     let sm = w.member(src.project)?;
     let dm = w.member(dst.project)?;
+    if not_reviewable(sm.project, source, &source.links[e.link], w.item(dst)).is_some() {
+        return None;
+    }
     link_review(
         &sm.project.model,
         &source.links[e.link],
@@ -226,6 +260,7 @@ mod tests {
             target: target.id.clone(),
             project: None,
             reviewed: reviewed.map(String::from),
+            text: None,
             line: 1,
             col: 1,
         };

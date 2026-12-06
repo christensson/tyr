@@ -20,6 +20,13 @@ pub struct RawLink {
     pub reviewed: Option<String>,
     /// The whole node, from `<tyr-link` to the end of its closing tag.
     pub span: Range<usize>,
+    /// The opening tag.
+    pub open: Range<usize>,
+    /// Between the opening and the closing tag, for a paired tag: the link's text
+    /// (ADR 0016).
+    pub content: Option<Range<usize>>,
+    /// That text, cleaned as a field's value is; `None` when self-closing or empty.
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -229,6 +236,20 @@ struct Tag {
     span: Range<usize>,
 }
 
+/// The attributes a tag takes, for the tags whose attributes are fixed: an item's are its
+/// fields (checked against the model), a query's are checked with its value
+/// (`refs::QUERY_ATTRIBUTES`), and `<tyr-doc>` reports its own.
+fn known_attributes(name: TagName) -> Option<(&'static str, &'static [&'static str])> {
+    Some(match name {
+        TagName::Link => ("<tyr-link>", &["type", "target", "project", "reviewed"]),
+        TagName::Field => ("<tyr-field>", &["name", "value"]),
+        TagName::Ref => ("<tyr-ref>", &["target", "project", "show"]),
+        TagName::List => ("<tyr-list>", &["layout"]),
+        TagName::Table => ("<tyr-table>", &["layout", "columns"]),
+        TagName::Item | TagName::Doc | TagName::Query => return None,
+    })
+}
+
 /// Find the next tyr tag at or after `from`. Malformed tags are reported and skipped.
 fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
     let b = s.as_bytes();
@@ -428,6 +449,24 @@ pub fn parse(views: &Views) -> Parsed {
 
     while let Some(tag) = next_tag(s, pos, &mut out.issues) {
         pos = tag.span.end;
+        if !tag.closing
+            && let Some((name, known)) = known_attributes(tag.name)
+        {
+            for (k, _) in &tag.attrs {
+                if !known.contains(&k.as_str()) {
+                    issue(
+                        &mut out,
+                        tag.span.start,
+                        Code::UnknownAttribute,
+                        format!(
+                            "{name} has no attribute '{k}', so it is ignored (it takes {}){}",
+                            known.join(", "),
+                            crate::diagnostic::suggestion(k, known)
+                        ),
+                    );
+                }
+            }
+        }
         match (tag.name, tag.closing) {
             (TagName::Item, false) => {
                 if list.is_some() && cur.is_none() {
@@ -563,12 +602,19 @@ pub fn parse(views: &Views) -> Parsed {
                         .map(|(_, v)| v.clone())
                 };
                 if tag.name == TagName::Link {
+                    let text = inner
+                        .clone()
+                        .map(|r| clean_block(&views.data[r]))
+                        .filter(|t| !t.is_empty());
                     it.links.push(RawLink {
                         link_type: get("type"),
                         target: get("target"),
                         project: get("project"),
                         reviewed: get("reviewed"),
                         span: tag.span.start..end,
+                        open: tag.span.clone(),
+                        content: inner,
+                        text,
                     });
                 } else {
                     let value = match (get("value"), inner) {

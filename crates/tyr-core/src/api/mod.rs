@@ -310,6 +310,129 @@ impl Workspace {
             .unwrap_or_else(|| self.cwd.join(raw))
     }
 
+    /// What `check --strict` reports about the items with these ids, one line each as
+    /// `check` prints it without the place (`error[code]: message`): the diagnostics inside
+    /// each item, `missing-incoming-link` left out unless `incoming_rules`; with `incoming`,
+    /// one line naming the links of other items to them that are suspect; and one line
+    /// counting the references, lists and tables anywhere that are out of date. A write
+    /// answers with the lines that are new since before it ([`new_findings`]), so that the
+    /// check after it is not a call of its own.
+    pub(crate) fn findings(
+        &self,
+        ids: &[&str],
+        incoming: bool,
+        incoming_rules: bool,
+    ) -> Result<Vec<String>> {
+        let (each, stale) = self.findings_each(ids, incoming, incoming_rules)?;
+        let mut out: Vec<String> = Vec::new();
+        for line in each.into_iter().flatten().chain(stale) {
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+        Ok(out)
+    }
+
+    /// [`Workspace::findings`] for each id apart, from one check, and the line about text
+    /// out of date anywhere.
+    pub(crate) fn findings_each(
+        &self,
+        ids: &[&str],
+        incoming: bool,
+        incoming_rules: bool,
+    ) -> Result<(Vec<Vec<String>>, Option<String>)> {
+        use crate::diagnostic::Code;
+        let scope = scope::Scope::resolve(self, &[])?;
+        let diags = check::diagnostics(self, &scope, true, false);
+        let mut each = Vec::new();
+        for id in ids {
+            let mut out = Vec::new();
+            let Some(i) = self.project().items.iter().position(|it| it.id == *id) else {
+                each.push(out);
+                continue;
+            };
+            let it = self.item(i);
+            for d in &diags {
+                let inside = d.file == it.file && it.line <= d.line && d.line <= it.end_line;
+                if inside && (incoming_rules || d.code != Code::MissingIncomingLink) {
+                    let sev = match d.severity {
+                        crate::diagnostic::Severity::Error => "error",
+                        crate::diagnostic::Severity::Warning => "warning",
+                    };
+                    let line = format!("{sev}[{}]: {}", d.code, d.message);
+                    if !out.contains(&line) {
+                        out.push(line);
+                    }
+                }
+            }
+            if incoming {
+                let snap = self.snapshot();
+                let w = snap.world();
+                let me = ItemRef::local(i);
+                let mut from: Vec<String> = w
+                    .edges(me)
+                    .iter()
+                    .filter(|e| {
+                        !e.outgoing && crate::review::edge_word(&w, me, e) == Some("suspect")
+                    })
+                    .filter_map(|e| {
+                        let m = w.member(e.other.project)?;
+                        Some(crate::graph::key_or_short(m.project, w.item(e.other)))
+                    })
+                    .collect();
+                from.sort();
+                from.dedup();
+                let me = crate::graph::key_or_short(self.project(), it);
+                match from.as_slice() {
+                    [] => {}
+                    [one] => out.push(format!(
+                        "warning[suspect-link]: the link from {one} to {me} is suspect now \
+                         (`tyr review {one} --to {me}` once it is checked)"
+                    )),
+                    many => out.push(format!(
+                        "warning[suspect-link]: {} links to {me} are suspect now, from {} \
+                         (`tyr review --list`)",
+                        many.len(),
+                        many.join(", ")
+                    )),
+                }
+            }
+            each.push(out);
+        }
+        let stale = diags
+            .iter()
+            .filter(|d| matches!(d.code, Code::StaleRef | Code::StaleQuery | Code::StaleTable))
+            .count();
+        let stale = (stale > 0).then(|| {
+            format!(
+                "warning[stale]: {stale} reference{}, list{} or table{} out of date \
+                 (`tyr check --fix`)",
+                if stale == 1 { "" } else { "s" },
+                if stale == 1 { "" } else { "s" },
+                if stale == 1 { " is" } else { "s are" },
+            )
+        });
+        Ok((each, stale))
+    }
+
+    /// [`Workspace::findings`] read from the files as they are now, for a write through a
+    /// shared workspace (`link`, `unlink`); none when the files cannot be read again (the
+    /// write itself is done).
+    pub(crate) fn findings_after_write(&self, ids: &[&str]) -> Vec<String> {
+        let Ok(snapshot) = Snapshot::load_with(&self.start, &self.locations) else {
+            return Vec::new();
+        };
+        let fresh = Workspace {
+            start: self.start.clone(),
+            cwd: self.cwd.clone(),
+            shell: self.shell.clone(),
+            access: self.access,
+            locations: self.locations.clone(),
+            snapshot: Arc::new(snapshot),
+        };
+        fresh.findings(ids, false, true).unwrap_or_default()
+    }
+
     /// Scan the project again.
     pub fn refresh(&mut self) -> Result<()> {
         self.snapshot = Arc::new(Snapshot::load_with(&self.start, &self.locations)?);
@@ -508,6 +631,16 @@ impl ItemSummary {
             project: None,
         }
     }
+
+    /// The item's name in messages: its key, else its short id.
+    pub fn name(&self) -> String {
+        self.key.clone().unwrap_or_else(|| self.short_id.clone())
+    }
+}
+
+/// The lines of `after` that are not in `before`: what a write changed in its findings.
+pub(crate) fn new_findings(before: &[String], after: Vec<String>) -> Vec<String> {
+    after.into_iter().filter(|l| !before.contains(l)).collect()
 }
 
 /// Split `name=value`.
@@ -555,6 +688,23 @@ pub(crate) enum FieldsArg {
 enum OneOrMany {
     One(String),
     Many(Vec<String>),
+}
+
+/// A text whose first line is a Markdown heading (`### Title`): the title and the text
+/// after it, blank lines before it left out. `None` for any other text, `#hashtag` and
+/// `#!` included.
+pub(crate) fn heading_and_rest(text: &str) -> Option<(String, String)> {
+    let t = text.trim_start_matches(['\n', '\r']);
+    let (first, rest) = t.split_once('\n').unwrap_or((t, ""));
+    let first = first.trim_end_matches('\r');
+    let hashes = first.len() - first.trim_start_matches('#').len();
+    let title = first[hashes..].strip_prefix(' ')?.trim();
+    ((1..=6).contains(&hashes) && !title.is_empty()).then(|| {
+        (
+            title.to_string(),
+            rest.trim_start_matches(['\n', '\r']).to_string(),
+        )
+    })
 }
 
 /// Read a one-or-several argument as a list.

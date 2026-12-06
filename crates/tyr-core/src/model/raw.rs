@@ -60,6 +60,11 @@ pub(super) struct RawModel {
     /// source comment that does not fit is written as one record per row. 0 or absent: no
     /// wrapping, and tables are fitted to 100.
     pub(super) line_width: Option<usize>,
+    /// Whether each link carries its target's key between its tags,
+    /// `<tyr-link …>STK-1</tyr-link>`, so that files and diffs show what it points to
+    /// (default `false`). tyr writes and checks the text (`stale-link-text`); the id alone
+    /// decides the target.
+    pub(super) link_text: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

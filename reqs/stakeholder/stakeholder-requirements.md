@@ -48,7 +48,7 @@ As a developer, I need to write items in Markdown documents and in source-code c
 
 ### Consistency and coverage checks
 
-As a quality engineer, I need the tool to check every item against the model and report missing traces, counting a trace that any of several link types gives when the model says so, so that gaps are found before a release and can be gated in CI; and to see at a glance what a project holds, how far each trace reaches and which items lack one.
+As a quality engineer, I need the tool to check every item against the model and report missing traces, counting a trace that any of several link types gives when the model says so, so that gaps are found before a release and can be gated in CI; to be told of mistakes in hand-written tags, such as a misspelt attribute, and of template text left in an item, with the likely correction; and to see at a glance what a project holds, how far each trace reaches and which items lack one.
 
 ```xml tyr
 <tyr-field name="key">STK-4</tyr-field>
@@ -412,7 +412,7 @@ As a reviewer or author, I need to read a specification as the document it is, i
 
 ### Confirm links after their target changes
 
-As a safety engineer, I need each trace link to record that it was reviewed against its target as the target then was, and to be told when the target changes afterwards, so that links are reviewed again as safety standards (ISO 26262, IEC 62304, DO-178C) require. Projects that do not need this must not be affected by it.
+As a safety engineer, I need each trace link to record that it was reviewed against its target as the target then was, and to be told when the target changes afterwards, so that links are reviewed again as safety standards (ISO 26262, IEC 62304, DO-178C) require; a link the model does not allow, or one to an obsolete item, must be removed or retargeted, so I must not be asked to confirm it, nor be able to. Projects that do not need this must not be affected by it.
 
 ```xml tyr
 <tyr-field name="key">STK-32</tyr-field>
@@ -425,7 +425,7 @@ As a safety engineer, I need each trace link to record that it was reviewed agai
 
 ### An assistant does the whole job in tyr
 
-As a requirements engineer working with an AI assistant, I need the assistant to start a project, write its model, and write, reword and maintain its requirements through tyr's tools alone, without editing files by hand or falling back to the command line, with answers sized to what it asked, so that its work is checked by tyr as it goes and costs no more calls and reading than the job needs.
+As a requirements engineer working with an AI assistant, I need the assistant to start a project, write its model, and write, reword and maintain its requirements through tyr's tools alone, without editing files by hand or falling back to the command line, with answers sized to what it asked, with each write saying what tyr's check now finds in what it wrote, so that its work is checked by tyr as it goes and costs no more calls and reading than the job needs.
 
 ```xml tyr
 <tyr-field name="key">STK-33</tyr-field>

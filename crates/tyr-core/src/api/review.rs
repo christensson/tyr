@@ -57,10 +57,27 @@ pub struct ReviewLink {
     pub reviewed_version: Option<Commit>,
 }
 
+/// A link of a reviewed type left out because it is not to be reviewed: it is to be
+/// retargeted or removed.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ReviewSkip {
+    /// The item the link is written in.
+    pub item: ItemSummary,
+    #[serde(rename = "type")]
+    pub link_type: String,
+    pub target: ItemSummary,
+    /// Why: `its target is obsolete` or `the model does not allow it`.
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ReviewResult {
     /// The links that needed review: marked reviewed now, unless `list`.
     pub links: Vec<ReviewLink>,
+    /// Links that would need review but are not reviewed: their target is obsolete or the
+    /// model does not allow them (`check` reports them); left unchanged.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<ReviewSkip>,
     /// Whether the links were marked reviewed (false with `list`).
     pub reviewed: bool,
 }
@@ -111,7 +128,16 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         Some(t) => Some(ws.resolve_any(t)?),
         None => None,
     };
-    let pending = pending(ws, &items, args.link_type.as_deref(), to);
+    let (pending, skipped) = pending(ws, &items, args.link_type.as_deref(), to);
+    let skipped: Vec<ReviewSkip> = skipped
+        .into_iter()
+        .map(|(i, l, target, reason)| ReviewSkip {
+            item: ws.summary(i),
+            link_type: ws.item(i).links[l].link_type.clone(),
+            target: ws.summary_ref(target),
+            reason: reason.to_string(),
+        })
+        .collect();
     // The reviewed versions, looked up once per target and fingerprint, only when listed.
     let mut found: HashMap<(usize, String), Option<Commit>> = HashMap::new();
     let mut links = Vec::with_capacity(pending.len());
@@ -143,6 +169,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
     if args.list || pending.is_empty() {
         return Ok(ReviewResult {
             links,
+            skipped,
             reviewed: false,
         });
     }
@@ -171,6 +198,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         .collect();
     Ok(ReviewResult {
         links,
+        skipped,
         reviewed: true,
     })
 }
@@ -197,19 +225,24 @@ fn items(ws: &Workspace, args: &[String]) -> Result<Vec<usize>> {
     Ok((0..n).filter(|&i| keep[i]).collect())
 }
 
+/// A link left out of review: item, link index, target, why.
+type Skipped = (usize, usize, ItemRef, &'static str);
+
 /// The links of `items` that need review, in item and then link order. Links from
 /// obsolete items, dangling links and links of types that are not reviewed are left out,
-/// as `check` leaves them out.
+/// as `check` leaves them out; links that would need review but are not reviewable
+/// (`review::not_reviewable`) come second, with the reason.
 fn pending(
     ws: &Workspace,
     items: &[usize],
     link_type: Option<&str>,
     to: Option<ItemRef>,
-) -> Vec<Pending> {
+) -> (Vec<Pending>, Vec<Skipped>) {
     let snap = ws.snapshot();
     let w = snap.world();
     let model = &ws.project().model;
     let mut out = Vec::new();
+    let mut skipped = Vec::new();
     for &i in items {
         let it = ws.item(i);
         if it.obsolete {
@@ -231,7 +264,12 @@ fn pending(
                 continue;
             };
             let state = link_review(model, link, w.item(e.other), &m.project.model);
-            if let Some(state @ (LinkReview::Suspect | LinkReview::Unreviewed)) = state {
+            if let Some(LinkReview::Suspect | LinkReview::Unreviewed) = state
+                && let Some(reason) =
+                    crate::review::not_reviewable(ws.project(), it, link, w.item(e.other))
+            {
+                skipped.push((i, e.link, e.other, reason));
+            } else if let Some(state @ (LinkReview::Suspect | LinkReview::Unreviewed)) = state {
                 out.push(Pending {
                     item: i,
                     link: e.link,
@@ -241,5 +279,5 @@ fn pending(
             }
         }
     }
-    out
+    (out, skipped)
 }
