@@ -627,7 +627,7 @@ new item's missing incoming link is left out: the item that links to it may come
 |---|---|
 | `tyr model [--schema\|--raw]` | Print the model as tyr understands it, with `--schema` the JSON Schema of `tyr-model.yaml`, or with `--raw` the file as written. `--replace OLD --with NEW`, `--from FILE\|-` (a JSON list of such replacements) or `--content TEXT\|-` change the file, written only when the result is a valid model (`--check` validates without writing). |
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
-| `tyr mcp [--readonly\|--write-externals]` | Serve tyr's commands as MCP tools on stdin/stdout. See [MCP server](#mcp-server). |
+| `tyr mcp [--readonly \| [--write-externals] [--files]]` | Serve tyr's commands as MCP tools on stdin/stdout. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
 
 **Paths.** `list`, `show`, `doc`, `info`, `coverage`, `check`, `review`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
@@ -1061,6 +1061,15 @@ model (ADR 0013). An external is read-only from here unless the server is starte
 and the write tools change it. `tyr_list {project}` keeps its own meaning: that project's
 items seen from here, so its queries see the links this project writes into them.
 
+**File mode.** For an assistant with its own file tools, `tyr mcp --files` recommends
+editing the files instead (ADR 0017): its text answers give each item of the project as
+`file:line-end`, the lines of its tags, relative to the project root the instructions
+name, and they say to edit those lines, then call
+`tyr_assign_ids` (new ids, links and references written by key, the text tyr writes) and
+`tyr_check`. The tools stay offered; `tyr_review` still confirms links, `tyr_edit_model`
+writes the model. The guide's section "Editing files by hand" describes the format. Every
+item in JSON answers carries `end_line`, in every mode.
+
 Every call rescans the project; write tools refuse paths outside the project root. A
 failed call is a tool error whose structured content is `{"error": {"kind": "not-found", "message": "..."}}`.
 
@@ -1070,6 +1079,7 @@ For Claude Code:
 claude mcp add tyr -- tyr -C /path/to/project mcp
 claude mcp add tyr-ro -- tyr -C /path/to/project mcp --readonly
 claude mcp add tyr -- tyr -C /path/to/product mcp --write-externals   # and its libraries
+claude mcp add tyr -- tyr -C /path/to/project mcp --files             # edit files, tyr checks
 ```
 
 ## Your configuration: `tyr-config.yml`

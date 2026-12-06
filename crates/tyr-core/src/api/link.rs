@@ -233,15 +233,22 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
             },
         )?;
     }
-    let findings = if exists || args.quiet {
-        Vec::new()
-    } else {
-        super::new_findings(&before, ws.findings_after_write(&ids))
+    // The files as written: lines moved, and what the check finds now.
+    let fresh = if exists { None } else { ws.after_write() };
+    let findings = match &fresh {
+        Some(now) if !args.quiet => {
+            super::new_findings(&before, now.findings(&ids, false, true).unwrap_or_default())
+        }
+        _ => Vec::new(),
     };
+    let now = fresh.as_ref().unwrap_or(ws);
+    let to_now = (to.item.is_local())
+        .then(|| now.summary_of(&to.id))
+        .flatten();
     Ok(LinkResult {
-        from: ws.summary(f),
+        from: now.summary_of(&from.id).unwrap_or_else(|| ws.summary(f)),
         link_types: vec![lt],
-        to: ws.summary_ref(to.item),
+        to: to_now.unwrap_or_else(|| ws.summary_ref(to.item)),
         changed: !exists,
         reviewed: born_reviewed,
         unreviewed: born_unreviewed,
@@ -279,6 +286,7 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
                         title: "(missing item)".into(),
                         file: String::new(),
                         line: 0,
+                        end_line: 0,
                         obsolete: false,
                         project: l.project.clone(),
                     },
@@ -330,13 +338,24 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         args.link_type.as_deref(),
         &to_id,
     )?;
-    let findings = if removed.is_empty() || args.quiet {
-        Vec::new()
+    let fresh = if removed.is_empty() {
+        None
     } else {
-        super::new_findings(&before, ws.findings_after_write(&ids))
+        ws.after_write()
     };
+    let findings = match &fresh {
+        Some(now) if !args.quiet => {
+            super::new_findings(&before, now.findings(&ids, false, true).unwrap_or_default())
+        }
+        _ => Vec::new(),
+    };
+    let now = fresh.as_ref().unwrap_or(ws);
+    let to_summary = (to_summary.project.is_none() && to_summary.line > 0)
+        .then(|| now.summary_of(&to_id))
+        .flatten()
+        .unwrap_or(to_summary);
     Ok(LinkResult {
-        from: ws.summary(f),
+        from: now.summary_of(&from.id).unwrap_or_else(|| ws.summary(f)),
         changed: !removed.is_empty(),
         link_types: removed,
         to: to_summary,

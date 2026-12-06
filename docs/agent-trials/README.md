@@ -13,6 +13,8 @@ sizes and every departure from the MCP. The examples `examples/tractor` and
   two review rounds, refine into one and then two system requirements, suspect links
   after an upstream change and a library amendment, deliberate mistakes, own tasks.
   D works through the MCP; E edits the files and uses the command line (no MCP server).
+- `brief-f.md`: the same cycle with the MCP server in file mode (`tyr mcp --files`, ADR
+  0017): the session edits the files and uses the tools to read, check and fix.
 
 ```sh
 cargo build --release
@@ -20,7 +22,7 @@ docs/agent-trials/run.sh /tmp/trial a b c
 python3 docs/agent-trials/measure.py /tmp/trial/logs/{a,b,c}.jsonl
 # D and E start from the examples, not from C. To run them at the same time, give each
 # its own WORKDIR (both copy bin/tyr there).
-docs/agent-trials/run.sh /tmp/trial d e
+docs/agent-trials/run.sh /tmp/trial d e f
 ```
 
 ## Results

@@ -5,6 +5,7 @@
 //! made outside the server. With `--readonly` the workspace is read-only and only read
 //! tools are listed.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -36,13 +37,16 @@ pub struct TyrServer {
     access: Access,
     /// The opened project's externals may be written (`--write-externals`, ADR 0013).
     write_externals: bool,
+    /// File mode (`--files`, ADR 0017): the assistant edits the files with its own tools;
+    /// text results give each item as `file:line-end`.
+    files: bool,
 }
 
 /// The `project` argument the server adds to every tool when there are externals.
 const PROJECT_ARG: &str = "Run in this project instead: the id of one of the opened project's externals (or the id's last part), as tyr_projects lists them. The operation then uses that project's model and paths, as if the server ran there.";
 
 impl TyrServer {
-    pub fn new(dir: &Path, readonly: bool, write_externals: bool) -> TyrServer {
+    pub fn new(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> TyrServer {
         TyrServer {
             dir: dir.to_path_buf(),
             access: if readonly {
@@ -51,6 +55,35 @@ impl TyrServer {
                 Access::ReadWrite
             },
             write_externals,
+            files,
+        }
+    }
+
+    /// The server's instructions, for its mode and project.
+    fn instructions(&self) -> String {
+        let base =
+            if self.files {
+                let root = std::fs::canonicalize(&self.dir).unwrap_or_else(|_| self.dir.clone());
+                let root = root.display().to_string();
+                let root = root.strip_prefix(r"\\?\").unwrap_or(&root);
+                (INSTRUCTIONS.replacen(THROUGH_TOOLS, &FILE_MODE.replace("{root}", root), 1))
+                    .replacen(WRITE_TOOLS, FILE_WRITES, 1)
+            } else {
+                INSTRUCTIONS.to_string()
+            };
+        if self.access == Access::ReadOnly {
+            format!("{base} This server is read-only: only the read tools are offered.")
+        } else if Model::discover(&self.dir).is_err() {
+            format!("{base} {NO_PROJECT}")
+        } else if self.has_externals() {
+            let write = if self.write_externals {
+                "This server was started with --write-externals: it writes there too."
+            } else {
+                "This server was not started with --write-externals: the externals are read-only here."
+            };
+            format!("{base} {EXTERNALS} {write}")
+        } else {
+            base
         }
     }
 
@@ -152,7 +185,7 @@ impl TyrServer {
             ));
         }
         let out = op.run_in(&dir, access, crate::config::locations(), args)?;
-        let (mut value, text) = (out.to_json(), for_tools(&text(&out)));
+        let (mut value, mut text) = (out.to_json(), for_tools(&text(&out)));
         tools_in_json(&mut value);
         let size = value.to_string().len().max(text.len());
         if size > MAX_RESULT && op.kind == Kind::Read {
@@ -163,8 +196,76 @@ impl TyrServer {
                 MAX_RESULT / 1000
             ));
         }
+        if self.files {
+            text = with_ranges(&text, &value);
+        }
         Ok((value, text))
     }
+}
+
+/// `text` with each item's place `file:line` written as `file:line-end`, the lines to read
+/// and edit, from the items (`file`, `line`, `end_line`) of the result `value`; items of
+/// another project (with `project`) are left as they are: their files are not this
+/// project's, and file mode does not edit them.
+fn with_ranges(text: &str, value: &Value) -> String {
+    fn places(v: &Value, out: &mut HashMap<(String, u64), u64>) {
+        match v {
+            Value::Object(m) => {
+                let external = m.get("project").is_some_and(|p| !p.is_null());
+                if let (Some(f), Some(l), Some(e)) = (
+                    m.get("file").and_then(Value::as_str),
+                    m.get("line").and_then(Value::as_u64),
+                    m.get("end_line").and_then(Value::as_u64),
+                ) && e >= l
+                    && l > 0
+                    && !f.is_empty()
+                    && !external
+                {
+                    out.insert((f.to_string(), l), e);
+                }
+                m.values().for_each(|v| places(v, out));
+            }
+            Value::Array(a) => a.iter().for_each(|v| places(v, out)),
+            _ => {}
+        }
+    }
+    let mut ends = HashMap::new();
+    places(value, &mut ends);
+    if ends.is_empty() {
+        return text.to_string();
+    }
+    // One pass: at each `:` followed by digits, the path is the run of characters before
+    // it up to a space or a delimiter.
+    let delimiter = |c: char| c.is_whitespace() || "`'\"()[]<>,;".contains(c);
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut done = 0;
+    for (i, _) in text.match_indices(':') {
+        let digits = text[i + 1..].bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 || i < done {
+            continue;
+        }
+        let end = i + 1 + digits;
+        // Not a range already, nor followed by a column, nor part of a longer word.
+        let after = &text[end..];
+        let column = after.starts_with(':') && after[1..].starts_with(|c: char| c.is_ascii_digit());
+        if column || after.starts_with(|c: char| c == '-' || c.is_alphanumeric()) {
+            continue;
+        }
+        let start = (text[..i].char_indices().rev())
+            .find(|&(_, c)| delimiter(c))
+            .map_or(0, |(p, c)| p + c.len_utf8());
+        let (file, line) = (&text[start..i], &text[i + 1..end]);
+        let Ok(line) = line.parse::<u64>() else {
+            continue;
+        };
+        if let Some(e) = ends.get(&(file.to_string(), line)) {
+            out.push_str(&text[done..end]);
+            out.push_str(&format!("-{e}"));
+            done = end;
+        }
+    }
+    out.push_str(&text[done..]);
+    out
 }
 
 /// Messages are written for the command line; over MCP, a command in backticks
@@ -319,6 +420,19 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 - Items of another project (a regulations library, say) are read with tyr_list {project}; in its query, linked_from(\"complies_with\") counts the links this project writes to them.
 - The prompt tyr-guide (or `tyr guide` on the command line) holds a longer guide: choosing types and fields, phrasing requirements, coverage queries.";
 
+/// The opening of the instructions in file mode, instead of "Everything is written through
+/// these tools".
+const FILE_MODE: &str = "This server runs in file mode: edit the items' files with your own file tools. Text answers give each item of this project as `file:line-end`, relative to the project root {root}: the lines of its tags (in Markdown the ```xml tyr fences lie just outside): read those lines, edit them, then call tyr_assign_ids, which gives new items their ids, turns links and references written by key into ids and rewrites what tyr writes, and tyr_check. The prompt tyr-guide describes the file format (section \"Editing files by hand\"). Use the tools where tyr is needed: tyr_review to confirm a link after reading both items (never write `reviewed=` yourself), tyr_edit_model for the model, and tyr_create when you want the next free key (`key: PREFIX-#`).";
+
+/// The writing part of the order of work, which file mode replaces with [`FILE_WRITES`].
+const WRITE_TOOLS: &str = "write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; create, set, link and unlink answer with `findings`, what the write changed in the check (fix those); tyr_check once at the end.";
+
+/// The order of work's writing part in file mode.
+const FILE_WRITES: &str = "edit the files, then tyr_assign_ids and tyr_check after each change, and fix what it reports; the write tools answer with `findings`, what the write changed in the check (fix those).";
+
+/// The sentence of the instructions that file mode replaces.
+const THROUGH_TOOLS: &str = "Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).";
+
 /// Added to the instructions where the project has externals.
 const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals.";
 
@@ -338,20 +452,7 @@ impl ServerHandler for TyrServer {
                 .build(),
         )
         .with_server_info(Implementation::new("tyr", env!("CARGO_PKG_VERSION")))
-        .with_instructions(if self.access == Access::ReadOnly {
-            format!("{INSTRUCTIONS} This server is read-only: only the read tools are offered.")
-        } else if Model::discover(&self.dir).is_err() {
-            format!("{INSTRUCTIONS} {NO_PROJECT}")
-        } else if self.has_externals() {
-            let write = if self.write_externals {
-                "This server was started with --write-externals: it writes there too."
-            } else {
-                "This server was not started with --write-externals: the externals are read-only here."
-            };
-            format!("{INSTRUCTIONS} {EXTERNALS} {write}")
-        } else {
-            INSTRUCTIONS.to_string()
-        })
+        .with_instructions(self.instructions())
     }
 
     /// The guide for assistants (`tyr guide`), as a prompt: it costs nothing until a client
@@ -430,7 +531,7 @@ impl ServerHandler for TyrServer {
     }
 }
 
-pub fn run(dir: &Path, readonly: bool, write_externals: bool) -> Result<()> {
+pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Result<()> {
     // Without a project the server still starts, so that an assistant can create one with
     // tyr_init; a read-only server could do nothing there, so it fails early instead.
     let mode = if readonly { "read-only" } else { "read-write" };
@@ -450,7 +551,7 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool) -> Result<()> {
         .build()
         .context("cannot start the async runtime")?;
     rt.block_on(async {
-        let service = TyrServer::new(dir, readonly, write_externals)
+        let service = TyrServer::new(dir, readonly, write_externals, files)
             .serve(rmcp::transport::stdio())
             .await
             .context("MCP initialisation failed")?;
@@ -461,6 +562,40 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// <tyr-item id="c7a17227-a1df-4b0e-a0a7-c89627f8a3bc" type="unittest">
+    /// The sentences file mode replaces are in the instructions, and its text names the root.
+    /// <tyr-link type="verifies" target="4936565d-16c7-4fe8-87a7-608f961f8deb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn file_mode_replaces_a_sentence() {
+        assert!(super::INSTRUCTIONS.contains(super::THROUGH_TOOLS));
+        assert!(super::INSTRUCTIONS.contains(super::WRITE_TOOLS));
+        assert!(super::FILE_MODE.contains("{root}"));
+    }
+
+    /// <tyr-item id="53d4d2fa-bac3-4d0e-ba9b-a7fe0adc8d4f" type="unittest">
+    /// An item's place in a text result becomes `file:line-end`, a one-line item's too,
+    /// only where it stands alone (not inside a longer path or number, not before a column,
+    /// not twice), and not for an item of another project.
+    /// <tyr-link type="verifies" target="4936565d-16c7-4fe8-87a7-608f961f8deb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn ranges_in_text() {
+        let v = serde_json::json!({"items": [
+            {"file": "a.md", "line": 3, "end_line": 9},
+            {"file": "b/a.md", "line": 3, "end_line": 4},
+            {"file": "c.rs", "line": 7, "end_line": 7},
+            {"file": "x.md", "line": 2, "end_line": 5, "project": "acme/regs"}
+        ]});
+        assert_eq!(
+            super::with_ranges(
+                "a.md:3 b/a.md:3 a.md:30 xa.md:3 a.md:3-9 (a.md:3) a.md:3:1 c.rs:7. x.md:2 é a.md:3",
+                &v
+            ),
+            "a.md:3-9 b/a.md:3-4 a.md:30 xa.md:3 a.md:3-9 (a.md:3-9) a.md:3:1 c.rs:7-7. x.md:2 é a.md:3-9"
+        );
+    }
+
     #[test]
     fn hints_name_tools() {
         assert_eq!(

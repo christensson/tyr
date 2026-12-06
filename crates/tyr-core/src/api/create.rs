@@ -79,6 +79,9 @@ pub struct CreateResult {
     /// Project-relative file, or `None` when the item was only rendered (no file given).
     pub file: Option<String>,
     pub line: Option<usize>,
+    /// The item's last line (its closing tag), once written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<usize>,
     /// The item text, when it was rendered without writing a file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -384,6 +387,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 findings: Vec::new(),
                 file: None,
                 line: None,
+                end_line: None,
                 text: Some(text),
                 assigned,
             })
@@ -428,6 +432,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 findings: Vec::new(),
                 file: Some(model.rel_path(&p)),
                 line: Some(line),
+                end_line: None,
                 text: None,
                 assigned,
             })
@@ -497,6 +502,7 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
         .any(|d| d.code == crate::diagnostic::Code::LongTag && inside(ws, i, d));
     let mut i = i;
     r.line = Some(ws.item(i).line);
+    r.end_line = Some(ws.item(i).end_line);
     if long {
         let path = ws.item(i).path.clone();
         crate::edit::wrap_long_tags(&ws.project().model, &path)?;
@@ -506,6 +512,7 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
         };
         i = j;
         r.line = Some(ws.item(i).line);
+        r.end_line = Some(ws.item(i).end_line);
     }
     Ok(())
 }

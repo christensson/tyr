@@ -98,3 +98,17 @@ When the opened project has externals, or there is no model yet, every MCP tool 
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4936565d-16c7-4fe8-87a7-608f961f8deb" type="sw-req" status="implemented">
+```
+
+### File mode
+
+With `--files`, `tyr mcp` shall tell the assistant in its instructions to edit the items' files with its own tools and then call `tyr_assign_ids` and `tyr_check`, keeping the tools for what needs tyr (fingerprints, the model, the next free key), naming the project root the files' paths are relative to, and shall write the place of each item of the project in its text results as `file:line-end`, the lines of its tags, wherever the result gives the item's `end_line`; an item of another project keeps `file:line`. Every item summary and the result of `create` shall give the item's `end_line` in JSON, with and without `--files`, as the files hold it after the write. `--files` shall be refused with `--readonly`.
+
+```xml tyr
+<tyr-field name="key">SW-MCP-8</tyr-field>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```

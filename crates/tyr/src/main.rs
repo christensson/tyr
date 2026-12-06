@@ -237,8 +237,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Mcp(McpCli {
             readonly,
             write_externals,
+            files,
         }) => {
-            crate::mcp::run(&dir, readonly, write_externals)?;
+            crate::mcp::run(&dir, readonly, write_externals, files)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(feature = "mcp"))]

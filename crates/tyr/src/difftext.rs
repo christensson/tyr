@@ -678,6 +678,7 @@ mod tests {
             title: "A title long enough to be cut on a narrow terminal".into(),
             file: "a.md".into(),
             line: 3,
+            end_line: 5,
             obsolete: false,
             project: Some("acme/x".into()),
         };
@@ -711,6 +712,7 @@ mod tests {
                 title: "Title".into(),
                 file: "a.md".into(),
                 line: 3,
+                end_line: 5,
                 obsolete: false,
                 project: None,
             },

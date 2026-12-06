@@ -933,6 +933,12 @@ pub struct McpCli {
     /// its own model; without it they are read-only from here.
     #[arg(long)]
     pub write_externals: bool,
+    /// File mode: the assistant edits the items' files with its own tools; text results
+    /// give each item of the project as file:line-end, and the instructions say to run
+    /// tyr_assign_ids afterwards (ids, links and references written by key, the text tyr
+    /// writes) and tyr_check. The write tools stay.
+    #[arg(long, conflicts_with = "readonly")]
+    pub files: bool,
 }
 
 #[derive(Args, Debug)]

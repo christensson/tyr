@@ -425,7 +425,7 @@ As a safety engineer, I need each trace link to record that it was reviewed agai
 
 ### An assistant does the whole job in tyr
 
-As a requirements engineer working with an AI assistant, I need the assistant to start a project, write its model, and write, reword and maintain its requirements through tyr's tools alone, without editing files by hand or falling back to the command line, with answers sized to what it asked, with each write saying what tyr's check now finds in what it wrote, so that its work is checked by tyr as it goes and costs no more calls and reading than the job needs.
+As a requirements engineer working with an AI assistant, I need the assistant to start a project, write its model, and write, reword and maintain its requirements through tyr's tools alone, without editing files by hand or falling back to the command line, with answers sized to what it asked, with each write saying what tyr's check now finds in what it wrote, so that its work is checked by tyr as it goes and costs no more calls and reading than the job needs. Where the assistant can edit files itself, I need it to be able to do so instead, told exactly where each item is and with tyr settling ids, links and what tyr writes afterwards, so that it uses whichever way costs less.
 
 ```xml tyr
 <tyr-field name="key">STK-33</tyr-field>

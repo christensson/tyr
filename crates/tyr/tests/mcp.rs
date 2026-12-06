@@ -1142,3 +1142,101 @@ fn references_written_over_mcp() {
         "{text}"
     );
 }
+
+/// <tyr-item id="cbe83e44-3f16-42de-bbf3-fe91db99274d" type="integrationtest">
+/// With `--files` the instructions tell the assistant to edit the files itself, relative
+/// to the project root, and settle them with `tyr_assign_ids`; text results of show, list
+/// and create give each item of the project as `file:line-end` (its `end_line` is in JSON
+/// either way), an external item keeps `file:line`; an item written by hand with a link by
+/// key is settled by `tyr_assign_ids`, and `--files` is refused with `--readonly`.
+/// <tyr-link type="verifies" target="4936565d-16c7-4fe8-87a7-608f961f8deb"></tyr-link>
+/// </tyr-item>
+#[test]
+fn file_mode() {
+    let d = example();
+    let p = d.path();
+    let mut plain = Client::start(p, false);
+    let r = plain.call("tyr_show", json!({"item": "SW-BRK-1"}));
+    let item = &r["structuredContent"];
+    let (line, end) = (
+        item["line"].as_u64().unwrap(),
+        item["end_line"].as_u64().unwrap(),
+    );
+    assert!(end > line, "{r}");
+    let place = format!("requirements/software/brake-sw.md:{line}");
+    let text = r["content"][0]["text"].as_str().unwrap().to_string();
+    assert!(
+        text.contains(&place) && !text.contains(&format!("{place}-")),
+        "{text}"
+    );
+
+    let mut c = Client::start_with(p, &["--files"]);
+    let how = c.info["instructions"].as_str().unwrap().to_string();
+    assert!(
+        how.contains("file mode")
+            && how.contains("tyr_assign_ids")
+            && how.contains(&format!("relative to the project root {}", p.display()))
+            && !how.contains("never by hand")
+            && !how.contains("write with tyr_create"),
+        "{how}"
+    );
+    let r = c.call("tyr_show", json!({"item": "SW-BRK-1"}));
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains(&format!("{place}-{end}")), "{text}");
+    let r = c.call("tyr_list", json!({"query": "type == \"sw_req\""}));
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains(&format!("{place}-{end}")), "{text}");
+    // An external item's file is not the project's: no range.
+    let r = c.call("tyr_show", json!({"item": "CUS-BRK-1"}));
+    let text = r["content"][0]["text"].as_str().unwrap();
+    let ext = format!(
+        "requirements/customer.md:{}",
+        r["structuredContent"]["line"].as_u64().unwrap()
+    );
+    assert!(
+        text.contains(&ext) && !text.contains(&format!("{ext}-")),
+        "{text}"
+    );
+    // A created item's range.
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "sw_req", "file": "requirements/software/brake-sw.md", "title": "Made",
+               "text": "The brake software shall make it.", "fields": {"key": "SW-BRK-#", "asil": "B"}}),
+    );
+    let made = &r["structuredContent"];
+    let range = format!(
+        "requirements/software/brake-sw.md:{}-{}",
+        made["line"].as_u64().unwrap(),
+        made["end_line"].as_u64().unwrap()
+    );
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains(&range), "{text}\n{r}");
+    c.call("tyr_delete", json!({"items": [made["id"]]}));
+
+    // An item written by hand, its link by key: settled by tyr_assign_ids.
+    let f = p.join("requirements/software/brake-sw.md");
+    let mut doc = std::fs::read_to_string(&f).unwrap();
+    doc.push_str(concat!(
+        "\n```xml tyr\n<tyr-item type=\"sw_req\" asil=\"B\">\n```\n\n### Hand written\n\n",
+        "The brake software shall log each brake request.\n\n```xml tyr\n",
+        "<tyr-field name=\"key\">SW-BRK-9</tyr-field>\n",
+        "<tyr-link type=\"refines\" target=\"SYS-BRK-1\"/>\n</tyr-item>\n```\n"
+    ));
+    std::fs::write(&f, doc).unwrap();
+    let r = c.call("tyr_assign_ids", json!({}));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call("tyr_check", json!({}));
+    // Only what the new item still lacks: a test, and a review of its link.
+    let codes: Vec<&str> = r["structuredContent"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["missing-incoming-link", "unreviewed-link"], "{r}");
+    let r = c.call("tyr_trace", json!({"item": "SW-BRK-9"}));
+    assert!(r.to_string().contains("SYS-BRK-1"), "{r}");
+
+    let r = tyr(p, &["mcp", "--files", "--readonly"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+}

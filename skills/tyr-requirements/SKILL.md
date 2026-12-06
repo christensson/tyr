@@ -178,12 +178,34 @@ The controller shall command the actuator within 10 ms of a pedal press.
   lines without a fence (`/// <tyr-item …>` … `/// </tyr-item>`), paired in `///` and `/**`
   comments: `<tyr-link …></tyr-link>`.
 - Fields are attributes of `<tyr-item>` (`asil="D"`) or `<tyr-field name="…">value</tyr-field>`;
-  `obsolete="true"` retires an item. The first heading (or line) is the title.
-- Then run `tyr check --fix`. It gives a new item its `id`, turns a link `target` written by
+  `obsolete="true"` retires an item. The first heading (or line) is the title. A field
+  with `multiple: true` holds its values separated by commas: `market="eu, uk"`.
+- Where to edit: `tyr show KEY` (`tyr_show`) gives the item's place. An MCP server started
+  with `--files` gives it as `file:line-end`, the lines from the opening to the closing
+  tag; in Markdown the ```` ```xml tyr ```` fences lie just outside them. Read those lines,
+  edit them, and keep the tags' order: the opening tag, the text, then fields, links and
+  the closing tag.
+- A new item goes in a file its type allows (the model's `files` and `paths` for it).
+- Then run `tyr check --fix` (`tyr_assign_ids` over MCP). It gives a new item its `id`, turns a link `target` written by
   key, unique field value or short id into the target's id (adding `project="…"` for another
   project's item), writes what references, lists and tables show, and with `link_text: true`
   each link's target key between its tags. Never write an id or a `reviewed="sha256:…"`
   yourself: a fingerprint is written by `tyr review` after someone read both items.
 - To mention an item in text, write `<tyr-ref target="SW-BRK-1"/>`; `--fix` writes its id
   and its key between the tags.
+- A list or a table: write the tags with references or a query and nothing between them
+  but those; `--fix` writes what they show (never write that part yourself):
+
+  ```
+  <tyr-list>
+  <tyr-ref target="SW-BRK-1"/>
+  <tyr-ref target="SW-BRK-2"/>
+  </tyr-list>
+
+  <tyr-table columns="key, title, status">
+  <tyr-query q='type == "sw_req"' sort="key"/>
+  </tyr-table>
+  ```
+
+  In Markdown they stand in the prose, not in a fence: tyr writes their rows as Markdown.
 - `tyr check` afterwards: its messages name the line and the command that fixes each problem.

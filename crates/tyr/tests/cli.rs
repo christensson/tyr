@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// <tyr-item id="066103ba-9924-42ab-860a-e8af9da76e55" type="integrationtest">
 /// `check`, `info` and `coverage` on the example project, as text and JSON: `info` names
@@ -6769,7 +6769,9 @@ fn queries_in_lists() {
     assert!(tyr(p, &["check"]).stdout.contains("0 warnings"));
 
     // The text is not in the fingerprint, the query is.
-    let suspect = |p: &std::path::Path| tyr(p, &["review", "--list", "--format", "json"]).json();
+    let suspect = |p: &std::path::Path| {
+        without_end_lines(tyr(p, &["review", "--list", "--format", "json"]).json())
+    };
     let unchanged = suspect(p);
     let host = "requirements/software/brake-sw.md";
     let text = read(p, host).replacen(
@@ -7278,7 +7280,9 @@ fn tables_in_documents() {
     let p = d.path();
     let f = "requirements/overview.md";
     let src = "src/lib.rs";
-    let suspect = |p: &std::path::Path| tyr(p, &["review", "--list", "--format", "json"]).json();
+    let suspect = |p: &std::path::Path| {
+        without_end_lines(tyr(p, &["review", "--list", "--format", "json"]).json())
+    };
     let unchanged = suspect(p);
     write_file(
         p,
@@ -8412,4 +8416,23 @@ fn link_unreviewed() {
         r.get("unreviewed").is_none() && r.get("reviewed").is_none(),
         "{r}"
     );
+}
+
+/// `j` without the items' `end_line`, which text written inside an item moves.
+fn without_end_lines(mut j: Value) -> Value {
+    match &mut j {
+        Value::Object(m) => {
+            m.remove("end_line");
+            for v in m.values_mut() {
+                *v = without_end_lines(v.take());
+            }
+        }
+        Value::Array(a) => {
+            for v in a.iter_mut() {
+                *v = without_end_lines(v.take());
+            }
+        }
+        _ => {}
+    }
+    j
 }

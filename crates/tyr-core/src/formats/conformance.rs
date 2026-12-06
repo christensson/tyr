@@ -366,7 +366,9 @@ fn wrapped_tags_in_every_format() {
                 "{what}: {wrapped}"
             );
             let mut again = op(dir, "list", json!({"full": true})).unwrap();
+            // Wrapping moves the closing tag, nothing else.
             again["items"][0]["line"] = listed["items"][0]["line"].clone();
+            again["items"][0]["end_line"] = listed["items"][0]["end_line"].clone();
             assert_eq!(again["items"], listed["items"], "{what}");
 
             // `create` writes the same layout as the fix.

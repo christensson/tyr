@@ -415,22 +415,24 @@ impl Workspace {
         Ok((each, stale))
     }
 
-    /// [`Workspace::findings`] read from the files as they are now, for a write through a
-    /// shared workspace (`link`, `unlink`); none when the files cannot be read again (the
-    /// write itself is done).
-    pub(crate) fn findings_after_write(&self, ids: &[&str]) -> Vec<String> {
-        let Ok(snapshot) = Snapshot::load_with(&self.start, &self.locations) else {
-            return Vec::new();
-        };
-        let fresh = Workspace {
+    /// This workspace read from the files as they are now, after a write through a shared
+    /// workspace; `None` when the files cannot be read again.
+    pub(crate) fn after_write(&self) -> Option<Workspace> {
+        let snapshot = Snapshot::load_with(&self.start, &self.locations).ok()?;
+        Some(Workspace {
             start: self.start.clone(),
             cwd: self.cwd.clone(),
             shell: self.shell.clone(),
             access: self.access,
             locations: self.locations.clone(),
             snapshot: Arc::new(snapshot),
-        };
-        fresh.findings(ids, false, true).unwrap_or_default()
+        })
+    }
+
+    /// The summary of this project's item `id`.
+    pub(crate) fn summary_of(&self, id: &str) -> Option<ItemSummary> {
+        let i = self.project().items.iter().position(|it| it.id == id)?;
+        Some(self.summary(i))
     }
 
     /// Scan the project again.
@@ -608,6 +610,11 @@ pub struct ItemSummary {
     pub title: String,
     pub file: String,
     pub line: usize,
+    /// The line of its closing tag (or of its last text when it has none): the item is
+    /// `file:line-end_line`, the ```` ```xml tyr ```` fence lines of a Markdown item just
+    /// outside. 0 where the item is not in a file (an old version).
+    #[serde(default)]
+    pub end_line: usize,
     /// Retired (`obsolete="true"`); omitted when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub obsolete: bool,
@@ -627,6 +634,7 @@ impl ItemSummary {
             title: it.title.clone(),
             file: it.file.clone(),
             line: it.line,
+            end_line: it.end_line,
             obsolete: it.obsolete,
             project: None,
         }
