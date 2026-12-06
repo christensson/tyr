@@ -39,6 +39,28 @@ pub struct FileType {
     /// The longest line an opening tag may have (in chars, the whole line including any
     /// comment marker); a longer one is wrapped one attribute per line. `None`: never wrap.
     pub line_width: Option<usize>,
+    /// Markdown only: how rendered Markdown names heading anchors, for links that
+    /// references write to items in these files.
+    pub anchors: AnchorStyle,
+}
+
+/// How a Markdown renderer turns a heading into its anchor (`anchors:` of a file type).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AnchorStyle {
+    /// GitHub's: lower case, punctuation dropped, each space a `-`.
+    #[default]
+    Github,
+    /// GitLab's: as GitHub's, with runs of `-` made one.
+    Gitlab,
+}
+
+impl AnchorStyle {
+    pub fn name(self) -> &'static str {
+        match self {
+            AnchorStyle::Github => "github",
+            AnchorStyle::Gitlab => "gitlab",
+        }
+    }
 }
 
 /// Where an item's title comes from, when the model says (`title:` of a file or item type).
@@ -1507,6 +1529,37 @@ items:
         assert!(m.describe().contains("line width 100"), "{}", m.describe());
         let bad = "files:\n  - {name: cpp, line_width: 20}\nitems:\n  - name: a\n";
         assert!(load(bad).unwrap_err().to_string().contains("too small"));
+    }
+
+    /// <tyr-item id="384fa3da-044a-446e-9bb0-baf82012a1e4" type="unittest">
+    /// `anchors` on a Markdown file type: github by default, gitlab when set, shown, and
+    /// refused on other file types or with another value.
+    /// <tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"/>
+    /// </tyr-item>
+    #[test]
+    fn anchors_setting() {
+        let m = load("items:\n  - name: a\n").unwrap();
+        assert_eq!(
+            m.file_type("markdown").unwrap().anchors,
+            AnchorStyle::Github
+        );
+        let m =
+            load("files:\n  - {name: markdown, anchors: gitlab}\nitems:\n  - name: a\n").unwrap();
+        assert_eq!(
+            m.file_type("markdown").unwrap().anchors,
+            AnchorStyle::Gitlab
+        );
+        assert_eq!(m.to_json()["files"][0]["anchors"], "gitlab");
+        assert!(m.describe().contains("gitlab anchors"), "{}", m.describe());
+        let err = |t: &str| load(t).unwrap_err().to_string();
+        assert!(
+            err("files:\n  - {name: py, anchors: github}\nitems:\n  - name: a\n")
+                .contains("only applies to markdown")
+        );
+        assert!(
+            err("files:\n  - {name: markdown, anchors: x}\nitems:\n  - name: a\n")
+                .contains("expected github or gitlab")
+        );
     }
 
     /// <tyr-item id="c7e1a9d3-4b6f-4e28-9a05-2d8f3b7c1e94" type="unittest">

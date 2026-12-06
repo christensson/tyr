@@ -172,6 +172,36 @@ impl Text for StatsResult {
                 " ".repeat(w - t.len())
             ));
         }
+        if let Some(r) = &self.refs {
+            let mut problems = Vec::new();
+            if r.stale > 0 {
+                problems.push(s.warn(&format!("{} stale", r.stale)));
+            }
+            if r.dangling > 0 {
+                problems.push(s.err(&format!("{} dangling", r.dangling)));
+            }
+            let problems = if problems.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", problems.join(", "))
+            };
+            out.push_str(&format!(
+                "{} {}{problems}, to {}\n",
+                s.bold("References"),
+                r.total,
+                count_of(r.items_referred_to, "item")
+            ));
+            let rows = [
+                ("in items", r.in_items),
+                ("outside items", r.outside_items),
+                ("lists", r.lists),
+                ("documents without items", r.documents_without_items),
+            ];
+            let w = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
+            for (k, n) in rows.iter().filter(|(_, n)| *n > 0) {
+                out.push_str(&format!("  {k}{} {n:>5}\n", " ".repeat(w - k.len())));
+            }
+        }
         if !self.coverage.is_empty() {
             out.push_str(&format!("{}\n", s.bold("Coverage")));
             for c in &self.coverage {
@@ -290,6 +320,14 @@ impl Text for CheckResult {
                     plural(f.rewrapped)
                 ));
             }
+            if f.refs > 0 {
+                out.push_str(&format!(
+                    "{}: rewrote {} reference{}\n",
+                    f.file,
+                    f.refs,
+                    plural(f.refs)
+                ));
+            }
         }
         for d in self.diagnostics.iter().flatten() {
             let sev = match d.severity {
@@ -353,8 +391,13 @@ impl Text for CheckResult {
             Some(paths) => paths.join(", "),
             None => format!("{} file{}", self.files_scanned, plural(self.files_scanned)),
         };
+        let refs = if self.refs > 0 {
+            format!(", {} reference{}", self.refs, plural(self.refs))
+        } else {
+            String::new()
+        };
         out.push_str(&format!(
-            "{status}: {} item{}, {} link{} in {place}; {} error{}, {} warning{}\n",
+            "{status}: {} item{}, {} link{}{refs} in {place}; {} error{}, {} warning{}\n",
             self.items,
             plural(self.items),
             self.links,
@@ -1565,7 +1608,7 @@ pub fn layout_text(items: &[LayoutItem], s: &Styles, mode: TextMode, width: usiz
     out
 }
 
-/// `tyr doc` for a directory: the files with items it covers, with their counts.
+/// `tyr doc` for a directory: the documents it covers, with their counts.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct DocList {
     /// What was listed: `./`, `requirements/` or a pattern.
@@ -1575,11 +1618,18 @@ pub struct DocList {
     pub items: usize,
 }
 
-/// `3 items`, `1 item (1 obsolete)`, `2 items  in project ID`.
+/// `3 items`, `1 item (1 obsolete)`, `0 items, 2 references, 1 list`,
+/// `2 items  in project ID`.
 fn doc_count(d: &tyr_core::api::document::DocCount) -> String {
     let mut t = count_of(d.items, "item");
     if d.obsolete > 0 {
         t.push_str(&format!(" ({} obsolete)", d.obsolete));
+    }
+    if d.refs > 0 {
+        t.push_str(&format!(", {}", count_of(d.refs, "reference")));
+    }
+    if d.lists > 0 {
+        t.push_str(&format!(", {}", count_of(d.lists, "list")));
     }
     if let Some(p) = &d.project {
         t.push_str(&format!("  in project {p}"));
@@ -1608,7 +1658,7 @@ impl DocList {
     fn empty(&self) -> Option<String> {
         self.documents
             .is_empty()
-            .then(|| format!("No documents with items in {}\n", self.scope))
+            .then(|| format!("No documents in {}\n", self.scope))
     }
 
     /// The documents as a tree of their directories, below a row naming the scope; the

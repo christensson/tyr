@@ -268,8 +268,10 @@ pub enum Command {
 
     /// Show counts, coverage and load time.
     ///
-    /// Counts per item and link type, coverage of each required link with the items that
-    /// lack it, and the load time per phase.
+    /// Counts per item and link type, references (when there are any: where they are
+    /// written, how many are stale or dangling, the items they refer to, lists, documents
+    /// without items), coverage of each required link with the items that lack it, and
+    /// the load time per phase.
     Stats(StatsCli),
 
     /// List items, by path, query or field.
@@ -287,10 +289,11 @@ pub enum Command {
     /// as the TUI's document view shows it, by the layout of its file.
     Show(ShowCli),
 
-    /// List documents with items, or show one by its layout.
+    /// List documents, or show one by its layout.
     ///
-    /// For a directory (or a pattern, or without PATH the whole project): every file with
-    /// items below it, recursively, with how many items each holds; `--tree` shows them
+    /// For a directory (or a pattern, or without PATH the whole project): every document
+    /// below it, recursively (a file with items, references, lists or a `<tyr-doc>` tag), with how many items
+    /// (and references and lists) each holds; `--tree` shows them
     /// as a tree of their directories. For a file: its items as `tyr show FILE
     /// --use-layout` shows them; `--outline` gives its prose with its items' keys and
     /// titles, and `--item-text` adds the items' text (the `doc` operation). `--containing
@@ -443,9 +446,9 @@ pub struct InitCli {
 
 #[derive(Args, Debug)]
 pub struct CheckCli {
-    /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style and
-    /// wrap long opening tags, then check (the `assign_ids` operation, `tyr_assign_ids`
-    /// over MCP).
+    /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style,
+    /// wrap long opening tags and rewrite stale references, then check (the `assign_ids`
+    /// operation, `tyr_assign_ids` over MCP).
     #[arg(long)]
     pub fix: bool,
     /// Also check wording: every item has a title, and items whose type sets

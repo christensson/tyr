@@ -498,23 +498,33 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         }
     }
 
+    let mut unchecked_refs = std::collections::BTreeMap::new();
+    crate::refs::check(w, &mut out, &mut unchecked_refs);
+
     // External projects that could not be loaded, and rules naming types they lack.
     for x in &model.externals {
         let Some(k) = w.index_of(&x.id) else { continue };
         match w.member(k) {
             None => {
                 let n = unchecked.get(x.id.as_str()).copied().unwrap_or(0);
+                let r = unchecked_refs.get(&x.id).copied().unwrap_or(0);
+                let mut what = format!("{n} link{}", if n == 1 { "" } else { "s" });
+                if r > 0 {
+                    what.push_str(&format!(
+                        " and {r} reference{}",
+                        if r == 1 { "" } else { "s" }
+                    ));
+                }
                 out.push(model_diag(
                     model,
                     Severity::Warning,
                     Code::ExternalUnavailable,
                     format!(
-                        "project '{}' is not available ({}); {n} link{} into it {} not \
-                         checked (see `tyr projects`)",
+                        "project '{}' is not available ({}); {what} into it {} not checked \
+                         (see `tyr projects`)",
                         x.id,
                         w.problems[k].unwrap_or("not loaded"),
-                        if n == 1 { "" } else { "s" },
-                        if n == 1 { "was" } else { "were" },
+                        if n + r == 1 { "was" } else { "were" },
                     ),
                 ));
             }

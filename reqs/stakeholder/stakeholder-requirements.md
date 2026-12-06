@@ -431,3 +431,16 @@ As a requirements engineer working with an AI assistant, I need the assistant to
 <tyr-field name="key">STK-33</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="35e9bdb3-0b99-494d-ae67-cf081e10d5d4" type="stakeholder-req" priority="must">
+```
+
+### Refer to items in text
+
+As a requirements author, I need to refer to other items from a requirement's text and from a document's prose, written so that the reference reads as a link on the code host, is checked like a link, and is kept up to date when the item's key, title or place changes. A document that only refers to items must be part of the project.
+
+```xml tyr
+<tyr-field name="key">STK-34</tyr-field>
+</tyr-item>
+```

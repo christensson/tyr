@@ -899,10 +899,10 @@ pub enum ProseEdit {
 /// text.
 pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> {
     let text_of = |t: &str| -> Result<()> {
-        if t.contains("<tyr-") {
+        if has_structure_tags(t) {
             bail!(
                 InvalidInput,
-                "prose may not contain tyr tags; create items with `create`"
+                "prose may not contain tyr tags other than <tyr-ref> and <tyr-list>; create items with `create`"
             );
         }
         Ok(())
@@ -1445,6 +1445,101 @@ fn same_items(a: &FileScan, b: &FileScan) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------
+// References
+
+/// Whether `t` holds a tyr tag other than a reference or a list: text written into an item
+/// or into prose may name items (`<tyr-ref>`, `<tyr-list>`), but not make items, fields or
+/// links.
+fn has_structure_tags(t: &str) -> bool {
+    t.match_indices("<").any(|(i, _)| {
+        let rest = t[i + 1..].strip_prefix('/').unwrap_or(&t[i + 1..]);
+        rest.strip_prefix("tyr-").is_some_and(|name| {
+            !["ref", "list"].iter().any(|ok| {
+                name.strip_prefix(ok).is_some_and(|after| {
+                    after.is_empty()
+                        || after
+                            .starts_with(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
+                })
+            })
+        })
+    })
+}
+
+/// Rewrite references in the file as `fixes` say: the content of each (a self-closing one
+/// gets a closing tag), and the target of one written by key. Every other byte stays; the
+/// result must read back with the same items, apart from their references. Returns the
+/// number of references rewritten.
+pub fn update_refs(model: &Model, path: &Path, fixes: &[crate::refs::RefFix]) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    let conflict = || {
+        err!(
+            Conflict,
+            "the references in {} changed while tyr read them; run `tyr check --fix` again",
+            path.display()
+        )
+    };
+    for f in fixes {
+        let raw = doc.parsed.raw_refs.get(f.nth).ok_or_else(conflict)?;
+        match &raw.content {
+            Some(c) => edits.push((c.clone(), f.content.clone())),
+            None => {
+                // `<tyr-ref target="…" />` → `<tyr-ref target="…">content</tyr-ref>`
+                let tag = &doc.text[raw.open.clone()];
+                let body = tag.strip_suffix("/>").ok_or_else(conflict)?;
+                let start = raw.open.start + body.trim_end().len();
+                edits.push((start..raw.open.end, format!(">{}</tyr-ref>", f.content)));
+            }
+        }
+        if let Some(id) = &f.target {
+            let (attrs, _) =
+                crate::parse::attr_spans(&doc.scan_view, raw.open.clone()).ok_or_else(conflict)?;
+            let a = attrs
+                .iter()
+                .find(|a| a.name == "target")
+                .ok_or_else(conflict)?;
+            edits.push((a.span.clone(), format!("target=\"{id}\"")));
+        }
+    }
+    if edits.is_empty() {
+        return Ok(0);
+    }
+    let out = apply_edits(&doc.text, edits);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let strip = |s: &FileScan| -> Vec<String> {
+        s.items
+            .iter()
+            .map(|it| crate::refs::without_refs(&it.data).into_owned())
+            .collect()
+    };
+    let read_back = check.parsed.raw_refs.len() == doc.parsed.raw_refs.len()
+        && fixes
+            .iter()
+            .all(|f| check.parsed.refs[f.nth].content.as_deref() == Some(f.content.as_str()))
+        && strip(&doc.parsed) == strip(&check.parsed)
+        && doc.parsed.items.len() == check.parsed.items.len()
+        && doc
+            .parsed
+            .items
+            .iter()
+            .zip(&check.parsed.items)
+            .all(|(a, b)| {
+                a.raw_id == b.raw_id
+                    && a.raw_fields.len() == b.raw_fields.len()
+                    && a.links.len() == b.links.len()
+            });
+    if !read_back {
+        bail!(
+            Internal,
+            "internal error: rewriting the references in {} did not read back as intended",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(fixes.len())
+}
+
+// ---------------------------------------------------------------------------------------------
 // Long opening tags
 
 /// Wrap every opening tag in the file that has a line longer than the file type's
@@ -1834,10 +1929,10 @@ pub fn replace_text(
     if old == new {
         return Ok(false);
     }
-    if old.contains("<tyr-") || new.contains("<tyr-") {
+    if has_structure_tags(old) || has_structure_tags(new) {
         bail!(
             InvalidInput,
-            "the text may not contain tyr tags; change fields with `set` and links with `link` and `unlink`"
+            "the text may not contain tyr tags other than <tyr-ref> and <tyr-list>; change fields with `set` and links with `link` and `unlink`"
         );
     }
     let doc = Doc::load(model, path)?;

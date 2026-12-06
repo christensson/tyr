@@ -959,3 +959,50 @@ fn multiple_fields_over_mcp() {
         "{r}"
     );
 }
+
+/// <tyr-item id="33333980-4605-4873-a284-e8ace416f259" type="integrationtest">
+/// Over MCP, `tyr_check` reports a stale reference with a hint naming `tyr_assign_ids`
+/// and counts references; `tyr_assign_ids` rewrites it and says how many; `tyr_doc` lists
+/// the document that holds only references.
+/// <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"/>
+/// <tyr-link type="verifies" target="4c9f7594-a78b-4e85-af06-cc3730eae25b"/>
+/// <tyr-link type="verifies" target="eb32e96a-37e6-4455-a9b3-92ab943aaaa5"/>
+/// </tyr-item>
+#[test]
+fn references_over_mcp() {
+    let d = example();
+    std::fs::write(
+        d.path().join("requirements/overview.md"),
+        "# Overview\n\nSee <tyr-ref target=\"SYS-BRK-1\"/>.\n",
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call("tyr_check", json!({}));
+    let s = &r["structuredContent"];
+    assert_eq!(s["refs"], 1, "{r}");
+    let stale = s["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["code"] == "stale-ref")
+        .unwrap();
+    assert!(
+        stale["message"]
+            .as_str()
+            .unwrap()
+            .contains("tyr_assign_ids"),
+        "{stale}"
+    );
+    let r = c.call("tyr_assign_ids", json!({}));
+    assert_eq!(
+        r["structuredContent"]["fixed"][0],
+        json!({"file": "requirements/overview.md", "refs": 1}),
+        "{r}"
+    );
+    let r = c.call("tyr_doc", json!({}));
+    assert_eq!(
+        r["structuredContent"]["documents"][0],
+        json!({"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 1}),
+        "{r}"
+    );
+}

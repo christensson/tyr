@@ -20,7 +20,11 @@ const SHORTEST: usize = 8;
 fn digest(model: &Model, it: &Item) -> String {
     let ty = model.item_type(&it.item_type);
     let mut h = Sha256::new();
-    h.update(it.data.as_bytes());
+    h.update(crate::refs::without_contents(&it.data).as_bytes());
+    for t in &it.ref_targets {
+        h.update(b"\0ref=");
+        h.update(t.as_bytes());
+    }
     for (name, value) in &it.fields {
         let counted = ty.and_then(|t| t.field(name)).is_none_or(|f| f.suspect);
         if counted {

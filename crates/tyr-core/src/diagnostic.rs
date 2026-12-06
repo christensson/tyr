@@ -59,7 +59,7 @@ codes! {
     MalformedTag = "malformed-tag": "A tyr tag is not well formed: an attribute without a quoted value, a missing '>', or a node lacking a required attribute.",
     NestedItem = "nested-item": "An item starts inside another item, usually because the earlier one lacks its closing tag.",
     StrayClose = "stray-close": "A closing tag has no matching opening tag.",
-    UnterminatedNode = "unterminated-node": "A <tyr-link> or <tyr-field> is neither self-closing nor closed.",
+    UnterminatedNode = "unterminated-node": "A <tyr-link>, <tyr-field>, <tyr-ref> or <tyr-list> is neither self-closing nor closed.",
     OutsideItem = "outside-item": "A <tyr-link> or <tyr-field> is not inside an item.",
     UnterminatedItem = "unterminated-item": "An item has no closing tag.",
     TextInTagBlock = "text-in-tag-block": "An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block.",
@@ -95,6 +95,11 @@ codes! {
     LinkToObsolete = "link-to-obsolete": "An item that is not obsolete links to an obsolete one: retarget the link or remove it. Such a link does not satisfy a required-link rule.",
     SuspectLink = "suspect-link": "A link of a reviewed type (`review: true`) records a fingerprint of its target that no longer matches: the target's text or fields changed since the link was reviewed. Review the link and confirm it with `tyr review`.",
     UnreviewedLink = "unreviewed-link": "A link of a reviewed type (`review: true`) has never been reviewed: it records no fingerprint of its target. Review it and confirm it with `tyr review`.",
+    // References
+    DanglingRef = "dangling-ref": "A <tyr-ref> names an item that does not exist (in its project, for a reference into another project).",
+    StaleRef = "stale-ref": "A <tyr-ref>'s text is empty or no longer what tyr writes for its target (key, title, file, anchor or line changed), or it names its target by key or short id; `tyr check --fix` rewrites it.",
+    RefToObsolete = "ref-to-obsolete": "A <tyr-ref> outside an obsolete item names an obsolete item.",
+    MisplacedRef = "misplaced-ref": "A <tyr-ref> or <tyr-list> is where it does not render: in an `xml tyr` block, over several lines, or inside a <tyr-field> or <tyr-link>; or a <tyr-list> holds an item or another list.",
     // Wording (only with `tyr check --strict`)
     MissingRequiredWord = "missing-required-word": "With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must).",
     MissingTitle = "missing-title": "With --strict: the item has no title (its text is empty, or the model's title source finds nothing).",

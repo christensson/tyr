@@ -73,6 +73,49 @@ pub struct Item {
     pub tag_style: Option<WrittenStyle>,
     /// Shortest unique prefix of the id (at least 8 characters), set after the scan.
     pub short: String,
+    /// For a Markdown item with a heading: the anchor of its first heading, as rendered
+    /// Markdown names it (`#brake-on-pedal`), for links to the item.
+    pub anchor: Option<String>,
+    /// What each reference in the item's text names, in order: `project:target:show`. In a
+    /// project's scan the target is the id, also for a reference naming its target by key
+    /// or short id in this project; in a single file's scan it is as written.
+    /// Counted in the review fingerprint in place of the references as written.
+    pub ref_targets: Vec<String>,
+}
+
+/// A `<tyr-ref>` (ADR 0015): a reference to an item, written in an item's text or in a
+/// document's text outside items.
+#[derive(Debug, Clone)]
+pub struct Ref {
+    /// Relative to the project root, `/`-separated.
+    pub file: String,
+    pub line: usize,
+    pub col: usize,
+    /// The target as written: an id (canonical when it is a UUID), else a key.
+    pub target: String,
+    /// The id of the project the target is in (`project="…"`); `None` for this project.
+    pub project: Option<String>,
+    pub show: crate::refs::Show,
+    /// The text between the tags, as written; `None` when self-closing.
+    pub content: Option<String>,
+    /// The item it is written in (an index into [`Project::items`]).
+    pub item: Option<usize>,
+    /// The list it is a child of (an index into [`Project::lists`]).
+    pub list: Option<usize>,
+}
+
+/// A `<tyr-list>`: the items of its `<tyr-ref>` children shown as blocks.
+#[derive(Debug, Clone)]
+pub struct RefList {
+    pub file: String,
+    pub line: usize,
+    pub col: usize,
+    /// The line of the closing tag.
+    pub end_line: usize,
+    /// The item it is written in (an index into [`Project::items`]).
+    pub item: Option<usize>,
+    /// The layout it shows its items by, when it names one.
+    pub layout: Option<String>,
 }
 
 impl Item {
@@ -118,6 +161,12 @@ pub fn canonical_id(raw: &str) -> String {
 pub struct Project {
     pub model: Model,
     pub items: Vec<Item>,
+    /// Every `<tyr-ref>`, by file and then in file order.
+    pub refs: Vec<Ref>,
+    pub lists: Vec<RefList>,
+    /// The files tyr tracks as documents: those with items, references, lists or a
+    /// `<tyr-doc>` tag, in path order.
+    pub documents: Vec<String>,
     /// Problems found while reading and parsing files.
     pub diagnostics: Vec<Diagnostic>,
     pub files_scanned: usize,
@@ -155,7 +204,22 @@ pub struct FileScan {
     pub raw: Vec<RawItem>,
     /// The document's `<tyr-doc>` tag, if it has one.
     pub doc: Option<crate::parse::RawDoc>,
+    /// References and lists; their `item` indexes `items`.
+    pub refs: Vec<Ref>,
+    pub raw_refs: Vec<crate::parse::RawRef>,
+    pub lists: Vec<RefList>,
     pub diagnostics: Vec<Diagnostic>,
+}
+
+impl FileScan {
+    /// Whether tyr tracks the file as a document: it has items, references, lists or a
+    /// `<tyr-doc>` tag.
+    pub fn is_document(&self) -> bool {
+        !self.items.is_empty()
+            || !self.refs.is_empty()
+            || !self.lists.is_empty()
+            || self.doc.is_some()
+    }
 }
 
 /// Attributes of `<tyr-item>` that tyr itself defines; the others are fields.
@@ -280,12 +344,14 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             fields.insert(f.name.clone(), v);
         }
 
-        // The item type's title source, else the file type's, else the format's default.
+        // The item type's title source, else the file type's, else the format's default;
+        // from the text without reference and list tags (their content stays).
+        let text_only = crate::refs::without_tags(&raw.data);
         let title = it_def
             .and_then(|d| d.title.as_ref())
             .or(ft.title.as_ref())
-            .and_then(|src| src.title(&raw.data, &fields))
-            .or_else(|| ft.format.title(&raw.data))
+            .and_then(|src| src.title(&text_only, &fields))
+            .or_else(|| ft.format.title(&text_only))
             .unwrap_or_default();
 
         items.push(Item {
@@ -312,7 +378,26 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             tag_style: (ft.is_markdown() && raw.convertible(text))
                 .then(|| raw.written_style(text, &views)),
             short: String::new(),
+            anchor: None,
+            ref_targets: Vec::new(),
         });
+    }
+    if ft.is_markdown() {
+        crate::refs::set_anchors(&mut items, text, ft.anchors);
+    }
+    let (refs, lists) = crate::refs::scan_refs(&parsed, &views, text, rel, &idx, &mut diagnostics);
+    // As written; `Project::scan` resolves keys and short ids.
+    for r in &refs {
+        if let Some(i) = r.item {
+            let project = r
+                .project
+                .as_deref()
+                .filter(|p| model.id.as_deref() != Some(*p))
+                .unwrap_or("");
+            items[i]
+                .ref_targets
+                .push(format!("{project}:{}:{}", r.target, r.show.name()));
+        }
     }
     // Opening tags longer than the file type's line width.
     if let Some(width) = ft.line_width {
@@ -343,6 +428,14 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
     // Only tags belong in an `xml tyr` block: report the first other text in each.
     let mut tags: Vec<Range<usize>> = parsed.items.iter().flat_map(|r| r.tag_spans()).collect();
     tags.extend(parsed.doc.iter().map(|d| d.span.clone()));
+    // References and lists in a tag block are reported as misplaced, not as stray text.
+    tags.extend(parsed.refs.iter().map(|r| r.span.clone()));
+    tags.extend(
+        parsed
+            .lists
+            .iter()
+            .flat_map(|l| [l.open.clone(), l.close.clone()]),
+    );
     for block in &views.tag_blocks {
         let mut pos = block.start;
         let stray = loop {
@@ -413,6 +506,9 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         items,
         raw: parsed.items,
         doc: parsed.doc,
+        refs,
+        raw_refs: parsed.refs,
+        lists,
         diagnostics,
     })
 }
@@ -553,19 +649,71 @@ impl Project {
         let mut results = results.into_inner().unwrap();
         results.sort_by(|a, b| a.0.cmp(&b.0));
         let mut items = Vec::new();
+        let mut refs = Vec::new();
+        let mut lists = Vec::new();
+        let mut documents = Vec::new();
         let mut diagnostics = errors.into_inner().unwrap();
-        for (_, fs) in results {
+        for (rel, fs) in results {
+            if fs.is_document() {
+                documents.push(rel);
+            }
+            let (base, list_base) = (items.len(), lists.len());
+            refs.extend(fs.refs.into_iter().map(|mut r| {
+                r.item = r.item.map(|i| i + base);
+                r.list = r.list.map(|l| l + list_base);
+                r
+            }));
+            lists.extend(fs.lists.into_iter().map(|mut l| {
+                l.item = l.item.map(|i| i + base);
+                l
+            }));
             items.extend(fs.items);
             diagnostics.extend(fs.diagnostics);
         }
         sort_diagnostics(&mut diagnostics);
         assign_short_ids(&mut items);
-        Project {
+        let mut project = Project {
             model,
             items,
+            refs,
+            lists,
+            documents,
             diagnostics,
             files_scanned: count.into_inner(),
             bytes_scanned: bytes.into_inner(),
+        };
+        project.resolve_ref_targets();
+        project
+    }
+
+    /// Set each item's [`Item::ref_targets`]: what its references name, keys and short ids
+    /// of this project resolved to ids. (A single file's scan leaves them as written.)
+    pub fn resolve_ref_targets(&mut self) {
+        if !self.refs.iter().any(|r| r.item.is_some()) {
+            return;
+        }
+        let graph = crate::graph::Graph::new(self);
+        let own = self.model.id.clone();
+        let mut targets: Vec<(usize, String)> = Vec::new();
+        for r in &self.refs {
+            let Some(i) = r.item else { continue };
+            let local = r.project.is_none() || r.project == own;
+            let id = local
+                .then(|| crate::refs::resolve(&graph, &r.target))
+                .flatten()
+                .map_or_else(|| r.target.clone(), |(t, _)| self.items[t].id.clone());
+            let project = if local {
+                ""
+            } else {
+                r.project.as_deref().unwrap_or("")
+            };
+            targets.push((i, format!("{project}:{id}:{}", r.show.name())));
+        }
+        for it in &mut self.items {
+            it.ref_targets.clear();
+        }
+        for (i, t) in targets {
+            self.items[i].ref_targets.push(t);
         }
     }
 }

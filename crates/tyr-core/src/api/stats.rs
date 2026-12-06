@@ -77,11 +77,36 @@ pub struct StatsResult {
     pub links: usize,
     pub links_by_type: BTreeMap<String, usize>,
     pub coverage: Vec<RuleCoverage>,
+    /// References and lists in the files counted; left out when there are none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refs: Option<RefStats>,
     /// How long reading and indexing the project took for this result.
     pub timing: Timing,
     /// Present when paths limited the counts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<ScopeInfo>,
+}
+
+/// References (`<tyr-ref>`) and lists (`<tyr-list>`): where they are written and whether
+/// `tyr check` finds them current.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct RefStats {
+    /// Every reference, in items or not.
+    pub total: usize,
+    /// Written in an item's text.
+    pub in_items: usize,
+    /// Written in a document's text outside items.
+    pub outside_items: usize,
+    /// References whose text is empty or out of date, or that name their target by key or
+    /// short id (`stale-ref`; `tyr check --fix` rewrites them).
+    pub stale: usize,
+    /// References to an item that does not exist (`dangling-ref`).
+    pub dangling: usize,
+    /// The items referred to, each once.
+    pub items_referred_to: usize,
+    pub lists: usize,
+    /// Documents with references or lists but no item.
+    pub documents_without_items: usize,
 }
 
 /// Load time of the project, in milliseconds, by phase.
@@ -177,7 +202,9 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
             }
         })
         .collect();
+    let refs = ref_stats(&world, &scope);
     Ok(StatsResult {
+        refs,
         files_scanned: p.files_scanned,
         items: in_scope,
         obsolete,
@@ -192,6 +219,47 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
             items_total: p.items.iter().filter(|it| !it.obsolete).count(),
         }),
     })
+}
+
+/// The references and lists of the files in `scope`; `None` when there are none.
+fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
+    use crate::refs::{State, Target};
+    let p = w.own().project;
+    let refs: Vec<_> = p.refs.iter().filter(|r| scope.contains(&r.file)).collect();
+    let lists = p.lists.iter().filter(|l| scope.contains(&l.file)).count();
+    if refs.is_empty() && lists == 0 {
+        return None;
+    }
+    let mut stats = RefStats {
+        total: refs.len(),
+        in_items: refs.iter().filter(|r| r.item.is_some()).count(),
+        outside_items: refs.iter().filter(|r| r.item.is_none()).count(),
+        stale: 0,
+        dangling: 0,
+        items_referred_to: 0,
+        lists,
+        documents_without_items: p
+            .documents
+            .iter()
+            .filter(|d| scope.contains(d) && !p.items.iter().any(|it| &it.file == *d))
+            .filter(|d| {
+                p.refs.iter().any(|r| &r.file == *d) || p.lists.iter().any(|l| &l.file == *d)
+            })
+            .count(),
+    };
+    let mut targets = std::collections::BTreeSet::new();
+    for r in refs {
+        match crate::refs::state(w, r) {
+            State::Stale => stats.stale += 1,
+            State::Dangling => stats.dangling += 1,
+            State::Current | State::Unchecked => {}
+        }
+        if let Target::Found { item, .. } = crate::refs::target(w, r) {
+            targets.insert((item.project, item.item));
+        }
+    }
+    stats.items_referred_to = targets.len();
+    Some(stats)
 }
 
 fn is_error(s: &crate::diagnostic::Severity) -> bool {

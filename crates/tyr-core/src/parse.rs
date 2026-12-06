@@ -1,8 +1,8 @@
-//! Tolerant scanner for `<tyr-item>`, `<tyr-link>` and `<tyr-field>` nodes.
+//! Tolerant scanner for `<tyr-item>`, `<tyr-link>`, `<tyr-field>`, `<tyr-doc>`,
+//! `<tyr-ref>` and `<tyr-list>` nodes.
 //!
 //! This is deliberately not an XML parser: item bodies are Markdown or source code and are
-//! full of stray `<` characters. Only the three tyr tags are recognised; everything else is
-//! text.
+//! full of stray `<` characters. Only the tyr tags are recognised; everything else is text.
 
 use std::ops::Range;
 
@@ -99,6 +99,38 @@ impl RawItem {
     }
 }
 
+/// A `<tyr-ref>`: a reference to an item, written in text (ADR 0015).
+#[derive(Debug, Clone)]
+pub struct RawRef {
+    pub target: Option<String>,
+    /// The id of the project the target is in, for a reference into another project.
+    pub project: Option<String>,
+    /// How the reference shows its target (`show="…"`), as written.
+    pub show: Option<String>,
+    /// The opening tag (the whole tag when self-closing).
+    pub open: Range<usize>,
+    /// Between the opening and closing tag; `None` when self-closing.
+    pub content: Option<Range<usize>>,
+    /// The whole node, from `<tyr-ref` to the end of its closing tag.
+    pub span: Range<usize>,
+    /// The index (in [`Parsed::items`]) of the item it is written in, if any.
+    pub item: Option<usize>,
+    /// The index (in [`Parsed::lists`]) of the list it is a child of, if any.
+    pub list: Option<usize>,
+}
+
+/// A `<tyr-list>`: items shown as blocks, from its `<tyr-ref>` children.
+#[derive(Debug, Clone)]
+pub struct RawList {
+    /// The layout it shows its items by (`layout="…"`).
+    pub layout: Option<String>,
+    pub open: Range<usize>,
+    /// The closing tag; empty at the end of the opening one when self-closing.
+    pub close: Range<usize>,
+    /// The index (in [`Parsed::items`]) of the item it is written in, if any.
+    pub item: Option<usize>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ParseIssue {
     pub offset: usize,
@@ -117,6 +149,9 @@ pub struct RawDoc {
 #[derive(Debug, Default)]
 pub struct Parsed {
     pub items: Vec<RawItem>,
+    /// Every `<tyr-ref>`, in file order, inside items or not.
+    pub refs: Vec<RawRef>,
+    pub lists: Vec<RawList>,
     /// The document's `<tyr-doc>` tag; only the first one counts.
     pub doc: Option<RawDoc>,
     pub issues: Vec<ParseIssue>,
@@ -128,6 +163,8 @@ enum TagName {
     Link,
     Field,
     Doc,
+    Ref,
+    List,
 }
 
 #[derive(Debug)]
@@ -159,6 +196,10 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
             Some((TagName::Field, 9))
         } else if rest.starts_with("tyr-doc") {
             Some((TagName::Doc, 7))
+        } else if rest.starts_with("tyr-ref") {
+            Some((TagName::Ref, 7))
+        } else if rest.starts_with("tyr-list") {
+            Some((TagName::List, 8))
         } else {
             None
         };
@@ -316,6 +357,8 @@ pub fn parse(views: &Views) -> Parsed {
     let s = views.scan.as_str();
     let mut out = Parsed::default();
     let mut cur: Option<RawItem> = None;
+    // The open `<tyr-list>`; pushed to `out.lists` when it closes.
+    let mut list: Option<RawList> = None;
     let mut pos = 0;
 
     let issue = |out: &mut Parsed, offset, code, message: String| {
@@ -330,6 +373,14 @@ pub fn parse(views: &Views) -> Parsed {
         pos = tag.span.end;
         match (tag.name, tag.closing) {
             (TagName::Item, false) => {
+                if list.is_some() && cur.is_none() {
+                    issue(
+                        &mut out,
+                        tag.span.start,
+                        Code::MisplacedRef,
+                        "<tyr-item> inside a <tyr-list>; is the list missing </tyr-list>?".into(),
+                    );
+                }
                 if cur.is_some() {
                     issue(
                         &mut out,
@@ -359,6 +410,10 @@ pub fn parse(views: &Views) -> Parsed {
             }
             (TagName::Item, true) => match cur.take() {
                 Some(mut it) => {
+                    if list.as_ref().is_some_and(|l| l.item.is_some()) {
+                        let l = list.take().expect("checked");
+                        unterminated_list(&mut out, &l);
+                    }
                     it.body = it.open.end..tag.span.start;
                     it.close = Some(tag.span.clone());
                     finish(&mut it, views);
@@ -410,6 +465,24 @@ pub fn parse(views: &Views) -> Parsed {
                     }
                 };
                 pos = end;
+                // A reference in the node's body is read as its text: say so.
+                if let Some(inner) = &inner
+                    && let Some(at) = s[inner.clone()].find("<tyr-ref")
+                {
+                    issue(
+                        &mut out,
+                        inner.start + at,
+                        Code::MisplacedRef,
+                        format!(
+                            "<tyr-ref> inside a {}; it is read as plain text there: move it into the item's text",
+                            if tag.name == TagName::Link {
+                                "<tyr-link>"
+                            } else {
+                                "<tyr-field>"
+                            }
+                        ),
+                    );
+                }
                 let Some(it) = cur.as_mut() else {
                     issue(
                         &mut out,
@@ -498,6 +571,97 @@ pub fn parse(views: &Views) -> Parsed {
                     });
                 }
             }
+            (TagName::Ref, false) => {
+                let (end, content) = if tag.self_closing {
+                    (tag.span.end, None)
+                } else {
+                    // The closing tag must come before any other tyr tag.
+                    let rest = &s[tag.span.end..];
+                    let close = rest.find("</tyr-ref>");
+                    let other = [rest.find("<tyr-"), rest.find("</tyr-")]
+                        .into_iter()
+                        .flatten()
+                        .min();
+                    match close {
+                        Some(p) if other.is_none_or(|o| o >= p) => {
+                            let cstart = tag.span.end + p;
+                            (cstart + "</tyr-ref>".len(), Some(tag.span.end..cstart))
+                        }
+                        _ => {
+                            issue(
+                                &mut out,
+                                tag.span.start,
+                                Code::UnterminatedNode,
+                                "<tyr-ref> has no </tyr-ref>; write it self-closing (ending in '/>') or close it"
+                                    .into(),
+                            );
+                            continue;
+                        }
+                    }
+                };
+                pos = end;
+                let get = |k: &str| {
+                    tag.attrs
+                        .iter()
+                        .find(|(n, _)| n == k)
+                        .map(|(_, v)| v.clone())
+                };
+                out.refs.push(RawRef {
+                    target: get("target"),
+                    project: get("project"),
+                    show: get("show"),
+                    open: tag.span.clone(),
+                    content,
+                    span: tag.span.start..end,
+                    item: cur.is_some().then_some(out.items.len()),
+                    list: list.is_some().then_some(out.lists.len()),
+                });
+            }
+            (TagName::Ref, true) => issue(
+                &mut out,
+                tag.span.start,
+                Code::StrayClose,
+                "</tyr-ref> without a matching <tyr-ref>".into(),
+            ),
+            (TagName::List, false) => {
+                if list.is_some() {
+                    issue(
+                        &mut out,
+                        tag.span.start,
+                        Code::MisplacedRef,
+                        "<tyr-list> inside another <tyr-list>; is the first missing </tyr-list>?"
+                            .into(),
+                    );
+                    continue;
+                }
+                let l = RawList {
+                    layout: tag
+                        .attrs
+                        .iter()
+                        .find(|(k, _)| k == "layout")
+                        .map(|(_, v)| v.clone()),
+                    open: tag.span.clone(),
+                    close: tag.span.end..tag.span.end,
+                    item: cur.is_some().then_some(out.items.len()),
+                };
+                if tag.self_closing {
+                    out.lists.push(l);
+                } else {
+                    list = Some(l);
+                }
+            }
+            (TagName::List, true) => match list.take() {
+                Some(mut l) => {
+                    l.close = tag.span.clone();
+                    out.lists.push(l);
+                }
+                None => issue(
+                    &mut out,
+                    tag.span.start,
+                    Code::StrayClose,
+                    "</tyr-list> without a matching <tyr-list>".into(),
+                ),
+            },
             (TagName::Doc, true) => issue(
                 &mut out,
                 tag.span.start,
@@ -512,6 +676,9 @@ pub fn parse(views: &Views) -> Parsed {
             ),
         }
     }
+    if let Some(l) = list.take() {
+        unterminated_list(&mut out, &l);
+    }
     if let Some(mut it) = cur {
         issue(
             &mut out,
@@ -524,6 +691,23 @@ pub fn parse(views: &Views) -> Parsed {
         out.items.push(it);
     }
     out
+}
+
+/// Report a `<tyr-list>` that is not closed, and free its references.
+fn unterminated_list(out: &mut Parsed, l: &RawList) {
+    let k = out.lists.len();
+    for r in out.refs.iter_mut().filter(|r| r.list == Some(k)) {
+        r.list = None;
+    }
+    out.issues.push(ParseIssue {
+        offset: l.open.start,
+        code: Code::UnterminatedNode,
+        message: if l.item.is_some() {
+            "<tyr-list> is not closed with </tyr-list> before its item ends".into()
+        } else {
+            "<tyr-list> is not closed with </tyr-list>".into()
+        },
+    });
 }
 
 /// Compute `data`: the body with link and field nodes removed.
@@ -725,5 +909,80 @@ Some text with <b>html</b> and a < b.
         let (_, end) = attr_spans(s, 0..s.len()).unwrap();
         assert_eq!(&s[end..], "/>");
         assert!(attr_spans("<tyr-item id=a>", 0..15).is_none());
+    }
+
+    /// <tyr-item id="141711a9-cc21-4426-a7a3-19647e1193a0" type="unittest">
+    /// References parse in an item and outside items, self-closing or with text, and know
+    /// their item and list; an unclosed reference, a stray closing tag, a list in a list and
+    /// a list left open when its item ends are reported.
+    /// <tyr-link type="verifies" target="859d7fd0-797e-46b2-ba96-ea0868558036"/>
+    /// </tyr-item>
+    #[test]
+    fn references_and_lists() {
+        let t = "See <tyr-ref target=\"a\"/>.\n<tyr-item id=\"1\" type=\"r\">\nAs <tyr-ref target=\"b\" show=\"key-title\">[B](x.md)</tyr-ref> says.\n<tyr-list layout=\"spec\">\n- <tyr-ref target=\"c\" project=\"p\"></tyr-ref>\n</tyr-list>\n</tyr-item>\n";
+        let r = p("markdown", t);
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        let refs: Vec<_> = r
+            .refs
+            .iter()
+            .map(|x| {
+                (
+                    x.target.as_deref().unwrap(),
+                    x.show.as_deref(),
+                    x.project.as_deref(),
+                    x.content.clone().map(|c| &t[c]),
+                    x.item,
+                    x.list,
+                )
+            })
+            .collect();
+        assert_eq!(
+            refs,
+            [
+                ("a", None, None, None, None, None),
+                (
+                    "b",
+                    Some("key-title"),
+                    None,
+                    Some("[B](x.md)"),
+                    Some(0),
+                    None
+                ),
+                ("c", None, Some("p"), Some(""), Some(0), Some(0)),
+            ]
+        );
+        assert_eq!(r.lists.len(), 1);
+        assert_eq!(
+            (r.lists[0].item, r.lists[0].layout.as_deref()),
+            (Some(0), Some("spec"))
+        );
+        // The item's text keeps its references as written.
+        assert!(r.items[0].data.contains("<tyr-ref target=\"b\""));
+
+        let codes =
+            |t: &str| -> Vec<Code> { p("markdown", t).issues.iter().map(|i| i.code).collect() };
+        assert_eq!(
+            codes("<tyr-ref target=\"a\">no end <tyr-ref target=\"b\"/>"),
+            [Code::UnterminatedNode]
+        );
+        assert_eq!(
+            codes("x </tyr-ref> </tyr-list>"),
+            [Code::StrayClose, Code::StrayClose]
+        );
+        assert_eq!(
+            codes("<tyr-list>\n<tyr-list>\n</tyr-list>\n"),
+            [Code::MisplacedRef]
+        );
+        let open = p(
+            "markdown",
+            "<tyr-item id=\"1\" type=\"r\">\n<tyr-list>\n- <tyr-ref target=\"a\"/>\n</tyr-item>\n",
+        );
+        assert_eq!(
+            open.issues.iter().map(|i| i.code).collect::<Vec<_>>(),
+            [Code::UnterminatedNode]
+        );
+        assert_eq!((open.lists.len(), open.refs[0].list), (0, None));
+        let field = "<tyr-item id=\"1\" type=\"r\">\nT\n<tyr-field name=\"c\">see <tyr-ref target=\"a\"/></tyr-field>\n</tyr-item>\n";
+        assert_eq!(codes(field), [Code::MisplacedRef]);
     }
 }

@@ -27,6 +27,7 @@ fn builtin_files(registry: &Registry) -> Vec<FileType> {
             comment: None,
             title: None,
             line_width: None,
+            anchors: AnchorStyle::default(),
         })
         .collect()
 }
@@ -269,6 +270,23 @@ impl Model {
                         f.name
                     ),
                 };
+                let anchors = match f.anchors.as_deref() {
+                    None => builtin.as_ref().map(|b| b.anchors).unwrap_or_default(),
+                    Some(_) if !format.layout().markdown => {
+                        bail!(
+                            Model,
+                            "files '{}': 'anchors' only applies to markdown",
+                            f.name
+                        )
+                    }
+                    Some("github") => AnchorStyle::Github,
+                    Some("gitlab") => AnchorStyle::Gitlab,
+                    Some(other) => bail!(
+                        Model,
+                        "files '{}': unknown anchors '{other}' (expected github or gitlab)",
+                        f.name
+                    ),
+                };
                 let line_width = match f.line_width {
                     None => builtin.as_ref().and_then(|b| b.line_width),
                     Some(0) => None,
@@ -332,6 +350,7 @@ impl Model {
                     comment,
                     title,
                     line_width,
+                    anchors,
                 };
                 match files.iter_mut().find(|x| x.name == ft.name) {
                     Some(existing) => *existing = ft,

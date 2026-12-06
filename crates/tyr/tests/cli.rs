@@ -5606,3 +5606,265 @@ fn runs_with_a_small_main_stack() {
         assert!(out.contains("\"serverInfo\""), "{out}");
     }
 }
+
+/// Write `text` to the project-relative file `rel` of `dir`, creating its directory.
+fn write_file(dir: &std::path::Path, rel: &str, text: &str) {
+    let p = path(dir, rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, text).unwrap();
+}
+
+/// <tyr-item id="a0942c1a-2561-4c27-826b-4140be8f2071" type="integrationtest">
+/// References in a document without items: `check` reports a missing target, one named by
+/// key or short id, empty and out-of-date text and a misplaced reference; `check --fix`
+/// writes ids and links with anchors (or `#L` lines for a source file), and the check is
+/// then clean; references into the external project link through its `path`.
+/// <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"/>
+/// <tyr-link type="verifies" target="4c9f7594-a78b-4e85-af06-cc3730eae25b"/>
+/// <tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"/>
+/// </tyr-item>
+#[test]
+fn references_are_checked_and_fixed() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/overview.md";
+    write_file(
+        p,
+        f,
+        "# Overview\n\n\
+         Braking starts with <tyr-ref target=\"SYS-BRK-1\"/> and the light follows \
+         <tyr-ref target=\"90d90628\" show=\"key-title\">old</tyr-ref>.\n\
+         Tested by <tyr-ref target=\"a40ea637-768d-40ac-9d46-af6af887a459\"></tyr-ref>; \
+         asked for in <tyr-ref target=\"CUS-BRK-1\" project=\"tyr/brake-customer-reqs\"/>.\n\
+         Gone: <tyr-ref target=\"nope\"/>.\n\n\
+         ```xml tyr\n<tyr-ref target=\"SYS-BRK-1\">[SYS-BRK-1](system/brake.md#brake-on-pedal-press)</tyr-ref>\n```\n",
+    );
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    for want in [
+        "overview.md:3:21: warning[stale-ref]: reference names SYS-BRK-1 by key; `tyr check --fix` writes its id",
+        "warning[stale-ref]: reference names SYS-BRK-2 by short id",
+        "warning[stale-ref]: reference to a40ea637 has no text",
+        "warning[stale-ref]: reference names tyr/brake-customer-reqs:CUS-BRK-1 by key",
+        "overview.md:5:7: error[dangling-ref]: reference to nope, which does not exist",
+        "overview.md:8:1: warning[misplaced-ref]: <tyr-ref> in an ```xml tyr block",
+        "10 links, 6 references in",
+    ] {
+        assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
+    }
+
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(
+        r.stdout
+            .contains("requirements/overview.md: rewrote 5 references"),
+        "{}",
+        r.stdout
+    );
+    let text = read(p, f);
+    for want in [
+        "<tyr-ref target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\">[SYS-BRK-1](system/brake.md#brake-on-pedal-press)</tyr-ref>",
+        "<tyr-ref target=\"90d90628-8b5a-426d-8caf-9f707e50f4ff\" show=\"key-title\">[SYS-BRK-2: Brake light](system/brake.md#brake-light)</tyr-ref>",
+        "<tyr-ref target=\"a40ea637-768d-40ac-9d46-af6af887a459\">[a40ea637](../src/lib.rs#L10)</tyr-ref>",
+        "project=\"tyr/brake-customer-reqs\">[CUS-BRK-1](../../brake-customer-reqs/requirements/customer.md#braking-on-demand)</tyr-ref>",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+
+    // A changed title makes the reference stale; the fix follows it.
+    let sys = read(p, "requirements/system/brake.md").replacen(
+        "### Brake light\n",
+        "### Brake light signal\n",
+        1,
+    );
+    write_file(p, "requirements/system/brake.md", &sys);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "reference to SYS-BRK-2 is out of date: it reads \"[SYS-BRK-2: Brake light](system/brake.md#brake-light)\" where tyr writes \"[SYS-BRK-2: Brake light signal](system/brake.md#brake-light-signal)\""
+        ),
+        "{}",
+        r.stdout
+    );
+    tyr(p, &["check", "--fix"]);
+    let text = read(p, f);
+    let text = text.replace("Gone: <tyr-ref target=\"nope\"/>.\n", "");
+    write_file(p, f, &text[..text.find("```xml tyr").unwrap()]);
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("-ref]"), "{}", r.stdout);
+    assert!(!r.stdout.contains("misplaced"), "{}", r.stdout);
+}
+
+/// <tyr-item id="a8528556-d2dd-43e3-aa8f-2c588f9809c7" type="integrationtest">
+/// A file with references and no item is a document: `tyr doc` lists it with its counts
+/// (also as JSON); a reference's text, and the id `check --fix` writes for its key, leave
+/// the fingerprint of the item it is in alone, so a reviewed link to that item stays
+/// current, while naming another item makes it suspect; its tags stay out of the item's
+/// title; text set or added may hold references but no other tag.
+/// <tyr-link type="verifies" target="eb32e96a-37e6-4455-a9b3-92ab943aaaa5"/>
+/// <tyr-link type="verifies" target="28f2a3ec-ce79-43b6-b5aa-28db3fde576d"/>
+/// </tyr-item>
+#[test]
+fn documents_with_references_and_fingerprints() {
+    let d = example();
+    let p = d.path();
+    write_file(
+        p,
+        "requirements/overview.md",
+        "# Overview\n\n<tyr-list>\n\n- <tyr-ref target=\"SYS-BRK-1\"/>\n- <tyr-ref target=\"SYS-BRK-2\"/>\n\n</tyr-list>\n",
+    );
+    let r = tyr(p, &["doc"]);
+    assert!(
+        r.stdout
+            .contains("requirements/overview.md           0 items, 2 references, 1 list\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("8 items in 6 documents"), "{}", r.stdout);
+    let j = tyr(p, &["doc", "--format", "json"]).json();
+    assert_eq!(
+        j["documents"][0],
+        json!({"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 2, "lists": 1})
+    );
+
+    // A reference at the start of SYS-BRK-2's heading, whose text then changes: the links
+    // reviewed against SYS-BRK-2 stay current, and the title has no tag.
+    let sys = "requirements/system/brake.md";
+    let original = read(p, sys);
+    let with_ref = |content: &str| {
+        original.replacen(
+            "### Brake light\n",
+            &format!(
+                "### Brake light\n\nAs <tyr-ref target=\"SYS-BRK-1\">{content}</tyr-ref> says.\n"
+            ),
+            1,
+        )
+    };
+    write_file(
+        p,
+        sys,
+        &with_ref("[SYS-BRK-1](brake.md#brake-on-pedal-press)"),
+    );
+    for from in ["SW-BRK-2", "a40ea637"] {
+        let r = tyr(p, &["review", from, "--to", "SYS-BRK-2"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("suspect"), "{}", r.stdout);
+    // `--fix` writes the id for the key: the links stay current.
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(r.stdout.contains("rewrote 1 reference"), "{}", r.stdout);
+    assert!(!r.stdout.contains("suspect"), "{}", r.stdout);
+    write_file(p, sys, &with_ref("anything"));
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("suspect"), "{}", r.stdout);
+    assert!(r.stdout.contains("warning[stale-ref]"), "{}", r.stdout);
+    // Naming another item is a change of the text: the links become suspect.
+    write_file(
+        p,
+        sys,
+        &with_ref("anything").replace("target=\"SYS-BRK-1\"", "target=\"SW-BRK-1\""),
+    );
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("suspect"), "{}", r.stdout);
+    write_file(
+        p,
+        sys,
+        &original.replacen(
+            "### Brake light\n",
+            "### <tyr-ref target=\"SYS-BRK-1\">SYS-BRK-1</tyr-ref> light\n",
+            1,
+        ),
+    );
+    let j = tyr(p, &["show", "SYS-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["title"], "SYS-BRK-1 light");
+
+    // Text written into an item or into prose may hold references, not other tags.
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-1",
+            "--replace",
+            "the brake pedal",
+            "--with",
+            "the brake pedal (see <tyr-ref target=\"SYS-BRK-2\"/>)",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-1",
+            "--replace",
+            "the brake pedal",
+            "--with",
+            "<tyr-link type=\"x\" target=\"y\"/>",
+        ],
+    );
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr.contains("other than <tyr-ref> and <tyr-list>"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(
+        p,
+        &[
+            "doc",
+            "requirements/overview.md",
+            "--add",
+            "Also <tyr-ref target=\"SW-BRK-1\"/>.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+}
+
+/// <tyr-item id="cfddc94a-6b8b-4eb5-b52e-180ce16a87a9" type="integrationtest">
+/// `tyr stats` counts references and lists as text and JSON: in items and outside them,
+/// stale and dangling ones, the items referred to and documents without items; a path
+/// limits them, and a project without references shows no such counts.
+/// <tyr-link type="verifies" target="39a8c2bb-1d07-4a92-be38-e1cbf2174244"/>
+/// </tyr-item>
+#[test]
+fn reference_counts_in_stats() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(p, &["stats"]);
+    assert!(!r.stdout.contains("References"), "{}", r.stdout);
+    assert!(
+        tyr(p, &["stats", "--format", "json"])
+            .json()
+            .get("refs")
+            .is_none()
+    );
+
+    write_file(
+        p,
+        "requirements/overview.md",
+        "# Overview\n\n<tyr-list>\n\n- <tyr-ref target=\"SYS-BRK-1\"/>\n- <tyr-ref target=\"nope\"/>\n\n</tyr-list>\n",
+    );
+    let sys = read(p, "requirements/system/brake.md").replacen(
+        "### Brake light\n",
+        "### Brake light\n\nAs <tyr-ref target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\">[SYS-BRK-1](brake.md#brake-on-pedal-press)</tyr-ref> says.\n",
+        1,
+    );
+    write_file(p, "requirements/system/brake.md", &sys);
+    let r = tyr(p, &["stats", "--no-uncovered"]);
+    assert!(
+        r.stdout.contains(
+            "References 3 (1 stale, 1 dangling), to 1 item\n  in items                    1\n  outside items               2\n  lists                       1\n  documents without items     1\n"
+        ),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["stats", "--format", "json"]).json();
+    assert_eq!(
+        j["refs"],
+        json!({"total": 3, "in_items": 1, "outside_items": 2, "stale": 1, "dangling": 1,
+               "items_referred_to": 1, "lists": 1, "documents_without_items": 1})
+    );
+    let j = tyr(p, &["stats", "requirements/system", "--format", "json"]).json();
+    assert_eq!(j["refs"]["total"], 1);
+    assert_eq!(j["refs"]["documents_without_items"], 0);
+}

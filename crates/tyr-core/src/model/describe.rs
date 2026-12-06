@@ -39,6 +39,9 @@ impl Model {
             if let Some(w) = f.line_width {
                 tags.push_str(&format!(", line width {w}"));
             }
+            if f.is_markdown() && f.anchors != crate::model::AnchorStyle::default() {
+                tags.push_str(&format!(", {} anchors", f.anchors.name()));
+            }
             s.push_str(&format!(
                 "  {} ({}{tags}): {}\n",
                 f.name,
@@ -254,6 +257,7 @@ impl Model {
                 });
                 if f.is_markdown() {
                     v["tags"] = json!(f.tags.name());
+                    v["anchors"] = json!(f.anchors.name());
                 }
                 if let Some(c) = &f.comment {
                     v["comment"] = json!(c.name());

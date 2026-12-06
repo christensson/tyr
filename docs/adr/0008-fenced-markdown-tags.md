@@ -44,6 +44,12 @@ Rejected alternatives:
 - An unclosed tag block runs to the end of the file, as in CommonMark. The item inside it
   then reports `unterminated-item` as usual.
 
+## Addendum: references
+
+`<tyr-ref>` and `<tyr-list>` (ADR 0015) are never fenced: their content is a link that
+must render. `check` reports one in a tag block as `misplaced-ref`, and `tag-style` does not
+count them.
+
 ## Addendum: long opening tags
 
 An item with several attribute fields gives an opening tag well past 100 characters.

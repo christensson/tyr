@@ -11,7 +11,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `malformed-tag` | A tyr tag is not well formed: an attribute without a quoted value, a missing '>', or a node lacking a required attribute. |
 | `nested-item` | An item starts inside another item, usually because the earlier one lacks its closing tag. |
 | `stray-close` | A closing tag has no matching opening tag. |
-| `unterminated-node` | A &lt;tyr-link> or &lt;tyr-field> is neither self-closing nor closed. |
+| `unterminated-node` | A &lt;tyr-link>, &lt;tyr-field>, &lt;tyr-ref> or &lt;tyr-list> is neither self-closing nor closed. |
 | `outside-item` | A &lt;tyr-link> or &lt;tyr-field> is not inside an item. |
 | `unterminated-item` | An item has no closing tag. |
 | `text-in-tag-block` | An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block. |
@@ -44,5 +44,9 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `link-to-obsolete` | An item that is not obsolete links to an obsolete one: retarget the link or remove it. Such a link does not satisfy a required-link rule. |
 | `suspect-link` | A link of a reviewed type (`review: true`) records a fingerprint of its target that no longer matches: the target's text or fields changed since the link was reviewed. Review the link and confirm it with `tyr review`. |
 | `unreviewed-link` | A link of a reviewed type (`review: true`) has never been reviewed: it records no fingerprint of its target. Review it and confirm it with `tyr review`. |
+| `dangling-ref` | A &lt;tyr-ref> names an item that does not exist (in its project, for a reference into another project). |
+| `stale-ref` | A &lt;tyr-ref>'s text is empty or no longer what tyr writes for its target (key, title, file, anchor or line changed), or it names its target by key or short id; `tyr check --fix` rewrites it. |
+| `ref-to-obsolete` | A &lt;tyr-ref> outside an obsolete item names an obsolete item. |
+| `misplaced-ref` | A &lt;tyr-ref> or &lt;tyr-list> is where it does not render: in an `xml tyr` block, over several lines, or inside a &lt;tyr-field> or &lt;tyr-link>; or a &lt;tyr-list> holds an item or another list. |
 | `missing-required-word` | With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must). |
 | `missing-title` | With --strict: the item has no title (its text is empty, or the model's title source finds nothing). |

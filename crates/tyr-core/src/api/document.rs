@@ -30,7 +30,8 @@ pub enum Part {
     Item { index: usize },
 }
 
-/// A file with items and how many it holds.
+/// A document (a file with items, references, lists or a `<tyr-doc>` tag) and how many
+/// items it holds.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct DocCount {
     /// Project-relative path.
@@ -38,40 +39,49 @@ pub struct DocCount {
     /// Its items, obsolete ones included.
     pub items: usize,
     pub obsolete: usize,
+    /// Its references (`<tyr-ref>`), in items or not.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub refs: usize,
+    /// Its lists (`<tyr-list>`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lists: usize,
     /// The id of the project it belongs to, for a document of an external project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
 }
 
-/// The files of `project` with items that `scope` covers, in the order of the scan (by
-/// path), each with its count of items.
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+/// The documents of `project` that `scope` covers, in path order, each with its counts.
 pub fn documents(project: &Project, scope: &crate::api::scope::Scope) -> Vec<DocCount> {
-    let mut files: Vec<&str> = Vec::new();
-    for it in project.items.iter().filter(|it| scope.contains(&it.file)) {
-        if files.last() != Some(&it.file.as_str()) {
-            files.push(&it.file);
-        }
-    }
-    files
-        .into_iter()
+    project
+        .documents
+        .iter()
+        .filter(|f| scope.contains(f))
         .filter_map(|f| document_of(project, f))
         .collect()
 }
 
-/// The file `file` (project-relative) of `project` with its count of items, if it has
-/// any.
+/// The file `file` (project-relative) of `project` with its counts, if it is a document.
 pub fn document_of(project: &Project, file: &str) -> Option<DocCount> {
+    if !project.documents.iter().any(|d| d == file) {
+        return None;
+    }
     let mut d = DocCount {
         file: file.to_string(),
         items: 0,
         obsolete: 0,
+        refs: project.refs.iter().filter(|r| r.file == file).count(),
+        lists: project.lists.iter().filter(|l| l.file == file).count(),
         project: None,
     };
     for it in project.items.iter().filter(|it| it.file == file) {
         d.items += 1;
         d.obsolete += usize::from(it.obsolete);
     }
-    (d.items > 0).then_some(d)
+    Some(d)
 }
 
 /// An item's values as its layout places them; names without a value are left out.
@@ -443,6 +453,8 @@ mod tests {
             file: f.into(),
             items,
             obsolete,
+            refs: 0,
+            lists: 0,
             project: None,
         };
         assert_eq!(docs, [row("specs/a.md", 2, 0), row("specs/b.md", 2, 1)]);
@@ -463,7 +475,8 @@ mod tests {
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct DocArgs {
-    /// A file to read as a document. Without it: the documents with items, and their counts.
+    /// A file to read as a document. Without it: the documents (files with items,
+    /// references, lists or a `<tyr-doc>` tag), and their counts.
     #[serde(default)]
     pub file: Option<String>,
     /// With `file`: give each item's text too, so that the document reads as a reader
@@ -474,7 +487,7 @@ pub struct DocArgs {
 
 #[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct DocResult {
-    /// Without `file`: the files with items.
+    /// Without `file`: the documents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub documents: Option<Vec<DocCount>>,
     /// The file read, project-relative.

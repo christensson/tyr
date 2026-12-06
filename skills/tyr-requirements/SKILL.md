@@ -114,6 +114,8 @@ A document is a Markdown file: a `#` title, an introduction, `##` sections, the 
 under them. Write a new one in one call:
 `tyr_create {type, file, doc_title, intro, items: [{title, heading: "Comfort", …}, {title, …}]}`
 writes the title, the introduction, each `heading` before its item, and the items in order.
-`{after|before: KEY}` places next to an item. For the prose afterwards,
+`{after|before: KEY}` places next to an item. To mention another item in text, write
+`<tyr-ref target="KEY"/>` (`show="key-title"` adds its title), on one line; `tyr_check`
+then reports it stale and `tyr_assign_ids` writes its id and a link. For the prose afterwards,
 `tyr_edit_doc {file, edits: [{replace, with}, {add, after: KEY}, …]}` makes several changes
 in one call, all or nothing.

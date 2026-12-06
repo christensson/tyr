@@ -18,6 +18,7 @@ pub mod markdown;
 pub mod model;
 pub mod parse;
 pub mod query;
+pub mod refs;
 pub mod resolver;
 pub mod review;
 pub mod scan;

@@ -201,6 +201,47 @@ block comment (`/*`, ` * …` lines, ` */`). A file type can set the style with 
 (`//`, `///`, `/*`, `/**`, `#`, …). Otherwise tyr uses the style of the items already in
 the file, and in a new file the language's first line comment.
 
+### References in text
+
+A `<tyr-ref>` names another item in an item's text, or in a document's text outside items:
+
+```markdown
+The pedal signal is filtered as <tyr-ref target="8454cb39-8c77-495a-a5b4-a4a71848f773" show="key-title">[SW-BRK-3: Debounce pedal input](../software/brake-sw.md#debounce-pedal-input)</tyr-ref> requires.
+```
+
+Write it with the target alone, by id, key or short id (`<tyr-ref target="SW-BRK-3"/>`):
+`tyr check --fix` writes the target's id and the text. The text is tyr's: the target's key
+(else its short id), with `show="key-title"` also its title. In a Markdown file it is a link
+to where the target is written, relative to the file: with the anchor of the target's first
+heading, or `#L12` (the line of its opening tag) for an item in a source file. Code hosts
+drop the unknown tag and keep the link, so keep a reference on one line, inside a
+paragraph. In a source comment the text is plain (`SW-BRK-3`). Add `project="…"` for an
+item of an [external project](#several-projects); it is linked when the model gives the
+project's `path`. Anchors are named as GitHub names them; set `anchors: gitlab` on the
+markdown file type for GitLab's (runs of `-` made one).
+
+A `<tyr-list>` holds references whose items are shown as a list:
+
+```markdown
+<tyr-list>
+
+- <tyr-ref target="SW-BRK-1" show="key-title"/>
+- <tyr-ref target="SW-BRK-2" show="key-title"/>
+
+</tyr-list>
+```
+
+`tyr check` reports a reference to an item that does not exist (`dangling-ref`), and warns
+about one whose text is empty or out of date (the target's key, title, file, anchor or
+line changed) or that names its target by key or short id (`stale-ref`), about one to an
+obsolete item (`ref-to-obsolete`), and about one in an `xml tyr` block or over several
+lines, where it does not render (`misplaced-ref`). `tyr check --fix` rewrites stale
+references and leaves every other byte alone. A reference is not a link: it counts for no
+coverage rule, and its text is left out of the item's fingerprint, so a reviewed link to
+the item does not become suspect when the reference's target changes. A file with
+references or lists is a document even without items: `tyr doc` lists it and `tyr check`
+checks it.
+
 ### Referring to items
 
 Commands accept, in this order: a full id, the value of a **unique** field (a requirement
@@ -245,6 +286,7 @@ files:
   - name: markdown
     tags: hidden         # markdown only: plain tags instead of `xml tyr` blocks (fenced, the default)
     line_width: 100      # any file type: wrap longer opening tags (see "Long opening tags")
+    anchors: gitlab      # markdown only: heading anchors in reference links (github, the default)
 
 # Reusable field types.
 field_types:
@@ -419,7 +461,7 @@ entry starts with the command's summary from the help.
 |---|---|
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--select NAME,…] [--count] [--group-by FIELD,…] [--limit N] [--obsolete] [--project ID] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. `-f NAME=` lists the items without the field. With `--format json`, `--full` adds each item's fields, text and outgoing links. `--select`, `--count`, `--group-by` and `--limit` answer with less than whole items (see [Queries](#queries)). Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is). Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`); a file or directory stands for its items, in the order they are written. On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--use-layout` shows each item as the TUI's document view does, by its file's [layout](#the-model-tyr-modelyaml): only the fields the layout names, in the margin and on the lines before and after the text, under a line naming each file and its layout; no links and no text outside items (`tyr show requirements/software --use-layout` reads a specification's requirements). `--tui` opens one item in the terminal UI instead. |
-| `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM]] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
+| `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM]] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every document below it (a file with items, [references, lists](#references-in-text) or a `<tyr-doc>` tag), with how many items each holds (obsolete ones named), its references and lists, and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. See [Terminal UI](#terminal-ui). |
 
@@ -427,8 +469,8 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style and wraps long tags. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
-| `tyr stats [--no-uncovered] [PATH]…` | Show counts, coverage and load time: counts per item and link type, coverage of each `require_*` rule with the uncovered items (numbers only with `--no-uncovered`), and the load time per phase (model, scan, index) with the bytes scanned. |
+| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text). `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
+| `tyr stats [--no-uncovered] [PATH]…` | Show counts, coverage and load time: counts per item and link type, [references](#references-in-text) (when there are any: in items and outside them, stale and dangling ones, the items they refer to, lists, and documents without items), coverage of each `require_*` rule with the uncovered items (numbers only with `--no-uncovered`), and the load time per phase (model, scan, index) with the bytes scanned. |
 
 **Change**
 

@@ -47,6 +47,9 @@ pub struct Fixed {
     /// Opening tags wrapped to the file type's `line_width`.
     #[serde(skip_serializing_if = "is_zero")]
     pub rewrapped: usize,
+    /// References whose text (and target, for one written by key) was rewritten.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub refs: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -59,6 +62,9 @@ pub struct CheckResult {
     pub files_scanned: usize,
     pub items: usize,
     pub links: usize,
+    /// References (`<tyr-ref>`) in the files checked.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub refs: usize,
     pub errors: usize,
     pub warnings: usize,
     /// Every diagnostic; left out with `summary`, which takes its place.
@@ -186,6 +192,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     ids,
                     restyled: 0,
                     rewrapped: 0,
+                    refs: 0,
                 });
             }
         }
@@ -211,6 +218,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     ids: Vec::new(),
                     restyled: n,
                     rewrapped: 0,
+                    refs: 0,
                 }),
             }
         }
@@ -240,10 +248,38 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     ids: Vec::new(),
                     restyled: 0,
                     rewrapped: n,
+                    refs: 0,
                 }),
             }
         }
         if rewrapped_any {
+            ws.refresh()?;
+        }
+        // References last: the items they name are now in their final place.
+        let stale = crate::refs::fixes(&ws.snapshot().world());
+        let mut rewrote = false;
+        for (rel, list) in stale {
+            if !scope.contains(&rel) {
+                continue;
+            }
+            let path = ws.project().model.root.join(&rel);
+            let n = crate::edit::update_refs(&ws.project().model, &path, &list)?;
+            if n == 0 {
+                continue;
+            }
+            rewrote = true;
+            match fixed.iter_mut().find(|f| f.file == rel) {
+                Some(f) => f.refs = n,
+                None => fixed.push(Fixed {
+                    file: rel,
+                    ids: Vec::new(),
+                    restyled: 0,
+                    rewrapped: 0,
+                    refs: n,
+                }),
+            }
+        }
+        if rewrote {
             ws.refresh()?;
         }
     }
@@ -290,6 +326,12 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             .filter(|i| scope.contains(&i.file))
             .map(|i| i.links.len())
             .sum(),
+        refs: ws
+            .project()
+            .refs
+            .iter()
+            .filter(|r| scope.contains(&r.file))
+            .count(),
         errors,
         warnings,
         diagnostics,

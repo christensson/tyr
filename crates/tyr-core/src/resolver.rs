@@ -200,7 +200,7 @@ pub fn lexical(p: &Path) -> PathBuf {
 
 /// `target` relative to `base` with `/` separators, both absolute and lexically clean;
 /// `None` when they share no root (other drives on Windows).
-fn relative_to(target: &Path, base: &Path) -> Option<String> {
+pub(crate) fn relative_to(target: &Path, base: &Path) -> Option<String> {
     let t: Vec<Component> = target.components().collect();
     let b: Vec<Component> = base.components().collect();
     let common = t.iter().zip(&b).take_while(|(x, y)| x == y).count();

@@ -110,6 +110,9 @@ pub(super) struct RawFileType {
     pub(super) tags: Option<String>,
     /// Longest line for an opening tag tyr writes; longer ones are wrapped. 0 means off.
     pub(super) line_width: Option<usize>,
+    /// Markdown only: how rendered Markdown names heading anchors, for the links references
+    /// write to items in these files: `github` (the default) or `gitlab`.
+    pub(super) anchors: Option<String>,
     /// A comment-based format declared in the model, instead of `syntax`.
     pub(super) comments: Option<RawComments>,
     /// The comment style new items are written in (`//`, `///`, `/*`, `/**`).
