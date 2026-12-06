@@ -1301,8 +1301,8 @@ fn file_mode() {
 }
 
 /// <tyr-item id="063fdbad-3851-4058-b621-4976eeeb94a3" type="integrationtest">
-/// Over MCP only tyr's own messages name commands as tools: a document's prose and an
-/// item's text that mention `tyr check --fix` come back as written from `tyr_doc`,
+/// Over MCP only tyr's own messages name commands as tools: a document's prose, an item's
+/// text and a field named `notes` that mention `tyr check --fix` come back as written from `tyr_doc`,
 /// `tyr_show` and `tyr_list`, in the text and in the structured result, while a
 /// diagnostic's hint still names `tyr_assign_ids`.
 /// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
@@ -1316,10 +1316,19 @@ fn the_projects_text_is_not_renamed() {
         "# Notes\n\nRun `tyr check --fix` after editing.\n",
     )
     .unwrap();
+    // A field named like one of tyr's messages holds the project's text too.
+    let model = p.join("tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap();
+    let m = m.replacen(
+        "      - {name: latency_ms",
+        "      - {name: notes, type: string}\n      - {name: latency_ms",
+        1,
+    );
+    std::fs::write(&model, m).unwrap();
     let mut c = Client::start(p, false);
     let r = c.call(
         "tyr_set",
-        json!({"item": "SW-BRK-2", "replace": "drive the brake light", "with": "drive (see `tyr check --fix`) the brake light"}),
+        json!({"item": "SW-BRK-2", "replace": "drive the brake light", "with": "drive (see `tyr check --fix`) the brake light", "fields": {"notes": "run `tyr check --fix` here"}}),
     );
     assert_eq!(r["isError"], false, "{r}");
     let calls = [

@@ -281,6 +281,10 @@ const MESSAGE_KEYS: &[&str] = &[
     "externals",
 ];
 
+/// The keys whose values are the project's own: item fields (a field may be named
+/// `notes`), selected or grouped values and an item's data, never looked into.
+const CONTENT_KEYS: &[&str] = &["fields", "values", "rows", "data"];
+
 /// [`for_tools`] on tyr's own messages in a structured result ([`MESSAGE_KEYS`]).
 fn tools_in_json(v: &mut Value) {
     fn rename(v: &mut Value) {
@@ -294,7 +298,9 @@ fn tools_in_json(v: &mut Value) {
         Value::Array(a) => a.iter_mut().for_each(tools_in_json),
         Value::Object(o) => {
             for (k, x) in o.iter_mut() {
-                if MESSAGE_KEYS.contains(&k.as_str()) {
+                if CONTENT_KEYS.contains(&k.as_str()) {
+                    continue;
+                } else if MESSAGE_KEYS.contains(&k.as_str()) {
                     rename(x);
                 } else {
                     tools_in_json(x);

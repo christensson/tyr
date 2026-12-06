@@ -133,13 +133,15 @@ pub struct LinkFix {
 }
 
 /// Whether the model allows link `l` of item `it` to item `r` (true when it does not know
-/// one of the types: that is reported on its own).
+/// the link type or one of the item types: that is reported on its own).
 pub(crate) fn allowed(w: &World, it: &crate::scan::Item, l: &Link, r: ItemRef) -> bool {
     let model = &w.own().project.model;
     let to = w.type_name(r, 0);
     let known = model.item_type(&it.item_type).is_some()
         && (r.project != 0 || model.item_type(&to).is_some());
-    !known || model.link_rule(&l.link_type, &it.item_type, &to).is_some()
+    !known
+        || !model.has_link(&l.link_type)
+        || model.link_rule(&l.link_type, &it.item_type, &to).is_some()
 }
 
 /// The links of the opened project to fix, by file: those written by key, and with

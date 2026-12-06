@@ -89,14 +89,13 @@ fn not_allowed(
     it: &Item,
     l: &crate::scan::Link,
     to: &str,
-    e: Severity,
 ) -> Diagnostic {
     let allowed = model.links_between(&it.item_type, to);
     diag(
         it,
         l.line,
         l.col,
-        e,
+        Severity::Error,
         Code::LinkNotAllowed,
         format!(
             "'{}' links from {} to {to} are not allowed{}",
@@ -164,8 +163,7 @@ fn forbidden_by_key(
     l: &crate::scan::Link,
     r: ItemRef,
 ) -> Option<Diagnostic> {
-    (!crate::linktext::allowed(w, it, l, r))
-        .then(|| not_allowed(model, it, l, &w.type_name(r, 0), Severity::Error))
+    (!crate::linktext::allowed(w, it, l, r)).then(|| not_allowed(model, it, l, &w.type_name(r, 0)))
 }
 
 /// With `link_text: true`: a link whose text is not its target's key.
@@ -552,7 +550,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 if model.item_type(&it.item_type).is_some()
                     && model.link_rule(&l.link_type, &it.item_type, &to).is_none()
                 {
-                    out.push(not_allowed(model, it, l, &to, e));
+                    out.push(not_allowed(model, it, l, &to));
                 }
                 continue;
             }
@@ -618,7 +616,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 .link_rule(&l.link_type, &it.item_type, &target.item_type)
                 .is_none()
             {
-                out.push(not_allowed(model, it, l, &target.item_type, e));
+                out.push(not_allowed(model, it, l, &target.item_type));
             }
         }
     }
@@ -697,26 +695,19 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     // Required links
     // Links written by key, with the item each names: reported as `link-by-key` already,
     // so the rule they would meet is not reported too.
-    let keyed: Vec<(usize, ItemRef, &str)> = items
-        .iter()
-        .enumerate()
-        .flat_map(|(i, it)| {
-            it.links.iter().filter_map(move |l| {
-                let r = crate::linktext::by_key(w, 0, l)?;
-                // Only a link the model allows between the two items would meet a rule.
-                let to = w.type_name(r, 0);
-                model
-                    .links
-                    .iter()
-                    .any(|rule| {
-                        rule.name == l.link_type
-                            && rule.allows_from(&it.item_type)
-                            && rule.allows_to(&to)
-                    })
-                    .then_some((i, r, l.link_type.as_str()))
+    let keyed: Vec<(usize, ItemRef, &str)> =
+        items
+            .iter()
+            .enumerate()
+            .flat_map(|(i, it)| {
+                it.links.iter().filter_map(move |l| {
+                    let r = crate::linktext::by_key(w, 0, l)?;
+                    // Only a link the model allows between the two items would meet a rule.
+                    (model.has_link(&l.link_type) && crate::linktext::allowed(w, it, l, r))
+                        .then_some((i, r, l.link_type.as_str()))
+                })
             })
-        })
-        .collect();
+            .collect();
     for c in coverage(w) {
         let meets = |ty: &str| c.link == ty || c.any_of.iter().any(|a| a == ty);
         let keyed_from = |i: usize| keyed.iter().any(|&(s, _, ty)| s == i && meets(ty));

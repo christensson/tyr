@@ -753,7 +753,8 @@ pub struct LinkCli {
     /// Write the link without its target's fingerprint, as needing a review: `tyr check`
     /// warns unreviewed-link until `tyr review FROM --to TO` confirms it. For a link
     /// brought in from another tool where it needed a review. No effect for a link type
-    /// without `review: true`, nor on a link that exists already.
+    /// without `review: true`, nor on a link that exists already. A link to an obsolete item
+    /// gets no fingerprint either way.
     #[arg(long)]
     pub unreviewed: bool,
 }

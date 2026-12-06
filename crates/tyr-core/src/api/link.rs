@@ -20,7 +20,7 @@ pub struct LinkArgs {
     /// Write the link without its target's fingerprint, as needing a review: `check` warns
     /// `unreviewed-link` until `tyr review` confirms it. For a link brought in from another
     /// tool where it needed a review. No effect for a link type without `review: true`, nor on
-    /// a link that exists already.
+    /// a link that exists already. A link to an obsolete item gets no fingerprint either way.
     #[serde(default)]
     pub unreviewed: bool,
     /// Leave out `findings` (the check after the write): for a front end that loads the
