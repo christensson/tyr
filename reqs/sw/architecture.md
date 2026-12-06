@@ -113,3 +113,17 @@ The core shall reach version control only through one trait in its `vcs` module,
 <tyr-link type="refines" target="2e60b1cf-22cd-424a-bd6c-6b04215401d7"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="fb4b210e-2db5-4611-82eb-26cd6873abc1" type="sw-req" status="implemented">
+```
+
+### What changed between two snapshots
+
+The core library shall compare two snapshots of a project by item id and hash and give the items added, changed (also moved to another file) and removed, and the files they are in, so that a long-running front end can say what changed whoever changed it.
+
+```xml tyr
+<tyr-field name="key">SW-ARCH-9</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```

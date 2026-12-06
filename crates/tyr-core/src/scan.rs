@@ -156,7 +156,49 @@ pub struct RefQuery {
     pub list: usize,
 }
 
+/// A hash of a text, as [`Item::hash`] gives one for an item: 16 hex digits. The model
+/// file and a document's prose are compared by it for `expected` (ADR 0022).
+pub fn text_hash(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 impl Item {
+    /// A hash of what the item holds as read: its type, fields, links (with their review
+    /// state), text and whether it is obsolete; not where it stands. A write given an
+    /// `expected` hash is refused when the item's hash differs (ADR 0022). 16 hex digits.
+    pub fn hash(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        let mut put = |s: &str| {
+            h.update((s.len() as u64).to_le_bytes());
+            h.update(s.as_bytes());
+        };
+        put(&self.item_type);
+        put(if self.obsolete { "obsolete" } else { "" });
+        for f in &self.raw_fields {
+            put(&f.name);
+            put(&f.value);
+        }
+        for l in &self.links {
+            put(&l.link_type);
+            put(&l.target);
+            put(l.project.as_deref().unwrap_or(""));
+            put(l.reviewed.as_deref().unwrap_or(""));
+            put(l.text.as_deref().unwrap_or(""));
+        }
+        put(&self.data);
+        h.finalize()
+            .iter()
+            .take(8)
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
     /// The value a layout names: a field's, or a built-in property's (see
     /// [`crate::model::LAYOUT_PROPERTIES`]).
     pub fn value(&self, name: &str) -> Option<Value> {

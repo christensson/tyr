@@ -11,6 +11,7 @@ pub mod check;
 pub mod coverage;
 pub mod create;
 pub mod delete;
+pub mod delta;
 pub mod diff;
 pub mod document;
 pub mod edit_model;
@@ -466,6 +467,44 @@ impl Workspace {
     pub fn require_write(&self, what: &str) -> Result<()> {
         if self.access == Access::ReadOnly {
             bail!(ReadOnly, "cannot {what}: the workspace is read-only");
+        }
+        Ok(())
+    }
+
+    /// Refuse a write based on an item as it was: when `expected` is given and the item's
+    /// hash ([`Item::hash`]) is no longer it, fail with `Conflict` (ADR 0022).
+    pub fn check_expected(&self, i: usize, expected: Option<&str>) -> Result<()> {
+        let Some(expected) = expected.filter(|e| !e.is_empty()) else {
+            return Ok(());
+        };
+        let it = self.item(i);
+        let now = it.hash();
+        if now != expected {
+            let key = crate::graph::key_or_short(self.project(), it);
+            bail!(
+                Conflict,
+                "{key} changed since it was read (its hash is {now}, not {expected}); read it again with `tyr show {key}`"
+            );
+        }
+        Ok(())
+    }
+
+    /// [`Workspace::check_expected`] for items given as a list, with their hashes in the
+    /// same order; an empty list expects nothing, any other length is refused.
+    pub fn check_expected_all(&self, items: &[usize], expected: &[String]) -> Result<()> {
+        if expected.is_empty() {
+            return Ok(());
+        }
+        if expected.len() != items.len() {
+            bail!(
+                InvalidInput,
+                "expected has {} hashes for {} items: give one per item, in order",
+                expected.len(),
+                items.len()
+            );
+        }
+        for (i, e) in items.iter().zip(expected) {
+            self.check_expected(*i, Some(e))?;
         }
         Ok(())
     }

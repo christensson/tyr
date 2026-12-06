@@ -29,6 +29,10 @@ pub struct MoveArgs {
     /// `after` naming an item in it.
     #[serde(default)]
     pub to: Option<String>,
+    /// The items' hashes as last read (`show`, `list` with `full`), one per item in
+    /// order: the write is refused with a conflict if any changed since (ADR 0022).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expected: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -54,9 +58,18 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         (Some(r), None) | (None, Some(r)) => Some(ws.resolve_own(r, "move next to")?),
         (None, None) => None,
     };
+    if !args.expected.is_empty() && args.expected.len() != args.items.len() {
+        bail!(
+            InvalidInput,
+            "expected has {} hashes for {} items: give one per item, in order",
+            args.expected.len(),
+            args.items.len()
+        );
+    }
     let mut set: Vec<usize> = Vec::new();
-    for r in &args.items {
+    for (n, r) in args.items.iter().enumerate() {
         let i = ws.resolve_own(r, "move")?;
+        ws.check_expected(i, args.expected.get(n).map(String::as_str))?;
         if ws.item(i).id.is_empty() {
             bail!(
                 InvalidInput,
@@ -123,7 +136,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         for (p, text) in saved {
             match text {
                 Some(t) => {
-                    let _ = std::fs::write(p, t);
+                    let _ = crate::edit::write_atomic(p, t);
                 }
                 None => {
                     let _ = std::fs::remove_file(p);

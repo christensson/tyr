@@ -42,6 +42,10 @@ pub struct SetArgs {
     /// `title`, the text below the new title. Not with `replace` or `edits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// The item's hash as last read (`show`, `list` with `full`): the write is refused
+    /// with a conflict if the item changed since (ADR 0022).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
 }
 
 /// One replacement in the item's text.
@@ -105,7 +109,9 @@ const NOT_FIELDS: &[(&str, &str)] = &[
 
 pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     ws.require_write("change fields")?;
-    let id = ws.item(ws.resolve_own(&args.item, "change")?).id.clone();
+    let i = ws.resolve_own(&args.item, "change")?;
+    ws.check_expected(i, args.expected.as_deref())?;
+    let id = ws.item(i).id.clone();
     let checked = ws.findings(&[id.as_str()], true, true)?;
     let mut r = match (&args.title, &args.text) {
         (Some(title), Some(text)) => title_then_text(ws, args, &id, Some(title), text)?,
@@ -221,7 +227,7 @@ fn title_then_text(
     let second = match second {
         Ok(r) => r,
         Err(e) => {
-            std::fs::write(&path, saved)?;
+            crate::edit::write_atomic(&path, saved)?;
             ws.refresh()?;
             return Err(e);
         }
@@ -441,7 +447,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             Ok(done) => text_changed |= done,
             Err(e) => {
                 if let Some(b) = &before {
-                    std::fs::write(&path, b)?;
+                    crate::edit::write_atomic(&path, b)?;
                 }
                 return Err(crate::Error::new(
                     e.kind,

@@ -93,16 +93,33 @@ impl Operation {
     /// Run the operation in an open workspace. Write operations fail with
     /// [`ErrorKind::ReadOnly`] on a read-only workspace; arguments that do not match the
     /// schema fail with [`ErrorKind::InvalidInput`].
+    ///
+    /// An operation that writes holds the project's write lock (ADR 0022) while it runs: it
+    /// refreshes the workspace first, so it sees every write made before, and again after,
+    /// so the workspace shows what it wrote.
     pub fn run(&self, ws: &mut Workspace, args: Value) -> Result<Output> {
         self.allowed(ws.access())?;
-        match self.run {
+        let root = ws.project().model.root.clone();
+        let _lock = if self.kind == Kind::Read {
+            None
+        } else {
+            let lock = crate::lock::WriteLock::acquire(&root)?;
+            ws.refresh()?;
+            Some(lock)
+        };
+        let out = match self.run {
             Runner::Project(f) => f(ws, args),
             Runner::Dir(f) => {
-                let root = ws.project().model.root.clone();
                 let locations = ws.locations().clone();
                 f(&root, &locations, args)
             }
+        };
+        if self.kind != Kind::Read {
+            // A failed write puts its files back; refresh either way. A model left invalid
+            // by a write keeps the last snapshot.
+            let _ = ws.refresh();
         }
+        out
     }
 
     /// Run the operation for the project at or above `dir`, opening it only when the
@@ -115,6 +132,15 @@ impl Operation {
         args: Value,
     ) -> Result<Output> {
         self.allowed(access)?;
+        let _lock = if self.kind == Kind::Read {
+            None
+        } else {
+            let root = crate::model::Model::find(dir)
+                .ok()
+                .and_then(|m| m.parent().map(Path::to_path_buf))
+                .unwrap_or_else(|| dir.to_path_buf());
+            Some(crate::lock::WriteLock::acquire(&root)?)
+        };
         match self.run {
             Runner::Project(f) => {
                 let mut ws = Workspace::open_with(dir, access, locations)?.at_root();

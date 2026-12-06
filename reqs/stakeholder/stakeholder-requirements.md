@@ -457,3 +457,16 @@ As an engineer who edits the files, I need to write a link to an item by its key
 <tyr-field name="key">STK-35</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="64db3fec-cf29-48ca-b5aa-6382905b7048" type="stakeholder-req" priority="must">
+```
+
+### Several writers at once
+
+As a requirements engineer whose project is changed by several programs at once (an AI assistant through MCP, a web or terminal UI, the command line and a text editor), I need tyr never to lose or overwrite a change it did not see: two writers must never take the same key, a change based on an item as it was must be refused once someone else changed it, and a long-running front end must learn what changed and who changed it, so that I can let an assistant work while I review and edit.
+
+```xml tyr
+<tyr-field name="key">STK-36</tyr-field>
+</tyr-item>
+```

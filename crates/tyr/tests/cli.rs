@@ -8862,3 +8862,73 @@ fn move_sections() {
     ]);
     assert!(out.contains("warning[stale]"), "{out}");
 }
+
+/// <tyr-item id="d3b0a6f4-1d55-4f43-9a40-6b3a8f2c5e21" type="integrationtest">
+/// `show` gives an item's hash; `set`, `link` and `obsolete` with `--expected` and a hash the
+/// item no longer has fail with a conflict and change no file, and with the current hash
+/// they write. `model --raw` gives the model file's hash, and `model --expected` refuses a
+/// stale one.
+/// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
+/// </tyr-item>
+#[test]
+fn expected_hash_refuses_stale_writes() {
+    let d = example();
+    let p = d.path();
+    let hash = |key: &str| -> String {
+        let r = tyr(p, &["show", key, "--format", "json"]);
+        let v: Value = serde_json::from_str(&r.stdout).unwrap();
+        v["hash"].as_str().unwrap().to_string()
+    };
+    let old = hash("SW-BRK-1");
+    assert_eq!(old.len(), 16);
+    // Someone else changes the item.
+    let r = tyr(p, &["set", "SW-BRK-1", "--title", "Brake on time"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let file = read(p, "requirements/software/brake-sw.md");
+    for args in [
+        vec!["set", "SW-BRK-1", "--title", "Mine", "--expected", &old],
+        vec!["link", "SW-BRK-1", "SYS-BRK-2", "--expected", &old],
+        vec!["obsolete", "SW-BRK-1", "--expected", &old],
+    ] {
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stdout);
+        assert!(
+            r.stderr.contains("SW-BRK-1 changed since it was read"),
+            "{}",
+            r.stderr
+        );
+        assert!(r.stderr.contains("`tyr show SW-BRK-1`"), "{}", r.stderr);
+    }
+    assert_eq!(read(p, "requirements/software/brake-sw.md"), file);
+    let now = hash("SW-BRK-1");
+    assert_ne!(now, old);
+    let r = tyr(
+        p,
+        &["set", "SW-BRK-1", "--title", "Mine", "--expected", &now],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    let r = tyr(p, &["model", "--raw", "--format", "json"]);
+    let v: Value = serde_json::from_str(&r.stdout).unwrap();
+    let model_hash = v["hash"].as_str().unwrap().to_string();
+    let r = tyr(
+        p,
+        &[
+            "model",
+            "--replace",
+            "name:",
+            "--with",
+            "name:",
+            "--expected",
+            "0000000000000000",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("the model changed since it was read"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["model", "--check", "--expected", &model_hash]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+}

@@ -594,7 +594,7 @@ pub fn line_ending(text: &str) -> &'static str {
 
 /// Write via a temporary file in the same directory and a rename, which replaces the target
 /// on Windows as well as on Unix.
-pub fn write_atomic(path: &Path, text: &str) -> Result<()> {
+pub fn write_atomic(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -608,10 +608,30 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<()> {
     if let Ok(meta) = std::fs::metadata(path) {
         let _ = std::fs::set_permissions(&tmp, meta.permissions());
     }
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        err!(Io, "cannot replace {}: {e}", path.display())
-    })
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            // On Windows another program (an editor, a virus scanner) may hold the file for a
+            // moment: try again briefly, then report a conflict rather than an I/O failure.
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {
+                tries += 1;
+                if tries > 20 {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(err!(
+                        Conflict,
+                        "cannot replace {}: another program holds it ({e})",
+                        path.display()
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(err!(Io, "cannot replace {}: {e}", path.display()));
+            }
+        }
+    }
 }
 
 /// Resolve a user-given path (relative to `cwd`) and require it to lie inside the project.

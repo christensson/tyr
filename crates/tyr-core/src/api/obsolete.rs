@@ -17,6 +17,10 @@ pub struct ObsoleteArgs {
     /// Make the item active again instead.
     #[serde(default)]
     pub undo: bool,
+    /// The item's hash as last read (`show`, `list` with `full`): the write is refused
+    /// with a conflict if the item changed since (ADR 0022).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -33,6 +37,7 @@ pub struct ObsoleteResult {
 pub fn run(ws: &mut Workspace, args: &ObsoleteArgs) -> Result<ObsoleteResult> {
     ws.require_write("mark items obsolete")?;
     let i = ws.resolve_own(&args.item, "change")?;
+    ws.check_expected(i, args.expected.as_deref())?;
     let it = ws.item(i);
     if it.id.is_empty() {
         bail!(

@@ -43,6 +43,10 @@ pub struct RefArgs {
     /// With `query`: keep its first N items.
     #[serde(default)]
     pub limit: Option<usize>,
+    /// The hash of the item `from` (not of a file) as last read (`show`, `list` with `full`): the write is refused
+    /// with a conflict if the item changed since (ADR 0022).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
     /// Add the items (and the query) to a `<tyr-table>` instead of a list: the last one in
     /// `from`, else a new one with the columns `key, title`.
     #[serde(default)]
@@ -190,6 +194,7 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             ),
             r => r?,
         };
+        ws.check_expected(i, args.expected.as_deref())?;
         let it = ws.item(i);
         (it.path.clone(), it.file.clone(), Some(i))
     };

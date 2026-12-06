@@ -31,6 +31,10 @@ pub struct EditModelArgs {
     /// Only validate the result (or, without a change, the current file); write nothing.
     #[serde(default)]
     pub check: bool,
+    /// The file's hash as last read (`model` with `raw`): the change is refused with a
+    /// conflict if the file changed since (ADR 0022).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -60,6 +64,8 @@ pub struct RawModel {
     /// The model file, relative to the project root.
     pub path: String,
     pub text: String,
+    /// The file's hash, for `expected` on `edit_model`.
+    pub hash: String,
 }
 
 /// The model file as text, read even when it is not a valid model.
@@ -71,7 +77,8 @@ pub fn raw(dir: &Path) -> Result<RawModel> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    Ok(RawModel { path, text })
+    let hash = crate::scan::text_hash(&text);
+    Ok(RawModel { path, text, hash })
 }
 
 /// `text` with the one occurrence of `r` replaced by `w`.
@@ -96,6 +103,15 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
     let path = Model::find(dir)?;
     let old = std::fs::read_to_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
+    if let Some(e) = args.expected.as_deref().filter(|e| !e.is_empty()) {
+        let now = crate::scan::text_hash(&old);
+        if now != e {
+            bail!(
+                Conflict,
+                "the model changed since it was read (its hash is {now}, not {e}); read it again with `tyr model --raw`"
+            );
+        }
+    }
     if !args.edits.is_empty()
         && (args.replace.is_some() || args.with.is_some() || args.content.is_some())
     {
@@ -139,7 +155,7 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
     let changed = new != old;
     let written = !args.check && changed;
     if written {
-        std::fs::write(&path, &new).with_context(|| format!("cannot write {}", path.display()))?;
+        crate::edit::write_atomic(&path, &new)?;
     }
     Ok(EditModelResult {
         path: model.rel_path(&path),

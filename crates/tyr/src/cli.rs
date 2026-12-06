@@ -756,6 +756,10 @@ pub struct LinkCli {
     /// without `review: true`, nor on a link that exists already.
     #[arg(long)]
     pub unreviewed: bool,
+    /// The hash of FROM as last read (`tyr show --format json`): refuse the change if
+    /// the item changed since.
+    #[arg(long, value_name = "HASH")]
+    pub expected: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -802,6 +806,10 @@ pub struct RefCli {
         conflicts_with = "mention"
     )]
     pub columns: Vec<String>,
+    /// The hash of FROM, when it is an item, as last read (`tyr show --format json`): refuse the change if
+    /// the item changed since.
+    #[arg(long, value_name = "HASH")]
+    pub expected: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -809,6 +817,10 @@ pub struct UnlinkCli {
     /// FROM [LINKTYPE] TO
     #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::unlink_args))]
     pub args: Vec<String>,
+    /// The hash of FROM as last read (`tyr show --format json`): refuse the change if
+    /// the item changed since.
+    #[arg(long, value_name = "HASH")]
+    pub expected: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -843,6 +855,10 @@ pub struct SetCli {
     /// argument).
     #[arg(long, value_name = "FILE")]
     pub from: Option<String>,
+    /// The item's hash as last read (`tyr show --format json`): refuse the change if
+    /// the item changed since.
+    #[arg(long, value_name = "HASH")]
+    pub expected: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -850,6 +866,10 @@ pub struct DeleteCli {
     /// Item ids, unique id prefixes, or unique field values.
     #[arg(required = true, add = ArgValueCompleter::new(complete::items))]
     pub item: Vec<String>,
+    /// The items' hashes as last read (`tyr show --format json`), one per ITEM in order:
+    /// refuse the change if any changed since.
+    #[arg(long, value_name = "HASH", value_delimiter = ',')]
+    pub expected: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -867,6 +887,10 @@ pub struct MoveCli {
     /// --after naming an item in it.
     #[arg(long, value_name = "FILE")]
     pub to: Option<String>,
+    /// The items' hashes as last read (`tyr show --format json`), one per ITEM in order:
+    /// refuse the change if any changed since.
+    #[arg(long, value_name = "HASH", value_delimiter = ',')]
+    pub expected: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -877,6 +901,10 @@ pub struct ObsoleteCli {
     /// Make the item active again.
     #[arg(long)]
     pub undo: bool,
+    /// The item's hash as last read (`tyr show --format json`): refuse the change if
+    /// the item changed since.
+    #[arg(long, value_name = "HASH")]
+    pub expected: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -937,6 +965,10 @@ pub struct ModelCli {
     /// Only validate (the change, or the current file); write nothing.
     #[arg(long)]
     pub check: bool,
+    /// The file's hash as last read (`tyr model --raw --format json`): refuse the change
+    /// if the file changed since.
+    #[arg(long, value_name = "HASH", conflicts_with_all = ["schema", "raw"])]
+    pub expected: Option<String>,
 }
 
 #[derive(Args, Debug)]

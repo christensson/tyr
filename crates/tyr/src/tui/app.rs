@@ -2143,7 +2143,10 @@ impl App {
             to: Some(l.target.id.clone()),
             list: false,
         };
-        let done = tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from);
+        let lock = self.write_lock();
+        let done = lock.and_then(|_lock| {
+            tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from)
+        });
         let what = format!(
             "{} {} → {}",
             super::review::name(&l.item),
@@ -2507,6 +2510,17 @@ impl App {
             .flatten()
             .flat_map(|m| tyr_core::scan::disk_state(&m.project.model))
             .collect()
+    }
+
+    /// Take the project's write lock for a write (ADR 0022), and rescan first when another
+    /// program changed files since the last scan, so the write sees them.
+    fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
+        let lock = tyr_core::lock::WriteLock::acquire(&self.ws.project().model.root.clone())?;
+        if self.disk_state() != self.disk {
+            self.reload()?;
+            self.disk = self.disk_state();
+        }
+        Ok(lock)
     }
 
     /// Rescan when files changed on disk since the last scan, unless a dialog is open.
@@ -3348,7 +3362,10 @@ impl App {
             items: vec![id],
             ..Default::default()
         };
-        let done = tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from);
+        let lock = self.write_lock();
+        let done = lock.and_then(|_lock| {
+            tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from)
+        });
         self.status = match done.and_then(|r| self.reload().map(|()| r)) {
             Ok(r) => {
                 let n = r.links.len();
@@ -4323,10 +4340,13 @@ impl App {
                 w.prompt = p;
                 self.mode = Mode::Wizard(w);
             }
-            Ok(None) => match self.finish(&w) {
-                Ok(msg) => self.status = msg,
-                Err(e) => self.status = format!("error: {e:#}"),
-            },
+            Ok(None) => {
+                let done = self.write_lock().and_then(|_lock| self.finish(&w));
+                match done {
+                    Ok(msg) => self.status = msg,
+                    Err(e) => self.status = format!("error: {e:#}"),
+                }
+            }
             Err(e) => self.status = format!("error: {e:#}"),
         }
     }
@@ -4884,6 +4904,7 @@ impl App {
                         to: to.to_string(),
                         quiet: true,
                         unreviewed: false,
+                        expected: None,
                     },
                 )?;
                 self.reload()?;
@@ -4905,6 +4926,7 @@ impl App {
                         before,
                         after,
                         to: None,
+                        expected: Vec::new(),
                     },
                 )?;
                 // The move rescanned the workspace: the focus is found again by id.
@@ -4928,6 +4950,7 @@ impl App {
                     &obsolete::ObsoleteArgs {
                         item: w.origin.clone(),
                         undo,
+                        expected: None,
                     },
                 )?;
                 self.reload()?;
@@ -5010,6 +5033,7 @@ impl App {
                     to: a[0].clone(),
                     quiet: true,
                     unreviewed: false,
+                    expected: None,
                 };
                 let r = link::link(&self.ws, &args)?;
                 self.reload()?;
@@ -5119,6 +5143,7 @@ impl App {
                             to: r.id.clone(),
                             quiet: true,
                             unreviewed: false,
+                            expected: None,
                         },
                     )?;
                 }

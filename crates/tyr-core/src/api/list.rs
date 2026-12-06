@@ -140,6 +140,8 @@ pub struct ItemDetail {
     pub fields: BTreeMap<String, serde_json::Value>,
     pub data: String,
     pub links: Vec<LinkRef>,
+    /// The item's hash, for `expected` on a write (ADR 0022).
+    pub hash: String,
 }
 
 /// A link as written: its type and target id.
@@ -488,6 +490,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                         fields,
                         data: it.data.clone(),
                         links,
+                        hash: it.hash(),
                     }),
                 }
             })
@@ -738,6 +741,9 @@ pub struct ShowResult {
     pub summary: ItemSummary,
     pub fields: BTreeMap<String, serde_json::Value>,
     pub data: String,
+    /// The item's hash: give it as `expected` to a write, which is then refused if the
+    /// item changed meanwhile (ADR 0022).
+    pub hash: String,
     /// The links written in this item, in the order they are written.
     pub links_out: Vec<LinkView>,
     /// The links written in other items to this one.
@@ -894,6 +900,7 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
         summary: ws.summary_ref(r),
         fields: it.fields.clone(),
         data: it.data.clone(),
+        hash: it.hash(),
         display: crate::refs::display_in(&w, r.project, &it.data),
         upstream,
         downstream,

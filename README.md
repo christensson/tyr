@@ -1152,6 +1152,14 @@ and replace the file atomically. A link is written in
 the style of the item it is added to: into the tag block of its closing tag, or as a plain
 tag.
 
+Several programs may write at once (an assistant over MCP, the TUI, the command line):
+each write holds the project's write lock, in the user's runtime directory, never in the
+project, so two writers never take the same key. Editors ignore that lock; for them,
+`show --format json` (and `list --full`) gives each item's `hash`, and `set`, `link`,
+`unlink`, `ref`, `obsolete`, `delete` and `move` take `--expected HASH` (MCP `expected`):
+the write is refused with a conflict, and nothing written, when the item changed since it
+was read. `model --raw` gives the model file's hash for `model --expected`.
+
 ## Development
 
 The workspace has two crates: `crates/tyr-core`, the library with all of tyr's logic and

@@ -232,6 +232,20 @@ The `create`, `link`, `unlink` and `set` operations shall return as `findings` w
 ```
 
 ```xml tyr
+<tyr-item id="79019159-f7fe-4c62-94ef-88b444e7d6cd" type="sw-req" status="implemented">
+```
+
+### Refuse a write based on a changed item
+
+`show` and `list` with `full` shall give each item's hash (of its type, fields, links, text and whether it is obsolete), and `model` with `raw` the model file's. `set`, `link`, `unlink`, `ref`, `obsolete`, `delete`, `move` and `edit_model` shall take an optional `expected` hash (one per item for `delete` and `move`) and fail with a conflict, writing nothing, when the item or file no longer has it; the CLI takes `--expected HASH`. Rollbacks after a failed write shall write atomically too.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-15</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="7b0d2614-9079-42d6-a6ed-769a087c36a3" type="sw-req" status="implemented">
 ```
 

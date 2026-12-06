@@ -524,9 +524,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
             content,
             check,
             from,
+            expected,
             ..
         }) if replace.is_some() || content.is_some() || from.is_some() || check => {
             let content = text_or_stdin(content, "the model")?;
+            let _lock = match Model::find(&dir) {
+                Ok(m) if !check => Some(tyr_core::lock::WriteLock::acquire(
+                    m.parent().unwrap_or(&dir),
+                )?),
+                _ => None,
+            };
             let r = api::edit_model::run(
                 &dir,
                 &config::locations(),
@@ -539,6 +546,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         Some(from) => read_json_list(from)?,
                     },
                     check,
+                    expected,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
@@ -567,9 +575,38 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         cmd => {
+            // A command that writes holds the project's write lock from before it reads the
+            // project until it exits (ADR 0022), so no other writer comes in between.
+            let _lock = if writes(&cmd) {
+                let root = Model::find(&dir)?;
+                let root = root.parent().unwrap_or(&dir);
+                Some(tyr_core::lock::WriteLock::acquire(root)?)
+            } else {
+                None
+            };
             let mut ws = open(Access::ReadWrite)?;
             run_project(&mut ws, cmd, f)
         }
+    }
+}
+
+/// Whether a command changes files, and so takes the write lock.
+fn writes(cmd: &Command) -> bool {
+    match cmd {
+        Command::Create(_)
+        | Command::Link(_)
+        | Command::Ref(_)
+        | Command::Unlink(_)
+        | Command::Set(_)
+        | Command::Delete(_)
+        | Command::Move(_)
+        | Command::Obsolete(_) => true,
+        Command::Check(c) => c.fix,
+        Command::Review(r) => !r.list,
+        Command::Doc(d) => {
+            d.replace.is_some() || d.add.is_some() || d.move_section.is_some() || d.from.is_some()
+        }
+        _ => false,
     }
 }
 
@@ -1319,6 +1356,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             with,
             text,
             from,
+            expected,
         }) => {
             fields.extend(field);
             let r = set::run(
@@ -1334,12 +1372,19 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                         Some(from) => read_json_list(from)?,
                     },
                     text: text_or_stdin(text, "the item text")?,
+                    expected,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Delete(DeleteCli { item }) => {
-            let r = api::delete::run(ws, &api::delete::DeleteArgs { items: item })?;
+        Command::Delete(DeleteCli { item, expected }) => {
+            let r = api::delete::run(
+                ws,
+                &api::delete::DeleteArgs {
+                    items: item,
+                    expected,
+                },
+            )?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Move(MoveCli {
@@ -1347,6 +1392,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             before,
             after,
             to,
+            expected,
         }) => {
             let r = api::moving::run(
                 ws,
@@ -1355,12 +1401,24 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     before,
                     after,
                     to,
+                    expected,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Obsolete(ObsoleteCli { item, undo }) => {
-            let r = obsolete::run(ws, &obsolete::ObsoleteArgs { item, undo })?;
+        Command::Obsolete(ObsoleteCli {
+            item,
+            undo,
+            expected,
+        }) => {
+            let r = obsolete::run(
+                ws,
+                &obsolete::ObsoleteArgs {
+                    item,
+                    undo,
+                    expected,
+                },
+            )?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Review(ReviewCli {
@@ -1557,9 +1615,14 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 }
             }
         }
-        Command::Link(LinkCli { args, unreviewed }) => {
+        Command::Link(LinkCli {
+            args,
+            unreviewed,
+            expected,
+        }) => {
             let args = link::LinkArgs {
                 unreviewed,
+                expected,
                 ..link::LinkArgs::from_positional(&args)?
             };
             let r = link::link(ws, &args)?;
@@ -1576,6 +1639,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             limit,
             table,
             columns,
+            expected,
         }) => {
             let r = tyr_core::api::reference::run(
                 ws,
@@ -1590,12 +1654,17 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     limit,
                     table,
                     columns,
+                    expected,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Unlink(UnlinkCli { args }) => {
-            let r = link::unlink(ws, &link::LinkArgs::from_positional(&args)?)?;
+        Command::Unlink(UnlinkCli { args, expected }) => {
+            let args = link::LinkArgs {
+                expected,
+                ..link::LinkArgs::from_positional(&args)?
+            };
+            let r = link::unlink(ws, &args)?;
             emit(f, &r, |s| r.text(s, true))?;
         }
         Command::Init(InitCli { .. })

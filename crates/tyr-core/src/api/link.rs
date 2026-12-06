@@ -23,6 +23,10 @@ pub struct LinkArgs {
     /// a link that exists already.
     #[serde(default)]
     pub unreviewed: bool,
+    /// The hash of the item `from` as last read (`show`, `list` with `full`): the write is refused
+    /// with a conflict if the item changed since (ADR 0022).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
     /// Leave out `findings` (the check after the write): for a front end that loads the
     /// project again anyway (the TUI). Not an argument of the operations.
     #[serde(skip)]
@@ -61,6 +65,10 @@ pub struct UnlinkArgs {
     pub link_type: Option<String>,
     /// Target item.
     pub to: String,
+    /// The hash of the item `from` as last read (`show`, `list` with `full`): the write is refused
+    /// with a conflict if the item changed since (ADR 0022).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
 }
 
 impl From<UnlinkArgs> for LinkArgs {
@@ -69,6 +77,7 @@ impl From<UnlinkArgs> for LinkArgs {
             from: a.from,
             link_type: a.link_type,
             to: a.to,
+            expected: a.expected,
             ..Default::default()
         }
     }
@@ -182,6 +191,7 @@ pub fn resolve_target(ws: &Workspace, reference: &str) -> Result<Target> {
 pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
     ws.require_write("add links")?;
     let f = ws.resolve_own(&args.from, "write a link into")?;
+    ws.check_expected(f, args.expected.as_deref())?;
     let to = resolve_target(ws, &args.to)?;
     let from = ws.item(f);
     if from.id.is_empty() || to.id.is_empty() {
@@ -259,6 +269,7 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
 pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
     ws.require_write("remove links")?;
     let f = ws.resolve_own(&args.from, "remove a link from")?;
+    ws.check_expected(f, args.expected.as_deref())?;
     let from = ws.item(f);
     // The target may no longer exist (a dangling link) or its project may be unavailable:
     // accept a raw id then.

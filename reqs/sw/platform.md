@@ -56,3 +56,17 @@ tyr shall run its commands on a thread with an 8 MB stack on every system, as Li
 <tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="16a84ad6-561f-4a15-9361-2968ba3424d1" type="sw-req" status="implemented">
+```
+
+### One writer at a time
+
+Every operation that changes files shall hold the project's write lock while it runs: a lock in the process and an advisory lock file in the user's runtime directory (never in the project), keyed by the project's root. A long-running front end shall refresh its snapshot inside the lock before the write, so that key allocation, duplicate checks and rollbacks see every write made before.
+
+```xml tyr
+<tyr-field name="key">SW-PLAT-5</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```

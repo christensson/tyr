@@ -20,6 +20,10 @@ pub struct DeleteArgs {
     #[serde(alias = "item", deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
+    /// The items' hashes as last read (`show`, `list` with `full`), one per item in
+    /// order: the write is refused with a conflict if any changed since (ADR 0022).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expected: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -36,9 +40,18 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     if args.items.is_empty() {
         bail!(InvalidInput, "name the items to delete");
     }
+    if !args.expected.is_empty() && args.expected.len() != args.items.len() {
+        bail!(
+            InvalidInput,
+            "expected has {} hashes for {} items: give one per item, in order",
+            args.expected.len(),
+            args.items.len()
+        );
+    }
     let mut set: Vec<usize> = Vec::new();
-    for r in &args.items {
+    for (n, r) in args.items.iter().enumerate() {
         let i = ws.resolve_own(r, "delete")?;
+        ws.check_expected(i, args.expected.get(n).map(String::as_str))?;
         if ws.item(i).id.is_empty() {
             bail!(InvalidInput, "{r} has no id; assign ids first");
         }
@@ -98,7 +111,7 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             Err(e) => {
                 // Put every file back, whatever fails, and report the first error.
                 for (p, text) in &saved {
-                    let _ = std::fs::write(p, text);
+                    let _ = crate::edit::write_atomic(p, text);
                 }
                 let _ = ws.refresh();
                 return Err(e);
