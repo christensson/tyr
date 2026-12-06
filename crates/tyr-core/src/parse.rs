@@ -1,5 +1,5 @@
 //! Tolerant scanner for `<tyr-item>`, `<tyr-link>`, `<tyr-field>`, `<tyr-doc>`,
-//! `<tyr-ref>` and `<tyr-list>` nodes.
+//! `<tyr-ref>`, `<tyr-list>`, `<tyr-query>` and `<tyr-table>` nodes.
 //!
 //! This is deliberately not an XML parser: item bodies are Markdown or source code and are
 //! full of stray `<` characters. Only the tyr tags are recognised; everything else is text.

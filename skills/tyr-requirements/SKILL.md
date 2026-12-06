@@ -34,9 +34,11 @@ One MCP server serves a project and the projects it links into: tools take `proj
   have more than one (`market: eu, uk`); not a combined value such as `eu_uk`. Change it with
   `tyr_set {fields: ["market+=us"]}` or `["market-=eu"]`, without sending the others. In
   queries it is a list: `"uk" in market`, never `market == "uk"`.
-- **Keys**: a unique `pattern` field such as `STK-\d+` or `SW-[A-Z]+-\d+`. Write
-  `key=SW-BRK-#` and tyr takes the next free number after that prefix; a key with a fixed
-  prefix (`STK-\d+`) may be left out altogether.
+- **Keys**: a unique `pattern` field named `key`, such as `STK-\d+` or `SW-[A-Z]+-\d+`.
+  Write `key=SW-BRK-#` and tyr takes the next free number after that prefix; a key with a
+  fixed prefix (`STK-\d+`) may be left out altogether. The name `key` makes it the item's
+  name everywhere (references, tables, `select: ["key"]`); an item without one goes by its
+  short id.
 - **Rationale and source** as fields, not prose, when you will want to list them.
 - **Rules of one name**: several link rules may share a name (`refines` from each level
   to the one above). What may be linked is their union, and a coverage requirement counts
@@ -67,8 +69,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
 - One need per item, stated as a testable "shall" sentence, with an acceptance criterion
   (a number and how it is measured) and a rationale. Both go in the item's text, as
   their own sentences or paragraphs, unless the model has a field for them.
-- `line_width` in the model wraps the opening tags' attributes only; tyr never rewraps
-  your prose.
+- `line_width` (model-wide, or per file type) wraps the opening tags' attributes and
+  fits tables in source comments; tyr never rewraps your prose.
 - Name the source: a stakeholder, a clause, an interview. Mark what you could not confirm
   ("clause number to verify"), never invent precision.
 - Title: a few words naming the need, not the solution.
@@ -119,6 +121,19 @@ key and run `tyr_ref {from, to: [KEY]}`: the mention becomes a `<tyr-ref>` with 
 a link (`show: "key-title"` adds the title); `list: true` lists the items in a `<tyr-list>`
 instead, which documents show as blocks. A list can also hold
 `<tyr-query q='type == "sw_req" && asil == "D"' sort="key"/>`: its items are those the
-query finds now, and `tyr_assign_ids` writes them into the file. For the prose afterwards,
+query finds now. A table shows chosen columns of the items its references name and its
+queries find, one row each:
+
+```
+<tyr-table columns="key, title, asil">
+<tyr-query q='type == "sw_req"' sort="key"/>
+</tyr-table>
+```
+
+Columns are the names `select` takes and the model's fields. Add lists, queries and tables
+as prose with `tyr_edit_doc {add}`; `tyr_assign_ids` then writes what they find into the
+file (a pipe table in Markdown, plain ASCII in a source comment) and keeps it up to date,
+unless `write_results: false` (model-wide or per file type) keeps it out. Never write
+between their tags yourself. For the prose afterwards,
 `tyr_edit_doc {file, edits: [{replace, with}, {add, after: KEY}, …]}` makes several changes
 in one call, all or nothing.

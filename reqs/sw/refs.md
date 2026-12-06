@@ -202,7 +202,7 @@ The text between a query's tags shall be tyr's: `tyr check --fix` shall write th
 
 ### Tables
 
-A `<tyr-table columns="key, title, status">` in a Markdown file or a source comment shall hold `<tyr-ref>` and `<tyr-query>` children, mixed, and show one row per item they name or find, in file order. Its columns shall take the names `tyr list --select` takes and the model's fields; `key` shall be the key, else the short id. A table without columns, with an unknown column, or holding a list or a table, shall be reported with what it takes. A reference in a table shall hold no text: the table shows its item.
+A `<tyr-table columns="key, title, status">` in a Markdown file or a source comment shall hold `<tyr-ref>` and `<tyr-query>` children, mixed, and show one row per item they name or find, in file order. Its columns shall take the names `tyr list --select` takes and the model's fields; `key` shall be the key, else the short id. A table without columns, with an unknown column, or holding a list or a table, shall be reported with what it takes. A reference in a table shall hold no text: the table shows its item. Prose added with `edit_doc` and text set with `set` may hold tables and queries.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-15</tyr-field>

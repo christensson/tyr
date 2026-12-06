@@ -902,7 +902,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
         if has_structure_tags(t) {
             bail!(
                 InvalidInput,
-                "prose may not contain tyr tags other than <tyr-ref> and <tyr-list>; create items with `create`"
+                "prose may not contain tyr tags other than <tyr-ref>, <tyr-list>, <tyr-query> and <tyr-table>; create items with `create`"
             );
         }
         Ok(())
@@ -1454,7 +1454,7 @@ fn has_structure_tags(t: &str) -> bool {
     t.match_indices("<").any(|(i, _)| {
         let rest = t[i + 1..].strip_prefix('/').unwrap_or(&t[i + 1..]);
         rest.strip_prefix("tyr-").is_some_and(|name| {
-            !["ref", "list"].iter().any(|ok| {
+            !["ref", "list", "query", "table"].iter().any(|ok| {
                 name.strip_prefix(ok).is_some_and(|after| {
                     after.is_empty()
                         || after
@@ -2432,7 +2432,7 @@ pub fn replace_text(
     if has_structure_tags(old) || has_structure_tags(new) {
         bail!(
             InvalidInput,
-            "the text may not contain tyr tags other than <tyr-ref> and <tyr-list>; change fields with `set` and links with `link` and `unlink`"
+            "the text may not contain tyr tags other than <tyr-ref>, <tyr-list>, <tyr-query> and <tyr-table>; change fields with `set` and links with `link` and `unlink`"
         );
     }
     let doc = Doc::load(model, path)?;

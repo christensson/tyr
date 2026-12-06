@@ -5752,7 +5752,8 @@ fn references_are_checked_and_fixed() {
 /// (also as JSON); a reference's text, and the id `check --fix` writes for its key, leave
 /// the fingerprint of the item it is in alone, so a reviewed link to that item stays
 /// current, while naming another item makes it suspect; its tags stay out of the item's
-/// title; text set or added may hold references but no other tag.
+/// title; text set or added may hold references, lists, queries and tables but no other
+/// tag.
 /// <tyr-link type="verifies" target="eb32e96a-37e6-4455-a9b3-92ab943aaaa5"/>
 /// <tyr-link type="verifies" target="28f2a3ec-ce79-43b6-b5aa-28db3fde576d"/>
 /// </tyr-item>
@@ -5857,7 +5858,8 @@ fn documents_with_references_and_fingerprints() {
     );
     assert_ne!(r.code, 0);
     assert!(
-        r.stderr.contains("other than <tyr-ref> and <tyr-list>"),
+        r.stderr
+            .contains("other than <tyr-ref>, <tyr-list>, <tyr-query> and <tyr-table>"),
         "{}",
         r.stderr
     );
@@ -6406,7 +6408,7 @@ fn references_written_where_they_belong() {
 /// column is reported; `write_results: false` on a file type keeps its tables empty and
 /// `model` shows it; the text is not in the fingerprint; `stats` counts tables and `doc`
 /// gives the rows; a value starting with `>` or quoting a tag is written as text and
-/// converges.
+/// converges; `doc --add` writes a table as prose.
 /// <tyr-link type="verifies" target="ae6c8a00-bc5a-4c45-b5a0-180950d9008e"/>
 /// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
 /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"/>
@@ -6596,4 +6598,22 @@ fn tables_in_documents() {
     );
     let r = tyr(p, &["check", "src/quoted.rs"]);
     assert!(!r.stdout.contains("table"), "{}", r.stdout);
+
+    // A table added as prose, then written by --fix.
+    let r = tyr(
+        p,
+        &[
+            "doc",
+            "requirements/notes.md",
+            "--add",
+            "# Notes\n\n<tyr-table columns=\"key\">\n<tyr-query q='asil == \"D\"' sort=\"key\"/>\n</tyr-table>",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    tyr(p, &["check", "--fix"]);
+    assert!(
+        read(p, "requirements/notes.md").contains("| [SW-BRK-1]("),
+        "{}",
+        read(p, "requirements/notes.md")
+    );
 }
