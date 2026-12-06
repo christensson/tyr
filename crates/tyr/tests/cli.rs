@@ -4241,7 +4241,8 @@ fn review_skips_links_to_fix() {
 /// <tyr-item id="4729abb0-f61e-4647-b44a-e3d7a6fb1042" type="integrationtest">
 /// `create` takes a heading that starts `--text` as the title and refuses it with
 /// `--title` too; the template's placeholders left in an item are a `placeholder` warning
-/// naming the `tyr set` to run, an error with `--strict`.
+/// naming the `tyr set` to run, an error with `--strict`. A tag in the text is written when
+/// shown as code and refused otherwise.
 /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
 /// <tyr-link type="verifies" target="76ab6d7b-da3e-4fbc-8ea0-2ca070d519f5"></tyr-link>
 /// </tyr-item>
@@ -4318,6 +4319,27 @@ fn create_title_from_heading_and_placeholders() {
         "{}",
         r.stdout
     );
+
+    // A tag in the text: as code it is text, written as such; outside code it is refused.
+    let new = |text: &str| {
+        tyr(
+            p,
+            &[
+                "create", "req", "reqs.md", "--title", "Tags", "--text", text,
+            ],
+        )
+    };
+    let r = new("Close it with </tyr-item> here.");
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("the item's text holds a tyr tag"),
+        "{}",
+        r.stderr
+    );
+    let r = new("See <tyr-link type=\"x\" target=\"R-1\"/> here.");
+    assert!(r.stderr.contains("give links with `link`"), "{}", r.stderr);
+    assert_eq!(new("Close it with `</tyr-item>` here.").code, 0);
+    assert!(read(p, "reqs.md").contains("Close it with `</tyr-item>` here."));
 }
 
 /// <tyr-item id="125a6eb8-ae46-485e-8c17-91360fe5e50b" type="integrationtest">
@@ -7639,4 +7661,227 @@ fn writing_queries_and_tables() {
         assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
     }
     assert_eq!(read(p, f), before);
+}
+
+/// <tyr-item id="1d0c1f0e-4f65-4c43-9a59-0b1f6a3f4c21" type="integrationtest">
+/// A link whose target is written by key, local or of the external project, is a
+/// `link-by-key` error naming the id, with no missing-link error for the rule it would meet,
+/// and `check --fix` writes the id (and the project); so for an external item's id written
+/// without its project; an empty target says so.
+/// <tyr-link type="verifies" target="33373212-51e4-4b27-9ea2-d152223aafe3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn links_written_by_key() {
+    let d = example();
+    let p = d.path();
+    let sw = p.join("requirements/software/brake-sw.md");
+    let sys = p.join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&sw).unwrap();
+    let local = "<tyr-link type=\"relates\" target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\"/>";
+    assert!(text.contains(local));
+    let refines = "target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\"";
+    assert!(text.contains(refines));
+    std::fs::write(
+        &sw,
+        text.replace(local, "<tyr-link type=\"relates\" target=\"SW-BRK-1\"/>")
+            .replace(refines, "target=\"SYS-BRK-1\""),
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&sys).unwrap();
+    let external =
+        "target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\" project=\"tyr/brake-customer-reqs\"";
+    assert!(text.contains(external));
+    std::fs::write(&sys, text.replace(external, "target=\"CUS-BRK-2\"")).unwrap();
+
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains(concat!(
+            "error[link-by-key]: 224333b9: link 'relates' names SW-BRK-1 by key or short id, but a link ",
+            "holds its target's id: 8b8e724f-75cb-4fca-b665-e6c6a4643fa8; `tyr check --fix` writes it"
+        )) && r.stdout.contains(concat!(
+            "error[link-by-key]: SYS-BRK-1: link 'satisfies' names CUS-BRK-2 by key or short id, but a link ",
+            "holds its target's id: e2e3234d-4cbb-4936-83b5-cc2eb1bcea83 in project ",
+            "'tyr/brake-customer-reqs'; `tyr check --fix` writes it"
+        )) && r.stdout.contains("3 errors, 0 warnings"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["check", "--fix"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains(
+            "requirements/software/brake-sw.md: wrote the target's id in 2 links written by key"
+        ),
+        "{}",
+        r.stdout
+    );
+    assert!(std::fs::read_to_string(&sw).unwrap().contains(local));
+    assert!(std::fs::read_to_string(&sys).unwrap().contains(external));
+
+    // An id of the external project without its project attribute.
+    let text = std::fs::read_to_string(&sys).unwrap();
+    std::fs::write(
+        &sys,
+        text.replace(external, "target=\"e2e3234d-4cbb-4936-83b5-cc2eb1bcea83\""),
+    )
+    .unwrap();
+    assert!(tyr(p, &["check"]).stdout.contains(concat!(
+        "error[link-by-key]: SYS-BRK-1: link 'satisfies' points to e2e3234d, an item of ",
+        "project 'tyr/brake-customer-reqs', but does not name the project; ",
+        "`tyr check --fix` writes project=\"tyr/brake-customer-reqs\""
+    )));
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    assert!(std::fs::read_to_string(&sys).unwrap().contains(external));
+
+    let text = std::fs::read_to_string(&sw).unwrap();
+    std::fs::write(
+        &sw,
+        text.replace(local, "<tyr-link type=\"relates\" target=\"\"/>"),
+    )
+    .unwrap();
+    assert!(
+        tyr(p, &["check"])
+            .stdout
+            .contains("error[dangling-link]: 224333b9: link 'relates' has an empty target")
+    );
+}
+
+/// <tyr-item id="5b7e2d64-0c3a-4f0e-8d7b-6a1e9c2f4b83" type="integrationtest">
+/// With `link_text: true`, links without their target's key as text are `stale-link-text`
+/// warnings, `check --fix` writes the keys (in Markdown and in comments) without making any
+/// link suspect, `link` writes the text, and a renamed key makes the text stale again.
+/// <tyr-link type="verifies" target="ff2d1630-6d2f-447a-a646-442353f3ffac"></tyr-link>
+/// </tyr-item>
+#[test]
+fn link_text() {
+    let d = example();
+    let p = d.path();
+    // Without link_text, text a person wrote is kept and not checked.
+    let sw = p.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&sw).unwrap();
+    let relates = "<tyr-link type=\"relates\" target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\"";
+    std::fs::write(
+        &sw,
+        text.replace(
+            &format!("{relates}/>"),
+            &format!("{relates}>latency</tyr-link>"),
+        ),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("0 errors, 0 warnings"), "{}", r.stdout);
+
+    let model = p.join("tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, format!("{m}link_text: true\n")).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "warning[stale-link-text]: 224333b9: 'relates' link to SW-BRK-1 has the text ",
+            "'latency', but its target's key is SW-BRK-1 (link_text: true; `tyr check --fix` ",
+            "writes it)"
+        )) && r.stdout.contains(concat!(
+            "warning[stale-link-text]: SW-BRK-2: 'refines' link to SYS-BRK-2 has no text; it is ",
+            "to carry its target's key, SYS-BRK-2"
+        )),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(
+        r.stdout.contains(
+            "requirements/software/brake-sw.md: wrote the target's key as the text of 3 links"
+        ) && r.stdout.contains("0 errors, 0 warnings"),
+        "{}",
+        r.stdout
+    );
+    let text = std::fs::read_to_string(&sw).unwrap();
+    assert!(
+        text.contains(&format!("{relates}>SW-BRK-1</tyr-link>")),
+        "{text}"
+    );
+    let cpp = read(p, "tests/test_latency.cpp");
+    assert!(
+        cpp.contains("reviewed=\"sha256:0db8d3d350108b8d\">SW-BRK-1</tyr-link>"),
+        "{cpp}"
+    );
+    assert!(
+        tyr(p, &["review", "--list"])
+            .stdout
+            .contains("nothing to review")
+    );
+
+    assert_eq!(tyr(p, &["link", "SW-BRK-2", "relates", "SW-BRK-1"]).code, 0);
+    let text = std::fs::read_to_string(&sw).unwrap();
+    assert_eq!(
+        text.matches(&format!("{relates}>SW-BRK-1</tyr-link>"))
+            .count(),
+        2
+    );
+
+    assert_eq!(tyr(p, &["set", "SW-BRK-1", "-f", "key=SW-BRK-10"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "'relates' link to SW-BRK-10 has the text 'SW-BRK-1', but its target's key is SW-BRK-10"
+        ),
+        "{}",
+        r.stdout
+    );
+    tyr(p, &["check", "--fix"]);
+    let text = std::fs::read_to_string(&sw).unwrap();
+    assert_eq!(text.matches(">SW-BRK-10</tyr-link>").count(), 2, "{text}");
+}
+
+/// <tyr-item id="9c4f0b52-7e1d-4a8b-b3f6-2d5e8a1c7f90" type="integrationtest">
+/// An item missing its closing tag gives one `nested-item` error naming the item read into
+/// it, with no follow-on duplicates; an item without an id is named by its key, else its title.
+/// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn one_diagnostic_per_cause() {
+    let d = example();
+    let p = d.path();
+    let sw = p.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&sw).unwrap();
+    let close = concat!("reviewed=\"sha256:2ffd28f07a1355b7\"/>\n", "</tyr-item>\n");
+    assert!(text.contains(close));
+    std::fs::write(
+        &sw,
+        text.replace(close, "reviewed=\"sha256:2ffd28f07a1355b7\"/>\n"),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "error[nested-item]: SW-BRK-1: <tyr-item> inside another item (item 53f01fb8 is ",
+            "read as part of it, so it is missing); is the previous item missing </tyr-item>?"
+        )),
+        "{}",
+        r.stdout
+    );
+    for code in ["duplicate-field", "duplicate-link", "text-in-tag-block"] {
+        assert!(!r.stdout.contains(code), "{code}: {}", r.stdout);
+    }
+    std::fs::write(&sw, &text).unwrap();
+
+    let doc = p.join("requirements/new.md");
+    std::fs::write(
+        &doc,
+        concat!(
+            "```xml tyr\n<tyr-item type=\"note\">\n```\n\n",
+            "A note written by hand, without a key, and long enough to be cut.\n\n",
+            "```xml tyr\n</tyr-item>\n```\n"
+        ),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "error[missing-id]: \"A note written by hand, without a key,…\": item has no id"
+        ),
+        "{}",
+        r.stdout
+    );
 }

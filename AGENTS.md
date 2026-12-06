@@ -28,7 +28,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `scan.rs` `parse.rs` (files → items), `graph.rs` (links, up/down), `check.rs`
   `diagnostic.rs`, `query.rs` (CEL), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`,
   `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
-  end; ADR 0015), `edit.rs` `template.rs`, `review.rs`
+  end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `edit.rs` `template.rs`, `review.rs`
   (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
 - `tyr/src`: `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
   (`app.rs` state and keys, `ui.rs` drawing and help, `mod.rs` loop and most TUI tests,

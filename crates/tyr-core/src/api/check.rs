@@ -47,6 +47,12 @@ pub struct Fixed {
     /// Opening tags wrapped to the file type's `line_width`.
     #[serde(skip_serializing_if = "is_zero")]
     pub rewrapped: usize,
+    /// Links whose target, written by key, was rewritten as the id.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub targets: usize,
+    /// Links whose text was rewritten as their target's key (`link_text: true`).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub link_texts: usize,
     /// References whose text (and target, for one written by key) was rewritten.
     #[serde(skip_serializing_if = "is_zero")]
     pub refs: usize,
@@ -172,11 +178,19 @@ fn name_items(ws: &Workspace, diagnostics: &mut [crate::diagnostic::Diagnostic])
             .enumerate()
             .filter(|(_, it)| it.file == d.file && it.line <= d.line && d.line <= it.end_line)
             .max_by_key(|(_, it)| it.line);
-        if let Some((i, it)) = found
-            && !it.id.is_empty()
-        {
+        if let Some((i, it)) = found {
             let s = ws.summary(i);
-            d.item = Some(s.key.unwrap_or(s.short_id));
+            d.item = match (s.key, it.id.is_empty()) {
+                (Some(k), _) => Some(k),
+                (None, false) => Some(s.short_id),
+                // An item without an id (written by hand): by its title.
+                (None, true) if s.title.is_empty() => None,
+                (None, true) if s.title.chars().count() > 40 => Some(format!(
+                    "\"{}…\"",
+                    s.title.chars().take(39).collect::<String>().trim_end()
+                )),
+                (None, true) => Some(format!("\"{}\"", s.title)),
+            };
         }
     }
 }
@@ -232,12 +246,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 fixed.push(Fixed {
                     file: rel,
                     ids,
-                    restyled: 0,
-                    rewrapped: 0,
-                    refs: 0,
-                    queries: 0,
-                    tables: 0,
-                    paired: 0,
+                    ..Fixed::default()
                 });
             }
         }
@@ -260,13 +269,8 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 Some(f) => f.restyled = n,
                 None => fixed.push(Fixed {
                     file: rel,
-                    ids: Vec::new(),
                     restyled: n,
-                    rewrapped: 0,
-                    refs: 0,
-                    queries: 0,
-                    tables: 0,
-                    paired: 0,
+                    ..Fixed::default()
                 }),
             }
         }
@@ -293,17 +297,42 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 Some(f) => f.rewrapped = n,
                 None => fixed.push(Fixed {
                     file: rel,
-                    ids: Vec::new(),
-                    restyled: 0,
                     rewrapped: n,
-                    refs: 0,
-                    queries: 0,
-                    tables: 0,
-                    paired: 0,
+                    ..Fixed::default()
                 }),
             }
         }
         if rewrapped_any {
+            ws.refresh()?;
+        }
+        // Links written by key, and link text: the items are in their final place.
+        let stale = crate::linktext::fixes(&ws.snapshot().world());
+        let mut rewrote = false;
+        for (rel, list) in stale {
+            if !scope.contains(&rel) {
+                continue;
+            }
+            let path = ws.project().model.root.join(&rel);
+            let targets = list.iter().filter(|f| f.target.is_some()).count();
+            let texts = list.iter().filter(|f| f.text.is_some()).count();
+            if crate::edit::update_links(&ws.project().model, &path, &list)? == 0 {
+                continue;
+            }
+            rewrote = true;
+            match fixed.iter_mut().find(|f| f.file == rel) {
+                Some(f) => {
+                    f.targets = targets;
+                    f.link_texts = texts;
+                }
+                None => fixed.push(Fixed {
+                    file: rel,
+                    targets,
+                    link_texts: texts,
+                    ..Fixed::default()
+                }),
+            }
+        }
+        if rewrote {
             ws.refresh()?;
         }
         // References last: the items they name are now in their final place.
@@ -323,13 +352,8 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 Some(f) => f.refs = n,
                 None => fixed.push(Fixed {
                     file: rel,
-                    ids: Vec::new(),
-                    restyled: 0,
-                    rewrapped: 0,
                     refs: n,
-                    queries: 0,
-                    tables: 0,
-                    paired: 0,
+                    ..Fixed::default()
                 }),
             }
         }
@@ -353,13 +377,8 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 Some(f) => f.queries = n,
                 None => fixed.push(Fixed {
                     file: rel,
-                    ids: Vec::new(),
-                    restyled: 0,
-                    rewrapped: 0,
-                    refs: 0,
                     queries: n,
-                    tables: 0,
-                    paired: 0,
+                    ..Fixed::default()
                 }),
             }
         }
@@ -382,13 +401,8 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 Some(f) => f.tables = n,
                 None => fixed.push(Fixed {
                     file: rel,
-                    ids: Vec::new(),
-                    restyled: 0,
-                    rewrapped: 0,
-                    refs: 0,
-                    queries: 0,
                     tables: n,
-                    paired: 0,
+                    ..Fixed::default()
                 }),
             }
         }

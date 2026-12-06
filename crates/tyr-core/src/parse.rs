@@ -478,12 +478,25 @@ pub fn parse(views: &Views) -> Parsed {
                     );
                 }
                 if cur.is_some() {
+                    let what = tag
+                        .attrs
+                        .iter()
+                        .find(|(k, _)| k == "id")
+                        .map(|(_, v)| {
+                            format!(
+                                " (item {} is read as part of it, so it is missing)",
+                                crate::scan::short_id(v)
+                            )
+                        })
+                        .unwrap_or_default();
                     issue(
                         &mut out,
                         tag.span.start,
                         Code::NestedItem,
-                        "<tyr-item> inside another item; is the previous item missing </tyr-item>?"
-                            .into(),
+                        format!(
+                            "<tyr-item> inside another item{what}; is the previous item \
+                             missing </tyr-item>?"
+                        ),
                     );
                     continue;
                 }

@@ -29,6 +29,9 @@ pub struct Link {
     /// by tyr (ADR 0016).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Its index among the item's `<tyr-link>` tags as written (`RawItem::links`).
+    #[serde(skip)]
+    pub nth: usize,
     #[serde(skip)]
     pub line: usize,
     #[serde(skip)]
@@ -348,7 +351,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             }
         }
         let mut links = Vec::new();
-        for l in &raw.links {
+        for (nth, l) in raw.links.iter().enumerate() {
             let (ll, lc) = idx.pos(text, l.span.start);
             match (&l.link_type, &l.target) {
                 (Some(t), Some(target)) => links.push(Link {
@@ -361,6 +364,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                         .filter(|p| !p.is_empty()),
                     reviewed: l.reviewed.as_ref().map(|r| r.trim().to_string()),
                     text: l.text.clone(),
+                    nth,
                     line: ll,
                     col: lc,
                 }),

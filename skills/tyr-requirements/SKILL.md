@@ -6,8 +6,9 @@ description: Write and maintain requirements with tyr (the tyr MCP tools or the 
 # Working with requirements in tyr
 
 tyr keeps requirements as `<tyr-item>` nodes in Markdown (and source comments), checked
-against `tyr-model.yaml`. Everything goes through the tools, never hand edits, the model
-too: `tyr_model {raw: true}` shows the file as written, `tyr_edit_model {replace, with}`
+against `tyr-model.yaml`. Write through the tools where you have them (an edit is checked,
+re-read and placed for you); people, and assistants without the tools, edit the files as
+described in "Editing files by hand" below. The model too goes through the tools: `tyr_model {raw: true}` shows the file as written, `tyr_edit_model {replace, with}`
 (or `{edits: [{replace, with}, …]}` for several) changes it and writes it only when it is valid (every problem is reported at once).
 One MCP server serves a project and the projects it links into: tools take `project`
 (see "A separate project" below). `tyr guide` prints this text.
@@ -146,3 +147,39 @@ comment (`///`, `/**`) tyr writes empty tags paired (`<tyr-link …></tyr-link>`
 rustdoc accepts; write them so too, or let `tyr_assign_ids` do it. For the prose afterwards,
 `tyr_edit_doc {file, edits: [{replace, with}, {add, after: KEY}, …]}` makes several changes
 in one call, all or nothing.
+
+## Editing files by hand
+
+The command line has the same operations (`tyr create`, `tyr set`, `tyr link`, `tyr ref`,
+`tyr --help`). Editing a file directly, write in a Markdown file:
+
+````
+```xml tyr
+<tyr-item type="sw_req" status="draft">
+```
+
+### Pedal to actuator latency
+
+The controller shall command the actuator within 10 ms of a pedal press.
+
+```xml tyr
+<tyr-field name="key">SW-BRK-1</tyr-field>
+<tyr-link type="refines" target="SYS-BRK-1"/>
+</tyr-item>
+```
+````
+
+- Tags go in `xml tyr` fenced blocks: the opening tag in one above the text, fields, links
+  and the closing tag in one below it. In a source comment, write the tags on comment
+  lines without a fence (`/// <tyr-item …>` … `/// </tyr-item>`), paired in `///` and `/**`
+  comments: `<tyr-link …></tyr-link>`.
+- Fields are attributes of `<tyr-item>` (`asil="D"`) or `<tyr-field name="…">value</tyr-field>`;
+  `obsolete="true"` retires an item. The first heading (or line) is the title.
+- Then run `tyr check --fix`. It gives a new item its `id`, turns a link `target` written by
+  key, unique field value or short id into the target's id (adding `project="…"` for another
+  project's item), writes what references, lists and tables show, and with `link_text: true`
+  each link's target key between its tags. Never write an id or a `reviewed="sha256:…"`
+  yourself: a fingerprint is written by `tyr review` after someone read both items.
+- To mention an item in text, write `<tyr-ref target="SW-BRK-1"/>`; `--fix` writes its id
+  and its key between the tags.
+- `tyr check` afterwards: its messages name the line and the command that fixes each problem.

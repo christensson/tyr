@@ -52,17 +52,19 @@ pub fn render(def: &ItemType, markdown: bool, ctx: &TemplateContext) -> Result<S
             "built-in template".to_string(),
         ),
     };
-    let mut env = minijinja::Environment::new();
-    env.set_undefined_behavior(minijinja::UndefinedBehavior::Lenient);
-    let out = env
-        .render_str(&source, minijinja::value::Serde(ctx))
-        .map_err(|e| err!(Model, "cannot render {name}: {e}"))?;
-    if out.contains("</tyr-item>") || out.contains("<tyr-item") {
+    // The template's own tags; the text given (which may show a tag as `code`) is judged
+    // by the read-back after the write.
+    if source.contains("</tyr-item>") || source.contains("<tyr-item") {
         return Err(err!(
             Model,
             "{name} must not contain <tyr-item> tags; tyr adds them around the rendered body"
         ));
     }
+    let mut env = minijinja::Environment::new();
+    env.set_undefined_behavior(minijinja::UndefinedBehavior::Lenient);
+    let out = env
+        .render_str(&source, minijinja::value::Serde(ctx))
+        .map_err(|e| err!(Model, "cannot render {name}: {e}"))?;
     // A template that does not place the text: keep it up to the title, then the text.
     let out = match ctx.text {
         Some(text) if !source.contains("text") => with_text(&out, ctx.title, text),

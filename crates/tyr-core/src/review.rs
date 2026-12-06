@@ -261,6 +261,7 @@ mod tests {
             project: None,
             reviewed: reviewed.map(String::from),
             text: None,
+            nth: 0,
             line: 1,
             col: 1,
         };

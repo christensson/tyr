@@ -444,3 +444,16 @@ As a requirements author, I need to refer to other items from a requirement's te
 <tyr-field name="key">STK-34</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="fb8eb46f-e9e9-42bd-8c9a-34cfbd185dbf" type="stakeholder-req" priority="should">
+```
+
+### Links written and read by hand
+
+As an engineer who edits the files, I need to write a link to an item by its key and have tyr turn it into the lasting link, and, if my project wants it, to see in every raw file and diff which item a link points to, so that I need not copy ids to link and can read links without tyr.
+
+```xml tyr
+<tyr-field name="key">STK-35</tyr-field>
+</tyr-item>
+```

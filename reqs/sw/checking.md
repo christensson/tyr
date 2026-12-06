@@ -215,3 +215,45 @@ In a documentation comment (`///`, `//!`, `/**`, `/*!`) the tags tyr writes with
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="33373212-51e4-4b27-9ea2-d152223aafe3" type="sw-req" status="implemented">
+```
+
+### Links written by key
+
+`tyr check` shall report a link whose `target` is not an id but names exactly one item by key, unique field value or short id, or is the id of exactly one other project's item without `project="…"` (in the project its `project` attribute names, else in this project, else in exactly one external project) as an error (`link-by-key`) naming the id (and project), not as `dangling-link`, and not also as a missing link of the coverage rule the link, allowed by the model, would meet; a key that names items of several other projects shall be reported as such, asking for `project="…"`; `tyr check --fix` shall write the id as the target, and `project="…"` for an item of another project (ADR 0016).
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-16</tyr-field>
+<tyr-link type="refines" target="fb8eb46f-e9e9-42bd-8c9a-34cfbd185dbf"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="ff2d1630-6d2f-447a-a646-442353f3ffac" type="sw-req" status="implemented">
+```
+
+### Link text
+
+With `link_text: true` in the model, `tyr link`, `tyr create --link` and `tyr check --fix` shall write a link's target key (else its short id) between its tags, `tyr check` shall warn (`stale-link-text`) about a link whose text is missing or differs from that key, and `tyr check --fix` shall rewrite only that text; the text shall not change which item the link points to nor any fingerprint. Without `link_text`, text between a link's tags shall be kept and not checked (ADR 0016).
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-17</tyr-field>
+<tyr-link type="refines" target="fb8eb46f-e9e9-42bd-8c9a-34cfbd185dbf"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="66eb2c29-42bc-4c9d-aa12-cce7533fd90a" type="sw-req" status="implemented">
+```
+
+### One diagnostic per cause, named by item
+
+Each diagnostic of `tyr check` shall name the item it is in: by key, else by short id, else (an item without an id) by its title, quoted and cut at 40 characters. An item missing its closing tag shall give one `nested-item` error naming the item read as part of it (by short id), and not also `duplicate-field`, `duplicate-link` or `text-in-tag-block` for what follows in that item.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-18</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

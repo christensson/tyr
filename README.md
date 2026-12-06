@@ -110,7 +110,14 @@ within 10 ms.
   (or `<tyr-field name="…" value="…"/>`) inside the item. Use the node form for values that
   readers of the rendered Markdown should see.
 - **Links** are `<tyr-link type="…" target="ID"/>` inside the source item. A link may also
-  have a body (`<tyr-link …>text</tyr-link>`), for example a readable Markdown link.
+  have a body (`<tyr-link …>text</tyr-link>`), for example a readable Markdown link. With
+  `link_text: true` in the model, the body is the target's key, written and kept current by
+  tyr (`stale-link-text`, fixed by `tyr check --fix`), so that raw files and diffs show what
+  each link points to; the id alone decides the target (ADR 0016).
+- Writing a link by hand, `target` may name the target by key (`target="SYS-BRK-1"`), unique
+  field value or short id: `tyr check` reports it (`link-by-key`, an error: the link counts
+  for nothing yet) and `tyr check --fix` writes the id, with `project="…"` for an item of
+  another project.
 - The item's **text** is everything else inside it. Its **title** is its first Markdown
   heading (`### …`, or a line underlined with `===`/`---`), else its first line; this holds
   in source comments too. A model can take titles from elsewhere with `title:` (below).
@@ -369,6 +376,7 @@ version: 1
 vcs: git              # optional: git or none (default); `tyr impact`, `tyr log` and `tyr diff` need git
 write_results: true   # optional: tyr check --fix writes what a <tyr-query> finds and a <tyr-table>'s rows (default true)
 line_width: 100       # optional: the default line_width of every file type that sets none
+link_text: true       # optional: each link carries its target's key between its tags (default false)
 
 # File types. Every built-in format has a built-in file type of the same name (see the
 # table above). List one here only to change a built-in one (same name; unlisted keys are

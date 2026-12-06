@@ -41,6 +41,8 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `link-not-allowed` | The model does not allow this link type between these item types. |
 | `missing-incoming-link` | A link rule requires the item to have an incoming link of a type that it lacks. |
 | `missing-outgoing-link` | A link rule requires the item to have an outgoing link of a type that it lacks. |
+| `link-by-key` | A link's target is written as a key, unique field value or short id instead of the id, or as the id of another project's item without `project="…"`; the link counts for nothing until `tyr check --fix` writes the id and project (ADR 0016). |
+| `stale-link-text` | With `link_text: true` in the model, the text between a link's tags is missing or is not its target's key; `tyr check --fix` writes it (ADR 0016). |
 | `unknown-project` | A link names a project (`project="…"`) that the model does not list under `externals`. |
 | `external-unavailable` | A project listed under `externals` could not be found or read, so links into it were not checked. `tyr projects` shows where it is looked for; `tyr check --require-externals` makes this an error. |
 | `link-to-obsolete` | An item that is not obsolete links to an obsolete one: retarget the link or remove it. Such a link does not satisfy a required-link rule. |

@@ -14,6 +14,7 @@ pub mod edit;
 pub mod error;
 pub mod formats;
 pub mod graph;
+pub mod linktext;
 pub mod markdown;
 pub mod model;
 pub mod parse;

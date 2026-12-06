@@ -364,6 +364,10 @@ pub enum Command {
     ///
     /// The link is written into FROM. LINKTYPE may be left out when the model allows only
     /// one link type between the two items' types. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
+    ///
+    /// In a file, a link is `<tyr-link type="LINKTYPE" target="ID"/>` inside FROM. Written by
+    /// hand with the target's key as `target`, `tyr check --fix` writes the id; with
+    /// `link_text: true` in the model, tyr writes TO's key between the tags.
     Link(LinkCli),
 
     /// Refer to items in text: FROM TO….
@@ -377,6 +381,9 @@ pub enum Command {
     /// kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and
     /// the query go into a `<tyr-table>`, a row each. A reference is not a link: it counts
     /// for no coverage rule.
+    ///
+    /// Written by hand: `<tyr-ref target="KEY"/>` in the text; `tyr check --fix` writes the
+    /// id and the text.
     #[command(after_help = REF_HELP)]
     Ref(RefCli),
 
@@ -404,7 +411,7 @@ pub enum Command {
     ///
     /// An obsolete item keeps its id, key and links, so references and history stay
     /// valid, but it is left out of listings, info and coverage by default. It is still
-    /// checked.
+    /// checked. In the file, it is the attribute `obsolete="true"` on the item's tag.
     Obsolete(ObsoleteCli),
 
     /// Mark links reviewed after their targets changed.
@@ -477,7 +484,9 @@ pub struct InitCli {
 #[derive(Args, Debug)]
 pub struct CheckCli {
     /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style,
-    /// wrap long opening tags, rewrite stale references, the items stale queries find and
+    /// wrap long opening tags, write the id of a link target written by key (and with
+    /// `link_text: true` each link's target key as its text), rewrite stale references,
+    /// the items stale queries find and
     /// the rows of stale tables, write self-closing tags in documentation comments paired,
     /// then check (the `assign_ids` operation, `tyr_assign_ids` over MCP).
     #[arg(long)]

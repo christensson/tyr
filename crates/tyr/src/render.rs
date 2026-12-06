@@ -514,6 +514,22 @@ impl Text for CheckResult {
                     plural(f.rewrapped)
                 ));
             }
+            if f.targets > 0 {
+                out.push_str(&format!(
+                    "{}: wrote the target's id in {} link{} written by key\n",
+                    f.file,
+                    f.targets,
+                    plural(f.targets)
+                ));
+            }
+            if f.link_texts > 0 {
+                out.push_str(&format!(
+                    "{}: wrote the target's key as the text of {} link{}\n",
+                    f.file,
+                    f.link_texts,
+                    plural(f.link_texts)
+                ));
+            }
             if f.refs > 0 {
                 out.push_str(&format!(
                     "{}: rewrote {} reference{}\n",

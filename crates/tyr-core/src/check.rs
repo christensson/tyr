@@ -73,6 +73,70 @@ fn review_diags(
     }
 }
 
+/// A link whose target is written by key (or short id) and names item `r`.
+fn link_by_key(w: &World, it: &Item, l: &crate::scan::Link, r: ItemRef) -> Diagnostic {
+    let target = w.item(r);
+    if uuid::Uuid::parse_str(&l.target).is_ok() {
+        let pid = w.ids[r.project].unwrap_or_default();
+        return diag(
+            it,
+            l.line,
+            l.col,
+            Severity::Error,
+            Code::LinkByKey,
+            format!(
+                "link '{}' points to {}, an item of project '{pid}', but does not name the \
+                 project; `tyr check --fix` writes project=\"{pid}\"",
+                l.link_type,
+                crate::scan::short_id(&l.target)
+            ),
+        );
+    }
+    let project = match (r.project, &l.project) {
+        (0, _) | (_, Some(_)) => String::new(),
+        (k, None) => format!(" in project '{}'", w.ids[k].unwrap_or_default()),
+    };
+    diag(
+        it,
+        l.line,
+        l.col,
+        Severity::Error,
+        Code::LinkByKey,
+        format!(
+            "link '{}' names {} by key or short id, but a link holds its target's id: \
+             {}{project}; `tyr check --fix` writes it",
+            l.link_type, l.target, target.id
+        ),
+    )
+}
+
+/// With `link_text: true`: a link whose text is not its target's key.
+fn stale_link_text(
+    out: &mut Vec<Diagnostic>,
+    w: &World,
+    it: &Item,
+    l: &crate::scan::Link,
+    r: ItemRef,
+) {
+    let want = crate::linktext::text_for(w, r);
+    let what = match l.text.as_deref() {
+        Some(t) if t == want => return,
+        Some(t) => format!("has the text '{t}', but its target's key is {want}"),
+        None => format!("has no text; it is to carry its target's key, {want}"),
+    };
+    out.push(diag(
+        it,
+        l.line,
+        l.col,
+        Severity::Warning,
+        Code::StaleLinkText,
+        format!(
+            "'{}' link to {want} {what} (link_text: true; `tyr check --fix` writes it)",
+            l.link_type
+        ),
+    ));
+}
+
 fn diag(it: &Item, line: usize, col: usize, sev: Severity, code: Code, msg: String) -> Diagnostic {
     Diagnostic {
         item: None,
@@ -384,6 +448,10 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     continue;
                 };
                 let Some(&t) = m.graph.by_id.get(&l.target) else {
+                    if let Some(r) = crate::linktext::by_key(w, 0, l) {
+                        out.push(link_by_key(w, it, l, r));
+                        continue;
+                    }
                     out.push(diag(
                         it,
                         l.line,
@@ -400,6 +468,13 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 };
                 let target = &m.project.items[t];
                 review_diags(&mut out, project, it, l, m.project, target);
+                if model.link_text {
+                    let r = ItemRef {
+                        project: w.index_of(pid).unwrap_or(0),
+                        item: t,
+                    };
+                    stale_link_text(&mut out, w, it, l, r);
+                }
                 if target.obsolete && !it.obsolete {
                     out.push(diag(
                         it,
@@ -441,21 +516,43 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 continue;
             }
             let Some(&t) = graph.by_id.get(&l.target) else {
+                if let Some(r) = crate::linktext::by_key(w, 0, l) {
+                    out.push(link_by_key(w, it, l, r));
+                    continue;
+                }
                 out.push(diag(
                     it,
                     l.line,
                     l.col,
                     e,
                     Code::DanglingLink,
-                    format!(
-                        "link '{}' points to {}, which does not exist",
-                        l.link_type, l.target
-                    ),
+                    if l.target.is_empty() {
+                        format!("link '{}' has an empty target", l.link_type)
+                    } else if let [a, rest @ .., b] = crate::linktext::ambiguous(w, 0, l).as_slice()
+                    {
+                        let mut names: Vec<String> = vec![format!("'{a}'")];
+                        names.extend(rest.iter().map(|p| format!("'{p}'")));
+                        format!(
+                            "link '{}' names {} by key, which is an item in projects {} and \
+                             '{b}'; write project=\"…\" to say which",
+                            l.link_type,
+                            l.target,
+                            names.join(", ")
+                        )
+                    } else {
+                        format!(
+                            "link '{}' points to {}, which does not exist",
+                            l.link_type, l.target
+                        )
+                    },
                 ));
                 continue;
             };
             let target = &items[t];
             review_diags(&mut out, project, it, l, project, target);
+            if model.link_text {
+                stale_link_text(&mut out, w, it, l, ItemRef::local(t));
+            }
             if target.obsolete && !it.obsolete {
                 out.push(diag(
                     it,
@@ -572,9 +669,37 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     }
 
     // Required links
+    // Links written by key, with the item each names: reported as `link-by-key` already,
+    // so the rule they would meet is not reported too.
+    let keyed: Vec<(usize, ItemRef, &str)> = items
+        .iter()
+        .enumerate()
+        .flat_map(|(i, it)| {
+            it.links.iter().filter_map(move |l| {
+                let r = crate::linktext::by_key(w, 0, l)?;
+                // Only a link the model allows between the two items would meet a rule.
+                let to = w.type_name(r, 0);
+                model
+                    .links
+                    .iter()
+                    .any(|rule| {
+                        rule.name == l.link_type
+                            && rule.allows_from(&it.item_type)
+                            && rule.allows_to(&to)
+                    })
+                    .then_some((i, r, l.link_type.as_str()))
+            })
+        })
+        .collect();
     for c in coverage(w) {
+        let meets = |ty: &str| c.link == ty || c.any_of.iter().any(|a| a == ty);
+        let keyed_from = |i: usize| keyed.iter().any(|&(s, _, ty)| s == i && meets(ty));
+        let keyed_to = |r: ItemRef| keyed.iter().any(|&(_, t, ty)| t == r && meets(ty));
         for &i in &c.missing {
             let it = &items[i];
+            if (c.incoming && keyed_to(ItemRef::local(i))) || (!c.incoming && keyed_from(i)) {
+                continue;
+            }
             let (code, msg) = if c.incoming {
                 (
                     Code::MissingIncomingLink,
@@ -598,6 +723,9 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         }
         // Items of another project that this project must cover.
         for &r in &c.missing_external {
+            if keyed_to(r) {
+                continue;
+            }
             let m = w.member(r.project).expect("loaded");
             let it = &m.project.items[r.item];
             let pid = w.ids[r.project].unwrap_or_default();
@@ -665,8 +793,37 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         ));
     }
 
+    drop_after_nested(items, &mut out);
     sort_diagnostics(&mut out);
     out
+}
+
+/// An item missing its `</tyr-item>` swallows the next item's tags: after the `nested-item`
+/// error, what follows from it (the second item's fields and links as duplicates, its
+/// opening tag as text in a tag block) is left out.
+fn drop_after_nested(items: &[Item], out: &mut Vec<Diagnostic>) {
+    let nested: Vec<(&str, usize, usize)> = out
+        .iter()
+        .filter(|d| d.code == Code::NestedItem)
+        .filter_map(|d| {
+            items
+                .iter()
+                .filter(|it| it.file == d.file && it.line <= d.line && d.line <= it.end_line)
+                .max_by_key(|it| it.line)
+                .map(|it| (it.file.as_str(), d.line, it.end_line))
+        })
+        .collect();
+    if nested.is_empty() {
+        return;
+    }
+    out.retain(|d| {
+        !matches!(
+            d.code,
+            Code::TextInTagBlock | Code::DuplicateField | Code::DuplicateLink
+        ) || !nested
+            .iter()
+            .any(|&(f, from, to)| d.file == f && from <= d.line && d.line <= to)
+    });
 }
 
 fn from_text(types: &[String]) -> String {

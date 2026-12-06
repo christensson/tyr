@@ -301,11 +301,15 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         let reviewed = model
             .reviewed_type(&lt)
             .then(|| crate::review::fingerprint_in(&ws.snapshot().world(), target.item));
+        let text = model
+            .link_text
+            .then(|| crate::linktext::text_for(&ws.snapshot().world(), target.item));
         links.push(edit::NewLink {
             link_type: lt,
             target: target.id,
             project: target.project,
             reviewed,
+            text,
         });
     }
 

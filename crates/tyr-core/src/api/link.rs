@@ -176,14 +176,20 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         let reviewed = model
             .reviewed_type(&lt)
             .then(|| crate::review::fingerprint_in(&ws.snapshot().world(), to.item));
+        let text = model
+            .link_text
+            .then(|| crate::linktext::text_for(&ws.snapshot().world(), to.item));
         crate::edit::add_link_to(
             model,
             &from.path,
             &from.id,
-            &lt,
-            &to.id,
-            to.project.as_deref(),
-            reviewed.as_deref(),
+            &crate::edit::NewLink {
+                link_type: lt.clone(),
+                target: to.id.clone(),
+                project: to.project.clone(),
+                reviewed,
+                text,
+            },
         )?;
     }
     let findings = if exists || args.quiet {

@@ -674,6 +674,8 @@ pub struct NewLink {
     pub project: Option<String>,
     /// The target's fingerprint, for a link of a reviewed type.
     pub reviewed: Option<String>,
+    /// The target's key, written between the tags with `link_text: true` (ADR 0016).
+    pub text: Option<String>,
 }
 
 pub enum Placement {
@@ -702,16 +704,18 @@ pub fn code_span(tag: &str) -> String {
 }
 
 pub fn link_tag(link_type: &str, target: &str) -> String {
-    link_tag_to(link_type, target, None, None)
+    link_tag_to(link_type, target, None, None, None)
 }
 
-/// A link tag; `project` is the id of the target's project when it is another one, and
-/// `reviewed` the target's fingerprint for a link of a reviewed type.
+/// A link tag; `project` is the id of the target's project when it is another one,
+/// `reviewed` the target's fingerprint for a link of a reviewed type, and `text` what goes
+/// between the tags (the target's key, with `link_text: true`).
 pub fn link_tag_to(
     link_type: &str,
     target: &str,
     project: Option<&str>,
     reviewed: Option<&str>,
+    text: Option<&str>,
 ) -> String {
     let project = match project {
         Some(p) => format!(" project=\"{}\"", escape_attr(p)),
@@ -721,8 +725,12 @@ pub fn link_tag_to(
         Some(r) => format!(" reviewed=\"{}\"", escape_attr(r)),
         None => String::new(),
     };
+    let end = match text {
+        Some(t) => format!(">{t}</tyr-link>"),
+        None => "/>".to_string(),
+    };
     format!(
-        "<tyr-link type=\"{}\" target=\"{}\"{project}{reviewed}/>",
+        "<tyr-link type=\"{}\" target=\"{}\"{project}{reviewed}{end}",
         escape_attr(link_type),
         escape_attr(target)
     )
@@ -766,6 +774,7 @@ pub fn item_lines(
             &l.target,
             l.project.as_deref(),
             l.reviewed.as_deref(),
+            l.text.as_deref(),
         )
     }));
     nodes.push("</tyr-item>".into());
@@ -957,10 +966,12 @@ pub fn insert_item(
             })?;
             let nl = line_ending(&text);
             // The style of the file's last item, when the model does not set one.
+            let mut problems = 0;
             let style = if text.is_empty() {
                 ft.comment.clone().or(ft.layout().comment)
             } else {
                 let doc = Doc::from_text(model, path, text.clone())?;
+                problems = parse_problems(&doc);
                 let last = doc.parsed.raw.last().map(|it| it.open.start);
                 doc.new_style(last)
             };
@@ -991,7 +1002,7 @@ pub fn insert_item(
             }
             // Verify the result parses back to the new item before writing.
             let check = Doc::from_text(model, path, out.clone())?;
-            let line = open_line(&out, check.item(&item.id)?);
+            let line = open_line(&out, written(model, &check, item, problems)?);
             let (out, _) = paired_in_doc_comments(&*check.format, &check.styles, Some(&text), &out)
                 .ok_or_else(|| unpaired(path))?;
             write_atomic(path, &out)?;
@@ -1055,7 +1066,7 @@ pub fn insert_item(
             let mut out = doc.text.clone();
             out.insert_str(at, &format!("{lead}{body}"));
             let check = Doc::from_text(model, path, out.clone())?;
-            let line = open_line(&out, check.item(&item.id)?);
+            let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
             doc.save(&out)?;
             Ok((path.clone(), line))
         }
@@ -1078,7 +1089,7 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
     let mut out = doc.text.clone();
     out.insert_str(at, &format!("{body}{}", doc.nl));
     let check = Doc::from_text(model, path, out.clone())?;
-    let line = open_line(&out, check.item(&item.id)?);
+    let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
     doc.save(&out)?;
     Ok((path.to_path_buf(), line))
 }
@@ -1273,6 +1284,50 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
 }
 
 /// The 1-based line of an item's open tag.
+/// The new item as `check` (the file with it written) reads it: whole, with every link, and
+/// with no more parse problems in the file than the `before` it had. A tag in the given
+/// text, outside `code`, would end or start an item there.
+fn written<'a>(
+    model: &Model,
+    check: &'a Doc,
+    item: &NewItem,
+    before: usize,
+) -> Result<&'a RawItem> {
+    let Ok(it) = check.item(&item.id) else {
+        let rel = model.rel_path(&check.path);
+        bail!(
+            NotAllowed,
+            "the new item would be read as part of another: {rel} has an item without \
+             </tyr-item> (`tyr check {rel}` shows where); close it first"
+        );
+    };
+    if it.links.len() > item.links.len() {
+        bail!(
+            InvalidInput,
+            "the item's text holds a <tyr-link> tag; give links with `link` (`--link` on the \
+             command line), or write the tag as code, between backticks"
+        );
+    }
+    if parse_problems(check) > before || it.links.len() != item.links.len() {
+        bail!(
+            InvalidInput,
+            "the item's text holds a tyr tag (such as `</tyr-item>`), which would end or start \
+             an item there; write it as code, between backticks"
+        );
+    }
+    Ok(it)
+}
+
+/// The parse problems of a file, but for self-closing tags in documentation comments, which
+/// tyr pairs after writing.
+fn parse_problems(doc: &Doc) -> usize {
+    doc.parsed
+        .diagnostics
+        .iter()
+        .filter(|d| d.code != crate::diagnostic::Code::SelfClosingTag)
+        .count()
+}
+
 fn open_line(text: &str, it: &RawItem) -> usize {
     text[..it.open.start].matches('\n').count() + 1
 }
@@ -1287,21 +1342,24 @@ pub fn add_link(
     link_type: &str,
     target: &str,
 ) -> Result<()> {
-    add_link_to(model, path, from_id, link_type, target, None, None)
+    add_link_to(
+        model,
+        path,
+        from_id,
+        &NewLink {
+            link_type: link_type.to_string(),
+            target: target.to_string(),
+            project: None,
+            reviewed: None,
+            text: None,
+        },
+    )
 }
 
-/// Add a link to an item; `project` is the id of the target's project when it is another
-/// one, written as the link's `project` attribute, and `reviewed` the target's fingerprint,
-/// written as its `reviewed` attribute.
-pub fn add_link_to(
-    model: &Model,
-    path: &Path,
-    from_id: &str,
-    link_type: &str,
-    target: &str,
-    project: Option<&str>,
-    reviewed: Option<&str>,
-) -> Result<()> {
+/// Add a link to an item: its `project` is the id of the target's project when it is
+/// another one, `reviewed` the target's fingerprint, `text` what goes between the tags.
+pub fn add_link_to(model: &Model, path: &Path, from_id: &str, link: &NewLink) -> Result<()> {
+    let (link_type, target) = (link.link_type.as_str(), link.target.as_str());
     let doc = Doc::load(model, path)?;
     let it = doc.item(from_id)?;
     let Some(close) = it.close.clone() else {
@@ -1318,7 +1376,13 @@ pub fn add_link_to(
             crate::scan::short_id(from_id)
         );
     }
-    let tag = link_tag_to(link_type, target, project, reviewed);
+    let tag = link_tag_to(
+        link_type,
+        target,
+        link.project.as_deref(),
+        link.reviewed.as_deref(),
+        link.text.as_deref(),
+    );
     // In a Markdown tag block, into the close tag's block; elsewhere after the last link.
     let fenced = doc.layout.markdown && doc.block_at(close.start).is_some();
     let place = match it.links.iter().max_by_key(|l| l.span.end) {
@@ -1744,6 +1808,92 @@ pub fn update_refs(model: &Model, path: &Path, fixes: &[crate::refs::RefFix]) ->
         bail!(
             Internal,
             "internal error: rewriting the references in {} did not read back as intended",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(fixes.len())
+}
+
+/// Rewrite links in the file as `fixes` say (see [`crate::linktext::fixes`]): the target of
+/// one written by key becomes the id (with `project="…"` for another project's item), and
+/// the text between the tags becomes the target's key (a self-closing link gets a closing
+/// tag). Every other byte stays; the result must read back with the same items and links.
+/// Returns the number of links rewritten.
+pub fn update_links(
+    model: &Model,
+    path: &Path,
+    fixes: &[crate::linktext::LinkFix],
+) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    let conflict = || {
+        err!(
+            Conflict,
+            "the links in {} changed while tyr read them; run `tyr check --fix` again",
+            path.display()
+        )
+    };
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    for f in fixes {
+        let raw = doc.item(&f.item)?.links.get(f.nth).ok_or_else(conflict)?;
+        if let Some((id, project)) = &f.target {
+            let (attrs, _) =
+                crate::parse::attr_spans(&doc.scan_view, raw.open.clone()).ok_or_else(conflict)?;
+            let a = attrs
+                .iter()
+                .find(|a| a.name == "target")
+                .ok_or_else(conflict)?;
+            let project = project
+                .as_ref()
+                .map(|p| format!(" project=\"{}\"", crate::parse::escape_attr(p)))
+                .unwrap_or_default();
+            edits.push((a.span.clone(), format!("target=\"{id}\"{project}")));
+        }
+        if let Some(text) = &f.text {
+            match &raw.content {
+                Some(c) => edits.push((c.clone(), text.clone())),
+                None => {
+                    // `<tyr-link … />` → `<tyr-link …>KEY</tyr-link>`
+                    let tag = &doc.text[raw.open.clone()];
+                    let body = tag.strip_suffix("/>").ok_or_else(conflict)?;
+                    let start = raw.open.start + body.trim_end().len();
+                    edits.push((start..raw.open.end, format!(">{text}</tyr-link>")));
+                }
+            }
+        }
+    }
+    if edits.is_empty() {
+        return Ok(0);
+    }
+    let out = apply_edits(&doc.text, edits);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let read_back = doc.parsed.items.len() == check.parsed.items.len()
+        && doc
+            .parsed
+            .items
+            .iter()
+            .zip(&check.parsed.items)
+            .all(|(a, b)| {
+                a.raw_id == b.raw_id
+                    && a.raw_fields.len() == b.raw_fields.len()
+                    && a.links.len() == b.links.len()
+            })
+        && fixes.iter().all(|f| {
+            check
+                .item(&f.item)
+                .ok()
+                .and_then(|it| it.links.get(f.nth))
+                .is_some_and(|l| {
+                    f.target
+                        .as_ref()
+                        .is_none_or(|(id, _)| l.target.as_deref() == Some(id))
+                        && f.text.as_ref().is_none_or(|t| l.text.as_ref() == Some(t))
+                })
+        });
+    if !read_back {
+        bail!(
+            Internal,
+            "internal error: rewriting the links in {} did not read back as intended",
             path.display()
         );
     }
@@ -3011,6 +3161,7 @@ mod tests {
                     target,
                     project: None,
                     reviewed: None,
+                    text: None,
                 })
                 .collect(),
         }
@@ -3019,6 +3170,19 @@ mod tests {
     const A: &str = "11111111-1111-4111-8111-111111111111";
     const B: &str = "22222222-2222-4222-8222-222222222222";
     const C: &str = "33333333-3333-4333-8333-333333333333";
+
+    /// <tyr-item id="7e3b9a21-5c8d-4f60-a2e4-9d1b6c0f8a37" type="unittest">
+    /// Link text is written as it is read back: raw, `&` included, so that a link `tyr link`
+    /// writes is not stale at once.
+    /// <tyr-link type="verifies" target="ff2d1630-6d2f-447a-a646-442353f3ffac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn link_text_written_raw() {
+        assert_eq!(
+            link_tag_to("refines", B, None, None, Some("R&1")),
+            format!("<tyr-link type=\"refines\" target=\"{B}\">R&1</tyr-link>")
+        );
+    }
 
     /// <tyr-item id="52f8bcfa-f4ee-4114-8d18-c635e8e86a73" type="unittest">
     /// A link into another project is written with its `project` attribute, in Markdown
@@ -3034,17 +3198,24 @@ mod tests {
         let external =
             format!("<tyr-link type=\"refines\" target=\"{B}\" project=\"org/up-stream\"/>");
         assert_eq!(
-            link_tag_to("refines", B, Some("org/up-stream"), None),
+            link_tag_to("refines", B, Some("org/up-stream"), None, None),
             external
         );
         assert_eq!(
-            link_tag_to("refines", B, None, None),
+            link_tag_to("refines", B, None, None, None),
             link_tag("refines", B)
         );
         for (file, new_file) in [("r.md", "n.md"), ("t.py", "n.py")] {
             let p = d.path().join(file);
             insert_item(&m, &Placement::Append(p.clone()), &item(A, "req", vec![])).unwrap();
-            add_link_to(&m, &p, A, "refines", B, Some("org/up-stream"), None).unwrap();
+            let up = NewLink {
+                link_type: "refines".into(),
+                target: B.into(),
+                project: Some("org/up-stream".into()),
+                reviewed: None,
+                text: None,
+            };
+            add_link_to(&m, &p, A, &up).unwrap();
             add_link(&m, &p, A, "verifies", C).unwrap();
             let text = std::fs::read_to_string(&p).unwrap();
             assert!(text.contains(&external), "{text}");
@@ -3091,6 +3262,7 @@ mod tests {
                 target: B.into(),
                 project: Some("org/up-stream".into()),
                 reviewed: None,
+                text: None,
             });
             insert_item(&m, &Placement::Append(n.clone()), &new).unwrap();
             assert_eq!(
