@@ -1535,8 +1535,12 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 }
             }
         }
-        Command::Link(LinkCli { args }) => {
-            let r = link::link(ws, &link::LinkArgs::from_positional(&args)?)?;
+        Command::Link(LinkCli { args, unreviewed }) => {
+            let args = link::LinkArgs {
+                unreviewed,
+                ..link::LinkArgs::from_positional(&args)?
+            };
+            let r = link::link(ws, &args)?;
             emit(f, &r, |s| r.text(s, false))?;
         }
         Command::Ref(RefCli {

@@ -8326,3 +8326,90 @@ fn suspect_links_point_downstream() {
         "{j}"
     );
 }
+
+/// <tyr-item id="81620f4f-2097-44c4-8caf-0ba452ade6e4" type="integrationtest">
+/// `link --unreviewed` writes a link of a reviewed type without a fingerprint, says so with
+/// the `tyr review` that confirms it, and `check` reports it unreviewed until `review`; the default writes the
+/// fingerprint; it has no effect on a type without review nor on an existing link.
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn link_unreviewed() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/brake-sw.md";
+    let r = tyr(
+        p,
+        &["link", "--unreviewed", "SW-BRK-2", "refines", "SYS-BRK-1"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("Brake on pedal press (unreviewed)")
+            && r.stdout.contains("warning[unreviewed-link]: 'refines' link to SYS-BRK-1 has not been reviewed (`tyr review SW-BRK-2`)"),
+        "{}",
+        r.stdout
+    );
+    let sys1 = "7712bd70-d5e9-4d9f-92a2-e1c40e5490e6";
+    let tag = format!("<tyr-link type=\"refines\" target=\"{sys1}\"/>");
+    assert!(read(p, f).contains(&tag), "{}", read(p, f));
+    let j = tyr(
+        p,
+        &[
+            "link",
+            "--unreviewed",
+            "SW-BRK-2",
+            "refines",
+            "SYS-BRK-1",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["changed"], false, "{j}");
+    assert!(
+        j.get("unreviewed").is_none(),
+        "an existing link stays as it is: {j}"
+    );
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout
+            .contains("warning[unreviewed-link]: SW-BRK-2: 'refines' link to SYS-BRK-1"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(p, &["review", "SW-BRK-2", "--to", "SYS-BRK-1"]).code, 0);
+    assert!(!tyr(p, &["check"]).stdout.contains("unreviewed-link"));
+
+    // The default records the target; a type without review is the same either way.
+    let r = tyr(
+        p,
+        &[
+            "link",
+            "SW-BRK-1",
+            "refines",
+            "SYS-BRK-2",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(r["reviewed"], true, "{r}");
+    let r = tyr(
+        p,
+        &[
+            "link",
+            "--unreviewed",
+            "SW-BRK-2",
+            "relates",
+            "SW-BRK-1",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(r["changed"], true, "{r}");
+    assert!(
+        r.get("unreviewed").is_none() && r.get("reviewed").is_none(),
+        "{r}"
+    );
+}

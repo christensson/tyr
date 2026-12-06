@@ -4819,6 +4819,7 @@ impl App {
                         link_type: (!lt.is_empty()).then(|| lt.to_string()),
                         to: to.to_string(),
                         quiet: true,
+                        unreviewed: false,
                     },
                 )?;
                 self.reload()?;
@@ -4916,6 +4917,7 @@ impl App {
                     link_type: a.get(1).cloned(),
                     to: a[0].clone(),
                     quiet: true,
+                    unreviewed: false,
                 };
                 let r = link::link(&self.ws, &args)?;
                 self.reload()?;
@@ -5023,6 +5025,7 @@ impl App {
                             link_type: Some(lt),
                             to: r.id.clone(),
                             quiet: true,
+                            unreviewed: false,
                         },
                     )?;
                 }

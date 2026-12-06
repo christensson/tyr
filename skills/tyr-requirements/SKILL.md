@@ -112,7 +112,9 @@ item text in order, with `tyr_doc {file, item_text: true}`.
 
 Link types with `review: true` record their target's fingerprint. When the target's text
 or fields change, `tyr_check` reports the link as suspect. Read both items, adjust the
-source if needed, then confirm with `tyr_review {items: [source], to: target}`.
+source if needed, then confirm with `tyr_review {items: [source], to: target}`. When
+importing from another tool, create a link it marks as needing a review with
+`tyr_link {from, to, unreviewed: true}`: it then waits for a review as unreviewed.
 `tyr_impact` shows what a change reaches. A library cannot see who uses it: run impact and
 check in the project that links to it, which counts the library's changes too.
 

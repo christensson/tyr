@@ -95,8 +95,10 @@ impl Drop for Client {
 }
 
 /// <tyr-item id="0c2845d9-ed1c-4be7-80db-55fe23c92bb2" type="integrationtest">
-/// The MCP server's tools match the CLI and report errors as tool errors with a kind.
+/// The MCP server's tools match the CLI and report errors as tool errors with a kind;
+/// `tyr_link` takes `unreviewed`, which `tyr_unlink` does not.
 /// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"></tyr-link>
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
 /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"></tyr-link>
 /// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"></tyr-link>
 /// </tyr-item>
@@ -198,6 +200,30 @@ fn read_write_server() {
         json!({"from": id, "link_type": "verifies", "to": "SYS-BRK-2"}),
     );
     assert_eq!(r["structuredContent"]["changed"], true, "{r}");
+    // A link brought in as needing a review: no fingerprint, unreviewed until reviewed.
+    let r = c.call(
+        "tyr_link",
+        json!({"from": id, "to": "SYS-BRK-2", "unreviewed": true}),
+    );
+    let res = &r["structuredContent"];
+    assert!(
+        res["unreviewed"] == true && res.get("reviewed").is_none(),
+        "{r}"
+    );
+    let r = c.call("tyr_check", json!({}));
+    assert!(r.to_string().contains("unreviewed-link"), "{r}");
+    // Only link takes it: unlink's arguments are the link's ends and type.
+    let ops = &schema["operations"];
+    let args = |name: &str| {
+        ops.as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["name"] == name)
+            .unwrap()["args"]["properties"]
+            .clone()
+    };
+    assert!(args("link")["unreviewed"].is_object());
+    assert!(args("unlink").get("unreviewed").is_none());
 
     // Errors are tool errors with the CLI's message.
     let r = c.call("tyr_show", json!({"item": "nope"}));

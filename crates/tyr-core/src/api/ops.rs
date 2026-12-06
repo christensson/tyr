@@ -20,7 +20,7 @@ use super::document::{DocArgs, DocResult, EditDocArgs, EditDocResult};
 use super::history::{ImpactArgs, ImpactResult, LogArgs, LogResult};
 use super::info::{InfoArgs, InfoResult};
 use super::init::{InitArgs, InitResult};
-use super::link::{LinkArgs, LinkResult};
+use super::link::{LinkArgs, LinkResult, UnlinkArgs};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
 use super::obsolete::{ObsoleteArgs, ObsoleteResult};
 use super::projects::{ProjectsArgs, ProjectsResult};
@@ -426,7 +426,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "link",
             title: "Link items",
-            description: "Add a link from `from` to `to`, written into `from`. `link_type` may be omitted when the model allows only one link type between the two item types.",
+            description: "Add a link from `from` to `to`, written into `from`. `link_type` may be omitted when the model allows only one link type between the two item types. A link of a reviewed type records the target as reviewed; `unreviewed: true` leaves that out, for a link brought in from another tool where it needed a review.",
             kind: Kind::Write,
             args_schema: schema::<LinkArgs>,
             result_schema: schema::<LinkResult>,
@@ -437,9 +437,12 @@ pub fn operations() -> Vec<Operation> {
             title: "Unlink items",
             description: "Remove the link(s) from `from` to `to`; only of `link_type` when given.",
             kind: Kind::Destructive,
-            args_schema: schema::<LinkArgs>,
+            args_schema: schema::<UnlinkArgs>,
             result_schema: schema::<LinkResult>,
-            run: Runner::Project(|ws, a| Ok(Output::Unlink(link::unlink(ws, &args(a)?)?))),
+            run: Runner::Project(|ws, a| {
+                let a: UnlinkArgs = args(a)?;
+                Ok(Output::Unlink(link::unlink(ws, &a.into())?))
+            }),
         },
         Operation {
             name: "ref",
@@ -640,7 +643,7 @@ mod tests {
             from: "SW-BRK-1".into(),
             link_type: None,
             to: "SYS-BRK-2".into(),
-            quiet: false,
+            ..Default::default()
         };
         assert_eq!(link::link(&ws, &l).unwrap_err().kind, ErrorKind::ReadOnly);
         assert_eq!(link::unlink(&ws, &l).unwrap_err().kind, ErrorKind::ReadOnly);

@@ -722,6 +722,12 @@ pub struct LinkCli {
     /// FROM [LINKTYPE] TO
     #[arg(num_args = 2..=3, required = true, value_name = "ITEM", add = ArgValueCompleter::new(complete::link_args))]
     pub args: Vec<String>,
+    /// Write the link without its target's fingerprint, as needing a review: `tyr check`
+    /// warns unreviewed-link until `tyr review FROM --to TO` confirms it. For a link
+    /// brought in from another tool where it needed a review. No effect for a link type
+    /// without `review: true`, nor on a link that exists already.
+    #[arg(long)]
+    pub unreviewed: bool,
 }
 
 #[derive(Args, Debug)]

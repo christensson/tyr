@@ -412,7 +412,7 @@ As a reviewer or author, I need to read a specification as the document it is, i
 
 ### Confirm links after their target changes
 
-As a safety engineer, I need each trace link to record that it was reviewed against its target as the target then was, and to be told when the target changes afterwards, so that links are reviewed again as safety standards (ISO 26262, IEC 62304, DO-178C) require; a link the model does not allow, or one to an obsolete item, must be removed or retargeted, so I must not be asked to confirm it, nor be able to. Projects that do not need this must not be affected by it.
+As a safety engineer, I need each trace link to record that it was reviewed against its target as the target then was, and to be told when the target changes afterwards, so that links are reviewed again as safety standards (ISO 26262, IEC 62304, DO-178C) require; a link the model does not allow, or one to an obsolete item, must be removed or retargeted, so I must not be asked to confirm it, nor be able to. A link brought in from another tool, where it was marked as needing a review, must arrive as needing one. Projects that do not need this must not be affected by it.
 
 ```xml tyr
 <tyr-field name="key">STK-32</tyr-field>

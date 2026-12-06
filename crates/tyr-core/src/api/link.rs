@@ -17,6 +17,12 @@ pub struct LinkArgs {
     pub link_type: Option<String>,
     /// Target item.
     pub to: String,
+    /// Write the link without its target's fingerprint, as needing a review: `check` warns
+    /// `unreviewed-link` until `tyr review` confirms it. For a link brought in from another
+    /// tool where it needed a review. No effect for a link type without `review: true`, nor on
+    /// a link that exists already.
+    #[serde(default)]
+    pub unreviewed: bool,
     /// Leave out `findings` (the check after the write): for a front end that loads the
     /// project again anyway (the TUI). Not an argument of the operations.
     #[serde(skip)]
@@ -32,15 +38,38 @@ impl LinkArgs {
                 from: from.clone(),
                 link_type: None,
                 to: to.clone(),
-                quiet: false,
+                ..Default::default()
             }),
             [from, lt, to] => Ok(LinkArgs {
                 from: from.clone(),
                 link_type: Some(lt.clone()),
                 to: to.clone(),
-                quiet: false,
+                ..Default::default()
             }),
             _ => bail!(InvalidInput, "expected FROM [LINKTYPE] TO"),
+        }
+    }
+}
+
+/// What `unlink` takes: the link's ends, and its type when only links of that type go.
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+pub struct UnlinkArgs {
+    /// Source item: the item the link is written in.
+    pub from: String,
+    /// Link type; without it, every link from `from` to `to` is removed.
+    #[serde(default)]
+    pub link_type: Option<String>,
+    /// Target item.
+    pub to: String,
+}
+
+impl From<UnlinkArgs> for LinkArgs {
+    fn from(a: UnlinkArgs) -> LinkArgs {
+        LinkArgs {
+            from: a.from,
+            link_type: a.link_type,
+            to: a.to,
+            ..Default::default()
         }
     }
 }
@@ -56,6 +85,10 @@ pub struct LinkResult {
     /// reviewed until the target changes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reviewed: bool,
+    /// The new link is of a reviewed type and was written without a fingerprint, as
+    /// `unreviewed` asked: it needs `tyr review`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreviewed: bool,
     /// What `check --strict` now reports about the item the link is written in
     /// (`code: message`), such as a link to an obsolete item or a missing required link.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -168,7 +201,8 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         .links
         .iter()
         .any(|l| l.link_type == lt && l.target == to.id && l.project == to.project);
-    let born_reviewed = !exists && model.reviewed_type(&lt);
+    let born_reviewed = !exists && model.reviewed_type(&lt) && !args.unreviewed;
+    let born_unreviewed = !exists && model.reviewed_type(&lt) && args.unreviewed;
     let mut ids = vec![from.id.as_str()];
     if to.project.is_none() {
         ids.push(to.id.as_str());
@@ -179,10 +213,10 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         ws.findings(&ids, false, true)?
     };
     if !exists {
-        // Whoever links an item of a reviewed type has reviewed the target as it is.
-        let reviewed = model
-            .reviewed_type(&lt)
-            .then(|| crate::review::fingerprint_in(&ws.snapshot().world(), to.item));
+        // Whoever links an item of a reviewed type has reviewed the target as it is, unless
+        // the link is brought in as needing a review.
+        let reviewed =
+            born_reviewed.then(|| crate::review::fingerprint_in(&ws.snapshot().world(), to.item));
         let text = model
             .link_text
             .then(|| crate::linktext::text_for(&ws.snapshot().world(), to.item));
@@ -210,6 +244,7 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         to: ws.summary_ref(to.item),
         changed: !exists,
         reviewed: born_reviewed,
+        unreviewed: born_unreviewed,
         findings,
     })
 }
@@ -306,6 +341,7 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         link_types: removed,
         to: to_summary,
         reviewed: false,
+        unreviewed: false,
         findings,
     })
 }
