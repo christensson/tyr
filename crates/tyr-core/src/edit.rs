@@ -1182,10 +1182,12 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                     "the text to replace is not in the prose of {} (item text is changed with `set`)",
                     path.display()
                 ),
-                1 => out.replace_range(
-                    hits[0].clone(),
-                    &new.replace("\r\n", "\n").replace('\n', nl),
-                ),
+                1 => {
+                    let new = new.replace("\r\n", "\n").replace('\n', nl);
+                    out.replace_range(hits[0].clone(), &new);
+                    // Removing prose between blocks leaves its blank lines: one stays.
+                    out = squeeze_blank_lines(&out, hits[0].start, hits[0].start + new.len(), nl);
+                }
                 n => bail!(
                     Ambiguous,
                     "the text to replace occurs {n} times outside items; give more of the text around it"
@@ -1234,6 +1236,33 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
     }
     doc.save(&out)?;
     Ok(true)
+}
+
+/// `text` with the blank lines around `from..to` (an edited range) cut to one: the run of
+/// line ends and blank lines that touches the range becomes a single blank line.
+fn squeeze_blank_lines(text: &str, from: usize, to: usize, nl: &str) -> String {
+    let blank = |c: char| c == '\n' || c == '\r' || c == ' ' || c == '\t';
+    let mut start = from;
+    while start > 0 && text[..start].ends_with(blank) {
+        start -= 1;
+    }
+    let mut end = to;
+    while end < text.len() && text[end..].starts_with(blank) {
+        end += 1;
+    }
+    // Keep the edited text itself; only a run of whitespace that is all line ends counts.
+    let run = &text[start..end];
+    if !run.chars().all(blank) || run.matches('\n').count() <= 2 {
+        return text.to_string();
+    }
+    // Spaces at the start of the next line belong to it (indentation).
+    let lead = text[start..end].rfind('\n').map_or(end, |p| start + p + 1);
+    let sep = if start == 0 {
+        String::new()
+    } else {
+        format!("{nl}{nl}")
+    };
+    format!("{}{sep}{}", &text[..start], &text[lead..])
 }
 
 /// Remove the item `id` from `path`: its tags, its text, and the blank line after it.

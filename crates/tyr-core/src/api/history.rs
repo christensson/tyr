@@ -187,6 +187,39 @@ fn version(
     Ok(text.map(|t| Rc::new(scan_version(model, rel, t))))
 }
 
+/// What changed in the model file among `changes` (not filtered to item files), one line
+/// each (see [`crate::model::model_changes`]); empty when it did not change.
+pub(super) fn model_diff(
+    model: &Model,
+    vcs: &dyn Vcs,
+    at: (At, At),
+    changes: &[FileChange],
+) -> Result<Vec<String>> {
+    let rel = model.rel_path(&model.model_path);
+    let Some(c) = changes.iter().find(|c| c.path == rel) else {
+        return Ok(Vec::new());
+    };
+    let read = |handle: Option<&str>, at: At| -> Result<Option<String>> {
+        if let Some(h) = handle {
+            return vcs.read_content(h);
+        }
+        match at {
+            At::Rev(rev) => vcs.read_at(Some(rev), &rel),
+            At::WorkingTree => vcs.read_at(None, &rel),
+            At::Nowhere => Ok(None),
+        }
+    };
+    let old = match c.status {
+        FileStatus::Added => None,
+        _ => read(c.old.as_deref(), at.0)?,
+    };
+    let new = match c.status {
+        FileStatus::Deleted => None,
+        _ => read(c.new.as_deref(), at.1)?,
+    };
+    Ok(crate::model::model_changes(old.as_deref(), new.as_deref()))
+}
+
 /// The lines of `it` in `text`, from its opening tag to its closing tag.
 pub(super) fn item_lines<'t>(text: &'t str, it: &Item) -> impl Iterator<Item = &'t str> {
     text.split_inclusive('\n')
@@ -261,7 +294,12 @@ fn external_changes(
     head: Option<&str>,
 ) -> Result<Vec<ChangedItem>> {
     let model = &project.model;
-    let vcs = vcs::open(model, &model.root)?;
+    let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
+        bail!(
+            NotAllowed,
+            "it sets no `vcs:` and is not in this project's repository"
+        );
+    };
     let base = base.unwrap_or(vcs.head());
     let changes: Vec<FileChange> = vcs
         .changed(base, head)?
@@ -276,6 +314,27 @@ fn external_changes(
         (At::Rev(base), head_at),
         &changes,
     )?;
+    Ok(classify_external(
+        ws,
+        k,
+        project,
+        &before,
+        &now,
+        head.is_none(),
+    ))
+}
+
+/// The items of external project `k` added, modified or removed between two versions of
+/// its changed files, by file and line, marked with the project.
+fn classify_external(
+    ws: &Workspace,
+    k: usize,
+    project: &crate::scan::Project,
+    before: &ItemsById,
+    now: &ItemsById,
+    working_tree: bool,
+) -> Vec<ChangedItem> {
+    let model = &project.model;
     let index: HashMap<&str, usize> = project
         .items
         .iter()
@@ -283,7 +342,6 @@ fn external_changes(
         .map(|(i, it)| (it.id.as_str(), i))
         .collect();
     let pid = ws.snapshot().world().ids[k].map(str::to_string);
-    let working_tree = head.is_none();
     let summary = |it: &Item| match index.get(it.id.as_str()) {
         Some(&i) if working_tree => ws.summary_ref(crate::graph::ItemRef {
             project: k,
@@ -295,7 +353,7 @@ fn external_changes(
         },
     };
     let mut out = Vec::new();
-    for (id, (it, v)) in &now {
+    for (id, (it, v)) in now {
         let (change, affects) = match before.get(id) {
             None => (Change::Added, true),
             Some((b, bv))
@@ -314,7 +372,7 @@ fn external_changes(
             affects,
         });
     }
-    for (id, (b, _)) in &before {
+    for (id, (b, _)) in before {
         let still_there = now.contains_key(id) || (working_tree && index.contains_key(id.as_str()));
         if !still_there {
             out.push(ChangedItem {
@@ -328,7 +386,7 @@ fn external_changes(
         }
     }
     out.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
-    Ok(out)
+    out
 }
 
 /// How many of an item's commits are searched for the version a link was reviewed against.
@@ -655,6 +713,13 @@ pub struct LogResult {
     /// With diffs: what the uncommitted changes are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub working_tree_diffs: Vec<ItemDiff>,
+    /// For the project's log: what the uncommitted changes to the model file change, one
+    /// line each (`links[satisfies].review: (none) → true`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub working_tree_model: Vec<String>,
+    /// External projects whose history could not be read, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     pub commits: Vec<CommitLog>,
 }
 
@@ -668,6 +733,13 @@ pub struct CommitLog {
     /// With diffs: what the commit changed in the item, or in each item it changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diffs: Vec<ItemDiff>,
+    /// For the project's log: what the commit changed in the model, one line each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model: Vec<String>,
+    /// The external project whose repository the commit is in, when that is not this
+    /// project's: its id is not a revision here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 /// The start of a log, before its commits.
@@ -679,13 +751,15 @@ pub struct LogStart {
     pub scope: Vec<String>,
     pub working_tree: Vec<ChangedItem>,
     pub working_tree_diffs: Vec<ItemDiff>,
+    pub working_tree_model: Vec<String>,
+    pub notes: Vec<String>,
 }
 
 /// What [`log_each`] hands over, in order: the start, then each commit.
 #[derive(Debug, Clone)]
 pub enum LogEvent {
     Start(Box<LogStart>),
-    Commit(CommitLog),
+    Commit(Box<CommitLog>),
 }
 
 pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
@@ -700,12 +774,14 @@ pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
                     scope: s.scope,
                     working_tree: s.working_tree,
                     working_tree_diffs: s.working_tree_diffs,
+                    working_tree_model: s.working_tree_model,
+                    notes: s.notes,
                     commits: Vec::new(),
                 })
             }
             LogEvent::Commit(c) => {
                 if let Some(r) = &mut result {
-                    r.commits.push(c)
+                    r.commits.push(*c)
                 }
             }
         }
@@ -800,6 +876,8 @@ fn item_log_each(
         scope: Vec::new(),
         working_tree: Vec::new(),
         working_tree_diffs,
+        working_tree_model: Vec::new(),
+        notes: Vec::new(),
     })))? {
         return Ok(());
     }
@@ -817,6 +895,8 @@ fn item_log_each(
             commit,
             changed: Vec::new(),
             diffs: Vec::new(),
+            model: Vec::new(),
+            project: None,
         };
         if diffs {
             let cc = vcs.show(&entry.commit.id)?;
@@ -828,7 +908,7 @@ fn item_log_each(
             }
         }
         found += 1;
-        if !on(LogEvent::Commit(entry))? || found == limit {
+        if !on(LogEvent::Commit(Box::new(entry)))? || found == limit {
             break;
         }
     }
@@ -877,16 +957,64 @@ pub fn project_log_each(
         Ok((changed, found))
     };
 
+    // The model's changes count for the whole project, not for some paths.
+    let with_model = scope.is_all() && args.selection().everything();
     // Without a first commit there is nothing to compare the working tree with.
-    let (working_tree, working_tree_diffs) = match vcs.changed(vcs.head(), None) {
+    let (working_tree, working_tree_diffs, working_tree_model) = match vcs.changed(vcs.head(), None)
+    {
         Ok(changes) => {
-            let changes: Vec<FileChange> = changes.into_iter().filter(|c| relevant(c)).collect();
             let at = (At::Rev(vcs.head()), At::WorkingTree);
-            changed_in(&mut cache, at, &changes)?
+            let model_lines = if with_model {
+                model_diff(model, vcs.as_ref(), at, &changes)?
+            } else {
+                Vec::new()
+            };
+            let changes: Vec<FileChange> = changes.into_iter().filter(|c| relevant(c)).collect();
+            let (c, d) = changed_in(&mut cache, at, &changes)?;
+            (c, d, model_lines)
         }
-        Err(e) if e.kind == crate::ErrorKind::NotFound => (Vec::new(), Vec::new()),
+        Err(e) if e.kind == crate::ErrorKind::NotFound => (Vec::new(), Vec::new(), Vec::new()),
         Err(e) => return Err(e),
     };
+    // The external projects' commits, each read through its own version control, newest
+    // first; a commit of a repository both share is one entry.
+    let (mut working_tree, mut working_tree_diffs) = (working_tree, working_tree_diffs);
+    let mut notes = Vec::new();
+    let mut pending: Vec<CommitLog> = Vec::new();
+    if scope.is_all() {
+        let w = ws.snapshot().world();
+        for k in 1..w.members.len() {
+            let pid = w.ids[k].unwrap_or_default();
+            let Some(m) = w.member(k) else {
+                notes.push(format!(
+                    "project '{pid}': its commits are not listed: it is not available ({})",
+                    w.problems[k].unwrap_or("not loaded")
+                ));
+                continue;
+            };
+            match external_log(ws, k, m.project, args, limit) {
+                Ok((wt, wtd, commits)) => {
+                    working_tree.extend(wt);
+                    working_tree_diffs.extend(wtd);
+                    for c in commits {
+                        match pending.iter_mut().find(|p| p.commit.id == c.commit.id) {
+                            Some(p) => {
+                                p.changed.extend(c.changed);
+                                p.diffs.extend(c.diffs);
+                            }
+                            None => pending.push(c),
+                        }
+                    }
+                }
+                Err(e) => notes.push(format!(
+                    "project '{pid}': its commits are not listed: {}",
+                    e.message
+                )),
+            }
+        }
+        // Newest first, as the log lists them.
+        pending.sort_by_key(|c| std::cmp::Reverse(date_key(&c.commit.committed)));
+    }
     if !on(LogEvent::Start(Box::new(LogStart {
         vcs: vcs.name().to_string(),
         item: None,
@@ -894,6 +1022,8 @@ pub fn project_log_each(
         scope: scope.labels().to_vec(),
         working_tree,
         working_tree_diffs,
+        working_tree_model,
+        notes,
     })))? {
         return Ok(());
     }
@@ -902,26 +1032,167 @@ pub fn project_log_each(
     let mut found = 0;
     for cc in vcs.history(&paths)? {
         let cc = cc?;
+        // Both versions come from the changes' content handles.
+        let at = (At::Nowhere, At::Nowhere);
+        let model_lines = if with_model {
+            model_diff(model, vcs.as_ref(), at, &cc.files)?
+        } else {
+            Vec::new()
+        };
         let files: Vec<FileChange> = cc.files.into_iter().filter(|c| relevant(c)).collect();
-        if !files.iter().any(|c| scope.contains(&c.path)) {
+        if model_lines.is_empty() && !files.iter().any(|c| scope.contains(&c.path)) {
             continue;
         }
         cache.next_generation();
-        // Both versions come from the changes' content handles.
-        let at = (At::Nowhere, At::Nowhere);
-        let (changed, diffs) = changed_in(&mut cache, at, &files)?;
-        if changed.is_empty() {
+        let (mut changed, mut diffs) = changed_in(&mut cache, at, &files)?;
+        if changed.is_empty() && model_lines.is_empty() {
             continue;
         }
-        let more = on(LogEvent::Commit(CommitLog {
+        // External commits newer than this one come first; this one itself is merged.
+        let key = date_key(&cc.commit.committed);
+        while pending
+            .first()
+            .is_some_and(|p| p.commit.id != cc.commit.id && date_key(&p.commit.committed) > key)
+        {
+            let p = pending.remove(0);
+            found += 1;
+            if !on(LogEvent::Commit(Box::new(p)))? || found == limit {
+                return Ok(());
+            }
+        }
+        if let Some(i) = pending.iter().position(|p| p.commit.id == cc.commit.id) {
+            let p = pending.remove(i);
+            changed.extend(p.changed);
+            diffs.extend(p.diffs);
+        }
+        let more = on(LogEvent::Commit(Box::new(CommitLog {
             commit: cc.commit,
             changed,
             diffs,
-        }))?;
+            model: model_lines,
+            project: None,
+        })))?;
         found += 1;
         if !more || found == limit {
+            return Ok(());
+        }
+    }
+    for p in pending {
+        found += 1;
+        if !on(LogEvent::Commit(Box::new(p)))? || found == limit {
             break;
         }
     }
     Ok(())
+}
+
+/// External project `k`'s uncommitted changes (items, and with diffs what they are) and
+/// its last `limit` commits that changed its items, newest first, read through its own
+/// version control.
+#[allow(clippy::type_complexity)]
+fn external_log(
+    ws: &Workspace,
+    k: usize,
+    project: &crate::scan::Project,
+    args: &LogArgs,
+    limit: usize,
+) -> Result<(Vec<ChangedItem>, Vec<ItemDiff>, Vec<CommitLog>)> {
+    let model = &project.model;
+    let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
+        // Without version control of its own, and not in this project's: no history.
+        return Ok((Vec::new(), Vec::new(), Vec::new()));
+    };
+    let pid = ws.snapshot().world().ids[k].unwrap_or_default().to_string();
+    let diffs = args.with_diffs();
+    let mut cache = ScanCache::default();
+    let changed_in = |cache: &mut ScanCache,
+                      at: (At, At),
+                      files: &[FileChange]|
+     -> Result<(Vec<ChangedItem>, Vec<ItemDiff>)> {
+        let working_tree = matches!(at.1, At::WorkingTree);
+        let (before, now) = versions(model, vcs.as_ref(), cache, at, files)?;
+        let mut changed = classify_external(ws, k, project, &before, &now, working_tree);
+        if !diffs {
+            return Ok((changed, Vec::new()));
+        }
+        let found = super::diff::external_item_diffs(
+            ws,
+            project,
+            &pid,
+            &before,
+            &now,
+            &args.selection(),
+            &args.options(),
+        );
+        changed.retain(|c| found.iter().any(|d| d.item.id == c.item.id));
+        Ok((changed, found))
+    };
+    let relevant = |c: &FileChange| in_project(model, &c.path);
+    let (wt, wtd) = match vcs.changed(vcs.head(), None) {
+        Ok(changes) => {
+            let changes: Vec<FileChange> = changes.into_iter().filter(|c| relevant(c)).collect();
+            changed_in(&mut cache, (At::Rev(vcs.head()), At::WorkingTree), &changes)?
+        }
+        Err(e) if e.kind == crate::ErrorKind::NotFound => (Vec::new(), Vec::new()),
+        Err(e) => return Err(e),
+    };
+    // Whether this project's repository is the external's too: it has the external's
+    // last commit.
+    let own = vcs::open(&ws.project().model, &ws.project().model.root)?;
+    let shared = vcs.show(vcs.head()).ok().is_some_and(|c| {
+        own.show(&c.commit.id)
+            .is_ok_and(|o| o.commit.id == c.commit.id)
+    });
+    let mut commits = Vec::new();
+    for cc in vcs.history(&[])? {
+        let cc = cc?;
+        let files: Vec<FileChange> = cc.files.into_iter().filter(|c| relevant(c)).collect();
+        if files.is_empty() {
+            continue;
+        }
+        cache.next_generation();
+        let (changed, diffs) = changed_in(&mut cache, (At::Nowhere, At::Nowhere), &files)?;
+        if changed.is_empty() {
+            continue;
+        }
+        commits.push(CommitLog {
+            commit: cc.commit,
+            changed,
+            diffs,
+            model: Vec::new(),
+            project: (!shared).then(|| pid.clone()),
+        });
+        if commits.len() == limit {
+            break;
+        }
+    }
+    Ok((wt, wtd, commits))
+}
+
+/// An ISO 8601 date (`2026-12-03T10:15:07+01:00`) as seconds since 1970 in UTC, to order
+/// commits of different repositories; 0 when it does not parse.
+fn date_key(date: &str) -> i64 {
+    let num = |r: std::ops::Range<usize>| date.get(r).and_then(|s| s.parse::<i64>().ok());
+    let (Some(y), Some(mo), Some(d)) = (num(0..4), num(5..7), num(8..10)) else {
+        return 0;
+    };
+    let (h, mi, sec) = (
+        num(11..13).unwrap_or(0),
+        num(14..16).unwrap_or(0),
+        num(17..19).unwrap_or(0),
+    );
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if mo <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (mo + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let offset = match (date.get(19..20), num(20..22), num(23..25)) {
+        (Some("+"), Some(oh), om) => oh * 3600 + om.unwrap_or(0) * 60,
+        (Some("-"), Some(oh), om) => -(oh * 3600 + om.unwrap_or(0) * 60),
+        _ => 0,
+    };
+    days * 86400 + h * 3600 + mi * 60 + sec - offset
 }

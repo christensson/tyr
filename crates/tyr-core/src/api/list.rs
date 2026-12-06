@@ -49,7 +49,8 @@ pub struct ListArgs {
     pub project: Option<String>,
     /// Give only these properties of each item, as `rows` instead of `items`: `key`, `id`,
     /// `short_id`, `type`, `title`, `file`, `line`, `text`, `obsolete`, `links` (outgoing,
-    /// as `type KEY`), `linked_from` (incoming, as `type KEY`, from other projects too), or
+    /// as `type KEY`), `linked_from` (incoming, as `KEY type`: the item that links here and how, from other
+    /// projects too), or
     /// field names. Far smaller than `full` when only some fields are needed.
     #[serde(default)]
     pub select: Vec<String>,
@@ -324,7 +325,22 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                 .into_values()
                 .map(|(values, count)| Group { values, count })
                 .collect();
-            groups.sort_by_key(|g| std::cmp::Reverse(g.count));
+            // With several fields, the first one's values stay together: by their total,
+            // then their combinations by count.
+            let first = args.group_by.first().cloned().unwrap_or_default();
+            let mut totals: BTreeMap<String, usize> = BTreeMap::new();
+            for g in &groups {
+                let v = g.values.get(&first).map(value_text).unwrap_or_default();
+                *totals.entry(v).or_default() += g.count;
+            }
+            let lead = |g: &Group| g.values.get(&first).map(value_text).unwrap_or_default();
+            groups.sort_by(|a, b| {
+                let (la, lb) = (lead(a), lead(b));
+                totals[&lb]
+                    .cmp(&totals[&la])
+                    .then_with(|| la.cmp(&lb))
+                    .then_with(|| b.count.cmp(&a.count))
+            });
             groups
         });
         return Ok(ListResult {
@@ -375,7 +391,8 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                                     .collect::<Vec<_>>()
                                     .into(),
                             ),
-                            // Incoming links as `type KEY`, from other projects too.
+                            // Incoming links as `KEY type` ("SYS-1 satisfies"), so that a
+                            // row reads as a sentence; from other projects too.
                             "linked_from" => Some(
                                 w.edges(at(i))
                                     .into_iter()
@@ -383,8 +400,8 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                                     .map(|e| {
                                         format!(
                                             "{} {}",
-                                            w.link(&e).link_type,
-                                            reference(ws.summary_ref(e.other))
+                                            reference(ws.summary_ref(e.other)),
+                                            w.link(&e).link_type
                                         )
                                     })
                                     .collect::<Vec<_>>()

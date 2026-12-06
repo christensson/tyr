@@ -29,6 +29,10 @@ pub struct Row {
     pub commit: Option<Commit>,
     /// The items the commit changed (project log only).
     pub changed: Vec<ChangedItem>,
+    /// Whether it changed the model (project log only).
+    pub model: bool,
+    /// The external project whose repository holds the commit, when not this project's.
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -92,15 +96,22 @@ impl LogView {
         };
         self.more = r.commits.len() >= self.limit;
         self.rows.clear();
-        if r.uncommitted == Some(true) || !r.working_tree.is_empty() {
+        if r.uncommitted == Some(true)
+            || !r.working_tree.is_empty()
+            || !r.working_tree_model.is_empty()
+        {
             self.rows.push(Row {
                 commit: None,
                 changed: r.working_tree,
+                model: !r.working_tree_model.is_empty(),
+                project: None,
             });
         }
         self.rows.extend(r.commits.into_iter().map(|c| Row {
             commit: Some(c.commit),
             changed: c.changed,
+            model: !c.model.is_empty(),
+            project: c.project,
         }));
         let last = self.rows.len().saturating_sub(1);
         self.selected = self.selected.min(last);
@@ -324,8 +335,18 @@ impl History {
         let Some(v) = self.log.versions() else {
             return;
         };
-        if v != self.diff.versions || self.diff.result.is_none() {
+        // A commit of an external project's own repository is compared there.
+        let project = match &v {
+            Versions::Commit(_) => self
+                .log
+                .rows
+                .get(self.log.selected)
+                .and_then(|r| r.project.clone()),
+            _ => None,
+        };
+        if v != self.diff.versions || project != self.diff.project || self.diff.result.is_none() {
             self.diff.versions = v;
+            self.diff.project = project;
             self.diff.result = None;
             self.diff.loading = true;
             self.diff.note.clear();

@@ -1285,6 +1285,26 @@ fn git(dir: &std::path::Path, args: &[&str]) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// Run git as [`git`] does, with author and commit date `date`.
+fn git_at(dir: &std::path::Path, date: &str, args: &[&str]) -> bool {
+    std::process::Command::new("git")
+        .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
 /// <tyr-item id="6c2e9b14-8f3a-4d7e-a1b5-0e9d3c7f2a68" type="integrationtest">
 /// `impact` in a project counts the changed items of its external projects, each read in
 /// its own repository, and lists the items here that link to them; a change that only
@@ -5872,7 +5892,7 @@ fn set_several_edits_and_the_whole_text() {
 /// <tyr-item id="6c4e9b2a-7d1f-4a85-b3e0-9f2d5c8a1e76" type="integrationtest">
 /// A query names an item of the customer project by key or `PROJECT:REF`: `reaches`,
 /// `reached_by` and `related` follow the links into it; an unknown reference is still an
-/// error; `select` gives the incoming links as `linked_from`, from this project too.
+/// error; `select` gives the incoming links as `linked_from` (`KEY type`), from this project too.
 /// <tyr-link type="verifies" target="c1494835-152e-4d9b-ae3e-2cab40d3b887"></tyr-link>
 /// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"></tyr-link>
 /// </tyr-item>
@@ -5923,7 +5943,7 @@ fn queries_name_items_of_other_projects() {
     .json();
     assert_eq!(
         j["rows"][0],
-        json!(["CUS-BRK-1", ["satisfies SYS-BRK-1"]]),
+        json!(["CUS-BRK-1", ["SYS-BRK-1 satisfies"]]),
         "{j}"
     );
 }
@@ -7883,5 +7903,194 @@ fn one_diagnostic_per_cause() {
         ),
         "{}",
         r.stdout
+    );
+}
+
+/// <tyr-item id="3e8d1c47-9b2a-4f65-8c0e-7a4d2b9f6e15" type="integrationtest">
+/// `log` and `diff` of the whole project show what commits did to the model, a line each,
+/// and the external project's changes, marked with its project; a commit of the repository
+/// both share is one entry, and the external's uncommitted changes head the log.
+/// <tyr-link type="verifies" target="8b5fed53-0f6c-4d15-b009-8027e0b7913d"></tyr-link>
+/// <tyr-link type="verifies" target="9da51da3-2803-4f55-abad-cd6ce59057d0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn history_of_model_and_externals() {
+    let d = tempfile::tempdir().unwrap();
+    let top = real_path(d.path());
+    if !git(&top, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let (home, regs) = (top.join("home"), top.join("regs"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&regs).unwrap();
+    let model = concat!(
+        "id: home\nvcs: git\nexternals:\n  - {id: acme/regs, path: ../regs}\n",
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n",
+        "links:\n  - {name: complies_with, from: req, to: 'acme/regs:obligation'}\n"
+    );
+    std::fs::write(home.join("tyr-model.yaml"), model).unwrap();
+    std::fs::write(
+        regs.join("tyr-model.yaml"),
+        concat!(
+            "id: acme/regs\nvcs: git\nitems:\n  - name: obligation\n    fields:\n",
+            "      - {name: key, type: string, unique: true}\n"
+        ),
+    )
+    .unwrap();
+    let c1 = "aaaaaaaa-0000-4000-8000-000000000002";
+    std::fs::write(
+        regs.join("regs.md"),
+        format!(
+            "<tyr-item id=\"{c1}\" type=\"obligation\" key=\"EU-1-C1\">\nThe brake shall hold 18 %.\n</tyr-item>\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("reqs.md"),
+        format!(
+            "<tyr-item id=\"bbbbbbbb-0000-4000-8000-000000000001\" type=\"req\" key=\"R-1\">\nHold on a slope.\n<tyr-link type=\"complies_with\" target=\"{c1}\" project=\"acme/regs\"/>\n</tyr-item>\n"
+        ),
+    )
+    .unwrap();
+    assert!(git(&top, &["init", "-q"]));
+    assert!(git(&top, &["add", "-A"]));
+    assert!(git_at(
+        &top,
+        "2026-01-01T10:00:00+00:00",
+        &["commit", "-q", "-m", "First"]
+    ));
+    let amend = |from: &str, to: &str| {
+        let text = read(&regs, "regs.md").replace(from, to);
+        std::fs::write(regs.join("regs.md"), text).unwrap();
+    };
+    amend("18 %", "20 %");
+    // Commits of the two projects are listed by date.
+    assert!(git_at(
+        &top,
+        "2026-01-02T10:00:00+00:00",
+        &["commit", "-q", "-am", "Amend"]
+    ));
+    std::fs::write(
+        home.join("tyr-model.yaml"),
+        model.replace(
+            "'acme/regs:obligation'}",
+            "'acme/regs:obligation', review: true}",
+        ),
+    )
+    .unwrap();
+    assert!(git_at(
+        &top,
+        "2026-01-03T10:00:00+01:00",
+        &["commit", "-q", "-am", "Review"]
+    ));
+
+    let out = tyr(&home, &["log"]).stdout;
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines[0].contains("Review"), "{out}");
+    assert_eq!(
+        lines[1].split_whitespace().collect::<Vec<_>>().join(" "),
+        "model links[complies_with].review: (none) → true",
+        "{out}"
+    );
+    assert!(lines[2].contains("Amend"), "{out}");
+    assert!(
+        lines[3].contains("modified")
+            && lines[3].contains("EU-1-C1")
+            && lines[3].contains("[acme/regs]"),
+        "{out}"
+    );
+    // The first commit, shared by both projects, is one entry with the items of both.
+    assert_eq!(out.matches("First").count(), 1, "{out}");
+    assert!(
+        out.contains("added     R-1") && out.contains("added     EU-1-C1"),
+        "{out}"
+    );
+
+    let j = tyr(
+        &home,
+        &[
+            "diff", "--base", "HEAD~2", "--head", "HEAD", "--format", "json",
+        ],
+    )
+    .json();
+    assert_eq!(
+        j["model"][0], "links[complies_with].review: (none) → true",
+        "{j}"
+    );
+    assert_eq!(j["items"][0]["item"]["project"], "acme/regs", "{j}");
+    assert_eq!(j["items"][0]["item"]["key"], "EU-1-C1", "{j}");
+    let out = tyr(&home, &["diff", "-c", "HEAD~1"]).stdout;
+    assert!(out.contains("+The brake shall hold 20 %."), "{out}");
+
+    amend("20 %", "22 %");
+    let out = tyr(&home, &["log", "-n", "1"]).stdout;
+    assert!(
+        out.starts_with("uncommitted changes\n") && out.contains("EU-1-C1"),
+        "{out}"
+    );
+}
+
+/// <tyr-item id="b2c94e1d-6a7f-4d38-9e05-3f8a1c6d7b24" type="integrationtest">
+/// Prose added between two items and removed again with an empty `--with` leaves the file
+/// as it was: one blank line between the items, not the blank lines of both sides.
+/// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn removed_prose_leaves_one_blank_line() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/brake-sw.md";
+    let before = read(p, f);
+    let add = [
+        "doc",
+        f,
+        "--add",
+        "A paragraph between.",
+        "--after",
+        "SW-BRK-1",
+    ];
+    assert_eq!(tyr(p, &add).code, 0);
+    assert!(read(p, f).contains("```\n\nA paragraph between.\n\n```xml tyr"));
+    let remove = ["doc", f, "--replace", "A paragraph between.", "--with", ""];
+    assert_eq!(tyr(p, &remove).code, 0);
+    assert_eq!(read(p, f), before);
+}
+
+/// <tyr-item id="d7a3f610-2c8e-4b95-a41d-8e6b0c9f3a52" type="integrationtest">
+/// Grouped by two fields, the groups of the first field's value stay together, by that
+/// value's total, then by count.
+/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"></tyr-link>
+/// </tyr-item>
+#[test]
+fn nested_groups_stay_together() {
+    let d = example();
+    let j = tyr(
+        d.path(),
+        &["list", "--group-by", "type,asil", "--format", "json"],
+    )
+    .json();
+    let groups: Vec<String> = j["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| {
+            format!(
+                "{} {} {}",
+                g["values"]["type"], g["values"]["asil"], g["count"]
+            )
+        })
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            "\"test\" null 3",
+            "\"sw_req\" \"B\" 1",
+            "\"sw_req\" \"D\" 1",
+            "\"sys_req\" \"B\" 1",
+            "\"sys_req\" \"D\" 1",
+            "\"note\" null 1"
+        ],
+        "{j}"
     );
 }

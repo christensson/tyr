@@ -95,9 +95,14 @@ pub struct FileChange {
 pub struct Commit {
     pub id: String,
     pub author: String,
-    /// ISO 8601.
+    /// ISO 8601: when it was written (the author date).
     pub date: String,
     pub summary: String,
+    /// ISO 8601: when it was committed, which orders commits as the history lists them;
+    /// to interleave the commits of several repositories.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub committed: String,
 }
 
 /// A commit and the files it changed against its parent.
@@ -150,6 +155,20 @@ pub fn open(model: &Model, root: &Path) -> Result<Box<dyn Vcs>> {
             model.model_path.display()
         ),
         Some(VcsKind::Git) => Ok(Box::new(Git::open(root)?)),
+    }
+}
+
+/// The VCS of an external project: its model's, else (no `vcs:` there) that of the project
+/// that opened it, `own`; `None` in that case when the external project is not in such a
+/// repository (it has no history). Fails as [`open`] does otherwise.
+pub fn open_external(own: &Model, model: &Model) -> Result<Option<Box<dyn Vcs>>> {
+    match (model.vcs, own.vcs) {
+        (None, Some(VcsKind::Git)) => match Git::open(&model.root) {
+            Ok(g) => Ok(Some(Box::new(g))),
+            Err(e) if e.kind == crate::ErrorKind::NotAllowed => Ok(None),
+            Err(e) => Err(e),
+        },
+        _ => open(model, &model.root).map(Some),
     }
 }
 

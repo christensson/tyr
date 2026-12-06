@@ -347,6 +347,10 @@ Acceptance: analysis by the homologation function that every catalogued configur
 </tyr-item>
 ```
 
+## Service technicians
+
+The service technician of the dealer maintains and repairs the tractor, mostly on the farm.
+
 ```xml tyr
 <tyr-item id="633a5458-0335-49d7-a9df-28842e5e44e7" type="stk_req"
   priority="must"
@@ -366,10 +370,6 @@ Acceptance: a trained technician completes the largest of the regular services (
 <tyr-field name="rationale">Regular services are done on the farm, between jobs, by one technician with a service van. Service time is a cost the farmer sees on every invoice and compares between makes.</tyr-field>
 </tyr-item>
 ```
-
-## Service technicians
-
-The service technician of the dealer maintains and repairs the tractor, mostly on the farm.
 
 ```xml tyr
 <tyr-item id="46c2bfb6-1756-4ed3-b521-f6f87248db1e" type="stk_req"

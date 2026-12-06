@@ -1751,7 +1751,12 @@ fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
             let right = match &r.commit {
                 _ if v.subject == Subject::Project => {
                     let n = r.changed.len();
-                    format!("{n} item{}", if n == 1 { "" } else { "s" })
+                    let items = format!("{n} item{}", if n == 1 { "" } else { "s" });
+                    match (r.model, n) {
+                        (true, 0) => "model".to_string(),
+                        (true, _) => format!("model, {items}"),
+                        (false, _) => items,
+                    }
                 }
                 Some(c) => c.author.clone(),
                 None => String::new(),
@@ -1847,6 +1852,12 @@ fn commit_lines(h: &History) -> (Vec<Line<'static>>, Vec<ListItem<'static>>) {
         _ if h.diff.loading => head.push(Line::styled("comparing…", dim)),
         None => {}
         Some(r) => {
+            for m in &r.model {
+                head.push(Line::from(vec![
+                    Span::styled("model  ", Style::new().fg(Color::Yellow)),
+                    Span::raw(m.clone()),
+                ]));
+            }
             let n = r
                 .items
                 .iter()

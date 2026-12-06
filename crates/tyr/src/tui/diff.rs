@@ -93,6 +93,8 @@ pub struct DiffView {
     pub loading: bool,
     /// The width the view was last drawn at, and how far it can scroll.
     pub seen: Cell<(u16, u16)>,
+    /// The external project to compare in, for a commit of its own repository.
+    pub project: Option<String>,
 }
 
 impl DiffView {
@@ -113,6 +115,7 @@ impl DiffView {
             note: String::new(),
             loading: true,
             seen: Cell::new((0, 0)),
+            project: None,
         }
     }
 
@@ -152,7 +155,23 @@ impl DiffView {
     /// Compare the two versions.
     pub fn load(&mut self, ws: &Workspace) -> tyr_core::Result<()> {
         self.loading = false;
-        let r = diff::diff(ws, &self.args())?;
+        let r = match &self.project {
+            None => diff::diff(ws, &self.args())?,
+            Some(pid) => {
+                let w = ws.snapshot().world();
+                let root = w
+                    .index_of(pid)
+                    .and_then(|k| w.member(k))
+                    .map(|m| m.project.model.root.clone())
+                    .ok_or_else(|| tyr_core::err!(NotFound, "project '{pid}' is not available"))?;
+                let there = tyr_core::api::Workspace::open(&root, tyr_core::api::Access::ReadOnly)?;
+                let mut r = diff::diff(&there, &self.args())?;
+                for d in &mut r.items {
+                    d.item.project = Some(pid.clone());
+                }
+                r
+            }
+        };
         self.result = Some(r);
         Ok(())
     }
@@ -268,11 +287,20 @@ pub fn lines(v: &DiffView, width: u16) -> Drawn {
     if !v.note.is_empty() {
         out.push(Line::styled(v.note.clone(), Style::new().fg(Color::Yellow)));
     }
+    for m in &r.model {
+        out.push(Line::from(vec![
+            Span::styled("model  ", Style::new().fg(Color::Yellow)),
+            Span::raw(m.clone()),
+        ]));
+    }
+    for n in &r.notes {
+        out.push(Line::styled(n.clone(), Style::new().fg(Color::Yellow)));
+    }
     if r.items.is_empty() {
-        out.push(Line::raw(if v.item.is_some() {
-            "The item is in neither version."
-        } else {
-            "No item changed between these versions."
+        out.push(Line::raw(match (v.item.is_some(), r.model.is_empty()) {
+            (true, _) => "The item is in neither version.",
+            (false, true) => "No item changed between these versions.",
+            (false, false) => "No item changed.",
         }));
     }
     for (n, d) in r.items.iter().enumerate() {

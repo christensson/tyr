@@ -95,16 +95,32 @@ impl DiffText<'_> {
                         ),
                     }
                 }
-                None => format!(
-                    "No item changed from {} to {}.\n",
-                    r.base.label, r.head.label
-                ),
+                None => {
+                    let mut out = format!(
+                        "No item changed from {} to {}.\n",
+                        r.base.label, r.head.label
+                    );
+                    for n in &r.notes {
+                        out.push_str(&format!("{}\n", s.warn(n)));
+                    }
+                    out
+                }
             };
         }
         let mut out = format!("{}\n", s.dim(&between));
+        if !r.model.is_empty() {
+            out.push('\n');
+            out.push_str(&crate::render::model_lines(&r.model, s));
+        }
         for d in &r.items {
             out.push('\n');
             self.item(&mut out, d);
+        }
+        if !r.notes.is_empty() {
+            out.push('\n');
+        }
+        for n in &r.notes {
+            out.push_str(&format!("{}\n", s.warn(n)));
         }
         out
     }
@@ -152,8 +168,12 @@ impl DiffText<'_> {
                 start.scope.join(", ")
             ));
         }
-        if !start.working_tree_diffs.is_empty() {
+        for n in &start.notes {
+            out.push_str(&format!("{}\n", s.warn(n)));
+        }
+        if !start.working_tree_diffs.is_empty() || !start.working_tree_model.is_empty() {
             out.push_str(&format!("\n{}\n", rule(None, rule_width, s)));
+            out.push_str(&crate::render::model_lines(&start.working_tree_model, s));
             for d in &start.working_tree_diffs {
                 out.push_str(&self.under_commit(d));
             }
@@ -165,7 +185,8 @@ impl DiffText<'_> {
     pub fn log_commit(&self, c: &CommitLog, rule_width: Option<usize>) -> String {
         let s = self.styles;
         let mut out = format!("\n{}\n", rule(Some(&c.commit), rule_width, s));
-        if c.diffs.is_empty() {
+        out.push_str(&crate::render::model_lines(&c.model, s));
+        if c.diffs.is_empty() && c.model.is_empty() {
             out.push_str(&format!(
                 "  {}\n",
                 s.dim("(nothing in the item's fields, links or text changed)")
@@ -241,9 +262,10 @@ impl DiffText<'_> {
                     Some(it) => it.one_line(s),
                     None => format!("{} {}", s.id(&l.target), s.dim("(not in the project now)")),
                 };
-                let mut project = match &l.project {
-                    Some(p) => format!("  {}", s.dim(&format!("[{p}]"))),
-                    None => String::new(),
+                // A found item names its project itself.
+                let mut project = match (&l.project, &l.item) {
+                    (Some(p), None) => format!("  {}", s.dim(&format!("[{p}]"))),
+                    _ => String::new(),
                 };
                 if l.change == LinkChange::Reviewed {
                     project.push_str(&format!("  {}", s.dim("(reviewed)")));
@@ -623,6 +645,7 @@ mod tests {
             author: "Ann".into(),
             date: "2026-12-04T10:00:00+01:00".into(),
             summary: "A summary that goes on for quite a while and then some more".into(),
+            committed: String::new(),
         };
         let r = rule(Some(&c), Some(60), &s);
         assert_eq!(r.chars().count(), 60, "{r}");

@@ -224,12 +224,19 @@ pub struct DiffResult {
     /// changed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_change: Option<Commit>,
+    /// For the whole project, every part compared: what changed in the model file, one line
+    /// each (`links[satisfies].review: (none) → true`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model: Vec<String>,
+    /// External projects whose changes could not be compared, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 impl DiffResult {
     /// Whether anything compared differs.
     pub fn differs(&self) -> bool {
-        self.items.iter().any(|d| d.change != ItemChange::Unchanged)
+        !self.model.is_empty() || self.items.iter().any(|d| d.change != ItemChange::Unchanged)
     }
 }
 
@@ -331,6 +338,15 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
             (base, head, changes, (At::Rev(base_rev), head_at))
         }
     };
+    let sel = Selection {
+        only: &args.only,
+        fields: &args.fields,
+    };
+    let model_lines = if args.item.is_none() && scope.is_all() && sel.everything() {
+        super::history::model_diff(model, vcs.as_ref(), at, &changes)?
+    } else {
+        Vec::new()
+    };
     let changes: Vec<FileChange> = changes
         .into_iter()
         .filter(|c| in_project(model, &c.path))
@@ -351,10 +367,6 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         (None, None) => ids_in(&before, &now, &scope),
     };
 
-    let sel = Selection {
-        only: &args.only,
-        fields: &args.fields,
-    };
     let opts = Options {
         context: args.context.unwrap_or(3),
         ignore_whitespace: args.ignore_whitespace,
@@ -362,6 +374,29 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     let working_tree = matches!(at.1, At::WorkingTree);
     let single = args.item.is_some();
     let mut items = item_diffs(ws, &before, &now, &ids, &sel, &opts, working_tree, single);
+    // The external projects' changes, each read through its own version control, as
+    // `impact` counts them.
+    let mut notes = Vec::new();
+    if args.item.is_none() && scope.is_all() {
+        let w = ws.snapshot().world();
+        for k in 1..w.members.len() {
+            let pid = w.ids[k].unwrap_or_default();
+            let Some(m) = w.member(k) else {
+                notes.push(format!(
+                    "project '{pid}': its changes are not compared: it is not available ({})",
+                    w.problems[k].unwrap_or("not loaded")
+                ));
+                continue;
+            };
+            match external_diffs(ws, m.project, pid, args, &sel, &opts) {
+                Ok(d) => items.extend(d),
+                Err(e) => notes.push(format!(
+                    "project '{pid}': its changes are not compared: {}",
+                    e.message
+                )),
+            }
+        }
+    }
 
     let mut last_change = None;
     // Only when everything was compared: otherwise there may be changes not looked at.
@@ -396,7 +431,99 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         scope: scope.labels().to_vec(),
         items,
         last_change,
+        model: model_lines,
+        notes,
     })
+}
+
+/// The changed items of an external project between the versions `args` names, read
+/// through its own version control.
+fn external_diffs(
+    ws: &Workspace,
+    project: &crate::scan::Project,
+    pid: &str,
+    args: &DiffArgs,
+    sel: &Selection,
+    opts: &Options,
+) -> Result<Vec<ItemDiff>> {
+    let model = &project.model;
+    let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
+        // Without version control of its own, and not in this project's: no history.
+        return Ok(Vec::new());
+    };
+    // A revision names a commit of this project's history: the external project is
+    // compared at it only when its repository has the same commit (it is the same one).
+    let own = vcs::open(&ws.project().model, &ws.project().model.root)?;
+    let same = |rev: &str| -> Result<()> {
+        let mine = own.show(rev)?.commit.id;
+        match vcs.show(rev) {
+            Ok(c) if c.commit.id == mine => Ok(()),
+            _ => bail!(
+                NotAllowed,
+                "it is in another repository, where {rev} is not this project's commit \
+                 (`tyr diff --project {pid}` compares it in its own)"
+            ),
+        }
+    };
+    let (changes, at) = match &args.commit {
+        Some(rev) => {
+            same(rev)?;
+            (vcs.show(rev)?.files, (At::Nowhere, At::Nowhere))
+        }
+        None => {
+            if let Some(b) = &args.base {
+                same(b)?;
+            }
+            if let Some(h) = &args.head {
+                same(h)?;
+            }
+            let base = args.base.as_deref().unwrap_or(vcs.head());
+            let head = args.head.as_deref();
+            (
+                vcs.changed(base, head)?,
+                (At::Rev(base), head.map_or(At::WorkingTree, At::Rev)),
+            )
+        }
+    };
+    let changes: Vec<FileChange> = changes
+        .into_iter()
+        .filter(|c| in_project(model, &c.path))
+        .collect();
+    let (before, now) = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    Ok(external_item_diffs(
+        ws, project, pid, &before, &now, sel, opts,
+    ))
+}
+
+/// The diffs of an external project's items between two versions of its changed files,
+/// changed ones only, by file and line.
+pub(super) fn external_item_diffs(
+    ws: &Workspace,
+    project: &crate::scan::Project,
+    pid: &str,
+    before: &ItemsById,
+    now: &ItemsById,
+    sel: &Selection,
+    opts: &Options,
+) -> Vec<ItemDiff> {
+    let ids: BTreeSet<&String> = before.keys().chain(now.keys()).collect();
+    let mut out: Vec<ItemDiff> = ids
+        .into_iter()
+        .map(|id| {
+            compare(
+                ws,
+                project,
+                Some(pid),
+                before.get(id),
+                now.get(id),
+                sel,
+                opts,
+            )
+        })
+        .filter(|d| d.change != ItemChange::Unchanged)
+        .collect();
+    out.sort_by(|a, b| (&a.item.file, a.item.line).cmp(&(&b.item.file, b.item.line)));
+    out
 }
 
 /// The ids of the items in the two versions of the changed files that are in `scope` in
@@ -437,7 +564,7 @@ pub(super) fn item_diffs(
                 None => continue,
             },
             (old, new) => {
-                let mut d = compare(ws, old, new, sel, opts);
+                let mut d = compare(ws, ws.project(), None, old, new, sel, opts);
                 if working_tree
                     && d.change != ItemChange::Removed
                     && let Some(&i) = ws.graph().by_id.get(id)
@@ -505,18 +632,23 @@ fn unchanged(item: ItemSummary) -> ItemDiff {
 type Versioned<'a> = Option<&'a (Item, std::rc::Rc<super::history::Scanned>)>;
 
 /// Compare the two versions of an item; one of them may be missing.
+/// `project` is the opened project, or an external one whose id is `pid`.
 fn compare(
     ws: &Workspace,
+    project: &crate::scan::Project,
+    pid: Option<&str>,
     old: Versioned,
     new: Versioned,
     sel: &Selection,
     opts: &Options,
 ) -> ItemDiff {
-    let project = ws.project();
     let a = old.map(|(it, _)| it);
     let b = new.map(|(it, _)| it);
     let shown = b.or(a).expect("one version exists");
-    let mut d = unchanged(ItemSummary::new(project, shown));
+    let mut d = unchanged(ItemSummary {
+        project: pid.map(str::to_string),
+        ..ItemSummary::new(project, shown)
+    });
 
     if sel.wants(Part::Fields) {
         let value = |it: Option<&Item>, name: &str| -> Option<String> {

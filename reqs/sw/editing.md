@@ -237,7 +237,7 @@ The `create`, `link`, `unlink` and `set` operations shall return as `findings` w
 
 ### Edit the prose of a document
 
-The `edit_doc` operation and `tyr doc FILE --replace OLD --with NEW` / `--add TEXT [--before ITEM | --after ITEM]` shall change the prose of a Markdown document without touching its items: replace text outside every item that occurs once in the file, add a heading or paragraph just before or after an item, or add it at the end of the file, creating the file when it is missing so that a document can start with its title and introduction. An edit that would change an item, or prose holding a tyr tag other than a reference, list, query or table, shall be refused without writing anything.
+The `edit_doc` operation and `tyr doc FILE --replace OLD --with NEW` / `--add TEXT [--before ITEM | --after ITEM]` shall change the prose of a Markdown document without touching its items: replace text outside every item that occurs once in the file, add a heading or paragraph just before or after an item, or add it at the end of the file (prose removed between blocks leaves one blank line, not the blank lines on both sides of it), creating the file when it is missing so that a document can start with its title and introduction. An edit that would change an item, or prose holding a tyr tag other than a reference, list, query or table, shall be refused without writing anything.
 
 ```xml tyr
 <tyr-field name="key">SW-EDIT-8</tyr-field>

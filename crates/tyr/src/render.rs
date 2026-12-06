@@ -1521,6 +1521,14 @@ fn changed_line(c: &ChangedItem, s: &Styles) -> String {
     )
 }
 
+/// What a change did to the model, a line each: `  model     links[satisfies].review: …`.
+pub fn model_lines(lines: &[String], s: &Styles) -> String {
+    lines
+        .iter()
+        .map(|l| format!("  {}  {l}\n", s.warn("model   ")))
+        .collect()
+}
+
 /// `abcdef12  2026-12-03  summary  author`.
 fn commit_line(c: &Commit, s: &Styles) -> String {
     format!(
@@ -1541,11 +1549,14 @@ impl Text for LogResult {
             scope: self.scope.clone(),
             working_tree: self.working_tree.clone(),
             working_tree_diffs: self.working_tree_diffs.clone(),
+            working_tree_model: self.working_tree_model.clone(),
+            notes: self.notes.clone(),
         };
         let for_item = self.item.is_some();
         let nothing = self.commits.is_empty()
             && self.working_tree.is_empty()
             && self.working_tree_diffs.is_empty()
+            && self.working_tree_model.is_empty()
             && self.uncommitted != Some(true);
         // With diffs: the layout of `tyr log -p`, unified.
         let diffs =
@@ -1606,8 +1617,12 @@ pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
             start.scope.join(", ")
         ));
     }
-    if !start.working_tree.is_empty() {
+    for n in &start.notes {
+        out.push_str(&format!("{}\n", s.warn(n)));
+    }
+    if !start.working_tree.is_empty() || !start.working_tree_model.is_empty() {
         out.push_str(&format!("{}\n", s.warn("uncommitted changes")));
+        out.push_str(&model_lines(&start.working_tree_model, s));
         for c in &start.working_tree {
             out.push_str(&changed_line(c, s));
         }
@@ -1621,6 +1636,7 @@ pub fn commit_log_text(c: &CommitLog, for_item: bool, s: &Styles) -> String {
         return format!("  {}", commit_line(&c.commit, s));
     }
     let mut out = commit_line(&c.commit, s);
+    out.push_str(&model_lines(&c.model, s));
     for ch in &c.changed {
         out.push_str(&changed_line(ch, s));
     }

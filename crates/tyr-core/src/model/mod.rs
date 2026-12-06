@@ -714,11 +714,13 @@ impl LayoutChoice {
     }
 }
 
+mod changes;
 mod describe;
 mod raw;
 mod starter;
 mod validate;
 
+pub use changes::model_changes;
 pub use starter::{STARTER_MODEL, starter_model};
 
 /// The JSON Schema of `tyr-model.yaml`: every key with its meaning, from the doc comments of

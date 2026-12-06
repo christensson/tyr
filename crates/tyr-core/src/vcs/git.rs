@@ -292,7 +292,7 @@ impl Vcs for Git {
             "--no-abbrev",
             "--no-renames",
             "--diff-merges=first-parent",
-            "--format=%x1e%H%x1f%an%x1f%aI%x1f%s",
+            "--format=%x1e%H%x1f%an%x1f%aI%x1f%cI%x1f%s",
             rev,
             "--",
         ])?;
@@ -326,7 +326,7 @@ impl Vcs for Git {
             "log",
             &range,
             "--no-patch",
-            "--format=%H%x1f%an%x1f%aI%x1f%s%x1e",
+            "--format=%H%x1f%an%x1f%aI%x1f%cI%x1f%s%x1e",
             &n,
         ])?;
         if !out.status.success() {
@@ -349,7 +349,7 @@ impl Vcs for Git {
             "--raw",
             "--no-abbrev",
             "--no-renames",
-            "--format=%x1e%H%x1f%an%x1f%aI%x1f%s",
+            "--format=%x1e%H%x1f%an%x1f%aI%x1f%cI%x1f%s",
             "--",
         ]
         .iter()
@@ -379,19 +379,20 @@ impl Vcs for Git {
     }
 }
 
-/// `id\x1fauthor\x1fdate\x1fsummary` → a commit.
+/// `id\x1fauthor\x1fdate\x1fcommitted\x1fsummary` → a commit.
 fn parse_header(line: &str) -> Option<Commit> {
     // The summary comes last and keeps any separator it holds.
-    let f: Vec<&str> = line.splitn(4, '\x1f').collect();
-    (f.len() == 4).then(|| Commit {
+    let f: Vec<&str> = line.splitn(5, '\x1f').collect();
+    (f.len() == 5).then(|| Commit {
         id: f[0].to_string(),
         author: f[1].to_string(),
         date: f[2].to_string(),
-        summary: f[3].to_string(),
+        committed: f[3].to_string(),
+        summary: f[4].to_string(),
     })
 }
 
-/// The output of `git log --raw --no-abbrev --format=%x1e%H%x1f%an%x1f%aI%x1f%s`: each
+/// The output of `git log --raw --no-abbrev --format=%x1e%H%x1f%an%x1f%aI%x1f%cI%x1f%s`: each
 /// commit's header line, then its changed files with their blob ids.
 pub fn parse_raw_log(text: &str) -> Vec<CommitChanges> {
     text.split('\x1e').filter_map(parse_raw_record).collect()
@@ -588,12 +589,12 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
         let z = "0".repeat(40);
         let (a, b) = ("a".repeat(40), "b".repeat(40));
         let text = format!(
-            "\x1eaaa\x1fAnn\x1f2026-12-03T10:00:00+01:00\x1fSecond\r\n\r\n\
+            "\x1eaaa\x1fAnn\x1f2026-12-03T10:00:00+01:00\x1f2026-12-03T10:00:00+01:00\x1fSecond\r\n\r\n\
 :100644 100644 {a} {b} M\tr.md\r\n\
 :100644 000000 {a} {z} D\told.md\r\n\
 :100644 100644 {a} {b} M\t\"sp\\303\\244ce.md\"\r\n\
-\x1ebbb\x1fBo\x1f2026-12-02T10:00:00+01:00\x1fEmpty\n\
-\x1eccc\x1fAnn\x1f2026-12-01T10:00:00+01:00\x1fFirst \x1f odd\n\n\
+\x1ebbb\x1fBo\x1f2026-12-02T10:00:00+01:00\x1f2026-12-02T10:00:00+01:00\x1fEmpty\n\
+\x1eccc\x1fAnn\x1f2026-12-01T10:00:00+01:00\x1f2026-12-01T10:00:00+01:00\x1fFirst \x1f odd\n\n\
 :000000 100644 {z} {a} A\tr.md\n"
         );
         let c = parse_raw_log(&text);

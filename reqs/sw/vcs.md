@@ -145,3 +145,31 @@ The version control layer shall give, for a revision, its commit and the files t
 <tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="8b5fed53-0f6c-4d15-b009-8027e0b7913d" type="sw-req" status="implemented">
+```
+
+### Model changes in diff and log
+
+For the whole project with every part compared, `tyr diff` and `tyr log` shall list what a change did to the model file, a line each: a path to the setting with its old and new value (`links[satisfies].review: (none) → true`), entries of a named list (item types, fields, link rules) by name, added or removed; comments and layout alone are no change. `log` shall list a commit that changed only the model; the TUI's Log shall mark such commits and show the lines with the commit.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-11</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9da51da3-2803-4f55-abad-cd6ce59057d0" type="sw-req" status="implemented">
+```
+
+### External projects in diff and log
+
+For the whole project, `tyr diff` shall compare each loaded external project: its uncommitted changes against its own last commit, and for versions given, only when its repository is this project's (else a note names it), and `tyr log` shall list the external projects' uncommitted changes and commits with the items they changed, by date among the project's own; their items shall be marked with their project, a commit of a repository both share shall be one entry, commits shall be ordered by commit date, a commit of another repository shall carry its project (the TUI compares it there), and an external project whose history cannot be read shall be named with the reason, as `impact` does. An external project without `vcs:` of its own shall be read through the version control of the project that opened it (also in `impact`); when its directory is not in such a repository, `diff` and `log` shall leave it out without a note.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-12</tyr-field>
+<tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+</tyr-item>
+```

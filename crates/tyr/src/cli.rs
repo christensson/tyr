@@ -340,7 +340,9 @@ pub enum Command {
     /// first. Needs `vcs: git` in the model.
     ///
     /// With no argument, or with paths: the commits that changed items there, each with
-    /// those items, after the items with uncommitted changes.
+    /// those items, after the items with uncommitted changes. With no argument, also the
+    /// commits that changed the model (what they changed, a line each) and those of the
+    /// external projects, read through their own version control, marked `[PROJECT]`.
     #[command(after_help = LOG_HELP)]
     Log(LogCli),
 
@@ -350,7 +352,10 @@ pub enum Command {
     /// `vcs: git` in the model.
     ///
     /// With an item: that item. With paths, or with no argument: every item that changed
-    /// there. Without versions: the uncommitted changes.
+    /// there. Without versions: the uncommitted changes. With no argument, also what changed
+    /// in the model, a line each, and the items of the external projects that changed,
+    /// marked `[PROJECT]`: their uncommitted changes, and for versions given, those of a
+    /// repository they share with this project (another one is named in a note).
     #[command(after_help = DIFF_HELP)]
     Diff(DiffCli),
 

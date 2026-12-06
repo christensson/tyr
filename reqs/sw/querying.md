@@ -89,7 +89,7 @@ The `doc` operation and `tyr doc FILE --outline` shall give a file as a document
 
 ### Answers sized to the question
 
-`list` shall answer with no more than was asked: `select` (`--select`) shall give only the named properties or fields of each item (among them its outgoing links as `type KEY`, and as `linked_from` its incoming ones, from other projects too), as column names once and one array of values per item; `count` (`--count`) only the number of matches; `group_by` (`--group-by`) the number of matches per combination of the named fields' values (or `type`), largest first; and `limit` (`--limit`) at most that many items, with the number that matched. A name that is neither a property nor a field of the model shall be refused, naming what is allowed.
+`list` shall answer with no more than was asked: `select` (`--select`) shall give only the named properties or fields of each item (among them its outgoing links as `type KEY`, and as `linked_from` its incoming ones as `KEY type`, from other projects too), as column names once and one array of values per item; `count` (`--count`) only the number of matches; `group_by` (`--group-by`) the number of matches per combination of the named fields' values (or `type`), largest first, and with several fields grouped by the first: its values by their total, largest first, each with its combinations by count; and `limit` (`--limit`) at most that many items, with the number that matched. A name that is neither a property nor a field of the model shall be refused, naming what is allowed.
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-5</tyr-field>

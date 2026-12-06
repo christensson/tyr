@@ -269,7 +269,7 @@ As a requirements engineer, I need items in one tyr project to link to items gov
 
 ### See what changed in an item
 
-As a reviewer of requirements, I need to see what changed in an item between two versions (which fields got which values, which links were added or removed, and which words of its text changed) without reading the diff of whole files, for one item or for everything that changed since a baseline, so that I review the change itself.
+As a reviewer of requirements, I need to see what changed in an item between two versions (which fields got which values, which links were added or removed, and which words of its text changed) without reading the diff of whole files, for one item or for everything that changed since a baseline, including changes to the information model and to the projects mine links into, so that I review the change itself.
 
 ```xml tyr
 <tyr-field name="key">STK-21</tyr-field>
