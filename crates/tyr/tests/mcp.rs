@@ -87,6 +87,15 @@ impl Client {
     }
 }
 
+/// The tools that come from the operations: `tyr_navigate` (the web UI's, with the
+/// `webui` feature) last, checked and left out.
+fn operation_tools(mut tools: Vec<String>) -> Vec<String> {
+    if cfg!(feature = "webui") {
+        assert_eq!(tools.pop().as_deref(), Some("tyr_navigate"));
+    }
+    tools
+}
+
 impl Drop for Client {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -107,7 +116,7 @@ fn read_write_server() {
     let d = example();
     let mut c = Client::start(d.path(), false);
     assert_eq!(
-        c.tools(),
+        operation_tools(c.tools()),
         [
             "tyr_init",
             "tyr_model",
@@ -145,7 +154,7 @@ fn read_write_server() {
         .iter()
         .map(|o| format!("tyr_{}", o["name"].as_str().unwrap()))
         .collect();
-    assert_eq!(c.tools(), ops);
+    assert_eq!(operation_tools(c.tools()), ops);
 
     // tyr_list returns the same items as `tyr list --format json`.
     let r = c.call("tyr_list", json!({"query": "asil == \"D\""}));
@@ -266,7 +275,7 @@ fn readonly_server() {
     let d = example();
     let mut c = Client::start(d.path(), true);
     assert_eq!(
-        c.tools(),
+        operation_tools(c.tools()),
         [
             "tyr_model",
             "tyr_check",

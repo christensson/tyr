@@ -126,6 +126,11 @@ importing from another tool, create a link it marks as needing a review with
 `tyr_impact` shows what a change reaches. A library cannot see who uses it: run impact and
 check in the project that links to it, which counts the library's changes too.
 
+When the user follows your work in the web UI (`tyr webui`), point them at what needs
+their eyes with `tyr_navigate {item, message}` (or `file`, `perspective: "review"`): their
+window offers it with your note, and they decide whether to look. Say what changed and
+why in the note; do not call it for every write.
+
 ## Documents
 
 A document is a Markdown file: a `#` title, an introduction, `##` sections, the items

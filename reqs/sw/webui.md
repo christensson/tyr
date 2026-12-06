@@ -86,3 +86,17 @@ Every write of an item from the web UI shall carry the item's hash as read (`exp
 <tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="0e77bf56-2dee-4c6f-9e77-08018d1bb815" type="sw-req" status="implemented">
+```
+
+### Show what an assistant points at
+
+`tyr navigate [ITEM] [--file PATH] [--perspective NAME] [--message TEXT] [--project ID]` and the MCP tool `tyr_navigate` with the same arguments shall ask the running web UI of the project (found by its discovery file) to show an item, a file or a perspective, refusing an unknown item, an unknown perspective or a request naming nothing, and saying, when no web UI runs, that the user should start it with `tyr webui`. Each open window shall offer the request with who asks and the message (at most 300 characters) and Go there, Later and Dismiss; it shall not move on its own. A request put off stays behind the header's ⚑ count; one answered in a window leaves the others. The answer shall say how many windows are open.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-7</tyr-field>
+<tyr-link type="refines" target="df1875e7-2c9c-4833-bf15-49a1c3ba35a0"/>
+</tyr-item>
+```

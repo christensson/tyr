@@ -268,3 +268,51 @@ fn web_writes_refuse_stale_hashes() {
     assert!(answer.contains("changed since it was read"), "{answer}");
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
+
+/// <tyr-item id="a6f2c8d4-1b39-4e70-9c5a-3d8e7b2f1c07" type="integrationtest">
+/// `tyr navigate` finds the running web UI by its discovery file and asks it to show an
+/// item, saying how many windows are open; an unknown item, an unknown perspective and a
+/// request naming nothing are refused; with the server stopped it says to start one
+/// with `tyr webui`.
+/// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
+/// </tyr-item>
+#[test]
+fn navigate_asks_the_running_web_ui() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let rt = runtime.path().join("tyr");
+    let rt = rt.to_str().unwrap();
+    let env = [("TYR_RUNTIME_DIR", rt)];
+    let s = start(
+        d.path(),
+        runtime.path(),
+        &["webui", "--no-open", "--port", "0"],
+        2,
+    );
+    let r = tyr_env(
+        d.path(),
+        &["navigate", "SW-BRK-1", "-m", "Look at the budget"],
+        &env,
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("No window of the web UI is open"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr_env(d.path(), &["navigate", "NOPE-1"], &env);
+    assert_ne!(r.code, 0);
+    assert!(r.stderr.contains("NOPE-1"), "{}", r.stderr);
+    let r = tyr_env(d.path(), &["navigate", "--perspective", "nowhere"], &env);
+    assert!(r.stderr.contains("unknown perspective"), "{}", r.stderr);
+    let r = tyr_env(d.path(), &["navigate"], &env);
+    assert!(
+        r.stderr.contains("give an item, a file or a perspective"),
+        "{}",
+        r.stderr
+    );
+    drop(s);
+    let r = tyr_env(d.path(), &["navigate", "SW-BRK-1"], &env);
+    assert_ne!(r.code, 0);
+    assert!(r.stderr.contains("`tyr webui`"), "{}", r.stderr);
+}

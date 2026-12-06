@@ -40,6 +40,15 @@ fn write_private(path: &Path, text: &str) -> Result<()> {
 /// A small HTTP/1.1 POST to the local server, for the discovery handshake; the body of a
 /// 200 answer.
 fn post_local(port: u16, path: &str, token: &str) -> Option<String> {
+    match post_json(port, path, token, "") {
+        Some((200, body)) => Some(body),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "webui")]
+/// POST `body` (JSON, may be empty) to the local server: its status and body.
+fn post_json(port: u16, path: &str, token: &str, body: &str) -> Option<(u16, String)> {
     use std::io::Read;
     let mut s = std::net::TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
@@ -49,13 +58,77 @@ fn post_local(port: u16, path: &str, token: &str) -> Option<String> {
     s.set_read_timeout(Some(std::time::Duration::from_secs(2)))
         .ok()?;
     let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
     );
     s.write_all(req.as_bytes()).ok()?;
     let mut answer = String::new();
     s.read_to_string(&mut answer).ok()?;
     let (head, body) = answer.split_once("\r\n\r\n")?;
-    head.starts_with("HTTP/1.1 200").then(|| body.to_string())
+    let status = head.get(9..12)?.parse().ok()?;
+    Some((status, body.to_string()))
+}
+
+#[cfg(feature = "webui")]
+/// Ask the running web UI of the project at `dir` to show something (`tyr navigate`, the
+/// tool `tyr_navigate`): `args` as the tool takes them, `from` who asks. The structured
+/// answer and its text.
+pub fn navigate(
+    dir: &Path,
+    mut args: serde_json::Value,
+    from: &str,
+) -> tyr_core::Result<(serde_json::Value, String)> {
+    let model = Model::discover(dir)?;
+    let none = || {
+        tyr_core::err!(
+            NotFound,
+            "no web UI is running for this project; ask the user to start it with `tyr webui`"
+        )
+    };
+    let discovery =
+        runtime_file(&model.root, "webui", "json").map_err(|e| tyr_core::err!(Io, "{e:#}"))?;
+    let text = std::fs::read_to_string(&discovery).map_err(|_| none())?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| none())?;
+    let (Some(port), Some(token)) = (v["port"].as_u64(), v["token"].as_str()) else {
+        return Err(none());
+    };
+    if let Some(m) = args.as_object_mut() {
+        m.retain(|_, v| !v.is_null());
+        m.insert("from".into(), serde_json::json!(from));
+    }
+    let (status, body) =
+        post_json(port as u16, "/api/v1/navigate", token, &args.to_string()).ok_or_else(none)?;
+    let answer: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    if status != 200 {
+        let message = answer["message"].as_str().unwrap_or(&body).to_string();
+        let kind = match status {
+            404 => tyr_core::ErrorKind::NotFound,
+            409 => tyr_core::ErrorKind::Ambiguous,
+            _ => tyr_core::ErrorKind::InvalidInput,
+        };
+        return Err(tyr_core::Error::new(kind, message));
+    }
+    let windows = answer["windows"].as_u64().unwrap_or(0);
+    let what = args["item"]
+        .as_str()
+        .or(args["file"].as_str())
+        .or(args["perspective"].as_str())
+        .unwrap_or("it");
+    let text = if windows == 0 {
+        format!(
+            "No window of the web UI is open; the request for {what} is not shown. Ask the user to open it (`tyr webui` prints its address)."
+        )
+    } else {
+        format!(
+            "Asked the web UI ({windows} window{}) to show {what}; the user decides whether to go there.",
+            if windows == 1 { "" } else { "s" }
+        )
+    };
+    let result = serde_json::json!({
+        "request": answer["request"],
+        "windows": windows,
+    });
+    Ok((result, text))
 }
 
 #[cfg(feature = "webui")]

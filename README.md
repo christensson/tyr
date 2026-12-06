@@ -593,6 +593,7 @@ entry starts with the command's summary from the help.
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete] [--tui]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. `--tui` opens the terminal UI on the item, the upstream or downstream list selected with `--up` or `--down` (not with `--depth` or `--link`). |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. See [Terminal UI](#terminal-ui). |
 | `tyr webui [ITEM] [--port N] [--host ADDR] [--allowed-host HOST]… [--no-open] [--readonly] [--write-externals] [--mcp [--mcp-readonly\|--mcp-files]]` | Open the web UI: browse, review and edit in your browser. Serves the project on 127.0.0.1 and opens the browser logged in, on ITEM when given; `--no-open` prints the address instead. `--mcp` also serves MCP over HTTP at `/mcp` with its own token. See [Web UI](#web-ui). |
+| `tyr navigate [ITEM] [--file PATH] [--perspective NAME] [--message TEXT] [--project ID]` | Ask the open web UI to show an item, a file or a perspective, with a message: for an assistant pointing you at what it changed. You choose to go there, keep it for later or dismiss it. The MCP tool is `tyr_navigate`. |
 
 **Check**
 
@@ -1141,6 +1142,10 @@ new items after or downstream of an item, obsolete, delete, review, and **Fix (t
 never overwritten: the editor shows who changed the item, with **Compare**, **Keep mine**
 and **Use theirs**. Text not yet saved is kept in the browser and comes back when the item
 is opened again.
+
+An assistant can point you at something with `tyr_navigate` (or `tyr navigate` on the
+command line): every open window offers it with the assistant's note, and you choose
+**Go there**, **Later** (kept behind the ⚑ count in the header) or **Dismiss**.
 
 Marks: ✗ an error, ! a warning, ● changed by an agent or on disk since you looked. Every
 view has its own address, so the browser's back and forward, bookmarks and shared links

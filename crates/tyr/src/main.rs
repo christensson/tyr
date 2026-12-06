@@ -266,6 +266,21 @@ fn run(cli: Cli) -> Result<ExitCode> {
             crate::webui::run(&dir, a)?;
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(feature = "webui")]
+        Command::Navigate(a) => {
+            let from = "the command line";
+            let args = serde_json::json!({
+                "item": a.item, "file": a.file, "perspective": a.perspective,
+                "message": a.message, "project": a.project,
+            });
+            let (_, text) = crate::webui::navigate(&dir, args, from)?;
+            println!("{text}");
+            Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(not(feature = "webui"))]
+        Command::Navigate(_) => {
+            bail!("this tyr was built without the web UI (feature 'webui')")
+        }
         #[cfg(not(feature = "webui"))]
         Command::Webui(_) => {
             bail!("this tyr was built without the web UI (feature 'webui')")
@@ -1712,6 +1727,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         | Command::Config(ConfigCli { .. })
         | Command::Mcp(McpCli { .. })
         | Command::Webui(_)
+        | Command::Navigate(_)
         | Command::Guide
         | Command::Model(ModelCli { .. })
         | Command::Schema(SchemaCli { .. })

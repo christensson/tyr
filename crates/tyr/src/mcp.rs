@@ -107,7 +107,8 @@ impl TyrServer {
 
     fn tools(&self) -> Vec<Tool> {
         let externals = self.takes_project();
-        ops::operations()
+        #[allow(unused_mut)]
+        let mut tools: Vec<Tool> = ops::operations()
             .into_iter()
             .filter(|o| self.access == Access::ReadWrite || o.kind == Kind::Read)
             .map(|o| {
@@ -136,11 +137,18 @@ impl TyrServer {
                 )
                 .annotate(ann)
             })
-            .collect()
+            .collect();
+        #[cfg(feature = "webui")]
+        tools.push(navigate_tool());
+        tools
     }
 
     /// Run one tool: (structured result, text). `Err` is a tool error shown to the model.
     pub fn call(&self, name: &str, mut args: Value) -> tyr_core::Result<(Value, String)> {
+        #[cfg(feature = "webui")]
+        if name == NAVIGATE {
+            return crate::webui::navigate(&self.dir, args, "the agent (MCP)");
+        }
         let op = name
             .strip_prefix(PREFIX)
             .and_then(|n| ops::find(n).ok())
@@ -493,6 +501,40 @@ impl ServerHandler for TyrServer {
         }
         Ok(result.into())
     }
+}
+
+#[cfg(feature = "webui")]
+const NAVIGATE: &str = "tyr_navigate";
+
+/// `tyr_navigate`: not an operation of the core (it needs the running web UI), so its
+/// schema is written here, with the names `tyr navigate` has.
+#[cfg(feature = "webui")]
+fn navigate_tool() -> Tool {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "item": {"type": "string", "description": "The item to show (id, unique id prefix, or unique field value)."},
+            "file": {"type": "string", "description": "A file to show as a document, relative to the project root."},
+            "perspective": {"type": "string", "enum": ["browse", "doc", "check", "review", "impact", "log"], "description": "The perspective to show it in."},
+            "message": {"type": "string", "description": "Why the user should look: plain text, at most 300 characters."},
+            "project": {"type": "string", "description": "The project to show it in (an external's id), else the opened one."}
+        }
+    });
+    let Value::Object(schema) = schema else {
+        unreachable!()
+    };
+    Tool::new(
+        NAVIGATE,
+        "Ask the user's open web UI (`tyr webui`) to show an item, a file or a perspective, with a message saying why: for pointing the user at what you changed or want reviewed. The user chooses to go there, keep it for later or dismiss it; the answer says how many windows are open.",
+        Arc::new(schema),
+    )
+    .annotate(
+        ToolAnnotations::with_title("Show the user an item in the web UI")
+            .read_only(true)
+            .destructive(false)
+            .idempotent(false)
+            .open_world(false),
+    )
 }
 
 pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Result<()> {

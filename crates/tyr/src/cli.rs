@@ -41,7 +41,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Start", &["init", "config", "completions", "help"]),
     (
         "Find and read",
-        &["list", "show", "doc", "trace", "tui", "webui"],
+        &["list", "show", "doc", "trace", "tui", "webui", "navigate"],
     ),
     ("Check", &["check", "coverage"]),
     (
@@ -483,6 +483,13 @@ pub enum Command {
     /// second `tyr webui` for the same project opens the running one. With --mcp it also
     /// serves MCP over HTTP at /mcp, for an assistant working beside you.
     Webui(WebuiCli),
+
+    /// Ask the open web UI to show an item, a file or a perspective.
+    ///
+    /// For an assistant (or a script) to point you at something: the web UI of this
+    /// project, started with `tyr webui`, offers it with the message, and you choose to go
+    /// there, keep it for later or dismiss it. Nothing moves without you.
+    Navigate(NavigateCli),
 
     /// Print the guide for AI assistants working with tyr.
     ///
@@ -1045,6 +1052,25 @@ pub struct McpCli {
     /// project in your runtime directory, so client settings survive restarts).
     #[arg(long, value_name = "TOKEN", requires = "port")]
     pub token: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct NavigateCli {
+    /// The item to show (id, unique id prefix, or unique field value).
+    #[arg(value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+    pub item: Option<String>,
+    /// A file to show as a document, relative to the project root.
+    #[arg(long, value_name = "PATH")]
+    pub file: Option<String>,
+    /// The perspective: browse, doc, check, review, impact or log.
+    #[arg(long, value_name = "NAME")]
+    pub perspective: Option<String>,
+    /// Why: shown with the request (plain text, at most 300 characters).
+    #[arg(long, short, value_name = "TEXT")]
+    pub message: Option<String>,
+    /// The project to show it in (an external's id), else the opened one.
+    #[arg(long, value_name = "ID")]
+    pub project: Option<String>,
 }
 
 #[derive(Args, Debug)]

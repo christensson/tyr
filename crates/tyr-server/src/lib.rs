@@ -24,7 +24,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use tyr_core::api::wire::{ErrorBody, Event, Hello, OpAnswer, Source};
+use tyr_core::api::wire::{ErrorBody, Event, Hello, NavigateRequest, OpAnswer, Source};
 use tyr_core::resolver::Locations;
 
 pub use auth::{Authenticator, LocalSession, Principal};
@@ -154,6 +154,8 @@ impl Server {
                 .route("/api/v1/codes", post(new_code))
                 .route("/api/v1/projects/{project}/ops/{name}", post(run_op))
                 .route("/api/v1/events", get(events))
+                .route("/api/v1/navigate", post(navigate))
+                .route("/api/v1/navigate/answer", post(answer_navigate))
                 .fallback(get(asset));
         }
         if let Some((mcp, token)) = mcp {
@@ -425,6 +427,128 @@ async fn run_op(
         )
             .into_response(),
     }
+}
+
+/// What `POST /api/v1/navigate` takes: what to show, and why.
+#[derive(serde::Deserialize)]
+struct NavigateBody {
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    item: Option<String>,
+    #[serde(default)]
+    file: Option<String>,
+    #[serde(default)]
+    perspective: Option<String>,
+    #[serde(default)]
+    message: Option<String>,
+    #[serde(default)]
+    from: Option<String>,
+}
+
+const PERSPECTIVES: [&str; 6] = ["browse", "doc", "check", "review", "impact", "log"];
+
+fn refused(status: StatusCode, kind: &str, message: String) -> Response {
+    (
+        status,
+        axum::Json(ErrorBody {
+            kind: kind.into(),
+            message,
+        }),
+    )
+        .into_response()
+}
+
+/// `POST /api/v1/navigate`: ask the open windows to show the user something (an agent's
+/// `tyr navigate`). The user decides: the windows offer it, they do not jump. Answers the
+/// request's id and how many windows are open.
+async fn navigate(State(app): State<App>, body: axum::body::Bytes) -> Response {
+    let b: NavigateBody = match serde_json::from_slice(&body) {
+        Ok(b) => b,
+        Err(e) => {
+            return refused(
+                StatusCode::BAD_REQUEST,
+                "invalid-input",
+                format!("the body is not a navigation request: {e}"),
+            );
+        }
+    };
+    let project = match app.hub.project(b.project.as_deref().unwrap_or("_")) {
+        Ok(p) => p.id.clone(),
+        Err(e) => return refused(status_of(e.kind), e.kind.name(), e.message),
+    };
+    let mut item = None;
+    if let Some(i) = &b.item {
+        let (shown, _) = app
+            .hub
+            .run(
+                &project,
+                "show",
+                serde_json::json!({ "item": i }),
+                Source::Web,
+                "you",
+            )
+            .await;
+        match shown {
+            Ok(v) => item = v["key"].as_str().or(v["id"].as_str()).map(str::to_string),
+            Err(e) => return refused(status_of(e.kind), e.kind.name(), e.message),
+        }
+    }
+    if let Some(p) = &b.perspective
+        && !PERSPECTIVES.contains(&p.as_str())
+    {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            "invalid-input",
+            format!(
+                "unknown perspective '{p}': one of {}",
+                PERSPECTIVES.join(", ")
+            ),
+        );
+    }
+    if item.is_none() && b.file.is_none() && b.perspective.is_none() {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            "invalid-input",
+            "give an item, a file or a perspective to show".into(),
+        );
+    }
+    let message = b.message.map(|m| m.chars().take(300).collect::<String>());
+    let request = auth::secret()[..12].to_string();
+    let windows = app.hub.events.receiver_count();
+    let _ = app.hub.events.send(Event::Navigate(NavigateRequest {
+        request: request.clone(),
+        project,
+        item,
+        file: b.file,
+        perspective: b.perspective,
+        message,
+        from: b.from.unwrap_or_else(|| "an agent".into()),
+    }));
+    axum::Json(serde_json::json!({ "request": request, "windows": windows })).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct AnswerBody {
+    request: String,
+    answer: String,
+}
+
+/// `POST /api/v1/navigate/answer`: a window answered a request (go, later, dismissed); the
+/// other windows take it off their list.
+async fn answer_navigate(State(app): State<App>, body: axum::body::Bytes) -> Response {
+    let Ok(a) = serde_json::from_slice::<AnswerBody>(&body) else {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            "invalid-input",
+            "give `request` and `answer`".into(),
+        );
+    };
+    let _ = app.hub.events.send(Event::Answered {
+        request: a.request,
+        answer: a.answer,
+    });
+    axum::Json(serde_json::json!({})).into_response()
 }
 
 async fn events(State(app): State<App>, ws: WebSocketUpgrade) -> Response {
