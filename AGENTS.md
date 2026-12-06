@@ -101,3 +101,5 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   does not render Markdown.
 - `info`/`coverage` limited to paths show rules on external types as 0/0 (100%).
 - Ideas not started: trace matrix report, baselines, ReqIF/CSV, JUnit import.
+- Idea: an MCP mode for local files (answers give `file:start-end`, the agent edits with its
+  own tools, then `tyr_check`), with `tyr guide` describing the tag format completely.

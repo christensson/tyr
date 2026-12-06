@@ -4101,6 +4101,52 @@ fn links_into_another_project() {
     assert!(r.stdout.contains("0 warnings"), "{}", r.stdout);
 }
 
+/// <tyr-item id="500f3421-1ce4-42d6-b19e-11ea688837e2" type="integrationtest">
+/// A changed item in an external project makes the reviewed link to it suspect here:
+/// `check` names the `tyr review` command, `review --list` lists the link, the command
+/// clears it; the external project's own check sees nothing (it cannot see its users).
+/// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn suspect_link_into_another_project() {
+    let d = example();
+    let p = d.path();
+    let customer = d.top().join("brake-customer-reqs");
+    let file = customer.join("requirements/customer.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let changed = text.replace("no later than 150 ms", "no later than 120 ms");
+    assert_ne!(text, changed);
+    std::fs::write(&file, changed).unwrap();
+
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "warning[suspect-link]: SYS-BRK-1: 'satisfies' link to CUS-BRK-2 is suspect: ",
+            "CUS-BRK-2 changed since the link was reviewed ",
+            "(`tyr review SYS-BRK-1 --to CUS-BRK-2`)"
+        )),
+        "{}",
+        r.stdout
+    );
+    assert!(tyr(&customer, &["check"]).stdout.contains("0 warnings"));
+    let r = tyr(p, &["review", "--list"]);
+    assert!(
+        r.stdout.contains("CUS-BRK-2 e2e3234d customer_req  Short reaction time  [tyr/brake-customer-reqs] (suspect)")
+            && r.stdout.contains("1 link to review (1 suspect)"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["review", "SYS-BRK-1", "--to", "CUS-BRK-2"]);
+    assert!(
+        r.stdout.contains("(was suspect)"),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("0 errors, 0 warnings"), "{}", r.stdout);
+}
+
 /// <tyr-item id="c94400f5-a395-44b0-a30b-23e21ef07ecc" type="integrationtest">
 /// `show`, `trace` and `list --linked-to` cross into the customer project in both
 /// directions and mark its items; `list --project` lists them, and a query over them counts

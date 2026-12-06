@@ -9,11 +9,18 @@ sizes and every departure from the MCP. The examples `examples/tractor` and
 - `brief-a.md`: set up the project(s) and the model, from an empty directory.
 - `brief-b.md`: write the regulations library and the stakeholder requirements.
 - `brief-c.md`: maintenance: a regulation changes, a dealer survey, a status report.
+- `brief-d.md`, `brief-e.md`: a working cycle on copies of the examples in git: write,
+  two review rounds, refine into one and then two system requirements, suspect links
+  after an upstream change and a library amendment, deliberate mistakes, own tasks.
+  D works through the MCP; E edits the files and uses the command line (no MCP server).
 
 ```sh
 cargo build --release
 docs/agent-trials/run.sh /tmp/trial a b c
 python3 docs/agent-trials/measure.py /tmp/trial/logs/{a,b,c}.jsonl
+# D and E start from the examples, not from C. To run them at the same time, give each
+# its own WORKDIR (both copy bin/tyr there).
+docs/agent-trials/run.sh /tmp/trial d e
 ```
 
 ## Results
@@ -35,3 +42,8 @@ state. "Departures" are file edits and shell commands outside the friction log.
 
 Round 2 serves each session from one server opened on the tractor project, with
 `--write-externals` (ADR 0013).
+
+| Session | tyr | Turns | Time | Cost | MCP calls | Departures | Tool results |
+|---|---|---|---|---|---|---|---|
+| D (MCP) | 3c1528a | 181 | 7.5 min | $3.54 | 134 | 28 (git commits; hand edits to plant mistakes; blank lines) | 123 kB |
+| E (by hand) | 3c1528a | 138 | 7.4 min | $3.07 | 0 (none offered) | all: 66 shell, 55 file edits | 116 kB |

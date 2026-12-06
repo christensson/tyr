@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run the agent trials: fresh headless Claude Code sessions that use tyr only through its
-# MCP server and `tyr --help`. Each session starts from the state the session before it left.
+# MCP server and `tyr --help` (e: files and the command line only). a–c each start from the
+# state the session before left; d and e from copies of the examples.
 #
-#   docs/agent-trials/run.sh WORKDIR [a|b|c]
+#   docs/agent-trials/run.sh WORKDIR [a|b|c|d|e]   (parallel runs need separate WORKDIRs)
 #
 # WORKDIR must be outside this repository (the agents must not find tyr's sources). The
 # sessions run with --setting-sources project and --no-session-persistence, so no user
@@ -49,5 +50,20 @@ for s in "${@:2}"; do
     echo "{\"mcpServers\":{$(server tyr "$work/c/tractor")}}" > "$work/mcp-c.json"
     session c "$work/c" "$work/mcp-c.json" mcp__tyr \
       "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" ;;
+  d|e) # A working cycle on the examples: write, review, refine, suspect links, mistakes.
+    # d through the MCP, e by editing files and the command line (no MCP server).
+    mkdir -p "$work/$s"; skill "$work/$s"
+    cp -r "$repo/examples/tractor" "$repo/examples/tractor-regulations" "$work/$s/"
+    (cd "$work/$s" && git init -q && printf '.claude/\n' > .gitignore && git add -A \
+      && git -c user.name=trial -c user.email=trial@example.invalid commit -qm "Baseline")
+    git=("Bash(git add:*)" "Bash(git commit:*)" "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)")
+    if [ "$s" = d ]; then
+      echo "{\"mcpServers\":{$(server tyr "$work/d/tractor")}}" > "$work/mcp-d.json"
+    else
+      echo '{"mcpServers":{}}' > "$work/mcp-e.json"
+    fi
+    (export GIT_AUTHOR_NAME=trial GIT_AUTHOR_EMAIL=trial@example.invalid \
+       GIT_COMMITTER_NAME=trial GIT_COMMITTER_EMAIL=trial@example.invalid
+     session "$s" "$work/$s" "$work/mcp-$s.json" mcp__tyr "${git[@]}") ;;
   esac
 done
