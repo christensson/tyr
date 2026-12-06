@@ -81,6 +81,12 @@ impl CommentStyle {
             CommentStyle::Block { open, .. } => open,
         }
     }
+
+    /// Is it a documentation comment (`///`, `//!`, `/**`, `/*!`), whose text rustdoc and
+    /// Doxygen render as Markdown?
+    pub fn is_doc(&self) -> bool {
+        matches!(self.name(), "///" | "//!" | "/**" | "/*!")
+    }
 }
 
 /// A file format. Implementations must keep views byte-aligned with the file (the

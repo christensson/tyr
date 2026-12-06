@@ -63,7 +63,11 @@ written apart from the text.
   a link), and in a source comment, where only ASCII fits, a grid of columns two spaces
   apart, or, when the grid is wider than the file type's `line_width` (100 without one),
   one record per row (`Heading: value`, aligned, wrapped, `---` between records), as a
-  terminal shows a table too wide for it. A model-wide `line_width` is the default for
+  terminal shows a table too wide for it. In a documentation comment (`///`, `//!`,
+  `/**`, `/*!`) the rows go in a ```` ```text ```` fence between blank comment lines:
+  rustdoc and Doxygen render the comment as Markdown, which runs a grid's rows together
+  and takes its dashes, or a record's `---`, for a heading underline. The comment style
+  decides, with no setting. A model-wide `line_width` is the default for
   every file type, and a file type's `write_results` overrides the model's. `stale-table`
   warns about rows not as tyr writes them; they are left out of the fingerprint.
 - `tyr ref` writes them all: a reference in place of a mention, items into the last list

@@ -1673,7 +1673,15 @@ pub fn update_tables(model: &Model, path: &Path, fixes: &[crate::refs::TableFix]
             .map_or(raw.open.start, |p| ls + p);
         let prefix = doc.lines().continuation_prefix(first);
         let blank = prefix.trim_end();
-        let rows: Vec<String> = f.lines.iter().map(|l| format!("{prefix}{l}")).collect();
+        // A fence's padding lines are blank comment lines.
+        let rows: Vec<String> = f
+            .lines
+            .iter()
+            .map(|l| match l.is_empty() {
+                true => blank.to_string(),
+                false => format!("{prefix}{l}"),
+            })
+            .collect();
         let content = if f.lines.is_empty() {
             format!("{nl}{prefix}")
         } else if doc.layout.markdown {

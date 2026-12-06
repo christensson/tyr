@@ -279,3 +279,17 @@ The terminal UI's actions menu shall offer to list the items a query finds (aski
 <tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="27c84702-11f0-4064-bc5c-9b90967a6a21" type="sw-req" status="implemented">
+```
+
+### Tables in documentation comments
+
+In a documentation comment (`///`, `//!`, `/**`, `/*!`) a table's rows shall be written in a text fence: a blank comment line, ```` ```text ````, the grid or the records, ```` ``` ```` and a blank comment line, so that rustdoc and Doxygen show them as written. The comment style shall decide, with no setting; other comments shall keep the rows without a fence. `tyr check` shall warn about a table in a documentation comment written without the fence (`stale-table`), and `tyr check --fix` shall add it.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-21</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```

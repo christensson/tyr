@@ -6481,10 +6481,14 @@ fn tables_in_documents() {
     assert!(read(p, f).contains(table), "{}", read(p, f));
     let grid = concat!(
         "    /// <tyr-query q='type == \"sys_req\"'/>\n",
+        "    ///\n",
+        "    /// ```text\n",
         "    /// Key        Title                 Status\n",
         "    /// ---------  --------------------  --------\n",
         "    /// SYS-BRK-1  Brake on pedal press  approved\n",
         "    /// SYS-BRK-2  Brake light           review\n",
+        "    /// ```\n",
+        "    ///\n",
         "    /// </tyr-table>",
     );
     assert!(read(p, src).contains(grid), "{}", read(p, src));
@@ -6618,6 +6622,78 @@ fn tables_in_documents() {
     );
 }
 
+/// <tyr-item id="bfaf0183-43fc-4250-8569-5f4da7cf1255" type="integrationtest">
+/// A table in a documentation comment (`///`, `/**`) written without a text fence is
+/// stale; `--fix` writes its rows in one, padded by blank comment lines, and check is then
+/// clean. A plain `//` comment keeps its rows without a fence.
+/// <tyr-link type="verifies" target="27c84702-11f0-4064-bc5c-9b90967a6a21"/>
+/// </tyr-item>
+#[test]
+fn tables_in_documentation_comments() {
+    let d = example();
+    let p = d.path();
+    let item = |id: &str, m: &str, c: &str| {
+        format!(
+            concat!(
+                "{m}<tyr-item id=\"{id}\" type=\"test\">\n",
+                "{m}Shows the system requirements.\n",
+                "{m}<tyr-table columns=\"key\">\n",
+                "{m}<tyr-query q='type == \"sys_req\"'/>\n",
+                "{m}</tyr-table>\n",
+                "{m}<tyr-link type=\"verifies\" target=\"90d90628-8b5a-426d-8caf-9f707e50f4ff\"/>\n",
+                "{m}</tyr-item>\n{c}",
+            ),
+            id = id,
+            m = m,
+            c = c,
+        )
+    };
+    write_file(
+        p,
+        "src/doc.rs",
+        &item(
+            "bfaf0183-0000-4000-8000-000000000001",
+            "/// ",
+            "fn a() {}\n",
+        ),
+    );
+    write_file(
+        p,
+        "src/doc.cpp",
+        &format!(
+            "/**\n{}*/\nvoid b();\n{}",
+            item("bfaf0183-0000-4000-8000-000000000002", " * ", ""),
+            item("bfaf0183-0000-4000-8000-000000000003", "// ", "void c();\n"),
+        ),
+    );
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.stdout.matches("stale-table").count(), 3, "{}", r.stdout);
+    tyr(p, &["check", "--fix"]);
+    let rows = |m: &str| {
+        let b = m.trim_end();
+        format!(
+            "{m}<tyr-query q='type == \"sys_req\"'/>\n{b}\n{m}```text\n{m}Key\n{m}---------\n{m}SYS-BRK-1\n{m}SYS-BRK-2\n{m}```\n{b}\n{m}</tyr-table>\n"
+        )
+    };
+    assert!(
+        read(p, "src/doc.rs").contains(&rows("/// ")),
+        "{}",
+        read(p, "src/doc.rs")
+    );
+    let cpp = read(p, "src/doc.cpp");
+    assert!(cpp.contains(&rows(" * ")), "{cpp}");
+    assert!(
+        cpp.contains(concat!(
+            "// <tyr-query q='type == \"sys_req\"'/>\n",
+            "// Key\n// ---------\n// SYS-BRK-1\n// SYS-BRK-2\n// </tyr-table>\n"
+        )),
+        "{cpp}"
+    );
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("stale"), "{}", r.stdout);
+    assert!(r.stdout.contains(" 0 errors"), "{}", r.stdout);
+}
+
 /// <tyr-item id="3a9b8c7d-6e5f-4a1b-9c2d-8e7f6a5b4c3d" type="integrationtest">
 /// `tyr ref --query` adds a query to a list (a new one, then the last one) with its items
 /// written; `--columns` makes a new table, mixing named items and a query, with its rows;
@@ -6711,7 +6787,9 @@ fn writing_queries_and_tables() {
     );
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(
-        read(p, "src/lib.rs").contains("    /// SYS-BRK-2  Brake light\n    /// </tyr-table>\n"),
+        read(p, "src/lib.rs").contains(
+            "    /// SYS-BRK-2  Brake light\n    /// ```\n    ///\n    /// </tyr-table>\n"
+        ),
         "{}",
         read(p, "src/lib.rs")
     );

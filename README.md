@@ -283,17 +283,26 @@ after them. In a Markdown file they are a pipe table, the key a link to the item
 
 In a source comment they are plain ASCII: a grid, columns two spaces apart, when it fits
 the file type's `line_width` (100 when it has none), else one record per row, the values
-aligned and wrapped, `---` between records:
+aligned and wrapped, `---` between records. In a documentation comment (`///`, `//!`,
+`/**`, `/*!`) the rows go in a text fence, so that rustdoc and Doxygen show them as
+written; the comment style decides, and other comments get no fence:
 
 ```rust
 /// <tyr-table columns="key, title, status">
 /// <tyr-query q='type == "sys_req"'/>
+///
+/// ```text
 /// Key        Title                 Status
 /// ---------  --------------------  --------
 /// SYS-BRK-1  Brake on pedal press  approved
 /// SYS-BRK-2  Brake light           review
+/// ```
+///
 /// </tyr-table>
 ```
+
+For C and C++ documented with Doxygen, prefer `///` comments: Doxygen renders their
+Markdown, the fence included.
 
 ```rust
 /// Key:    SYS-BRK-1

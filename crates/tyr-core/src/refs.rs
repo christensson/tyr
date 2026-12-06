@@ -324,6 +324,7 @@ pub(crate) fn scan_refs(
                 .map(|r| content_lines(&views.data[r]))
                 .unwrap_or_default(),
             indent: 0,
+            fenced: false,
             file: rel.to_string(),
             line,
             col,
@@ -1055,10 +1056,20 @@ pub fn table_lines(w: &World, l: &RefList, rows: &[Row]) -> Vec<String> {
     }
     let lines = grid(&headings, &cells, false);
     let longest = lines.iter().map(|x| x.chars().count()).max().unwrap_or(0);
-    if l.indent + longest <= width {
+    let lines = if l.indent + longest <= width {
+        lines
+    } else {
+        records(&headings, &cells, width.saturating_sub(l.indent))
+    };
+    if !l.fenced {
         return lines;
     }
-    records(&headings, &cells, width.saturating_sub(l.indent))
+    // Rendered documentation would run the rows together (and take the grid's dashes for
+    // a heading underline): a text fence keeps them as written.
+    let mut fenced = vec![String::new(), "```text".to_string()];
+    fenced.extend(lines);
+    fenced.extend(["```".to_string(), String::new()]);
+    fenced
 }
 
 /// Rows as a grid: in Markdown a pipe table, else columns two spaces apart.

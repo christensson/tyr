@@ -116,6 +116,9 @@ pub struct RefList {
     /// For a table: the width of the prefix its rows are written with (a comment marker,
     /// indentation), for fitting it to the line width.
     pub indent: usize,
+    /// For a table in a documentation comment: its rows go in a text fence, so that
+    /// rendered documentation keeps them as written.
+    pub fenced: bool,
     pub file: String,
     pub line: usize,
     pub col: usize,
@@ -440,6 +443,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                 .find("<tyr-")
                 .map_or(raw.open.start, |p| ls + p);
             l.indent = lines.continuation_prefix(first).chars().count();
+            l.fenced = lines.style_at(first).is_some_and(|s| s.is_doc());
             let message = crate::refs::column_problem(model, columns);
             if let Some(message) = message {
                 let (line, col) = idx.pos(text, raw.open.start);

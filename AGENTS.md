@@ -92,5 +92,5 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Two trailing spaces as a hard break are lost (text is trimmed).
 - An external project unavailable at TUI start is found only after `r`.
 - Tables in comments: non-ASCII titles are copied as is; a column only an external model
-  has is refused; rustdoc renders the grid's dash row as a heading underline.
+  has is refused.
 - Ideas not started: trace matrix report, baselines, ReqIF/CSV, JUnit import.
