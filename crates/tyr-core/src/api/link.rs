@@ -201,8 +201,12 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         .links
         .iter()
         .any(|l| l.link_type == lt && l.target == to.id && l.project == to.project);
-    let born_reviewed = !exists && model.reviewed_type(&lt) && !args.unreviewed;
-    let born_unreviewed = !exists && model.reviewed_type(&lt) && args.unreviewed;
+    // A link to an obsolete item is not reviewed, as `tyr review` does not review one: it
+    // gets no fingerprint, and `check` warns `link-to-obsolete` instead.
+    let obsolete = ws.snapshot().world().item(to.item).obsolete;
+    let reviewed_type = model.reviewed_type(&lt) && !obsolete;
+    let born_reviewed = !exists && reviewed_type && !args.unreviewed;
+    let born_unreviewed = !exists && reviewed_type && args.unreviewed;
     let mut ids = vec![from.id.as_str()];
     if to.project.is_none() {
         ids.push(to.id.as_str());

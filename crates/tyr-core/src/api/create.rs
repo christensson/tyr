@@ -301,9 +301,10 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
         };
         let target = super::link::resolve_target(ws, &r)?;
         let lt = choose_link_type(model, &def.name, &target.type_name, lt.as_deref())?;
-        let reviewed = model
-            .reviewed_type(&lt)
-            .then(|| crate::review::fingerprint_in(&ws.snapshot().world(), target.item));
+        // No fingerprint on a link to an obsolete item, as for `link`.
+        let world = ws.snapshot().world();
+        let reviewed = (model.reviewed_type(&lt) && !world.item(target.item).obsolete)
+            .then(|| crate::review::fingerprint_in(&world, target.item));
         let text = model
             .link_text
             .then(|| crate::linktext::text_for(&ws.snapshot().world(), target.item));

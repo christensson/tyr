@@ -8901,3 +8901,49 @@ fn forbidden_links_written_by_key() {
     assert!(!r.stdout.contains("wrote the target's id"), "{}", r.stdout);
     assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
 }
+
+/// <tyr-item id="9626e747-285e-4540-88b2-5f6b4f4e4f48" type="integrationtest">
+/// A link of a reviewed type to an obsolete item, written by `link` or by `create`, gets no
+/// fingerprint and is not said to be reviewed: `review` does not review one either.
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn no_fingerprint_on_a_link_to_an_obsolete_item() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    ok(&["obsolete", "SYS-BRK-2"]);
+    let out = ok(&["link", "SW-BRK-1", "refines", "SYS-BRK-2"]);
+    assert!(
+        !out.contains("reviewed") && out.contains("warning[link-to-obsolete]"),
+        "{out}"
+    );
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "-f",
+            "key=SW-BRK-9",
+            "-f",
+            "asil=B",
+            "--title",
+            "Nine",
+            "--text",
+            "The software shall blink.",
+            "-l",
+            "refines=SYS-BRK-2",
+        ],
+    );
+    assert_ne!(r.code, 2, "{}", r.stderr);
+    let text = read(p, "requirements/software/brake-sw.md");
+    let new = "<tyr-link type=\"refines\" target=\"90d90628-8b5a-426d-8caf-9f707e50f4ff\"/>";
+    assert_eq!(text.matches(new).count(), 2, "{text}");
+    let check = tyr(p, &["check"]).stdout;
+    assert!(!check.contains("unreviewed-link"), "{check}");
+}
