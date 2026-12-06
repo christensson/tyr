@@ -289,7 +289,7 @@ mod tests {
 
     /// <tyr-item id="e9f234b7-1a18-4a54-8f3a-17f5fea6709c" type="unittest">
     /// Fenced code and code spans in Markdown are masked from scanning.
-    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn markdown_masks_code() {
@@ -304,7 +304,7 @@ mod tests {
 
     /// <tyr-item id="26c6bf77-dcd9-4a1a-a08e-fd36d0f1c96c" type="unittest">
     /// An unclosed backtick in Markdown is plain text, not a code span.
-    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn markdown_unclosed_backtick_is_text() {
@@ -314,8 +314,8 @@ mod tests {
 
     /// <tyr-item id="643e3ee4-f0da-4d61-b570-e4177fc0d697" type="unittest">
     /// Whole-line code-span tags are read; code spans in sentences stay examples.
-    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
-    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn visible_tags() {
@@ -344,8 +344,8 @@ mod tests {
     /// <tyr-item id="41488c8c-1a0e-4b71-8ee4-77b2d78f2c9b" type="unittest">
     /// An `xml tyr` block is scanned and its fence lines are not item data; other fences,
     /// tilde and longer ones included, stay examples.
-    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
-    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"></tyr-link>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tag_blocks_are_scanned() {
@@ -373,8 +373,8 @@ mod tests {
 
     /// <tyr-item id="14f13c43-d56d-4077-aaf3-82c037bf1c49" type="unittest">
     /// An unclosed `xml tyr` block runs to the end of the file, also with CRLF line endings.
-    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
-    /// <tyr-link type="verifies" target="31d12a9c-2409-44c7-90c2-3c47a4949c24"/>
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"></tyr-link>
+    /// <tyr-link type="verifies" target="31d12a9c-2409-44c7-90c2-3c47a4949c24"></tyr-link>
     /// </tyr-item>
     #[test]
     fn unclosed_tag_block_and_crlf() {
@@ -389,8 +389,8 @@ mod tests {
 
     /// <tyr-item id="ab945d12-ab40-4d9a-8481-125ea448fcc4" type="unittest">
     /// An `xml tyr` fence in a Rust doc comment is an example, not a tag block.
-    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
-    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"></tyr-link>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tag_blocks_only_in_markdown() {

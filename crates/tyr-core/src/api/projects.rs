@@ -325,7 +325,7 @@ mod tests {
     /// Externals are loaded with their own externals, each once, also when two projects
     /// name each other; one that is missing or holds another id is unavailable with the
     /// reason while the rest loads; `skip` loads none.
-    /// <tyr-link type="verifies" target="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b"/>
+    /// <tyr-link type="verifies" target="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b"></tyr-link>
     /// </tyr-item>
     #[test]
     fn externals_are_loaded_once() {
@@ -443,7 +443,7 @@ mod tests {
     /// obsolete target, a link the rules do not allow, a rule naming a type the project
     /// lacks, and one warning for an unavailable project with its unchecked links, an
     /// error when externals are required.
-    /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+    /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn check_links_into_other_projects() {
@@ -526,7 +526,7 @@ mod tests {
     /// Coverage across projects: a `require_incoming` rule on an external type counts that
     /// project's items, not the obsolete ones, and reports those nothing here links to;
     /// a `require_outgoing` link into an unavailable project counts as given.
-    /// <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+    /// <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"></tyr-link>
     /// </tyr-item>
     #[test]
     fn coverage_across_projects() {

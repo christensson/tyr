@@ -251,7 +251,7 @@ mod tests {
     /// <tyr-item id="55d821d0-a5b7-459c-a2c4-d8a39c6f7f4b" type="unittest">
     /// A rendered diff of a heading: no Markdown syntax, the heading's style kept under the
     /// diff's colour, only the changed word marked.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn heading_compared_as_shown() {
@@ -278,7 +278,7 @@ mod tests {
     /// <tyr-item id="6782a570-8c84-45d8-8bec-1f0c259529ee" type="unittest">
     /// A word changed in a long paragraph: one changed row, compared before wrapping, so
     /// that after wrapping only the row holding the word is marked.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn a_paragraph_is_compared_before_it_is_wrapped() {
@@ -304,7 +304,7 @@ mod tests {
     /// <tyr-item id="7cf7c11f-d02e-4821-bfd2-53509cfce533" type="unittest">
     /// A list item added in a rendered diff: its bullet, and a hanging indent on the rows
     /// it wraps to.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn list_items_keep_bullet_and_indent() {
@@ -324,7 +324,7 @@ mod tests {
 
     /// <tyr-item id="d5630d14-b4ab-48cc-9527-4b4ec420e993" type="unittest">
     /// A change only to the Markdown (`*b*` to `_b_`) is no change in the rendered diff.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn markup_only_changes_show_nothing() {
@@ -335,7 +335,7 @@ mod tests {
     /// <tyr-item id="eecf17d1-f662-44df-a14b-c9263f8db687" type="unittest">
     /// Rendered table rows that fit are not wrapped again: their blanks, which align the
     /// columns, are kept.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tables_keep_their_blanks() {

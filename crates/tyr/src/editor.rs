@@ -142,8 +142,8 @@ mod tests {
     /// The editor comes from tyr-config.yml, else $VISUAL, else $EDITOR, else the default;
     /// placeholders take the file, line and column, and known editors get the line without
     /// them. In WSL, Windows programs get Windows paths unless configured otherwise.
-    /// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"/>
-    /// <tyr-link type="verifies" target="f0b2bfdd-bac5-47d3-9524-81c57b778bdf"/>
+    /// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"></tyr-link>
+    /// <tyr-link type="verifies" target="f0b2bfdd-bac5-47d3-9524-81c57b778bdf"></tyr-link>
     /// </tyr-item>
     #[test]
     fn editor_command() {

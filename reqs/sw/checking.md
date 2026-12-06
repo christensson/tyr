@@ -158,3 +158,18 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="574e53ed-e40e-4856-9f02-9eca58442892" type="sw-req" status="implemented">
+```
+
+### Tags in documentation comments
+
+In a documentation comment (`///`, `//!`, `/**`, `/*!`) the tags tyr writes without content (links, fields, references, queries, lists, tables) shall be written paired (`<tyr-link …></tyr-link>`), since rustdoc warns about a self-closing tag it does not know (`invalid_html_tags`); only the tags in the part an edit changes shall be paired, so tags the user wrote keep their bytes. `tyr check` shall warn about a self-closing tag in a documentation comment (`self-closing-tag`), and `tyr check --fix` shall write it paired, changing no item's id, fields, links or text. Other comments and Markdown shall keep self-closing tags. Doxygen shows tyr's tags as text; that is accepted.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-12</tyr-field>
+<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

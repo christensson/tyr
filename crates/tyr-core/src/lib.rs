@@ -31,7 +31,7 @@ pub use error::{Context, Error, ErrorKind, Result};
 mod tests {
     /// <tyr-item id="ab2d58bf-2014-45c5-be75-c3a0eb08469b" type="unittest">
     /// The core library depends on no command-line, terminal, MCP or async-runtime crate.
-    /// <tyr-link type="verifies" target="31769c08-a089-4af4-a364-45b8131b458c"/>
+    /// <tyr-link type="verifies" target="31769c08-a089-4af4-a364-45b8131b458c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn no_frontend_dependencies() {

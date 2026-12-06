@@ -499,6 +499,30 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             }
         }
     }
+    // Self-closing tags in documentation comments, which rustdoc warns about.
+    {
+        let styles = ft.format.comment_styles();
+        let lines = crate::edit::TextLines {
+            text,
+            scan: &views.scan,
+            styles: &styles,
+        };
+        for r in lines.self_closing_in_doc(&parsed) {
+            let (line, col) = idx.pos(text, r.start);
+            diagnostics.push(Diagnostic {
+                item: None,
+                file: rel.to_string(),
+                line,
+                col,
+                severity: Severity::Warning,
+                code: Code::SelfClosingTag,
+                message: format!(
+                    "<{}> is self-closing in a documentation comment, which documentation tools such as rustdoc warn about; `tyr check --fix` writes it paired",
+                    crate::edit::tag_name(&text[r.clone()])
+                ),
+            });
+        }
+    }
     // Only tags belong in an `xml tyr` block: report the first other text in each.
     let mut tags: Vec<Range<usize>> = parsed.items.iter().flat_map(|r| r.tag_spans()).collect();
     tags.extend(parsed.doc.iter().map(|d| d.span.clone()));

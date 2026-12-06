@@ -465,8 +465,8 @@ pub struct InitCli {
 pub struct CheckCli {
     /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style,
     /// wrap long opening tags, rewrite stale references, the items stale queries find and
-    /// the rows of stale tables, then check (the `assign_ids`
-    /// operation, `tyr_assign_ids` over MCP).
+    /// the rows of stale tables, write self-closing tags in documentation comments paired,
+    /// then check (the `assign_ids` operation, `tyr_assign_ids` over MCP).
     #[arg(long)]
     pub fix: bool,
     /// Also check wording: every item has a title, and items whose type sets

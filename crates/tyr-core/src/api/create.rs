@@ -666,7 +666,7 @@ mod tests {
     /// <tyr-item id="78c09ac4-abf0-4c89-8fa2-bf81c7dc3519" type="unittest">
     /// Only a pattern that is a fixed prefix and a number gives a prefix tyr can number
     /// by itself; escaped punctuation counts as literal.
-    /// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"/>
+    /// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
     /// </tyr-item>
     #[test]
     fn fixed_prefixes() {

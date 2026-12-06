@@ -468,7 +468,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "assign_ids",
             title: "Assign ids",
-            description: "Give a new UUIDv4 to every item that has no id, rewrite Markdown tags in the style the model asks for, wrap long opening tags, rewrite stale references (their text, and the id of a target named by key or short id) the items stale `<tyr-query>` queries find and the rows of stale `<tyr-table>` tables, then check the project.",
+            description: "Give a new UUIDv4 to every item that has no id, rewrite Markdown tags in the style the model asks for, wrap long opening tags, rewrite stale references (their text, and the id of a target named by key or short id) the items stale `<tyr-query>` queries find and the rows of stale `<tyr-table>` tables, write self-closing tags in documentation comments paired, then check the project.",
             kind: Kind::Write,
             args_schema: schema::<NoArgs>,
             result_schema: schema::<CheckResult>,
@@ -557,8 +557,8 @@ mod tests {
     /// <tyr-item id="3054fdc6-a2a9-4089-ad1f-de6f47d8a82a" type="unittest">
     /// The registry has unique names, a kind per operation, and object schemas for
     /// arguments and results; `describe` carries the API version.
-    /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"/>
-    /// <tyr-link type="verifies" target="89ca6405-c79f-4dd0-8696-cd188ba604cf"/>
+    /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"></tyr-link>
+    /// <tyr-link type="verifies" target="89ca6405-c79f-4dd0-8696-cd188ba604cf"></tyr-link>
     /// </tyr-item>
     #[test]
     fn registry_and_schemas() {
@@ -585,7 +585,7 @@ mod tests {
     /// <tyr-item id="e30abc6d-2d76-4dc1-8e2b-bd2758db39a9" type="unittest">
     /// A read-only workspace refuses every write operation of the registry and every
     /// writing library function, and leaves the files untouched.
-    /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"/>
+    /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"></tyr-link>
     /// </tyr-item>
     #[test]
     fn read_only_refuses_writes() {
@@ -650,7 +650,7 @@ mod tests {
 
     /// <tyr-item id="4351db2b-d874-4462-9ab6-11207fbec434" type="unittest">
     /// Operations report failures with the matching error kind.
-    /// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"/>
+    /// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn error_kinds() {

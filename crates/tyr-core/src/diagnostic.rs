@@ -64,6 +64,7 @@ codes! {
     UnterminatedItem = "unterminated-item": "An item has no closing tag.",
     TextInTagBlock = "text-in-tag-block": "An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block.",
     LongTag = "long-tag": "An opening tag has a line longer than its file type's `line_width`; `tyr check --fix` puts each attribute after id and type on a line of its own.",
+    SelfClosingTag = "self-closing-tag": "A tyr tag in a documentation comment (`///`, `//!`, `/**`, `/*!`) is self-closing, which documentation tools warn about (rustdoc: `invalid_html_tags`, an unknown HTML tag); `tyr check --fix` writes it paired, `<tyr-link …></tyr-link>`.",
     MisplacedDocTag = "misplaced-doc-tag": "A <tyr-doc> is inside an item, written twice in a document, not self-closing, or has an attribute other than layout.",
     UnknownLayout = "unknown-layout": "A <tyr-doc> names a layout that the model does not define under `layouts`.",
     TagStyle = "tag-style": "An item in Markdown is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it.",
@@ -138,7 +139,7 @@ mod tests {
 
     /// <tyr-item id="e4935e94-9899-4e99-8a2d-3777ac0dcd00" type="unittest">
     /// `docs/diagnostics.md` lists every diagnostic code with its explanation.
-    /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"/>
+    /// <tyr-link type="verifies" target="5fdfffaf-15fb-4009-a19d-654e1d2aed0f"></tyr-link>
     /// </tyr-item>
     #[test]
     fn diagnostics_reference() {

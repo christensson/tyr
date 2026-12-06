@@ -169,7 +169,7 @@ mod tests {
     /// <tyr-item id="2fc72ad7-0105-46ee-9483-b09541bf777f" type="unittest">
     /// A hunk touches an item when its new lines overlap the item's lines, or when lines
     /// removed inside the item leave a gap there.
-    /// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
+    /// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
     /// </tyr-item>
     #[test]
     fn hunk_overlap() {
@@ -192,7 +192,7 @@ mod tests {
 
     /// <tyr-item id="53b10069-7bc3-478c-b7b3-2a870d1fa2ce" type="unittest">
     /// `vcs:` accepts git and none; a repository is detected by its metadata directory.
-    /// <tyr-link type="verifies" target="b3159d90-1ad6-4bfe-b206-039018dfd8c8"/>
+    /// <tyr-link type="verifies" target="b3159d90-1ad6-4bfe-b206-039018dfd8c8"></tyr-link>
     /// </tyr-item>
     #[test]
     fn vcs_names_and_detection() {

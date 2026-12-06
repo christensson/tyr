@@ -29,6 +29,8 @@ struct Doc {
     line_width: Option<usize>,
     nl: &'static str,
     parsed: FileScan,
+    /// The file's format, to read back what is saved.
+    format: std::sync::Arc<dyn crate::formats::Format>,
 }
 
 /// A file's text with its scan view and its format's comment styles: what the line helpers
@@ -40,6 +42,49 @@ pub(crate) struct TextLines<'a> {
 }
 
 impl TextLines<'_> {
+    /// The tags written self-closing in documentation comments (`///`, `//!`, `/**`,
+    /// `/*!`): items, fields, links, references, queries, lists and tables. (`<tyr-doc>` is
+    /// self-closing by rule.)
+    pub(crate) fn self_closing_in_doc(&self, parsed: &crate::parse::Parsed) -> Vec<Range<usize>> {
+        if !self.styles.iter().any(CommentStyle::is_doc) {
+            return Vec::new();
+        }
+        let mut spans: Vec<Range<usize>> = parsed
+            .items
+            .iter()
+            .flat_map(|it| {
+                std::iter::once(it.open.clone())
+                    .chain(it.fields.iter().map(|f| f.span.clone()))
+                    .chain(it.links.iter().map(|l| l.span.clone()))
+            })
+            .chain(
+                parsed
+                    .refs
+                    .iter()
+                    .filter(|r| r.content.is_none())
+                    .map(|r| r.open.clone()),
+            )
+            .chain(
+                parsed
+                    .queries
+                    .iter()
+                    .filter(|q| q.content.is_none())
+                    .map(|q| q.open.clone()),
+            )
+            .chain(
+                parsed
+                    .lists
+                    .iter()
+                    .filter(|l| l.close.is_empty())
+                    .map(|l| l.open.clone()),
+            )
+            .filter(|r| self.text[r.clone()].ends_with("/>"))
+            .filter(|r| self.style_at(r.start).is_some_and(|s| s.is_doc()))
+            .collect();
+        spans.sort_by_key(|r| r.start);
+        spans
+    }
+
     /// (line start, offset of the first content character on that line, as seen in the scan
     /// view) for the line holding `offset`.
     pub(crate) fn line_info(&self, offset: usize) -> (usize, usize) {
@@ -255,6 +300,7 @@ impl Doc {
             tags,
             line_width: ft.line_width,
             parsed,
+            format: ft.format.clone(),
         })
     }
 
@@ -382,9 +428,164 @@ impl Doc {
         }
     }
 
+    /// Write `new_text`, with the tags tyr wrote self-closing in documentation comments
+    /// written paired (see [`paired_in_doc_comments`]).
     fn save(&self, new_text: &str) -> Result<()> {
-        write_atomic(&self.path, new_text)
+        let (out, _) =
+            paired_in_doc_comments(&*self.format, &self.styles, Some(&self.text), new_text)
+                .ok_or_else(|| unpaired(&self.path))?;
+        write_atomic(&self.path, &out)
     }
+}
+
+fn unpaired(path: &Path) -> crate::Error {
+    err!(
+        Internal,
+        "internal error: pairing the tags in {} did not read back as intended",
+        path.display()
+    )
+}
+
+/// The tag `t`, written self-closing, written paired: `<tyr-link a="1"/>` becomes
+/// `<tyr-link a="1"></tyr-link>`. A `/>` on a line of its own keeps that line (`>` takes its
+/// place), so that no line moves.
+fn paired_tag(t: &str) -> Option<String> {
+    let body = t.strip_suffix("/>")?;
+    let trimmed = body.trim_end_matches([' ', '\t']);
+    let body = if trimmed.ends_with(|c: char| c == '"' || c == '\'' || c.is_alphanumeric()) {
+        trimmed
+    } else {
+        body
+    };
+    let name: String = body
+        .get(1..)?
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    Some(format!("{body}></{name}>"))
+}
+
+/// The name of the tag at the start of `t` (`tyr-link`).
+pub(crate) fn tag_name(t: &str) -> &str {
+    let rest = t.strip_prefix('<').unwrap_or(t);
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// `new` with each tag written self-closing in a documentation comment (`///`, `//!`,
+/// `/**`, `/*!`) written paired, and how many: rustdoc reports a self-closing tag it does
+/// not know (`invalid_html_tags`). With `old` (the text before an edit), only the tags in
+/// the part the edit changed (between the common start and end of the two texts) are
+/// paired, and of those a tag written as often in the old part is the user's and kept
+/// (`tyr check` reports it); without, all are. `None` when the result does not read back
+/// as the same tags.
+fn paired_in_doc_comments(
+    format: &dyn crate::formats::Format,
+    styles: &[CommentStyle],
+    old: Option<&str>,
+    new: &str,
+) -> Option<(String, usize)> {
+    if !styles.iter().any(CommentStyle::is_doc) || !new.contains("/>") {
+        return Some((new.to_string(), 0));
+    }
+    // The changed part, in both texts.
+    let (start, new_end, old_end) = match old {
+        Some(old) => {
+            let start = old
+                .bytes()
+                .zip(new.bytes())
+                .take_while(|(a, b)| a == b)
+                .count();
+            let max = old.len().min(new.len()) - start;
+            let common_end = old
+                .bytes()
+                .rev()
+                .zip(new.bytes().rev())
+                .take(max)
+                .take_while(|(a, b)| a == b)
+                .count();
+            (start, new.len() - common_end, old.len() - common_end)
+        }
+        None => (0, new.len(), 0),
+    };
+    if start >= new_end {
+        return Some((new.to_string(), 0));
+    }
+    let self_closing = |text: &str| {
+        let views = format.views(text);
+        let parsed = crate::parse::parse(&views);
+        let lines = TextLines {
+            text,
+            scan: &views.scan,
+            styles,
+        };
+        (lines.self_closing_in_doc(&parsed), parsed)
+    };
+    let (spans, parsed) = self_closing(new);
+    let touched = |r: &Range<usize>, end: usize| r.start < end && start < r.end;
+    let candidates: Vec<Range<usize>> = spans.into_iter().filter(|r| touched(r, new_end)).collect();
+    if candidates.is_empty() {
+        return Some((new.to_string(), 0));
+    }
+    // The user's tags in the old part, by text, counted once.
+    let mut kept: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    if let Some(old) = old {
+        for r in self_closing(old)
+            .0
+            .into_iter()
+            .filter(|r| touched(r, old_end))
+        {
+            *kept.entry(&old[r]).or_insert(0) += 1;
+        }
+    }
+    let mut edits = Vec::new();
+    for r in candidates {
+        let t = &new[r.clone()];
+        if let Some(n) = kept.get_mut(t).filter(|n| **n > 0) {
+            *n -= 1;
+            continue;
+        }
+        if let Some(p) = paired_tag(t) {
+            edits.push((r, p));
+        }
+    }
+    let n = edits.len();
+    if n == 0 {
+        return Some((new.to_string(), 0));
+    }
+    let out = apply_edits(new, edits);
+    let back = crate::parse::parse(&format.views(&out));
+    let shape = |p: &crate::parse::Parsed| {
+        (
+            p.items
+                .iter()
+                .map(|i| (i.attrs.clone(), i.links.len(), i.fields.len()))
+                .collect::<Vec<_>>(),
+            p.refs.len(),
+            p.queries.len(),
+            p.lists
+                .iter()
+                .map(|l| (l.columns.clone(), l.layout.clone()))
+                .collect::<Vec<_>>(),
+            p.issues.len(),
+        )
+    };
+    (shape(&parsed) == shape(&back) && out.lines().count() == new.lines().count())
+        .then_some((out, n))
+}
+
+/// Write the tags written self-closing in the documentation comments of `path` paired, as
+/// `tyr check --fix` does; returns how many.
+pub fn pair_tags(model: &Model, path: &Path) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    let (out, n) = paired_in_doc_comments(&*doc.format, &doc.styles, None, &doc.text)
+        .ok_or_else(|| unpaired(path))?;
+    if n > 0 {
+        write_atomic(path, &out)?;
+    }
+    Ok(n)
 }
 
 pub fn line_ending(text: &str) -> &'static str {
@@ -791,6 +992,8 @@ pub fn insert_item(
             // Verify the result parses back to the new item before writing.
             let check = Doc::from_text(model, path, out.clone())?;
             let line = open_line(&out, check.item(&item.id)?);
+            let (out, _) = paired_in_doc_comments(&*check.format, &check.styles, Some(&text), &out)
+                .ok_or_else(|| unpaired(path))?;
             write_atomic(path, &out)?;
             Ok((path.clone(), line))
         }
@@ -1664,7 +1867,7 @@ pub fn update_tables(model: &Model, path: &Path, fixes: &[crate::refs::TableFix]
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for f in fixes {
         let raw = doc.parsed.raw_lists.get(f.nth).ok_or_else(conflict)?;
-        if raw.columns.is_none() || raw.close.is_empty() {
+        if raw.columns.is_none() {
             return Err(conflict());
         }
         let ls = doc.text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1);
@@ -1689,7 +1892,14 @@ pub fn update_tables(model: &Model, path: &Path, fixes: &[crate::refs::TableFix]
         } else {
             format!("{nl}{}{nl}{prefix}", rows.join(nl))
         };
-        edits.push((raw.children_end..raw.close.start, content));
+        if raw.close.is_empty() {
+            // Self-closing: the rows go between it, written paired, and its closing tag.
+            let tag = &doc.text[raw.open.clone()];
+            let body = tag.strip_suffix("/>").ok_or_else(conflict)?.trim_end();
+            edits.push((raw.open.clone(), format!("{body}>{content}</tyr-table>")));
+        } else {
+            edits.push((raw.children_end..raw.close.start, content));
+        }
     }
     if edits.is_empty() {
         return Ok(0);
@@ -2097,10 +2307,18 @@ pub fn add_refs(
                 .collect::<Vec<_>>(),
         )
     };
+    // Problems, but not the self-closing tags written here: saving writes them paired.
+    let problems = |d: &Doc| {
+        d.parsed
+            .diagnostics
+            .iter()
+            .filter(|d| d.code != crate::diagnostic::Code::SelfClosingTag)
+            .count()
+    };
     let same = check.parsed.items.len() == doc.parsed.items.len()
         && check.parsed.raw_refs.len() + check.parsed.raw_queries.len()
             == doc.parsed.raw_refs.len() + doc.parsed.raw_queries.len() + tags.len()
-        && check.parsed.diagnostics.len() <= doc.parsed.diagnostics.len()
+        && problems(&check) <= problems(&doc)
         && check
             .parsed
             .items
@@ -2807,7 +3025,7 @@ mod tests {
     /// and in a comment, by `add_link_to` and for a new item; the attribute is kept when
     /// the item is marked obsolete and when another link is removed, and the link is
     /// removed by its target like any other.
-    /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+    /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn links_into_other_projects() {
@@ -2888,9 +3106,9 @@ mod tests {
 
     /// <tyr-item id="c14474c9-79ce-4964-a98c-bea5f3de35a6" type="unittest">
     /// Append a Markdown item, then add and remove a link.
-    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"/>
-    /// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"/>
-    /// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"/>
+    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+    /// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"></tyr-link>
+    /// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"></tyr-link>
     /// </tyr-item>
     #[test]
     fn append_markdown_then_link_and_unlink() {
@@ -2930,8 +3148,8 @@ mod tests {
 
     /// <tyr-item id="7e94c7e1-6fcd-4762-b94a-d708c22bb543" type="unittest">
     /// Plain tags with `tags: hidden`; rewriting between styles reads back the same items.
-    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
-    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"/>
+    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
+    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
     /// </tyr-item>
     #[test]
     fn hidden_tags_and_conversion() {
@@ -2986,8 +3204,8 @@ mod tests {
 
     /// <tyr-item id="b34ba67b-198b-4fed-9426-ba9b2ed88a04" type="unittest">
     /// Insert after an item in a CRLF code file, keeping style and line endings.
-    /// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"/>
-    /// <tyr-link type="verifies" target="31d12a9c-2409-44c7-90c2-3c47a4949c24"/>
+    /// <tyr-link type="verifies" target="bbba286c-3ee9-4ff2-85fb-03f160c1dc62"></tyr-link>
+    /// <tyr-link type="verifies" target="31d12a9c-2409-44c7-90c2-3c47a4949c24"></tyr-link>
     /// </tyr-item>
     #[test]
     fn code_file_crlf_and_after() {
@@ -3024,8 +3242,8 @@ mod tests {
 
     /// <tyr-item id="2e3e4052-f629-4f7e-bada-1197d8a8dd95" type="unittest">
     /// Append a Python item and assign ids to items without one.
-    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"/>
-    /// <tyr-link type="verifies" target="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe"/>
+    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+    /// <tyr-link type="verifies" target="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe"></tyr-link>
     /// </tyr-item>
     #[test]
     fn append_python_and_assign_ids() {
@@ -3057,7 +3275,7 @@ mod tests {
 
     /// <tyr-item id="6ba79d64-7aca-463e-94e6-5cfa407b5c97" type="unittest">
     /// A link is added to an item whose close tag shares a line with text.
-    /// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"/>
+    /// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"></tyr-link>
     /// </tyr-item>
     #[test]
     fn inline_close_tag() {
@@ -3081,7 +3299,7 @@ mod tests {
 
     /// <tyr-item id="1a9256bc-5f87-4cee-b817-5db7288c8c87" type="unittest">
     /// Edits to paths outside the project root are refused.
-    /// <tyr-link type="verifies" target="af3051e2-63e0-491a-9aac-09e01caaa7e9"/>
+    /// <tyr-link type="verifies" target="af3051e2-63e0-491a-9aac-09e01caaa7e9"></tyr-link>
     /// </tyr-item>
     #[test]
     fn paths_outside_root_are_refused() {
@@ -3096,7 +3314,7 @@ mod tests {
     /// Without a model setting, new items take the comment style of the items in the file:
     /// the last one when appending, the anchor when inserting after one. A block comment that
     /// stays open after the anchor is continued; markers and stars are not part of the text.
-    /// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"/>
+    /// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"></tyr-link>
     /// </tyr-item>
     #[test]
     fn comment_style_detected_from_the_file() {
@@ -3185,7 +3403,7 @@ mod tests {
     /// <tyr-item id="16e23514-55f1-479f-bc9c-4ce580d52df7" type="unittest">
     /// Attributes tyr does not know survive every edit: tag-style conversion both ways,
     /// adding and removing other links, in Markdown and in code comments.
-    /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"/>
+    /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"></tyr-link>
     /// </tyr-item>
     #[test]
     fn unknown_attributes_are_kept() {
@@ -3227,7 +3445,7 @@ mod tests {
     /// Marking an item obsolete adds the attribute to its open tag (visible Markdown tags,
     /// plain tags and code comments), changes nothing when repeated, keeps other attributes
     /// and links, and undoing removes it again.
-    /// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"/>
+    /// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"></tyr-link>
     /// </tyr-item>
     #[test]
     fn obsolete_round_trip() {
@@ -3280,11 +3498,100 @@ mod tests {
         assert_eq!(t.matches("obsolete=").count(), 1, "{t}");
     }
 
+    /// <tyr-item id="209ac6a0-f637-4cc5-803b-43ebc1a44362" type="unittest">
+    /// A self-closing tag is written paired with its name (a `/>` on a line of its own
+    /// keeps its line); in documentation comments the tags in the part an edit changed are
+    /// paired and the user's kept, by place even when another tag reads the same; lists and
+    /// tables too; other comments and formats without documentation comments are left
+    /// alone; `pair_tags` pairs them all.
+    /// <tyr-link type="verifies" target="574e53ed-e40e-4856-9f02-9eca58442892"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn self_closing_tags_paired_in_documentation_comments() {
+        assert_eq!(
+            paired_tag("<tyr-link a=\"1\" />").as_deref(),
+            Some("<tyr-link a=\"1\"></tyr-link>")
+        );
+        assert_eq!(
+            paired_tag("<tyr-query q='x'/>").as_deref(),
+            Some("<tyr-query q='x'></tyr-query>")
+        );
+        // A `/>` on a line of its own keeps its line.
+        assert_eq!(
+            paired_tag("<tyr-link a=\"1\"\n///   />").as_deref(),
+            Some("<tyr-link a=\"1\"\n///   ></tyr-link>")
+        );
+        assert_eq!(tag_name("<tyr-table columns=\"key\"/>"), "tyr-table");
+
+        let rust = crate::formats::Registry::builtin().get("rust").unwrap();
+        let styles = rust.comment_styles();
+        let pair = |old: Option<&str>, new: &str| {
+            paired_in_doc_comments(&*rust, &styles, old, new).unwrap()
+        };
+        let old = "/// <tyr-item id=\"a\" type=\"t\">\n/// <tyr-link type=\"x\" target=\"b\"/>\n/// </tyr-item>\n";
+        let added = "/// <tyr-link type=\"x\" target=\"c\"/>\n";
+        let new = old.replace("/// </tyr-item>", &format!("{}/// </tyr-item>", added));
+        assert_eq!(
+            pair(Some(old), &new),
+            (
+                old.replace(
+                    "/// </tyr-item>",
+                    "/// <tyr-link type=\"x\" target=\"c\"></tyr-link>\n/// </tyr-item>"
+                ),
+                1
+            )
+        );
+        let (all, n) = pair(None, &new);
+        assert_eq!((all.matches("></tyr-link>").count(), n), (2, 2), "{all}");
+        // A tag written the same as the user's elsewhere: the new one is paired, the
+        // user's kept, by place, not by text.
+        let twin = format!("{old}{}", old.replace("id=\"a\"", "id=\"z\""));
+        let grown = twin.replacen(
+            "/// </tyr-item>",
+            "/// <tyr-link type=\"x\" target=\"b\"/>\n/// </tyr-item>",
+            1,
+        );
+        let (out, n) = pair(Some(&twin), &grown);
+        assert_eq!(n, 1);
+        assert!(
+            out.ends_with(old.replace("id=\"a\"", "id=\"z\"").as_str()),
+            "{out}"
+        );
+        // Lists and tables too.
+        let table = "/// <tyr-item id=\"a\" type=\"t\">\n/// <tyr-table columns=\"key\"/>\n/// </tyr-item>\n";
+        assert_eq!(
+            pair(None, table).0,
+            table.replace("\"key\"/>", "\"key\"></tyr-table>")
+        );
+        let plain = new.replace("///", "//");
+        assert_eq!(pair(None, &plain), (plain.clone(), 0));
+        let py = crate::formats::Registry::builtin().get("py").unwrap();
+        let hashes = new.replace("///", "#");
+        assert_eq!(
+            paired_in_doc_comments(&*py, &py.comment_styles(), None, &hashes).unwrap(),
+            (hashes.clone(), 0)
+        );
+
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let p = d.path().join("t.rs");
+        std::fs::write(
+            &p,
+            format!(
+                "{}fn f() {{}}\n",
+                new.replace("id=\"a\"", &format!("id=\"{A}\""))
+            ),
+        )
+        .unwrap();
+        assert_eq!(pair_tags(&m, &p).unwrap(), 2);
+        assert_eq!(pair_tags(&m, &p).unwrap(), 0);
+    }
+
     /// <tyr-item id="70ea50fb-2096-45fa-8889-c879dc18cbc3" type="unittest">
     /// Marking links reviewed adds the attribute after the link's last attribute, replaces
     /// one that is there, keeps every other byte (other attributes, closing tags, CRLF), and
     /// changes nothing when the value is already written.
-    /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"/>
+    /// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
     /// </tyr-item>
     #[test]
     fn links_marked_reviewed() {
@@ -3320,7 +3627,9 @@ mod tests {
             1
         );
         let t = std::fs::read_to_string(&p).unwrap();
-        let reviewed = format!("<tyr-link type=\"verifies\" target=\"{B}\" reviewed=\"{fp}\"/>");
+        // The rewritten link is paired (a documentation comment); the other keeps its bytes.
+        let reviewed =
+            format!("<tyr-link type=\"verifies\" target=\"{B}\" reviewed=\"{fp}\"></tyr-link>");
         assert_eq!(
             t,
             format!(
@@ -3333,8 +3642,8 @@ mod tests {
     /// <tyr-item id="316fb613-290d-4446-af38-5f40790506a2" type="unittest">
     /// In `xml tyr` blocks: links go into the block of the close tag, a block left empty by
     /// a removed link goes with its fences, and the result reads back the same.
-    /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"/>
-    /// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"/>
+    /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"></tyr-link>
+    /// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"></tyr-link>
     /// </tyr-item>
     #[test]
     fn fenced_links_and_block_removal() {
@@ -3389,8 +3698,8 @@ More text
     /// <tyr-item id="c712bd50-8eaa-402c-95ed-68761cf2de40" type="unittest">
     /// A new item goes after the closing block of a fenced item, and `obsolete` is set on a
     /// fenced open tag in place.
-    /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"/>
-    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"/>
+    /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"></tyr-link>
+    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn fenced_insert_after_and_obsolete() {
@@ -3437,9 +3746,9 @@ More text
     /// <tyr-item id="f11ef1a7-e678-4b36-bf98-fcae368c0e11" type="unittest">
     /// `convert_tags` rewrites code-span and mixed items as `xml tyr` blocks, one per run of
     /// adjacent tags, keeping unknown attributes, and back to plain tags.
-    /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"/>
-    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"/>
-    /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"/>
+    /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"></tyr-link>
+    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
+    /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"></tyr-link>
     /// </tyr-item>
     #[test]
     fn convert_spans_and_mixed_to_fenced() {
@@ -3520,7 +3829,7 @@ B text.
     /// <tyr-item id="9a90c5d7-25d7-476a-a730-d4dbeb3fd2fc" type="unittest">
     /// `item_lines` wraps an opening tag longer than the room it has, keeps one that fits on
     /// one line, and keeps one with only id and type on one line whatever its length.
-    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"></tyr-link>
     /// </tyr-item>
     #[test]
     fn item_lines_wrap_the_opening_tag() {
@@ -3585,7 +3894,7 @@ B text.
     /// <tyr-item id="e76942c1-a794-4890-a64f-266abdbc3807" type="unittest">
     /// `obsolete` goes on a line of its own in a wrapped tag, wraps a one-line tag it makes
     /// too long, and undoing it gives back the file byte for byte; in Markdown and in `//`.
-    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"></tyr-link>
     /// </tyr-item>
     #[test]
     fn obsolete_keeps_the_wrapped_layout() {
@@ -3626,9 +3935,9 @@ B text.
     /// <tyr-item id="9b7d88ec-7877-4f04-b933-086dacf21bf9" type="unittest">
     /// `wrap_long_tags` keeps attributes as written (quotes, unknown ones), and conversion
     /// moves a wrapped tag of a list item between plain and fenced, staying in the item.
-    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
-    /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"/>
-    /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"/>
+    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"></tyr-link>
+    /// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"></tyr-link>
+    /// <tyr-link type="verifies" target="01465e13-d9c3-4287-9d8b-849f99aff2d4"></tyr-link>
     /// </tyr-item>
     #[test]
     fn wrap_long_tags_and_convert_wrapped() {
@@ -3659,8 +3968,8 @@ B text.
     /// <tyr-item id="f87da57d-071b-4dd5-aa3a-3da1730c2c3c" type="unittest">
     /// Wrapping follows the comment, not the text before the tag: after code it repeats only
     /// the marker, on a `/**` line it continues with ` * `, and indentation is kept; CRLF too.
-    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
-    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"></tyr-link>
+    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"></tyr-link>
     /// </tyr-item>
     #[test]
     fn wrap_after_code_and_on_block_opener() {

@@ -684,7 +684,7 @@ mod tests {
     /// <tyr-item id="16d0c375-b002-4bac-ba5c-16429b3b0c69" type="unittest">
     /// `key` is the field `key`, else the first unique field, else the short id; a field
     /// called `key` must be unique.
-    /// <tyr-link type="verifies" target="3c7ee04c-2ee6-4c6e-836f-025198756b9c"/>
+    /// <tyr-link type="verifies" target="3c7ee04c-2ee6-4c6e-836f-025198756b9c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn key_stands_in_for_the_id() {
@@ -732,7 +732,7 @@ mod tests {
 
     /// <tyr-item id="38811b5b-20bd-4f02-bc92-0f4a30d6993e" type="unittest">
     /// CEL queries over properties, typed fields and link functions; errors for typos.
-    /// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"/>
+    /// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
     /// </tyr-item>
     #[test]
     fn queries() {

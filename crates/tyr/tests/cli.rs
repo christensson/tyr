@@ -5,9 +5,9 @@ use serde_json::json;
 
 /// <tyr-item id="066103ba-9924-42ab-860a-e8af9da76e55" type="integrationtest">
 /// `check` and `stats` on the example project, as text and JSON.
-/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
-/// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"/>
-/// <tyr-link type="verifies" target="63192457-75ca-4ffd-9ff7-91138bca2a03"/>
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+/// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
+/// <tyr-link type="verifies" target="63192457-75ca-4ffd-9ff7-91138bca2a03"></tyr-link>
 /// </tyr-item>
 #[test]
 fn check_and_stats_on_example() {
@@ -31,8 +31,8 @@ fn check_and_stats_on_example() {
 
 /// <tyr-item id="aedea2bb-12d3-4311-802f-82ca1ea00ca9" type="integrationtest">
 /// The model is found from a subdirectory and items resolve by key.
-/// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"/>
-/// <tyr-link type="verifies" target="5efaac47-d7c4-4e65-9468-01988658cfac"/>
+/// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"></tyr-link>
+/// <tyr-link type="verifies" target="5efaac47-d7c4-4e65-9468-01988658cfac"></tyr-link>
 /// </tyr-item>
 #[test]
 fn finds_model_from_subdirectory() {
@@ -65,8 +65,8 @@ fn finds_model_from_subdirectory() {
 
 /// <tyr-item id="1c0aa829-a68d-4594-a3d9-464bdf639f9c" type="integrationtest">
 /// `list` with type, field and link filters and with queries.
-/// <tyr-link type="verifies" target="514dd768-5f27-4bdb-8e32-e5203e941d03"/>
-/// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"/>
+/// <tyr-link type="verifies" target="514dd768-5f27-4bdb-8e32-e5203e941d03"></tyr-link>
+/// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
 /// </tyr-item>
 #[test]
 fn list_filters_and_queries() {
@@ -113,9 +113,9 @@ fn list_filters_and_queries() {
 
 /// <tyr-item id="84981147-e30c-416e-bb24-3432b5549658" type="integrationtest">
 /// `show` and `trace` by key and id prefix, as text and JSON.
-/// <tyr-link type="verifies" target="1735adaf-4ec9-412d-ae62-b6be824ac8f3"/>
-/// <tyr-link type="verifies" target="5efaac47-d7c4-4e65-9468-01988658cfac"/>
-/// <tyr-link type="verifies" target="63192457-75ca-4ffd-9ff7-91138bca2a03"/>
+/// <tyr-link type="verifies" target="1735adaf-4ec9-412d-ae62-b6be824ac8f3"></tyr-link>
+/// <tyr-link type="verifies" target="5efaac47-d7c4-4e65-9468-01988658cfac"></tyr-link>
+/// <tyr-link type="verifies" target="63192457-75ca-4ffd-9ff7-91138bca2a03"></tyr-link>
 /// </tyr-item>
 #[test]
 fn show_and_trace() {
@@ -155,7 +155,7 @@ fn show_and_trace() {
 /// `show` and `trace` present links alike: grouped upstream and downstream, in the same
 /// order and with the same arrows, an empty side says `(none)`, and a broken link is shown
 /// by both. `show` adds each linked item's location.
-/// <tyr-link type="verifies" target="1735adaf-4ec9-412d-ae62-b6be824ac8f3"/>
+/// <tyr-link type="verifies" target="1735adaf-4ec9-412d-ae62-b6be824ac8f3"></tyr-link>
 /// </tyr-item>
 #[test]
 fn show_and_trace_present_links_alike() {
@@ -248,9 +248,9 @@ fn show_and_trace_present_links_alike() {
 
 /// <tyr-item id="8f98a9b5-1af0-48c7-9d7a-c8c916260093" type="integrationtest">
 /// `create`, `link` and `unlink` round trip, with refused invalid requests.
-/// <tyr-link type="verifies" target="af3051e2-63e0-491a-9aac-09e01caaa7e9"/>
-/// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"/>
-/// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"/>
+/// <tyr-link type="verifies" target="af3051e2-63e0-491a-9aac-09e01caaa7e9"></tyr-link>
+/// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"></tyr-link>
+/// <tyr-link type="verifies" target="579361a5-57f4-4b55-a326-fc811e5b84f5"></tyr-link>
 /// </tyr-item>
 #[test]
 fn create_link_unlink_round_trip() {
@@ -377,7 +377,7 @@ fn create_link_unlink_round_trip() {
 
 /// <tyr-item id="195c1509-a3d7-4b9c-a7d8-992e32d74469" type="integrationtest">
 /// `create --after` inserts after an item; without a file it prints.
-/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"/>
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
 /// </tyr-item>
 #[test]
 fn create_after_and_to_stdout() {
@@ -403,10 +403,10 @@ fn create_after_and_to_stdout() {
 
 /// <tyr-item id="815041b2-4d62-4f69-8bd0-2cc86750373c" type="integrationtest">
 /// Broken files give `file:line:col` diagnostics; `--fix` assigns ids.
-/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"/>
-/// <tyr-link type="verifies" target="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe"/>
-/// <tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
-/// <tyr-link type="verifies" target="430f6f47-3f8e-48a5-a9b6-d01b99596632"/>
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+/// <tyr-link type="verifies" target="e98d3af7-a9b1-432d-8ef4-ae8f82f6c7fe"></tyr-link>
+/// <tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"></tyr-link>
+/// <tyr-link type="verifies" target="430f6f47-3f8e-48a5-a9b6-d01b99596632"></tyr-link>
 /// </tyr-item>
 #[test]
 fn diagnostics_for_broken_files() {
@@ -483,7 +483,7 @@ x
 
 /// <tyr-item id="65b21a2d-7089-427c-8601-056e46ff6b26" type="integrationtest">
 /// `init` writes a model; commands without a model fail clearly.
-/// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"/>
+/// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"></tyr-link>
 /// </tyr-item>
 #[test]
 fn init_and_empty_project() {
@@ -513,8 +513,8 @@ fn init_and_empty_project() {
 
 /// <tyr-item id="e09b9780-c085-4073-bae1-7d2aa5f5f511" type="integrationtest">
 /// `model` describes the model; a bad model is reported.
-/// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"/>
-/// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+/// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>
+/// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"></tyr-link>
 /// </tyr-item>
 #[test]
 fn model_command_and_bad_model() {
@@ -537,7 +537,7 @@ fn model_command_and_bad_model() {
 
 /// <tyr-item id="6241ff3b-42bd-435e-83c0-62d60310fc69" type="integrationtest">
 /// A directory with its own model is not scanned.
-/// <tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"/>
+/// <tyr-link type="verifies" target="46c6c6e5-a7a6-4bed-9492-d14bd6caa245"></tyr-link>
 /// </tyr-item>
 #[test]
 fn nested_project_is_not_scanned() {
@@ -562,7 +562,7 @@ fn nested_project_is_not_scanned() {
 
 /// <tyr-item id="9e4eb8d1-25c2-467d-85f4-146db815ce15" type="integrationtest">
 /// Dynamic completion of commands, types, link types and items.
-/// <tyr-link type="verifies" target="9eb86eac-40df-4597-9106-bfd00a214602"/>
+/// <tyr-link type="verifies" target="9eb86eac-40df-4597-9106-bfd00a214602"></tyr-link>
 /// </tyr-item>
 #[test]
 fn completion() {
@@ -604,8 +604,8 @@ fn completion() {
 
 /// <tyr-item id="97403fd9-4d28-4da7-986a-223100fc1fca" type="integrationtest">
 /// `check` warns about the other tag style and `check --fix` rewrites it.
-/// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"/>
-/// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
+/// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
+/// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
 /// </tyr-item>
 #[test]
 fn tag_style_warning_and_fix() {
@@ -683,7 +683,7 @@ fn tag_style_warning_and_fix() {
 
 /// <tyr-item id="f68c267d-ee70-4829-90a7-51388cd06d9b" type="integrationtest">
 /// `tyr schema` prints every operation with its kind and JSON Schemas, and the API version.
-/// <tyr-link type="verifies" target="89ca6405-c79f-4dd0-8696-cd188ba604cf"/>
+/// <tyr-link type="verifies" target="89ca6405-c79f-4dd0-8696-cd188ba604cf"></tyr-link>
 /// </tyr-item>
 #[test]
 fn schema_command() {
@@ -711,7 +711,7 @@ fn schema_command() {
 /// JSON results are objects; `list --full` adds fields, text and outgoing links that match
 /// `show`, without what repeats: the short id, the key among the fields; link targets come
 /// with their keys.
-/// <tyr-link type="verifies" target="282b3a55-8604-4b5d-ac10-b637776107a7"/>
+/// <tyr-link type="verifies" target="282b3a55-8604-4b5d-ac10-b637776107a7"></tyr-link>
 /// </tyr-item>
 #[test]
 fn list_full_matches_show() {
@@ -755,7 +755,7 @@ fn list_full_matches_show() {
 
 /// <tyr-item id="b075260a-883a-4f0d-9ff9-00ba7b6c058f" type="integrationtest">
 /// `stats` reports the load time per phase and the bytes scanned, as text and JSON.
-/// <tyr-link type="verifies" target="6585ef0e-aa78-43b8-b446-bbe3e3dd481a"/>
+/// <tyr-link type="verifies" target="6585ef0e-aa78-43b8-b446-bbe3e3dd481a"></tyr-link>
 /// </tyr-item>
 #[test]
 fn stats_load_time() {
@@ -797,7 +797,7 @@ fn stats_load_time() {
 /// `check --strict` reports items without a title and requirements without one of their
 /// type's required words, not counting words in an alert; without `--strict` the same
 /// project is ok.
-/// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"/>
+/// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"></tyr-link>
 /// </tyr-item>
 #[test]
 fn check_strict_wording() {
@@ -868,8 +868,8 @@ fn check_strict_wording() {
 /// From a subdirectory, PATHs limit list, stats and check to files and directories there
 /// (globs too), while links to items elsewhere still count; the query is `-q`, and a
 /// positional argument that reads like a query gets a hint.
-/// <tyr-link type="verifies" target="ee4189ca-9c06-4259-a743-3780a580ef75"/>
-/// <tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"/>
+/// <tyr-link type="verifies" target="ee4189ca-9c06-4259-a743-3780a580ef75"></tyr-link>
+/// <tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"></tyr-link>
 /// </tyr-item>
 #[test]
 fn paths_limit_commands() {
@@ -950,8 +950,8 @@ fn paths_limit_commands() {
 /// <tyr-item id="a36dc1dd-427d-44fe-b3e3-a40e9ecd79ed" type="integrationtest">
 /// With TYR_CONFIG naming a tyr-config.yml, `tyr edit` and `tyr create --edit` run the
 /// configured editor with the item's file, line and column, and `tyr config` shows it.
-/// <tyr-link type="verifies" target="25751a1c-737f-4248-8754-db20be3db25a"/>
-/// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"/>
+/// <tyr-link type="verifies" target="25751a1c-737f-4248-8754-db20be3db25a"></tyr-link>
+/// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"></tyr-link>
 /// </tyr-item>
 #[cfg(unix)]
 #[test]
@@ -1023,7 +1023,7 @@ fn editor_from_user_config() {
 /// <tyr-item id="6ac15646-60dd-47e2-a75d-679127ba3a78" type="integrationtest">
 /// `create --text` puts the text below the title, from an argument or from standard input,
 /// in templates with and without a `text` slot.
-/// <tyr-link type="verifies" target="8935eb81-07ed-49d8-a1f2-0ac7a149e479"/>
+/// <tyr-link type="verifies" target="8935eb81-07ed-49d8-a1f2-0ac7a149e479"></tyr-link>
 /// </tyr-item>
 #[test]
 fn create_with_text() {
@@ -1077,7 +1077,7 @@ fn create_with_text() {
 /// `PREFIX#` takes the next free number (past gaps, keeping zero padding), a missing
 /// required key with a fixed prefix is filled, the result reports both, and completion
 /// offers `PREFIX#`.
-/// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"/>
+/// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
 /// </tyr-item>
 #[test]
 fn create_next_free_key() {
@@ -1177,7 +1177,7 @@ fn git(dir: &std::path::Path, args: &[&str]) -> bool {
 /// `impact` in a project counts the changed items of its external projects, each read in
 /// its own repository, and lists the items here that link to them; a change that only
 /// touches fields marked `suspect: false` is listed without affecting anything downstream.
-/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
 /// </tyr-item>
 #[test]
 fn impact_across_projects() {
@@ -1291,9 +1291,9 @@ fn impact_across_projects() {
 /// In a git repository: `impact` lists modified, added and removed items and what lies
 /// downstream of them, between the last commit and the working tree or two commits, and
 /// limited to paths; `log` lists an item's commits and its uncommitted changes.
-/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
-/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"/>
-/// <tyr-link type="verifies" target="b4120430-c8e9-4653-b507-1af81f6a7b01"/>
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+/// <tyr-link type="verifies" target="b4120430-c8e9-4653-b507-1af81f6a7b01"></tyr-link>
 /// </tyr-item>
 #[test]
 fn impact_and_log_with_git() {
@@ -1438,9 +1438,9 @@ fn impact_and_log_with_git() {
 /// ignoring whitespace; JSON; the exit code on request; the hint for an item with no
 /// uncommitted change; an item that has been removed; refused without version control
 /// and for an item of another project.
-/// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"/>
-/// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"/>
-/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+/// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"></tyr-link>
+/// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"></tyr-link>
+/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
 /// </tyr-item>
 #[test]
 fn diff_with_git() {
@@ -1670,7 +1670,7 @@ fn diff_with_git() {
 /// error, without starting the terminal UI: no version control, an unknown revision or
 /// item, also for all items with versions, and options that have no meaning there
 /// (`--exit-code`, `--patch`).
-/// <tyr-link type="verifies" target="1b9ae097-34d2-4877-a5f7-e55332b79d7d"/>
+/// <tyr-link type="verifies" target="1b9ae097-34d2-4877-a5f7-e55332b79d7d"></tyr-link>
 /// </tyr-item>
 #[test]
 fn diff_tui_refusals() {
@@ -1730,7 +1730,7 @@ fn diff_tui_refusals() {
 /// and for paths; the uncommitted changes first; the diff options imply `-p` and filter
 /// the commits; the layouts of `tyr diff`; JSON with the diffs; `tyr log` without `-p`
 /// as before.
-/// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"/>
+/// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"></tyr-link>
 /// </tyr-item>
 #[test]
 fn log_with_diffs() {
@@ -1907,7 +1907,7 @@ fn log_with_diffs() {
 /// `tyr tui ITEM` and `tyr show ITEM --tui` report what cannot be opened as an ordinary
 /// error, without starting the terminal UI: a reference to nothing, an item given twice,
 /// `--tui` with `--format`, and a build without the terminal UI.
-/// <tyr-link type="verifies" target="ae6375b9-1cab-4457-adfe-bed416432fce"/>
+/// <tyr-link type="verifies" target="ae6375b9-1cab-4457-adfe-bed416432fce"></tyr-link>
 /// </tyr-item>
 #[test]
 fn tui_on_item_refusals() {
@@ -1960,7 +1960,7 @@ fn tui_on_item_refusals() {
 /// colour codes when piped or with `--color never`, with them for `--color always`, in
 /// ASCII when the locale is not UTF-8; not above a subcommand's help, with `--version`
 /// or in an error.
-/// <tyr-link type="verifies" target="f07d5a75-15d9-4744-bfb8-86a2c3bcac42"/>
+/// <tyr-link type="verifies" target="f07d5a75-15d9-4744-bfb8-86a2c3bcac42"></tyr-link>
 /// </tyr-item>
 #[test]
 fn logo_above_help() {
@@ -2035,7 +2035,7 @@ fn logo_above_help() {
 /// `tyr set` changes, adds and removes fields as attributes and as `<tyr-field>` nodes,
 /// keeps the rest of the file, refuses what the model does not allow without writing
 /// anything, and reports in text and JSON.
-/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"/>
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
 /// </tyr-item>
 #[test]
 fn set_fields() {
@@ -2114,7 +2114,7 @@ fn set_fields() {
 /// comment (a line break given without the comment marker, and one added with it), keeps the
 /// rest of the file, and refuses text that is missing, ambiguous or touches a tag, a title
 /// with a field as its source, and an incomplete pair, without writing anything.
-/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"/>
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
 /// </tyr-item>
 #[test]
 fn set_title_and_text() {
@@ -2241,10 +2241,10 @@ fn set_title_and_text() {
 /// introduction, items are created in it, headings go in before items, `create --before`
 /// places an item, `doc --replace` changes prose but not item text, `doc --outline` shows
 /// prose and items in order, and `delete` removes an item but not one that is linked to.
-/// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"/>
-/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"/>
-/// <tyr-link type="verifies" target="5a9f887f-320a-47e1-ab19-8af46625a5ef"/>
-/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"/>
+/// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+/// <tyr-link type="verifies" target="5a9f887f-320a-47e1-ab19-8af46625a5ef"></tyr-link>
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
 /// </tyr-item>
 #[test]
 fn documents_with_tyr_alone() {
@@ -2368,7 +2368,7 @@ fn documents_with_tyr_alone() {
 /// <tyr-item id="1c8e5a3f-7b2d-4f9c-b4a6-3e0d9c2b8f75" type="integrationtest">
 /// On the command line a document starts with `create --doc-title --intro --heading`, and
 /// `tyr doc FILE --from` applies several prose edits at once.
-/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"/>
+/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
 /// </tyr-item>
 #[test]
 fn a_document_on_the_command_line() {
@@ -2412,7 +2412,7 @@ fn a_document_on_the_command_line() {
 /// <tyr-item id="5f3b8d2e-9a1c-4e7b-8d6f-2c4a0e9b7d31" type="integrationtest">
 /// `check --summary` counts the diagnostics per code and link rule with the first three and
 /// the keys of all, keeping totals and exit status, and `stats --no-uncovered` gives coverage without the uncovered items.
-/// <tyr-link type="verifies" target="ce20e746-d2fa-4c42-b096-04a33011d54e"/>
+/// <tyr-link type="verifies" target="ce20e746-d2fa-4c42-b096-04a33011d54e"></tyr-link>
 /// </tyr-item>
 #[test]
 fn check_and_coverage_in_brief() {
@@ -2468,7 +2468,7 @@ fn check_and_coverage_in_brief() {
 /// `tyr model --replace … --with …` changes the model when the result is valid, `--check`
 /// validates without writing, `--raw` prints the file as written, and `--from -` applies
 /// several replacements in order, all or nothing.
-/// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"/>
+/// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"></tyr-link>
 /// </tyr-item>
 #[test]
 fn change_the_model_on_the_command_line() {
@@ -2541,7 +2541,7 @@ fn change_the_model_on_the_command_line() {
 /// `tyr create --from FILE` makes several items from a JSON list, as the `items` argument
 /// of the operation does: TYPE and FILE apply to all, keys count up, later items link to
 /// earlier ones, and fields come as an object or as name=value strings.
-/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"/>
+/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
 /// </tyr-item>
 #[test]
 fn create_many_from_a_file() {
@@ -2602,8 +2602,8 @@ fn create_many_from_a_file() {
 /// for a missing field), `--count` the number, `--group-by` counts per combination (also
 /// by type), `--limit` cuts the list and says how many matched, and an unknown name is
 /// refused. `key` gives an item without a key its short id.
-/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"/>
-/// <tyr-link type="verifies" target="3c7ee04c-2ee6-4c6e-836f-025198756b9c"/>
+/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"></tyr-link>
+/// <tyr-link type="verifies" target="3c7ee04c-2ee6-4c6e-836f-025198756b9c"></tyr-link>
 /// </tyr-item>
 #[test]
 fn list_answers_sized_to_the_question() {
@@ -2735,8 +2735,8 @@ fn list_answers_sized_to_the_question() {
 /// A url field in the brake example: shown as title <url> by show, with title and address
 /// in JSON, reached by a query, checked by set; --no-mouse is accepted and tyr config
 /// shows the mouse setting.
-/// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"/>
-/// <tyr-link type="verifies" target="e7316939-68fb-43d0-a114-6c54b86d6ad5"/>
+/// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"></tyr-link>
+/// <tyr-link type="verifies" target="e7316939-68fb-43d0-a114-6c54b86d6ad5"></tyr-link>
 /// </tyr-item>
 #[test]
 fn url_fields() {
@@ -2802,7 +2802,7 @@ fn url_fields() {
 /// `tyr` alone prints the short help on standard output and succeeds; it and `tyr --help`
 /// list the commands under the headings in their order, each command once, and end with
 /// examples.
-/// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"/>
+/// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"></tyr-link>
 /// </tyr-item>
 #[test]
 fn top_level_help() {
@@ -2843,7 +2843,7 @@ fn top_level_help() {
 /// The README's Commands section follows `tyr --help`: the same headings in the same
 /// order, every command under the heading the help puts it, and each entry starting with
 /// the command's summary.
-/// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"/>
+/// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"></tyr-link>
 /// </tyr-item>
 #[test]
 fn readme_follows_help() {
@@ -2903,7 +2903,7 @@ fn readme_follows_help() {
 /// Every example under `examples/` checks clean with `--strict`, has a README, and the
 /// expected examples are there: the two brake projects, the Markdown specification and the
 /// two tractor projects.
-/// <tyr-link type="verifies" target="0ea71a82-b8e0-41f7-92c9-7a619c85f6de"/>
+/// <tyr-link type="verifies" target="0ea71a82-b8e0-41f7-92c9-7a619c85f6de"></tyr-link>
 /// </tyr-item>
 #[test]
 fn examples_check_clean() {
@@ -2949,7 +2949,7 @@ fn examples_check_clean() {
 /// with --rendered: an aligned table without its Markdown, emphasis without stars, a link
 /// field by its title, clickable links with colour on; --plain with --rendered is refused,
 /// and a build without the TUI refuses --rendered.
-/// <tyr-link type="verifies" target="851253dd-d6a6-413a-9a1a-32f72f81719b"/>
+/// <tyr-link type="verifies" target="851253dd-d6a6-413a-9a1a-32f72f81719b"></tyr-link>
 /// </tyr-item>
 #[test]
 fn show_rendered_or_plain() {
@@ -3033,7 +3033,7 @@ fn show_rendered_or_plain() {
 /// each once, also an item of another project; a reference that names nothing shows
 /// nothing and says which; one item is shown as before; JSON holds several under
 /// `items`; `--tui` takes one.
-/// <tyr-link type="verifies" target="344b4723-eb7f-4fd5-9c60-fe31cca90fde"/>
+/// <tyr-link type="verifies" target="344b4723-eb7f-4fd5-9c60-fe31cca90fde"></tyr-link>
 /// </tyr-item>
 #[test]
 fn show_several_items() {
@@ -3100,8 +3100,8 @@ fn show_several_items() {
 /// first, each with those items, after uncommitted changes; commits that change no item
 /// are left out, also when they move items; paths, globs and `-n` limit it; one argument
 /// that is not a path is an item.
-/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
-/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
+/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
 /// </tyr-item>
 #[test]
 fn project_log_with_git() {
@@ -3245,8 +3245,8 @@ fn project_log_with_git() {
 /// <tyr-item id="036b8c84-1311-4eed-acb4-a8d7a4a15254" type="integrationtest">
 /// Without `vcs:` in the model, or with `vcs: git` outside a repository, `impact` and
 /// `log` fail and say what to do; `init` sets `vcs: git` inside a repository only.
-/// <tyr-link type="verifies" target="9ec8ab73-e917-4fb4-9e1f-05e3c0e289a9"/>
-/// <tyr-link type="verifies" target="b3159d90-1ad6-4bfe-b206-039018dfd8c8"/>
+/// <tyr-link type="verifies" target="9ec8ab73-e917-4fb4-9e1f-05e3c0e289a9"></tyr-link>
+/// <tyr-link type="verifies" target="b3159d90-1ad6-4bfe-b206-039018dfd8c8"></tyr-link>
 /// </tyr-item>
 #[test]
 fn history_needs_version_control() {
@@ -3302,8 +3302,8 @@ fn history_needs_version_control() {
 /// <tyr-item id="32dbcc8f-155b-4069-b9f9-e5e7c384129b" type="integrationtest">
 /// `tyr obsolete` retires an item and reports who still links to it; list, trace, stats
 /// and completion leave it out unless asked; show still shows it.
-/// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"/>
-/// <tyr-link type="verifies" target="2e31cd7e-ae7d-4611-a839-17b1d2e86df4"/>
+/// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"></tyr-link>
+/// <tyr-link type="verifies" target="2e31cd7e-ae7d-4611-a839-17b1d2e86df4"></tyr-link>
 /// </tyr-item>
 #[test]
 fn obsolete_hidden_by_default() {
@@ -3387,8 +3387,8 @@ fn obsolete_hidden_by_default() {
 /// Obsolete items are still checked (their keys stay taken), but neither need nor give
 /// coverage, and links to them are warnings; an invalid obsolete value and a field named
 /// obsolete are refused.
-/// <tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"/>
-/// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"/>
+/// <tyr-link type="verifies" target="de0600a2-4ff6-4b3f-927d-0d7d8b1db422"></tyr-link>
+/// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"></tyr-link>
 /// </tyr-item>
 #[test]
 fn obsolete_items_still_checked() {
@@ -3492,8 +3492,8 @@ fn obsolete_items_still_checked() {
 /// <tyr-item id="c9f15082-fa39-4b93-b99a-d95ea1a2390a" type="integrationtest">
 /// With `line_width` set, `check` reports a long opening tag, `check --fix` wraps it, and
 /// `create` writes new items wrapped.
-/// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
-/// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
+/// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"></tyr-link>
+/// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"></tyr-link>
 /// </tyr-item>
 #[test]
 fn long_tags_wrapped() {
@@ -3565,8 +3565,8 @@ fn long_tags_wrapped() {
 /// checkout's own file, which wins; a second checkout is refused without `--force`;
 /// `TYR_PROJECTS` and `--project-path` win over both; `remove` deletes an entry; two
 /// folders of checkouts each see their own partner.
-/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"/>
-/// <tyr-link type="verifies" target="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b"/>
+/// <tyr-link type="verifies" target="c054fa44-96de-40b2-85ae-15a4e35d3969"></tyr-link>
+/// <tyr-link type="verifies" target="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b"></tyr-link>
 /// </tyr-item>
 #[test]
 fn projects_command() {
@@ -3717,8 +3717,8 @@ fn projects_command() {
 /// remove links with the project's id, also by `PROJECT:REF`; a target deleted over there
 /// is a dangling link; without the other project there is one warning, an error with
 /// `--require-externals`.
-/// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
-/// <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"/>
+/// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"></tyr-link>
+/// <tyr-link type="verifies" target="c0ed239b-99f7-4702-8572-be5ae4e86555"></tyr-link>
 /// </tyr-item>
 #[test]
 fn links_into_another_project() {
@@ -3899,8 +3899,8 @@ fn links_into_another_project() {
 /// directions and mark its items; `list --project` lists them, and a query over them counts
 /// the links written here with `linked_from`; completion offers them as
 /// link targets; `edit` aside, commands that change an item or read its history refuse one.
-/// <tyr-link type="verifies" target="c1494835-152e-4d9b-ae3e-2cab40d3b887"/>
-/// <tyr-link type="verifies" target="16d03173-d21a-4723-abe2-a1e78acc641a"/>
+/// <tyr-link type="verifies" target="c1494835-152e-4d9b-ae3e-2cab40d3b887"></tyr-link>
+/// <tyr-link type="verifies" target="16d03173-d21a-4723-abe2-a1e78acc641a"></tyr-link>
 /// </tyr-item>
 #[test]
 fn reading_across_projects() {
@@ -4079,7 +4079,7 @@ fn reading_across_projects() {
 /// <tyr-item id="7f3a80c5-e3aa-4267-89a5-321d387b5496" type="integrationtest">
 /// `tyr show --rendered` draws the alerts of the Markdown example by their labels, without
 /// the `[!TYPE]` markers, and the GitLab form with a lower-case type and a title.
-/// <tyr-link type="verifies" target="6aa6b00d-7adb-4937-ba28-cf19c78fad6d"/>
+/// <tyr-link type="verifies" target="6aa6b00d-7adb-4937-ba28-cf19c78fad6d"></tyr-link>
 /// </tyr-item>
 #[test]
 fn show_renders_alerts() {
@@ -4107,8 +4107,8 @@ fn show_renders_alerts() {
 /// left values in the margin with the bar, the right ones at the right edge, the before
 /// and after lines, and the text; no link, no other field, no location and no text
 /// outside items. The JSON gives the same per item; `--tui` refuses it.
-/// <tyr-link type="verifies" target="c02937bc-f108-4993-a7a5-8402d8a3459d"/>
-/// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"/>
+/// <tyr-link type="verifies" target="c02937bc-f108-4993-a7a5-8402d8a3459d"></tyr-link>
+/// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"></tyr-link>
 /// </tyr-item>
 #[test]
 fn show_use_layout() {
@@ -4240,7 +4240,7 @@ fn show_use_layout() {
 /// `show`, `list` and `check`, also as a pattern; a path in neither names both
 /// directories, and an argument that reads like a path but is neither a path nor an item
 /// says so, while one that does not stays "no item matches".
-/// <tyr-link type="verifies" target="ee4189ca-9c06-4259-a743-3780a580ef75"/>
+/// <tyr-link type="verifies" target="ee4189ca-9c06-4259-a743-3780a580ef75"></tyr-link>
 /// </tyr-item>
 #[test]
 fn paths_with_dir_option() {
@@ -4341,8 +4341,8 @@ fn paths_with_dir_option() {
 /// total; obsolete items are counted and named; a missing path and a file without items
 /// are errors. `--containing` lists the documents holding items, each once, in path
 /// order, an external one marked; `--tui` is refused where it cannot open one document.
-/// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"/>
-/// <tyr-link type="verifies" target="b3c6a763-2f37-44e9-bd63-4ae73231c97f"/>
+/// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"></tyr-link>
+/// <tyr-link type="verifies" target="b3c6a763-2f37-44e9-bd63-4ae73231c97f"></tyr-link>
 /// </tyr-item>
 #[test]
 fn doc_command() {
@@ -4535,8 +4535,8 @@ fn doc_command() {
 /// whose fingerprint does not match `suspect-link`, a value that is no fingerprint a
 /// malformed tag, links of other types and from obsolete items are left alone, `tyr
 /// model` shows the settings, and `check --fix` writes no fingerprint.
-/// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
-/// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
+/// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
+/// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"></tyr-link>
 /// </tyr-item>
 #[test]
 fn review_checks() {
@@ -4631,7 +4631,7 @@ fn review_checks() {
 /// then the order in the file, mixed with item references and each once; any path gives
 /// the several-items form; a path without items, or outside the project, is an error
 /// before anything is shown; `--tui` refuses a path.
-/// <tyr-link type="verifies" target="344b4723-eb7f-4fd5-9c60-fe31cca90fde"/>
+/// <tyr-link type="verifies" target="344b4723-eb7f-4fd5-9c60-fe31cca90fde"></tyr-link>
 /// </tyr-item>
 #[test]
 fn show_paths() {
@@ -4705,8 +4705,8 @@ fn show_paths() {
 /// Layouts of the document view: `tyr model` lists them, `tyr check` reports a
 /// `<tyr-doc>` naming an unknown layout or written in the wrong place, and `check --fix`
 /// leaves a `<tyr-doc>` block as written while it rewrites item tags.
-/// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
-/// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"/>
+/// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
+/// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"></tyr-link>
 /// </tyr-item>
 #[test]
 fn layouts_and_doc_tag() {
@@ -4798,8 +4798,8 @@ fn layouts_and_doc_tag() {
 /// second run has nothing to review; it gives JSON, refuses a type that is not reviewed
 /// and an item of another project, and explains how to opt in when no link type is
 /// reviewed.
-/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
-/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"/>
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// <tyr-link type="verifies" target="793fbe5e-46d2-452f-97af-031b20f455b0"></tyr-link>
 /// </tyr-item>
 #[test]
 fn review_command() {
@@ -4958,7 +4958,7 @@ fn review_command() {
 /// JSON), with a hint per target giving the `tyr diff --base` that shows what changed
 /// since; a link reviewed while its target was uncommitted, then changed again, has
 /// neither, while the others keep theirs.
-/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
 /// </tyr-item>
 #[test]
 fn review_reviewed_version() {
@@ -5040,7 +5040,7 @@ fn review_reviewed_version() {
 /// `tyr --project ID` runs a command in an external project as if tyr had been started
 /// there: `init` writes the external's id, `create` uses that project's model, and an
 /// unknown project names the ones there are.
-/// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"/>
+/// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"></tyr-link>
 /// </tyr-item>
 #[test]
 fn a_command_in_an_external_project() {
@@ -5081,7 +5081,7 @@ fn a_command_in_an_external_project() {
 /// `tyr set` applies several replacements from `--from` in order and shows the changed
 /// lines; when one fails nothing is written and the failing one is named; `--text` replaces
 /// the whole text, also from standard input.
-/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"/>
+/// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
 /// </tyr-item>
 #[test]
 fn set_several_edits_and_the_whole_text() {
@@ -5156,8 +5156,8 @@ fn set_several_edits_and_the_whole_text() {
 /// A query names an item of the customer project by key or `PROJECT:REF`: `reaches`,
 /// `reached_by` and `related` follow the links into it; an unknown reference is still an
 /// error; `select` gives the incoming links as `linked_from`, from this project too.
-/// <tyr-link type="verifies" target="c1494835-152e-4d9b-ae3e-2cab40d3b887"/>
-/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"/>
+/// <tyr-link type="verifies" target="c1494835-152e-4d9b-ae3e-2cab40d3b887"></tyr-link>
+/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"></tyr-link>
 /// </tyr-item>
 #[test]
 fn queries_name_items_of_other_projects() {
@@ -5214,8 +5214,8 @@ fn queries_name_items_of_other_projects() {
 /// <tyr-item id="0b8e5d3f-6a2c-4f71-9d4e-c1a7b3e9f052" type="integrationtest">
 /// `tyr init --id` writes that id; `tyr stats` names a requirement's alternatives in its
 /// rule and JSON, and counts a link of either name.
-/// <tyr-link type="verifies" target="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc"/>
-/// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"/>
+/// <tyr-link type="verifies" target="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc"></tyr-link>
+/// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"></tyr-link>
 /// </tyr-item>
 #[test]
 fn coverage_alternatives_on_the_command_line() {
@@ -5288,7 +5288,7 @@ fn market_project() -> tempfile::TempDir {
 /// `set` and `create` on a multiple field: `=` replaces, `+=` adds and `-=` removes, adding
 /// a value already there or removing one that is not changes nothing, and each mistake is
 /// refused with what to type; the file holds the values in the model's order.
-/// <tyr-link type="verifies" target="7c2584fc-10f7-47f2-9ec7-5fe171caa675"/>
+/// <tyr-link type="verifies" target="7c2584fc-10f7-47f2-9ec7-5fe171caa675"></tyr-link>
 /// </tyr-item>
 #[test]
 fn set_multiple_fields() {
@@ -5423,7 +5423,7 @@ fn set_multiple_fields() {
 /// Queries see a multiple field as a list (`[]` when unset), refuse comparisons that would
 /// silently match nothing with the form to use, and `-f`, `--select` and `--group-by` treat
 /// each value on its own.
-/// <tyr-link type="verifies" target="5b3c7569-7b97-4016-a6d8-5ff9ee343ffc"/>
+/// <tyr-link type="verifies" target="5b3c7569-7b97-4016-a6d8-5ff9ee343ffc"></tyr-link>
 /// </tyr-item>
 #[test]
 fn query_multiple_fields() {
@@ -5520,7 +5520,7 @@ fn query_multiple_fields() {
 /// Check of multiple fields: each value against the type, a repeated value a warning,
 /// several values in a single field an error that names `multiple: true`, and a reviewed
 /// link stays reviewed when the values are only reordered.
-/// <tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"/>
+/// <tyr-link type="verifies" target="63055caa-f339-48c7-9f5a-6b7646c7cf0b"></tyr-link>
 /// </tyr-item>
 #[test]
 fn check_multiple_fields() {
@@ -5577,7 +5577,7 @@ fn check_multiple_fields() {
 /// <tyr-item id="9c3089f9-7b70-4d59-92a0-c840ebe19348" type="integrationtest">
 /// `diff` of a multiple field names the values added and removed, and values only
 /// reordered are no change.
-/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+/// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
 /// </tyr-item>
 #[test]
 fn diff_multiple_fields() {
@@ -5617,7 +5617,7 @@ fn diff_multiple_fields() {
 /// <tyr-item id="4f734c10-b9de-43dd-a5c9-d21cfb742930" type="integrationtest">
 /// tyr runs its commands on a thread with a stack of its own size: with the main thread
 /// limited to 256 KB, help, check, a query and the MCP server's start still work.
-/// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"/>
+/// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"></tyr-link>
 /// </tyr-item>
 #[cfg(unix)]
 #[test]
@@ -5672,9 +5672,9 @@ fn write_file(dir: &std::path::Path, rel: &str, text: &str) {
 /// key or short id, empty and out-of-date text and a misplaced reference; `check --fix`
 /// writes ids and links with anchors (or `#L` lines for a source file), and the check is
 /// then clean; references into the external project link through its `path`.
-/// <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"/>
-/// <tyr-link type="verifies" target="4c9f7594-a78b-4e85-af06-cc3730eae25b"/>
-/// <tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"/>
+/// <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"></tyr-link>
+/// <tyr-link type="verifies" target="4c9f7594-a78b-4e85-af06-cc3730eae25b"></tyr-link>
+/// <tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"></tyr-link>
 /// </tyr-item>
 #[test]
 fn references_are_checked_and_fixed() {
@@ -5754,8 +5754,8 @@ fn references_are_checked_and_fixed() {
 /// current, while naming another item makes it suspect; its tags stay out of the item's
 /// title; text set or added may hold references, lists, queries and tables but no other
 /// tag.
-/// <tyr-link type="verifies" target="eb32e96a-37e6-4455-a9b3-92ab943aaaa5"/>
-/// <tyr-link type="verifies" target="28f2a3ec-ce79-43b6-b5aa-28db3fde576d"/>
+/// <tyr-link type="verifies" target="eb32e96a-37e6-4455-a9b3-92ab943aaaa5"></tyr-link>
+/// <tyr-link type="verifies" target="28f2a3ec-ce79-43b6-b5aa-28db3fde576d"></tyr-link>
 /// </tyr-item>
 #[test]
 fn documents_with_references_and_fingerprints() {
@@ -5882,9 +5882,9 @@ fn documents_with_references_and_fingerprints() {
 /// outside a list and malformed attributes are reported; `write_results: false` keeps the
 /// text empty; the text is not in the fingerprint, the query is; `stats` counts queries,
 /// `show` names the queries that find an item and `doc` shows their items.
-/// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"/>
-/// <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"/>
-/// <tyr-link type="verifies" target="72bd15ff-9d80-4b71-ac77-3e9688d99285"/>
+/// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
+/// <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"></tyr-link>
+/// <tyr-link type="verifies" target="72bd15ff-9d80-4b71-ac77-3e9688d99285"></tyr-link>
 /// </tyr-item>
 #[test]
 fn queries_in_lists() {
@@ -6071,7 +6071,7 @@ fn queries_in_lists() {
 /// `tyr stats` counts references and lists as text and JSON: in items and outside them,
 /// stale and dangling ones, the items referred to and documents without items; a path
 /// limits them, and a project without references shows no such counts.
-/// <tyr-link type="verifies" target="39a8c2bb-1d07-4a92-be38-e1cbf2174244"/>
+/// <tyr-link type="verifies" target="39a8c2bb-1d07-4a92-be38-e1cbf2174244"></tyr-link>
 /// </tyr-item>
 #[test]
 fn reference_counts_in_stats() {
@@ -6124,7 +6124,7 @@ fn reference_counts_in_stats() {
 /// place of one outside items, in text and JSON; rendered, a reference is its target's
 /// label; `tyr doc FILE` of a document of references only shows the items its list names
 /// with a dashed bar and where each is held, and over JSON marks them listed.
-/// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"/>
+/// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"></tyr-link>
 /// </tyr-item>
 #[test]
 fn references_shown() {
@@ -6205,7 +6205,7 @@ fn references_shown() {
 /// `--mention` and `--list`, adds items to a document's list (a new one first, then the
 /// same one, leaving out an item listed already), says what it wrote and where, and
 /// refuses a file that does not exist with the command that starts one.
-/// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"/>
+/// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"></tyr-link>
 /// </tyr-item>
 #[test]
 fn references_written() {
@@ -6340,7 +6340,7 @@ fn references_written() {
 /// in it inside a Python comment item, with its comment marker; a list after an item's
 /// closing code fence; CRLF kept in a CRLF file; a key in a link's label or address or in
 /// a heading is no mention.
-/// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"/>
+/// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"></tyr-link>
 /// </tyr-item>
 #[test]
 fn references_written_where_they_belong() {
@@ -6409,10 +6409,10 @@ fn references_written_where_they_belong() {
 /// `model` shows it; the text is not in the fingerprint; `stats` counts tables and `doc`
 /// gives the rows; a value starting with `>` or quoting a tag is written as text and
 /// converges; `doc --add` writes a table as prose.
-/// <tyr-link type="verifies" target="ae6c8a00-bc5a-4c45-b5a0-180950d9008e"/>
-/// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
-/// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"/>
-/// <tyr-link type="verifies" target="319f5f52-c081-494c-9458-8eb74bd3c9f2"/>
+/// <tyr-link type="verifies" target="ae6c8a00-bc5a-4c45-b5a0-180950d9008e"></tyr-link>
+/// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"></tyr-link>
+/// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"></tyr-link>
+/// <tyr-link type="verifies" target="319f5f52-c081-494c-9458-8eb74bd3c9f2"></tyr-link>
 /// </tyr-item>
 #[test]
 fn tables_in_documents() {
@@ -6480,7 +6480,7 @@ fn tables_in_documents() {
     );
     assert!(read(p, f).contains(table), "{}", read(p, f));
     let grid = concat!(
-        "    /// <tyr-query q='type == \"sys_req\"'/>\n",
+        "    /// <tyr-query q='type == \"sys_req\"'></tyr-query>\n",
         "    ///\n",
         "    /// ```text\n",
         "    /// Key        Title                 Status\n",
@@ -6626,7 +6626,7 @@ fn tables_in_documents() {
 /// A table in a documentation comment (`///`, `/**`) written without a text fence is
 /// stale; `--fix` writes its rows in one, padded by blank comment lines, and check is then
 /// clean. A plain `//` comment keeps its rows without a fence.
-/// <tyr-link type="verifies" target="27c84702-11f0-4064-bc5c-9b90967a6a21"/>
+/// <tyr-link type="verifies" target="27c84702-11f0-4064-bc5c-9b90967a6a21"></tyr-link>
 /// </tyr-item>
 #[test]
 fn tables_in_documentation_comments() {
@@ -6672,7 +6672,7 @@ fn tables_in_documentation_comments() {
     let rows = |m: &str| {
         let b = m.trim_end();
         format!(
-            "{m}<tyr-query q='type == \"sys_req\"'/>\n{b}\n{m}```text\n{m}Key\n{m}---------\n{m}SYS-BRK-1\n{m}SYS-BRK-2\n{m}```\n{b}\n{m}</tyr-table>\n"
+            "{m}<tyr-query q='type == \"sys_req\"'></tyr-query>\n{b}\n{m}```text\n{m}Key\n{m}---------\n{m}SYS-BRK-1\n{m}SYS-BRK-2\n{m}```\n{b}\n{m}</tyr-table>\n"
         )
     };
     assert!(
@@ -6694,6 +6694,77 @@ fn tables_in_documentation_comments() {
     assert!(r.stdout.contains(" 0 errors"), "{}", r.stdout);
 }
 
+/// <tyr-item id="390607de-2f52-46f0-bb4e-8eb4cb24e653" type="integrationtest">
+/// In a documentation comment, a link tyr adds is written paired and the user's
+/// self-closing link keeps its bytes; check warns about it (`self-closing-tag`) and
+/// `--fix` writes it paired, then check is clean. A plain `//` comment keeps self-closing
+/// tags without a warning.
+/// <tyr-link type="verifies" target="574e53ed-e40e-4856-9f02-9eca58442892"></tyr-link>
+/// </tyr-item>
+#[test]
+fn tags_in_documentation_comments() {
+    let d = example();
+    let p = d.path();
+    let link = "<tyr-link type=\"verifies\" target=\"90d90628-8b5a-426d-8caf-9f707e50f4ff\"/>";
+    write_file(
+        p,
+        "src/tags.rs",
+        &format!(
+            concat!(
+                "/// <tyr-item id=\"577ff874-df2a-4ebc-b020-68917ee601de\" type=\"test\">\n",
+                "/// Checks the brakes.\n/// {link}\n/// </tyr-item>\nfn a() {{}}\n",
+                "// <tyr-item id=\"577ff874-0000-4000-8000-000000000001\" type=\"test\">\n",
+                "// Checks the light.\n// {link}\n// </tyr-item>\nfn b() {{}}\n",
+            ),
+            link = link
+        ),
+    );
+    let r = tyr(p, &["check"]);
+    assert_eq!(
+        r.stdout.matches("warning[self-closing-tag]").count(),
+        1,
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout
+            .contains("src/tags.rs:3:5: warning[self-closing-tag]"),
+        "{}",
+        r.stdout
+    );
+
+    let r = tyr(p, &["link", "577ff874-d", "verifies", "SYS-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, "src/tags.rs");
+    assert!(text.contains(&format!("/// {link}\n")), "{text}");
+    let added = text.lines().find(|l| l.contains("7712bd70")).unwrap();
+    assert!(
+        added.starts_with("/// <tyr-link type=\"verifies\" target=\"7712bd70-")
+            && added.ends_with("\"></tyr-link>"),
+        "{text}"
+    );
+
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(
+        r.stdout
+            .contains("src/tags.rs: paired 1 self-closing tag in documentation comments"),
+        "{}",
+        r.stdout
+    );
+    let text = read(p, "src/tags.rs");
+    assert!(
+        text.contains(&format!(
+            "/// {}></tyr-link>\n",
+            link.trim_end_matches("/>")
+        )),
+        "{text}"
+    );
+    assert!(text.contains(&format!("// {link}\n")), "{text}");
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("self-closing-tag"), "{}", r.stdout);
+    assert!(r.stdout.contains(" 0 errors"), "{}", r.stdout);
+}
+
 /// <tyr-item id="3a9b8c7d-6e5f-4a1b-9c2d-8e7f6a5b4c3d" type="integrationtest">
 /// `tyr ref --query` adds a query to a list (a new one, then the last one) with its items
 /// written; `--columns` makes a new table, mixing named items and a query, with its rows;
@@ -6701,7 +6772,7 @@ fn tables_in_documentation_comments() {
 /// gets blank lines before a query and an item after one. A failing query, an unknown
 /// column, and --sort without --query are refused before anything is written; MCP takes
 /// the same arguments.
-/// <tyr-link type="verifies" target="f13a314b-93b1-4286-b32b-731d138e0626"/>
+/// <tyr-link type="verifies" target="f13a314b-93b1-4286-b32b-731d138e0626"></tyr-link>
 /// </tyr-item>
 #[test]
 fn writing_queries_and_tables() {

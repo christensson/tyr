@@ -66,7 +66,7 @@ mod tests {
 
     /// <tyr-item id="1715786b-1ce2-405b-8a80-29094684fd27" type="unittest">
     /// Fuzzy matching accepts subsequences and ranks closer matches first.
-    /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"/>
+    /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"></tyr-link>
     /// </tyr-item>
     #[test]
     fn matching_and_ranking() {

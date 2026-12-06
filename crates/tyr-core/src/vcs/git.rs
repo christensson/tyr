@@ -537,7 +537,7 @@ mod tests {
     /// <tyr-item id="0224f2a7-0883-415b-861e-1b02f212c252" type="unittest">
     /// `git diff -U0` output gives added, modified and deleted files with their hunks,
     /// including quoted paths and CRLF line ends.
-    /// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"/>
+    /// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
     /// </tyr-item>
     #[test]
     fn diff_parsing() {
@@ -581,7 +581,7 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     /// `git log --raw` output gives each commit with its changed files and their blob ids:
     /// a root commit's files are added, a commit without changes has none, quoted paths
     /// and CRLF line ends are read, and a summary keeps any separator it holds.
-    /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
+    /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
     /// </tyr-item>
     #[test]
     fn raw_log_parsing() {
@@ -662,7 +662,7 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     /// subdirectory of the repository, nothing for a missing file or revision, and content
     /// by the handles `history` gives; `history` streams commits newest first, without
     /// merges, limited to paths, and gives nothing before the first commit.
-    /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
+    /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
     /// </tyr-item>
     #[test]
     fn contents_and_history_from_git() {
@@ -736,7 +736,7 @@ diff --git \"a/sp\\303\\244ce \\\"q\\\".md\" \"b/sp\\303\\244ce \\\"q\\\".md\"\n
     /// One commit with the files it changed and their contents before and after: the
     /// first commit adds every file, a merge is compared with the line it was merged
     /// into, and an unknown revision is not found.
-    /// <tyr-link type="verifies" target="1673d887-70f0-49f1-8d0d-15dcad8e7ba2"/>
+    /// <tyr-link type="verifies" target="1673d887-70f0-49f1-8d0d-15dcad8e7ba2"></tyr-link>
     /// </tyr-item>
     #[test]
     fn show_one_commit() {

@@ -96,9 +96,9 @@ impl Drop for Client {
 
 /// <tyr-item id="0c2845d9-ed1c-4be7-80db-55fe23c92bb2" type="integrationtest">
 /// The MCP server's tools match the CLI and report errors as tool errors with a kind.
-/// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"/>
-/// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"/>
-/// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"/>
+/// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"></tyr-link>
+/// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"></tyr-link>
+/// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"></tyr-link>
 /// </tyr-item>
 #[test]
 fn read_write_server() {
@@ -218,9 +218,9 @@ fn read_write_server() {
 /// <tyr-item id="b3b80544-249b-4d49-a1f4-8bd0d6443108" type="integrationtest">
 /// The read-only MCP server offers only read tools and refuses write calls, `tyr_review`
 /// among them.
-/// <tyr-link type="verifies" target="3b349e56-e393-4539-a85f-d0f388fd3743"/>
-/// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"/>
-/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"/>
+/// <tyr-link type="verifies" target="3b349e56-e393-4539-a85f-d0f388fd3743"></tyr-link>
+/// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"></tyr-link>
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
 /// </tyr-item>
 #[test]
 fn readonly_server() {
@@ -257,7 +257,7 @@ fn readonly_server() {
 /// instructions, answers other tools with a message naming `init`, describes the model file
 /// with `tyr_model` and `schema`, and starts a project with `tyr_init` that the other tools
 /// then work in; the read-only server refuses to start there.
-/// <tyr-link type="verifies" target="e7ce328a-539f-4072-b913-98b6b0976f98"/>
+/// <tyr-link type="verifies" target="e7ce328a-539f-4072-b913-98b6b0976f98"></tyr-link>
 /// </tyr-item>
 #[test]
 fn start_a_project_over_mcp() {
@@ -316,7 +316,7 @@ fn start_a_project_over_mcp() {
 /// <tyr-item id="4f1c2a7e-5b3d-4e8a-9c6f-2d7b1e0a9c41" type="integrationtest">
 /// One `tyr_create` call with `items` writes them in order with counting keys and fields as
 /// an object, links to an item of the same call, and on an error names what it kept.
-/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"/>
+/// <tyr-link type="verifies" target="b16adbd2-9f9c-4ee7-b4e2-8da449d38fd1"></tyr-link>
 /// </tyr-item>
 #[test]
 fn create_many_in_one_call() {
@@ -399,8 +399,8 @@ fn create_many_in_one_call() {
 /// <tyr-item id="9a3e6c1d-2f4b-4c8e-a7d5-6b1f0e2c3d84" type="integrationtest">
 /// Over MCP, hints name tools, diagnostics name their item, `create` without a place is
 /// refused, a new item's strict findings are reported and its long opening tag is wrapped.
-/// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"/>
-/// <tyr-link type="verifies" target="f717bac5-4d24-45e4-8d9b-312f19cc71ad"/>
+/// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+/// <tyr-link type="verifies" target="f717bac5-4d24-45e4-8d9b-312f19cc71ad"></tyr-link>
 /// </tyr-item>
 #[test]
 fn messages_an_assistant_can_act_on() {
@@ -453,7 +453,7 @@ fn messages_an_assistant_can_act_on() {
 /// The server's instructions name the order of work, the batch create, text changes, small
 /// answers, review and the longer guide, in under 300 words; `tyr guide` prints the skill
 /// without its front matter.
-/// <tyr-link type="verifies" target="b839dd54-f52a-41d1-a0a1-ba54bc4a6cf2"/>
+/// <tyr-link type="verifies" target="b839dd54-f52a-41d1-a0a1-ba54bc4a6cf2"></tyr-link>
 /// </tyr-item>
 #[test]
 fn guidance_for_an_assistant() {
@@ -501,7 +501,7 @@ fn guidance_for_an_assistant() {
 /// change is written with its comments kept, an invalid one writes nothing and reports
 /// every problem, `check` only validates, a broken model can be repaired, and `edits`
 /// makes several changes in one call.
-/// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"/>
+/// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"></tyr-link>
 /// </tyr-item>
 #[test]
 fn change_the_model_over_mcp() {
@@ -588,7 +588,7 @@ fn change_the_model_over_mcp() {
 /// A whole document in two calls: `tyr_create` with `doc_title`, `intro` and a `heading`
 /// per item writes title, introduction, sections and items; `tyr_edit_doc` with `edits`
 /// changes several places at once, and a failing part leaves every file as it was.
-/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"/>
+/// <tyr-link type="verifies" target="2b98ab2a-d824-4723-a091-42c35b78bd0b"></tyr-link>
 /// </tyr-item>
 #[test]
 fn a_document_in_two_calls() {
@@ -670,7 +670,7 @@ fn a_document_in_two_calls() {
 /// <tyr-item id="67e76d90-dda4-4d6a-8a99-b7de19307313" type="integrationtest">
 /// A read tool's result over 40 kB is refused with its size and how to narrow it, while
 /// `select` and `count` answer the same question small; write tools are not limited.
-/// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"/>
+/// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"></tyr-link>
 /// </tyr-item>
 #[test]
 fn results_kept_to_a_readable_size() {
@@ -710,7 +710,7 @@ fn results_kept_to_a_readable_size() {
 /// model; `edit_model` says when the library does not exist yet and, once it does, which of
 /// its item types the model names wrongly; `list` keeps its own `project` and sees the
 /// links from here.
-/// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"/>
+/// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"></tyr-link>
 /// </tyr-item>
 #[test]
 fn one_server_for_a_project_and_its_externals() {
@@ -837,7 +837,7 @@ fn one_server_for_a_project_and_its_externals() {
 /// `tyr_delete` with several items: refused, naming the link, while an item outside the set
 /// links in, and nothing is deleted; with that item included, all go in one call whatever
 /// their order, and the emptied file with them. One item as a string still works.
-/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"/>
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
 /// </tyr-item>
 #[test]
 fn delete_several_in_one_call() {
@@ -891,9 +891,9 @@ fn delete_several_in_one_call() {
 /// <tyr-item id="00e63435-ce17-427d-9447-fc3449b5ac6e" type="integrationtest">
 /// Over MCP a multiple field takes a list in the object form and the `+=` and `-=` strings
 /// in the list form, a query uses `in`, and the model says the field holds several values.
-/// <tyr-link type="verifies" target="7c2584fc-10f7-47f2-9ec7-5fe171caa675"/>
-/// <tyr-link type="verifies" target="5b3c7569-7b97-4016-a6d8-5ff9ee343ffc"/>
-/// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"/>
+/// <tyr-link type="verifies" target="7c2584fc-10f7-47f2-9ec7-5fe171caa675"></tyr-link>
+/// <tyr-link type="verifies" target="5b3c7569-7b97-4016-a6d8-5ff9ee343ffc"></tyr-link>
+/// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"></tyr-link>
 /// </tyr-item>
 #[test]
 fn multiple_fields_over_mcp() {
@@ -967,11 +967,11 @@ fn multiple_fields_over_mcp() {
 /// the document that holds only references, and its parts with the items its lists name
 /// and its query finds; `tyr_show` gives references both ways and the queries that find
 /// an item.
-/// <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"/>
-/// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"/>
-/// <tyr-link type="verifies" target="4c9f7594-a78b-4e85-af06-cc3730eae25b"/>
-/// <tyr-link type="verifies" target="eb32e96a-37e6-4455-a9b3-92ab943aaaa5"/>
-/// <tyr-link type="verifies" target="72bd15ff-9d80-4b71-ac77-3e9688d99285"/>
+/// <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"></tyr-link>
+/// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"></tyr-link>
+/// <tyr-link type="verifies" target="4c9f7594-a78b-4e85-af06-cc3730eae25b"></tyr-link>
+/// <tyr-link type="verifies" target="eb32e96a-37e6-4455-a9b3-92ab943aaaa5"></tyr-link>
+/// <tyr-link type="verifies" target="72bd15ff-9d80-4b71-ac77-3e9688d99285"></tyr-link>
 /// </tyr-item>
 #[test]
 fn references_over_mcp() {
@@ -1050,8 +1050,8 @@ fn references_over_mcp() {
 /// `tyr_ref` takes `to` as a list: several items added to a document's list in one call;
 /// a mention that is not in the text is refused with hints naming `tyr_ref`; it writes a
 /// table of the items a query finds.
-/// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"/>
-/// <tyr-link type="verifies" target="f13a314b-93b1-4286-b32b-731d138e0626"/>
+/// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"></tyr-link>
+/// <tyr-link type="verifies" target="f13a314b-93b1-4286-b32b-731d138e0626"></tyr-link>
 /// </tyr-item>
 #[test]
 fn references_written_over_mcp() {

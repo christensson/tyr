@@ -366,7 +366,7 @@ mod tests {
     /// reading older commits past the last row; the log of the tree's scope; the log of
     /// all items for an external item; kept as it was when the perspective is left and
     /// entered again; the panes as drawn, the log hidden with t.
-    /// <tyr-link type="verifies" target="0edd2537-b09a-4ef1-a304-ecf0f67f3f43"/>
+    /// <tyr-link type="verifies" target="0edd2537-b09a-4ef1-a304-ecf0f67f3f43"></tyr-link>
     /// </tyr-item>
     #[test]
     fn log_perspective() {
@@ -574,7 +574,7 @@ mod tests {
     /// and newer versions from any pane; the last commit for an item with no uncommitted
     /// change, with a note; hiding parts, ignoring whitespace, jumping between changes and
     /// scrolling in the diff pane; help and back.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn diff_in_log() {
@@ -742,7 +742,7 @@ mod tests {
     /// shown, the changed words marked, the title saying so; v switching to the plain
     /// text and back from any pane, the same setting as the item pane's; inline, and n to
     /// the change; a change only to the Markdown said to be one, and shown in plain.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn diff_rendered_in_log() {
@@ -835,7 +835,7 @@ mod tests {
     /// with the removed words struck through; n to the change; a paragraph only re-wrapped
     /// is no change, said with the key to compare by lines; the choice kept for the next
     /// diff.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn diff_words_in_log() {
@@ -930,7 +930,7 @@ mod tests {
     /// with J and K and shift+arrows; the mark removed with space and esc; marking in the
     /// log of all items; a version that is not in the log (Impact's base, `tyr diff
     /// --base`) kept as the old version; Impact's d opening the Log.
-    /// <tyr-link type="verifies" target="495db402-f27f-4187-9e2b-09ca68984f35"/>
+    /// <tyr-link type="verifies" target="495db402-f27f-4187-9e2b-09ca68984f35"></tyr-link>
     /// </tyr-item>
     #[test]
     fn log_marks_versions() {
@@ -1125,7 +1125,7 @@ mod tests {
     /// tree, with a note when it is outside them; an item of an external project can be
     /// started on; a reference to nothing fails; started on no item, the focus follows
     /// the tree.
-    /// <tyr-link type="verifies" target="ae6375b9-1cab-4457-adfe-bed416432fce"/>
+    /// <tyr-link type="verifies" target="ae6375b9-1cab-4457-adfe-bed416432fce"></tyr-link>
     /// </tyr-item>
     #[test]
     fn start_on_item() {
@@ -1210,8 +1210,8 @@ mod tests {
     /// text with its scroll position, the footer ending in the help key at every width and
     /// hinting history only with version control, q and Esc going back before q quits,
     /// the layout chosen by width once, and the help opening on the current view.
-    /// <tyr-link type="verifies" target="2679cf3d-2f60-48ac-a023-964983bb1a24"/>
-    /// <tyr-link type="verifies" target="47ef61f4-655a-4953-9a68-5259639568ca"/>
+    /// <tyr-link type="verifies" target="2679cf3d-2f60-48ac-a023-964983bb1a24"></tyr-link>
+    /// <tyr-link type="verifies" target="47ef61f4-655a-4953-9a68-5259639568ca"></tyr-link>
     /// </tyr-item>
     #[test]
     fn readable_at_every_width() {
@@ -1320,7 +1320,7 @@ mod tests {
     /// <tyr-item id="26bf7a78-ad3c-4efe-9c00-ac632ad35083" type="unittest">
     /// With version control the footer hints the log and the diff, and q leaves the log
     /// instead of quitting.
-    /// <tyr-link type="verifies" target="2679cf3d-2f60-48ac-a023-964983bb1a24"/>
+    /// <tyr-link type="verifies" target="2679cf3d-2f60-48ac-a023-964983bb1a24"></tyr-link>
     /// </tyr-item>
     #[test]
     fn history_hints_with_vcs() {
@@ -1363,7 +1363,7 @@ mod tests {
     /// it; removing one of the item's own links; marking it obsolete and back; copying its
     /// key and id; actions that cannot be used dimmed with the reason, for an external
     /// item and in a read-only session, which also refuses the direct keys.
-    /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"/>
+    /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
     /// </tyr-item>
     #[test]
     fn actions_menu() {
@@ -1552,7 +1552,7 @@ mod tests {
     /// the actions menu offers to review it with the counts and does so, the quick filter
     /// keeps the items with links to review, a read-only session refuses with the reason,
     /// and a model without `review: true` shows none of it.
-    /// <tyr-link type="verifies" target="1178dbd6-7103-4b9f-b4cb-70efbe54703e"/>
+    /// <tyr-link type="verifies" target="1178dbd6-7103-4b9f-b4cb-70efbe54703e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn review_links() {
@@ -1706,8 +1706,8 @@ mod tests {
     /// its side; 3 selects the focused item's problem, also from Check's own lists, else
     /// keeps the row selected last and focuses its item; after a fix and a rescan the
     /// problem is gone; a clean project says so.
-    /// <tyr-link type="verifies" target="4f43a673-49b9-42bd-ae9c-c48a445f5465"/>
-    /// <tyr-link type="verifies" target="6ff5e026-7d12-4328-9048-2c4f23fbe234"/>
+    /// <tyr-link type="verifies" target="4f43a673-49b9-42bd-ae9c-c48a445f5465"></tyr-link>
+    /// <tyr-link type="verifies" target="6ff5e026-7d12-4328-9048-2c4f23fbe234"></tyr-link>
     /// </tyr-item>
     #[test]
     fn check_perspective() {
@@ -1853,7 +1853,7 @@ mod tests {
     /// to the item in Browse, d opens the target's log with the reviewed version marked,
     /// Esc goes back; without version control, and for a link never reviewed, the target is
     /// shown as it is with a note saying why.
-    /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"/>
+    /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn review_perspective() {
@@ -2085,7 +2085,7 @@ mod tests {
     /// Files changed on disk anywhere a scan looks: a new file in a new directory, a file
     /// that had no items gaining one, and a change in an external project are each noticed
     /// and rescanned once; a change under a `.tyrignore`d directory is not.
-    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"/>
+    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
     /// </tyr-item>
     #[test]
     fn files_changed_anywhere() {
@@ -2175,7 +2175,7 @@ mod tests {
     /// the base and Esc comes back to the same row, b picks another base from the log (the
     /// current one marked, filtered as typed) or lets one be typed, changed items are
     /// marked ~; with no commit yet it says so.
-    /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"/>
+    /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
     /// </tyr-item>
     #[test]
     fn impact_perspective() {
@@ -2344,7 +2344,7 @@ mod tests {
     /// problem and items changed; each filters the tree, which says by what; the filter is
     /// removed from the same list. Files changed on disk are rescanned, and nothing happens
     /// while a dialog is open or nothing changed.
-    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"/>
+    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
     /// </tyr-item>
     #[test]
     fn quick_filters_and_rescan() {
@@ -2425,9 +2425,9 @@ mod tests {
     /// a click on it opens it; a click on a list row selects it and a second walks; a
     /// click on a tab switches the perspective; the wheel scrolls the text; M turns the
     /// mouse off (shown in the header, clicks ignored) and on.
-    /// <tyr-link type="verifies" target="480bbc5b-23ee-4337-b1c5-e227cfdec7ed"/>
-    /// <tyr-link type="verifies" target="e7316939-68fb-43d0-a114-6c54b86d6ad5"/>
-    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"/>
+    /// <tyr-link type="verifies" target="480bbc5b-23ee-4337-b1c5-e227cfdec7ed"></tyr-link>
+    /// <tyr-link type="verifies" target="e7316939-68fb-43d0-a114-6c54b86d6ad5"></tyr-link>
+    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"></tyr-link>
     /// </tyr-item>
     #[test]
     fn links_and_mouse() {
@@ -2611,7 +2611,7 @@ mod tests {
     /// columns: no emphasis or strike markers, no backticks around inline code, no table
     /// separator row, no link syntax; footnotes numbered; what has no terminal form (raw
     /// HTML) is shown as written; the table's right-aligned column ends in the same column.
-    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"/>
+    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"></tyr-link>
     /// </tyr-item>
     #[test]
     fn markdown_example_renders() {
@@ -2688,7 +2688,7 @@ mod tests {
     /// Walk to a downstream item and back; back and forward through the items walked,
     /// with a new walk ending the way forward; an empty list hands up and down to the
     /// other; Home and End in a list.
-    /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"/>
+    /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"></tyr-link>
     /// </tyr-item>
     #[test]
     fn walk_down_and_back() {
@@ -2744,7 +2744,7 @@ mod tests {
     /// Check pane moves the keys to the lists, Tab returns with its selection kept, and
     /// Enter in the tree goes to the item's links; in the diff, left and right step
     /// versions.
-    /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"/>
+    /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"></tyr-link>
     /// </tyr-item>
     #[test]
     fn navigation_targets_visible() {
@@ -2800,7 +2800,7 @@ mod tests {
     /// Items of an external project: listed upstream with their project id, walked to and
     /// back, found by the search, offered as link targets where the rules allow, shown as
     /// read-only, and not changed from the TUI; `P` shows the external projects.
-    /// <tyr-link type="verifies" target="62617420-e9b0-4808-8770-831024989675"/>
+    /// <tyr-link type="verifies" target="62617420-e9b0-4808-8770-831024989675"></tyr-link>
     /// </tyr-item>
     #[test]
     fn external_items() {
@@ -2932,7 +2932,7 @@ mod tests {
 
     /// <tyr-item id="3ba75e81-be21-4d55-b9a7-a4c69529ffa5" type="unittest">
     /// Fuzzy search jumps to an item; the split toggles.
-    /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"/>
+    /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"></tyr-link>
     /// </tyr-item>
     #[test]
     fn search_and_split() {
@@ -2952,8 +2952,8 @@ mod tests {
     /// <tyr-item id="1cbd176b-73b1-450c-b23b-6aa012512a9f" type="unittest">
     /// Add a link and create a child item from the TUI; the key prompt suggests the next
     /// free key for a child and for a sibling.
-    /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"/>
-    /// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"/>
+    /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+    /// <tyr-link type="verifies" target="36e71163-08fb-4ce4-84e1-e18b0f10597a"></tyr-link>
     /// </tyr-item>
     #[test]
     fn add_link_and_create_child() {
@@ -3049,8 +3049,8 @@ mod tests {
     /// opens over it, scrolls and closes. In every help section each line under the title
     /// is indented by two, fits in 80 columns, and a key line has its description at
     /// column 16.
-    /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"/>
-    /// <tyr-link type="verifies" target="47ef61f4-655a-4953-9a68-5259639568ca"/>
+    /// <tyr-link type="verifies" target="9d6c778d-ad2c-447c-84e1-6ee65f1aa507"></tyr-link>
+    /// <tyr-link type="verifies" target="47ef61f4-655a-4953-9a68-5259639568ca"></tyr-link>
     /// </tyr-item>
     #[test]
     fn renders() {
@@ -3154,7 +3154,7 @@ mod tests {
     /// <tyr-item id="7ae6264e-1fdf-4727-81eb-ecf9fa2eb484" type="unittest">
     /// The tree pane shows, hides and takes the keys; it folds and unfolds by trace, the
     /// other panes follow its selection, and it reveals items focused elsewhere.
-    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"/>
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tree_pane_trace() {
@@ -3235,7 +3235,7 @@ mod tests {
     /// <tyr-item id="3ed38030-5918-4a3a-a0c5-57a231d76201" type="unittest">
     /// The tree by files lists directories, files and their items, and draws next to the
     /// other panes with guides and fold markers.
-    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"/>
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tree_pane_files_and_render() {
@@ -3271,7 +3271,7 @@ mod tests {
 
     /// <tyr-item id="10165b51-e7c5-4c8e-8fd6-c331794cb745" type="unittest">
     /// The text pane shows the item rendered as Markdown and toggles to plain text with v.
-    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"/>
+    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"></tyr-link>
     /// </tyr-item>
     #[test]
     fn text_rendered_and_plain() {
@@ -3306,7 +3306,7 @@ mod tests {
     /// `f` filters the tree by a CEL query: matches with their upstream context (dimmed),
     /// unfolded; the title shows the query and count; a bad query keeps the prompt with the
     /// error; ↑ recalls earlier queries; `F` clears the filter.
-    /// <tyr-link type="verifies" target="46d39a04-0afa-4b29-892f-1c798b9dee6c"/>
+    /// <tyr-link type="verifies" target="46d39a04-0afa-4b29-892f-1c798b9dee6c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tree_filter() {
@@ -3395,7 +3395,7 @@ mod tests {
     /// <tyr-item id="083ad7c3-d770-4aa3-96e3-d0cae570c9ed" type="unittest">
     /// `tyr tui PATH` limits the tree to those files, shown above the rows; a filter
     /// combines with the scope, and removing the filter keeps the scope.
-    /// <tyr-link type="verifies" target="e0b748a7-d4e0-430e-982a-3eda14725ac9"/>
+    /// <tyr-link type="verifies" target="e0b748a7-d4e0-430e-982a-3eda14725ac9"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tree_scope() {
@@ -3426,7 +3426,7 @@ mod tests {
     /// <tyr-item id="11f7ff36-0cb8-42e3-9211-ea81bd5d9399" type="unittest">
     /// Obsolete items are left out of the tree, the link lists and search until `o` shows
     /// them, dimmed and labelled; `o` again hides them.
-    /// <tyr-link type="verifies" target="2e31cd7e-ae7d-4611-a839-17b1d2e86df4"/>
+    /// <tyr-link type="verifies" target="2e31cd7e-ae7d-4611-a839-17b1d2e86df4"></tyr-link>
     /// </tyr-item>
     #[test]
     fn obsolete_toggle() {
@@ -3514,7 +3514,7 @@ mod tests {
     /// Browse and scrolls it into view, selected, with its layout's fields in the margins
     /// and no tag; the item selected in the document is the focus in Browse (selected in
     /// the tree) and in Check, and back in Document.
-    /// <tyr-link type="verifies" target="4d106c83-307a-4953-b54e-bcde1ed145cc"/>
+    /// <tyr-link type="verifies" target="4d106c83-307a-4953-b54e-bcde1ed145cc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn document_shares_the_focus() {
@@ -3579,8 +3579,8 @@ mod tests {
     /// page and line, Home; ← → walking into other documents and Backspace back; the
     /// outline selecting a heading's item and opening a file; a click selecting an item
     /// and a second one going to its links; Tab through the panes; the footer and the help.
-    /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"/>
-    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"/>
+    /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"></tyr-link>
+    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"></tyr-link>
     /// </tyr-item>
     #[test]
     fn document_navigation() {
@@ -3733,7 +3733,7 @@ mod tests {
     /// `i` hides the text outside items and `v` shows the items as written, without tags;
     /// the Item pane shows every field and both link lists; under 100 columns beside the
     /// outline it goes below the document, and `s` puts it beside; a narrow screen draws.
-    /// <tyr-link type="verifies" target="a4f6201f-9509-47e6-8c39-f57cf253d2c9"/>
+    /// <tyr-link type="verifies" target="a4f6201f-9509-47e6-8c39-f57cf253d2c9"></tyr-link>
     /// </tyr-item>
     #[test]
     fn document_items_only_and_item_pane() {
@@ -3786,7 +3786,7 @@ mod tests {
     /// <tyr-item id="6cc67f2e-8243-46df-a385-52fbd04cbf81" type="unittest">
     /// Starting in the Document perspective (`tyr doc --tui`): the start item's document is
     /// open with that item focused and on screen, also further down a short screen.
-    /// <tyr-link type="verifies" target="b3c6a763-2f37-44e9-bd63-4ae73231c97f"/>
+    /// <tyr-link type="verifies" target="b3c6a763-2f37-44e9-bd63-4ae73231c97f"></tyr-link>
     /// </tyr-item>
     #[test]
     fn start_in_document() {
@@ -3812,7 +3812,7 @@ mod tests {
     /// listed items as dashed cards and outline rows that the arrow keys go between
     /// without leaving the document; the Item pane shows where the item is referred to;
     /// `u` goes from a listed item to the document holding it, and back to the list.
-    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"/>
+    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"></tyr-link>
     /// </tyr-item>
     #[test]
     fn document_of_references() {
@@ -3885,7 +3885,7 @@ mod tests {
     /// The items a document's query finds stand where the query is, as dashed cards that
     /// the arrow keys reach, in the outline too; the Item pane names the list whose query
     /// finds the focused item, and `u` goes there; a query that lists nothing says why.
-    /// <tyr-link type="verifies" target="72bd15ff-9d80-4b71-ac77-3e9688d99285"/>
+    /// <tyr-link type="verifies" target="72bd15ff-9d80-4b71-ac77-3e9688d99285"></tyr-link>
     /// </tyr-item>
     #[test]
     fn query_rows_in_documents() {
@@ -3940,7 +3940,7 @@ mod tests {
     /// A document's table is drawn as a table, heading, rule and a row per item, whose
     /// rows the arrow keys reach like items, the focused one highlighted; a row too wide
     /// is cut with `…`.
-    /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"/>
+    /// <tyr-link type="verifies" target="a9821e23-943c-4fd0-ab15-6e4960161bff"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tables_in_documents() {
@@ -3976,7 +3976,7 @@ mod tests {
     /// The actions menu lists the items a query finds and adds a table of them (columns
     /// filled in with `key, title`), through the `ref` operation, saying how many items the
     /// query finds and where; nothing is then stale.
-    /// <tyr-link type="verifies" target="8253e961-a1c9-41a1-b6ce-8d28bc137833"/>
+    /// <tyr-link type="verifies" target="8253e961-a1c9-41a1-b6ce-8d28bc137833"></tyr-link>
     /// </tyr-item>
     #[test]
     fn queries_and_tables_from_the_actions_menu() {
@@ -4036,7 +4036,7 @@ mod tests {
     /// The actions menu refers to an item the text mentions (offering only those) and lists
     /// an item in the text, through the `ref` operation, saying what it wrote and where; an
     /// item that mentions no other item's key has the first action greyed with why.
-    /// <tyr-link type="verifies" target="c225937b-987d-46ea-8328-9ccef0362f76"/>
+    /// <tyr-link type="verifies" target="c225937b-987d-46ea-8328-9ccef0362f76"></tyr-link>
     /// </tyr-item>
     #[test]
     fn references_from_the_actions_menu() {
@@ -4105,7 +4105,7 @@ mod tests {
     /// space ticks and unticks, typing filters, enter writes the ticked values in one set,
     /// and esc leaves the item as it was. A multiple string field opens an input holding
     /// the values separated by commas.
-    /// <tyr-link type="verifies" target="399335c9-c1a1-47aa-8e05-4c498f2b6ef1"/>
+    /// <tyr-link type="verifies" target="399335c9-c1a1-47aa-8e05-4c498f2b6ef1"></tyr-link>
     /// </tyr-item>
     #[test]
     fn checklist_for_multiple_fields() {
@@ -4190,7 +4190,7 @@ mod tests {
     /// filter runs in every project, with a note where it cannot; an unavailable project says
     /// why and does not unfold; the outline of an external document lists that project's
     /// files; a project without externals has no project rows.
-    /// <tyr-link type="verifies" target="62617420-e9b0-4808-8770-831024989675"/>
+    /// <tyr-link type="verifies" target="62617420-e9b0-4808-8770-831024989675"></tyr-link>
     /// </tyr-item>
     #[test]
     fn projects_in_the_tree() {

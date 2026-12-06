@@ -551,7 +551,7 @@ mod tests {
     /// Laying a diff out side by side: unchanged lines on both sides, removed lines
     /// beside the lines that replaced them, and long lines wrapped at blanks with their
     /// marked words kept.
-    /// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"/>
+    /// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rows_and_wrapping() {
@@ -610,8 +610,8 @@ mod tests {
     /// uncommitted changes have a rule of their own; every line of an item's diff
     /// stands behind a gutter under the item's line. The same kind of rule heads an item
     /// in `show`: key or short id, type, title and project.
-    /// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"/>
-    /// <tyr-link type="verifies" target="344b4723-eb7f-4fd5-9c60-fe31cca90fde"/>
+    /// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"></tyr-link>
+    /// <tyr-link type="verifies" target="344b4723-eb7f-4fd5-9c60-fe31cca90fde"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rule_and_gutter() {

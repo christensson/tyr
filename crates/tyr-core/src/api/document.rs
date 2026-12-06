@@ -391,8 +391,8 @@ mod tests {
     /// tag block and no `<tyr-doc>` left; its layout is the one its tag names, else the
     /// first whose paths match, else the built-in one. An item gives a layout its fields
     /// and its id, type, file and line.
-    /// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"/>
-    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
+    /// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"></tyr-link>
+    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
     /// </tyr-item>
     #[test]
     fn parts_and_layout() {
@@ -517,7 +517,7 @@ mod tests {
     /// An item's values as its layout places them: by place, a missing value left out, the
     /// short id in the margin only when nothing is there and the id is placed nowhere; a
     /// file's layout from its tag, else its paths, else the built-in one.
-    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
+    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
     /// </tyr-item>
     #[test]
     fn items_laid_out() {
@@ -576,7 +576,7 @@ mod tests {
     /// <tyr-item id="646fd365-64f4-4050-be93-f5b2ad55e772" type="unittest">
     /// The documents of a scope: each file with items once, in path order, with its count
     /// of items and of obsolete ones; files outside the scope are left out.
-    /// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"/>
+    /// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"></tyr-link>
     /// </tyr-item>
     #[test]
     fn documents_with_counts() {

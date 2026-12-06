@@ -133,8 +133,8 @@ mod tests {
     /// <tyr-item id="cadd9250-5138-442f-b4f0-c3333f9b69dd" type="unittest">
     /// Alerts are recognised in any case, with or without a title, and left out of the text
     /// the required words are counted in; other quotes and code blocks stay.
-    /// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"/>
-    /// <tyr-link type="verifies" target="6aa6b00d-7adb-4937-ba28-cf19c78fad6d"/>
+    /// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"></tyr-link>
+    /// <tyr-link type="verifies" target="6aa6b00d-7adb-4937-ba28-cf19c78fad6d"></tyr-link>
     /// </tyr-item>
     #[test]
     fn alerts() {

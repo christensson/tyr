@@ -887,7 +887,7 @@ mod tests {
 
     /// <tyr-item id="9af3b3df-937c-48d5-95c7-97d3b4b3fe1f" type="unittest">
     /// A Markdown item yields its attributes, fields, links, data and title.
-    /// <tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+    /// <tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"></tyr-link>
     /// </tyr-item>
     #[test]
     fn markdown_item_with_links_and_fields() {
@@ -924,8 +924,8 @@ Some text with <b>html</b> and a < b.
 
     /// <tyr-item id="6d74ff7b-3afe-4632-ac6a-08a5d98501a4" type="unittest">
     /// An item spread over comment lines parses with markers stripped.
-    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
-    /// <tyr-link type="verifies" target="9ef9e776-4cc3-4b73-87d0-95c702affe5d"/>
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"></tyr-link>
+    /// <tyr-link type="verifies" target="9ef9e776-4cc3-4b73-87d0-95c702affe5d"></tyr-link>
     /// </tyr-item>
     #[test]
     fn code_item_in_comments() {
@@ -939,7 +939,7 @@ Some text with <b>html</b> and a < b.
 
     /// <tyr-item id="308ecffc-15f9-4438-a032-827776e478cd" type="unittest">
     /// Generics, HTML and look-alike tags are left as text.
-    /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"/>
+    /// <tyr-link type="verifies" target="ce1360d8-608b-4da4-aa45-f3ea7863d740"></tyr-link>
     /// </tyr-item>
     #[test]
     fn java_generics_and_lookalikes() {
@@ -951,8 +951,8 @@ Some text with <b>html</b> and a < b.
 
     /// <tyr-item id="88431bc0-565f-4199-9c15-b95c7a1ce76d" type="unittest">
     /// Fenced, code-span and plain tags parse to the same item, and the style is told apart.
-    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
-    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn fenced_spans_and_hidden_tags_parse_alike() {
@@ -994,7 +994,7 @@ Some text with <b>html</b> and a < b.
 
     /// <tyr-item id="3d14ca37-ae95-44f4-bc09-83f5abd6532a" type="unittest">
     /// Structural errors are reported and scanning continues.
-    /// <tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"/>
+    /// <tyr-link type="verifies" target="7f58930a-86e1-466c-9f5f-d1e028bc3c37"></tyr-link>
     /// </tyr-item>
     #[test]
     fn errors() {
@@ -1020,7 +1020,7 @@ Some text with <b>html</b> and a < b.
 
     /// <tyr-item id="ac9e8b0d-4284-44ae-93f2-a9a457530ff8" type="unittest">
     /// Entities in attributes are decoded; a self-closing item is valid.
-    /// <tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"/>
+    /// <tyr-link type="verifies" target="8454cb39-8c77-495a-a5b4-a4a71848f773"></tyr-link>
     /// </tyr-item>
     #[test]
     fn entities_and_self_closing_item() {
@@ -1034,7 +1034,7 @@ Some text with <b>html</b> and a < b.
 
     /// <tyr-item id="2153ba9c-0c23-4f16-9404-e014cf210bd7" type="unittest">
     /// Attribute spans cover each attribute as written, across lines and quote styles.
-    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
+    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"></tyr-link>
     /// </tyr-item>
     #[test]
     fn attribute_spans() {
@@ -1058,7 +1058,7 @@ Some text with <b>html</b> and a < b.
     /// References parse in an item and outside items, self-closing or with text, and know
     /// their item and list; an unclosed reference, a stray closing tag, a list in a list and
     /// a list left open when its item ends are reported.
-    /// <tyr-link type="verifies" target="859d7fd0-797e-46b2-ba96-ea0868558036"/>
+    /// <tyr-link type="verifies" target="859d7fd0-797e-46b2-ba96-ea0868558036"></tyr-link>
     /// </tyr-item>
     #[test]
     fn references_and_lists() {

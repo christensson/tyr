@@ -227,7 +227,7 @@ mod tests {
     /// <tyr-item id="8281329b-36ef-46c7-b238-538c59e9696d" type="unittest">
     /// Scopes from paths relative to a directory: directories by whole components, files,
     /// globs, the root as the whole project; paths outside the project or missing fail.
-    /// <tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"/>
+    /// <tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"></tyr-link>
     /// </tyr-item>
     #[test]
     fn scopes() {
@@ -266,7 +266,7 @@ mod tests {
     /// With two bases (`-C DIR` and the starting directory): a path is taken under the
     /// first where it exists, else under the second; a pattern under the first where it
     /// falls inside the project; a path in neither names both.
-    /// <tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"/>
+    /// <tyr-link type="verifies" target="c1643eb7-8b15-46b6-ae18-ed1b2d884960"></tyr-link>
     /// </tyr-item>
     #[test]
     fn scopes_with_two_bases() {
@@ -311,7 +311,7 @@ mod tests {
     /// <tyr-item id="58d7dc5b-8862-4351-a318-2c951decde1e" type="unittest">
     /// A scope gives its directories and files to narrow a history search, and nothing
     /// for the whole project or when it holds a glob.
-    /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"/>
+    /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
     /// </tyr-item>
     #[test]
     fn literal_paths() {

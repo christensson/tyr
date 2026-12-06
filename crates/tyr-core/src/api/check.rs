@@ -36,7 +36,7 @@ pub struct CheckArgs {
     pub summary: bool,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, schemars::JsonSchema)]
 pub struct Fixed {
     pub file: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -56,6 +56,9 @@ pub struct Fixed {
     /// Tables whose text (their rows) was rewritten.
     #[serde(skip_serializing_if = "is_zero")]
     pub tables: usize,
+    /// Tags in documentation comments written paired instead of self-closing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub paired: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -201,6 +204,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     refs: 0,
                     queries: 0,
                     tables: 0,
+                    paired: 0,
                 });
             }
         }
@@ -229,6 +233,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     refs: 0,
                     queries: 0,
                     tables: 0,
+                    paired: 0,
                 }),
             }
         }
@@ -261,6 +266,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     refs: 0,
                     queries: 0,
                     tables: 0,
+                    paired: 0,
                 }),
             }
         }
@@ -290,6 +296,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     refs: n,
                     queries: 0,
                     tables: 0,
+                    paired: 0,
                 }),
             }
         }
@@ -319,6 +326,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     refs: 0,
                     queries: n,
                     tables: 0,
+                    paired: 0,
                 }),
             }
         }
@@ -347,10 +355,42 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     refs: 0,
                     queries: 0,
                     tables: n,
+                    paired: 0,
                 }),
             }
         }
         if rewrote {
+            ws.refresh()?;
+        }
+        // Self-closing tags in documentation comments, last: every other fix writes its
+        // own tags paired already.
+        let unpaired: std::collections::BTreeSet<String> = ws
+            .project()
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                d.code == crate::diagnostic::Code::SelfClosingTag && scope.contains(&d.file)
+            })
+            .map(|d| d.file.clone())
+            .collect();
+        let mut paired_any = false;
+        for rel in unpaired {
+            let path = ws.project().model.root.join(&rel);
+            let n = crate::edit::pair_tags(&ws.project().model, &path)?;
+            if n == 0 {
+                continue;
+            }
+            paired_any = true;
+            match fixed.iter_mut().find(|f| f.file == rel) {
+                Some(f) => f.paired = n,
+                None => fixed.push(Fixed {
+                    file: rel,
+                    paired: n,
+                    ..Fixed::default()
+                }),
+            }
+        }
+        if paired_any {
             ws.refresh()?;
         }
     }

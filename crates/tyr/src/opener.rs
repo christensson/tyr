@@ -66,7 +66,7 @@ mod tests {
     /// open, and rundll32 on Windows, with an address holding & passed whole as one
     /// argument; anything but an http or https address is refused; on Unix a real start
     /// through TYR_BROWSER receives the address.
-    /// <tyr-link type="verifies" target="480bbc5b-23ee-4337-b1c5-e227cfdec7ed"/>
+    /// <tyr-link type="verifies" target="480bbc5b-23ee-4337-b1c5-e227cfdec7ed"></tyr-link>
     /// </tyr-item>
     #[test]
     fn browser_command() {

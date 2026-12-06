@@ -121,10 +121,10 @@ fn file_types(m: &Model) -> Vec<(String, Arc<dyn Format>, String)> {
 /// <tyr-item id="78132af9-a07f-49ac-b4f8-ced40c76dd1b" type="unittest">
 /// Every format keeps views byte-aligned with the file (LF and CRLF), finds tags in comments
 /// and ignores tags in string literals; every format gives items a title.
-/// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"/>
-/// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"/>
-/// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"/>
-/// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
+/// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"></tyr-link>
+/// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"></tyr-link>
+/// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"></tyr-link>
+/// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"></tyr-link>
 /// </tyr-item>
 #[test]
 fn views_of_every_format() {
@@ -181,12 +181,12 @@ fn op(dir: &Path, name: &str, args: Value) -> crate::Result<Value> {
 /// markers, the file parses back, unlink after link restores it byte for byte, fields set,
 /// changed and removed again restore it too (a link in a field tag as plain title <url>),
 /// and CRLF is kept.
-/// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"/>
-/// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"/>
-/// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"/>
-/// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
-/// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"/>
-/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"/>
+/// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"></tyr-link>
+/// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"></tyr-link>
+/// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"></tyr-link>
+/// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"></tyr-link>
+/// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"></tyr-link>
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
 /// </tyr-item>
 #[test]
 fn edits_round_trip_in_every_format() {
@@ -213,10 +213,10 @@ fn edits_round_trip_in_every_format() {
 /// In Markdown, with `tags: fenced` and `tags: hidden`, create, create after, unlink and link
 /// round-trip with CRLF kept, write the tags in the model's style, and leave `check` clean;
 /// so do fields set as attributes and as nodes, changed and removed.
-/// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"/>
-/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"/>
-/// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
-/// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+/// <tyr-link type="verifies" target="837bb35a-9667-4396-a091-09dabd4e7527"></tyr-link>
+/// <tyr-link type="verifies" target="24deb66e-6331-467f-a6a2-a973afb88a1d"></tyr-link>
+/// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
+/// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"></tyr-link>
 /// </tyr-item>
 #[test]
 fn markdown_edits_round_trip_in_both_tag_styles() {
@@ -303,9 +303,9 @@ fn markdown_edits_round_trip_in_both_tag_styles() {
 /// a tag tyr writes past `line_width` is wrapped with the style's line prefix and reads back;
 /// `obsolete` and its undo give back the file byte for byte; a one-line tag written without
 /// the setting gets `long-tag`, and `check --fix` wraps it the way `create` does.
-/// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
-/// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
-/// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
+/// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"></tyr-link>
+/// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"></tyr-link>
+/// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"></tyr-link>
 /// </tyr-item>
 #[test]
 fn wrapped_tags_in_every_format() {

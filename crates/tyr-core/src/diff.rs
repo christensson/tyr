@@ -326,7 +326,7 @@ mod tests {
     /// A line diff in hunks with context and line numbers; changed words marked in
     /// replaced lines that resemble each other and not in unrelated ones; empty sides;
     /// whitespace-only and re-wrapped changes ignored on request.
-    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
     /// </tyr-item>
     #[test]
     fn line_hunks() {
@@ -402,7 +402,7 @@ mod tests {
     /// <tyr-item id="191a1b4d-5035-4e4a-8fef-37184b201e92" type="unittest">
     /// A word diff gives runs of kept, removed and added words; a text that was only
     /// wrapped differently is all kept, with the new text's line breaks.
-    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
     /// </tyr-item>
     #[test]
     fn word_runs() {

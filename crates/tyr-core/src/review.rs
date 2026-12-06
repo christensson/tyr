@@ -176,8 +176,8 @@ mod tests {
     /// or in a source comment), different after a change of text or of a counted field,
     /// the same after a change of status; another tool's longer fingerprint is compared by
     /// its first digits.
-    /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"/>
-    /// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
+    /// <tyr-link type="verifies" target="b01830d1-a2af-4fd3-b4f5-fc25fc4079eb"></tyr-link>
+    /// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn fingerprints() {
@@ -214,7 +214,7 @@ mod tests {
     /// A link of a reviewed type is current when its fingerprint matches its target (also
     /// by a longer one's first digits), suspect when it does not, unreviewed without one;
     /// a link of another type, or with a value that is no fingerprint, has no state.
-    /// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"/>
+    /// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn link_states() {

@@ -82,7 +82,7 @@ mod tests {
 
     /// <tyr-item id="2f4080ed-753c-4583-a9d3-2d64aed158ba" type="unittest">
     /// Templates render with the item context; types without one get the default.
-    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"/>
+    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn renders_template_and_default() {

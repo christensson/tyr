@@ -16,8 +16,9 @@ description: How to make a change in the tyr repository from plan to report — 
 - Items through tyr: `tyr create`, `tyr link`, `tyr set`; sw-reqs `refines` an STK.
 - Every new test has a `///` doc comment:
   `/// <tyr-item id="…" type="unittest">` (in `src`) or `"integrationtest"` (in `tests/`),
-  one sentence saying what it shows, `/// <tyr-link type="verifies" target="UUID"/>`,
-  `/// </tyr-item>`. Get a fresh id with `tyr create` or `uuidgen`.
+  one sentence saying what it shows,
+  `/// <tyr-link type="verifies" target="UUID"></tyr-link>` (paired in doc comments, or
+  check warns `self-closing-tag`), `/// </tyr-item>`. Get a fresh id with `tyr create` or `uuidgen`.
 - Changing a test's assertions: update its sentence too.
 - Where: TUI → `crates/tyr/src/tui/mod.rs` (`example()`, `screen(&app, w, h)`, `key()`);
   CLI → `crates/tyr/tests/cli.rs`; MCP → `crates/tyr/tests/mcp.rs` (`feature = "mcp"`).

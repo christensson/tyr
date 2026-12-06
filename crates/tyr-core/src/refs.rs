@@ -1795,7 +1795,7 @@ mod tests {
     /// <tyr-item id="69839314-c1bf-44b3-820e-ed06d53acdf0" type="unittest">
     /// Anchors are named as GitHub and GitLab name them, and repeated headings in a file are
     /// numbered; an item takes the anchor of its first heading.
-    /// <tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"/>
+    /// <tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"></tyr-link>
     /// </tyr-item>
     #[test]
     fn anchors() {
@@ -1832,7 +1832,7 @@ mod tests {
     /// comment) and as records (values aligned after the longest heading, wrapped there,
     /// `---` between records); headings from column names; a table counts in the
     /// fingerprint by its columns and children, not its rows, and titles leave it out.
-    /// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"/>
+    /// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"></tyr-link>
     /// </tyr-item>
     #[test]
     fn table_grids_and_records() {
@@ -1890,8 +1890,8 @@ mod tests {
     /// malformed ones refused with what they take; keys sort with numbers as numbers; a
     /// query counts in the fingerprint by its attributes, not its text; title text leaves
     /// out query tags.
-    /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"/>
-    /// <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"/>
+    /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
+    /// <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn query_attributes_and_text() {
@@ -1925,7 +1925,7 @@ mod tests {
     /// <tyr-item id="158e24bf-5290-49eb-bb6f-a942f5d15b90" type="unittest">
     /// A reference's attributes and text are left out of the text the fingerprint reads,
     /// self-closing or not, and titles are read without reference and list tags.
-    /// <tyr-link type="verifies" target="28f2a3ec-ce79-43b6-b5aa-28db3fde576d"/>
+    /// <tyr-link type="verifies" target="28f2a3ec-ce79-43b6-b5aa-28db3fde576d"></tyr-link>
     /// </tyr-item>
     #[test]
     fn text_without_references() {

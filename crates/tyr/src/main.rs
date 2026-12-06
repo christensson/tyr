@@ -1501,7 +1501,7 @@ mod tests {
     /// <tyr-item id="808d7e28-c7b4-4360-b069-ecbe7b41c0ef" type="unittest">
     /// Every command is under exactly one heading of the top-level help, and every summary
     /// is one line of at most 60 characters starting with a capital letter.
-    /// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"/>
+    /// <tyr-link type="verifies" target="2b561d14-1045-41c3-aadb-3d9b2f11f3ee"></tyr-link>
     /// </tyr-item>
     #[test]
     fn commands_grouped_and_short() {
@@ -1531,7 +1531,7 @@ mod tests {
     /// <tyr-item id="3b9e7f21-6c4d-4a8e-b5f2-9d1c0e7a6b38" type="unittest">
     /// Every argument of every operation has a flag or positional of the same name on its
     /// command (snake_case as kebab-case), apart from listed exceptions with their reason.
-    /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"/>
+    /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn arguments_have_the_same_names() {
@@ -1628,7 +1628,7 @@ mod tests {
 
     /// <tyr-item id="17576f1a-93af-4701-8e96-cdfd771fff44" type="unittest">
     /// Every operation of the core registry has a CLI subcommand.
-    /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"/>
+    /// <tyr-link type="verifies" target="0649049f-6c02-47b5-addd-a54162fe25dc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn every_operation_has_a_command() {
@@ -1658,7 +1658,7 @@ mod tests {
     /// <tyr-item id="ef634947-21c6-49ec-afbb-f0a76c8d2a4d" type="unittest">
     /// The command line is built and parsed within a 512 KB stack, half of what Windows gives
     /// a main thread, in the debug build the tests use, where frames are largest.
-    /// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"/>
+    /// <tyr-link type="verifies" target="338105a8-f20c-4afb-9622-298371feacdc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn command_line_fits_a_small_stack() {

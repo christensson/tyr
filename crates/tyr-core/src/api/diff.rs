@@ -715,8 +715,8 @@ mod tests {
     /// written differently with the same content; one commit, two revisions, the first
     /// commit and the working tree; one item, paths and the whole project; only some
     /// parts or fields; arguments that exclude each other.
-    /// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"/>
-    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"/>
+    /// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"></tyr-link>
+    /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
     /// </tyr-item>
     #[test]
     fn versions_of_items() {
@@ -1083,7 +1083,7 @@ mod tests {
     /// changed, the same as `diff` for that commit; limiting the comparison leaves out
     /// the commits that changed nothing compared and still finds as many as asked for;
     /// without diffs the log carries none.
-    /// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"/>
+    /// <tyr-link type="verifies" target="5dcfb12d-9802-40e9-833c-8d870dc318b7"></tyr-link>
     /// </tyr-item>
     #[test]
     fn log_with_diffs() {

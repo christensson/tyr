@@ -327,7 +327,7 @@ mod tests {
     /// The config file is found per platform: TYR_CONFIG first, then APPDATA on Windows,
     /// XDG_CONFIG_HOME or ~/.config on Linux and WSL, and on macOS an existing ~/.config file
     /// before ~/Library/Application Support.
-    /// <tyr-link type="verifies" target="f0b2bfdd-bac5-47d3-9524-81c57b778bdf"/>
+    /// <tyr-link type="verifies" target="f0b2bfdd-bac5-47d3-9524-81c57b778bdf"></tyr-link>
     /// </tyr-item>
     #[test]
     fn config_locations() {
@@ -367,7 +367,7 @@ mod tests {
     /// <tyr-item id="939bffa1-8305-492e-a3f9-76d30944d7a1" type="unittest">
     /// The config file parses a command as a string (split with quotes) or a list; comments
     /// only means defaults; unknown keys and empty commands are errors.
-    /// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"/>
+    /// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"></tyr-link>
     /// </tyr-item>
     #[test]
     fn config_parsing() {

@@ -202,6 +202,12 @@ block comment (`/*`, ` * …` lines, ` */`). A file type can set the style with 
 (`//`, `///`, `/*`, `/**`, `#`, …). Otherwise tyr uses the style of the items already in
 the file, and in a new file the language's first line comment.
 
+In a documentation comment (`///`, `//!`, `/**`, `/*!`) tyr writes tags without content
+paired, `<tyr-link …></tyr-link>`: rustdoc warns about a self-closing tag it does not know
+(`invalid_html_tags`). `tyr check` warns about a self-closing tag there
+(`self-closing-tag`) and `tyr check --fix` writes it paired. Doxygen shows tyr's tags as
+text.
+
 ### References in text
 
 A `<tyr-ref>` names another item in an item's text, or in a document's text outside items:

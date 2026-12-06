@@ -335,7 +335,7 @@ mod tests {
     /// A project's directory comes from the first source naming its id: an override, the
     /// nearest `tyr-projects.yml` above the project, the model's path, the user's file.
     /// Local files store relative paths. The directory must hold a model with that id.
-    /// <tyr-link type="verifies" target="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b"/>
+    /// <tyr-link type="verifies" target="f1f60819-8d63-4e7f-9f80-d5f1cdc0765b"></tyr-link>
     /// </tyr-item>
     #[test]
     fn location_precedence() {

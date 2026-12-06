@@ -959,7 +959,7 @@ mod tests {
     /// Layouts: an unknown item type, a field no type has for `"*"`, a bad glob and a name
     /// used twice are refused; the built-in id, type, file and line are accepted as fields
     /// are, and found in any place; paths pick the first matching layout.
-    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"/>
+    /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
     /// </tyr-item>
     #[test]
     fn layouts() {
@@ -1016,7 +1016,7 @@ mod tests {
     /// <tyr-item id="6b0f3e9a-2c5d-4a7e-9f1b-8d4c2e6a0f93" type="unittest">
     /// Link rules of one name that disagree on `review` are refused, naming the link; rules
     /// of one name that agree are accepted.
-    /// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"/>
+    /// <tyr-link type="verifies" target="3de47a3b-7f23-4153-80e3-4705e60047dc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rules_of_one_name_agree_on_review() {
@@ -1042,7 +1042,7 @@ mod tests {
     /// <tyr-item id="8e2d5c1a-4b7f-4d9e-a3c6-1f0b9e8d7a52" type="unittest">
     /// Model validation reports every problem in one run, and leaves out the errors that
     /// only say a broken item type is unknown.
-    /// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"/>
+    /// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn every_model_problem_at_once() {
@@ -1076,7 +1076,7 @@ vcs: svn
     /// The JSON Schema of the model file describes every key of every object, covers the
     /// keys the loader accepts (a key it lacks is refused by the loader too), and documents
     /// external item types and key numbering.
-    /// <tyr-link type="verifies" target="c8780942-eb32-4a32-92d7-b1e92b21a086"/>
+    /// <tyr-link type="verifies" target="c8780942-eb32-4a32-92d7-b1e92b21a086"></tyr-link>
     /// </tyr-item>
     #[test]
     fn file_schema_describes_every_key() {
@@ -1127,8 +1127,8 @@ vcs: svn
 
     /// <tyr-item id="dfaf4cdd-b44c-4628-8802-ba2d24261903" type="unittest">
     /// The starter model written by `tyr init` loads; `required_words` is validated.
-    /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"/>
-    /// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"/>
+    /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>
+    /// <tyr-link type="verifies" target="ef293417-dbed-49b5-9b27-48318f77792a"></tyr-link>
     /// </tyr-item>
     #[test]
     fn starter_model_is_valid() {
@@ -1149,7 +1149,7 @@ vcs: svn
 
     /// <tyr-item id="dff09428-2880-4a3f-97f8-db6be96bbef8" type="unittest">
     /// Built-in file types exist and a model entry overrides or extends them.
-    /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"/>
+    /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>
     /// </tyr-item>
     #[test]
     fn builtin_files_and_override() {
@@ -1168,7 +1168,7 @@ vcs: svn
     /// <tyr-item id="bda9e5db-0c83-4b5d-83ce-06d340d42550" type="unittest">
     /// A file type sets the comment style of new items with `comment:`; it must be one of
     /// the format's styles, and documents have none.
-    /// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"/>
+    /// <tyr-link type="verifies" target="77f37c01-2445-45ce-874b-d3bd59ce5253"></tyr-link>
     /// </tyr-item>
     #[test]
     fn comment_style_setting() {
@@ -1211,7 +1211,7 @@ vcs: svn
     /// `title:` takes titles from a regex or a field; the item type's setting wins over the
     /// file type's, a source that finds nothing falls back to the format, and mistakes are
     /// model errors.
-    /// <tyr-link type="verifies" target="b9200e18-02dc-49a5-954d-1a727beb29ca"/>
+    /// <tyr-link type="verifies" target="b9200e18-02dc-49a5-954d-1a727beb29ca"></tyr-link>
     /// </tyr-item>
     #[test]
     fn title_sources() {
@@ -1256,7 +1256,7 @@ vcs: svn
 
     /// <tyr-item id="f7192825-c3a5-4c55-9377-b523c3be7d7e" type="unittest">
     /// A model declares comment formats with `comments:`; mistakes are model errors.
-    /// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"/>
+    /// <tyr-link type="verifies" target="48fc231b-f20e-4fac-aa00-41744680c545"></tyr-link>
     /// </tyr-item>
     #[test]
     fn declared_comment_formats() {
@@ -1307,8 +1307,8 @@ vcs: svn
     /// <tyr-item id="0a77d69d-daf8-4794-9d80-1e93f0286c1c" type="unittest">
     /// Field values are parsed and validated per kind: ranges, enums, patterns, and links
     /// written as title <url>, [title](url) or the address alone, http and https only.
-    /// <tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"/>
-    /// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"/>
+    /// <tyr-link type="verifies" target="1d879d63-2d19-4476-a3d6-903c049c509f"></tyr-link>
+    /// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"></tyr-link>
     /// </tyr-item>
     #[test]
     fn field_kinds() {
@@ -1401,7 +1401,7 @@ items:
     /// Link rules name item types of a listed external project as targets, one type or
     /// any; a rule without targets allows only this project's types; an unlisted project
     /// and an external type as source are rejected.
-    /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"/>
+    /// <tyr-link type="verifies" target="41cd19df-ec94-4065-8f4c-f046727e0e6e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn link_rules_with_external_types() {
@@ -1454,7 +1454,7 @@ items:
     /// `id` and `externals`: read and shown; invalid or repeated ids, the project itself
     /// as an external, and externals without an own id are rejected; the starter model
     /// proposes the directory's name.
-    /// <tyr-link type="verifies" target="dc40fe3d-50aa-4978-bd26-0b6c7328ad53"/>
+    /// <tyr-link type="verifies" target="dc40fe3d-50aa-4978-bd26-0b6c7328ad53"></tyr-link>
     /// </tyr-item>
     #[test]
     fn project_id_and_externals() {
@@ -1534,8 +1534,8 @@ items:
 
     /// <tyr-item id="929dd6bd-9784-4357-8f76-1d6d16e60b3c" type="unittest">
     /// `line_width` on any file type: read, 0 for off, too small rejected, and shown.
-    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"/>
-    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+    /// <tyr-link type="verifies" target="81c935ff-cacb-4019-a063-b4d5159bfa36"></tyr-link>
+    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"></tyr-link>
     /// </tyr-item>
     #[test]
     fn line_width_setting() {
@@ -1556,7 +1556,7 @@ items:
     /// <tyr-item id="384fa3da-044a-446e-9bb0-baf82012a1e4" type="unittest">
     /// `anchors` on a Markdown file type: github by default, gitlab when set, shown, and
     /// refused on other file types or with another value.
-    /// <tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"/>
+    /// <tyr-link type="verifies" target="95aeaba3-f424-4501-b362-0b58be4696c7"></tyr-link>
     /// </tyr-item>
     #[test]
     fn anchors_setting() {
@@ -1587,7 +1587,7 @@ items:
     /// <tyr-item id="c7e1a9d3-4b6f-4e28-9a05-2d8f3b7c1e94" type="unittest">
     /// The model's JSON leaves out keys at their default and names the built-in file types
     /// no item type uses in `other_files` only; what is set stays.
-    /// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"/>
+    /// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"></tyr-link>
     /// </tyr-item>
     #[test]
     fn model_json_without_defaults() {
@@ -1627,8 +1627,8 @@ items:
 
     /// <tyr-item id="78b0a5e9-2ebd-469b-9ba6-0191fb0745af" type="unittest">
     /// The `tags` option of file types, and built-in overrides that inherit.
-    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"/>
-    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+    /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
+    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tag_styles() {
@@ -1655,7 +1655,7 @@ items:
 
     /// <tyr-item id="89555746-4495-497a-91bb-9d9bd4242567" type="unittest">
     /// Invalid models are rejected with a message naming the problem.
-    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"/>
+    /// <tyr-link type="verifies" target="d362e0fd-1fa4-4674-9b79-cce4851e5865"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rejects_bad_models() {
@@ -1680,7 +1680,7 @@ items:
 
     /// <tyr-item id="7549cb93-0053-4804-9244-c18b099abd8f" type="unittest">
     /// Link rules: allowed types, direction and link type inference.
-    /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"/>
+    /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>
     /// </tyr-item>
     #[test]
     fn link_rules() {
@@ -1700,8 +1700,8 @@ items:
     /// Multiple fields: only enum, pattern and string, not unique, no comma in an enum
     /// value; values read with any spacing, without duplicates, in the enum's order; `=`,
     /// `+=` and `-=` give the written value, refused on a single field.
-    /// <tyr-link type="verifies" target="cc795d23-362b-4ae5-963b-8ad5aa21415e"/>
-    /// <tyr-link type="verifies" target="7c2584fc-10f7-47f2-9ec7-5fe171caa675"/>
+    /// <tyr-link type="verifies" target="cc795d23-362b-4ae5-963b-8ad5aa21415e"></tyr-link>
+    /// <tyr-link type="verifies" target="7c2584fc-10f7-47f2-9ec7-5fe171caa675"></tyr-link>
     /// </tyr-item>
     #[test]
     fn multiple_fields() {

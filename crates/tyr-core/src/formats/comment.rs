@@ -631,7 +631,7 @@ mod tests {
 
     /// <tyr-item id="52696fb6-7fb0-4709-b8bf-3def929b9658" type="unittest">
     /// C++ comments are scanned; strings and raw strings are skipped.
-    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"></tyr-link>
     /// </tyr-item>
     #[test]
     fn cpp_comments_and_strings() {
@@ -649,7 +649,7 @@ mod tests {
 
     /// <tyr-item id="db17269e-cdf6-43f9-8e90-bb99f092dd9d" type="unittest">
     /// Python comments are scanned; strings are skipped.
-    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"></tyr-link>
     /// </tyr-item>
     #[test]
     fn py_comments_and_strings() {
@@ -661,7 +661,7 @@ mod tests {
 
     /// <tyr-item id="82403d8e-b6d0-4f34-b7a6-a5760d9fe2a9" type="unittest">
     /// Rust lifetimes, char literals, raw strings and nested block comments.
-    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rust_lifetimes_raw_strings_nesting() {
@@ -676,7 +676,7 @@ mod tests {
 
     /// <tyr-item id="060efbd5-e83c-488b-8636-262321e09a45" type="unittest">
     /// JavaScript template literals are skipped.
-    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"></tyr-link>
     /// </tyr-item>
     #[test]
     fn js_template_literal() {
@@ -686,8 +686,8 @@ mod tests {
 
     /// <tyr-item id="d6318afe-96e9-4808-b3c8-0ff73d0891f6" type="unittest">
     /// Tags in code spans inside Rust doc comments are not items.
-    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"/>
-    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"/>
+    /// <tyr-link type="verifies" target="ad0bc157-46fd-45e4-8864-f08fc43fec0e"></tyr-link>
+    /// <tyr-link type="verifies" target="7335ed05-2433-4fea-b261-212490165526"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rust_doc_comment_code_spans_ignored() {
@@ -704,7 +704,7 @@ mod tests {
 
     /// <tyr-item id="6cc5b979-4b74-4d05-82ef-fc7dd008dbcd" type="unittest">
     /// The new built-in languages: their comments are read and their string forms skipped.
-    /// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"/>
+    /// <tyr-link type="verifies" target="987ccdba-1c4d-4dc8-a183-51b9bbe9833f"></tyr-link>
     /// </tyr-item>
     #[test]
     fn more_languages() {

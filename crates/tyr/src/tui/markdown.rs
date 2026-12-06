@@ -1068,7 +1068,7 @@ mod tests {
     /// <tyr-item id="2de5bdc5-4388-4d11-96ec-202d128e0d64" type="unittest">
     /// Markdown renders headings, emphasis, code, links, lists with hanging indents,
     /// quotes, tables and rules, wrapped to the width.
-    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"/>
+    /// <tyr-link type="verifies" target="316ed5a8-9c86-4e6d-8923-04d8c6fc95b8"></tyr-link>
     /// </tyr-item>
     #[test]
     fn renders_markdown() {
@@ -1148,7 +1148,7 @@ mod tests {
     /// <tyr-item id="a277fcf4-cbdb-405b-9398-8bdf2535b7be" type="unittest">
     /// Alerts: each type in its colour, in any case, with a GitLab title, the body rendered
     /// as Markdown (a list) and not italic, beside a bar; an unknown type stays a quote.
-    /// <tyr-link type="verifies" target="6aa6b00d-7adb-4937-ba28-cf19c78fad6d"/>
+    /// <tyr-link type="verifies" target="6aa6b00d-7adb-4937-ba28-cf19c78fad6d"></tyr-link>
     /// </tyr-item>
     #[test]
     fn renders_alerts() {
@@ -1196,7 +1196,7 @@ mod tests {
     /// continuation lines and Markdown) listed at the end under a rule; a reference without
     /// a definition stays as written, a definition without a reference is still listed,
     /// and a definition inside a code block is code.
-    /// <tyr-link type="verifies" target="18136c26-7321-408c-929d-56444739123f"/>
+    /// <tyr-link type="verifies" target="18136c26-7321-408c-929d-56444739123f"></tyr-link>
     /// </tyr-item>
     #[test]
     fn renders_footnotes() {
@@ -1233,7 +1233,7 @@ mod tests {
     /// Bare web addresses are links, without trailing punctuation or an unbalanced
     /// parenthesis, also in emphasis; `www.` opens with `http://`; addresses in code, in
     /// the middle of a word or without a name stay text.
-    /// <tyr-link type="verifies" target="bbd3e950-da7a-4ddb-b17c-029215dbca32"/>
+    /// <tyr-link type="verifies" target="bbd3e950-da7a-4ddb-b17c-029215dbca32"></tyr-link>
     /// </tyr-item>
     #[test]
     fn bare_web_addresses() {
@@ -1270,7 +1270,7 @@ mod tests {
     /// Math is shown as its source without delimiters, in code colour and italic, by the
     /// dollar rules that keep prices text; `$$` and ```math blocks, and Mermaid and
     /// PlantUML diagrams, are code blocks labelled as source.
-    /// <tyr-link type="verifies" target="888cb8d6-80bd-45eb-ac2d-1073be2d751d"/>
+    /// <tyr-link type="verifies" target="888cb8d6-80bd-45eb-ac2d-1073be2d751d"></tyr-link>
     /// </tyr-item>
     #[test]
     fn math_and_diagrams() {

@@ -16,6 +16,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `unterminated-item` | An item has no closing tag. |
 | `text-in-tag-block` | An `xml tyr` block in Markdown holds text that is not a tyr tag. It still counts as item text, but rendered Markdown shows it as code; move it out of the block. |
 | `long-tag` | An opening tag has a line longer than its file type's `line_width`; `tyr check --fix` puts each attribute after id and type on a line of its own. |
+| `self-closing-tag` | A tyr tag in a documentation comment (`///`, `//!`, `/**`, `/*!`) is self-closing, which documentation tools warn about (rustdoc: `invalid_html_tags`, an unknown HTML tag); `tyr check --fix` writes it paired, `&lt;tyr-link …>&lt;/tyr-link>`. |
 | `misplaced-doc-tag` | A &lt;tyr-doc> is inside an item, written twice in a document, not self-closing, or has an attribute other than layout. |
 | `unknown-layout` | A &lt;tyr-doc> names a layout that the model does not define under `layouts`. |
 | `tag-style` | An item in Markdown is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it. |

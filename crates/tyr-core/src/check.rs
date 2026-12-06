@@ -962,7 +962,7 @@ mod tests {
     /// A `warn` coverage rule reports missing links as warnings with the usual code, its
     /// coverage keeps the severity, a `true` rule still gives errors, and a value other than
     /// true, false or warn is a model error.
-    /// <tyr-link type="verifies" target="a8fc3bda-3070-4e27-aadd-4c12ba1e0073"/>
+    /// <tyr-link type="verifies" target="a8fc3bda-3070-4e27-aadd-4c12ba1e0073"></tyr-link>
     /// </tyr-item>
     #[test]
     fn coverage_that_warns() {
@@ -1013,7 +1013,7 @@ mod tests {
     /// A requirement counts a link of its name under any rule of that name, and a link of
     /// any name in its `any_of`; the diagnostic names every counted link, the model reads
     /// back as written, and an `any_of` name that is not a link name is a model error.
-    /// <tyr-link type="verifies" target="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc"/>
+    /// <tyr-link type="verifies" target="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc"></tyr-link>
     /// </tyr-item>
     #[test]
     fn coverage_by_link_name_with_alternatives() {
@@ -1114,8 +1114,8 @@ mod tests {
     /// <tyr-item id="537554dc-d9d5-41c6-b2c1-ce7682530734" type="unittest">
     /// With `tags: fenced`, code-span and mixed items get `tag-style`; text in an `xml tyr`
     /// block that is not a tag gets `text-in-tag-block`; fenced items get neither.
-    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"/>
-    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"/>
+    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
+    /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn tag_style_and_text_in_tag_block() {
@@ -1167,8 +1167,8 @@ Fenced.
     /// `long-tag` for an opening tag past `line_width`, not for one within it, not for one
     /// with only id and type, and not without the setting; a hand-wrapped tag in the wrong
     /// style still gets `tag-style`.
-    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"/>
-    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"/>
+    /// <tyr-link type="verifies" target="88b5b780-e7e1-4b82-87aa-5d69ef1bee14"></tyr-link>
+    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
     /// </tyr-item>
     #[test]
     fn long_tags() {

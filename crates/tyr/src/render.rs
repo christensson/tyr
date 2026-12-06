@@ -372,6 +372,14 @@ impl Text for CheckResult {
                     plural(f.tables)
                 ));
             }
+            if f.paired > 0 {
+                out.push_str(&format!(
+                    "{}: paired {} self-closing tag{} in documentation comments\n",
+                    f.file,
+                    f.paired,
+                    plural(f.paired)
+                ));
+            }
         }
         for d in self.diagnostics.iter().flatten() {
             let sev = match d.severity {
@@ -1581,7 +1589,7 @@ mod tests {
     /// Rendered text: emphasis becomes terminal styles and a link a clickable OSC 8
     /// hyperlink around its underlined label, also when wrapped over two lines; without
     /// styles the same text and layout remain, with no escape codes.
-    /// <tyr-link type="verifies" target="851253dd-d6a6-413a-9a1a-32f72f81719b"/>
+    /// <tyr-link type="verifies" target="851253dd-d6a6-413a-9a1a-32f72f81719b"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rendered_text_and_links() {

@@ -303,7 +303,7 @@ mod tests {
 
     /// <tyr-item id="0a5a63a8-6a3b-4c39-9c0e-5b8a1f6d2e41" type="unittest">
     /// Compared by words, a paragraph only wrapped or spaced differently is unchanged.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rewrapped_is_unchanged() {
@@ -315,7 +315,7 @@ mod tests {
     /// <tyr-item id="5d0f2c7e-8b14-4a9e-a3f1-6c2e9b7d4a10" type="unittest">
     /// Compared by words side by side: one changed paragraph, each side with its own line
     /// breaks and only the changed word marked, however the paragraph was re-wrapped.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn side_by_side_keeps_each_version_lines() {
@@ -341,7 +341,7 @@ mod tests {
     /// <tyr-item id="9e3b71d4-2f6a-4c85-b0d9-1a7e4c3f8b52" type="unittest">
     /// Compared by words inline: one running text, the removed words struck through in
     /// red, the added ones green, the kept words as they are.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn inline_is_one_running_text() {
@@ -373,7 +373,7 @@ mod tests {
 
     /// <tyr-item id="c47e2a90-3d5b-4f1e-8a6c-2b9d0e7f5a33" type="unittest">
     /// Compared by words rendered: a list item keeps its bullet and its bold, merged too.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn rendered_keeps_markdown() {
@@ -398,7 +398,7 @@ mod tests {
     /// Compared by words as written: each list item and heading is a paragraph of its own,
     /// so the item that changed is the one marked; removed words that ended a paragraph are
     /// set apart from the added ones.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn plain_items_and_paragraph_ends() {
@@ -425,7 +425,7 @@ mod tests {
     /// <tyr-item id="e81d5b26-7c49-4a03-9f2e-4d6b8a1c0e74" type="unittest">
     /// Compared by words, a paragraph added between two others is one added row, and the
     /// others are shown around it.
-    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"/>
+    /// <tyr-link type="verifies" target="3572b5d0-e9e7-4f7f-b226-98bb95250f08"></tyr-link>
     /// </tyr-item>
     #[test]
     fn added_paragraph() {

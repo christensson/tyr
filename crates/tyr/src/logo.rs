@@ -87,7 +87,7 @@ mod tests {
     /// The logo is three lines in both forms: the rune with its arms meeting the top of
     /// the stem, the name with the version beside it and the tagline below, coloured, with
     /// only ASCII in the plain form; the locale decides which form is used.
-    /// <tyr-link type="verifies" target="f07d5a75-15d9-4744-bfb8-86a2c3bcac42"/>
+    /// <tyr-link type="verifies" target="f07d5a75-15d9-4744-bfb8-86a2c3bcac42"></tyr-link>
     /// </tyr-item>
     #[test]
     fn logo_forms() {

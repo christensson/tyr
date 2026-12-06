@@ -71,6 +71,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   normalised the same way (`refs::compared`), so that `--fix` converges even for a value
   starting with `>`. A value written into a comment that holds `<tyr-` is escaped
   (`&lt;tyr-`): it would be parsed as a tag. Emptied children become self-closing.
+- In documentation comments (`///`, `/**`) empty tags are paired (`<tyr-link …></tyr-link>`):
+  `Doc::save` pairs the ones an edit wrote and keeps the user's bytes; a writer that skips
+  `Doc::save` must call `paired_in_doc_comments`. A read-back counting diagnostics leaves
+  out `self-closing-tag`. A table there gets a `text` fence (`RefList::fenced`).
 - Name an item with `graph::key_or_short` or `refs::name` (key, else short id), not
   `item_key(..).unwrap_or(..)` by hand.
 - Prefer the Edit tool: `perl s|…|` with `\|` corrupted files, and `cargo fmt` reflows

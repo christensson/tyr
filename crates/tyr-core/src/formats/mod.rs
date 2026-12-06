@@ -333,7 +333,7 @@ mod tests {
 
     /// <tyr-item id="dde71f40-c001-4b19-98ef-d124e93fc1eb" type="unittest">
     /// Item data from comments is dedented with blank lines collapsed.
-    /// <tyr-link type="verifies" target="9ef9e776-4cc3-4b73-87d0-95c702affe5d"/>
+    /// <tyr-link type="verifies" target="9ef9e776-4cc3-4b73-87d0-95c702affe5d"></tyr-link>
     /// </tyr-item>
     #[test]
     fn clean_block_dedents() {
@@ -342,7 +342,7 @@ mod tests {
 
     /// <tyr-item id="4069117b-b16f-4030-9b0f-50b149ea88e1" type="unittest">
     /// Views keep byte offsets with CRLF line endings and multibyte text.
-    /// <tyr-link type="verifies" target="31d12a9c-2409-44c7-90c2-3c47a4949c24"/>
+    /// <tyr-link type="verifies" target="31d12a9c-2409-44c7-90c2-3c47a4949c24"></tyr-link>
     /// </tyr-item>
     #[test]
     fn crlf_and_multibyte() {
@@ -354,7 +354,7 @@ mod tests {
 
     /// <tyr-item id="bf751eae-756e-432e-a704-ea0348cfa351" type="unittest">
     /// Formats are found by name and alias in one registry with unique names.
-    /// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"/>
+    /// <tyr-link type="verifies" target="0781995f-0aa2-4c75-9b0b-b27dac824628"></tyr-link>
     /// </tyr-item>
     #[test]
     fn aliases() {
@@ -374,7 +374,7 @@ mod tests {
     /// Markdown and comment items take their first heading as title (ATX or setext, not in a
     /// code fence), else their first line; emphasis and link syntax are removed, code spans
     /// kept.
-    /// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"/>
+    /// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn titles() {
