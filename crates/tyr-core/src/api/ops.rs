@@ -12,11 +12,13 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::check::{CheckArgs, CheckResult};
+use super::coverage::{CoverageArgs, CoverageResult};
 use super::create::{CreateArgs, CreateOutput};
 use super::delete::{DeleteArgs, DeleteResult};
 use super::diff::{DiffArgs, DiffResult};
 use super::document::{DocArgs, DocResult, EditDocArgs, EditDocResult};
 use super::history::{ImpactArgs, ImpactResult, LogArgs, LogResult};
+use super::info::{InfoArgs, InfoResult};
 use super::init::{InitArgs, InitResult};
 use super::link::{LinkArgs, LinkResult};
 use super::list::{ListArgs, ListResult, ShowArgs, ShowResult, TraceArgs, TraceResult};
@@ -25,7 +27,6 @@ use super::projects::{ProjectsArgs, ProjectsResult};
 use super::reference::{RefArgs, RefResult};
 use super::review::{ReviewArgs, ReviewResult};
 use super::set::{SetArgs, SetResult};
-use super::stats::{StatsArgs, StatsResult};
 use super::{API_VERSION, Access, Workspace};
 use crate::resolver::Locations;
 use crate::{Context, ErrorKind, Result, bail};
@@ -146,7 +147,8 @@ pub enum Output {
     EditModel(super::edit_model::EditModelResult),
     Model { json: Value, text: String },
     Check(CheckResult),
-    Stats(StatsResult),
+    Info(InfoResult),
+    Coverage(CoverageResult),
     Projects(ProjectsResult),
     List(ListResult),
     Show(ShowResult),
@@ -174,7 +176,8 @@ impl Output {
             Output::EditModel(r) => j(r),
             Output::Model { json, .. } => json.clone(),
             Output::Check(r) => j(r),
-            Output::Stats(r) => j(r),
+            Output::Info(r) => j(r),
+            Output::Coverage(r) => j(r),
             Output::Projects(r) => j(r),
             Output::List(r) => j(r),
             Output::Show(r) => j(r),
@@ -227,7 +230,7 @@ fn args<T: DeserializeOwned>(v: Value) -> Result<T> {
 
 /// All operations, in a stable order.
 pub fn operations() -> Vec<Operation> {
-    use super::{check, create, history, link, list, obsolete, projects, review, stats};
+    use super::{check, coverage, create, history, info, link, list, obsolete, projects, review};
     vec![
         Operation {
             name: "init",
@@ -299,13 +302,22 @@ pub fn operations() -> Vec<Operation> {
             }),
         },
         Operation {
-            name: "stats",
-            title: "Statistics",
-            description: "Item and link counts per type, references when there are any (in items and outside them, stale, dangling, items referred to, lists, queries with the stale and invalid ones, documents without items), coverage of required links with the uncovered items (uncovered: false gives the numbers only), and how long loading the project took (per phase, with bytes scanned).",
+            name: "info",
+            title: "Project information",
+            description: "What the project holds, at a glance: its id, root, model file and version control; the check's result in numbers; documents per file type, with items and with only references, lists or tables; items and links per type; suspect and unreviewed links (when the model reviews links); references, lists, tables and queries with the stale and invalid ones; external projects with their items and the links and references written here into them; each coverage rule in numbers (`coverage` lists the items without the link); and how long loading the project took.",
             kind: Kind::Read,
-            args_schema: schema::<StatsArgs>,
-            result_schema: schema::<StatsResult>,
-            run: Runner::Project(|ws, a| Ok(Output::Stats(stats::run(ws, &args(a)?)?))),
+            args_schema: schema::<InfoArgs>,
+            result_schema: schema::<InfoResult>,
+            run: Runner::Project(|ws, a| Ok(Output::Info(info::run(ws, &args(a)?)?))),
+        },
+        Operation {
+            name: "coverage",
+            title: "Coverage",
+            description: "How far each required-link rule (`require_incoming`, `require_outgoing`) is met: covered and total items per rule, then the items without the link. `summary` gives the numbers only; `rules` keeps the rules of those link names, `types` the items of those types and the rules they are subject to, `paths` the items in those files.",
+            kind: Kind::Read,
+            args_schema: schema::<CoverageArgs>,
+            result_schema: schema::<CoverageResult>,
+            run: Runner::Project(|ws, a| Ok(Output::Coverage(coverage::run(ws, &args(a)?)?))),
         },
         Operation {
             name: "projects",
@@ -441,7 +453,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "obsolete",
             title: "Mark obsolete",
-            description: "Retire an item without deleting it (`obsolete=\"true\"` on its tag), or make it active again with `undo`. Obsolete items keep their id, key and links, are left out of list, trace, stats and coverage by default, and are still checked. Returns the active items that still link to it.",
+            description: "Retire an item without deleting it (`obsolete=\"true\"` on its tag), or make it active again with `undo`. Obsolete items keep their id, key and links, are left out of list, trace, info and coverage by default, and are still checked. Returns the active items that still link to it.",
             kind: Kind::Write,
             args_schema: schema::<ObsoleteArgs>,
             result_schema: schema::<ObsoleteResult>,

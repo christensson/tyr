@@ -1,5 +1,5 @@
 # tyr's own requirements model: stakeholder requirements are refined into software
-# requirements, which unit and integration tests verify. See reqs/ and `tyr stats`.
+# requirements, which unit and integration tests verify. See reqs/, `tyr info` and `tyr coverage`.
 name: tyr
 version: 1
 id: tyr/tyr-product

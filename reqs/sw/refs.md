@@ -90,7 +90,7 @@ tyr shall track a file that holds references, lists or a `<tyr-doc>` tag as a do
 
 ### Reference counts
 
-tyr stats shall count, when a project has references or lists, the references (in items and outside items), how many are stale and how many dangling as tyr check reports them, the items they refer to, the lists, and the documents with references or lists but no item, within the paths given; with no reference and no list it shall show no such counts.
+`tyr info` shall count, when a project has references or lists, the references (in items and outside items), how many are stale and how many dangling as tyr check reports them, the items they refer to, the lists, and the documents with references or lists but no item, within the paths given; with no reference and no list it shall show no such counts.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-7</tyr-field>
@@ -174,7 +174,7 @@ A `<tyr-query q="CEL"/>` inside a `<tyr-list>` shall add to the list the items i
 
 ### Query text
 
-The text between a query's tags shall be tyr's: `tyr check --fix` shall write the items it finds one per line, `- ` and the item as a reference in that file reads it (a Markdown link in a Markdown file, with blank lines around them so that they render as a list; in a source comment each line with the comment's prefix), and the rest of the file shall keep every byte. `tyr check` shall warn when the text is not what the query finds (`stale-query`) and report a query that fails as an error (`invalid-query`). With `write_results: false` in the model, or on the file type (which wins), the text shall stay empty. A query in a table shall hold no text: the table shows its items. The text shall not count in an item's review fingerprint, but the query shall. `tyr stats` shall count queries and the stale and invalid ones.
+The text between a query's tags shall be tyr's: `tyr check --fix` shall write the items it finds one per line, `- ` and the item as a reference in that file reads it (a Markdown link in a Markdown file, with blank lines around them so that they render as a list; in a source comment each line with the comment's prefix), and the rest of the file shall keep every byte. `tyr check` shall warn when the text is not what the query finds (`stale-query`) and report a query that fails as an error (`invalid-query`). With `write_results: false` in the model, or on the file type (which wins), the text shall stay empty. A query in a table shall hold no text: the table shows its items. The text shall not count in an item's review fingerprint, but the query shall. `tyr info` shall count queries and the stale and invalid ones.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-13</tyr-field>
@@ -216,7 +216,7 @@ A `<tyr-table columns="key, title, status">` in a Markdown file or a source comm
 
 ### Table text
 
-The text after a table's last child shall be tyr's: `tyr check --fix` shall write its rows, and the rest of the file shall keep every byte. In a Markdown file the rows shall be a pipe table between blank lines, the `key` column a link to each item. In a source comment they shall be ASCII only: a heading row, a row of dashes and a row per item, columns two spaces apart, when that fits the file type's `line_width` (100 when it has none); else one record per item, `Heading: value` lines with the values aligned after the longest heading and wrapped there, `---` between records; a tag in a value shall be written as text (`&lt;tyr-`). `tyr check --fix` shall replace all text after the last child, and a table in an `xml tyr` block shall not be written. `tyr check` shall warn when the text is not the rows (`stale-table`); with `write_results` false for the file it shall stay empty. The text shall not count in an item's review fingerprint, but the columns and children shall. `tyr stats` shall count tables and the stale ones.
+The text after a table's last child shall be tyr's: `tyr check --fix` shall write its rows, and the rest of the file shall keep every byte. In a Markdown file the rows shall be a pipe table between blank lines, the `key` column a link to each item. In a source comment they shall be ASCII only: a heading row, a row of dashes and a row per item, columns two spaces apart, when that fits the file type's `line_width` (100 when it has none); else one record per item, `Heading: value` lines with the values aligned after the longest heading and wrapped there, `---` between records; a tag in a value shall be written as text (`&lt;tyr-`). `tyr check --fix` shall replace all text after the last child, and a table in an `xml tyr` block shall not be written. `tyr check` shall warn when the text is not the rows (`stale-table`); with `write_results` false for the file it shall stay empty. The text shall not count in an item's review fingerprint, but the columns and children shall. `tyr info` shall count tables and the stale ones.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-16</tyr-field>

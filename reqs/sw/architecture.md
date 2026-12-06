@@ -90,7 +90,7 @@ Every operation result shall be a JSON object, identical from the CLI's `--forma
 
 ### Operations limited to paths
 
-The `list`, `stats` and `check` operations shall accept `paths`: files, directories (everything below them, matched by whole path components) or globs (`*` within a directory, `**` across), relative to the workspace's directory (the user's current directory for the CLI, the project root for MCP) or absolute. They shall then report only items, counts, coverage subjects and diagnostics in those files, while reading the whole project so that links across the boundary resolve and count; `check` with `fix` shall change only files in scope. A path outside the project shall fail with `invalid-input`, a missing one with `not-found`; results shall name the scope.
+The `list`, `info`, `coverage` and `check` operations shall accept `paths`: files, directories (everything below them, matched by whole path components) or globs (`*` within a directory, `**` across), relative to the workspace's directory (the user's current directory for the CLI, the project root for MCP) or absolute. They shall then report only items, counts, coverage subjects and diagnostics in those files, while reading the whole project so that links across the boundary resolve and count; `check` with `fix` shall change only files in scope. A path outside the project shall fail with `invalid-input`, a missing one with `not-found`; results shall name the scope.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-7</tyr-field>

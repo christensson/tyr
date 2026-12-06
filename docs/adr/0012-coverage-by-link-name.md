@@ -12,7 +12,7 @@ that matched that rule's own `from` and `to` counted. Two findings from the trac
   such as `satisfies` from system to stakeholder requirements and from notes to stakeholder
   requirements, and sets `require_incoming` on one of them. A stakeholder requirement that a
   note satisfies was still reported as uncovered. Session A rewrote its model because of
-  this, and could not tell from `tyr stats` why its numbers were wrong.
+  this, and could not tell from `tyr stats` (now `tyr coverage`) why its numbers were wrong.
 - **Either of two relations.** A system requirement must trace to a need, either a
   stakeholder requirement it `satisfies` or a regulation it `complies_with`. No rule could
   say so: requiring both is wrong, and requiring neither leaves the gap unmeasured.
@@ -39,13 +39,13 @@ that matched that rule's own `from` and `to` counted. Two findings from the trac
   (the default, as `true`) or `warn`.
 - The model, as `tyr model` prints it, keeps the written form: a requirement with
   alternatives reads back as the object.
-- Diagnostics and `tyr stats` name every counted link: "no outgoing satisfies or
+- Diagnostics and `tyr coverage` name every counted link: "no outgoing satisfies or
   complies_with link".
 
 ## Alternatives considered
 
 - **A requirement on the item type** (`items: - name: sys, require_outgoing: [...]`). It
-  reads well, but it is a second place for coverage, and the severity, the stats rows and
+  reads well, but it is a second place for coverage, and the severity, the coverage rows and
   the external-project rules of ADR 0009 and 0011 would all need to be built twice.
 - **Keeping coverage per rule** and documenting it. The trials show that assistants and
   people both expect the name to count, and the rule-only behaviour cannot express "either".
@@ -54,4 +54,4 @@ that matched that rule's own `from` and `to` counted. Two findings from the trac
 
 - A project whose model splits a name over several rules may see fewer uncovered items
   than before; none can appear that were not reported before.
-- `tyr stats` rows show the alternatives with the link name, so a reader sees what counts.
+- `tyr coverage` rows show the alternatives with the link name, so a reader sees what counts.

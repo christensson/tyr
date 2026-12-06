@@ -23,8 +23,8 @@ mod tui;
 
 use crate::cli::{
     CheckCli, Cli, ColorArg, Command, CompletionsCli, ConfigCli, DeleteCli, DiffStyle, DocCli,
-    EditCli, Format, ImpactCli, InitCli, LinkCli, LogCli, McpCli, ModelCli, ObsoleteCli,
-    ProjectsCli, RefCli, ReviewCli, SchemaCli, SetCli, ShowCli, StatsCli, TuiCli, UnlinkCli,
+    EditCli, Format, ImpactCli, InfoCli, InitCli, LinkCli, LogCli, McpCli, ModelCli, ObsoleteCli,
+    ProjectsCli, RefCli, ReviewCli, SchemaCli, SetCli, ShowCli, TuiCli, UnlinkCli,
 };
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
@@ -960,16 +960,20 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             };
             emit(f, &r, |s| if tree { r.tree_text(s) } else { r.text(s) })?;
         }
-        Command::Stats(StatsCli {
-            paths,
-            no_uncovered,
-        }) => {
+        Command::Info(InfoCli { paths }) => {
             query_hint(ws, &paths)?;
-            let r = stats::run(
+            let r = info::run(ws, &info::InfoArgs { paths })?;
+            emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Coverage(a) => {
+            query_hint(ws, &a.paths)?;
+            let r = coverage::run(
                 ws,
-                &stats::StatsArgs {
-                    paths,
-                    uncovered: !no_uncovered,
+                &coverage::CoverageArgs {
+                    paths: a.paths,
+                    rules: a.rule,
+                    types: a.types,
+                    summary: a.summary,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;

@@ -32,12 +32,26 @@
 <tyr-item id="164b5713-a9c1-40d3-a3e1-5405c81ffa03" type="sw-req" status="implemented">
 ```
 
-### Coverage statistics
+### Coverage
 
-`tyr stats` shall report item and link counts per type and, for every required-link rule, the share of items that satisfy it and the items that do not.
+`tyr coverage` (alias `tyr cov`, MCP `coverage`) shall report, for every required-link rule, how many of its items satisfy it out of how many, as a share, and then the items that do not, ending with a line that says how many rules there are and how many items lack their link. `--summary` shall leave the items out; `--rule LINKTYPE` (repeatable) shall keep the rules of those link names and those whose `any_of` lists one, refusing a name the model does not define; `--type` shall keep the items of those types and the rules they are subject to; PATHs the items in those files. Its exit status shall be 0 whatever the coverage, `tyr check` being the gate.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-3</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="eea2e843-2d28-4208-836c-5250d4fcc6df" type="sw-req" status="implemented">
+```
+
+### Project information
+
+`tyr info` (MCP `info`) shall show what the project holds: its id, root, model file and version control; the check's result as counts of errors and warnings, as `tyr check` reports them for the same paths; the documents, per file type, with items and with only references, lists or tables, and the files scanned; items and links per type, obsolete items apart; suspect and unreviewed links when the model reviews a link type; references, lists, tables and queries (SW-TREF-7); each external project with its items, or that it is unavailable, and the links and references written here into it; each coverage rule in numbers, pointing to `tyr coverage` for the items; and the load time (SW-CHECK-6). PATHs shall limit it as `tyr list`. The command was called `tyr stats`; that name shall be gone.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-13</tyr-field>
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
@@ -77,7 +91,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 
 ### Load time in statistics
 
-`tyr stats` shall report how long loading the project took, in total and per phase (finding and validating the model, scanning files and parsing items, building the link graph), with the number of files and bytes scanned, as text and as `timing` in JSON.
+`tyr info` shall report how long loading the project took, in total and per phase (finding and validating the model, scanning files and parsing items, building the link graph), with the number of files and bytes scanned, as text and as `timing` in JSON.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-6</tyr-field>
@@ -136,7 +150,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 
 ### Check and coverage in brief
 
-`check` with `summary` (`tyr check --summary`) shall give the diagnostics as counts per code, severity and, for a missing link, the link rule it reports, errors first and then by count, each with its first three diagnostics and the keys of all its items, in place of the full list, which is then left out, with the same totals and exit status. `stats` with `uncovered: false` (`tyr stats --no-uncovered`) shall give each rule's coverage as numbers without listing the uncovered items.
+`check` with `summary` (`tyr check --summary`) shall give the diagnostics as counts per code, severity and, for a missing link, the link rule it reports, errors first and then by count, each with its first three diagnostics and the keys of all its items, in place of the full list, which is then left out, with the same totals and exit status. `coverage` with `summary` (`tyr coverage --summary`) shall give each rule's coverage as numbers without listing the uncovered items.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-10</tyr-field>

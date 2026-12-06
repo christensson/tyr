@@ -137,7 +137,7 @@ The model shall accept `review: true` on a link type, which makes its links revi
 
 ### Coverage that warns
 
-`require_incoming` and `require_outgoing` shall take `warn` besides `true` and `false`: a missing link of a `warn` rule shall be reported as a warning with the same code as for `true`, so that `check` passes and `check --strict` fails, and `stats` shall count the rule as for `true` and mark it as a warning, so that a level still being written is measured without failing the check. Any other value shall be a model error naming the allowed ones.
+`require_incoming` and `require_outgoing` shall take `warn` besides `true` and `false`: a missing link of a `warn` rule shall be reported as a warning with the same code as for `true`, so that `check` passes and `check --strict` fails, and `coverage` and `info` shall count the rule as for `true` and mark it as a warning, so that a level still being written is measured without failing the check. Any other value shall be a model error naming the allowed ones.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-10</tyr-field>
@@ -166,7 +166,7 @@ The `edit_model` operation and `tyr model --replace OLD --with NEW` (or `--conte
 
 ### Coverage by link name, with alternatives
 
-A `require_incoming` or `require_outgoing` rule shall count a link of its name under any rule of that name, and shall take `{any_of: [names], severity: error|warn}`, so that a link of any listed name meets it; the rule's own name always counts. A name in `any_of` that is not a link name shall be a model error. `model` shall print the requirement as written, and `check` and `stats` shall name every counted link (ADR 0012).
+A `require_incoming` or `require_outgoing` rule shall count a link of its name under any rule of that name, and shall take `{any_of: [names], severity: error|warn}`, so that a link of any listed name meets it; the rule's own name always counts. A name in `any_of` that is not a link name shall be a model error. `model` shall print the requirement as written, and `check` and `coverage` shall name every counted link (ADR 0012).
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-12</tyr-field>

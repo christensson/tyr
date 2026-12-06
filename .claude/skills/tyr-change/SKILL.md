@@ -29,7 +29,7 @@ description: How to make a change in the tyr repository from plan to report — 
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --no-default-features -- -D warnings
 cargo test && cargo test --no-default-features
-cargo build && target/debug/tyr check --strict && target/debug/tyr stats --no-uncovered
+cargo build && target/debug/tyr check --strict && target/debug/tyr coverage --summary
 ```
 For a write or a TUI change, try it on a copy, never on `examples/`:
 ```sh

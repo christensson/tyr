@@ -111,7 +111,8 @@ fn read_write_server() {
             "tyr_model",
             "tyr_edit_model",
             "tyr_check",
-            "tyr_stats",
+            "tyr_info",
+            "tyr_coverage",
             "tyr_projects",
             "tyr_list",
             "tyr_show",
@@ -171,7 +172,18 @@ fn read_write_server() {
         r["structuredContent"]["scope"],
         json!(["requirements/system/"])
     );
-    let r = c.call("tyr_stats", json!({"paths": ["nope"]}));
+    let r = c.call("tyr_info", json!({"paths": ["nope"]}));
+    assert_eq!(r["isError"], true, "{r}");
+    // Coverage takes the same arguments as the command line.
+    let r = c.call(
+        "tyr_coverage",
+        json!({"rules": ["verifies"], "types": ["sw_req"], "summary": true}),
+    );
+    let rules = r["structuredContent"]["rules"].as_array().unwrap();
+    assert_eq!(rules.len(), 1, "{r}");
+    assert_eq!(rules[0]["link"], "verifies");
+    assert!(rules[0].get("uncovered").is_none(), "{r}");
+    let r = c.call("tyr_coverage", json!({"rules": ["frob"]}));
     assert_eq!(r["isError"], true, "{r}");
 
     let r = c.call("tyr_create", json!({"type": "test", "file": "tests/test_new.py", "title": "New", "link": ["verifies=SW-BRK-2"]}));
@@ -231,7 +243,8 @@ fn readonly_server() {
         [
             "tyr_model",
             "tyr_check",
-            "tyr_stats",
+            "tyr_info",
+            "tyr_coverage",
             "tyr_projects",
             "tyr_list",
             "tyr_show",

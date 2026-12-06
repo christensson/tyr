@@ -77,7 +77,7 @@ A link shall name the project of its target with a `project` attribute holding t
 
 ### Coverage across projects
 
-A `require_incoming` rule that names an external item type shall count each such item of an available external project and report those that no item of this project links to, in `check` and `stats`; a `require_outgoing` rule shall accept a link into an external project, and one into an unavailable project shall count as given.
+A `require_incoming` rule that names an external item type shall count each such item of an available external project and report those that no item of this project links to, in `check` and `coverage`; a `require_outgoing` rule shall accept a link into an external project, and one into an unavailable project shall count as given.
 
 ```xml tyr
 <tyr-field name="key">SW-PROJ-6</tyr-field>

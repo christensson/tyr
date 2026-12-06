@@ -20,7 +20,7 @@ tyr shall read `obsolete="true"` on an item's open tag as retiring it, shall rep
 
 ### Obsolete items hidden by default
 
-`list`, `trace`, `stats` counts, the TUI tree, link lists and pickers, and shell completion shall leave obsolete items out by default; `--obsolete`, a query using `obsolete`, or `o` in the TUI shall include them, marked as obsolete. `show` shall still show an obsolete item.
+`list`, `trace`, `info` and `coverage` counts, the TUI tree, link lists and pickers, and shell completion shall leave obsolete items out by default; `--obsolete`, a query using `obsolete`, or `o` in the TUI shall include them, marked as obsolete. `show` shall still show an obsolete item.
 
 ```xml tyr
 <tyr-field name="key">SW-OBS-2</tyr-field>

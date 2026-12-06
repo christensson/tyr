@@ -1,0 +1,181 @@
+//! `tyr coverage`: how far each required-link rule is met, and the items that miss it.
+
+use crate::{Result, bail};
+use serde::{Deserialize, Serialize};
+
+use super::scope::Scope;
+use super::{ItemSummary, Workspace};
+
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+pub struct CoverageArgs {
+    /// Only count items in these files or directories (or matching these globs), relative to
+    /// the current directory (for MCP: the project root). Links to items elsewhere count.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// Only the rules of these link names (a rule whose `any_of` lists one counts too).
+    /// External item types are picked this way, by their rule's link name.
+    #[serde(default)]
+    pub rules: Vec<String>,
+    /// Only items of these types, and the rules they are subject to.
+    #[serde(default)]
+    pub types: Vec<String>,
+    /// Each rule's numbers without its uncovered items.
+    #[serde(default)]
+    pub summary: bool,
+}
+
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct RuleCoverage {
+    /// e.g. "sw_req ← verifies from test"
+    pub rule: String,
+    pub link: String,
+    /// Other link names that meet the rule (its `any_of`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub any_of: Vec<String>,
+    pub direction: &'static str,
+    /// `warning` for a rule written `warn`: missing links do not fail the check.
+    #[serde(skip_serializing_if = "is_error")]
+    pub severity: crate::diagnostic::Severity,
+    pub item_types: Vec<String>,
+    pub covered: usize,
+    pub total: usize,
+    pub percent: f64,
+    /// The items without the link; left out with `summary`, and when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub uncovered: Vec<ItemSummary>,
+    /// External projects whose items the rule covers but that are not available: their
+    /// items are not counted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unavailable: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct CoverageResult {
+    /// One entry per `require_incoming` / `require_outgoing` rule (of those asked for).
+    pub rules: Vec<RuleCoverage>,
+    /// Present when paths limited the counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<super::info::ScopeInfo>,
+    /// True when `rules` or `types` left rules out.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub narrowed: bool,
+}
+
+pub fn run(ws: &Workspace, args: &CoverageArgs) -> Result<CoverageResult> {
+    let p = ws.project();
+    let model = &p.model;
+    for t in &args.types {
+        if model.item_type(t).is_none() {
+            bail!(
+                InvalidInput,
+                "unknown item type '{t}' (the model defines: {})",
+                model
+                    .items
+                    .iter()
+                    .map(|i| i.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+    }
+    for r in &args.rules {
+        if !model.has_link(r) {
+            bail!(
+                InvalidInput,
+                "unknown link type '{r}' (the model defines: {})",
+                model.link_names().join(", ")
+            );
+        }
+    }
+    let scope = Scope::resolve(ws, &args.paths)?;
+    let rules = rules(ws, &scope, &args.types, &args.rules, !args.summary);
+    let in_scope = |it: &crate::scan::Item| !it.obsolete && scope.contains(&it.file);
+    Ok(CoverageResult {
+        rules,
+        narrowed: !args.rules.is_empty() || !args.types.is_empty(),
+        scope: (!scope.is_all()).then(|| super::info::ScopeInfo {
+            paths: scope.labels().to_vec(),
+            items: p.items.iter().filter(|it| in_scope(it)).count(),
+            items_total: p.items.iter().filter(|it| !it.obsolete).count(),
+        }),
+    })
+}
+
+/// The coverage of each rule over the items in `scope` (and of `types`, when given), for the
+/// rules of the link names in `names` (all when empty); with `uncovered`, the items without
+/// the link. `info` shows the same numbers.
+pub(crate) fn rules(
+    ws: &Workspace,
+    scope: &Scope,
+    types: &[String],
+    names: &[String],
+    uncovered: bool,
+) -> Vec<RuleCoverage> {
+    let p = ws.project();
+    let keep = |i: usize| {
+        scope.contains(&p.items[i].file)
+            && (types.is_empty() || types.contains(&p.items[i].item_type))
+    };
+    let world = ws.snapshot().world();
+    crate::check::coverage_where(&world, &keep, scope.is_all() && types.is_empty())
+        .into_iter()
+        .filter(|c| {
+            names.is_empty()
+                || names.contains(&c.link)
+                || c.any_of.iter().any(|a| names.contains(a))
+        })
+        .filter(|c| {
+            // A rule without `from`/`to` ("any") applies to every type.
+            types.is_empty()
+                || c.item_types == ["any"]
+                || c.item_types.iter().any(|t| types.contains(t))
+        })
+        .map(|c| {
+            let covered = c.total - c.missing.len() - c.missing_external.len();
+            let others = if c.other_types.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " {} {}",
+                    if c.incoming { "from" } else { "to" },
+                    c.other_types.join("|")
+                )
+            };
+            RuleCoverage {
+                rule: format!(
+                    "{} {} {}{}",
+                    c.item_types.join("|"),
+                    if c.incoming { "←" } else { "→" },
+                    c.links_text(),
+                    others
+                ),
+                link: c.link.clone(),
+                any_of: c.any_of.clone(),
+                direction: if c.incoming { "incoming" } else { "outgoing" },
+                severity: c.severity,
+                item_types: c.item_types.clone(),
+                covered,
+                total: c.total,
+                percent: if c.total == 0 {
+                    100.0
+                } else {
+                    (covered as f64 * 1000.0 / c.total as f64).round() / 10.0
+                },
+                uncovered: if !uncovered {
+                    Vec::new()
+                } else {
+                    c.missing
+                        .iter()
+                        .map(|&i| ws.summary(i))
+                        .chain(c.missing_external.iter().map(|&r| ws.summary_ref(r)))
+                        .collect()
+                },
+                unavailable: c.unavailable.clone(),
+            }
+        })
+        .collect()
+}
+
+fn is_error(s: &crate::diagnostic::Severity) -> bool {
+    *s == crate::diagnostic::Severity::Error
+}

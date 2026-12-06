@@ -20,7 +20,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Few, widely used dependencies: own Markdown renderer, the `git` program, no git library.
 - Edits keep every other byte (CRLF, BOM, attributes), are re-parsed and written atomically.
 - Ids are random UUIDs, short id = unique prefix ≥ 8 (0010); tags sit in ```` ```xml tyr ````
-  fences (0008); external projects (0009, 0013); performance matters (`tyr stats` times it).
+  fences (0008); external projects (0009, 0013); performance matters (`tyr info` times it).
 
 ## Map
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation),
@@ -43,7 +43,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   one in the same change as the feature (not ahead of it: coverage would fail), then
   sw-reqs that `refines` it, then tests carrying a
   `/// <tyr-item type="unittest|integrationtest">` comment that `verifies` the sw-req.
-  Write items with `tyr create`/`link`/`set`. Coverage stays 100 % (`tyr stats`).
+  Write items with `tyr create`/`link`/`set`. Coverage stays 100 % (`tyr coverage`).
 - README, `--help`, MCP descriptions, TUI help and `reqs/sw/*.md` change together.
 - Done: `cargo fmt --check`; `cargo clippy --all-targets -- -D warnings` and `cargo test`,
   each also with `--no-default-features`; `cargo run -q -- check --strict` clean. A front-end
@@ -61,7 +61,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Example copies in tests are not git repos: the helpers strip `vcs:`. Test a vcs feature
   both ways: with a `git init`ed copy and without `vcs:` (it must say why it is absent).
 - A tag written in a code comment is parsed for real: put it in backticks.
-- Editing an example shifts line numbers that tests assert, and also counts (`stats`,
+- Editing an example shifts line numbers that tests assert, and also counts (`info`,
   `doc`), the document margin (the widest key sets it) and what its query lists: a new
   draft item makes `examples/brake/requirements/overview.md` stale.
 - Text tyr writes over several lines (query rows, wrapped tags) takes its line prefix

@@ -534,15 +534,15 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         two_projects(d.path());
         let mut ws = Workspace::open(&d.path().join("down"), Access::ReadOnly).unwrap();
-        let stats = crate::api::stats::run(&ws, &Default::default()).unwrap();
-        let c = &stats.coverage[0];
+        let cov = crate::api::coverage::run(&ws, &Default::default()).unwrap();
+        let c = &cov.rules[0];
         assert_eq!(c.rule, "up:cus ← satisfies from req");
         assert_eq!((c.covered, c.total), (1, 2));
         assert_eq!(c.uncovered.len(), 1);
         assert_eq!(c.uncovered[0].id, U2);
         assert_eq!(c.uncovered[0].project.as_deref(), Some("up"));
         // R1 links into the missing project; R2 has no such link.
-        let c = &stats.coverage[1];
+        let c = &cov.rules[1];
         assert_eq!(c.rule, "req → needs to gone:*");
         assert_eq!((c.covered, c.total), (1, 2));
         assert_eq!(c.uncovered[0].id, R2);
@@ -607,8 +607,8 @@ mod tests {
         // An unavailable project's items are not counted, and it is named.
         std::fs::remove_dir_all(d.path().join("up")).unwrap();
         ws.refresh().unwrap();
-        let stats = crate::api::stats::run(&ws, &Default::default()).unwrap();
-        let c = &stats.coverage[0];
+        let cov = crate::api::coverage::run(&ws, &Default::default()).unwrap();
+        let c = &cov.rules[0];
         assert_eq!(
             (c.total, c.unavailable.as_slice()),
             (0, &["up".to_string()][..])

@@ -292,7 +292,7 @@ pub(super) struct RawLink {
     /// `down`; used by trace, show and impact.
     pub(super) direction: Option<String>,
     /// Every item of the `to` types needs at least one such link from a `from` item:
-    /// `true` (an error when missing), or `warn` (a warning: counted by stats, but check
+    /// `true` (an error when missing), or `warn` (a warning: counted by `coverage` and `info`, but check
     /// passes; for a level that is still being written).
     #[serde(default)]
     pub(super) require_incoming: RawRequire,

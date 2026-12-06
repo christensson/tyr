@@ -8,12 +8,14 @@
 //! that expose all of them (MCP, a REST server, `tyr schema`).
 
 pub mod check;
+pub mod coverage;
 pub mod create;
 pub mod delete;
 pub mod diff;
 pub mod document;
 pub mod edit_model;
 pub mod history;
+pub mod info;
 pub mod init;
 pub mod link;
 pub mod list;
@@ -24,7 +26,6 @@ pub mod reference;
 pub mod review;
 pub mod scope;
 pub mod set;
-pub mod stats;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -4,7 +4,8 @@ A small tyr project. Try, from this directory:
 
 ```sh
 tyr check
-tyr stats
+tyr info
+tyr coverage
 tyr list -q 'asil == "D"'
 tyr trace SYS-BRK-1
 tyr tui SW-BRK-1
@@ -57,7 +58,7 @@ which tyr writes as a pipe table:
 
 ```sh
 tyr doc                       # overview.md listed with its references, lists and table
-tyr stats                     # the references counted
+tyr info                      # the references counted
 ```
 
 Item texts are ordinary Markdown: `SW-BRK-1` holds a table and `SYS-BRK-2` a list, which

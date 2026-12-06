@@ -51,7 +51,7 @@ One MCP server serves a project and the projects it links into: tools take `proj
   clause links to it (`complies_with`), and its `source` field names the stakeholder.
   A `regulatory: true` field instead loses the trace to the clause.
 - **Coverage**: `require_incoming` on a link rule says every target needs such a link.
-  While a level is still unwritten use `warn`, not `false`: `tyr_stats` keeps counting it
+  While a level is still unwritten use `warn`, not `false`: `tyr_coverage` keeps counting it
   and `check` passes. Switch to `true` when the level is done. When either of two links
   will do, list them: `require_outgoing: {any_of: [satisfies, complies_with], severity:
   warn}`. On a library's type (`to: 'regs:obligation'`, `require_incoming: warn`), an
@@ -92,7 +92,9 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 | How many requirements per market? (`market` multiple) | `tyr_list {group_by: ["market"]}`: an item counts once per value (`groups_overlap`) |
 | Which items mention trailers? | `tyr_list {query: 'text.matches("(?i)trailer")', select: ["key", "title"]}` |
 | One item in full, with its links | `tyr_show {item}` |
-| Coverage per rule | `tyr_stats {uncovered: false}` (numbers only) |
+| Coverage per rule | `tyr_coverage {summary: true}` (numbers only); `rules`, `types` narrow it |
+| Which items lack a link? | `tyr_coverage {rules: ["verifies"]}` |
+| What does the project hold? | `tyr_info`: documents, items, links, references, externals, check and coverage in numbers |
 | What does check report, in short? | `tyr_check {summary: true}` (counts per code and link rule, three examples and every key) |
 
 `matches` takes a regex over the text, so one call finds several words:

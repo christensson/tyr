@@ -4,15 +4,21 @@ use common::*;
 use serde_json::json;
 
 /// <tyr-item id="066103ba-9924-42ab-860a-e8af9da76e55" type="integrationtest">
-/// `check` and `stats` on the example project, as text and JSON.
+/// `check`, `info` and `coverage` on the example project, as text and JSON: `info` names
+/// the project, gives the check's result, documents per file type, items, links, review
+/// counts, external projects with the links and references into them, and coverage in
+/// numbers; `coverage` (and `cov`) lists the rules, narrowed by `--rule` and `--type`,
+/// refuses an unknown link name or type, and succeeds whatever the coverage.
 /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
 /// <tyr-link type="verifies" target="164b5713-a9c1-40d3-a3e1-5405c81ffa03"></tyr-link>
 /// <tyr-link type="verifies" target="63192457-75ca-4ffd-9ff7-91138bca2a03"></tyr-link>
+/// <tyr-link type="verifies" target="eea2e843-2d28-4208-836c-5250d4fcc6df"></tyr-link>
 /// </tyr-item>
 #[test]
-fn check_and_stats_on_example() {
+fn check_info_and_coverage_on_example() {
     let d = example();
-    let r = tyr(d.path(), &["check"]);
+    let p = d.path();
+    let r = tyr(p, &["check"]);
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
     assert!(
         r.stdout
@@ -21,12 +27,111 @@ fn check_and_stats_on_example() {
         r.stdout
     );
 
-    let s = tyr(d.path(), &["stats"]).stdout;
-    assert!(s.contains("sw_req → refines to sys_req: 2/2 (100%)"), "{s}");
+    let s = tyr(p, &["info"]).stdout;
+    assert!(s.starts_with("Project     tyr/brake-example  "), "{s}");
+    assert!(s.contains(", model tyr-model.yaml\n"), "{s}");
+    assert!(
+        s.contains("\nCheck       ok: 0 errors, 0 warnings  (`tyr check`)\n"),
+        "{s}"
+    );
+    assert!(
+        s.contains(concat!(
+            "\nDocuments   6 in 7 files scanned: 5 with items, 1 with only references, ",
+            "lists or tables\n",
+            "  cpp          1\n  markdown     3\n  py           1\n  rust         1\n",
+        )),
+        "{s}"
+    );
+    assert!(s.contains("\nReview      0 suspect, 0 unreviewed\n"), "{s}");
+    assert!(
+        s.contains("\nExternals   1  (`tyr projects`)\n  tyr/brake-customer-reqs  3 items; from here 3 links, 1 reference\n"),
+        "{s}"
+    );
+    assert!(
+        s.contains("\nCoverage    (`tyr coverage` lists the items without the link)\n"),
+        "{s}"
+    );
+    assert!(
+        s.contains("  sw_req → refines to sys_req: 2/2 (100%)\n"),
+        "{s}"
+    );
+    assert!(!s.contains("missing:"), "{s}");
 
-    let j = tyr(d.path(), &["stats", "--format", "json"]).json();
+    let j = tyr(p, &["info", "--format", "json"]).json();
+    assert_eq!(j["project"]["id"], "tyr/brake-example");
+    assert_eq!(j["check"], json!({"errors": 0, "warnings": 0}));
+    assert_eq!(j["documents"]["by_file_type"]["markdown"], 3);
     assert_eq!(j["items_by_type"]["test"], 3);
+    assert_eq!(j["externals"][0]["links"], 3);
     assert_eq!(j["coverage"][2]["total"], 4);
+
+    // Coverage: every rule, then narrowed.
+    let r = tyr(p, &["coverage"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.stdout.lines().count(), 4, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .ends_with("covered: 3 rules, every item has its links\n"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["cov", "--rule", "verifies", "--type", "sw_req"]);
+    assert_eq!(
+        r.stdout,
+        concat!(
+            "  sw_req|sys_req ← verifies from test: 2/2 (100%)\n",
+            "covered: 1 rule, every item has its links\n"
+        ),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["coverage", "--rule", "frob"]);
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr.contains("unknown link type 'frob'"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["cov", "-t", "sw_req", "--rule", "satisfies"]);
+    assert_eq!(
+        r.stdout,
+        "No coverage rule of those link names or item types applies.\n"
+    );
+    // A rule without from/to applies to every type, so --type keeps it.
+    let model = path(p, "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(
+        &model,
+        m.replace(
+            "  - name: relates\n    direction: down\n",
+            "  - name: relates\n    direction: down\n    require_outgoing: warn\n",
+        ),
+    )
+    .unwrap();
+    let r = tyr(p, &["cov", "-t", "note", "--summary"]);
+    assert!(r.stdout.starts_with("  any → relates: "), "{}", r.stdout);
+    std::fs::write(&model, &m).unwrap();
+    let r = tyr(p, &["coverage", "--type", "frob"]);
+    assert!(
+        r.stderr.contains("unknown item type 'frob'"),
+        "{}",
+        r.stderr
+    );
+
+    // Exit status 0 with an item missing its link.
+    tyr(p, &["unlink", "SW-BRK-1", "refines", "SYS-BRK-1"]);
+    let r = tyr(p, &["coverage", "--rule", "refines"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("1/2 (50%)\n    missing: SW-BRK-1 "),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.ends_with("gaps: 1 rule, 0 met; 1 missing link\n"),
+        "{}",
+        r.stdout
+    );
 }
 
 /// <tyr-item id="aedea2bb-12d3-4311-802f-82ca1ea00ca9" type="integrationtest">
@@ -693,7 +798,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 23);
+    assert_eq!(ops.len(), 24);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -743,7 +848,7 @@ fn list_full_matches_show() {
     }
     for cmd in [
         &["check"][..],
-        &["stats"],
+        &["info"],
         &["model"],
         &["trace", "SW-BRK-1"],
     ] {
@@ -754,13 +859,13 @@ fn list_full_matches_show() {
 }
 
 /// <tyr-item id="b075260a-883a-4f0d-9ff9-00ba7b6c058f" type="integrationtest">
-/// `stats` reports the load time per phase and the bytes scanned, as text and JSON.
+/// `info` reports the load time per phase and the bytes scanned, as text and JSON.
 /// <tyr-link type="verifies" target="6585ef0e-aa78-43b8-b446-bbe3e3dd481a"></tyr-link>
 /// </tyr-item>
 #[test]
-fn stats_load_time() {
+fn info_load_time() {
     let d = example();
-    let j = tyr(d.path(), &["stats", "--format", "json"]).json();
+    let j = tyr(d.path(), &["info", "--format", "json"]).json();
     let t = &j["timing"];
     let f = |k: &str| t[k].as_f64().unwrap_or_else(|| panic!("{k} in {t}"));
     for k in ["model_ms", "scan_ms", "index_ms", "total_ms"] {
@@ -784,7 +889,7 @@ fn stats_load_time() {
     let size = size(d.path());
     assert!(size > 0);
     assert_eq!(t["bytes_scanned"].as_u64().unwrap(), size, "{t}");
-    let text = tyr(d.path(), &["stats"]).stdout;
+    let text = tyr(d.path(), &["info"]).stdout;
     let line = text.lines().last().unwrap();
     assert!(
         line.starts_with("Load time ") && line.contains(" ms: model "),
@@ -865,7 +970,7 @@ fn check_strict_wording() {
 }
 
 /// <tyr-item id="fcbfb35d-6770-4c09-ad3a-4d2b71e2d494" type="integrationtest">
-/// From a subdirectory, PATHs limit list, stats and check to files and directories there
+/// From a subdirectory, PATHs limit list, info, coverage and check to files and directories there
 /// (globs too), while links to items elsewhere still count; the query is `-q`, and a
 /// positional argument that reads like a query gets a hint.
 /// <tyr-link type="verifies" target="ee4189ca-9c06-4259-a743-3780a580ef75"></tyr-link>
@@ -898,14 +1003,21 @@ fn paths_limit_commands() {
     let none = tyr(&sw, &["list", "-q", "key == \"x\"", "."]);
     assert_eq!(none.stdout, "No items in requirements/software/\n");
 
-    // Stats: counts and coverage of the scope; refines to system requirements count.
-    let s = tyr(&sw, &["stats", "."]).stdout;
+    // Info and coverage: counts and coverage of the scope; refines to system requirements
+    // count.
+    let s = tyr(&sw, &["info", "."]).stdout;
     assert!(
-        s.starts_with("Scope requirements/software/ (3 of 8 items)\nItems 3\n"),
+        s.contains("\nScope       requirements/software/ (3 of 8 items)\n"),
         "{s}"
     );
+    assert!(s.contains("\nItems       3\n"), "{s}");
+    let c = tyr(&sw, &["coverage", "."]).stdout;
+    assert!(
+        c.starts_with("Scope requirements/software/ (3 of 8 items)\n"),
+        "{c}"
+    );
     assert!(s.contains("sw_req → refines to sys_req: 2/2 (100%)"), "{s}");
-    let j = tyr(&sw, &["stats", "--format", "json", "../system"]).json();
+    let j = tyr(&sw, &["info", "--format", "json", "../system"]).json();
     assert_eq!(
         j["scope"]["paths"],
         serde_json::json!(["requirements/system/"])
@@ -936,7 +1048,7 @@ fn paths_limit_commands() {
         "{}",
         r.stderr
     );
-    let r = tyr(&sw, &["stats", "../../.."]);
+    let r = tyr(&sw, &["info", "../../.."]);
     assert!(r.stderr.contains("is outside the project"), "{}", r.stderr);
     let r = tyr(&sw, &["list", "asil == \"D\""]);
     assert!(
@@ -2411,7 +2523,7 @@ fn a_document_on_the_command_line() {
 
 /// <tyr-item id="5f3b8d2e-9a1c-4e7b-8d6f-2c4a0e9b7d31" type="integrationtest">
 /// `check --summary` counts the diagnostics per code and link rule with the first three and
-/// the keys of all, keeping totals and exit status, and `stats --no-uncovered` gives coverage without the uncovered items.
+/// the keys of all, keeping totals and exit status, and `coverage --summary` gives coverage without the uncovered items.
 /// <tyr-link type="verifies" target="ce20e746-d2fa-4c42-b096-04a33011d54e"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -2457,11 +2569,11 @@ fn check_and_coverage_in_brief() {
         "{text}"
     );
 
-    let j = tyr(p, &["stats", "--no-uncovered", "--format", "json"]).json();
-    assert_eq!(j["coverage"][0]["total"], 5, "{j}");
-    assert_eq!(j["coverage"][0]["uncovered"].as_array().unwrap().len(), 0);
-    let j = tyr(p, &["stats", "--format", "json"]).json();
-    assert_eq!(j["coverage"][0]["uncovered"].as_array().unwrap().len(), 5);
+    let j = tyr(p, &["coverage", "--summary", "--format", "json"]).json();
+    assert_eq!(j["rules"][0]["total"], 5, "{j}");
+    assert!(j["rules"][0].get("uncovered").is_none(), "{j}");
+    let j = tyr(p, &["cov", "--format", "json"]).json();
+    assert_eq!(j["rules"][0]["uncovered"].as_array().unwrap().len(), 5);
 }
 
 /// <tyr-item id="7a1c4e8f-2b6d-4c9a-b3e5-8d0f1a6c2e47" type="integrationtest">
@@ -2813,7 +2925,7 @@ fn top_level_help() {
         "Check:",
         "Change:",
         "History (needs vcs: git in the model):",
-        "Projects:",
+        "Project:",
         "For tools:",
         "Options:",
         "Examples",
@@ -3300,7 +3412,7 @@ fn history_needs_version_control() {
 }
 
 /// <tyr-item id="32dbcc8f-155b-4069-b9f9-e5e7c384129b" type="integrationtest">
-/// `tyr obsolete` retires an item and reports who still links to it; list, trace, stats
+/// `tyr obsolete` retires an item and reports who still links to it; list, trace, info
 /// and completion leave it out unless asked; show still shows it.
 /// <tyr-link type="verifies" target="d13da0f9-f315-45e6-a2a5-2762294f361f"></tyr-link>
 /// <tyr-link type="verifies" target="2e31cd7e-ae7d-4611-a839-17b1d2e86df4"></tyr-link>
@@ -3352,14 +3464,14 @@ fn obsolete_hidden_by_default() {
         r.stdout
     );
 
-    let j = tyr(p, &["stats", "--format", "json"]).json();
+    let j = tyr(p, &["info", "--format", "json"]).json();
     assert_eq!(
         (j["items"].as_u64(), j["obsolete"].as_u64()),
         (Some(7), Some(1))
     );
     assert_eq!(j["items_by_type"]["sw_req"], 1);
     assert!(
-        tyr(p, &["stats"])
+        tyr(p, &["info"])
             .stdout
             .contains("and 1 obsolete, not counted")
     );
@@ -3419,7 +3531,7 @@ fn obsolete_items_still_checked() {
         "{}",
         r.stdout
     );
-    let s = tyr(p, &["stats"]).stdout;
+    let s = tyr(p, &["info"]).stdout;
     assert!(s.contains("verifies from test: 3/4 (75%)"), "{s}");
     assert_eq!(tyr(p, &["obsolete", "4a31d54d", "--undo"]).code, 0);
 
@@ -3728,7 +3840,7 @@ fn links_into_another_project() {
     let r = tyr(p, &["check"]);
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
     assert_eq!(tyr(&customer, &["check"]).code, 0);
-    let s = tyr(p, &["stats"]).stdout;
+    let s = tyr(p, &["info"]).stdout;
     assert!(
         s.contains("tyr/brake-customer-reqs:customer_req ← satisfies from sys_req: 3/3 (100%)"),
         "{s}"
@@ -3746,11 +3858,11 @@ fn links_into_another_project() {
         "{}",
         r.stdout
     );
-    let j = tyr(p, &["stats", "--format", "json"]).json();
-    assert_eq!(j["coverage"][0]["covered"], 2);
-    assert_eq!(j["coverage"][0]["uncovered"][0]["key"], "CUS-BRK-3");
+    let j = tyr(p, &["coverage", "--format", "json"]).json();
+    assert_eq!(j["rules"][0]["covered"], 2);
+    assert_eq!(j["rules"][0]["uncovered"][0]["key"], "CUS-BRK-3");
     assert_eq!(
-        j["coverage"][0]["uncovered"][0]["project"],
+        j["rules"][0]["uncovered"][0]["project"],
         "tyr/brake-customer-reqs"
     );
 
@@ -5212,7 +5324,7 @@ fn queries_name_items_of_other_projects() {
 }
 
 /// <tyr-item id="0b8e5d3f-6a2c-4f71-9d4e-c1a7b3e9f052" type="integrationtest">
-/// `tyr init --id` writes that id; `tyr stats` names a requirement's alternatives in its
+/// `tyr init --id` writes that id; `tyr info` names a requirement's alternatives in its
 /// rule and JSON, and counts a link of either name.
 /// <tyr-link type="verifies" target="7dc3a6e7-06c1-4b49-922e-e8ce8e556cbc"></tyr-link>
 /// <tyr-link type="verifies" target="d34143d7-0713-4626-996b-6d01e4ad46f2"></tyr-link>
@@ -5238,7 +5350,7 @@ fn coverage_alternatives_on_the_command_line() {
          <tyr-item id=\"31111111-1111-4111-8111-111111111111\" type=\"sys\">\nShall too.\n</tyr-item>\n",
     )
     .unwrap();
-    let j = tyr(p, &["stats", "--format", "json"]).json();
+    let j = tyr(p, &["info", "--format", "json"]).json();
     let c = &j["coverage"][0];
     assert_eq!(c["any_of"], json!(["satisfies"]), "{j}");
     assert!(
@@ -5880,7 +5992,7 @@ fn documents_with_references_and_fingerprints() {
 /// `check --fix` writes the items, as Markdown links in a document and with the comment's
 /// prefix in a source file; `sort`, `limit` and `show` shape them; a failing query, one
 /// outside a list and malformed attributes are reported; `write_results: false` keeps the
-/// text empty; the text is not in the fingerprint, the query is; `stats` counts queries,
+/// text empty; the text is not in the fingerprint, the query is; `info` counts queries,
 /// `show` names the queries that find an item and `doc` shows their items.
 /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
 /// <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"></tyr-link>
@@ -5904,7 +6016,7 @@ fn queries_in_lists() {
         "{}",
         r.stdout
     );
-    let j = tyr(p, &["stats", "--format", "json"]).json();
+    let j = tyr(p, &["info", "--format", "json"]).json();
     assert_eq!(j["refs"]["queries"], 2);
     assert_eq!(j["refs"]["stale_queries"], 1);
     let r = tyr(p, &["check", "--fix"]);
@@ -6068,21 +6180,21 @@ fn queries_in_lists() {
 }
 
 /// <tyr-item id="cfddc94a-6b8b-4eb5-b52e-180ce16a87a9" type="integrationtest">
-/// `tyr stats` counts references and lists as text and JSON: in items and outside them,
+/// `tyr info` counts references and lists as text and JSON: in items and outside them,
 /// stale and dangling ones, the items referred to and documents without items; a path
 /// limits them, and a project without references shows no such counts.
 /// <tyr-link type="verifies" target="39a8c2bb-1d07-4a92-be38-e1cbf2174244"></tyr-link>
 /// </tyr-item>
 #[test]
-fn reference_counts_in_stats() {
+fn reference_counts_in_info() {
     let d = example();
     let p = d.path();
     // The customer's project has no reference.
     let customer = d.top().join("brake-customer-reqs");
-    let r = tyr(&customer, &["stats"]);
+    let r = tyr(&customer, &["info"]);
     assert!(!r.stdout.contains("References"), "{}", r.stdout);
     assert!(
-        tyr(&customer, &["stats", "--format", "json"])
+        tyr(&customer, &["info", "--format", "json"])
             .json()
             .get("refs")
             .is_none()
@@ -6099,24 +6211,31 @@ fn reference_counts_in_stats() {
         1,
     );
     write_file(p, "requirements/system/brake.md", &sys);
-    let r = tyr(p, &["stats", "--no-uncovered"]);
+    let r = tyr(p, &["info"]);
     assert!(
         r.stdout.contains(
-            "References 11 (1 stale, 1 dangling), to 6 items\n  in items                    3\n  outside items               8\n  lists                       3\n  tables                      1\n  queries                     2\n  documents without items     2\n"
+            "References  11 (1 stale, 1 dangling), to 6 items\n  in items          3\n  outside items     8\n  lists             3\n  tables            1\n  queries           2\n"
         ),
         "{}",
         r.stdout
     );
-    let j = tyr(p, &["stats", "--format", "json"]).json();
+    assert!(
+        r.stdout
+            .contains(": 5 with items, 2 with only references, lists or tables\n"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["info", "--format", "json"]).json();
     assert_eq!(
         j["refs"],
         json!({"total": 11, "in_items": 3, "outside_items": 8, "stale": 1, "dangling": 1,
                "items_referred_to": 6, "lists": 3, "tables": 1, "queries": 2, "stale_queries": 0,
-               "invalid_queries": 0, "documents_without_items": 2})
+               "invalid_queries": 0})
     );
-    let j = tyr(p, &["stats", "requirements/system", "--format", "json"]).json();
+    assert_eq!(j["documents"]["without_items"], 2);
+    let j = tyr(p, &["info", "requirements/system", "--format", "json"]).json();
     assert_eq!(j["refs"]["total"], 1);
-    assert_eq!(j["refs"]["documents_without_items"], 0);
+    assert_eq!(j["documents"]["without_items"], 0);
 }
 
 /// <tyr-item id="631e87bf-d9d3-4ae7-a497-c09a703777a4" type="integrationtest">
@@ -6406,7 +6525,7 @@ fn references_written_where_they_belong() {
 /// writes a pipe table in Markdown (the key a link, the reference left without text) and an
 /// ASCII grid in a source comment, records when it does not fit `line_width`; an unknown
 /// column is reported; `write_results: false` on a file type keeps its tables empty and
-/// `model` shows it; the text is not in the fingerprint; `stats` counts tables and `doc`
+/// `model` shows it; the text is not in the fingerprint; `info` counts tables and `doc`
 /// gives the rows; a value starting with `>` or quoting a tag is written as text and
 /// converges; `doc --add` writes a table as prose.
 /// <tyr-link type="verifies" target="ae6c8a00-bc5a-4c45-b5a0-180950d9008e"></tyr-link>
@@ -6452,7 +6571,7 @@ fn tables_in_documents() {
         "{}",
         r.stdout
     );
-    let j = tyr(p, &["stats", "--format", "json"]).json();
+    let j = tyr(p, &["info", "--format", "json"]).json();
     assert_eq!(j["refs"]["tables"], 3);
     assert_eq!(j["refs"]["stale_tables"], 2);
     let r = tyr(p, &["check", "--fix"]);

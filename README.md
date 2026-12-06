@@ -20,7 +20,7 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
   [16 languages and any you declare](#items), checked against
   [your model](#the-model-tyr-modelyaml).
 - **Traceability:** [`trace`](#commands), coverage of the links your rules require
-  (`check`, `stats`), [queries](#queries), the next free key for new items.
+  (`check`, `info`, `coverage`), [queries](#queries), the next free key for new items.
 - **Change impact and history** (with git): [`impact`, `log -p` and `diff`](#version-control),
   by field, link and word.
 - **A terminal UI:** [Browse, Document, Check, Review, Impact and Log](#terminal-ui) perspectives, an actions menu,
@@ -77,7 +77,7 @@ regulations library, `examples/tractor-regulations`.
 tyr's own requirements are managed with tyr: the [model](tyr-model.yaml) at the repository
 root, stakeholder requirements in [reqs/stakeholder](reqs/stakeholder/), software
 requirements in [reqs/sw](reqs/sw/), and a `unittest` or `integrationtest` item in a `///`
-comment above every test. Run `tyr stats` or `tyr trace STK-4 --down` in a checkout.
+comment above every test. Run `tyr info`, `tyr coverage` or `tyr trace STK-4 --down` in a checkout.
 
 ## Items
 
@@ -102,7 +102,7 @@ within 10 ms.
 - `type` is an item type from the model.
 - `obsolete="true"` retires an item without deleting it (`tyr obsolete ITEM`, undone with
   `--undo`). It keeps its id, key and links, so references and history stay valid and the key
-  is never handed out again. `list`, `trace`, `stats`, the TUI and completion leave obsolete
+  is never handed out again. `list`, `trace`, `info`, `coverage`, the TUI and completion leave obsolete
   items out unless asked (`--obsolete`, a query using `obsolete`, or `o` in the TUI). `check`
   still validates them, but they neither need nor give coverage, and a link to one from an
   active item is a `link-to-obsolete` warning.
@@ -572,8 +572,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text), the items stale queries find and the rows of stale tables. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
-| `tyr stats [--no-uncovered] [PATH]…` | Show counts, coverage and load time: counts per item and link type, [references](#references-in-text) (when there are any: in items and outside them, stale and dangling ones, the items they refer to, lists, queries with the stale and invalid ones, and documents without items), coverage of each `require_*` rule with the uncovered items (numbers only with `--no-uncovered`), and the load time per phase (model, scan, index) with the bytes scanned. |
+| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text), the items stale queries find and the rows of stale tables, and writes self-closing tags in documentation comments paired. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
 
 **Change**
 
@@ -597,10 +596,12 @@ entry starts with the command's summary from the help.
 | `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--exit-code] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value (a multiple field as the values gained and lost: `~ market: +uk -eu`), links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI's Log perspective, the versions given selected in the log. |
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and the items they affect: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first; changes in external projects count, with the items here that link to them. The items a change may affect. |
 
-**Projects**
+**Project**
 
 | Command | Does |
 |---|---|
+| `tyr info [PATH]…` | Show what the project holds, at a glance: the project (id, root, model file, version control), the check's result in numbers, documents per file type (with items, and with only [references](#references-in-text), lists or tables), items and links per type, suspect and unreviewed links (with `review: true`), references, lists, tables and queries with the stale and invalid ones, external projects with the links and references written into them, each coverage rule in numbers, and the load time per phase (model, scan, index) with the bytes scanned. |
+| `tyr coverage [--rule LINKTYPE]… [--type TYPE]… [--summary] [PATH]…`, `tyr cov` | Show coverage per link rule, and the items that miss it: covered and total items per `require_*` rule, then the items without the link, and a last line with the rules met and the items without their link (`--summary`: the numbers only). `--rule` keeps the rules of those link names (and those whose `any_of` lists one), `--type` the items of those types and the rules they are subject to. Exit status 0 whatever the coverage: `tyr check` fails on missing links. |
 | `tyr projects [--all]` | Show this project and the projects it links into, with where each was found or why it is unavailable. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](#several-projects). |
 
 **For tools**
@@ -612,7 +613,7 @@ entry starts with the command's summary from the help.
 | `tyr mcp [--readonly\|--write-externals]` | Serve tyr's commands as MCP tools on stdin/stdout. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
 
-**Paths.** `list`, `show`, `doc`, `stats`, `check`, `review`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
+**Paths.** `list`, `show`, `doc`, `info`, `coverage`, `check`, `review`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
 to the current directory (`tyr list .` lists what is below it), or globs such as
 `'reqs/**/*.md'`, which tyr matches itself (Windows shells do not expand them). The whole
 project is always read, so links to items elsewhere resolve and count. Without PATH, a
@@ -968,11 +969,11 @@ tyr show CUS-BRK-1                     # its text, and what links to it from her
 ```
 
 `show`, `trace` and `list --linked-to` follow links across projects in both directions;
-an item of another project is marked with its project id. `list`, `stats` and `check`
+an item of another project is marked with its project id. `list`, `coverage` and `check`
 are about this project, with two exceptions that the rules ask for: `check` verifies
 every link into an available project (the target exists, is not obsolete, and the link is
 allowed), and a `require_incoming` rule on an external type counts that project's items,
-so `check` and `stats` report those that nothing here links to.
+so `check` and `coverage` report those that nothing here links to.
 
 When a project is not available, `check` gives one `external-unavailable` warning with the
 number of links it could not check. Use `tyr check --require-externals` in CI and for
@@ -992,8 +993,8 @@ has the same layout.
 ## MCP server
 
 `tyr mcp` serves tyr's commands as MCP tools over stdio, for AI assistants. The read tools
-are `tyr_model`, `tyr_check`, `tyr_stats`, `tyr_projects`, `tyr_list`, `tyr_show`,
-`tyr_doc`, `tyr_trace`, `tyr_impact`, `tyr_log` and `tyr_diff`; the write tools are
+are `tyr_model`, `tyr_check`, `tyr_info`, `tyr_coverage`, `tyr_projects`, `tyr_list`,
+`tyr_show`, `tyr_doc`, `tyr_trace`, `tyr_impact`, `tyr_log` and `tyr_diff`; the write tools are
 `tyr_init`, `tyr_edit_model`, `tyr_create`, `tyr_set`, `tyr_edit_doc`, `tyr_link`,
 `tyr_unlink`, `tyr_ref`, `tyr_obsolete`, `tyr_delete`, `tyr_review` and `tyr_assign_ids`, so an
 assistant writes the model, the items and the prose around them without editing a file by
@@ -1104,5 +1105,5 @@ cargo build -p tyr --no-default-features   # CLI only
 ```
 
 CI runs these, with `--locked`, on Linux, macOS and Windows. tyr's own requirements are tyr items under
-`reqs/`, and every test is an item that verifies one: `tyr check` and `tyr stats` must stay at
+`reqs/`, and every test is an item that verifies one: `tyr check` and `tyr coverage` must stay at
 100 % coverage.

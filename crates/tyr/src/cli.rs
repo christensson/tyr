@@ -40,7 +40,7 @@ Tab completion: add `source <(tyr completions bash)` to ~/.bashrc
 pub const GROUPS: &[(&str, &[&str])] = &[
     ("Start", &["init", "config", "completions", "help"]),
     ("Find and read", &["list", "show", "doc", "trace", "tui"]),
-    ("Check", &["check", "stats"]),
+    ("Check", &["check"]),
     (
         "Change",
         &[
@@ -51,7 +51,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         "History (needs vcs: git in the model)",
         &["log", "diff", "impact"],
     ),
-    ("Projects", &["projects"]),
+    ("Project", &["info", "coverage", "projects"]),
     ("For tools", &["model", "schema", "mcp", "guide"]),
 ];
 
@@ -266,13 +266,22 @@ pub enum Command {
     /// there are errors.
     Check(CheckCli),
 
-    /// Show counts, coverage and load time.
+    /// Show what the project holds, at a glance.
     ///
-    /// Counts per item and link type, references (when there are any: where they are
-    /// written, how many are stale or dangling, the items they refer to, lists, queries with
-    /// the stale and invalid ones, documents without items), coverage of each required link with the items that lack it, and
-    /// the load time per phase.
-    Stats(StatsCli),
+    /// The project (id, root, model file, version control), the check's result in numbers,
+    /// documents per file type, items and links per type, suspect and unreviewed links
+    /// (when the model reviews links), references, lists, tables and queries, external projects with the
+    /// links and references written into them, each coverage rule in numbers (`tyr
+    /// coverage` lists the items without the link), and the load time per phase.
+    Info(InfoCli),
+
+    /// Show coverage per link rule, and the items that miss it.
+    ///
+    /// Covered and total items per `require_incoming` / `require_outgoing` rule, then the
+    /// items without the link. Exits with status 0 whatever the coverage: `tyr check`
+    /// fails on missing links.
+    #[command(visible_alias = "cov")]
+    Coverage(CoverageCli),
 
     /// List items, by path, query or field.
     ///
@@ -392,7 +401,7 @@ pub enum Command {
     /// Retire an item, or bring it back.
     ///
     /// An obsolete item keeps its id, key and links, so references and history stay
-    /// valid, but it is left out of listings, stats and coverage by default. It is still
+    /// valid, but it is left out of listings, info and coverage by default. It is still
     /// checked.
     Obsolete(ObsoleteCli),
 
@@ -487,14 +496,29 @@ pub struct CheckCli {
 }
 
 #[derive(Args, Debug)]
-pub struct StatsCli {
+pub struct InfoCli {
     /// Only count items in these files or directories (relative to the current
     /// directory; globs allowed).
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
-    /// Give each rule's coverage as numbers, without listing the uncovered items.
+}
+
+#[derive(Args, Debug)]
+pub struct CoverageCli {
+    /// Only count items in these files or directories (relative to the current
+    /// directory; globs allowed).
+    #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
+    pub paths: Vec<String>,
+    /// Only the rules of this link name (repeatable); a rule whose `any_of` lists it
+    /// counts too. A rule on an external project's type is picked this way.
+    #[arg(long, value_name = "LINKTYPE", add = ArgValueCompleter::new(complete::link_types))]
+    pub rule: Vec<String>,
+    /// Only items of this type, and the rules they are subject to (repeatable).
+    #[arg(short = 't', long = "type", value_name = "TYPE", add = ArgValueCompleter::new(complete::item_types))]
+    pub types: Vec<String>,
+    /// Each rule's numbers, without the uncovered items.
     #[arg(long)]
-    pub no_uncovered: bool,
+    pub summary: bool,
 }
 
 #[derive(Args, Debug)]
@@ -831,7 +855,7 @@ pub struct TuiCli {
 
 #[derive(Args, Debug)]
 pub struct McpCli {
-    /// Only expose read tools (model, check, stats, projects, list, show, doc, trace, impact,
+    /// Only expose read tools (model, check, info, coverage, projects, list, show, doc, trace, impact,
     /// log, diff); without a project it does not start.
     #[arg(long, conflicts_with = "write_externals")]
     pub readonly: bool,

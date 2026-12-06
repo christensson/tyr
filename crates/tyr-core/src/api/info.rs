@@ -1,36 +1,21 @@
-//! `tyr stats`: counts per type and coverage of required links.
+//! `tyr info`: what the project holds, at a glance: its files and documents, items and links
+//! per type, references, external projects, the check's result and coverage in numbers.
 
 use std::collections::BTreeMap;
 
 use crate::Result;
 use serde::{Deserialize, Serialize};
 
+use super::Workspace;
+use super::coverage::RuleCoverage;
 use super::scope::Scope;
-use super::{ItemSummary, Workspace};
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-pub struct StatsArgs {
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+pub struct InfoArgs {
     /// Only count items in these files or directories (or matching these globs), relative to
     /// the current directory (for MCP: the project root). Links to items elsewhere count.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// List the uncovered items of each rule (the default); `false` gives the numbers only,
-    /// which is far smaller while a level is still being written.
-    #[serde(default = "yes")]
-    pub uncovered: bool,
-}
-
-fn yes() -> bool {
-    true
-}
-
-impl Default for StatsArgs {
-    fn default() -> Self {
-        StatsArgs {
-            paths: Vec::new(),
-            uncovered: true,
-        }
-    }
 }
 
 /// The part of the project a result covers, when it is not all of it.
@@ -43,32 +28,72 @@ pub struct ScopeInfo {
     pub items_total: usize,
 }
 
+/// Which project this is.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
-pub struct RuleCoverage {
-    /// e.g. "sw_req ← verifies from test"
-    pub rule: String,
-    pub link: String,
-    /// Other link names that meet the rule (its `any_of`).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub any_of: Vec<String>,
-    pub direction: &'static str,
-    /// `warning` for a rule written `warn`: missing links do not fail the check.
-    #[serde(skip_serializing_if = "is_error")]
-    pub severity: crate::diagnostic::Severity,
-    pub item_types: Vec<String>,
-    pub covered: usize,
+pub struct ProjectInfo {
+    /// Its `id` in the model, if it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Its root directory.
+    pub root: String,
+    /// The model file, relative to the root.
+    pub model: String,
+    /// The version control it uses (`vcs:` in the model), if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vcs: Option<String>,
+}
+
+/// The check's result in numbers, as `tyr check` gives it for the same paths.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct CheckCounts {
+    pub errors: usize,
+    pub warnings: usize,
+}
+
+/// The files tyr tracks as documents: those with items, references, lists, tables or a
+/// `<tyr-doc>` tag.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct DocumentCounts {
     pub total: usize,
-    pub percent: f64,
-    pub uncovered: Vec<ItemSummary>,
-    /// External projects whose items the rule covers but that are not available: their
-    /// items are not counted.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unavailable: Vec<String>,
+    /// Per file type (`markdown`, `rust`, …, as the model names them).
+    pub by_file_type: BTreeMap<String, usize>,
+    pub with_items: usize,
+    /// With references, lists or tables but no item.
+    pub without_items: usize,
+}
+
+/// Links of the types the model reviews (`review: true`).
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ReviewCounts {
+    /// Their target changed since they were reviewed (`suspect-link`).
+    pub suspect: usize,
+    /// Never reviewed (`unreviewed-link`).
+    pub unreviewed: usize,
+}
+
+/// An external project, and how this project uses it.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ExternalInfo {
+    pub id: String,
+    pub available: bool,
+    /// Its items (not obsolete), when it is available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<usize>,
+    /// Links written here into it.
+    pub links: usize,
+    /// References written here to its items.
+    pub refs: usize,
+    /// Why it is not available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
-pub struct StatsResult {
+pub struct InfoResult {
+    pub project: ProjectInfo,
+    pub check: CheckCounts,
     pub files_scanned: usize,
+    pub documents: DocumentCounts,
     /// Items that are not obsolete; the counts and coverage are about these.
     pub items: usize,
     /// Obsolete items, not counted elsewhere.
@@ -76,10 +101,18 @@ pub struct StatsResult {
     pub items_by_type: BTreeMap<String, usize>,
     pub links: usize,
     pub links_by_type: BTreeMap<String, usize>,
-    pub coverage: Vec<RuleCoverage>,
-    /// References and lists in the files counted; left out when there are none.
+    /// Present when the model reviews a link type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewCounts>,
+    /// References, lists, tables and queries in the files counted; left out when there are
+    /// none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refs: Option<RefStats>,
+    /// The projects listed under `externals`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub externals: Vec<ExternalInfo>,
+    /// Each rule's numbers; `coverage` lists the items without the link.
+    pub coverage: Vec<RuleCoverage>,
     /// How long reading and indexing the project took for this result.
     pub timing: Timing,
     /// Present when paths limited the counts.
@@ -120,8 +153,6 @@ pub struct RefStats {
     pub stale_queries: usize,
     /// Queries that fail (`invalid-query`) or name a project the model does not list.
     pub invalid_queries: usize,
-    /// Documents with references or lists but no item.
-    pub documents_without_items: usize,
 }
 
 /// Load time of the project, in milliseconds, by phase.
@@ -151,8 +182,9 @@ impl Timing {
     }
 }
 
-pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
+pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
     let p = &ws.project();
+    let model = &p.model;
     let scope = Scope::resolve(ws, &args.paths)?;
     let mut items_by_type = BTreeMap::new();
     let mut links_by_type = BTreeMap::new();
@@ -169,58 +201,93 @@ pub fn run(ws: &Workspace, args: &StatsArgs) -> Result<StatsResult> {
             *links_by_type.entry(l.link_type.clone()).or_insert(0) += 1;
         }
     }
-    let keep = |i: usize| scope.contains(&p.items[i].file);
     let world = ws.snapshot().world();
-    let coverage = crate::check::coverage_where(&world, &keep, scope.is_all())
+
+    // The check, as `tyr check` reports it for the same paths.
+    let model_file = model.rel_path(&model.model_path);
+    let diagnostics: Vec<_> = crate::check::check(&world)
         .into_iter()
-        .map(|c| {
-            let covered = c.total - c.missing.len() - c.missing_external.len();
-            let others = if c.other_types.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    " {} {}",
-                    if c.incoming { "from" } else { "to" },
-                    c.other_types.join("|")
-                )
-            };
-            RuleCoverage {
-                rule: format!(
-                    "{} {} {}{}",
-                    c.item_types.join("|"),
-                    if c.incoming { "←" } else { "→" },
-                    c.links_text(),
-                    others
-                ),
-                link: c.link.clone(),
-                any_of: c.any_of.clone(),
-                direction: if c.incoming { "incoming" } else { "outgoing" },
-                severity: c.severity,
-                item_types: c.item_types.clone(),
-                covered,
-                total: c.total,
-                percent: if c.total == 0 {
-                    100.0
-                } else {
-                    (covered as f64 * 1000.0 / c.total as f64).round() / 10.0
-                },
-                uncovered: if !args.uncovered {
-                    Vec::new()
-                } else {
-                    c.missing
-                        .iter()
-                        .map(|&i| ws.summary(i))
-                        .chain(c.missing_external.iter().map(|&r| ws.summary_ref(r)))
-                        .collect()
-                },
-                unavailable: c.unavailable.clone(),
-            }
+        .filter(|d| scope.contains(&d.file) || d.file == model_file)
+        .collect();
+    let errors = diagnostics
+        .iter()
+        .filter(|d| d.severity == crate::diagnostic::Severity::Error)
+        .count();
+    let count = |code| diagnostics.iter().filter(|d| d.code == code).count();
+    let review = model.links.iter().any(|l| l.review).then(|| ReviewCounts {
+        suspect: count(crate::diagnostic::Code::SuspectLink),
+        unreviewed: count(crate::diagnostic::Code::UnreviewedLink),
+    });
+
+    let docs: Vec<&String> = p.documents.iter().filter(|d| scope.contains(d)).collect();
+    let mut by_file_type = BTreeMap::new();
+    for d in &docs {
+        if let Some(ft) = model.file_type_for(std::path::Path::new(d.as_str())) {
+            *by_file_type.entry(ft.name.clone()).or_insert(0) += 1;
+        }
+    }
+    let with_items: std::collections::BTreeSet<&str> =
+        p.items.iter().map(|it| it.file.as_str()).collect();
+    let has_refs =
+        |d: &str| p.refs.iter().any(|r| r.file == d) || p.lists.iter().any(|l| l.file == d);
+    let documents = DocumentCounts {
+        total: docs.len(),
+        by_file_type,
+        with_items: docs
+            .iter()
+            .filter(|d| with_items.contains(d.as_str()))
+            .count(),
+        without_items: docs
+            .iter()
+            .filter(|d| !with_items.contains(d.as_str()) && has_refs(d))
+            .count(),
+    };
+
+    let externals = (1..world.ids.len())
+        .filter_map(|k| {
+            let id = world.ids[k]?;
+            let links = p
+                .items
+                .iter()
+                .filter(|it| !it.obsolete && scope.contains(&it.file))
+                .flat_map(|it| &it.links)
+                .filter(|l| l.project.as_deref() == Some(id))
+                .count();
+            let refs = p
+                .refs
+                .iter()
+                .filter(|r| scope.contains(&r.file) && r.project.as_deref() == Some(id))
+                .count();
+            let member = world.members[k];
+            Some(ExternalInfo {
+                id: id.to_string(),
+                available: member.is_some(),
+                items: member.map(|m| m.project.items.iter().filter(|it| !it.obsolete).count()),
+                links,
+                refs,
+                problem: world.problems[k].map(str::to_string),
+            })
         })
         .collect();
+
+    let coverage = super::coverage::rules(ws, &scope, &[], &[], false);
     let refs = ref_stats(&world, &scope);
-    Ok(StatsResult {
-        refs,
+    Ok(InfoResult {
+        project: ProjectInfo {
+            id: model.id.clone(),
+            root: model.root.display().to_string(),
+            model: model_file.clone(),
+            vcs: model.vcs.map(|v| v.name().to_string()),
+        },
+        check: CheckCounts {
+            errors,
+            warnings: diagnostics.len() - errors,
+        },
         files_scanned: p.files_scanned,
+        documents,
+        refs,
+        externals,
+        review,
         items: in_scope,
         obsolete,
         items_by_type,
@@ -269,14 +336,6 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
         queries: queries.len(),
         stale_queries: 0,
         invalid_queries: 0,
-        documents_without_items: p
-            .documents
-            .iter()
-            .filter(|d| scope.contains(d) && !p.items.iter().any(|it| &it.file == *d))
-            .filter(|d| {
-                p.refs.iter().any(|r| &r.file == *d) || p.lists.iter().any(|l| &l.file == *d)
-            })
-            .count(),
     };
     let mut targets = std::collections::BTreeSet::new();
     for r in refs {
@@ -308,8 +367,4 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
 
 fn is_zero(n: &usize) -> bool {
     *n == 0
-}
-
-fn is_error(s: &crate::diagnostic::Severity) -> bool {
-    *s == crate::diagnostic::Severity::Error
 }

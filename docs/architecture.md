@@ -12,7 +12,7 @@ and how to add a command, a frontend or a file format. Decisions are recorded in
 | Many ways in | CLI, TUI and MCP today; a REST service, an editor plugin (LSP) or a GUI later. All of them go through one library API. |
 | Easy new file formats | A comment-based language is data (in code or in `tyr-model.yaml`); other formats implement one trait. |
 | Multi-platform | Linux, macOS and Windows behave the same. The core has no terminal- or OS-specific code. |
-| Fast enough to run on every save | A whole-project scan is parallel and skips files without tags; `tyr stats` reports its time. |
+| Fast enough to run on every save | A whole-project scan is parallel and skips files without tags; `tyr info` reports its time. |
 
 ## Layers
 
@@ -28,7 +28,7 @@ flowchart TB
   subgraph api["API (tyr_core::api)"]
     ws["Workspace + Snapshot\nAccess, refresh"]
     ops["Operations registry\nops.rs: name, kind, schemas, run"]
-    fns["Typed operations\ncheck, stats, list, show, trace, doc,\nimpact, log, diff, review, create, set,\nlink, obsolete, delete, edit_model, init"]
+    fns["Typed operations\ncheck, info, coverage, list, show, trace, doc,\nimpact, log, diff, review, create, set,\nlink, obsolete, delete, edit_model, init"]
     err["Error + ErrorKind"]
   end
   subgraph domain["Domain"]
@@ -69,7 +69,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 |---|---|
 | `crates/tyr-core/src/api/mod.rs` | `Workspace` (open with `Access`, `refresh`), `Snapshot` (immutable `Project` + `Graph`), `ItemSummary`, `API_VERSION`. |
 | `crates/tyr-core/src/api/ops.rs` | The operations registry: every operation with its kind and JSON Schemas, run on JSON arguments. |
-| `crates/tyr-core/src/api/{check,stats,list,history,diff,review,document,create,set,link,reference,obsolete,delete,edit_model,init,projects}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`. `scope.rs` limits them to paths. |
+| `crates/tyr-core/src/api/{check,info,coverage,list,history,diff,review,document,create,set,link,reference,obsolete,delete,edit_model,init,projects}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`. `scope.rs` limits them to paths. |
 | `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
 | `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model. |
 | `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
@@ -101,7 +101,7 @@ flowchart LR
   C --> D["parse tags\non scan view"]
   D --> E["Items\n(fields typed by model)"]
   E --> F["Graph\nlinks both ways"]
-  F --> G["check / stats /\nquery / trace"]
+  F --> G["check / coverage /\nquery / trace"]
 ```
 
 1. `Project::scan` walks the root in parallel, honouring `.gitignore` and `.tyrignore`, and
@@ -117,7 +117,7 @@ flowchart LR
 4. `parse` finds the tags; `scan_text` turns them into `Item`s, references, lists and
    queries, and file-level diagnostics. A file with items, references, lists or a `<tyr-doc>` tag is a
    document (`Project::documents`).
-5. `Graph::new` resolves links; `check`, `stats`, `query` and `trace` work on the graph.
+5. `Graph::new` resolves links; `check`, `coverage`, `query` and `trace` work on the graph.
    A `<tyr-query>` runs when first asked for (`refs::query_rows`) and its result is kept
    in the graph, so it runs once per snapshot.
 

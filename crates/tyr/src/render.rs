@@ -5,10 +5,12 @@
 use anstyle::{AnsiColor, Style};
 use tyr_core::api::ItemSummary;
 use tyr_core::api::check::CheckResult;
+use tyr_core::api::coverage::{CoverageResult, RuleCoverage};
 use tyr_core::api::create::{CreateManyResult, CreateOutput, CreateResult};
 use tyr_core::api::delete::DeleteResult;
 use tyr_core::api::document::{DocResult, EditDocResult};
 use tyr_core::api::history::{Change, ChangedItem, CommitLog, ImpactResult, LogResult, LogStart};
+use tyr_core::api::info::InfoResult;
 use tyr_core::api::init::InitResult;
 use tyr_core::api::link::LinkResult;
 use tyr_core::api::list::{LinkView, ListResult, RefView, ShowResult, TraceNode, TraceResult};
@@ -17,7 +19,6 @@ use tyr_core::api::projects::{ProjectsResult, Role};
 use tyr_core::api::reference::RefResult;
 use tyr_core::api::review::ReviewResult;
 use tyr_core::api::set::SetResult;
-use tyr_core::api::stats::StatsResult;
 use tyr_core::diagnostic::Severity;
 use tyr_core::graph::value_text;
 use tyr_core::vcs::Commit;
@@ -115,28 +116,136 @@ impl Text for ProjectsResult {
     }
 }
 
-impl Text for StatsResult {
+/// The heading of a section of `info`, padded so that the values line up.
+fn heading(s: &Styles, h: &str) -> String {
+    format!(
+        "{}{}",
+        s.bold(h),
+        " ".repeat(12usize.saturating_sub(h.chars().count()))
+    )
+}
+
+/// Rows `  name  n`, the numbers right-aligned after the longest name.
+fn count_rows(rows: &[(String, usize)], name: impl Fn(&str) -> String) -> String {
+    let w = rows
+        .iter()
+        .map(|(k, _)| k.chars().count())
+        .max()
+        .unwrap_or(0);
+    rows.iter()
+        .map(|(k, n)| {
+            format!(
+                "  {}{} {n:>5}\n",
+                name(k),
+                " ".repeat(w - k.chars().count())
+            )
+        })
+        .collect()
+}
+
+/// One line per coverage rule: `rule: covered/total (percent)`, and with `missing` the items
+/// without the link under it.
+fn coverage_lines(s: &Styles, rules: &[RuleCoverage], missing: bool) -> String {
+    let mut out = String::new();
+    for c in rules {
+        let pct = format!("{:.0}%", c.percent);
+        let warn = c.severity == Severity::Warning;
+        let pct = if c.covered == c.total {
+            s.ok(&pct)
+        } else if warn {
+            s.warn(&pct)
+        } else {
+            s.err(&pct)
+        };
+        out.push_str(&format!(
+            "  {}: {}/{} ({pct}){}\n",
+            c.rule,
+            c.covered,
+            c.total,
+            if warn { " (warn)" } else { "" }
+        ));
+        if !c.unavailable.is_empty() {
+            out.push_str(&format!(
+                "    {}\n",
+                s.warn(&format!(
+                    "not counted: the items of {} (not available)",
+                    c.unavailable.join(", ")
+                ))
+            ));
+        }
+        if missing {
+            for u in &c.uncovered {
+                out.push_str(&format!(
+                    "    missing: {}  {}\n",
+                    u.one_line(s),
+                    s.dim(&format!("{}:{}", u.file, u.line))
+                ));
+            }
+        }
+    }
+    out
+}
+
+impl Text for InfoResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
+        let p = &self.project;
+        let mut about = vec![tilde(&p.root), format!("model {}", p.model)];
+        if let Some(v) = &p.vcs {
+            about.push(format!("vcs {v}"));
+        }
+        out.push_str(&format!(
+            "{}{}  {}\n",
+            heading(s, "Project"),
+            s.id(p.id.as_deref().unwrap_or("(no id)")),
+            s.dim(&about.join(", "))
+        ));
         if let Some(sc) = &self.scope {
             out.push_str(&format!(
-                "{} {} ({} of {} items)\n",
-                s.bold("Scope"),
+                "{}{} ({} of {} items)\n",
+                heading(s, "Scope"),
                 sc.paths.join(", "),
                 sc.items,
                 sc.items_total
             ));
         }
-        if self.scope.is_some() {
-            out.push_str(&format!("{} {}\n", s.bold("Items"), self.items));
-        } else {
-            out.push_str(&format!(
-                "{} {} in {} files\n",
-                s.bold("Items"),
-                self.items,
-                self.files_scanned
+        let c = &self.check;
+        out.push_str(&format!(
+            "{}{}: {}, {}  {}\n",
+            heading(s, "Check"),
+            if c.errors == 0 {
+                s.ok("ok")
+            } else {
+                s.err("failed")
+            },
+            count_of(c.errors, "error"),
+            count_of(c.warnings, "warning"),
+            s.dim("(`tyr check`)")
+        ));
+
+        let d = &self.documents;
+        let mut kinds = vec![format!("{} with items", d.with_items)];
+        if d.without_items > 0 {
+            kinds.push(format!(
+                "{} with only references, lists or tables",
+                d.without_items
             ));
         }
+        out.push_str(&format!(
+            "{}{} in {} files scanned: {}\n",
+            heading(s, "Documents"),
+            d.total,
+            self.files_scanned,
+            kinds.join(", ")
+        ));
+        let rows: Vec<(String, usize)> = d
+            .by_file_type
+            .iter()
+            .map(|(k, n)| (k.clone(), *n))
+            .collect();
+        out.push_str(&count_rows(&rows, |k| k.to_string()));
+
+        out.push_str(&format!("{}{}\n", heading(s, "Items"), self.items));
         if self.obsolete > 0 {
             out.push_str(&format!(
                 "  {}\n",
@@ -146,33 +255,38 @@ impl Text for StatsResult {
                 ))
             ));
         }
-        let w = self
+        let rows: Vec<(String, usize)> = self
             .items_by_type
-            .keys()
-            .map(|k| k.len())
-            .max()
-            .unwrap_or(0);
-        for (t, n) in &self.items_by_type {
-            out.push_str(&format!(
-                "  {}{} {n:>5}\n",
-                s.ty(t),
-                " ".repeat(w - t.len())
-            ));
-        }
-        out.push_str(&format!("{} {}\n", s.bold("Links"), self.links));
-        let w = self
+            .iter()
+            .map(|(k, n)| (k.clone(), *n))
+            .collect();
+        out.push_str(&count_rows(&rows, |k| s.ty(k)));
+        out.push_str(&format!("{}{}\n", heading(s, "Links"), self.links));
+        let rows: Vec<(String, usize)> = self
             .links_by_type
-            .keys()
-            .map(|k| k.len())
-            .max()
-            .unwrap_or(0);
-        for (t, n) in &self.links_by_type {
+            .iter()
+            .map(|(k, n)| (k.clone(), *n))
+            .collect();
+        out.push_str(&count_rows(&rows, |k| s.link(k)));
+        if let Some(r) = &self.review {
+            let suspect = format!("{} suspect", r.suspect);
             out.push_str(&format!(
-                "  {}{} {n:>5}\n",
-                s.link(t),
-                " ".repeat(w - t.len())
+                "{}{}, {} unreviewed{}\n",
+                heading(s, "Review"),
+                if r.suspect > 0 {
+                    s.warn(&suspect)
+                } else {
+                    suspect
+                },
+                r.unreviewed,
+                if r.suspect + r.unreviewed > 0 {
+                    format!("  {}", s.dim("(`tyr review`)"))
+                } else {
+                    String::new()
+                }
             ));
         }
+
         if let Some(r) = &self.refs {
             let mut problems = Vec::new();
             if r.stale > 0 {
@@ -209,56 +323,65 @@ impl Text for StatsResult {
                 format!(" ({})", problems.join(", "))
             };
             out.push_str(&format!(
-                "{} {}{problems}, to {}\n",
-                s.bold("References"),
+                "{}{}{problems}, to {}\n",
+                heading(s, "References"),
                 r.total,
                 count_of(r.items_referred_to, "item")
             ));
-            let rows = [
+            let rows: Vec<(String, usize)> = [
                 ("in items", r.in_items),
                 ("outside items", r.outside_items),
                 ("lists", r.lists),
                 ("tables", r.tables),
                 ("queries", r.queries),
-                ("documents without items", r.documents_without_items),
-            ];
-            let w = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
-            for (k, n) in rows.iter().filter(|(_, n)| *n > 0) {
-                out.push_str(&format!("  {k}{} {n:>5}\n", " ".repeat(w - k.len())));
-            }
+            ]
+            .into_iter()
+            .filter(|(_, n)| *n > 0)
+            .map(|(k, n)| (k.to_string(), n))
+            .collect();
+            out.push_str(&count_rows(&rows, |k| k.to_string()));
         }
-        if !self.coverage.is_empty() {
-            out.push_str(&format!("{}\n", s.bold("Coverage")));
-            for c in &self.coverage {
-                let pct = format!("{:.0}%", c.percent);
-                let warn = c.severity == Severity::Warning;
-                let pct = if c.covered == c.total {
-                    s.ok(&pct)
-                } else if warn {
-                    s.warn(&pct)
-                } else {
-                    s.err(&pct)
+
+        if !self.externals.is_empty() {
+            out.push_str(&format!(
+                "{}{}  {}\n",
+                heading(s, "Externals"),
+                self.externals.len(),
+                s.dim("(`tyr projects`)")
+            ));
+            let w = self
+                .externals
+                .iter()
+                .map(|e| e.id.chars().count())
+                .max()
+                .unwrap_or(0);
+            for e in &self.externals {
+                let held = match e.items {
+                    Some(n) => count_of(n, "item"),
+                    None => s.warn("not available"),
                 };
                 out.push_str(&format!(
-                    "  {}: {}/{} ({pct}){}\n",
-                    c.rule,
-                    c.covered,
-                    c.total,
-                    if warn { " (warn)" } else { "" }
+                    "  {}{}  {held}; from here {}, {}\n",
+                    s.id(&e.id),
+                    " ".repeat(w - e.id.chars().count()),
+                    count_of(e.links, "link"),
+                    count_of(e.refs, "reference"),
                 ));
-                for u in &c.uncovered {
-                    out.push_str(&format!(
-                        "    missing: {}  {}\n",
-                        u.one_line(s),
-                        s.dim(&format!("{}:{}", u.file, u.line))
-                    ));
-                }
             }
+        }
+
+        if !self.coverage.is_empty() {
+            out.push_str(&format!(
+                "{}{}\n",
+                heading(s, "Coverage"),
+                s.dim("(`tyr coverage` lists the items without the link)")
+            ));
+            out.push_str(&coverage_lines(s, &self.coverage, false));
         }
         let t = &self.timing;
         out.push_str(&format!(
-            "{} {} ms: model {} ms, scan {} ms ({} files, {}), index {} ms\n",
-            s.bold("Load time"),
+            "{}{} ms: model {} ms, scan {} ms ({} files, {}), index {} ms\n",
+            heading(s, "Load time"),
             ms(t.total_ms),
             ms(t.model_ms),
             ms(t.scan_ms),
@@ -266,6 +389,50 @@ impl Text for StatsResult {
             bytes(t.bytes_scanned),
             ms(t.index_ms)
         ));
+        out
+    }
+}
+
+impl Text for CoverageResult {
+    fn text(&self, s: &Styles) -> String {
+        let mut out = String::new();
+        if let Some(sc) = &self.scope {
+            out.push_str(&format!(
+                "{} {} ({} of {} items)\n",
+                s.bold("Scope"),
+                sc.paths.join(", "),
+                sc.items,
+                sc.items_total
+            ));
+        }
+        if self.rules.is_empty() {
+            out.push_str(if self.narrowed {
+                "No coverage rule of those link names or item types applies.\n"
+            } else {
+                "No coverage rule applies (require_incoming / require_outgoing in the model).\n"
+            });
+            return out;
+        }
+        out.push_str(&coverage_lines(s, &self.rules, true));
+        // Like check's last line: how many rules, and how many required links are missing
+        // (an item missing two rules' links counts twice), red when a failing rule is an
+        // error.
+        let missing: usize = self.rules.iter().map(|r| r.total - r.covered).sum();
+        let met = self.rules.iter().filter(|r| r.covered == r.total).count();
+        let rules = count_of(self.rules.len(), "rule");
+        let error = self
+            .rules
+            .iter()
+            .any(|r| r.covered < r.total && r.severity == Severity::Error);
+        out.push_str(&if missing == 0 {
+            format!("{}: {rules}, every item has its links\n", s.ok("covered"))
+        } else {
+            format!(
+                "{}: {rules}, {met} met; {}\n",
+                if error { s.err("gaps") } else { s.warn("gaps") },
+                count_of(missing, "missing link")
+            )
+        });
         out
     }
 }
