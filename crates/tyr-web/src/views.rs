@@ -640,7 +640,7 @@ fn impact() -> AnyView {
                             {(!affected.is_empty()).then(|| view! {
                                 <h3>{format!("Affected downstream ({})", affected.len())}</h3>
                                 <ul class="queue">{affected.into_iter().map(|a| {
-                                    let via = format!("via {} ({})", name_of(&a["via"]), a["link"].as_str().unwrap_or(""));
+                                    let via = format!("via {} ({})", a["via"].as_str().map_or_else(|| name_of(&a["via"]), str::to_string), a["link"].as_str().unwrap_or(""));
                                     view! { <li>{item_chip(name_of(&a["item"]), a["item"]["title"].as_str().unwrap_or("").to_string())}<span class="ltitle">{a["item"]["title"].as_str().unwrap_or("").to_string()}</span><span class="muted">{via}</span></li> }
                                 }).collect_view()}</ul>
                             })}

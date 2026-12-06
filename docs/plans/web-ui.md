@@ -64,6 +64,26 @@ The plan was reviewed by a second model (Fable 5.2). Its findings are folded in.
 - **Stakeholder requirements** are added with the first feature that covers them (coverage
   stays 100 %): the concurrency one with M1a, the web UI one with M2/M3, navigation with M6.
 
+**Done so far, and what changed from the plan (2026-12-07):**
+- **Built:** M0, M1a, M2 (server, MCP over HTTP, `tyr webui`), M3 (read-only app at
+  TUI parity: navigator, inspector, the six perspectives with word diffs, palette, keys,
+  live updates, activity list), M4 without builders (fields, title, plain text, links, new
+  items, obsolete, delete, review, `check --fix`, `expected` on every write, drafts and
+  the conflict banner), and from M6 `tyr navigate` / `tyr_navigate` with request cards.
+- **Changed:** the app reads results as JSON values (typed results later); no `tyr tree`,
+  `tyr search` or `tyr source` (the tree and fuzzy search run in the app on `list --full`;
+  code files show their text as written); no `tyr-markdown` extraction (the app has its own
+  escaping renderer, `crates/tyr-web/src/md.rs`); the TUI's views stay where they are; under
+  1100 px the inspector goes below the perspective instead of into a drawer; no fonts are
+  embedded and no icon set is used (system font stacks, text glyphs); `xtask` is a workspace
+  of its own so that `cargo run` runs tyr; tests keep runtime files under
+  `target/tyr-runtime` (`.cargo/config.toml`).
+- **Not yet built:** the ref/list/query/table builders and `edit_doc` by part with
+  `expected` (M4); WYSIWYG, the Ctrl+K reference picker, the `/` menu, inline diagnostics
+  and the three-way compare (M5); `tui --mcp` and the TUI's request list, the model view
+  and `edit_model` in the web, the accessibility audit, performance on a large project, a
+  Content-Security-Policy (M6).
+
 **Found in the code, and fixed by this plan:**
 - **No concurrency control.** Writes have no lock and no expected hash. `Conflict` is never raised
   for a file that changed underneath.

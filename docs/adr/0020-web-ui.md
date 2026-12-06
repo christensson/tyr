@@ -23,7 +23,7 @@ The plan is in `docs/plans/web-ui.md`.
 
   | Crate | Role |
   |---|---|
-  | `tyr-core` | Domain and operations, unchanged in role. Compiles to `wasm32` as well, so the web app deserializes the core's own argument and result types and reuses pure functions (word diff, fuzzy search, Markdown parsing). |
+  | `tyr-core` | Domain and operations, unchanged in role. Compiles to `wasm32` as well, so the web app shares the wire types (`api::wire`: answers, events) and can reuse the core's types and pure functions. The app reads operation results as JSON values first and adopts typed results where it pays; it renders Markdown with its own escaping renderer. |
   | `tyr-server` (lib) | The hub of workspaces, authentication, Host and Origin checks, the HTTP API, events, the file watcher, the embedded assets, the MCP HTTP endpoint. No UI knowledge, no Leptos. |
   | `tyr-web` (wasm) | The Leptos app: all UI knowledge. Not a default workspace member; built by `cargo xtask web`. |
   | `tyr` | Subcommands; `webui` and `mcp-http` are features that pull in `tyr-server`. |
