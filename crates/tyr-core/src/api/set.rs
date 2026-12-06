@@ -37,8 +37,9 @@ pub struct SetArgs {
     /// seeing the ones before it; all or nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<TextEdit>,
-    /// The item's whole new text, title line included when the title is written in the
-    /// text; with `title`, the text below the title. Not with `replace` or `edits`.
+    /// The item's new text. A title written as a Markdown heading is kept unless `text`
+    /// starts with a heading; else `text` is the whole text, title line included. With
+    /// `title`, the text below the new title. Not with `replace` or `edits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }
@@ -107,7 +108,10 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     let id = ws.item(ws.resolve_own(&args.item, "change")?).id.clone();
     let checked = ws.findings(&[id.as_str()], true, true)?;
     let mut r = match (&args.title, &args.text) {
-        (Some(title), Some(text)) => title_then_text(ws, args, &id, title, text)?,
+        (Some(title), Some(text)) => title_then_text(ws, args, &id, Some(title), text)?,
+        (None, Some(text)) if keeps_title(ws, &id, text)? => {
+            title_then_text(ws, args, &id, None, text)?
+        }
         _ => apply(ws, args)?,
     };
     if !r.changed.is_empty() || r.text_changed {
@@ -116,13 +120,51 @@ pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     Ok(r)
 }
 
-/// `title` with `text`: the title written where and as it is (`title` alone), then `text`
-/// as the text below it, the title's line (and a setext underline) kept above it.
+/// Whether `text`, given without `title`, is the text below the item's title rather than
+/// its whole text: the item is in Markdown with its title as a heading, and `text` does
+/// not start with one. Its first line would otherwise become the title, and the title be
+/// lost.
+fn keeps_title(ws: &Workspace, id: &str, text: &str) -> Result<bool> {
+    let it = ws.item(ws.resolve(id)?);
+    let model = &ws.project().model;
+    let ft = model.file_type_for(&it.path);
+    let markdown = ft.is_some_and(|ft| ft.is_markdown());
+    // A title taken from a field is not in the text: a heading there is the text's own.
+    let source = (model
+        .item_type(&it.item_type)
+        .and_then(|d| d.title.as_ref()))
+    .or(ft.and_then(|ft| ft.title.as_ref()));
+    let from_field = matches!(source, Some(crate::model::TitleSource::Field(_)));
+    Ok(markdown
+        && !from_field
+        && !it.title.is_empty()
+        && starts_with_heading(&it.data)
+        && !starts_with_heading(text))
+}
+
+/// Whether Markdown `text` starts with a heading: `## Title`, or a line underlined with
+/// `=` or `-`.
+fn starts_with_heading(text: &str) -> bool {
+    if super::heading_and_rest(text).is_some() {
+        return true;
+    }
+    let mut lines = text.trim_start_matches(['\n', '\r']).lines();
+    let (Some(first), Some(under)) = (lines.next(), lines.next()) else {
+        return false;
+    };
+    let u = under.trim();
+    !first.trim().is_empty()
+        && !u.is_empty()
+        && (u.chars().all(|c| c == '=') || u.chars().all(|c| c == '-'))
+}
+
+/// `text` as the text below the title, the title's line (and a setext underline) kept
+/// above it; with `title`, the title first written where and as it is (`title` alone).
 fn title_then_text(
     ws: &mut Workspace,
     args: &SetArgs,
     id: &str,
-    title: &str,
+    title: Option<&str>,
     text: &str,
 ) -> Result<SetResult> {
     let it = ws.item(ws.resolve(id)?);
@@ -131,7 +173,7 @@ fn title_then_text(
         .model
         .file_type_for(&it.path)
         .is_some_and(|ft| ft.is_markdown());
-    if markdown && super::heading_and_rest(text).is_some() {
+    if title.is_some() && markdown && super::heading_and_rest(text).is_some() {
         bail!(
             InvalidInput,
             "the title is given twice: in `title` and as the heading that starts `text`; give one of them"
@@ -146,14 +188,17 @@ fn title_then_text(
     // All or nothing: the file as it was, put back when the text cannot be written.
     let path = it.path.clone();
     let saved = std::fs::read(&path)?;
-    let first = apply(
-        ws,
-        &SetArgs {
-            item: id.to_string(),
-            title: Some(title.to_string()),
-            ..Default::default()
-        },
-    )?;
+    let first = match title {
+        Some(title) => Some(apply(
+            ws,
+            &SetArgs {
+                item: id.to_string(),
+                title: Some(title.to_string()),
+                ..Default::default()
+            },
+        )?),
+        None => None,
+    };
     let it = ws.item(ws.resolve(id)?);
     let data = it.data.trim_matches(['\n', '\r']);
     let mut lines = data.lines();
@@ -180,6 +225,9 @@ fn title_then_text(
             ws.refresh()?;
             return Err(e);
         }
+    };
+    let Some(first) = first else {
+        return Ok(second);
     };
     let mut changed = first.changed;
     changed.extend(second.changed);

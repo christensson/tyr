@@ -799,8 +799,9 @@ pub struct SetCli {
     /// The text to put in place of --replace (empty: remove it).
     #[arg(long, value_name = "NEW", requires = "replace")]
     pub with: Option<String>,
-    /// The item's whole new text, title line included when the title is in the text; with
-    /// --title, the text below the title. `-` reads it from standard input.
+    /// The item's new text. In Markdown a title written as a heading is kept unless TEXT
+    /// starts with a heading; else TEXT is the whole text, title line included. With
+    /// --title, the text below the new title. `-` reads it from standard input.
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["replace", "from"])]
     pub text: Option<String>,
     /// Several replacements, applied in order, all or nothing: a JSON list of

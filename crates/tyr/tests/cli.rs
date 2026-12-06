@@ -5788,7 +5788,8 @@ fn a_command_in_an_external_project() {
 /// <tyr-item id="2d7f4a9c-8b1e-4c63-9e05-6a3b8d1f7c42" type="integrationtest">
 /// `tyr set` applies several replacements from `--from` in order and shows the changed
 /// lines; when one fails nothing is written and the failing one is named; `--text` replaces
-/// the whole text, also from standard input, and with `--title` the text below the title.
+/// the whole text, also from standard input, and with `--title` the text below the title;
+/// without a heading of its own it keeps the heading title and replaces the text below it.
 /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -5890,6 +5891,54 @@ fn set_several_edits_and_the_whole_text() {
         text.contains("### Light\n\nThe lamp shall glow.\n"),
         "{text}"
     );
+    // Without --title and without a heading, --text is the text below the heading title,
+    // which stays.
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-2",
+            "--text",
+            "The lamp shall glow red. It shall not blink.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, file);
+    assert!(
+        text.contains("### Light\n\nThe lamp shall glow red. It shall not blink.\n"),
+        "{text}"
+    );
+    let j = tyr(p, &["show", "SYS-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["title"], "Light", "{j}");
+    // An underlined title stays too; a text starting with a heading of any level is the
+    // whole text, its heading the new title.
+    std::fs::write(
+        p.join(file),
+        read(p, file).replace("### Light\n", "Light\n-----\n"),
+    )
+    .unwrap();
+    let r = tyr(
+        p,
+        &["set", "SYS-BRK-2", "--text", "The lamp shall glow amber."],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, file);
+    assert!(
+        text.contains("Light\n-----\n\nThe lamp shall glow amber.\n"),
+        "{text}"
+    );
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SYS-BRK-2",
+            "--text",
+            "# Lamp\n\nThe lamp shall glow.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = tyr(p, &["show", "SYS-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["title"], "Lamp", "{j}");
 }
 
 /// <tyr-item id="6c4e9b2a-7d1f-4a85-b3e0-9f2d5c8a1e76" type="integrationtest">
