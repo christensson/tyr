@@ -35,9 +35,10 @@ For a write or a TUI change, try it on a copy, never on `examples/`:
 S=/path/to/scratch/ex; mkdir -p $S; cp -r examples/brake examples/brake-customer-reqs $S/
 # vcs features: cd $S/brake && git init -q && git add -A && git commit -qm base
 T=$PWD/target/debug/tyr; cd $S/brake
-tmux new-session -d -s v -x 160 -y 40 "$T tui SW-BRK-1"; sleep 1.5
-tmux send-keys -t v 3; tmux capture-pane -p -t v; tmux resize-window -t v -x 100 -y 30
-tmux kill-session -t v
+X="tmux -L tyrcheck"   # a server of its own: never touch the user's sessions
+$X new-session -d -s v -x 160 -y 40 "$T tui SW-BRK-1"; sleep 1.5
+$X send-keys -t v 3; $X capture-pane -p -t v; $X resize-window -t v -x 100 -y 30
+$X kill-server
 ```
 Look at 160, 100 and 70 columns: keys whole, titles cut with `…`, footer ends `? help`.
 

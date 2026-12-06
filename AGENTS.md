@@ -26,8 +26,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation),
   `model/` (yaml, schema, validation, starter), `formats/` (Markdown, comment lexer),
   `scan.rs` `parse.rs` (files → items), `graph.rs` (links, up/down), `check.rs`
-  `diagnostic.rs`, `query.rs` (CEL), `edit.rs` `template.rs`, `review.rs` (fingerprints),
-  `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
+  `diagnostic.rs`, `query.rs` (CEL), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`:
+  targets, written text, checks; ADR 0015), `edit.rs` `template.rs`, `review.rs`
+  (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
 - `tyr/src`: `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
   (`app.rs` state and keys, `ui.rs` drawing and help, `mod.rs` loop and most TUI tests,
   one file per view: tree, document, check, review, impact, log, diff).
@@ -59,7 +60,15 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Example copies in tests are not git repos: the helpers strip `vcs:`. Test a vcs feature
   both ways: with a `git init`ed copy and without `vcs:` (it must say why it is absent).
 - A tag written in a code comment is parsed for real: put it in backticks.
-- Editing an example shifts line numbers that tests assert.
+- Editing an example shifts line numbers that tests assert, and also counts (`stats`,
+  `doc`), the document margin (the widest key sets it) and what its query lists: a new
+  draft item makes `examples/brake/requirements/overview.md` stale.
+- Text tyr writes over several lines (query rows, wrapped tags) takes its line prefix
+  from `TextLines::continuation_prefix` at the line's first tag, never `prefix_at`, which
+  copies code or a `/*` before the tag onto every line. Compare written text through the
+  data view (comment markers and a blockquote's `>` left out) so that `--fix` converges.
+- Name an item with `graph::key_or_short` or `refs::name` (key, else short id), not
+  `item_key(..).unwrap_or(..)` by hand.
 - Prefer the Edit tool: `perl s|…|` with `\|` corrupted files, and `cargo fmt` reflows
   code under scripted patches. Multi-line help text uses `concat!`, not `\` continuations.
 - `--no-default-features` builds overwrite `target/debug/tyr`; rebuild before tmux checks.
