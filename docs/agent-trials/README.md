@@ -49,3 +49,6 @@ Round 2 serves each session from one server opened on the tractor project, with
 |---|---|---|---|---|---|---|---|
 | D (MCP) | 3c1528a | 181 | 7.5 min | $3.54 | 134 | 28 (git commits; hand edits to plant mistakes; blank lines) | 123 kB |
 | E (by hand) | 3c1528a | 138 | 7.4 min | $3.07 | 0 (none offered) | all: 66 shell, 55 file edits | 116 kB |
+| D (MCP) | 29ec302 | 148 | 7.0 min | $3.41 | 119 | 20 (git commits; hand edits to plant mistakes) | 114 kB |
+| E (by hand) | 29ec302 | 144 | 7.3 min | $3.26 | 0 (none offered) | all: 80 shell, 52 file edits | 128 kB |
+| F (MCP file mode) | 29ec302 | 146 | 7.9 min | $3.63 | 86 | 45 (by design: 25 file edits, git, friction log) | 120 kB |
