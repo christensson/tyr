@@ -1,0 +1,53 @@
+---
+name: tyr-change
+description: How to make a change in the tyr repository from plan to report — requirements as tyr items, tests, verification (also of the TUI in tmux), the review agent and the report. Use for any feature, fix or wording change to tyr itself.
+---
+
+# Making a change to tyr
+
+## 1. Plan
+- Name the stakeholder requirement (`reqs/stakeholder`) the wish serves. List in the plan
+  which STK is added or extended and which sw-reqs (`reqs/sw/<area>.md`) change.
+- Ask real choices with AskUserQuestion: previews for layouts, the first option marked
+  "(Recommended)". Rewrite the plan file for each new task; never reuse the last one.
+- Design the CLI, MCP, JSON and TUI at once (`tyr-ux` skill).
+
+## 2. Requirements and tests
+- Items through tyr: `tyr create`, `tyr link`, `tyr set`; sw-reqs `refines` an STK.
+- Every new test has a `///` doc comment:
+  `/// <tyr-item id="…" type="unittest">` (in `src`) or `"integrationtest"` (in `tests/`),
+  one sentence saying what it shows, `/// <tyr-link type="verifies" target="UUID"/>`,
+  `/// </tyr-item>`. Get a fresh id with `tyr create` or `uuidgen`.
+- Changing a test's assertions: update its sentence too.
+- Where: TUI → `crates/tyr/src/tui/mod.rs` (`example()`, `screen(&app, w, h)`, `key()`);
+  CLI → `crates/tyr/tests/cli.rs`; MCP → `crates/tyr/tests/mcp.rs` (`feature = "mcp"`).
+- After a rescan in a TUI test call `app.load()` before pressing keys.
+
+## 3. Verify
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --no-default-features -- -D warnings
+cargo test && cargo test --no-default-features
+cargo build && target/debug/tyr check --strict && target/debug/tyr stats --no-uncovered
+```
+For a write or a TUI change, try it on a copy, never on `examples/`:
+```sh
+S=/path/to/scratch/ex; mkdir -p $S; cp -r examples/brake examples/brake-customer-reqs $S/
+# vcs features: cd $S/brake && git init -q && git add -A && git commit -qm base
+T=$PWD/target/debug/tyr; cd $S/brake
+tmux new-session -d -s v -x 160 -y 40 "$T tui SW-BRK-1"; sleep 1.5
+tmux send-keys -t v 3; tmux capture-pane -p -t v; tmux resize-window -t v -x 100 -y 30
+tmux kill-session -t v
+```
+Look at 160, 100 and 70 columns: keys whole, titles cut with `…`, footer ends `? help`.
+
+## 4. Review
+Spawn one review agent (fresh context, not a fork) with the diff and the `tyr-ux` skill:
+"Read-only: do not edit files. Under 500 words. Findings ranked, each with file:line and a
+concrete fix." It checks drift between CLI help, MCP description and INSTRUCTIONS, README,
+TUI help, `reqs/sw`, `skills/tyr-requirements`, and plain bugs at narrow widths. Fix every
+finding (or say why not), rerun step 3.
+
+## 5. Report
+Short bullets: what changed and why, the review's findings and fixes, what is left open.
+Plain English, one word per meaning, items named by key. End: say "commit" to commit.

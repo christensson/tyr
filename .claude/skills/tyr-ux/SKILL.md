@@ -73,14 +73,45 @@ all of them at once, and do not count it as done until each one has it.
   command table follows the help (a test checks it).
 - The tool description and the command's long help say the same thing. Write it once in
   the operation's description and doc comments; the CLI help adds examples.
-- The TUI layout follows the `frontend-design` skill. Its words follow this one.
+- The TUI layout follows the `frontend-design` skill when it is installed; its words, data
+  and behaviour follow this one.
+
+## The TUI is a third front end
+
+- **Same operation.** A TUI write (the space actions menu, `a` link, `c` new, `R` review)
+  calls the core operation (`api::create`, `link`, `set`, `obsolete`, `review`), never an
+  edit of its own. The status line says what the CLI would: what changed, by key. It
+  refuses with the CLI's reason (read-only, another project, no version control).
+- **Same words.** A perspective is named after its command: Document `doc`, Check
+  `check`, Review `review`, Impact `impact`, Log `log`. Labels, footer and help use the
+  CLI's nouns: `(suspect)`, `(unreviewed)`, obsolete, "uncommitted changes", "the last
+  commit". A hint names the CLI command in backticks.
+- **Same data.** A row shows what `tyr list` shows: key and title first, status at the
+  right edge. A link row reads from the focused item as `tyr show` does: `refines → SYS-1`
+  (→ written in the focused item, ← in the other). Views show the core's results (`check`,
+  `impact`, `log`, `diff`, `review`); what counts as a problem or a change is decided
+  there, not in the TUI.
+- **Opened from the CLI.** A command with a view takes `--tui` (`show`, `doc`, `diff`,
+  `log`; `tyr tui ITEM`) with the same arguments and defaults.
+- **Keys stay put.** Perspective numbers 1–6 are fixed; one the project cannot use leaves
+  a gap. Esc and q go back one level; q quits only from Browse. The footer shows the keys
+  that fit, most used first, ending in `? help`; the help and the README keys table list
+  every key.
+- **One focus.** All perspectives share the focused item; entering a list perspective
+  selects its row; the highlighted row and the item shown always agree.
+- **Opt-in means absent.** Without `review: true` or `vcs`, the tab, keys and words are
+  not shown; pressing the key says why.
+- **Narrow terminals.** Keys are never cut, titles end in `…`, the right edge gives way
+  first; under 120 columns the tree starts hidden, under 80 the panes stack. Try 160,
+  100 and 70 columns.
 
 ## Checklist for a change
 
 1. Its stakeholder requirement and sw requirement (see the repository's tyr items).
 2. The operation and its argument and result types in the core.
 3. The CLI flags, named and shaped as above, and the MCP tool, from the registry.
-4. The text renderer, the JSON, and the TUI if it shows the data.
+4. The text renderer, the JSON, and the TUI if it shows the data or runs the operation:
+   words, rows, keys, footer, help, the README keys table and `reqs/sw/tui.md`.
 5. Tests: one through the CLI, one through MCP when the MCP shape differs (a batch, an
    object), and the argument-name test in `crates/tyr/src/main.rs` passes.
 6. README, tool description and help use the same words. `tyr check --strict` is clean.

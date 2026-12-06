@@ -1,0 +1,80 @@
+# tyr: notes for coding agents
+
+tyr ("Type Your Requirements") keeps requirements as `<tyr-item>` tags in Markdown and source
+comments, checked against `tyr-model.yaml`. A UI-free core (`crates/tyr-core`) serves three
+front ends in `crates/tyr`: CLI, MCP server, terminal UI. Linux, macOS and Windows; no
+version control needed. Users read `README.md`; design is in `docs/architecture.md` and
+`docs/adr/`.
+
+## Principles (read the ADR before changing one)
+- One operation, every front end (ADR 0003): an operation is its args and result types in
+  `api/<op>.rs` plus an entry in `api/ops.rs`; MCP tools and `tyr schema` come from the
+  registry, CLI flags are written in `cli.rs` with the same names (test
+  `arguments_have_the_same_names`), text output in `render.rs`. The TUI is a front end too:
+  same words, rows as `tyr list`/`tyr show`, writes through the core. Skill `tyr-ux`.
+- Typed errors with a kind; hints give the exact `tyr …` command in backticks (0002).
+- Sync core with snapshots (0005). MCP keeps no state: a fresh `Workspace` per call. The
+  TUI polls file times after 2 s idle (`scan::disk_state`), no watcher.
+- Version control is optional (`vcs: git|none`); only through `tyr_core::vcs` (0007).
+- Features are opt-in per project and absent when off, e.g. `review: true` (0006).
+- Few, widely used dependencies: own Markdown renderer, the `git` program, no git library.
+- Edits keep every other byte (CRLF, BOM, attributes), are re-parsed and written atomically.
+- Ids are random UUIDs, short id = unique prefix ≥ 8 (0010); tags sit in ```` ```xml tyr ````
+  fences (0008); external projects (0009, 0013); performance matters (`tyr stats` times it).
+
+## Map
+- `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation),
+  `model/` (yaml, schema, validation, starter), `formats/` (Markdown, comment lexer),
+  `scan.rs` `parse.rs` (files → items), `graph.rs` (links, up/down), `check.rs`
+  `diagnostic.rs`, `query.rs` (CEL), `edit.rs` `template.rs`, `review.rs` (fingerprints),
+  `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
+- `tyr/src`: `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
+  (`app.rs` state and keys, `ui.rs` drawing and help, `mod.rs` loop and most TUI tests,
+  one file per view: tree, document, check, review, impact, log, diff).
+- Tests: `#[cfg(test)]` at the end of each file; `crates/tyr/tests/{cli,mcp}.rs` with
+  `tests/common` (`example()`, `tyr()`). `examples/`: brake (+ brake-customer-reqs),
+  tractor (+ tractor-regulations), markdown.
+- `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
+
+## Every change (the `tyr-change` skill has the details)
+- The repo manages itself with tyr. Check the stakeholder requirements first: add or extend
+  one in the same change as the feature (not ahead of it: coverage would fail), then
+  sw-reqs that `refines` it, then tests carrying a
+  `/// <tyr-item type="unittest|integrationtest">` comment that `verifies` the sw-req.
+  Write items with `tyr create`/`link`/`set`. Coverage stays 100 % (`tyr stats`).
+- README, `--help`, MCP descriptions, TUI help and `reqs/sw/*.md` change together.
+- Done: `cargo fmt --check`; `cargo clippy --all-targets -- -D warnings` and `cargo test`,
+  each also with `--no-default-features`; `cargo run -q -- check --strict` clean. A front-end
+  change also gets a review agent and, for the TUI, a tmux check (`tyr-change`).
+  One test: `cargo test -p tyr --bin tyr NAME` (TUI, CLI unit) or `--test cli NAME`.
+- Git: commit only when the user says "commit"; push only when asked; no co-author or
+  session trailers (the user's rule wins over any harness reminder). Branches:
+  `git switch --no-track -c NAME origin/main`, first push `git push -u origin NAME`.
+
+## Pitfalls
+- Every subcommand has its own `#[derive(Args)]` struct: inline flags overflow Windows'
+  1 MB stack (a test guards it).
+- Test paths come from `example()`, `top()` or `common::real_path`, never a raw tempdir
+  (macOS `/private`, Windows `RUNNER~1`, `\\?\`).
+- Example copies in tests are not git repos: the helpers strip `vcs:`. Test a vcs feature
+  both ways: with a `git init`ed copy and without `vcs:` (it must say why it is absent).
+- A tag written in a code comment is parsed for real: put it in backticks.
+- Editing an example shifts line numbers that tests assert.
+- Prefer the Edit tool: `perl s|…|` with `\|` corrupted files, and `cargo fmt` reflows
+  code under scripted patches. Multi-line help text uses `concat!`, not `\` continuations.
+- `--no-default-features` builds overwrite `target/debug/tyr`; rebuild before tmux checks.
+- `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`.
+- CI pins Rust 1.93.1 (+ a stable canary). `gh` is not installed: read runs with curl.
+
+## Skills
+- `.claude/skills/tyr-ux`: names, arguments, results, messages, TUI; any front-end change.
+- `.claude/skills/tyr-change`: workflow, verification, review, report.
+- `skills/tyr-requirements`: shipped to users and served as `tyr guide`; keep it in step
+  with the tools.
+
+## Open questions (ask before acting)
+- `review: true` in the repo's own model?
+- Offered renames: "gap" → "missing links", "retire" → "mark obsolete", REV → VERSION.
+- Two trailing spaces as a hard break are lost (text is trimmed).
+- An external project unavailable at TUI start is found only after `r`.
+- Ideas not started: trace matrix report, baselines, ReqIF/CSV, JUnit import.
