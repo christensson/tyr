@@ -122,13 +122,14 @@ fn browse() -> AnyView {
                     .filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone())))
                     .chain(idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone()))))
                     .collect();
-                let ext: Vec<(String, String)> = row.links.iter().filter(|l| idx.find(&l.target).is_none()).map(|l| (l.key.clone().unwrap_or_else(|| l.target[..8.min(l.target.len())].to_string()), l.ty.clone())).collect();
+                let ext: Vec<(String, String)> = row.links.iter().filter(|l| idx.find(&l.target).is_none() && !idx.down_types.contains(&l.ty)).map(|l| (l.key.clone().unwrap_or_else(|| l.target[..8.min(l.target.len())].to_string()), l.ty.clone())).collect();
                 let down: Vec<(Row, String)> = idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && !idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone())))
                     .chain(row.links.iter().filter(|l| idx.down_types.contains(&l.ty)).filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone()))))
                     .collect();
                 ((up, ext), down)
             });
             let ((up, ext), down) = (up, down);
+            let ext_none = ext.is_empty();
             let html = markdown(&row.data, true);
             let fields: Vec<(String, String)> = row.fields.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect();
             view! {
@@ -136,8 +137,8 @@ fn browse() -> AnyView {
                     <section class="lane up" aria-label="Upstream">
                         <h3>{format!("← Upstream ({})", up.len() + ext.len())}</h3>
                         {up.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
-                        {ext.into_iter().map(|(k, l)| view! { <div class="card ext"><div class="card-head"><span class="key">{k}</span><span class="ltype">{l}</span></div><div class="card-title muted">"in another project"</div></div> }).collect_view()}
-                        {(up.is_empty()).then(|| view! { <p class="muted">"Nothing above it."</p> })}
+                        {ext.into_iter().map(|(k, l)| view! { <div class="card ext"><div class="card-head"><span class="key">{k}</span><span class="ltype">{l}</span></div><div class="card-title muted">"not in this project (another project, or missing)"</div></div> }).collect_view()}
+                        {(up.is_empty() && ext_none).then(|| view! { <p class="muted">"Nothing above it."</p> })}
                     </section>
                     <article class="item-page" class:obsolete=row.obsolete>
                         <div class="item-meta">

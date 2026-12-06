@@ -122,6 +122,7 @@ pub fn App() -> impl IntoView {
                     <Palette/>
                     <Help/>
                     <Feed/>
+                    <Requests/>
                     <Toasts/>
                 </div>
             }.into_any(),
@@ -346,6 +347,14 @@ fn TopBar() -> impl IntoView {
                     }
                 }}
             </button>
+            {move || {
+                let n = s.requests.with(Vec::len);
+                (n > 0).then(|| view! {
+                    <button class="req-btn" on:click=move |_| s.requests_open.update(|o| *o = !*o) title="Requests from agents to show you something">
+                        {format!("⚑ {n}")}
+                    </button>
+                })
+            }}
             <button class="feed-btn" on:click=move |_| s.feed.update(|f| *f = !*f) title="Activity: changes by you, agents and on disk (a)">
                 <span class=move || if s.live.get() { "dot live" } else { "dot" }></span>
                 {move || if s.live.get() { "Live" } else { "Offline" }}
@@ -396,7 +405,12 @@ fn Navigator() -> impl IntoView {
         }
         let p = s.project();
         spawn_local(async move {
-            match api::read(&p, "list", json!({"query": f, "obsolete": true})).await {
+            let r = api::read(&p, "list", json!({"query": f, "obsolete": true})).await;
+            // A late answer to a filter since changed is dropped.
+            if s.filter.get_untracked() != f {
+                return;
+            }
+            match r {
                 Ok(v) => {
                     let ids = v["items"]
                         .as_array()
@@ -645,10 +659,25 @@ fn Navigator() -> impl IntoView {
 #[component]
 fn Inspector() -> impl IntoView {
     let s = store();
+    // Fetched again when the item or an item linking to it changed, not on every change
+    // of the project: an open form keeps what the user typed.
+    let signature = Memo::new(move |_| {
+        let item = s.route.with(|r| r.item.clone())?;
+        s.index.with(|i| {
+            let row = i.find(&item)?;
+            let mut sig = row.hash.clone();
+            for r in &i.rows {
+                if r.links.iter().any(|l| l.target == row.id) {
+                    sig.push_str(&r.hash);
+                }
+            }
+            Some(sig)
+        })
+    });
     let shown = LocalResource::new(move || {
         let item = s.route.with(|r| r.item.clone());
         let p = s.route.with(|r| r.project.clone());
-        let _ = s.rev.get();
+        let _ = signature.get();
         async move {
             match item {
                 Some(i) => Some(api::read(&p, "show", json!({"item": i})).await),
@@ -723,12 +752,15 @@ fn inspector_body(v: Value) -> AnyView {
     let refs = v["refs"].as_array().cloned().unwrap_or_default();
     let by = v["referenced_by"].as_array().cloned().unwrap_or_default();
     let listed = v["listed_by"].as_array().cloned().unwrap_or_default();
-    let diags: Vec<crate::state::Diag> = s.diags.with_untracked(|d| {
-        d.iter()
-            .filter(|x| x.item_id().as_deref() == Some(&id))
-            .cloned()
-            .collect()
-    });
+    let id_d = id.clone();
+    let diags = move || -> Vec<crate::state::Diag> {
+        s.diags.with(|d| {
+            d.iter()
+                .filter(|x| x.item_id().as_deref() == Some(&id_d))
+                .cloned()
+                .collect()
+        })
+    };
     let (n1, id1) = (name.clone(), id.clone());
     let where_ = format!("{file}:{line}");
     let file2 = file.clone();
@@ -753,13 +785,13 @@ fn inspector_body(v: Value) -> AnyView {
                 <button on:click=move |_| copy(&n1, "key") title="Copy the key (y)">"Copy key"</button>
                 <button on:click=move |_| copy(&id1, "id") title="Copy the id (Y)">"Copy id"</button>
             </div>
-            {(!diags.is_empty()).then(|| view! {
+            {move || { let diags = diags(); (!diags.is_empty()).then(|| view! {
                 <section><h3>"Problems"</h3><ul class="diags">
                     {diags.into_iter().map(|d| view! {
                         <li class=format!("diag {}", d.severity)><span class="sev">{if d.severity == "error" { "✗" } else { "!" }}</span>" "{d.message}<span class="code">{format!(" [{}]", d.code)}</span></li>
                     }).collect_view()}
                 </ul></section>
-            })}
+            })}}
             {crate::edit::fields_editor(&v)}
             <section>
                 <h3>{format!("← Upstream ({})", up.len())}</h3>
@@ -1010,14 +1042,45 @@ fn Feed() -> impl IntoView {
                         view! {
                             <li>
                                 <span class=format!("src {src}")>{src}</span>
-                                <span class="time">{a.time}</span>
-                                <a href="#" on:click=move |ev| { ev.prevent_default(); if let Some(i) = &first { s.focus(i); } }>{a.summary}</a>
+                                <span class="time">{a.time.clone()}</span>
+                                <a href="#" on:click=move |ev| { ev.prevent_default(); if let Some(i) = &first { s.focus(i); } }>{move || s.index.with(|i| a.summary(i))}</a>
                             </li>
                         }
                     }).collect_view()}</ul> }.into_any()
                 }}
             </div>
         </Show>
+    }
+}
+
+/// Requests from agents (`tyr navigate`) to show the user something: offered, never
+/// followed on their own.
+#[component]
+fn Requests() -> impl IntoView {
+    let s = store();
+    view! {
+        <div class="requests" role="region" aria-label="Requests to show you something" aria-live="polite">
+            {move || {
+                let open = s.requests_open.get();
+                s.requests.get().into_iter().filter(|(_, later)| open || !later).map(|(r, _)| {
+                    let what = r.item.clone().or_else(|| r.file.clone()).or_else(|| r.perspective.clone()).unwrap_or_default();
+                    let title = r.item.as_ref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(Row::title)));
+                    let (r1, r2, r3) = (r.clone(), r.clone(), r.clone());
+                    view! {
+                        <div class="request">
+                            <div class="req-from">{format!("{} asks you to look at", r.from)}</div>
+                            <div class="req-what"><span class="key">{what}</span>" "{title}</div>
+                            {r.message.clone().map(|m| view! { <p class="req-msg">{m}</p> })}
+                            <div class="form-actions">
+                                <button class="primary" on:click=move |_| s.answer(&r1, "go")>"Go there"</button>
+                                <button on:click=move |_| s.answer(&r2, "later")>"Later"</button>
+                                <button on:click=move |_| s.answer(&r3, "dismissed")>"Dismiss"</button>
+                            </div>
+                        </div>
+                    }
+                }).collect_view()
+            }}
+        </div>
     }
 }
 

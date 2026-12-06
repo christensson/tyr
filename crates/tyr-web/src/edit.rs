@@ -27,7 +27,7 @@ fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
         .as_array()
         .map(|a| {
             a.iter()
-                .filter_map(|f| f["message"].as_str().map(str::to_string))
+                .filter_map(|f| f.as_str().or(f["message"].as_str()).map(str::to_string))
                 .collect()
         })
         .unwrap_or_default();
@@ -63,7 +63,6 @@ pub fn write(
                 s.toast(t, warn);
                 s.reload();
             }
-            Err(e) if e.kind == "conflict" => {}
             Err(e) => s.toast(e.message.clone(), true),
         }
         then(r);
@@ -200,13 +199,8 @@ pub fn fields_editor(v: &Value) -> AnyView {
         busy.set(true);
         write("set", args, "Saved", move |r| {
             busy.set(false);
-            match r {
-                Ok(_) => editing.set(false),
-                Err(e) if e.kind == "conflict" => store().toast(
-                    format!("{} Your values are still in the form: read them against the new ones, then save again.", e.message),
-                    true,
-                ),
-                Err(_) => {}
+            if r.is_ok() {
+                editing.set(false);
             }
         });
     };
@@ -259,8 +253,15 @@ pub fn unlink_button(this: &Value, l: &Value) -> AnyView {
         return ().into_any();
     }
     let this_id = this["id"].as_str().unwrap_or("").to_string();
-    let other = l["item"]["id"].as_str().unwrap_or("").to_string();
     let outgoing = l["outgoing"].as_bool().unwrap_or(true);
+    // An outgoing link names its target as written: it may be missing (deleted).
+    let other = if outgoing {
+        l["target"].as_str().or(l["item"]["id"].as_str())
+    } else {
+        l["item"]["id"].as_str()
+    }
+    .unwrap_or("")
+    .to_string();
     let (from, to) = if outgoing {
         (this_id, other)
     } else {
@@ -540,6 +541,14 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
             base.set(r.hash.clone());
         }
     });
+    // A draft follows its base (Keep mine, Use theirs), so a reload offers the same choice.
+    let (p4, i4) = (project.clone(), id.clone());
+    Effect::new(move |_| {
+        let b = base.get();
+        if text.get_untracked() != orig.get_untracked() {
+            store_draft(&p4, &i4, &b, &text.get_untracked());
+        }
+    });
     let conflict = move || match theirs.get() {
         None => Some(None),
         Some(r) if r.hash != base.get() => Some(Some(r)),
@@ -610,7 +619,7 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
                 on:keydown=move |ev: web_sys::KeyboardEvent| {
                     if (ev.ctrl_key() || ev.meta_key()) && ev.key() == "Enter" {
                         ev.prevent_default();
-                        if conflict().is_none() { do_save.with_value(|f| f(base.get_untracked())); }
+                        if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }
                     }
                 }></textarea>
             {move || saved_err.get().map(|e| view! { <p class="error-text">{e}</p> })}
@@ -659,7 +668,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["refines", "relates"]);
         assert_eq!(link_types_in(&m, "test")[0].1, ["sw_req"]);
-        let set = json!({"item": {"key": "SW-1"}, "findings": [{"message": "SW-1 lacks a link"}]});
+        let set = json!({"item": {"key": "SW-1"}, "findings": ["SW-1 lacks a link"]});
         assert_eq!(
             told("set", &set, "Saved"),
             ("Saved: SW-1 — check: SW-1 lacks a link".to_string(), true)

@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tyr_core::api::wire::{CheckCounts, Event, Hello, Source};
+use tyr_core::api::wire::{CheckCounts, Event, Hello, NavigateRequest, Source};
 
 use crate::api;
 
@@ -51,7 +51,7 @@ impl Persp {
             Persp::Log => "log",
         }
     }
-    fn from_slug(s: &str) -> Option<Persp> {
+    pub fn from_slug(s: &str) -> Option<Persp> {
         Persp::ALL.into_iter().find(|p| p.slug() == s)
     }
 }
@@ -68,10 +68,11 @@ pub struct Route {
 
 impl Route {
     pub fn url(&self) -> String {
-        let mut u = format!("/p/{}/{}", self.project, self.persp.slug());
+        let path = |p: &str| p.split('/').map(encode).collect::<Vec<_>>().join("/");
+        let mut u = format!("/p/{}/{}", path(&self.project), self.persp.slug());
         if let Some(f) = &self.file {
             u.push('/');
-            u.push_str(f);
+            u.push_str(&path(f));
         }
         if let Some(i) = &self.item {
             u.push_str("?item=");
@@ -231,8 +232,29 @@ pub struct Activity {
     pub source: Source,
     pub actor: String,
     pub project: String,
-    pub summary: String,
+    /// Added items by id: named once the project has been read again.
+    pub added: Vec<String>,
+    /// Changed and removed items, named when the change came, and the files.
+    pub changed: Vec<String>,
+    pub removed: Vec<String>,
+    pub files: Vec<String>,
     pub items: Vec<String>,
+}
+
+impl Activity {
+    /// What it did, naming added items by key where the index knows them.
+    pub fn summary(&self, index: &Index) -> String {
+        let added: Vec<String> = self
+            .added
+            .iter()
+            .map(|id| {
+                index
+                    .find(id)
+                    .map_or_else(|| "a new item".to_string(), Row::name)
+            })
+            .collect();
+        describe(&added, &self.changed, &self.removed, &self.files)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -378,6 +400,9 @@ pub struct Store {
     pub nav_files: RwSignal<bool>,
     pub filter: RwSignal<String>,
     pub show_obsolete: RwSignal<bool>,
+    /// Requests from agents to show something, newest first; `true` once put off (Later).
+    pub requests: RwSignal<Vec<(NavigateRequest, bool)>>,
+    pub requests_open: RwSignal<bool>,
     seq: StoredValue<u64>,
     model_for: StoredValue<String>,
 }
@@ -454,6 +479,8 @@ impl Store {
             nav_files: RwSignal::new(saved("tyr-nav").as_deref() == Some("files")),
             filter: RwSignal::new(String::new()),
             show_obsolete: RwSignal::new(false),
+            requests: RwSignal::new(Vec::new()),
+            requests_open: RwSignal::new(false),
             seq: StoredValue::new(0),
             model_for: StoredValue::new(String::new()),
         }
@@ -560,6 +587,13 @@ impl Store {
                     .unwrap_or_default()
             });
             match api::op(&project, "list", json!({"full": true, "obsolete": true})).await {
+                // An answer for another project (switched meanwhile), or older than the
+                // one shown (reloads overlap when changes come in a burst), is dropped.
+                Ok((_, rev))
+                    if s.project() != project || rev < s.index.with_untracked(|i| i.revision) =>
+                {
+                    return;
+                }
                 Ok((v, rev)) => {
                     let rows: Vec<Row> =
                         serde_json::from_value(v["items"].clone()).unwrap_or_default();
@@ -568,7 +602,9 @@ impl Store {
                 }
                 Err(e) => s.toast(e.message, true),
             }
-            if let Ok(c) = api::read(&project, "check", json!({})).await {
+            if let Ok(c) = api::read(&project, "check", json!({})).await
+                && s.project() == project
+            {
                 let d: Vec<Diag> =
                     serde_json::from_value(c["diagnostics"].clone()).unwrap_or_default();
                 let errors = d.iter().filter(|x| x.severity == "error").count();
@@ -618,12 +654,8 @@ impl Store {
                             .collect()
                     })
                 };
-                let summary = describe(
-                    &names(&items.added),
-                    &names(&items.changed),
-                    &names(&items.removed),
-                    &files,
-                );
+                let changed = names(&items.changed);
+                let removed = names(&items.removed);
                 let n = self.next();
                 let mut all = items.added.clone();
                 all.extend(items.changed.iter().cloned());
@@ -636,7 +668,10 @@ impl Store {
                             source,
                             actor: actor.clone(),
                             project: project.clone(),
-                            summary: summary.clone(),
+                            added: items.added.clone(),
+                            changed: changed.clone(),
+                            removed: removed.clone(),
+                            files: files.clone(),
                             items: all.clone(),
                         },
                     );
@@ -650,6 +685,11 @@ impl Store {
                             Source::Disk => "A change on disk",
                             Source::Web => "You",
                         };
+                        let summary = self.activity.with_untracked(|a| {
+                            self.index.with_untracked(|i| {
+                                a.first().map(|x| x.summary(i)).unwrap_or_default()
+                            })
+                        });
                         self.toast(format!("{who}: {summary}"), false);
                     }
                     self.counts.set(check);
@@ -670,8 +710,58 @@ impl Store {
                     self.vcs_rev.update(|v| *v += 1);
                 }
             }
-            Event::Navigate(_) | Event::Answered { .. } => {}
+            Event::Navigate(r) => {
+                self.requests.update(|v| v.insert(0, (r, false)));
+            }
+            Event::Answered { request, .. } => {
+                self.requests
+                    .update(|v| v.retain(|(r, _)| r.request != request));
+            }
         }
+    }
+
+    /// Answer a navigation request: `go` shows what it asks for.
+    pub fn answer(&self, r: &NavigateRequest, answer: &'static str) {
+        if answer == "go" {
+            let persp = r
+                .perspective
+                .as_deref()
+                .and_then(Persp::from_slug)
+                .unwrap_or(if r.file.is_some() && r.item.is_none() {
+                    Persp::Document
+                } else {
+                    Persp::Browse
+                });
+            let file = r.file.clone().or_else(|| {
+                (persp == Persp::Document)
+                    .then(|| {
+                        r.item.as_ref().and_then(|i| {
+                            self.index
+                                .with_untracked(|x| x.find(i).map(|row| row.file.clone()))
+                        })
+                    })
+                    .flatten()
+            });
+            self.go(Route {
+                project: r.project.clone(),
+                persp,
+                item: r.item.clone(),
+                file,
+            });
+        }
+        if answer == "later" {
+            self.requests.update(|v| {
+                for (x, later) in v.iter_mut() {
+                    if x.request == r.request {
+                        *later = true;
+                    }
+                }
+            });
+            return;
+        }
+        let id = r.request.clone();
+        self.requests.update(|v| v.retain(|(x, _)| x.request != id));
+        spawn_local(async move { api::answer(&id, answer).await });
     }
 
     pub fn apply_theme(&self) {

@@ -49,8 +49,14 @@ pub fn render(text: &str, r: &dyn Resolve, skip_title: bool) -> String {
     out
 }
 
+/// Leading spaces and tabs: other whitespace is text (and slicing by it could split a
+/// character).
+fn ws(l: &str) -> &str {
+    l.trim_start_matches([' ', '\t'])
+}
+
 fn heading(l: &str) -> Option<(usize, &str)> {
-    let t = l.trim_start();
+    let t = ws(l);
     if l.len() - t.len() > 3 {
         return None;
     }
@@ -89,8 +95,8 @@ fn is_rule(l: &str) -> bool {
 }
 
 fn list_marker(l: &str) -> Option<(usize, bool, &str)> {
-    let indent = l.len() - l.trim_start().len();
-    let t = l.trim_start();
+    let indent = l.len() - ws(l).len();
+    let t = ws(l);
     for m in ["- ", "* ", "+ "] {
         if let Some(rest) = t.strip_prefix(m) {
             return Some((indent, false, rest));
@@ -390,10 +396,10 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut String) -> usiz
         i += 1;
         while i < lines.len() {
             let l = lines[i];
-            let lind = l.len() - l.trim_start().len();
+            let lind = l.len() - ws(l).len();
             if l.trim().is_empty() {
                 if i + 1 < lines.len()
-                    && lines[i + 1].len() - lines[i + 1].trim_start().len() > indent
+                    && lines[i + 1].len() - ws(lines[i + 1]).len() > indent
                     && !lines[i + 1].trim().is_empty()
                 {
                     body.push(String::new());
@@ -657,7 +663,7 @@ fn tyr_ref(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
     let (inner, len) = if head.ends_with('/') {
         ("", open_end + 1)
     } else {
-        let close = s.find("</tyr-ref>")?;
+        let close = open_end + 1 + s[open_end + 1..].find("</tyr-ref>")?;
         (&s[open_end + 1..close], close + "</tyr-ref>".len())
     };
     let shown = if inner.trim().is_empty() {
@@ -713,6 +719,9 @@ mod tests {
         assert!(html.contains("text-align:right"));
         assert!(html.contains("alert-warning"));
         references_and_blocks();
+        // Text that once crashed the renderer.
+        render("x <tyr-ref</tyr-ref> y", &(), false);
+        render("- a\n\u{3000}\u{3000}b", &(), false);
     }
 
     fn references_and_blocks() {
