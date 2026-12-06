@@ -225,6 +225,7 @@ applies several such replacements, a JSON list of `{"replace": …, "with": …}
 ```yaml
 name: Brake controller
 version: 1
+# Also optional: `id` and `externals` (see Several projects below), `description`, `author`.
 vcs: git              # optional: git or none (default); `tyr impact`, `tyr log` and `tyr diff` need git
 
 # File types. Every built-in format has a built-in file type of the same name (see the
@@ -418,7 +419,7 @@ entry starts with the command's summary from the help.
 |---|---|
 | `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--select NAME,…] [--count] [--group-by FIELD,…] [--limit N] [--obsolete] [--project ID] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. `-f NAME=` lists the items without the field. With `--format json`, `--full` adds each item's fields, text and outgoing links. `--select`, `--count`, `--group-by` and `--limit` answer with less than whole items (see [Queries](#queries)). Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is). Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`); a file or directory stands for its items, in the order they are written. On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--use-layout` shows each item as the TUI's document view does, by its file's [layout](#the-model-tyr-modelyaml): only the fields the layout names, in the margin and on the lines before and after the text, under a line naming each file and its layout; no links and no text outside items (`tyr show requirements/software --use-layout` reads a specification's requirements). `--tui` opens one item in the terminal UI instead. |
-| `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
+| `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM]] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents with items, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every file with items below it, with how many items each holds (obsolete ones named) and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. See [Terminal UI](#terminal-ui). |
 
@@ -446,8 +447,8 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr log [ITEM \| PATH…] [-n N] [-p] [--tui]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. `--tui` opens the log in the terminal UI's Log perspective. |
-| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value (a multiple field as the values gained and lost: `~ market: +uk -eu`), links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI's Log perspective, the versions given selected in the log. |
+| `tyr log [ITEM \| PATH…] [-n N] [-p] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--tui]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. `--tui` opens the log in the terminal UI's Log perspective. |
+| `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--exit-code] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value (a multiple field as the values gained and lost: `~ market: +uk -eu`), links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI's Log perspective, the versions given selected in the log. |
 | `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and the items they affect: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first; changes in external projects count, with the items here that link to them. The items a change may affect. |
 
 **Projects**
@@ -465,7 +466,7 @@ entry starts with the command's summary from the help.
 | `tyr mcp [--readonly\|--write-externals]` | Serve tyr's commands as MCP tools on stdin/stdout. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
 
-**Paths.** `list`, `stats`, `check`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
+**Paths.** `list`, `show`, `doc`, `stats`, `check`, `review`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
 to the current directory (`tyr list .` lists what is below it), or globs such as
 `'reqs/**/*.md'`, which tyr matches itself (Windows shells do not expand them). The whole
 project is always read, so links to items elsewhere resolve and count. Without PATH, a
@@ -704,7 +705,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
 | `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links |
-| `Home` `End` | first / last item of the active list |
+| `Home` `End` / `g` `G` | first / last row, in every list, outline and diff |
 | `Backspace` / `Alt+←` | back to the previous item; `Alt+→` forward again |
 | `/` | fuzzy search over keys, titles and text |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
@@ -712,15 +713,15 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `t` / `m` / `f` `F` / `o` | show or hide the tree / trace or files / filter (quick filters or a query), remove filter / show obsolete items |
 | `s` / `v` / `PgUp` `PgDn` | horizontal or vertical split / text rendered or plain / scroll the text |
 | `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`) |
-| in the Log | `space` mark a version, `J` `K` move the mark, `<` `>` older and newer, `m` this item or all items, `Tab` next pane, `t` hide the log, `Esc` remove your mark, else back, `f` `l` `x` hide fields, links, text; in the diff `s` inline or side by side, `n` `p` next and previous change, `w` ignore whitespace, `W` compare by words, `v` text rendered or plain |
+| in the Log | `space` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `m` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back, `f` `l` `x` hide fields, links, text; in the diff `space` `PgDn` a page, `s` inline or side by side, `n` `p` next and previous change, `w` ignore whitespace, `W` compare by words, `v` text rendered or plain |
 | `r` / `P` | rescan / the projects in the tree, the focused item's project selected |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `u` | open a link of the focused item in your browser (several: pick one); a click on it does the same |
 | `i` / `Ctrl+↑` `Ctrl+↓` | in Document: hide or show the text outside items / scroll a line |
 | `M` | mouse on / off |
-| `Esc` `q` | back one level; `q` quits when browsing |
-| `?` | help, starting with the keys of the current view |
+| `Esc` `q` | back one level; `q` quits when browsing, `Ctrl+C` anywhere |
+| `?` | help, starting with the keys of the current view; arrows scroll it, any other key closes it |
 
 ## Version control
 
@@ -847,6 +848,7 @@ prints. With `--readonly` only the read tools are offered and write calls fail.
 
 Started in a directory without a model, the server offers `tyr_init` and the model
 reference (`tyr_model` with `schema`); the other tools answer that there is no project yet.
+With `--readonly` the server does not start there.
 Hints in messages name tools rather than commands (`tyr_assign_ids`, not `tyr check --fix`).
 
 The server's instructions tell an assistant the order of work and how to keep answers
@@ -936,6 +938,9 @@ MCP server are the default cargo features `tui` and `mcp`). See
 [docs/architecture.md](docs/architecture.md) for the design, how to add an operation, a
 frontend or a file format, and [docs/adr/](docs/adr/) for the decisions behind it.
 Diagnostic codes are listed in [docs/diagnostics.md](docs/diagnostics.md).
+Notes for coding agents are in [AGENTS.md](AGENTS.md), with skills in `.claude/skills/`;
+`skills/tyr-requirements` is the skill shipped to users (also `tyr guide`), and
+`docs/agent-trials/` measures how agents fare with it.
 
 ```sh
 cargo test --workspace
@@ -944,6 +949,6 @@ cargo fmt --check
 cargo build -p tyr --no-default-features   # CLI only
 ```
 
-CI runs these on Linux, macOS and Windows. tyr's own requirements are tyr items under
+CI runs these, with `--locked`, on Linux, macOS and Windows. tyr's own requirements are tyr items under
 `reqs/`, and every test is an item that verifies one: `tyr check` and `tyr stats` must stay at
 100 % coverage.

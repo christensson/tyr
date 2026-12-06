@@ -320,10 +320,10 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 /// Added to the instructions where the project has externals.
 const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals.";
 
-/// Added to the instructions where there is no model yet.
 /// The name of the prompt that holds `tyr guide`.
 const GUIDE_PROMPT: &str = "tyr-guide";
 
+/// Added to the instructions where there is no model yet.
 const NO_PROJECT: &str = "There is no tyr-model.yaml here yet: call tyr_init to write a starter model, change it with tyr_edit_model (tyr_model with schema: true describes every key, with raw: true shows the file), then create items.";
 
 impl ServerHandler for TyrServer {
@@ -337,7 +337,7 @@ impl ServerHandler for TyrServer {
         )
         .with_server_info(Implementation::new("tyr", env!("CARGO_PKG_VERSION")))
         .with_instructions(if self.access == Access::ReadOnly {
-            format!("{INSTRUCTIONS} This server is read-only.")
+            format!("{INSTRUCTIONS} This server is read-only: only the read tools are offered.")
         } else if Model::discover(&self.dir).is_err() {
             format!("{INSTRUCTIONS} {NO_PROJECT}")
         } else if self.has_externals() {

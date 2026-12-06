@@ -103,7 +103,7 @@ pub(super) struct RawFileType {
     /// The built-in format to read the files with. Required for a new file type; inherited
     /// when overriding a built-in one.
     pub(super) syntax: Option<String>,
-    /// File extensions without the dot.
+    /// File extensions, with or without the dot.
     pub(super) extensions: Option<Vec<String>>,
     /// Markdown only: how tyr writes tags, `fenced` (in ```` ```xml tyr ```` blocks, the
     /// default) or `hidden` (plain tags).

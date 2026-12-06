@@ -16,7 +16,7 @@ One MCP server serves a project and the projects it links into: tools take `proj
 
 1. `tyr_model`: learn the item types, fields, link types and coverage rules. Without a
    project: `tyr_init`, then change the starter with `tyr_edit_model`, with
-   `tyr_model {schema: true}` as the reference. `{check: true}` validates a change without
+   `tyr_model {schema: true}` as the reference. `tyr_edit_model {check: true}` validates a change without
    writing it.
 2. Look before writing: `tyr_list` with `count`, `group_by` or `select` (see below);
    `tyr_doc {file}` for a document's outline with its prose.

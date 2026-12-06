@@ -789,8 +789,9 @@ pub struct CompletionsCli {
 }
 
 const CONFIG_HELP: &str = "\
-tyr-config.yml holds your settings (not a project's): for now, the editor that `tyr edit`,
-`tyr create --edit` and `e` in the TUI open, at the item's line. Its place:
+tyr-config.yml holds your settings (not a project's): the editor that `tyr edit`,
+`tyr create --edit` and `e` in the TUI open, at the item's line, and whether the TUI starts
+with the mouse on. Its place:
   $TYR_CONFIG if set, else
   Linux, WSL   $XDG_CONFIG_HOME/tyr/ or ~/.config/tyr/
   macOS        ~/.config/tyr/ if it exists, else ~/Library/Application Support/tyr/
