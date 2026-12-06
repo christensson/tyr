@@ -71,6 +71,20 @@ A reference's text shall not count in the review fingerprint of the item it is w
 ```
 
 ```xml tyr
+<tyr-item id="1f35b15d-bd9a-4a18-8c93-f93e7fd69096" type="sw-req" status="implemented">
+```
+
+### Keys written as plain text
+
+With `plain_keys: warn` or `fix` in the model, `tyr check` shall warn (`plain-key`) about each key of an item of this project that is not obsolete, written as plain text, as a word of its own, in the text of an item that is not obsolete or in a document's prose between items, where `tyr ref` could write a reference and nothing else reads the word: not in tags, code (indented too), links (shortcut links and their definitions too), addresses, paths, HTML (comments too), front matter, headings (setext too) or references, and not an item's own key in its text. The warning shall name the `tyr ref` command, or, for a key that stands several times in the same text, how to write one reference by hand; with `fix`, `tyr check --fix`. A key two items share, and keys of other projects, shall not be looked for. With `fix`, `tyr check --fix` shall write each such key as a reference (then completed as any reference by key), and shall record again, and report, the fingerprint of each reviewed link of this project to an item whose text it changed that was current before, in whichever file the link is. Without the setting, keys in text shall not be looked for; any other value shall be a model error. `tyr model` shall show the setting (ADR 0018).
+
+```xml tyr
+<tyr-field name="key">SW-TREF-22</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="eb32e96a-37e6-4455-a9b3-92ab943aaaa5" type="sw-req" status="implemented">
 ```
 

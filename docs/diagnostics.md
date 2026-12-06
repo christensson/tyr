@@ -55,6 +55,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `invalid-query` | A &lt;tyr-query>'s query does not compile or fails on an item, or it names a project the model does not list under externals. |
 | `stale-table` | A &lt;tyr-table>'s text is no longer its rows as tyr writes them (a row was added, changed or removed, or the line width changed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty. |
 | `stale-query` | A &lt;tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty. |
+| `plain-key` | With `plain_keys: warn` or `fix` in the model: a key of an item of this project is written as plain text in an item's text or a document's prose, where a &lt;tyr-ref> would keep it current; `tyr ref` writes one, and with `fix` `tyr check --fix` writes them all (ADR 0018). |
 | `missing-required-word` | With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must). |
 | `forbidden-word` | With --strict: the item's text contains a word or phrase its type lists in `forbidden_words` (such as easily, as appropriate). |
 | `missing-paragraph` | With --strict: no paragraph or list item of the item's text starts with an entry of its type's `required_paragraphs` (such as `Acceptance:`). |

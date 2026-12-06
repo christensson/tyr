@@ -54,6 +54,13 @@ pub struct Fixed {
     /// Links whose text was rewritten as their target's key (`link_text: true`).
     #[serde(skip_serializing_if = "is_zero")]
     pub link_texts: usize,
+    /// Keys written as plain text that became references (`plain_keys: fix`).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub plain_keys: usize,
+    /// Reviewed links whose fingerprint was recorded again, current before a key in their
+    /// target's text became a reference (`plain_keys: fix`; ADR 0018).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub reviewed: usize,
     /// References whose text (and target, for one written by key) was rewritten.
     #[serde(skip_serializing_if = "is_zero")]
     pub refs: usize,
@@ -232,6 +239,71 @@ pub fn diagnostics(
     diagnostics
 }
 
+/// The reviewed links between items of this project that are current: (source id, index
+/// of the link among its links, target id).
+fn current_links(project: &crate::scan::Project) -> Vec<(String, usize, String)> {
+    let by_id: std::collections::HashMap<&str, &crate::scan::Item> = (project.items.iter())
+        .map(|it| (it.id.as_str(), it))
+        .collect();
+    let mut out = Vec::new();
+    for it in &project.items {
+        for (k, l) in it.links.iter().enumerate() {
+            let Some(target) = by_id.get(l.target.as_str()).filter(|_| l.project.is_none()) else {
+                continue;
+            };
+            let review = crate::review::link_review(&project.model, l, target, &project.model);
+            if review == Some(crate::review::LinkReview::Current) {
+                out.push((it.id.clone(), k, target.id.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// Record again the fingerprint of each link of `current` (as [`current_links`] gave them
+/// before the fixes) whose target is one of `hosts` and that the fixes made suspect: what
+/// changed in the target's text is a key that became a reference to the same item. The
+/// link sources may lie outside the paths the check was given. Returns the files written,
+/// with how many links in each.
+fn keep_reviewed(
+    ws: &mut Workspace,
+    current: &[(String, usize, String)],
+    hosts: &std::collections::HashSet<String>,
+) -> Result<Vec<(String, usize)>> {
+    let project = ws.project();
+    let index = |id: &str| project.items.iter().position(|it| it.id == id);
+    let world = ws.snapshot().world();
+    let mut by_item: BTreeMap<usize, Vec<(usize, String)>> = BTreeMap::new();
+    for (src, k, target) in current.iter().filter(|(_, _, t)| hosts.contains(t)) {
+        let (Some(s), Some(t)) = (index(src), index(target)) else {
+            continue;
+        };
+        let Some(l) = project.items[s].links.get(*k) else {
+            continue;
+        };
+        let review =
+            crate::review::link_review(&project.model, l, &project.items[t], &project.model);
+        if review == Some(crate::review::LinkReview::Suspect) {
+            let value = crate::review::fingerprint_in(&world, crate::graph::ItemRef::local(t));
+            by_item.entry(s).or_default().push((*k, value));
+        }
+    }
+    if by_item.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut files: Vec<(String, usize)> = Vec::new();
+    for (s, values) in &by_item {
+        let it = &project.items[*s];
+        let n = crate::edit::set_links_reviewed(&project.model, &it.path, &it.id, values)?;
+        match files.iter_mut().find(|(f, _)| *f == it.file) {
+            Some((_, m)) => *m += n,
+            None => files.push((it.file.clone(), n)),
+        }
+    }
+    ws.refresh()?;
+    Ok(files)
+}
+
 pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     let scope = Scope::resolve(ws, &args.paths)?;
     let mut fixed = Vec::new();
@@ -339,6 +411,44 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         if rewrote {
             ws.refresh()?;
         }
+        // Keys written as plain text become references by key, which the reference fix
+        // below completes. The reviewed links that were current stay so: a reviewer saw
+        // the same text.
+        let mut keep_current = Vec::new();
+        let mut hosts = std::collections::HashSet::new();
+        if ws.project().model.plain_keys == Some(crate::model::PlainKeys::Fix) {
+            keep_current = current_links(ws.project());
+            let index = crate::check::key_index(ws.project());
+            let keys: std::collections::HashMap<&str, &str> = (index.iter())
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            let files: Vec<String> = (ws.project().documents.iter())
+                .filter(|f| scope.contains(f))
+                .cloned()
+                .collect();
+            let mut wrote = false;
+            for rel in files {
+                let path = ws.project().model.root.join(&rel);
+                let found = crate::edit::fix_plain_keys(&ws.project().model, &path, &keys)?;
+                let n = found.len();
+                if n == 0 {
+                    continue;
+                }
+                hosts.extend(found.into_iter().filter_map(|p| p.host));
+                wrote = true;
+                match fixed.iter_mut().find(|f| f.file == rel) {
+                    Some(f) => f.plain_keys = n,
+                    None => fixed.push(Fixed {
+                        file: rel,
+                        plain_keys: n,
+                        ..Fixed::default()
+                    }),
+                }
+            }
+            if wrote {
+                ws.refresh()?;
+            }
+        }
         // References last: the items they name are now in their final place.
         let stale = crate::refs::fixes(&ws.snapshot().world());
         let mut rewrote = false;
@@ -363,6 +473,18 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         }
         if rewrote {
             ws.refresh()?;
+        }
+        if !hosts.is_empty() {
+            for (rel, n) in keep_reviewed(ws, &keep_current, &hosts)? {
+                match fixed.iter_mut().find(|f| f.file == rel) {
+                    Some(f) => f.reviewed = n,
+                    None => fixed.push(Fixed {
+                        file: rel,
+                        reviewed: n,
+                        ..Fixed::default()
+                    }),
+                }
+            }
         }
         // Queries after the references: the titles they show are final.
         let stale = crate::refs::query_fixes(&ws.snapshot().world());

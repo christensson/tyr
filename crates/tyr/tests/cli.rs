@@ -1050,6 +1050,117 @@ fn check_wording_rules() {
     );
 }
 
+/// <tyr-item id="20815c54-1266-4ad1-8030-0a9e7075e8fa" type="integrationtest">
+/// Keys written as plain text: not looked for by default; with `plain_keys: warn` each in
+/// a document's prose or an item's text is a warning naming `tyr ref`, or how to write one
+/// of several mentions (not in headings, code, links, paths, HTML, link definitions or
+/// longer words, nor an item's own key); with `fix`, `check --fix` writes them as
+/// references, reviewed links to a changed item stay current and are reported, and a second
+/// run finds nothing; another value is a model error.
+/// <tyr-link type="verifies" target="1f35b15d-bd9a-4a18-8c93-f93e7fd69096"></tyr-link>
+/// </tyr-item>
+#[test]
+fn plain_keys_warn_and_fix() {
+    let d = example();
+    let p = d.path();
+    let doc = path(p, "requirements/overview.md");
+    let mut t = std::fs::read_to_string(&doc).unwrap();
+    t.push_str(concat!(
+        "\n## About SW-BRK-1\n\nThe latency SW-BRK-1 sets. Not `SW-BRK-2`, ",
+        "[SW-BRK-2](x.md), SW-BRK-10 nor xSW-BRK-1.\n",
+        // Words that something else reads: none is a plain key.
+        "\nNor docs/SW-BRK-1.md, example.com/SW-BRK-1, SW-BRK-1.2, [SW-BRK-1],\n",
+        "<a href=\"SW-BRK-1\">a</a>, <SW-BRK-1> or <!-- SW-BRK-1 -->.\n\n",
+        "[def]: x.md \"SW-BRK-1\"\n\n    SW-BRK-1 in code\n\nSW-BRK-2 as a heading\n---\n",
+    ));
+    std::fs::write(&doc, t).unwrap();
+    let sys = path(p, "requirements/system/brake.md");
+    let t = std::fs::read_to_string(&sys).unwrap().replacen(
+        "presses the brake pedal.",
+        "presses the brake pedal (see SYS-BRK-2, SYS-BRK-1, again SYS-BRK-2).",
+        1,
+    );
+    std::fs::write(&sys, t).unwrap();
+    // The links to SYS-BRK-1 reviewed against the new wording.
+    let r = tyr(p, &["review", "SW-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["review", "1cb97a70", "--to", "SYS-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let plain = |p: &std::path::Path| -> Vec<String> {
+        tyr(p, &["check"])
+            .stdout
+            .lines()
+            .filter(|l| l.contains("plain-key") || l.contains("suspect"))
+            .map(str::to_string)
+            .collect()
+    };
+    assert!(plain(p).is_empty(), "{:?}", plain(p));
+
+    let model = path(p, "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, format!("{m}plain_keys: warn\n")).unwrap();
+    assert_eq!(
+        plain(p),
+        [
+            concat!(
+                "requirements/overview.md:53:13: warning[plain-key]: SW-BRK-1 is written as ",
+                "plain text; `tyr ref requirements/overview.md SW-BRK-1` writes it as a reference"
+            ),
+            concat!(
+                "requirements/system/brake.md:12:90: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
+                "written as plain text; it stands 2 times in SYS-BRK-1's text: write ",
+                "`<tyr-ref target=\"SYS-BRK-2\"/>` in its place and run `tyr check --fix`, or set ",
+                "`plain_keys: fix` to write all"
+            ),
+            concat!(
+                "requirements/system/brake.md:12:118: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
+                "written as plain text; it stands 2 times in SYS-BRK-1's text: write ",
+                "`<tyr-ref target=\"SYS-BRK-2\"/>` in its place and run `tyr check --fix`, or set ",
+                "`plain_keys: fix` to write all"
+            ),
+        ]
+    );
+
+    std::fs::write(&model, format!("{m}plain_keys: fix\n")).unwrap();
+    let r = tyr(p, &["check", "--fix"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout
+            .contains("requirements/overview.md: turned 1 plain key into a reference"),
+        "{}",
+        r.stdout
+    );
+    // The links to SYS-BRK-1, current before, stay so.
+    assert!(
+        r.stdout
+            .contains("tests/test_latency.cpp: recorded 1 reviewed link again"),
+        "{}",
+        r.stdout
+    );
+    assert!(plain(p).is_empty(), "{:?}", plain(p));
+    let t = std::fs::read_to_string(&doc).unwrap();
+    assert!(
+        t.contains("The latency <tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\">"),
+        "{t}"
+    );
+    assert!(t.contains("## About SW-BRK-1\n"), "{t}");
+    assert!(
+        t.contains("<!-- SW-BRK-1 -->") && t.contains("SW-BRK-2 as a heading\n"),
+        "{t}"
+    );
+    let again = tyr(p, &["check", "--fix"]);
+    assert!(!again.stdout.contains("plain key"), "{}", again.stdout);
+
+    std::fs::write(&model, format!("{m}plain_keys: always\n")).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stderr
+            .contains("plain_keys: 'always' is not one of warn, fix"),
+        "{}",
+        r.stderr
+    );
+}
+
 /// <tyr-item id="fcbfb35d-6770-4c09-ad3a-4d2b71e2d494" type="integrationtest">
 /// From a subdirectory, PATHs limit list, info, coverage and check to files and directories there
 /// (globs too), while links to items elsewhere still count; the query is `-q`, and a

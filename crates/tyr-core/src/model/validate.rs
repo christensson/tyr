@@ -886,6 +886,18 @@ impl Model {
             }
         }
 
+        let plain_keys = match raw.plain_keys.as_deref().map(str::trim) {
+            None => None,
+            Some("warn") => Some(super::PlainKeys::Warn),
+            Some("fix") => Some(super::PlainKeys::Fix),
+            Some(other) => {
+                errors.push(err!(
+                    Model,
+                    "plain_keys: '{other}' is not one of warn, fix (leave it out to not look for keys in text)"
+                ));
+                None
+            }
+        };
         let vcs = match raw.vcs.as_deref() {
             None => None,
             Some(v) => match crate::vcs::VcsKind::parse(v.trim()) {
@@ -929,6 +941,7 @@ impl Model {
             layouts,
             write_results: raw.write_results.unwrap_or(true),
             link_text: raw.link_text.unwrap_or(false),
+            plain_keys,
         })
     }
 }

@@ -2148,7 +2148,26 @@ struct HostText {
 }
 
 fn host_text(doc: &Doc, host: &RefHost, path: &Path) -> Result<HostText> {
-    let (region, host_index) = match host {
+    let (region, host_index) = host_region(doc, host, path)?;
+    let mut not_text = not_text_common(doc);
+    for (k, raw) in doc.parsed.raw.iter().enumerate() {
+        if Some(k) == host_index {
+            not_text.extend(raw.tag_spans());
+        } else {
+            let end = raw.close.as_ref().map_or(raw.open.end, |c| c.end);
+            not_text.push(raw.open.start..end);
+        }
+    }
+    Ok(HostText {
+        region,
+        host_index,
+        not_text,
+    })
+}
+
+/// The host's region of the file, and the item's index (`None` for a document).
+fn host_region(doc: &Doc, host: &RefHost, path: &Path) -> Result<(Range<usize>, Option<usize>)> {
+    Ok(match host {
         RefHost::Item(id) => {
             let raw = doc.item(id)?;
             let Some(close) = raw.close.clone() else {
@@ -2172,16 +2191,14 @@ fn host_text(doc: &Doc, host: &RefHost, path: &Path) -> Result<HostText> {
             }
             (0..doc.text.len(), None)
         }
-    };
+    })
+}
+
+/// The spans of a file that are not text a reference may replace, whatever the host: tag
+/// blocks, references, queries, tables, list tags, the `<tyr-doc>` tag, links and
+/// addresses, and headings. Items' tags are the host's to add.
+fn not_text_common(doc: &Doc) -> Vec<Range<usize>> {
     let mut not_text: Vec<Range<usize>> = Vec::new();
-    for (k, raw) in doc.parsed.raw.iter().enumerate() {
-        if Some(k) == host_index {
-            not_text.extend(raw.tag_spans());
-        } else {
-            let end = raw.close.as_ref().map_or(raw.open.end, |c| c.end);
-            not_text.push(raw.open.start..end);
-        }
-    }
     for b in &doc.tag_blocks {
         // The fences around a tag block, with its content.
         let from = doc.text[..b.start.saturating_sub(1)]
@@ -2217,20 +2234,77 @@ fn host_text(doc: &Doc, host: &RefHost, path: &Path) -> Result<HostText> {
     });
     not_text.extend(LINKS.find_iter(&doc.scan_view).map(|m| m.range()));
     // Headings: a reference there would change the heading's anchor.
-    let mut ls = region.start;
-    while ls < region.end {
-        let le = doc.line_end(ls).min(region.end);
+    let mut ls = 0;
+    while ls < doc.text.len() {
+        let le = doc.line_end(ls);
         let line = doc.scan_view[ls..le].trim_start();
         if line.starts_with('#') && line.trim_start_matches('#').starts_with([' ', '\t']) {
             not_text.push(ls..le);
         }
         ls = le + 1;
     }
-    Ok(HostText {
-        region,
-        host_index,
-        not_text,
-    })
+    not_text
+}
+
+/// What else in a Markdown file is not prose, for keys written as plain text: front matter,
+/// HTML comments and tags (autolinks among them), link reference definitions and shortcut
+/// links (`[KEY]`), indented code and setext headings. `tyr ref` names its mention; the
+/// plain-key fix rewrites without asking, so it leaves out more.
+fn not_prose(doc: &Doc) -> Vec<Range<usize>> {
+    static HTML: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?s)<!--.*?-->|</?[A-Za-z][^<>\n]*>|\[[^\]\n]*\]").expect("valid regex")
+    });
+    let text = &doc.scan_view;
+    let mut out: Vec<Range<usize>> = HTML.find_iter(text).map(|m| m.range()).collect();
+    // Front matter: `---` on the first line, to the next `---` line.
+    if let Some(rest) = text.strip_prefix("---")
+        && rest.starts_with(['\n', '\r'])
+        && let Some(end) = rest.find("\n---")
+    {
+        out.push(0..3 + end + 4);
+    }
+    let lines: Vec<(usize, usize)> = {
+        let mut v = Vec::new();
+        let mut ls = 0;
+        while ls < text.len() {
+            let le = doc.line_end(ls);
+            v.push((ls, le));
+            ls = le + 1;
+        }
+        v
+    };
+    let blank = |(s, e): (usize, usize)| text[s..e].trim().is_empty();
+    let mut code = false;
+    for (n, &(s, e)) in lines.iter().enumerate() {
+        let line = text[s..e].trim_end_matches('\r');
+        let t = line.trim_start();
+        let indent = line.len() - t.len();
+        // Link reference definition: `[label]: address "title"`.
+        if indent <= 3 && t.starts_with('[') && t.contains("]:") {
+            out.push(s..e);
+        }
+        // Indented code: after a blank line (or more code), not a list item.
+        let list = t.starts_with(['-', '*', '+'])
+            || t.chars().take_while(char::is_ascii_digit).count() > 0;
+        let prev_blank = n == 0 || blank(lines[n - 1]);
+        code = !t.is_empty()
+            && (line.starts_with('\t') || indent >= 4)
+            && !list
+            && (prev_blank || code);
+        if code {
+            out.push(s..e);
+        }
+        // Setext heading: a line of text above `===` or `---`.
+        if n > 0
+            && !prev_blank
+            && t.len() >= 2
+            && indent <= 3
+            && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
+        {
+            out.push(lines[n - 1].0..e);
+        }
+    }
+    out
 }
 
 /// Where `text` stands in the host's text as a word of its own.
@@ -2258,6 +2332,201 @@ pub fn mention_count(model: &Model, path: &Path, host: RefHost, text: &str) -> R
     let doc = Doc::load(model, path)?;
     let h = host_text(&doc, &host, path)?;
     Ok(mention_hits(&doc, &h.region, &h.not_text, text).len())
+}
+
+/// A key of this project's item written as plain text where a reference could stand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainKey {
+    /// Byte range of the key in the file.
+    pub span: Range<usize>,
+    /// Line and column (1-based, the column in characters) of the key.
+    pub line: usize,
+    pub col: usize,
+    /// The key as written.
+    pub key: String,
+    /// The id of the item whose text holds it; `None` in a document's prose.
+    pub host: Option<String>,
+    /// How often the key stands as plain text in the same host's text.
+    pub mentions: usize,
+}
+
+/// The keys of `keys` (key → the item's id) written as plain text in the file at `path`,
+/// in file order: in the texts of items that are not obsolete and, in Markdown, in the
+/// prose between items, where [`add_refs`] could write a reference and nothing else reads
+/// the word (not in tags, code, links, addresses, paths, HTML, front matter, headings or
+/// references); an item's own key in its own text is left out. A key is a word as
+/// [`add_refs`] reads a mention: letters, digits, `_` and `-` (a trailing `-` is not part
+/// of it).
+pub fn plain_keys(
+    model: &Model,
+    path: &Path,
+    keys: &std::collections::HashMap<&str, &str>,
+) -> Result<Vec<PlainKey>> {
+    if !mentions_a_key(path, keys)? {
+        return Ok(Vec::new());
+    }
+    let doc = Doc::load(model, path)?;
+    Ok(plain_keys_in(&doc, keys))
+}
+
+/// Whether the file holds one of `keys` as a word at all: most files hold none, and are not
+/// parsed again.
+fn mentions_a_key(path: &Path, keys: &std::collections::HashMap<&str, &str>) -> Result<bool> {
+    let Some(text) = read_text(path).with_context(|| format!("cannot read {}", path.display()))?
+    else {
+        return Ok(false);
+    };
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    Ok(text
+        .split(|c: char| !word(c))
+        .any(|w| keys.contains_key(w.trim_end_matches('-'))))
+}
+
+/// `spans` sorted by start, overlapping ones joined.
+fn merged(mut spans: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    spans.sort_by_key(|t| t.start);
+    let mut out: Vec<Range<usize>> = Vec::with_capacity(spans.len());
+    for t in spans {
+        match out.last_mut() {
+            Some(m) if t.start <= m.end => m.end = m.end.max(t.end),
+            _ => out.push(t),
+        }
+    }
+    out
+}
+
+fn plain_keys_in(doc: &Doc, keys: &std::collections::HashMap<&str, &str>) -> Vec<PlainKey> {
+    // What is not prose, once for the file, sorted and merged.
+    let mut common = not_text_common(doc);
+    common.extend(not_prose(doc));
+    let common = merged(common);
+    // Each host: the item's id (`None` for the document), its region, its own tags.
+    type Host<'a> = (Option<&'a str>, Range<usize>, Vec<Range<usize>>);
+    let mut hosts: Vec<Host> = Vec::new();
+    if doc.layout.markdown {
+        let items = (doc.parsed.raw.iter())
+            .map(|raw| raw.open.start..raw.close.as_ref().map_or(raw.open.end, |c| c.end));
+        hosts.push((None, 0..doc.text.len(), items.collect()));
+    }
+    for raw in &doc.parsed.raw {
+        let (Some(id), Some(close)) = (raw.attr("id"), raw.close.as_ref()) else {
+            continue;
+        };
+        if raw.attr("obsolete").map(str::trim) == Some("true") {
+            continue;
+        }
+        hosts.push((Some(id), raw.open.end..close.start, raw.tag_spans()));
+    }
+    let lines = crate::scan::LineIndex::new(&doc.text);
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    let mut out = Vec::new();
+    for (host, region, own) in hosts {
+        // The spans in the region, merged, so that one pointer walks them as the words go.
+        let from = common.partition_point(|t| t.end <= region.start);
+        let to = common.partition_point(|t| t.start < region.end);
+        let mut excluded: Vec<Range<usize>> = common[from..to.max(from)].to_vec();
+        excluded.extend(own);
+        let excluded = merged(excluded);
+        let mut next = 0; // the first excluded span not wholly before the word
+        let text = &doc.scan_view[region.clone()];
+        let mut found: Vec<PlainKey> = Vec::new();
+        let mut start = None;
+        let ends = text
+            .char_indices()
+            .chain(std::iter::once((text.len(), ' ')));
+        for (i, c) in ends {
+            match (word(c), start) {
+                (true, None) => start = Some(i),
+                (false, Some(s)) => {
+                    start = None;
+                    let token = text[s..i].trim_end_matches('-');
+                    let Some(id) = keys.get(token) else {
+                        continue;
+                    };
+                    if host == Some(*id) {
+                        continue;
+                    }
+                    // Part of a path, address, number or markup: `docs/K.md`, `K.2`, `[K]`.
+                    let before = text[..s].chars().next_back();
+                    let after = &text[s + token.len()..];
+                    let mut rest = after.chars();
+                    let (a1, a2) = (rest.next(), rest.next());
+                    if before.is_some_and(|c| "/\\.[<\"'=&@#:".contains(c))
+                        || a1.is_some_and(|c| "/\\]>\"=@".contains(c))
+                        || (matches!(a1, Some('.' | ':')) && a2.is_some_and(word))
+                    {
+                        continue;
+                    }
+                    let span = region.start + s..region.start + s + token.len();
+                    while next < excluded.len() && excluded[next].end <= span.start {
+                        next += 1;
+                    }
+                    if excluded.get(next).is_some_and(|t| t.start < span.end) {
+                        continue;
+                    }
+                    let (line, col) = lines.pos(&doc.text, span.start);
+                    found.push(PlainKey {
+                        span,
+                        line,
+                        col,
+                        key: token.to_string(),
+                        host: host.map(str::to_string),
+                        mentions: 0,
+                    });
+                }
+                _ => {}
+            }
+        }
+        for k in 0..found.len() {
+            found[k].mentions = found.iter().filter(|f| f.key == found[k].key).count();
+        }
+        out.extend(found);
+    }
+    out.sort_by_key(|p| p.span.start);
+    out
+}
+
+/// Write each key of `keys` that stands as plain text in the file at `path` (as
+/// [`plain_keys`] finds them) as a reference by key, `<tyr-ref target="KEY"/>`, for the
+/// reference fix to complete. The file is parsed again before it is written, and the edit
+/// is refused if any item's tags, fields or links would change. Returns the keys written.
+pub fn fix_plain_keys(
+    model: &Model,
+    path: &Path,
+    keys: &std::collections::HashMap<&str, &str>,
+) -> Result<Vec<PlainKey>> {
+    if !mentions_a_key(path, keys)? {
+        return Ok(Vec::new());
+    }
+    let doc = Doc::load(model, path)?;
+    let found = plain_keys_in(&doc, keys);
+    if found.is_empty() {
+        return Ok(found);
+    }
+    let edits: Vec<(Range<usize>, String)> = (found.iter())
+        .map(|p| {
+            let tag = format!("<tyr-ref target=\"{}\"/>", escape_attr(&p.key));
+            (p.span.clone(), tag)
+        })
+        .collect();
+    let out = apply_edits(&doc.text, edits);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let shape = |s: &FileScan| -> Vec<(Option<String>, usize, usize)> {
+        (s.items.iter())
+            .map(|it| (it.raw_id.clone(), it.raw_fields.len(), it.links.len()))
+            .collect()
+    };
+    let read_back = check.parsed.raw_refs.len() == doc.parsed.raw_refs.len() + found.len()
+        && shape(&doc.parsed) == shape(&check.parsed);
+    if !read_back {
+        bail!(
+            Internal,
+            "internal error: writing the keys in {} as references did not read back as intended",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(found)
 }
 
 /// `pos` (a line's end), moved before the line's `\r` in a CRLF file.
@@ -3199,6 +3468,44 @@ mod tests {
     const A: &str = "11111111-1111-4111-8111-111111111111";
     const B: &str = "22222222-2222-4222-8222-222222222222";
     const C: &str = "33333333-3333-4333-8333-333333333333";
+
+    /// <tyr-item id="776be103-3ecb-4428-bb46-285e0df1fb5a" type="unittest">
+    /// Keys written as plain text are found in prose and item texts but not in front matter,
+    /// setext headings, HTML, shortcut links, paths, numbers or the item's own text, and a
+    /// file without any key is not parsed.
+    /// <tyr-link type="verifies" target="1f35b15d-bd9a-4a18-8c93-f93e7fd69096"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn plain_keys_in_prose() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let f = d.path().join("doc.md");
+        let text = format!(
+            concat!(
+                "---\ntitle: K-1\n---\n\nSee K-1 and (K-2).\n\nK-1 heading\n===\n\n",
+                "<b title=\"K-1\">x</b> [K-1] a/K-1 K-1.2\n\n",
+                "<tyr-item id=\"{A}\" type=\"req\">\n\nOwn K-1, other K-2, K-2.\n\n</tyr-item>\n"
+            ),
+            A = A
+        );
+        std::fs::write(&f, &text).unwrap();
+        let keys: std::collections::HashMap<&str, &str> = [("K-1", A), ("K-2", B)].into();
+        let found = plain_keys(&m, &f, &keys).unwrap();
+        let got: Vec<(usize, &str, Option<&str>, usize)> = (found.iter())
+            .map(|p| (p.line, p.key.as_str(), p.host.as_deref(), p.mentions))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (5, "K-1", None, 1),
+                (5, "K-2", None, 1),
+                (14, "K-2", Some(A), 2),
+                (14, "K-2", Some(A), 2)
+            ]
+        );
+        std::fs::write(&f, "No key here.\n").unwrap();
+        assert!(plain_keys(&m, &f, &keys).unwrap().is_empty());
+    }
 
     /// <tyr-item id="7e3b9a21-5c8d-4f60-a2e4-9d1b6c0f8a37" type="unittest">
     /// Link text is written as it is read back: raw, `&` included, so that a link `tyr link`

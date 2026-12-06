@@ -237,6 +237,15 @@ item of an [external project](#several-projects); it is linked when the model gi
 project's `path`. Anchors are named as GitHub names them; set `anchors: gitlab` on the
 markdown file type for GitLab's (runs of `-` made one).
 
+Keys typed as plain text are not kept current. With `plain_keys: warn` in the model,
+`tyr check` warns (`plain-key`) about each key of this project's items written as a word of
+its own in an item's text or a document's prose (not in code, links, headings or tags, nor
+an item's own key, an obsolete item's key or a key in an obsolete item; nor a word in a
+path, address, HTML or front matter), naming the `tyr ref` that makes it a reference; with
+`plain_keys: fix`, `tyr check --fix` writes them all as references, and records again the
+fingerprint of each reviewed link to an item whose text it changed that was current
+before, also in files outside the PATHs given (ADR 0018).
+
 A `<tyr-list>` holds references whose items are shown as a list:
 
 ```markdown
@@ -377,6 +386,7 @@ vcs: git              # optional: git or none (default); `tyr impact`, `tyr log`
 write_results: true   # optional: tyr check --fix writes what a <tyr-query> finds and a <tyr-table>'s rows (default true)
 line_width: 100       # optional: the default line_width of every file type that sets none
 link_text: true       # optional: each link carries its target's key between its tags (default false)
+plain_keys: fix       # optional: warn | fix: keys typed as plain text in texts (see References in text)
 
 # File types. Every built-in format has a built-in file type of the same name (see the
 # table above). List one here only to change a built-in one (same name; unlisted keys are
@@ -587,7 +597,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr check [--fix] [--strict] [--require-externals] [--summary] [--tui] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. With suspect links, a last line names the `tyr trace KEY --down` command that lists the items further down. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text), the items stale queries find and the rows of stale tables, and writes self-closing tags in documentation comments paired. `--strict` also requires a title on every item and applies the item types' wording rules: one of `required_words` in the text, none of `forbidden_words`, a paragraph starting with each of `required_paragraphs` and, with `one_requirement`, only one sentence holding a required word (the required paragraphs, and a list right after one ending in `:`, left out), not counting code or text inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. `--tui` opens the terminal UI's Check perspective with the same paths and options (fix first: not with `--fix`). |
+| `tyr check [--fix] [--strict] [--require-externals] [--summary] [--tui] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. With suspect links, a last line names the `tyr trace KEY --down` command that lists the items further down. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text), the items stale queries find and the rows of stale tables, and writes self-closing tags in documentation comments paired, and with `plain_keys: fix` writes keys typed as plain text as references. `--strict` also requires a title on every item and applies the item types' wording rules: one of `required_words` in the text, none of `forbidden_words`, a paragraph starting with each of `required_paragraphs` and, with `one_requirement`, only one sentence holding a required word (the required paragraphs, and a list right after one ending in `:`, left out), not counting code or text inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. `--tui` opens the terminal UI's Check perspective with the same paths and options (fix first: not with `--fix`). |
 | `tyr coverage [--rule LINKTYPE]… [--type TYPE]… [--summary] [--tui] [PATH]…`, `tyr cov` | Show coverage per link rule, and the items that miss it: covered and total items per `require_*` rule, then the items without the link, and a last line with the rules met and the items without their link (`--summary`: the numbers only). `--rule` keeps the rules of those link names (and those whose `any_of` lists one), `--type` the items of those types and the rules they are subject to. Exit status 0 whatever the coverage: `tyr check` fails on missing links. `--tui` opens the terminal UI's Check perspective showing the same coverage (`C` there switches to the problems). |
 
 **Change**

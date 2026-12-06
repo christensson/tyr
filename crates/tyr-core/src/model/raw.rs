@@ -65,6 +65,11 @@ pub(super) struct RawModel {
     /// (default `false`). tyr writes and checks the text (`stale-link-text`); the id alone
     /// decides the target.
     pub(super) link_text: Option<bool>,
+    /// Keys of this project's items written as plain text in item texts and documents:
+    /// `warn` reports them (`plain-key`), `fix` also has `tyr check --fix` write each as a
+    /// `<tyr-ref>`. Absent: not looked for (ADR 0018).
+    #[schemars(regex(pattern = "^(warn|fix)$"))]
+    pub(super) plain_keys: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

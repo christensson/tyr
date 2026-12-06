@@ -654,6 +654,18 @@ pub struct Model {
     /// Whether each link carries its target's key between its tags (`link_text:`, default
     /// `false`; ADR 0016).
     pub link_text: bool,
+    /// What `check` does with keys written as plain text (`plain_keys:`; ADR 0018); `None`:
+    /// they are not looked for.
+    pub plain_keys: Option<PlainKeys>,
+}
+
+/// The model's `plain_keys:` setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlainKeys {
+    /// `check` warns about each.
+    Warn,
+    /// `check` warns, and `check --fix` writes each as a reference.
+    Fix,
 }
 
 /// Where the document view shows an item's fields: in the left margin and at the right
@@ -1154,6 +1166,7 @@ vcs: svn
                 "version" => "version: 1\n".to_string(),
                 "write_results" => "write_results: false\n".to_string(),
                 "link_text" => "link_text: true\n".to_string(),
+                "plain_keys" => "plain_keys: warn\n".to_string(),
                 "line_width" => "line_width: 80\n".to_string(),
                 "items" => String::new(),
                 other => format!("{other}: []\n"),

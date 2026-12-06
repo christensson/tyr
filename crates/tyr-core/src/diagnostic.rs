@@ -107,6 +107,7 @@ codes! {
     InvalidQuery = "invalid-query": "A <tyr-query>'s query does not compile or fails on an item, or it names a project the model does not list under externals.",
     StaleTable = "stale-table": "A <tyr-table>'s text is no longer its rows as tyr writes them (a row was added, changed or removed, or the line width changed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty.",
     StaleQuery = "stale-query": "A <tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty.",
+    PlainKey = "plain-key": "With `plain_keys: warn` or `fix` in the model: a key of an item of this project is written as plain text in an item's text or a document's prose, where a <tyr-ref> would keep it current; `tyr ref` writes one, and with `fix` `tyr check --fix` writes them all (ADR 0018).",
     // Wording (only with `tyr check --strict`)
     MissingRequiredWord = "missing-required-word": "With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must).",
     ForbiddenWord = "forbidden-word": "With --strict: the item's text contains a word or phrase its type lists in `forbidden_words` (such as easily, as appropriate).",

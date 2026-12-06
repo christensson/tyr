@@ -490,7 +490,8 @@ pub struct InitCli {
 pub struct CheckCli {
     /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style,
     /// wrap long opening tags, write the id of a link target written by key (and with
-    /// `link_text: true` each link's target key as its text), rewrite stale references,
+    /// `link_text: true` each link's target key as its text), with `plain_keys: fix` write
+    /// keys typed as plain text as references, rewrite stale references,
     /// the items stale queries find and
     /// the rows of stale tables, write self-closing tags in documentation comments paired,
     /// then check (the `assign_ids` operation, `tyr_assign_ids` over MCP).

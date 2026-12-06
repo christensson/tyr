@@ -17,6 +17,15 @@ impl Model {
         if m.link_text {
             s.push_str("link text: each link carries its target's key\n");
         }
+        match m.plain_keys {
+            Some(super::PlainKeys::Warn) => {
+                s.push_str("plain keys: check warns about keys written as plain text\n")
+            }
+            Some(super::PlainKeys::Fix) => s.push_str(
+                "plain keys: check warns about keys written as plain text, check --fix makes them references\n",
+            ),
+            None => {}
+        }
         if !m.externals.is_empty() {
             s.push_str("externals:\n");
             for e in &m.externals {
@@ -260,6 +269,10 @@ impl Model {
             "root": self.root.to_string_lossy(),
             "vcs": self.vcs.map_or("none", |v| v.name()),
             "link_text": self.link_text,
+            "plain_keys": self.plain_keys.map(|p| match p {
+                super::PlainKeys::Warn => "warn",
+                super::PlainKeys::Fix => "fix",
+            }),
             "files": self.files.iter().map(|f| {
                 let mut v = json!({
                     "name": f.name, "syntax": f.format.name(), "extensions": f.extensions,

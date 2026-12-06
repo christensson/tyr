@@ -197,7 +197,8 @@ The controller shall command the actuator within 10 ms of a pedal press.
   each link's target key between its tags. Never write an id or a `reviewed="sha256:…"`
   yourself: a fingerprint is written by `tyr review` after someone read both items.
 - To mention an item in text, write `<tyr-ref target="SW-BRK-1"/>`; `--fix` writes its id
-  and its key between the tags.
+  and its key between the tags. With `plain_keys: fix` in the model, a key written as plain
+  text is enough: `--fix` makes it a reference (`plain_keys: warn` only reports it).
 - A list or a table: write the tags with references or a query and nothing between them
   but those; `--fix` writes what they show (never write that part yourself):
 

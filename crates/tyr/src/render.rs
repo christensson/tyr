@@ -530,6 +530,27 @@ impl Text for CheckResult {
                     plural(f.link_texts)
                 ));
             }
+            if f.plain_keys > 0 {
+                out.push_str(&format!(
+                    "{}: turned {} plain key{} into {}\n",
+                    f.file,
+                    f.plain_keys,
+                    plural(f.plain_keys),
+                    if f.plain_keys == 1 {
+                        "a reference"
+                    } else {
+                        "references"
+                    }
+                ));
+            }
+            if f.reviewed > 0 {
+                out.push_str(&format!(
+                    "{}: recorded {} reviewed link{} again: the text its target shows is unchanged\n",
+                    f.file,
+                    f.reviewed,
+                    plural(f.reviewed)
+                ));
+            }
             if f.refs > 0 {
                 out.push_str(&format!(
                     "{}: rewrote {} reference{}\n",

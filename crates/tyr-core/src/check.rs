@@ -606,6 +606,9 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     let mut unchecked_queries = std::collections::BTreeMap::new();
     crate::refs::check_queries(w, &mut out, &mut unchecked_queries);
     crate::refs::check_tables(w, &mut out);
+    if model.plain_keys.is_some() {
+        out.extend(plain_keys(project));
+    }
 
     // External projects that could not be loaded, and rules naming types they lack.
     for x in &model.externals {
@@ -1202,6 +1205,77 @@ fn sentence_start(s: &str) -> String {
     } else {
         format!("{}…", words[..6].join(" "))
     }
+}
+
+/// This project's keys, each to its item's id: the keys `plain_keys` looks for. A key two
+/// items share names neither; an obsolete item's key is left alone, as a mention of
+/// history.
+pub fn key_index(project: &Project) -> HashMap<String, String> {
+    let mut keys: HashMap<String, String> = HashMap::new();
+    let mut shared = std::collections::HashSet::new();
+    for it in project.items.iter().filter(|it| !it.obsolete) {
+        let Some(k) = crate::graph::item_key(project, it) else {
+            continue;
+        };
+        if keys.insert(k.clone(), it.id.clone()).is_some() {
+            shared.insert(k);
+        }
+    }
+    keys.retain(|k, _| !shared.contains(k));
+    keys
+}
+
+/// With `plain_keys` in the model: a warning for each key of an item of this project
+/// written as plain text in an item's text or a document's prose (ADR 0018).
+fn plain_keys(project: &Project) -> Vec<Diagnostic> {
+    let index = key_index(project);
+    let keys: HashMap<&str, &str> = (index.iter())
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let fix = project.model.plain_keys == Some(crate::model::PlainKeys::Fix);
+    let mut out = Vec::new();
+    for file in &project.documents {
+        let path = project.model.root.join(file);
+        // A file that cannot be read now is reported by the scan.
+        let Ok(found) = crate::edit::plain_keys(&project.model, &path, &keys) else {
+            continue;
+        };
+        for p in found {
+            let from = match &p.host {
+                Some(id) => (project.items.iter()).find(|it| &it.id == id).map_or_else(
+                    || id[..8].to_string(),
+                    |it| crate::graph::key_or_short(project, it),
+                ),
+                None if file
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || "/._-+:@,".contains(c)) =>
+                {
+                    file.clone()
+                }
+                None => format!("'{}'", file.replace('\'', "'\\''")),
+            };
+            let how = if fix {
+                "`tyr check --fix` writes it as a reference".to_string()
+            } else if p.mentions > 1 {
+                format!(
+                    "it stands {} times in {from}'s text: write `<tyr-ref target=\"{}\"/>` in its place and run `tyr check --fix`, or set `plain_keys: fix` to write all",
+                    p.mentions, p.key
+                )
+            } else {
+                format!("`tyr ref {from} {}` writes it as a reference", p.key)
+            };
+            out.push(Diagnostic {
+                item: None,
+                file: file.clone(),
+                line: p.line,
+                col: p.col,
+                severity: Severity::Warning,
+                code: Code::PlainKey,
+                message: format!("{} is written as plain text; {how}", p.key),
+            });
+        }
+    }
+    out
 }
 
 /// Coverage of one `require_incoming` / `require_outgoing` rule.
