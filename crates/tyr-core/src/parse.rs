@@ -119,7 +119,33 @@ pub struct RawRef {
     pub list: Option<usize>,
 }
 
-/// A `<tyr-list>`: items shown as blocks, from its `<tyr-ref>` children.
+/// A `<tyr-query>`: the items a CEL query finds, as rows of the list it is a child of.
+#[derive(Debug, Clone)]
+pub struct RawQuery {
+    /// The attributes as written: `q`, `project`, `sort`, `limit`, `show`, ….
+    pub attrs: Vec<(String, String)>,
+    /// The opening tag (the whole tag when self-closing).
+    pub open: Range<usize>,
+    /// Between the opening and closing tag (the rows tyr writes); `None` when self-closing.
+    pub content: Option<Range<usize>>,
+    /// The whole node, from `<tyr-query` to the end of its closing tag.
+    pub span: Range<usize>,
+    /// The index (in [`Parsed::items`]) of the item it is written in, if any.
+    pub item: Option<usize>,
+    /// The index (in [`Parsed::lists`]) of the list it is a child of.
+    pub list: usize,
+}
+
+impl RawQuery {
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// A `<tyr-list>`: items shown as blocks, from its `<tyr-ref>` and `<tyr-query>` children.
 #[derive(Debug, Clone)]
 pub struct RawList {
     /// The layout it shows its items by (`layout="…"`).
@@ -152,6 +178,8 @@ pub struct Parsed {
     /// Every `<tyr-ref>`, in file order, inside items or not.
     pub refs: Vec<RawRef>,
     pub lists: Vec<RawList>,
+    /// Every `<tyr-query>`, in file order; each is a child of a list.
+    pub queries: Vec<RawQuery>,
     /// The document's `<tyr-doc>` tag; only the first one counts.
     pub doc: Option<RawDoc>,
     pub issues: Vec<ParseIssue>,
@@ -165,6 +193,7 @@ enum TagName {
     Doc,
     Ref,
     List,
+    Query,
 }
 
 #[derive(Debug)]
@@ -200,6 +229,8 @@ fn next_tag(s: &str, from: usize, issues: &mut Vec<ParseIssue>) -> Option<Tag> {
             Some((TagName::Ref, 7))
         } else if rest.starts_with("tyr-list") {
             Some((TagName::List, 8))
+        } else if rest.starts_with("tyr-query") {
+            Some((TagName::Query, 9))
         } else {
             None
         };
@@ -623,6 +654,60 @@ pub fn parse(views: &Views) -> Parsed {
                 Code::StrayClose,
                 "</tyr-ref> without a matching <tyr-ref>".into(),
             ),
+            (TagName::Query, false) => {
+                let (end, content) = if tag.self_closing {
+                    (tag.span.end, None)
+                } else {
+                    // The closing tag must come before any other tyr tag.
+                    let rest = &s[tag.span.end..];
+                    let close = rest.find("</tyr-query>");
+                    let other = [rest.find("<tyr-"), rest.find("</tyr-")]
+                        .into_iter()
+                        .flatten()
+                        .min();
+                    match close {
+                        Some(p) if other.is_none_or(|o| o >= p) => {
+                            let cstart = tag.span.end + p;
+                            (cstart + "</tyr-query>".len(), Some(tag.span.end..cstart))
+                        }
+                        _ => {
+                            issue(
+                                &mut out,
+                                tag.span.start,
+                                Code::UnterminatedNode,
+                                "<tyr-query> has no </tyr-query>; write it self-closing (ending in '/>') or close it"
+                                    .into(),
+                            );
+                            continue;
+                        }
+                    }
+                };
+                pos = end;
+                if list.is_none() {
+                    issue(
+                        &mut out,
+                        tag.span.start,
+                        Code::MisplacedRef,
+                        "<tyr-query> outside a <tyr-list>; put it in one, where its items are listed"
+                            .into(),
+                    );
+                    continue;
+                }
+                out.queries.push(RawQuery {
+                    attrs: tag.attrs,
+                    open: tag.span.clone(),
+                    content,
+                    span: tag.span.start..end,
+                    item: cur.is_some().then_some(out.items.len()),
+                    list: out.lists.len(),
+                });
+            }
+            (TagName::Query, true) => issue(
+                &mut out,
+                tag.span.start,
+                Code::StrayClose,
+                "</tyr-query> without a matching <tyr-query>".into(),
+            ),
             (TagName::List, false) => {
                 if list.is_some() {
                     issue(
@@ -699,6 +784,7 @@ fn unterminated_list(out: &mut Parsed, l: &RawList) {
     for r in out.refs.iter_mut().filter(|r| r.list == Some(k)) {
         r.list = None;
     }
+    out.queries.retain(|q| q.list != k);
     out.issues.push(ParseIssue {
         offset: l.open.start,
         code: Code::UnterminatedNode,

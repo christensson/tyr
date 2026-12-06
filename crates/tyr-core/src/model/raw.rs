@@ -50,6 +50,10 @@ pub(super) struct RawModel {
     /// How the document view (`tyr doc`) shows items: which fields, where.
     #[serde(default)]
     pub(super) layouts: Vec<RawLayout>,
+    /// Whether `tyr check --fix` writes the items a `<tyr-query>` finds between its tags,
+    /// so that the code host shows them and a change shows in the diff (default `true`).
+    /// With `false` the text stays empty and tyr shows the items only in its own views.
+    pub(super) write_results: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

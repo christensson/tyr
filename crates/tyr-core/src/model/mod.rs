@@ -632,6 +632,9 @@ pub struct Model {
     pub vcs: Option<crate::vcs::VcsKind>,
     /// How the document view shows items (`layouts:`), in model order.
     pub layouts: Vec<DocLayout>,
+    /// Whether the items a `<tyr-query>` finds are written between its tags
+    /// (`write_results:`, default `true`).
+    pub write_results: bool,
 }
 
 /// Where the document view shows an item's fields: in the left margin and at the right
@@ -1093,6 +1096,7 @@ vcs: svn
                 "vcs" => "vcs: none\n".to_string(),
                 "name" | "description" | "author" => format!("{key}: x\n"),
                 "version" => "version: 1\n".to_string(),
+                "write_results" => "write_results: false\n".to_string(),
                 "items" => String::new(),
                 other => format!("{other}: []\n"),
             };

@@ -117,6 +117,8 @@ writes the title, the introduction, each `heading` before its item, and the item
 `{after|before: KEY}` places next to an item. To refer to another item in text, write its
 key and run `tyr_ref {from, to: [KEY]}`: the mention becomes a `<tyr-ref>` with its id and
 a link (`show: "key-title"` adds the title); `list: true` lists the items in a `<tyr-list>`
-instead, which documents show as blocks. For the prose afterwards,
+instead, which documents show as blocks. A list can also hold
+`<tyr-query q='type == "sw_req" && asil == "D"' sort="key"/>`: its items are those the
+query finds now, and `tyr_assign_ids` writes them into the file. For the prose afterwards,
 `tyr_edit_doc {file, edits: [{replace, with}, {add, after: KEY}, …]}` makes several changes
 in one call, all or nothing.

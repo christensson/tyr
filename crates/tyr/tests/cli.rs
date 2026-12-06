@@ -3550,7 +3550,13 @@ fn long_tags_wrapped() {
         tag.lines().count() > 1 && tag.lines().all(|l| l.chars().count() <= 80),
         "{t}"
     );
-    assert!(tyr(d.path(), &["check"]).stdout.contains("0 warnings"));
+    // The new draft is one more item the overview's query finds; nothing else to say.
+    let r = tyr(d.path(), &["check"]);
+    assert!(
+        r.stdout.contains("errors, 1 warning\n") && r.stdout.contains("stale-query"),
+        "{}",
+        r.stdout
+    );
 }
 
 /// <tyr-item id="72a4f289-4d26-4412-a1e0-c68672eab206" type="integrationtest">
@@ -4123,11 +4129,11 @@ fn show_use_layout() {
     );
     assert_eq!(
         lines[2].trim_end(),
-        "         ╎ from requirements/software/brake-sw.md:4",
+        "          ╎ from requirements/software/brake-sw.md:4",
         "{out}"
     );
     assert!(
-        out.contains("SW-BRK-1 ╎ ### Pedal to actuator latency"),
+        out.contains("SW-BRK-1  ╎ ### Pedal to actuator latency"),
         "{out}"
     );
     assert!(
@@ -4349,7 +4355,7 @@ fn doc_command() {
     };
     assert_eq!(
         ok(&["doc"]),
-        "requirements/overview.md           0 items, 6 references, 1 list\n\
+        "requirements/overview.md           0 items, 6 references, 2 lists\n\
          requirements/software/brake-sw.md  3 items, 1 reference\n\
          requirements/system/brake.md       2 items\n\
          src/lib.rs                         1 item, 1 reference\n\
@@ -4366,7 +4372,7 @@ fn doc_command() {
          │  │  └─ brake-sw.md    3 items, 1 reference\n\
          │  ├─ system/\n\
          │  │  └─ brake.md       2 items\n\
-         │  └─ overview.md       0 items, 6 references, 1 list\n\
+         │  └─ overview.md       0 items, 6 references, 2 lists\n\
          ├─ src/\n\
          │  └─ lib.rs            1 item, 1 reference\n\
          └─ tests/\n   \
@@ -4382,7 +4388,7 @@ fn doc_command() {
          │  └─ brake-sw.md  3 items, 1 reference\n\
          ├─ system/\n\
          │  └─ brake.md     2 items\n\
-         └─ overview.md     0 items, 6 references, 1 list\n\
+         └─ overview.md     0 items, 6 references, 2 lists\n\
          \n\
          5 items in 3 documents\n"
     );
@@ -4415,7 +4421,7 @@ fn doc_command() {
         serde_json::json!({
             "scope": "requirements/",
             "documents": [
-                {"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 6, "lists": 1},
+                {"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 6, "lists": 2},
                 {"file": "requirements/software/brake-sw.md", "items": 3, "obsolete": 0, "refs": 1},
                 {"file": "requirements/system/brake.md", "items": 2, "obsolete": 0}
             ],
@@ -4442,7 +4448,7 @@ fn doc_command() {
         ok(&["doc", "--containing", "SW-BRK-1"]),
         "requirements/software/brake-sw.md  3 items, 1 reference\n\n3 items in 1 document\n\n\
          Documents that refer to SW-BRK-1\n\
-         requirements/overview.md  0 items, 6 references, 1 list\n"
+         requirements/overview.md  0 items, 6 references, 2 lists\n"
     );
     let many = ok(&[
         "doc",
@@ -4464,7 +4470,7 @@ fn doc_command() {
          8 items in 3 documents\n\
          \n\
          Documents that refer to SYS-BRK-2, SW-BRK-1, SW-BRK-2, CUS-BRK-1\n\
-         requirements/overview.md  0 items, 6 references, 1 list\n\
+         requirements/overview.md  0 items, 6 references, 2 lists\n\
          src/lib.rs                1 item, 1 reference\n"
     );
     let j = tyr(p, &["doc", "--containing", "CUS-BRK-1", "--format", "json"]).json();
@@ -5867,6 +5873,201 @@ fn documents_with_references_and_fingerprints() {
     assert_eq!(r.code, 0, "{}", r.stderr);
 }
 
+/// <tyr-item id="6c3a9337-4820-4ade-9f70-d1f8ee5f0f6d" type="integrationtest">
+/// A `<tyr-query>` in a list: `check` warns when its text is not what it finds and
+/// `check --fix` writes the items, as Markdown links in a document and with the comment's
+/// prefix in a source file; `sort`, `limit` and `show` shape them; a failing query, one
+/// outside a list and malformed attributes are reported; `write_results: false` keeps the
+/// text empty; the text is not in the fingerprint, the query is; `stats` counts queries,
+/// `show` names the queries that find an item and `doc` shows their items.
+/// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"/>
+/// <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"/>
+/// <tyr-link type="verifies" target="72bd15ff-9d80-4b71-ac77-3e9688d99285"/>
+/// </tyr-item>
+#[test]
+fn queries_in_lists() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/overview.md";
+    assert!(tyr(p, &["check"]).stdout.contains("0 warnings"));
+    let written = "<tyr-query q='has(fields.status) && status != \"approved\"' sort=\"key\">\n\n- [SW-BRK-2: Brake light output](software/brake-sw.md#brake-light-output)\n- [SYS-BRK-2: Brake light](system/brake.md#brake-light)\n\n</tyr-query>";
+    assert!(read(p, f).contains(written), "{}", read(p, f));
+
+    // An item that now matches makes the text stale; --fix writes it, in key order.
+    let r = tyr(p, &["set", "SW-BRK-1", "status=draft"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains("requirements/overview.md:27:1: warning[stale-query]: <tyr-query>'s text is out of date: it lists 2 lines where the query finds 3 items as they are now; `tyr check --fix` rewrites it"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["stats", "--format", "json"]).json();
+    assert_eq!(j["refs"]["queries"], 1);
+    assert_eq!(j["refs"]["stale_queries"], 1);
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(
+        r.stdout
+            .contains("requirements/overview.md: rewrote the items of 1 query"),
+        "{}",
+        r.stdout
+    );
+    assert!(read(p, f).contains("\n\n- [SW-BRK-1: Pedal to actuator latency](software/brake-sw.md#pedal-to-actuator-latency)\n- [SW-BRK-2: Brake light output]"), "{}", read(p, f));
+    assert!(tyr(p, &["check"]).stdout.contains("0 warnings"));
+
+    // The text is not in the fingerprint, the query is.
+    let suspect = |p: &std::path::Path| tyr(p, &["review", "--list", "--format", "json"]).json();
+    let unchanged = suspect(p);
+    let host = "requirements/software/brake-sw.md";
+    let text = read(p, host).replacen(
+        "requires.\n\n```xml tyr\n<tyr-field name=\"key\">SW-BRK-2",
+        "requires, tested by\n\n<tyr-list>\n\n<tyr-query q='type == \"test\"' show=\"key\" limit=\"2\"/>\n\n</tyr-list>\n\n```xml tyr\n<tyr-field name=\"key\">SW-BRK-2",
+        1,
+    );
+    assert_ne!(text, read(p, host));
+    write_file(p, host, &text);
+    let before = suspect(p);
+    assert_ne!(before, unchanged);
+    let r = tyr(p, &["check", "--fix"]);
+    assert!(
+        r.stdout.contains("rewrote the items of 1 query"),
+        "{}",
+        r.stdout
+    );
+    let now = read(p, host);
+    let rows = now.split("limit=\"2\">\n\n").nth(1).unwrap();
+    let rows: Vec<&str> = rows.lines().take_while(|l| !l.is_empty()).collect();
+    assert_eq!(
+        rows,
+        [
+            "- [a40ea637](../../src/lib.rs#L10)",
+            "- [1cb97a70](../../tests/test_latency.cpp#L4)"
+        ],
+        "{now}"
+    );
+    assert_eq!(suspect(p), before);
+
+    // In a source comment: one line per item, with the comment's prefix.
+    let src = "tests/test_latency.cpp";
+    let text = read(p, src).replacen(
+        "// that it stays below 10 ms.\n",
+        "// that it stays below 10 ms. Upstream:\n// <tyr-list>\n// <tyr-query q='type == \"sys_req\"' show=\"key\"/>\n// </tyr-list>\n",
+        1,
+    );
+    write_file(p, src, &text);
+    tyr(p, &["check", "--fix"]);
+    assert!(
+        read(p, src).contains("// <tyr-query q='type == \"sys_req\"' show=\"key\">\n// - SYS-BRK-1\n// - SYS-BRK-2\n// </tyr-query>\n"),
+        "{}",
+        read(p, src)
+    );
+    // (The query added to SW-BRK-2 made the reviewed link to it suspect.)
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("query"), "{}", r.stdout);
+
+    // After code, in a one-line block comment and in a blockquote: the rows continue the
+    // comment (never repeating the code or the opener) or the quote.
+    let lib = "src/lib.rs";
+    let text = format!(
+        "{}pub fn b() {{}} // <tyr-list><tyr-query q='type == \"sw_req\"' show=\"key\"/></tyr-list>\n/* <tyr-list><tyr-query q='type == \"sys_req\"' show=\"key\"/></tyr-list> */\n",
+        read(p, lib)
+    );
+    write_file(p, lib, &text);
+    write_file(
+        p,
+        "requirements/notes.md",
+        "# Notes\n\n> <tyr-list>\n>\n> <tyr-query q='type == \"note\"' show=\"key\"/>\n>\n> </tyr-list>\n",
+    );
+    let r = tyr(p, &["check", "--fix"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(read(p, lib).ends_with(
+        "pub fn b() {} // <tyr-list><tyr-query q='type == \"sw_req\"' show=\"key\">\n// - SW-BRK-1\n// - SW-BRK-2\n// </tyr-query></tyr-list>\n/* <tyr-list><tyr-query q='type == \"sys_req\"' show=\"key\">\n * - SYS-BRK-1\n * - SYS-BRK-2\n * </tyr-query></tyr-list> */\n"
+    ), "{}", read(p, lib));
+    assert!(read(p, "requirements/notes.md").contains(
+        "> <tyr-query q='type == \"note\"' show=\"key\">\n>\n> - [224333b9](software/brake-sw.md#sensor-filtering)\n>\n> </tyr-query>\n"
+    ), "{}", read(p, "requirements/notes.md"));
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("query"), "{}", r.stdout);
+    std::fs::remove_file(path(p, "requirements/notes.md")).unwrap();
+
+    // A query's attribute and rows are no mention for `tyr ref`.
+    let r = tyr(p, &["ref", "1cb97a70", "SYS-BRK-2"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains("'SYS-BRK-2' is not mentioned in the text"),
+        "{}",
+        r.stderr
+    );
+
+    // show names the queries that find an item; doc shows their items in place.
+    let r = tyr(p, &["show", "SYS-BRK-2"]);
+    assert!(r.stdout.contains("Listed by (3)"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("query ← requirements/overview.md:27"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["show", "SYS-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["listed_by"][0]["file"], "requirements/overview.md");
+    assert_eq!(j["listed_by"][1]["file"], "src/lib.rs");
+    assert_eq!(j["listed_by"][2]["item"]["short_id"], "1cb97a70");
+    let j = tyr(p, &["doc", f, "--outline", "--format", "json"]).json();
+    let listed: Vec<&str> = j["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["listed"] == true && x["line"] == 27)
+        .map(|x| x["item"]["item"].as_str().unwrap())
+        .collect();
+    assert_eq!(listed, ["SW-BRK-1", "SW-BRK-2", "SYS-BRK-2"]);
+    let r = tyr(p, &["doc", f, "--outline"]);
+    assert!(
+        r.stdout.contains("  27  [SYS-BRK-2 sys_req] Brake light"),
+        "{}",
+        r.stdout
+    );
+
+    // Errors: a query that fails, one outside a list, malformed attributes.
+    write_file(
+        p,
+        "requirements/notes.md",
+        "# Notes\n\n<tyr-list>\n\n<tyr-query q='frob(1)'/>\n\n<tyr-query q='true' sort=\"size\"/>\n\n<tyr-query limit=\"0\"/>\n\n</tyr-list>\n\n<tyr-query q='true'/>\n",
+    );
+    let r = tyr(p, &["check"]);
+    for t in [
+        "requirements/notes.md:5:1: error[invalid-query]: <tyr-query q='frob(1)'>: unknown variable 'frob' in query",
+        "requirements/notes.md:7:1: error[malformed-tag]: <tyr-query> has sort=\"size\"; it takes file or key",
+        "requirements/notes.md:9:1: error[malformed-tag]: <tyr-query> has limit=\"0\"; it takes a number above 0",
+        "requirements/notes.md:13:1: error[misplaced-ref]: <tyr-query> outside a <tyr-list>; put it in one",
+    ] {
+        assert!(r.stdout.contains(t), "{t}\n{}", r.stdout);
+    }
+    std::fs::remove_file(path(p, "requirements/notes.md")).unwrap();
+
+    // write_results: false keeps the text empty, and --fix takes it out.
+    let model = path(p, "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap();
+    std::fs::write(&model, format!("write_results: false\n{m}")).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("warning[stale-query]: <tyr-query> holds text, which the model keeps out of files (`write_results: false`)"), "{}", r.stdout);
+    tyr(p, &["check", "--fix"]);
+    assert!(
+        read(p, f).contains("sort=\"key\"></tyr-query>"),
+        "{}",
+        read(p, f)
+    );
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("query"), "{}", r.stdout);
+    // Its items are still shown.
+    let r = tyr(p, &["show", "SYS-BRK-2"]);
+    assert!(
+        r.stdout.contains("query ← requirements/overview.md:27"),
+        "{}",
+        r.stdout
+    );
+}
+
 /// <tyr-item id="cfddc94a-6b8b-4eb5-b52e-180ce16a87a9" type="integrationtest">
 /// `tyr stats` counts references and lists as text and JSON: in items and outside them,
 /// stale and dangling ones, the items referred to and documents without items; a path
@@ -5902,7 +6103,7 @@ fn reference_counts_in_stats() {
     let r = tyr(p, &["stats", "--no-uncovered"]);
     assert!(
         r.stdout.contains(
-            "References 11 (1 stale, 1 dangling), to 6 items\n  in items                    3\n  outside items               8\n  lists                       2\n  documents without items     2\n"
+            "References 11 (1 stale, 1 dangling), to 6 items\n  in items                    3\n  outside items               8\n  lists                       3\n  queries in lists            1\n  documents without items     2\n"
         ),
         "{}",
         r.stdout
@@ -5911,7 +6112,8 @@ fn reference_counts_in_stats() {
     assert_eq!(
         j["refs"],
         json!({"total": 11, "in_items": 3, "outside_items": 8, "stale": 1, "dangling": 1,
-               "items_referred_to": 6, "lists": 2, "documents_without_items": 2})
+               "items_referred_to": 6, "lists": 3, "queries": 1, "stale_queries": 0,
+               "invalid_queries": 0, "documents_without_items": 2})
     );
     let j = tyr(p, &["stats", "requirements/system", "--format", "json"]).json();
     assert_eq!(j["refs"]["total"], 1);
@@ -5985,9 +6187,9 @@ fn references_shown() {
         "{out}"
     );
     for t in [
-        "         ╎ from requirements/software/brake-sw.md:4",
-        "SW-BRK-1 ╎ ### Pedal to actuator latency",
-        "SW-BRK-2 ╎ ### Brake light output",
+        "          ╎ from requirements/software/brake-sw.md:4",
+        "SW-BRK-1  ╎ ### Pedal to actuator latency",
+        "SW-BRK-2  ╎ ### Brake light output",
     ] {
         assert!(out.contains(t), "{t}: {out}");
     }

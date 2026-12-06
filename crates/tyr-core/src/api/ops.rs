@@ -301,7 +301,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "stats",
             title: "Statistics",
-            description: "Item and link counts per type, references when there are any (in items and outside them, stale, dangling, items referred to, lists, documents without items), coverage of required links with the uncovered items (uncovered: false gives the numbers only), and how long loading the project took (per phase, with bytes scanned).",
+            description: "Item and link counts per type, references when there are any (in items and outside them, stale, dangling, items referred to, lists, queries with the stale and invalid ones, documents without items), coverage of required links with the uncovered items (uncovered: false gives the numbers only), and how long loading the project took (per phase, with bytes scanned).",
             kind: Kind::Read,
             args_schema: schema::<StatsArgs>,
             result_schema: schema::<StatsResult>,
@@ -328,7 +328,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "show",
             title: "Show item",
-            description: "One item in full: fields, text, links upstream and downstream (broken ones included), and the `<tyr-ref>` references it writes (`refs`) and that name it (`referenced_by`), when there are any. Items are referred to by id, unique id prefix, or unique field value (such as a requirement key).",
+            description: "One item in full: fields, text, links upstream and downstream (broken ones included), and the `<tyr-ref>` references it writes (`refs`) and that name it (`referenced_by`), and the `<tyr-query>` queries whose lists show it (`listed_by`), when there are any. Items are referred to by id, unique id prefix, or unique field value (such as a requirement key).",
             kind: Kind::Read,
             args_schema: schema::<ShowArgs>,
             result_schema: schema::<ShowResult>,
@@ -337,7 +337,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "doc",
             title: "Document",
-            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order, with the items a `<tyr-list>` names where the list stands (`listed`); with `item_text`, each item's text too, so that it reads as a reader sees it. Without `file`: the documents (files with items, references, lists or a `<tyr-doc>` tag), with their counts of items, references and lists.",
+            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order, with the items a `<tyr-list>` names and its `<tyr-query>` queries find where the list stands (`listed`; a query that lists nothing says why as `text`); with `item_text`, each item's text too, so that it reads as a reader sees it. Without `file`: the documents (files with items, references, lists or a `<tyr-doc>` tag), with their counts of items, references and lists.",
             kind: Kind::Read,
             args_schema: schema::<DocArgs>,
             result_schema: schema::<DocResult>,
@@ -468,7 +468,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "assign_ids",
             title: "Assign ids",
-            description: "Give a new UUIDv4 to every item that has no id, rewrite Markdown tags in the style the model asks for, wrap long opening tags and rewrite stale references (their text, and the id of a target named by key or short id), then check the project.",
+            description: "Give a new UUIDv4 to every item that has no id, rewrite Markdown tags in the style the model asks for, wrap long opening tags, rewrite stale references (their text, and the id of a target named by key or short id) and the items stale `<tyr-query>` queries find, then check the project.",
             kind: Kind::Write,
             args_schema: schema::<NoArgs>,
             result_schema: schema::<CheckResult>,

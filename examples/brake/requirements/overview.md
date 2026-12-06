@@ -16,3 +16,19 @@ The latency is measured by the test <tyr-ref target="1cb97a70-cc5a-4ccf-91ee-d78
 - <tyr-ref target="53f01fb8-6050-41b0-82f1-4868135b4f67" show="key-title">[SW-BRK-2: Brake light output](software/brake-sw.md#brake-light-output)</tyr-ref>
 
 </tyr-list>
+
+## Not yet approved
+
+The requirements whose status is not yet `approved`, found by a `<tyr-query>`: tyr writes
+the items it finds and keeps them up to date.
+
+<tyr-list>
+
+<tyr-query q='has(fields.status) && status != "approved"' sort="key">
+
+- [SW-BRK-2: Brake light output](software/brake-sw.md#brake-light-output)
+- [SYS-BRK-2: Brake light](system/brake.md#brake-light)
+
+</tyr-query>
+
+</tyr-list>

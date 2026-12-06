@@ -153,3 +153,45 @@ The terminal UI's actions menu shall offer, for an item of this project, to refe
 <tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a" type="sw-req" status="implemented">
+```
+
+### Queries in lists
+
+A `<tyr-query q="CEL"/>` inside a `<tyr-list>` shall add to the list the items its query finds, as `tyr list -q` finds them (obsolete ones only when the query uses `obsolete`), after and among the list's references in file order; `project="ID"` shall query an external project, `sort="key"` order the items by key with numbers compared as numbers (else file order), `limit="N"` cut them, and `show` say how they read (`key-title` by default). A query outside a list, or with a missing `q` or an unknown attribute or value, shall be reported with what it takes. A query shall run once per scan.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-12</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="6ac45fa9-55eb-469c-aa85-c1b31141df1e" type="sw-req" status="implemented">
+```
+
+### Query text
+
+The text between a query's tags shall be tyr's: `tyr check --fix` shall write the items it finds one per line, `- ` and the item as a reference in that file reads it (a Markdown link in a Markdown file, with blank lines around them so that they render as a list; in a source comment each line with the comment's prefix), and the rest of the file shall keep every byte. `tyr check` shall warn when the text is not what the query finds (`stale-query`) and report a query that fails as an error (`invalid-query`). With `write_results: false` in the model the text shall stay empty. The text shall not count in an item's review fingerprint, but the query shall. `tyr stats` shall count queries and the stale and invalid ones.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-13</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="72bd15ff-9d80-4b71-ac77-3e9688d99285" type="sw-req" status="implemented">
+```
+
+### Queries shown
+
+`tyr show`, `tyr doc FILE` and the terminal UI's Document view shall show the items a document's query finds where the query stands, as they show a listed item, and a query that lists nothing shall say why (no item matches, or the query fails). Rendered item text shall show a query as the items it finds now, each a link. `tyr show` shall list the queries that find an item (`listed_by`), and in the terminal UI `u` shall go from an item to the lists whose query finds it.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-14</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```

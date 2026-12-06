@@ -1539,6 +1539,100 @@ pub fn update_refs(model: &Model, path: &Path, fixes: &[crate::refs::RefFix]) ->
     Ok(fixes.len())
 }
 
+/// Rewrite the text of the queries named by `fixes` (see [`crate::refs::query_fixes`]) in
+/// the file at `path`: one row per line, each with the prefix a wrapped opening tag there
+/// continues with (the comment's marker, a blockquote's `>`), and in Markdown a blank line
+/// after the opening tag and before the closing one, so that the rows render as a list. The rest of the file keeps every byte. Returns how
+/// many queries were rewritten.
+pub fn update_queries(
+    model: &Model,
+    path: &Path,
+    fixes: &[crate::refs::QueryFix],
+) -> Result<usize> {
+    let doc = Doc::load(model, path)?;
+    let nl = doc.nl;
+    let conflict = || {
+        err!(
+            Conflict,
+            "the queries in {} changed while tyr read them; run `tyr check --fix` again",
+            path.display()
+        )
+    };
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    for f in fixes {
+        let raw = doc.parsed.raw_queries.get(f.nth).ok_or_else(conflict)?;
+        // As a wrapped tag continues: the comment's marker (never code or a block opener
+        // before the tag), a blockquote's `>`, the indentation.
+        // Taken where the line's first tag starts: the list's tag may open the line.
+        let ls = doc.text[..raw.open.start].rfind('\n').map_or(0, |p| p + 1);
+        let first = doc.scan_view[ls..raw.open.start]
+            .find("<tyr-")
+            .map_or(raw.open.start, |p| ls + p);
+        let prefix = doc.lines().continuation_prefix(first);
+        let blank = prefix.trim_end();
+        let content = if f.lines.is_empty() {
+            String::new()
+        } else if doc.layout.markdown {
+            let rows: Vec<String> = f.lines.iter().map(|l| format!("{prefix}{l}")).collect();
+            format!("{nl}{blank}{nl}{}{nl}{blank}{nl}{prefix}", rows.join(nl))
+        } else {
+            let rows: Vec<String> = f.lines.iter().map(|l| format!("{prefix}{l}")).collect();
+            format!("{nl}{}{nl}{prefix}", rows.join(nl))
+        };
+        match &raw.content {
+            Some(c) => edits.push((c.clone(), content)),
+            None => {
+                // `<tyr-query q="…"/>` → `<tyr-query q="…">rows</tyr-query>`
+                let tag = &doc.text[raw.open.clone()];
+                let body = tag.strip_suffix("/>").ok_or_else(conflict)?;
+                let start = raw.open.start + body.trim_end().len();
+                edits.push((start..raw.open.end, format!(">{content}</tyr-query>")));
+            }
+        }
+    }
+    if edits.is_empty() {
+        return Ok(0);
+    }
+    let out = apply_edits(&doc.text, edits);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let strip = |s: &FileScan| -> Vec<String> {
+        s.items
+            .iter()
+            .map(|it| crate::refs::without_contents(&it.data).into_owned())
+            .collect()
+    };
+    let read_back = check.parsed.raw_queries.len() == doc.parsed.raw_queries.len()
+        && fixes.iter().all(|f| {
+            check.parsed.queries[f.nth]
+                .content
+                .as_deref()
+                .unwrap_or_default()
+                == f.lines
+        })
+        && strip(&doc.parsed) == strip(&check.parsed)
+        && check.parsed.raw_refs.len() == doc.parsed.raw_refs.len()
+        && doc.parsed.items.len() == check.parsed.items.len()
+        && doc
+            .parsed
+            .items
+            .iter()
+            .zip(&check.parsed.items)
+            .all(|(a, b)| {
+                a.raw_id == b.raw_id
+                    && a.raw_fields.len() == b.raw_fields.len()
+                    && a.links.len() == b.links.len()
+            });
+    if !read_back {
+        bail!(
+            Internal,
+            "internal error: rewriting the queries in {} did not read back as intended",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(fixes.len())
+}
+
 /// Where [`add_refs`] writes: into an item's text, or into a document's text outside items.
 pub enum RefHost<'a> {
     Item(&'a str),
@@ -1607,6 +1701,8 @@ fn host_text(doc: &Doc, host: &RefHost, path: &Path) -> Result<HostText> {
         not_text.push(from..to);
     }
     not_text.extend(doc.parsed.raw_refs.iter().map(|r| r.span.clone()));
+    // A query, its attributes and the rows tyr wrote.
+    not_text.extend(doc.parsed.raw_queries.iter().map(|q| q.span.clone()));
     not_text.extend(
         doc.parsed
             .raw_lists

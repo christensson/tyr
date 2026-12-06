@@ -118,6 +118,25 @@ pub struct RefList {
     pub layout: Option<String>,
 }
 
+/// A `<tyr-query>`: the items a CEL query finds, as rows of the `<tyr-list>` it is in.
+#[derive(Debug, Clone)]
+pub struct RefQuery {
+    pub file: String,
+    pub line: usize,
+    pub col: usize,
+    /// Its attributes.
+    pub spec: crate::refs::QuerySpec,
+    /// The lines between the tags, trimmed and without comment markers or empty lines;
+    /// `None` when self-closing.
+    pub content: Option<Vec<String>>,
+    /// Whether the attributes are well formed (else it lists nothing and is not checked).
+    pub valid: bool,
+    /// The item it is written in (an index into [`Project::items`]).
+    pub item: Option<usize>,
+    /// The list it is a child of (an index into [`Project::lists`]).
+    pub list: usize,
+}
+
 impl Item {
     /// The value a layout names: a field's, or a built-in property's (see
     /// [`crate::model::LAYOUT_PROPERTIES`]).
@@ -164,6 +183,8 @@ pub struct Project {
     /// Every `<tyr-ref>`, by file and then in file order.
     pub refs: Vec<Ref>,
     pub lists: Vec<RefList>,
+    /// Every `<tyr-query>`, by file and then in file order.
+    pub queries: Vec<RefQuery>,
     /// The files tyr tracks as documents: those with items, references, lists or a
     /// `<tyr-doc>` tag, in path order.
     pub documents: Vec<String>,
@@ -209,6 +230,8 @@ pub struct FileScan {
     pub raw_refs: Vec<crate::parse::RawRef>,
     pub raw_lists: Vec<crate::parse::RawList>,
     pub lists: Vec<RefList>,
+    pub queries: Vec<RefQuery>,
+    pub raw_queries: Vec<crate::parse::RawQuery>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -386,7 +409,8 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
     if ft.is_markdown() {
         crate::refs::set_anchors(&mut items, text, ft.anchors);
     }
-    let (refs, lists) = crate::refs::scan_refs(&parsed, &views, text, rel, &idx, &mut diagnostics);
+    let (refs, lists, queries) =
+        crate::refs::scan_refs(&parsed, &views, text, rel, &idx, &mut diagnostics);
     // As written; `Project::scan` resolves keys and short ids.
     for r in &refs {
         if let Some(i) = r.item {
@@ -511,6 +535,8 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         raw_refs: parsed.refs,
         raw_lists: parsed.lists,
         lists,
+        queries,
+        raw_queries: parsed.queries,
         diagnostics,
     })
 }
@@ -653,6 +679,7 @@ impl Project {
         let mut items = Vec::new();
         let mut refs = Vec::new();
         let mut lists = Vec::new();
+        let mut queries = Vec::new();
         let mut documents = Vec::new();
         let mut diagnostics = errors.into_inner().unwrap();
         for (rel, fs) in results {
@@ -664,6 +691,11 @@ impl Project {
                 r.item = r.item.map(|i| i + base);
                 r.list = r.list.map(|l| l + list_base);
                 r
+            }));
+            queries.extend(fs.queries.into_iter().map(|mut q| {
+                q.item = q.item.map(|i| i + base);
+                q.list += list_base;
+                q
             }));
             lists.extend(fs.lists.into_iter().map(|mut l| {
                 l.item = l.item.map(|i| i + base);
@@ -679,6 +711,7 @@ impl Project {
             items,
             refs,
             lists,
+            queries,
             documents,
             diagnostics,
             files_scanned: count.into_inner(),

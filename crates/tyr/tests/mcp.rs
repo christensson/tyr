@@ -964,12 +964,14 @@ fn multiple_fields_over_mcp() {
 /// <tyr-item id="33333980-4605-4873-a284-e8ace416f259" type="integrationtest">
 /// Over MCP, `tyr_check` reports a stale reference with a hint naming `tyr_assign_ids`
 /// and counts references; `tyr_assign_ids` rewrites it and says how many; `tyr_doc` lists
-/// the document that holds only references, and its parts with the items its list names;
-/// `tyr_show` gives references both ways.
+/// the document that holds only references, and its parts with the items its lists name
+/// and its query finds; `tyr_show` gives references both ways and the queries that find
+/// an item.
 /// <tyr-link type="verifies" target="cea337a6-7328-431c-bf64-ebdfcdf5669f"/>
 /// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"/>
 /// <tyr-link type="verifies" target="4c9f7594-a78b-4e85-af06-cc3730eae25b"/>
 /// <tyr-link type="verifies" target="eb32e96a-37e6-4455-a9b3-92ab943aaaa5"/>
+/// <tyr-link type="verifies" target="72bd15ff-9d80-4b71-ac77-3e9688d99285"/>
 /// </tyr-item>
 #[test]
 fn references_over_mcp() {
@@ -1008,12 +1010,19 @@ fn references_over_mcp() {
         json!({"file": "requirements/notes.md", "items": 0, "obsolete": 0, "refs": 1}),
         "{r}"
     );
-    // A document's parts: the items its list names, marked listed.
+    // A document's parts: the items its lists name and its query finds, marked listed.
     let r = c.call("tyr_doc", json!({"file": "requirements/overview.md"}));
     let parts = r["structuredContent"]["parts"].as_array().unwrap();
     let listed: Vec<&serde_json::Value> = parts.iter().filter(|p| p["listed"] == true).collect();
-    assert_eq!(listed.len(), 2, "{r}");
+    assert_eq!(listed.len(), 4, "{r}");
     assert_eq!(listed[0]["item"]["item"], "SW-BRK-1", "{r}");
+    assert_eq!(listed[3]["item"]["item"], "SYS-BRK-2", "{r}");
+    // tyr_show names the queries that find an item.
+    let r = c.call("tyr_show", json!({"item": "SYS-BRK-2"}));
+    assert_eq!(
+        r["structuredContent"]["listed_by"][0]["file"], "requirements/overview.md",
+        "{r}"
+    );
     // tyr_show gives references both ways.
     let r = c.call("tyr_show", json!({"item": "SW-BRK-2"}));
     let s = &r["structuredContent"];

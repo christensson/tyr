@@ -105,6 +105,13 @@ pub struct RefStats {
     /// The items referred to, each once.
     pub items_referred_to: usize,
     pub lists: usize,
+    /// Queries (`<tyr-query>`) in lists.
+    pub queries: usize,
+    /// Queries whose text is not the items they find (`stale-query`; `tyr check --fix`
+    /// rewrites them).
+    pub stale_queries: usize,
+    /// Queries that fail (`invalid-query`) or name a project the model does not list.
+    pub invalid_queries: usize,
     /// Documents with references or lists but no item.
     pub documents_without_items: usize,
 }
@@ -227,6 +234,11 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
     let p = w.own().project;
     let refs: Vec<_> = p.refs.iter().filter(|r| scope.contains(&r.file)).collect();
     let lists = p.lists.iter().filter(|l| scope.contains(&l.file)).count();
+    let queries: Vec<_> = p
+        .queries
+        .iter()
+        .filter(|q| scope.contains(&q.file))
+        .collect();
     if refs.is_empty() && lists == 0 {
         return None;
     }
@@ -238,6 +250,9 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
         dangling: 0,
         items_referred_to: 0,
         lists,
+        queries: queries.len(),
+        stale_queries: 0,
+        invalid_queries: 0,
         documents_without_items: p
             .documents
             .iter()
@@ -259,6 +274,19 @@ fn ref_stats(w: &crate::graph::World, scope: &Scope) -> Option<RefStats> {
         }
     }
     stats.items_referred_to = targets.len();
+    for q in queries {
+        match crate::refs::query_rows(w, 0, &q.spec) {
+            _ if !q.valid => stats.invalid_queries += 1,
+            Ok(rows) => {
+                let lines = crate::refs::query_lines(w, q, &rows);
+                if q.content.as_deref().unwrap_or_default() != lines.as_slice() {
+                    stats.stale_queries += 1;
+                }
+            }
+            Err(crate::refs::QueryError::Unavailable(_)) => {}
+            Err(_) => stats.invalid_queries += 1,
+        }
+    }
     Some(stats)
 }
 

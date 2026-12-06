@@ -233,6 +233,33 @@ A `<tyr-list>` holds references whose items are shown as a list:
 </tyr-list>
 ```
 
+A `<tyr-query>` in a list adds the items a [query](#queries) finds, after and among the
+list's references in file order: `q` is the query as `tyr list -q` takes it, `sort="key"`
+orders them by key (numbers as numbers; else by file and line), `limit="N"` keeps the
+first N, `project="…"` queries an external project and `show` says how they read
+(`key-title` by default). Obsolete items are left out unless the query uses `obsolete`.
+`tyr check --fix` writes the items between the tags, one per line, so that the code host
+shows them and a change shows in the diff:
+
+```markdown
+<tyr-list>
+
+<tyr-query q='has(fields.status) && status != "approved"' sort="key">
+
+- [SW-BRK-2: Brake light output](software/brake-sw.md#brake-light-output)
+- [SYS-BRK-2: Brake light](system/brake.md#brake-light)
+
+</tyr-query>
+
+</tyr-list>
+```
+
+In a source comment the items are plain lines (`- SYS-BRK-2`) with the comment's prefix.
+`tyr check` warns when the text is not what the query finds now (`stale-query`), and
+reports a query that fails as an error (`invalid-query`). With `write_results: false` in
+the model, the text stays empty and tyr shows the items only in its own views. The text is
+left out of the item's fingerprint; the query itself counts.
+
 `tyr check` reports a reference to an item that does not exist (`dangling-ref`), and warns
 about one whose text is empty or out of date (the target's key, title, file, anchor or
 line changed) or that names its target by key or short id (`stale-ref`), about one to an
@@ -244,9 +271,10 @@ the item does not become suspect when the reference's target changes. A file wit
 references or lists is a document even without items: `tyr doc` lists it and `tyr check`
 checks it.
 
-`tyr show` lists an item's references (`ref →`) and those that name it (`ref ←`), and its
-rendered text shows each reference as its target's label as it is now. `tyr doc FILE`
-shows the items a list names where the list stands, with a dashed bar `╎` and where each
+`tyr show` lists an item's references (`ref →`), those that name it (`ref ←`) and the
+queries that find it (`query ←`), and its rendered text shows each reference as its
+target's label as it is now and each query as the items it finds. `tyr doc FILE` shows
+the items a list names and its queries find where the list stands, with a dashed bar `╎` and where each
 is held, by the list's `layout="…"` or else the document's; `tyr doc --containing ITEM`
 also lists the documents that only refer to ITEM.
 
@@ -276,6 +304,7 @@ name: Brake controller
 version: 1
 # Also optional: `id` and `externals` (see Several projects below), `description`, `author`.
 vcs: git              # optional: git or none (default); `tyr impact`, `tyr log` and `tyr diff` need git
+write_results: true   # optional: tyr check --fix writes the items a <tyr-query> finds (default true)
 
 # File types. Every built-in format has a built-in file type of the same name (see the
 # table above). List one here only to change a built-in one (same name; unlisted keys are
@@ -478,8 +507,8 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text). `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
-| `tyr stats [--no-uncovered] [PATH]…` | Show counts, coverage and load time: counts per item and link type, [references](#references-in-text) (when there are any: in items and outside them, stale and dangling ones, the items they refer to, lists, and documents without items), coverage of each `require_*` rule with the uncovered items (numbers only with `--no-uncovered`), and the load time per phase (model, scan, index) with the bytes scanned. |
+| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text) and the items stale queries find. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
+| `tyr stats [--no-uncovered] [PATH]…` | Show counts, coverage and load time: counts per item and link type, [references](#references-in-text) (when there are any: in items and outside them, stale and dangling ones, the items they refer to, lists, queries with the stale and invalid ones, and documents without items), coverage of each `require_*` rule with the uncovered items (numbers only with `--no-uncovered`), and the load time per phase (model, scan, index) with the bytes scanned. |
 
 **Change**
 

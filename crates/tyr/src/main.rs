@@ -566,6 +566,22 @@ fn laid_in(ws: &Workspace, arg: &str) -> tyr_core::Result<Vec<Laid>> {
             v.push(((r.file.clone(), r.line), Laid { item, list: r.list }));
         }
     }
+    // And the items their queries find, in the query's order.
+    for q in p
+        .queries
+        .iter()
+        .filter(|q| q.valid && p.lists[q.list].item.is_none() && scope.contains(&q.file))
+    {
+        for item in tyr_core::refs::query_rows(&w, 0, &q.spec).unwrap_or_default() {
+            v.push((
+                (q.file.clone(), q.line),
+                Laid {
+                    item,
+                    list: Some(q.list),
+                },
+            ));
+        }
+    }
     v.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(v.into_iter().map(|(_, l)| l).collect())
 }

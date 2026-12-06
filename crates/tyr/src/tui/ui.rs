@@ -1006,7 +1006,9 @@ fn item_lines(
                 continue;
             }
             links.push((lines.len(), url));
-            let (head, rest) = label.split_at("ref → ".len());
+            // `ref → `, `ref ← `, `query ← `: the words before the target.
+            let cut = label.find(['→', '←']).map_or(0, |i| i + '→'.len_utf8() + 1);
+            let (head, rest) = label.split_at(cut.min(label.len()));
             lines.push(Line::from(vec![
                 Span::styled(head.to_string(), faint),
                 Span::styled(

@@ -45,6 +45,18 @@ written apart from the text.
   code hosts render (a bulleted list). Showing items as blocks is the list's job, not a
   `show` value of the reference: one tag keeps one grammar (inline), and a later
   `<tyr-table>` and `<tyr-query>` (items by a query) fit beside it.
+- A `<tyr-query q="CEL"/>` in a list adds the items a query finds (as `tyr list -q`),
+  among the list's references in file order; `sort` (`file`, the default, or `key`, with
+  numbers compared as numbers), `limit`, `project` and `show` (`key-title` by default)
+  shape them. Its content is tyr's like a reference's: `tyr check --fix` writes the items,
+  one `- ` line each (blank lines around them in Markdown, so that a tag alone on its line
+  does not swallow them in an HTML block; the comment's prefix in a source comment), so
+  that the code host shows the list and a change in it shows in the diff. `tyr check`
+  warns `stale-query` when the content is not what the query finds and reports
+  `invalid-query` for a query that fails. The model can keep the content out of files
+  (`write_results: false`, default `true`): then the content is to be empty and only
+  tyr's views show the items. The content is left out of the fingerprint; the query's
+  attributes stay in it. A query runs once per snapshot (cached in the project's graph).
 - A file with references, lists or a `<tyr-doc>` tag is a document even without items:
   `tyr doc` lists it and `tyr check` checks it.
 
@@ -62,3 +74,7 @@ Rejected alternatives:
   `tyr check --fix` runs; `--strict` CI then fails on the warning.
 - Content written by hand inside a reference is replaced; wording of one's own goes
   outside the tag.
+- With stored query results, a change to any item can make a query in another file stale:
+  creating a draft makes the "not yet approved" list stale until `tyr check --fix` runs.
+  That is the price of a list the code host shows and a diff that tells; projects that
+  prefer quiet files set `write_results: false`.

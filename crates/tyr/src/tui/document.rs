@@ -78,7 +78,7 @@ impl DocView {
         let Some(m) = w.member(project) else {
             anyhow::bail!("the project of {file} is not available");
         };
-        let doc = tyr_core::api::document::document(m.project, file)?;
+        let doc = tyr_core::api::document::document(&w, project, file)?;
         let listed = doc
             .parts
             .iter()
@@ -142,7 +142,8 @@ impl DocView {
                     item: *index,
                 }),
                 Part::Listed { r } => self.listed_item(*r),
-                Part::Text { .. } => None,
+                Part::Found { item, .. } => Some(*item),
+                Part::Text { .. } | Part::QueryNote { .. } => None,
             })
             .collect()
     }
@@ -209,6 +210,12 @@ impl DocView {
                             rows.push(OutlineRow::Listed(t));
                         }
                     }
+                    Part::Found { item, .. } => {
+                        if !hidden(*item) {
+                            rows.push(OutlineRow::Listed(*item));
+                        }
+                    }
+                    Part::QueryNote { .. } => {}
                 }
             }
         }
@@ -286,10 +293,10 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
         return Laid::default();
     };
     let model = &project.model;
-    // An item a list shows takes the list's layout when it names one the model has.
+    // An item a list shows takes the list's layout when it names one the model has. `from`
+    // is the list's index.
     let choice_of = |from: Option<usize>| -> tyr_core::model::LayoutChoice {
-        from.and_then(|k| project.refs[k].list)
-            .and_then(|l| project.lists[l].layout.clone())
+        from.and_then(|l| project.lists[l].layout.clone())
             .filter(|n| model.layout(n).is_some())
             .map_or_else(|| v.doc.layout.clone(), tyr_core::model::LayoutChoice::Tag)
     };
@@ -323,8 +330,11 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 },
                 None,
             )),
-            Part::Listed { r } => v.listed_item(*r).map(|t| (t, Some(*r))),
-            Part::Text { .. } => None,
+            Part::Listed { r } => v
+                .listed_item(*r)
+                .map(|t| (t, Some(project.refs[*r].list.unwrap_or_default()))),
+            Part::Found { q, item } => Some((*item, Some(project.queries[*q].list))),
+            Part::Text { .. } | Part::QueryNote { .. } => None,
         })
         .collect();
     let margin = shown_items
@@ -392,10 +402,28 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                     out.lines.push(Line::default());
                 }
             }
-            Part::Item { .. } | Part::Listed { .. } => {
+            Part::QueryNote { text, .. } => {
+                // A query that lists nothing says why, where its items would stand.
+                flush_hidden(&mut hidden_run, &mut out);
+                out.lines.push(Line::from(vec![
+                    Span::raw(" ".repeat(margin + 1)),
+                    Span::styled("╎ ", dim),
+                    Span::styled(
+                        text.clone(),
+                        if text.starts_with("no item") {
+                            dim
+                        } else {
+                            Style::new().fg(Color::Red)
+                        },
+                    ),
+                ]));
+                out.lines.push(Line::default());
+            }
+            Part::Item { .. } | Part::Listed { .. } | Part::Found { .. } => {
                 let (r, from) = match p {
+                    Part::Found { q, item } => (*item, Some(project.queries[*q].list)),
                     Part::Listed { r } => match v.listed_item(*r) {
-                        Some(t) => (t, Some(*r)),
+                        Some(t) => (t, Some(project.refs[*r].list.unwrap_or_default())),
                         None => {
                             // A reference to no item: its target, as `tyr show` gives it.
                             flush_hidden(&mut hidden_run, &mut out);
@@ -421,7 +449,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                         },
                         None,
                     ),
-                    Part::Text { .. } => unreachable!("matched above"),
+                    Part::Text { .. } | Part::QueryNote { .. } => unreachable!("matched above"),
                 };
                 if (s.hidden)(r) {
                     hidden_run += 1;

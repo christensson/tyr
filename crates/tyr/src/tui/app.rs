@@ -2243,6 +2243,25 @@ impl App {
                 None => (format!("ref ← {at}"), format!("tyr-file:{}", r.file)),
             });
         }
+        // Lists whose query finds it.
+        for q in tyr_core::refs::listing_queries(&w, f) {
+            out.push(match q.item {
+                Some(i) => {
+                    let host = ItemRef::local(i);
+                    (
+                        format!(
+                            "query ← {}",
+                            tyr_core::refs::label(&w, host, tyr_core::refs::Show::KeyTitle)
+                        ),
+                        tyr_core::refs::address(&w, host),
+                    )
+                }
+                None => (
+                    format!("query ← {}:{}", q.file, q.line),
+                    format!("tyr-file:{}", q.file),
+                ),
+            });
+        }
         out
     }
 

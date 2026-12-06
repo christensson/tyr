@@ -500,6 +500,8 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
 
     let mut unchecked_refs = std::collections::BTreeMap::new();
     crate::refs::check(w, &mut out, &mut unchecked_refs);
+    let mut unchecked_queries = std::collections::BTreeMap::new();
+    crate::refs::check_queries(w, &mut out, &mut unchecked_queries);
 
     // External projects that could not be loaded, and rules naming types they lack.
     for x in &model.externals {
@@ -508,13 +510,24 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
             None => {
                 let n = unchecked.get(x.id.as_str()).copied().unwrap_or(0);
                 let r = unchecked_refs.get(&x.id).copied().unwrap_or(0);
-                let mut what = format!("{n} link{}", if n == 1 { "" } else { "s" });
+                let q = unchecked_queries.get(&x.id).copied().unwrap_or(0);
+                let count = |n: usize, one: &str, many: &str| {
+                    format!("{n} {}", if n == 1 { one } else { many })
+                };
+                let mut parts = vec![count(n, "link", "links")];
                 if r > 0 {
-                    what.push_str(&format!(
-                        " and {r} reference{}",
-                        if r == 1 { "" } else { "s" }
-                    ));
+                    parts.push(count(r, "reference", "references"));
                 }
+                if q > 0 {
+                    parts.push(count(q, "query", "queries"));
+                }
+                let last = parts.pop().expect("one part");
+                let what = if parts.is_empty() {
+                    last
+                } else {
+                    format!("{} and {last}", parts.join(", "))
+                };
+                let r = r + q;
                 out.push(model_diag(
                     model,
                     Severity::Warning,

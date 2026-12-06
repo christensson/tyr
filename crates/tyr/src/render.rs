@@ -181,6 +181,21 @@ impl Text for StatsResult {
             if r.dangling > 0 {
                 problems.push(s.err(&format!("{} dangling", r.dangling)));
             }
+            let queries = |n: usize| if n == 1 { "query" } else { "queries" };
+            if r.stale_queries > 0 {
+                problems.push(s.warn(&format!(
+                    "{} stale {}",
+                    r.stale_queries,
+                    queries(r.stale_queries)
+                )));
+            }
+            if r.invalid_queries > 0 {
+                problems.push(s.err(&format!(
+                    "{} invalid {}",
+                    r.invalid_queries,
+                    queries(r.invalid_queries)
+                )));
+            }
             let problems = if problems.is_empty() {
                 String::new()
             } else {
@@ -196,6 +211,7 @@ impl Text for StatsResult {
                 ("in items", r.in_items),
                 ("outside items", r.outside_items),
                 ("lists", r.lists),
+                ("queries in lists", r.queries),
                 ("documents without items", r.documents_without_items),
             ];
             let w = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
@@ -327,6 +343,17 @@ impl Text for CheckResult {
                     f.file,
                     f.refs,
                     plural(f.refs)
+                ));
+            }
+            if f.queries > 0 {
+                out.push_str(&format!(
+                    "{}: rewrote the items of {}\n",
+                    f.file,
+                    if f.queries == 1 {
+                        "1 query".to_string()
+                    } else {
+                        format!("{} queries", f.queries)
+                    }
                 ));
             }
         }
@@ -1113,6 +1140,25 @@ impl ShowText for ShowResult {
         };
         refs(&mut out, "References", &self.refs, true);
         refs(&mut out, "Referenced by", &self.referenced_by, false);
+        if !self.listed_by.is_empty() {
+            out.push_str(&format!(
+                "\n{}\n",
+                s.bold(&format!("Listed by ({})", self.listed_by.len()))
+            ));
+            for q in &self.listed_by {
+                let at = s.dim(&format!("{}:{}", q.file, q.line));
+                let what = match &q.item {
+                    Some(it) => format!("{}  {at}", it.one_line(s)),
+                    None => at,
+                };
+                out.push_str(&format!(
+                    "  {} {} {what}  {}\n",
+                    s.link("query"),
+                    arrow(false),
+                    s.dim(&format!("q='{}'", q.q))
+                ));
+            }
+        }
         out
     }
 }

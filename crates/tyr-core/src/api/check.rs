@@ -50,6 +50,9 @@ pub struct Fixed {
     /// References whose text (and target, for one written by key) was rewritten.
     #[serde(skip_serializing_if = "is_zero")]
     pub refs: usize,
+    /// Queries whose text (the items they find) was rewritten.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub queries: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -193,6 +196,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     restyled: 0,
                     rewrapped: 0,
                     refs: 0,
+                    queries: 0,
                 });
             }
         }
@@ -219,6 +223,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     restyled: n,
                     rewrapped: 0,
                     refs: 0,
+                    queries: 0,
                 }),
             }
         }
@@ -249,6 +254,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     restyled: 0,
                     rewrapped: n,
                     refs: 0,
+                    queries: 0,
                 }),
             }
         }
@@ -276,6 +282,35 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     restyled: 0,
                     rewrapped: 0,
                     refs: n,
+                    queries: 0,
+                }),
+            }
+        }
+        if rewrote {
+            ws.refresh()?;
+        }
+        // Queries after the references: the titles they show are final.
+        let stale = crate::refs::query_fixes(&ws.snapshot().world());
+        let mut rewrote = false;
+        for (rel, list) in stale {
+            if !scope.contains(&rel) {
+                continue;
+            }
+            let path = ws.project().model.root.join(&rel);
+            let n = crate::edit::update_queries(&ws.project().model, &path, &list)?;
+            if n == 0 {
+                continue;
+            }
+            rewrote = true;
+            match fixed.iter_mut().find(|f| f.file == rel) {
+                Some(f) => f.queries = n,
+                None => fixed.push(Fixed {
+                    file: rel,
+                    ids: Vec::new(),
+                    restyled: 0,
+                    rewrapped: 0,
+                    refs: 0,
+                    queries: n,
                 }),
             }
         }

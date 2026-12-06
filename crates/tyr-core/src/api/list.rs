@@ -539,6 +539,18 @@ pub struct RefView {
     pub state: Option<String>,
 }
 
+/// A `<tyr-query>` whose list shows an item.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct QueryView {
+    /// The item the query is written in, `None` for one in a document's text outside items.
+    pub item: Option<ItemSummary>,
+    /// Where the query is written, project-relative.
+    pub file: String,
+    pub line: usize,
+    /// The query.
+    pub q: String,
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ShowResult {
     #[serde(flatten)]
@@ -562,6 +574,9 @@ pub struct ShowResult {
     /// The references to this item, in items and in documents' text, in file order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub referenced_by: Vec<RefView>,
+    /// The `<tyr-query>` queries whose lists show this item, in file order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed_by: Vec<QueryView>,
     /// The text as a reader sees it: each reference a Markdown link to the item it names
     /// as it is now (see [`crate::refs::display`]). Not in the JSON, where `data` is the
     /// text as written.
@@ -685,6 +700,15 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
             state: state(x),
         })
         .collect();
+    let listed_by = crate::refs::listing_queries(&w, r)
+        .into_iter()
+        .map(|q| QueryView {
+            item: q.item.map(|i| ws.summary(i)),
+            file: q.file.clone(),
+            line: q.line,
+            q: q.spec.q.clone(),
+        })
+        .collect();
     ShowResult {
         summary: ws.summary_ref(r),
         fields: it.fields.clone(),
@@ -696,6 +720,7 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
         links_in,
         refs,
         referenced_by,
+        listed_by,
     }
 }
 

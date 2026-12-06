@@ -25,6 +25,10 @@ pub struct Graph {
     pub incoming: Vec<Vec<Edge>>,
     /// Values of unique fields: (field name, value) -> items.
     pub unique_values: HashMap<String, Vec<usize>>,
+    /// What the `<tyr-query>` queries over this project found, by query: the matching
+    /// items in project order, or why the query fails. The graph lives as long as the
+    /// snapshot it belongs to, so each query runs once per snapshot.
+    pub queries: std::sync::Mutex<HashMap<String, std::result::Result<Vec<usize>, String>>>,
 }
 
 impl Graph {
@@ -73,6 +77,7 @@ impl Graph {
             outgoing,
             incoming,
             unique_values,
+            queries: Default::default(),
         }
     }
 
@@ -243,7 +248,8 @@ impl ItemRef {
 #[derive(Clone, Copy)]
 pub struct Member<'a> {
     pub project: &'a Project,
-    pub graph: &'a Graph,
+    /// Shared, so that a query can hold it while it runs.
+    pub graph: &'a std::sync::Arc<Graph>,
 }
 
 /// Links that cross from one project into another.
@@ -315,7 +321,7 @@ pub struct World<'a> {
 
 impl<'a> World<'a> {
     /// A project on its own, with no externals.
-    pub fn single(project: &'a Project, graph: &'a Graph) -> World<'a> {
+    pub fn single(project: &'a Project, graph: &'a std::sync::Arc<Graph>) -> World<'a> {
         static NONE: std::sync::OnceLock<Cross> = std::sync::OnceLock::new();
         World {
             ids: vec![project.model.id.as_deref()],

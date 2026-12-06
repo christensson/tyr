@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use crate::formats::Views;
+use crate::graph::{ItemRef, World};
 use crate::model::{LayoutChoice, Model};
 use crate::scan::{Item, LineIndex, Project};
 use crate::{Result, bail};
@@ -31,6 +32,11 @@ pub enum Part {
     /// A reference of a `<tyr-list>` in the text outside items, by its index in the
     /// project's references: the document view shows the item it names.
     Listed { r: usize },
+    /// An item a `<tyr-query>` of such a list finds, with the query's index in the
+    /// project's queries.
+    Found { q: usize, item: ItemRef },
+    /// A query of such a list that lists nothing, and why: no item matches, or it fails.
+    QueryNote { q: usize, text: String },
 }
 
 /// A document (a file with items, references, lists or a `<tyr-doc>` tag) and how many
@@ -153,8 +159,13 @@ fn read(project: &Project, file: &str) -> Result<String> {
     }
 }
 
-/// The document of `file` (project-relative) of `project`, read from disk.
-pub fn document(project: &Project, file: &str) -> Result<Document> {
+/// The document of `file` (project-relative) of project `k` of the world, read from disk,
+/// with the items its lists' queries find now.
+pub fn document(w: &World, k: usize, file: &str) -> Result<Document> {
+    let Some(m) = w.member(k) else {
+        bail!(NotFound, "the project of '{file}' is not loaded");
+    };
+    let project = m.project;
     let model = &project.model;
     let path = model.root.join(file);
     let text = read(project, file)?;
@@ -229,8 +240,8 @@ pub fn document(project: &Project, file: &str) -> Result<Document> {
         pending.clear();
     };
     let mut last = None;
-    for (k, l) in lines.iter().enumerate() {
-        let n = k + 1;
+    for (row, l) in lines.iter().enumerate() {
+        let n = row + 1;
         match owner[n] {
             None => pending.push((n, l)),
             Some(o @ Owner::Item(i)) => {
@@ -243,11 +254,7 @@ pub fn document(project: &Project, file: &str) -> Result<Document> {
             Some(o @ Owner::List(li)) => {
                 flush(&mut pending, &mut parts);
                 if last != Some(o) {
-                    parts.extend(
-                        (0..project.refs.len())
-                            .filter(|&r| project.refs[r].list == Some(li))
-                            .map(|r| Part::Listed { r }),
-                    );
+                    parts.extend(list_parts(w, k, li));
                     last = Some(o);
                 }
             }
@@ -261,6 +268,55 @@ pub fn document(project: &Project, file: &str) -> Result<Document> {
         markdown: ft.is_markdown(),
         parts,
     })
+}
+
+/// The parts list `li` of project `k` shows: its references and the items its queries
+/// find, in file order.
+fn list_parts(w: &World, k: usize, li: usize) -> Vec<Part> {
+    let project = w.member(k).expect("checked").project;
+    // Each child by its place: a reference (`Ok`) or a query (`Err`).
+    let mut children: Vec<((usize, usize), std::result::Result<usize, usize>)> = Vec::new();
+    for (r, x) in project.refs.iter().enumerate() {
+        if x.list == Some(li) {
+            children.push(((x.line, x.col), Ok(r)));
+        }
+    }
+    for (q, x) in project.queries.iter().enumerate() {
+        if x.list == li {
+            children.push(((x.line, x.col), Err(q)));
+        }
+    }
+    children.sort();
+    let mut parts = Vec::new();
+    for (_, child) in children {
+        let q = match child {
+            Ok(r) => {
+                parts.push(Part::Listed { r });
+                continue;
+            }
+            Err(q) => q,
+        };
+        let x = &project.queries[q];
+        if !x.valid {
+            parts.push(Part::QueryNote {
+                q,
+                text: "a malformed query (see `tyr check`)".into(),
+            });
+            continue;
+        }
+        match crate::refs::query_rows(w, k, &x.spec) {
+            Ok(rows) if rows.is_empty() => parts.push(Part::QueryNote {
+                q,
+                text: "no item matches the query".into(),
+            }),
+            Ok(rows) => parts.extend(rows.into_iter().map(|item| Part::Found { q, item })),
+            Err(e) => parts.push(Part::QueryNote {
+                q,
+                text: format!("the query fails: {}", e.message()),
+            }),
+        }
+    }
+    parts
 }
 
 /// The range `start..end` widened to the fence lines of the tag blocks it starts and ends
@@ -286,6 +342,8 @@ fn widen(views: &Views, text: &str, start: usize, end: usize) -> (usize, usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::Graph;
+    use std::sync::Arc;
 
     fn project(files: &[(&str, &str)], model: &str) -> (tempfile::TempDir, Project) {
         let d = tempfile::tempdir().unwrap();
@@ -323,7 +381,12 @@ mod tests {
             ],
             MODEL,
         );
-        let d = document(&p, "specs/a.md").unwrap();
+        let d = document(
+            &World::single(&p, &Arc::new(Graph::new(&p))),
+            0,
+            "specs/a.md",
+        )
+        .unwrap();
         assert_eq!(d.layout, LayoutChoice::Tag("other".into()));
         assert!(d.markdown);
         let shown: Vec<String> = d
@@ -333,6 +396,8 @@ mod tests {
                 Part::Text { line, text } => format!("{line}: {text}"),
                 Part::Item { index } => format!("item {}", p.items[*index].fields["key"]),
                 Part::Listed { r } => format!("listed {}", p.refs[*r].target),
+                Part::Found { item, .. } => format!("found {}", p.items[item.item].title),
+                Part::QueryNote { text, .. } => format!("query: {text}"),
             })
             .collect();
         assert_eq!(
@@ -374,10 +439,21 @@ mod tests {
             MODEL,
         );
         assert_eq!(
-            document(&p, "specs/a.md").unwrap().layout,
+            document(
+                &World::single(&p, &Arc::new(Graph::new(&p))),
+                0,
+                "specs/a.md"
+            )
+            .unwrap()
+            .layout,
             LayoutChoice::Paths("spec".into())
         );
-        let b = document(&p, "other/b.md").unwrap();
+        let b = document(
+            &World::single(&p, &Arc::new(Graph::new(&p))),
+            0,
+            "other/b.md",
+        )
+        .unwrap();
         assert_eq!(b.layout, LayoutChoice::Builtin);
         assert_eq!(
             b.parts,
@@ -386,7 +462,14 @@ mod tests {
                 text: "Text.".into()
             }]
         );
-        assert!(document(&p, "missing.md").is_err());
+        assert!(
+            document(
+                &World::single(&p, &Arc::new(Graph::new(&p))),
+                0,
+                "missing.md"
+            )
+            .is_err()
+        );
 
         // The rules for an item type under each choice.
         let m = &p.model;
@@ -596,7 +679,8 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
     let (_, rel) = rel_file(ws, file)?;
     let snap = ws.snapshot();
     let project = ws.project();
-    let doc = document(project, &rel)?;
+    let world = snap.world();
+    let doc = document(&world, 0, &rel)?;
     let parts = doc
         .parts
         .into_iter()
@@ -640,6 +724,29 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     },
                 }
             }
+            Part::Found { q, item } => {
+                let m = world.member(item.project).expect("a found item");
+                let external = (item.project != 0)
+                    .then(|| m.project.model.id.clone())
+                    .flatten();
+                DocPart {
+                    line: project.queries[q].line,
+                    text: None,
+                    item: Some(doc_item(
+                        m.project,
+                        world.item(item),
+                        external,
+                        args.item_text,
+                    )),
+                    listed: true,
+                }
+            }
+            Part::QueryNote { q, text } => DocPart {
+                line: project.queries[q].line,
+                text: Some(text),
+                item: None,
+                listed: true,
+            },
         })
         .collect();
     Ok(DocResult {

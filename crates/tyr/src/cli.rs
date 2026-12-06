@@ -269,8 +269,8 @@ pub enum Command {
     /// Show counts, coverage and load time.
     ///
     /// Counts per item and link type, references (when there are any: where they are
-    /// written, how many are stale or dangling, the items they refer to, lists, documents
-    /// without items), coverage of each required link with the items that lack it, and
+    /// written, how many are stale or dangling, the items they refer to, lists, queries with
+    /// the stale and invalid ones, documents without items), coverage of each required link with the items that lack it, and
     /// the load time per phase.
     Stats(StatsCli),
 
@@ -461,7 +461,8 @@ pub struct InitCli {
 #[derive(Args, Debug)]
 pub struct CheckCli {
     /// Give a new UUIDv4 to every item that has no id, rewrite tags in the model's style,
-    /// wrap long opening tags and rewrite stale references, then check (the `assign_ids`
+    /// wrap long opening tags, rewrite stale references and the items stale queries find,
+    /// then check (the `assign_ids`
     /// operation, `tyr_assign_ids` over MCP).
     #[arg(long)]
     pub fix: bool,

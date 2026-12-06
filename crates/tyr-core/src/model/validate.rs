@@ -850,6 +850,7 @@ impl Model {
             items,
             links,
             layouts,
+            write_results: raw.write_results.unwrap_or(true),
         })
     }
 }

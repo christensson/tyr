@@ -47,6 +47,8 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `dangling-ref` | A &lt;tyr-ref> names an item that does not exist (in its project, for a reference into another project). |
 | `stale-ref` | A &lt;tyr-ref>'s text is empty or no longer what tyr writes for its target (key, title, file, anchor or line changed), or it names its target by key or short id; `tyr check --fix` rewrites it. |
 | `ref-to-obsolete` | A &lt;tyr-ref> outside an obsolete item names an obsolete item. |
-| `misplaced-ref` | A &lt;tyr-ref> or &lt;tyr-list> is where it does not render: in an `xml tyr` block, over several lines, or inside a &lt;tyr-field> or &lt;tyr-link>; or a &lt;tyr-list> holds an item or another list. |
+| `misplaced-ref` | A &lt;tyr-ref>, &lt;tyr-list> or &lt;tyr-query> is where it does not render: in an `xml tyr` block, over several lines, inside a &lt;tyr-field> or &lt;tyr-link>, or a &lt;tyr-query> outside a list; or a &lt;tyr-list> holds an item or another list. |
+| `invalid-query` | A &lt;tyr-query>'s query does not compile or fails on an item, or it names a project the model does not list under externals. |
+| `stale-query` | A &lt;tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` in the model, its text is to be empty. |
 | `missing-required-word` | With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must). |
 | `missing-title` | With --strict: the item has no title (its text is empty, or the model's title source finds nothing). |

@@ -3831,7 +3831,7 @@ mod tests {
             "▾ requirements/overview.md     ╎ 6 references",
             "╎ SW-BRK-1 Pedal to actuator latency",
             "as SYS-BRK-2: Brake light",
-            "SW-BRK-1 ╎ Pedal to actuator latency",
+            "SW-BRK-1  ╎ Pedal to actuator latency",
             "╎ from requirements/software/brake-sw.md:4",
             "ref ← requirements/overview.md:15",
         ] {
@@ -3844,7 +3844,7 @@ mod tests {
             app.doc.as_ref().unwrap().doc.file,
             "requirements/overview.md"
         );
-        assert!(screen(&app, 160, 50).contains("SW-BRK-2 ╎"));
+        assert!(screen(&app, 160, 50).contains("SW-BRK-2  ╎"));
 
         // u on a listed item: where it is held, and what else refers to it. Going home
         // opens its own document on it; u there comes back to the list, the item in focus.
@@ -3878,6 +3878,61 @@ mod tests {
         press(&mut app, KeyCode::Down);
         assert_eq!(focus_key(&app), "SW-BRK-1");
         assert_eq!(app.status, "the last item");
+    }
+
+    /// <tyr-item id="b7b90bb0-d6ba-443c-999e-f4c2079dad03" type="unittest">
+    /// The items a document's query finds stand where the query is, as dashed cards that
+    /// the arrow keys reach, in the outline too; the Item pane names the list whose query
+    /// finds the focused item, and `u` goes there; a query that lists nothing says why.
+    /// <tyr-link type="verifies" target="72bd15ff-9d80-4b71-ac77-3e9688d99285"/>
+    /// </tyr-item>
+    #[test]
+    fn query_rows_in_documents() {
+        let (d, _) = example();
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, Some("SYS-BRK-2")).unwrap();
+        let file = Some("requirements/overview.md".to_string());
+        assert!(!begin(&mut app, Start::Document { file }));
+        app.focus_key_for_test("SYS-BRK-2");
+        let s = screen(&app, 160, 150);
+        for t in [
+            "  Not yet approved",
+            "╎ SYS-BRK-2 Brake light",
+            "SYS-BRK-2 ╎ Brake light",
+            "╎ from requirements/system/brake.md:26",
+            "query ← requirements/overview.md:27",
+        ] {
+            assert!(s.contains(t), "{t}: {s}");
+        }
+        // The query's items are stops: SW-BRK-2 (also in the first list) comes before.
+        press(&mut app, KeyCode::Up);
+        assert_eq!(focus_key(&app), "SW-BRK-2");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(focus_key(&app), "SYS-BRK-2");
+
+        // From its own document, u offers the list whose query finds it.
+        assert!(app.open_doc(0, "requirements/system/brake.md"));
+        app.focus_key_for_test("SYS-BRK-2");
+        assert!(
+            app.references()
+                .iter()
+                .any(|(l, u)| l == "query ← requirements/overview.md:27"
+                    && u == "tyr-file:requirements/overview.md"),
+            "{:?}",
+            app.references()
+        );
+
+        // A query that finds nothing, and one that fails, say so where they stand.
+        std::fs::write(
+            d.path().join("requirements/notes.md"),
+            "# Notes\n\n<tyr-list>\n\n<tyr-query q='type == \"nope\"'/>\n\n<tyr-query q='frob(1)'/>\n\n</tyr-list>\n",
+        )
+        .unwrap();
+        app.reload().unwrap();
+        assert!(app.open_doc(0, "requirements/notes.md"));
+        let s = screen(&app, 160, 50);
+        assert!(s.contains("╎ no item matches the query"), "{s}");
+        assert!(s.contains("╎ the query fails:"), "{s}");
     }
 
     /// <tyr-item id="fe817c7b-c5c5-4609-8ae3-5665b6137bff" type="unittest">
