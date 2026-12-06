@@ -443,8 +443,8 @@ block of its own outside every item:
 ````
 
 Besides the item type's fields, a layout may name the built-in `key` (the item's key, else
-its short id), `id`, `type`, `file` and `line`. Without a tag, the first layout whose `paths` match the file applies, else a
-built-in one: the item's key on the left and its status on the right. An item with nothing
+its short id), `id`, `type`, `file` and `line`. Without a tag, the first layout whose
+`paths` match the file applies, else a built-in one: the item's key on the left and its status on the right. An item with nothing
 in the left margin shows its short id there, unless its layout shows the id elsewhere. `tyr check` reports a layout the
 model does not define (`unknown-layout`) and a misplaced tag (`misplaced-doc-tag`).
 
@@ -685,12 +685,13 @@ perspective the project cannot use leaves its number unused:
   100 columns; `s` switches) shows the selected item's fields and its upstream and
   downstream items. `↑` `↓` go from item to item, `PgUp` `PgDn` scroll a page and
   `Ctrl+↑` `Ctrl+↓` a line, `←` `→` walk to a linked item, opening its document, and `i`
-  hides the text outside items. The items a `<tyr-list>` names stand where the list is, with
-  a dashed bar `╎` and the place each is held; a file with only references is in the
-  outline with their count, and opens on the first item it lists. References in text show
-  as links to their targets. `u` goes from a listed item to the document that holds it,
-  and from any item to what it refers to or what refers to it. The item selected in the document is the focused item when
-  you switch back.
+  hides the text outside items. The items a `<tyr-list>` names or its `<tyr-query>` finds
+  stand where the list is, with a dashed bar `╎` and the place each is held (a query that
+  finds nothing says so); a file with only references is in the outline with their count,
+  and opens on the first item it lists. References in text show as links to their
+  targets. `u` goes from a listed item to the document that holds it, and from any item to
+  what it refers to, what refers to it and the lists whose query finds it. The item
+  selected in the document is the focused item when you switch back.
 - **`3` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
   `Enter` goes on to its links to fix it.
@@ -803,7 +804,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `r` / `P` | rescan / the projects in the tree, the focused item's project selected |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
-| `u` | open a link of the focused item in your browser, or go to a [reference](#references-in-text): an item it refers to, one that refers to it, or the document a reference to it stands in; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
+| `u` | open a link of the focused item in your browser, or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
 | `i` / `Ctrl+↑` `Ctrl+↓` | in Document: hide or show the text outside items / scroll a line |
 | `M` | mouse on / off |
 | `Esc` `q` | back one level; `q` quits when browsing, `Ctrl+C` anywhere |

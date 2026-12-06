@@ -739,7 +739,8 @@ impl Model {
 
     /// Where the document view shows the fields of an item type under a layout: the
     /// layout's rules for the type (or for `"*"`), else the built-in ones: the type's
-    /// key field (`key`, else its first unique field) on the left, `status` on the right if it has one.
+    /// key field (`key`, else its first unique field) on the left, `status` on the right if
+    /// it has one.
     pub fn item_layout(&self, choice: &LayoutChoice, item_type: &str) -> ItemLayout {
         let named = match choice {
             LayoutChoice::Tag(n) | LayoutChoice::Paths(n) => self.layout(n),

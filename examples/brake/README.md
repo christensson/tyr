@@ -49,10 +49,12 @@ tyr review SW-BRK-1           # reviewed: record SYS-BRK-1 as it is now
 requirements with `<tyr-ref>` tags, inline and in a `<tyr-list>`, and `SW-BRK-2` and the
 test in `src/lib.rs` refer to the item they follow the same way. tyr writes their text, a
 link in Markdown and plain text in code; change a referred item's title and `tyr check`
-reports the reference as stale until `tyr check --fix` rewrites it:
+reports the reference as stale until `tyr check --fix` rewrites it. Its last list holds a
+`<tyr-query>`: the requirements not yet approved, which tyr finds and writes into the file;
+approve one, and `tyr check` reports the list as stale until `tyr check --fix`:
 
 ```sh
-tyr doc                       # overview.md listed with its references and its list
+tyr doc                       # overview.md listed with its references and its lists
 tyr stats                     # the references counted
 ```
 

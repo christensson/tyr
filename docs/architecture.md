@@ -69,18 +69,18 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 |---|---|
 | `crates/tyr-core/src/api/mod.rs` | `Workspace` (open with `Access`, `refresh`), `Snapshot` (immutable `Project` + `Graph`), `ItemSummary`, `API_VERSION`. |
 | `crates/tyr-core/src/api/ops.rs` | The operations registry: every operation with its kind and JSON Schemas, run on JSON arguments. |
-| `crates/tyr-core/src/api/{check,stats,list,history,diff,review,document,create,set,link,obsolete,delete,edit_model,init,projects}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`. `scope.rs` limits them to paths. |
+| `crates/tyr-core/src/api/{check,stats,list,history,diff,review,document,create,set,link,reference,obsolete,delete,edit_model,init,projects}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`. `scope.rs` limits them to paths. |
 | `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
 | `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model. |
 | `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
 | `crates/tyr-core/src/scan.rs` | Walks the project, applies the format, parses tags, builds `Item`s. |
 | `crates/tyr-core/src/parse.rs` | The tag parser over a format's scan view. |
-| `crates/tyr-core/src/graph.rs` | Link graph, item resolution by id, prefix or unique field. Ids are random UUIDs ([ADR 0010](adr/0010-item-ids.md)). |
+| `crates/tyr-core/src/graph.rs` | Link graph, item resolution by id, prefix or unique field; the item's key (`key_or_short`: its field `key`, else its first unique field, else its short id); the per-snapshot cache of `<tyr-query>` results. Ids are random UUIDs ([ADR 0010](adr/0010-item-ids.md)). |
 | `crates/tyr-core/src/check.rs`, `diagnostic.rs` | Validation against the model; diagnostics with stable codes. |
 | `crates/tyr-core/src/markdown.rs` | The few Markdown rules the core needs (alerts, left out by the wording check), shared with the TUI's Markdown view. |
 | `crates/tyr-core/src/query.rs` | CEL queries over items. |
-| `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites. |
-| `crates/tyr-core/src/refs.rs` | References in text and lists (`<tyr-ref>`, `<tyr-list>`): their targets, the text tyr writes in them, heading anchors, their checks and fixes ([ADR 0015](adr/0015-references-in-text.md)). |
+| `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites, writing references and query results. |
+| `crates/tyr-core/src/refs.rs` | References in text, lists and queries (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`): their targets, the items a query finds, the text tyr writes in them, heading anchors, their checks and fixes ([ADR 0015](adr/0015-references-in-text.md)). |
 | `crates/tyr-core/src/review.rs` | Fingerprints of link targets for suspect links ([ADR 0006](adr/0006-suspect-links.md)). |
 | `crates/tyr-core/src/diff.rs` | What changed in an item between two versions: fields, links, text. |
 | `crates/tyr-core/src/resolver.rs` | Where external projects are found (`tyr-projects.yml`, `--project-path`). |
@@ -114,10 +114,12 @@ flowchart LR
    fences with the info string `xml tyr` (tag blocks) are the exception: their content is
    scanned, and only their fence lines are blanked, in both views. See
    [ADR 0008](adr/0008-fenced-markdown-tags.md).
-4. `parse` finds the tags; `scan_text` turns them into `Item`s, references and lists, and
-   file-level diagnostics. A file with items, references, lists or a `<tyr-doc>` tag is a
+4. `parse` finds the tags; `scan_text` turns them into `Item`s, references, lists and
+   queries, and file-level diagnostics. A file with items, references, lists or a `<tyr-doc>` tag is a
    document (`Project::documents`).
 5. `Graph::new` resolves links; `check`, `stats`, `query` and `trace` work on the graph.
+   A `<tyr-query>` runs when first asked for (`refs::query_rows`) and its result is kept
+   in the graph, so it runs once per snapshot.
 
 The result is a `Snapshot`, which is immutable. A `Workspace` swaps it as a whole on
 `refresh`.

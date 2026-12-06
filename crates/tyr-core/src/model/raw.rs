@@ -223,8 +223,8 @@ pub(super) struct RawField {
     /// Every item of the type must have it.
     #[serde(default)]
     pub(super) required: bool,
-    /// No two items of the project, of any type, may have the same value. The first unique
-    /// field is an item's key, by which it can be referred to.
+    /// No two items of the project, of any type, may have the same value; an item can be
+    /// referred to by it. The field `key`, else the first unique field, is the item's key.
     #[serde(default)]
     pub(super) unique: bool,
     /// `create` writes it as a visible `<tyr-field>` node instead of an attribute.
