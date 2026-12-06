@@ -1,3 +1,8 @@
 [alias]
 # `cargo xtask web` builds the web UI's browser app into crates/tyr-server/assets.
-xtask = "run -q -p xtask --"
+xtask = "run -q --manifest-path xtask/Cargo.toml --"
+
+[env]
+# Lock, discovery and token files of tests (and `cargo run`) go under target/, not into the
+# user's runtime directory: every test copy of an example is a project with a lock file.
+TYR_RUNTIME_DIR = { value = "target/tyr-runtime", relative = true }

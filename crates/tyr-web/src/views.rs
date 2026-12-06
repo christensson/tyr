@@ -1,0 +1,661 @@
+//! The six perspectives, each a view of one operation's result: Browse (`show` and the
+//! links), Document (`doc`), Check (`check`, `coverage`), Review (`review --list`, `diff`),
+//! Impact (`impact`, `diff`) and Log (`log`, `diff`).
+
+use std::cell::RefCell;
+
+use leptos::prelude::*;
+use serde_json::{Value, json};
+use tyr_core::api::wire::ServedProject;
+
+use crate::api;
+use crate::shell::{follow_refs, item_chip, markdown, marks};
+use crate::state::{Persp, Row, store};
+
+thread_local! {
+    /// The items in the navigator's order, for ↑ ↓.
+    pub static ORDER: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A perspective is shown when its feature is on (Review: a link type with `review:
+/// true`; Impact and Log: `vcs:`), as in the TUI.
+pub fn available(p: Persp, served: Option<&ServedProject>) -> bool {
+    match p {
+        Persp::Review => served.is_some_and(|s| s.review),
+        Persp::Impact | Persp::Log => served.is_some_and(|s| s.vcs),
+        _ => true,
+    }
+}
+
+pub fn absent_reason(p: Persp) -> &'static str {
+    match p {
+        Persp::Review => "Review is off: no link type in tyr-model.yaml has `review: true`.",
+        _ => "Impact and Log need version control: set `vcs: git` in tyr-model.yaml.",
+    }
+}
+
+pub fn perspective() -> AnyView {
+    let s = store();
+    view! {
+        {move || {
+            let p = s.route.with(|r| r.persp);
+            if !available(p, s.served().as_ref()) {
+                return view! { <div class="pad"><p class="muted">{absent_reason(p)}</p></div> }.into_any();
+            }
+            match p {
+                Persp::Browse => browse(),
+                Persp::Document => document(),
+                Persp::Check => check(),
+                Persp::Review => review(),
+                Persp::Impact => impact(),
+                Persp::Log => log(),
+            }
+        }}
+    }
+    .into_any()
+}
+
+fn name_of(v: &Value) -> String {
+    v["key"]
+        .as_str()
+        .or(v["short_id"].as_str())
+        .or(v["item"].as_str())
+        .unwrap_or("?")
+        .to_string()
+}
+
+fn card(r: &Row, rel: Option<String>) -> AnyView {
+    let s = store();
+    let n = r.name();
+    let status = r
+        .fields
+        .get("status")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    view! {
+        <button class="card" on:click=move |_| s.focus(&n)>
+            <div class="card-head">
+                <span class="key">{r.name()}</span>
+                {status.map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st}</span> } })}
+                {marks(&r.id)}
+                {rel.map(|l| view! { <span class="ltype">{l}</span> })}
+            </div>
+            <div class="card-title">{r.title()}</div>
+        </button>
+    }
+    .into_any()
+}
+
+fn browse() -> AnyView {
+    let s = store();
+    view! {
+        {move || {
+            let item = s.route.with(|r| r.item.clone());
+            let Some(row) = item.and_then(|i| s.index.with(|x| x.find(&i).cloned())) else {
+                return overview();
+            };
+            let (up, down) = s.index.with(|idx| {
+                let up: Vec<(Row, String)> = row.links.iter().filter(|l| !idx.down_types.contains(&l.ty))
+                    .filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone())))
+                    .chain(idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone()))))
+                    .collect();
+                let ext: Vec<(String, String)> = row.links.iter().filter(|l| idx.find(&l.target).is_none()).map(|l| (l.key.clone().unwrap_or_else(|| l.target[..8.min(l.target.len())].to_string()), l.ty.clone())).collect();
+                let down: Vec<(Row, String)> = idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && !idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone())))
+                    .chain(row.links.iter().filter(|l| idx.down_types.contains(&l.ty)).filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone()))))
+                    .collect();
+                ((up, ext), down)
+            });
+            let ((up, ext), down) = (up, down);
+            let html = markdown(&row.data, true);
+            let fields: Vec<(String, String)> = row.fields.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect();
+            view! {
+                <div class="browse">
+                    <section class="lane up" aria-label="Upstream">
+                        <h3>{format!("← Upstream ({})", up.len() + ext.len())}</h3>
+                        {up.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
+                        {ext.into_iter().map(|(k, l)| view! { <div class="card ext"><div class="card-head"><span class="key">{k}</span><span class="ltype">{l}</span></div><div class="card-title muted">"in another project"</div></div> }).collect_view()}
+                        {(up.is_empty()).then(|| view! { <p class="muted">"Nothing above it."</p> })}
+                    </section>
+                    <article class="item-page" class:obsolete=row.obsolete>
+                        <div class="item-meta">
+                            <span class="key">{row.name()}</span>
+                            <span class="type">{row.ty.clone()}</span>
+                            {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
+                            {fields.into_iter().filter(|(k, _)| k != "key").map(|(k, v)| view! { <span class="field"><span class="muted">{k}": "</span>{v}</span> }).collect_view()}
+                        </div>
+                        <h1 class="item-title">{row.title()}</h1>
+                        <div class="md" on:click=follow_refs inner_html=html></div>
+                    </article>
+                    <section class="lane down" aria-label="Downstream">
+                        <h3>{format!("Downstream ({}) →", down.len())}</h3>
+                        {down.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
+                        {down.is_empty().then(|| view! { <p class="muted">"Nothing below it."</p> })}
+                    </section>
+                </div>
+            }.into_any()
+        }}
+    }
+    .into_any()
+}
+
+fn overview() -> AnyView {
+    let s = store();
+    let info = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let _ = s.rev.get();
+        async move { api::read(&p, "info", json!({})).await }
+    });
+    view! {
+        <div class="pad overview">
+            <h1>{move || s.served().map(|p| p.name).unwrap_or_default()}</h1>
+            <p class="muted">"Choose an item in the tree, or search with Ctrl+K. Changes by agents (MCP), on disk or here show up live; ● marks what changed since you looked."</p>
+            {move || info.get().and_then(Result::ok).map(|v| {
+                let types = v["types"].as_array().cloned().unwrap_or_default();
+                view! {
+                    <div class="stats">
+                        {types.into_iter().map(|t| view! {
+                            <div class="stat"><div class="n">{t["items"].as_u64().or(t["count"].as_u64()).unwrap_or(0)}</div><div class="muted">{t["name"].as_str().or(t["type"].as_str()).unwrap_or("").to_string()}</div></div>
+                        }).collect_view()}
+                    </div>
+                }
+            })}
+        </div>
+    }
+    .into_any()
+}
+
+fn document() -> AnyView {
+    let s = store();
+    let items_only = RwSignal::new(false);
+    let doc = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let file = s.route.with(|r| r.file.clone());
+        let _ = s.rev.get();
+        async move {
+            match file {
+                Some(f) => Some(api::read(&p, "doc", json!({"file": f, "item_text": true})).await),
+                None => None,
+            }
+        }
+    });
+    // Scroll to the focused item when the document or the focus changes.
+    Effect::new(move |_| {
+        let _ = doc.get();
+        let _ = s.route.with(|r| r.item.clone());
+        crate::shell::scroll_to_focus();
+    });
+    view! {
+        <div class="document">
+            {move || match doc.get() {
+                None => view! { <p class="muted pad">"Loading…"</p> }.into_any(),
+                Some(None) => {
+                    let files: Vec<String> = s.index.with(|i| {
+                        let mut f: Vec<String> = i.rows.iter().map(|r| r.file.clone()).collect();
+                        f.sort();
+                        f.dedup();
+                        f
+                    });
+                    view! {
+                        <div class="pad">
+                            <h2>"Documents"</h2>
+                            <ul class="files">{files.into_iter().map(|f| {
+                                let f2 = f.clone();
+                                view! { <li><a href="#" on:click=move |ev| { ev.prevent_default(); let mut r = s.route.get_untracked(); r.file = Some(f2.clone()); s.go(r); }>{f}</a></li> }
+                            }).collect_view()}</ul>
+                        </div>
+                    }.into_any()
+                }
+                Some(Some(Err(e))) => view! { <p class="pad error-text">{e.message}</p> }.into_any(),
+                Some(Some(Ok(v))) => doc_body(v, items_only),
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+fn doc_body(v: Value, items_only: RwSignal<bool>) -> AnyView {
+    let s = store();
+    let file = v["file"].as_str().unwrap_or("").to_string();
+    let parts = v["parts"].as_array().cloned().unwrap_or_default();
+    let outline: Vec<(usize, String, usize)> = parts
+        .iter()
+        .filter_map(|p| {
+            p["text"]
+                .as_str()
+                .map(|t| (p["line"].as_u64().unwrap_or(0) as usize, t))
+        })
+        .flat_map(|(line, t)| {
+            t.lines()
+                .enumerate()
+                .filter_map(move |(k, l)| {
+                    let h = l.chars().take_while(|&c| c == '#').count();
+                    (h > 0 && h <= 3 && l[h..].starts_with(' '))
+                        .then(|| (h, l[h..].trim().to_string(), line + k))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let focus = move || {
+        s.route
+            .with(|r| r.item.clone())
+            .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
+    };
+    let code_file = !file.ends_with(".md") && !file.ends_with(".markdown");
+    view! {
+        <div class="doc-wrap">
+            <div class="doc-bar">
+                <span class="path">{file.clone()}</span>
+                <label class="check"><input type="checkbox" prop:checked=move || items_only.get() on:change=move |ev| items_only.set(event_target_checked(&ev))/>"items only"</label>
+            </div>
+            <div class="doc-grid">
+                <nav class="outline" aria-label="Outline">
+                    {outline.into_iter().map(|(h, t, line)| view! {
+                        <a href=format!("#l{line}") class=format!("o{h}")>{t}</a>
+                    }).collect_view()}
+                </nav>
+                <div class="doc" on:click=follow_refs>
+                    {parts.into_iter().map(|p| {
+                        let line = p["line"].as_u64().unwrap_or(0);
+                        if let Some(t) = p["text"].as_str() {
+                            let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else { markdown(t, false) };
+                            return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
+                        }
+                        let it = &p["item"];
+                        let name = it["item"].as_str().unwrap_or("").to_string();
+                        let row = s.index.with_untracked(|i| i.find(&name).cloned());
+                        let title = it["title"].as_str().unwrap_or("").to_string();
+                        let ty = it["type"].as_str().unwrap_or("").to_string();
+                        let listed = p["listed"].as_bool().unwrap_or(false);
+                        let html = markdown(it["text"].as_str().unwrap_or(""), true);
+                        let id = row.as_ref().map(|r| r.id.clone()).unwrap_or_default();
+                        let status = row.as_ref().and_then(|r| r.fields.get("status")).and_then(Value::as_str).map(str::to_string);
+                        let id2 = id.clone();
+                        let n2 = name.clone();
+                        view! {
+                            <div class="doc-item" class:focused=move || focus().as_deref() == Some(id2.as_str()) class:listed=listed id=format!("l{line}")
+                                class:obsolete=it["obsolete"].as_bool().unwrap_or(false)>
+                                <div class="margin" on:click=move |_| s.focus(&n2)>
+                                    <span class="key">{name.clone()}</span>
+                                    {status.map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st}</span> } })}
+                                    {(!id.is_empty()).then(|| marks(&id))}
+                                </div>
+                                <div class="doc-item-body">
+                                    <div class="doc-item-title"><span class="type">{ty}</span>" "{title}</div>
+                                    <div class="md" inner_html=html></div>
+                                </div>
+                            </div>
+                        }.into_any()
+                    }).collect_view()}
+                </div>
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+fn check() -> AnyView {
+    let s = store();
+    let tab = RwSignal::new(false);
+    let coverage = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let _ = s.rev.get();
+        let on = tab.get();
+        async move {
+            if on {
+                Some(api::read(&p, "coverage", json!({})).await)
+            } else {
+                None
+            }
+        }
+    });
+    view! {
+        <div class="pad check-view">
+            <div class="seg" role="tablist">
+                <button class:active=move || !tab.get() on:click=move |_| tab.set(false)>"Problems"</button>
+                <button class:active=move || tab.get() on:click=move |_| tab.set(true)>"Coverage"</button>
+            </div>
+            {move || if tab.get() {
+                match coverage.get() {
+                    Some(Some(Ok(v))) => coverage_view(v),
+                    Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    _ => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                }
+            } else {
+                let d = s.diags.get();
+                if d.is_empty() {
+                    return view! { <p class="ok big">"✓ No problems."</p> }.into_any();
+                }
+                let groups = [("error", "Errors"), ("warning", "Warnings")];
+                groups.into_iter().map(|(sev, label)| {
+                    let list: Vec<_> = d.iter().filter(|x| (x.severity == "error") == (sev == "error")).cloned().collect();
+                    (!list.is_empty()).then(|| view! {
+                        <section>
+                            <h2>{format!("{label} ({})", list.len())}</h2>
+                            <ul class="diags">{list.into_iter().map(|x| {
+                                let item = x.item_id().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
+                                view! {
+                                    <li class=format!("diag {}", x.severity)>
+                                        <span class="sev">{if x.severity == "error" { "✗" } else { "!" }}</span>
+                                        {item.map(|r| item_chip(r.name(), r.title()))}
+                                        <span class="msg">{x.message.clone()}</span>
+                                        <span class="where muted">{format!("{}:{} [{}]", x.file, x.line, x.code)}</span>
+                                    </li>
+                                }
+                            }).collect_view()}</ul>
+                        </section>
+                    })
+                }).collect_view().into_any()
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+fn coverage_view(v: Value) -> AnyView {
+    let rules = v["rules"].as_array().cloned().unwrap_or_default();
+    view! {
+        <table class="coverage">
+            <thead><tr><th>"Rule"</th><th>"Covered"</th><th></th><th>"Not covered"</th></tr></thead>
+            <tbody>{rules.into_iter().map(|r| {
+                let pct = r["percent"].as_f64().unwrap_or(100.0);
+                let missing = r["uncovered"].as_array().cloned().unwrap_or_default();
+                view! {
+                    <tr>
+                        <td>{r["rule"].as_str().unwrap_or("").to_string()}</td>
+                        <td class="num">{format!("{}/{}", r["covered"], r["total"])}</td>
+                        <td><div class="bar" title=format!("{pct:.0} %")><div class="fill" class:full={pct >= 100.0} style=format!("width:{pct}%")></div></div></td>
+                        <td>{missing.iter().map(|m| item_chip(name_of(m), m["title"].as_str().unwrap_or("").to_string())).collect_view()}</td>
+                    </tr>
+                }
+            }).collect_view()}</tbody>
+        </table>
+    }
+    .into_any()
+}
+
+/// A diff as `tyr diff` gives it: per item the change, fields, links and the text by words.
+pub fn diff_view(v: &Value) -> AnyView {
+    let items = v["items"].as_array().cloned().unwrap_or_default();
+    if items.is_empty() {
+        return view! { <p class="muted">"No changes to items."</p> }.into_any();
+    }
+    items
+        .into_iter()
+        .map(|d| {
+            let change = d["change"].as_str().unwrap_or("").to_string();
+            let fields = d["fields"].as_array().cloned().unwrap_or_default();
+            let links = d["links"].as_array().cloned().unwrap_or_default();
+            let hunks = d["text"]["hunks"].as_array().cloned().unwrap_or_default();
+            let moved = d["moved"]["to"].as_str().map(|t| format!("moved from {} to {t}", d["moved"]["from"].as_str().unwrap_or("")));
+            view! {
+                <div class="diff-item">
+                    <div class="diff-head">
+                        <span class=format!("change c-{change}")>{change.clone()}</span>
+                        {item_chip(name_of(&d["item"]), d["item"]["title"].as_str().unwrap_or("").to_string())}
+                        <span class="ltitle">{d["item"]["title"].as_str().unwrap_or("").to_string()}</span>
+                        {moved.map(|m| view! { <span class="muted">{m}</span> })}
+                        {d["formatting_only"].as_bool().unwrap_or(false).then(|| view! { <span class="muted">"formatting only"</span> })}
+                    </div>
+                    {(!fields.is_empty()).then(|| view! {
+                        <table class="diff-fields">{fields.into_iter().map(|f| {
+                            let old = f["old"].as_str().map(str::to_string).or_else(|| f["removed"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
+                            let new = f["new"].as_str().map(str::to_string).or_else(|| f["added"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
+                            view! { <tr><td class="muted">{f["name"].as_str().unwrap_or("").to_string()}</td><td><del>{old}</del></td><td>"→"</td><td><ins>{new}</ins></td></tr> }
+                        }).collect_view()}</table>
+                    })}
+                    {(!links.is_empty()).then(|| view! {
+                        <ul class="diff-links">{links.into_iter().map(|l| {
+                            let ch = l["change"].as_str().unwrap_or("").to_string();
+                            let target = l["item"].as_object().map(|_| name_of(&l["item"])).unwrap_or_else(|| l["target"].as_str().unwrap_or("").chars().take(8).collect());
+                            view! { <li class=format!("c-{ch}")>{format!("{ch} link {} → ", l["type"].as_str().unwrap_or(""))}<strong>{target}</strong></li> }
+                        }).collect_view()}</ul>
+                    })}
+                    {(!hunks.is_empty()).then(|| view! {
+                        <div class="diff-text">{hunks.into_iter().map(|h| view! {
+                            <div class="hunk">{h["lines"].as_array().cloned().unwrap_or_default().into_iter().map(|l| {
+                                let op = l["op"].as_str().unwrap_or("equal").to_string();
+                                let sign = match op.as_str() { "insert" => "+", "delete" => "−", _ => " " };
+                                let segs = l["segments"].as_array().cloned();
+                                let body = match segs {
+                                    Some(segs) if op != "equal" => segs.into_iter().map(|sg| {
+                                        let t = sg["text"].as_str().unwrap_or("").to_string();
+                                        if sg["changed"].as_bool().unwrap_or(false) { view! { <mark>{t}</mark> }.into_any() } else { view! { <span>{t}</span> }.into_any() }
+                                    }).collect_view().into_any(),
+                                    _ => view! { <span>{l["text"].as_str().unwrap_or("").to_string()}</span> }.into_any(),
+                                };
+                                view! { <div class=format!("dl {op}")><span class="sign">{sign}</span>{body}</div> }
+                            }).collect_view()}</div>
+                        }).collect_view()}</div>
+                    })}
+                </div>
+            }
+        })
+        .collect_view()
+        .into_any()
+}
+
+/// A diff loaded on demand: `args` for the `diff` operation, `None` shows nothing.
+fn diff_panel(args: Signal<Option<Value>>) -> AnyView {
+    let s = store();
+    let d = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let a = args.get();
+        let _ = s.rev.get();
+        async move {
+            match a {
+                Some(a) => Some(api::read(&p, "diff", a).await),
+                None => None,
+            }
+        }
+    });
+    view! {
+        <div class="diff">
+            {move || match d.get() {
+                Some(Some(Ok(v))) => diff_view(&v),
+                Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                Some(None) => view! { <p class="muted">"Choose a change to see its diff."</p> }.into_any(),
+                None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+fn review() -> AnyView {
+    let s = store();
+    let list = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let _ = s.rev.get();
+        async move { api::read(&p, "review", json!({"list": true})).await }
+    });
+    let chosen = RwSignal::new(None::<Value>);
+    let args = Signal::derive(move || {
+        chosen.get().map(|l| {
+            let mut a = json!({"item": l["target"]["id"].as_str().unwrap_or("")});
+            if let Some(c) = l["reviewed_version"]["id"].as_str() {
+                a["base"] = json!(c);
+            }
+            a
+        })
+    });
+    view! {
+        <div class="split">
+            <div class="pad list-pane">
+                {move || match list.get() {
+                    None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                    Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    Some(Ok(v)) => {
+                        let links = v["links"].as_array().cloned().unwrap_or_default();
+                        if links.is_empty() {
+                            return view! { <p class="ok big">"✓ No links to review."</p> }.into_any();
+                        }
+                        if chosen.with_untracked(|c| c.as_ref().is_none_or(|c| !links.contains(c))) {
+                            chosen.set(links.first().cloned());
+                        }
+                        view! {
+                            <h2>{if links.len() == 1 { "1 link to review".to_string() } else { format!("{} links to review", links.len()) }}</h2>
+                            <p class="muted">"A link becomes suspect when its target changes. Read both items and the change, then mark it reviewed (editing comes with the next version)."</p>
+                            <ul class="queue">{links.into_iter().map(|l| {
+                                let l2 = l.clone();
+                                let state = l["state"].as_str().unwrap_or("").to_string();
+                                let active = {
+                                    let l = l.clone();
+                                    move || chosen.with(|c| c.as_ref() == Some(&l))
+                                };
+                                view! {
+                                    <li class:active=active on:click=move |_| { chosen.set(Some(l2.clone())); }>
+                                        {item_chip(name_of(&l["item"]), l["item"]["title"].as_str().unwrap_or("").to_string())}
+                                        <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}" →"</span>
+                                        {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
+                                        <span class=format!("state {state}")>{format!("({state})")}</span>
+                                    </li>
+                                }
+                            }).collect_view()}</ul>
+                        }.into_any()
+                    }
+                }}
+            </div>
+            <div class="pad diff-pane">
+                {move || chosen.get().map(|l| view! {
+                    <h3>{format!("What changed in {} since the link was reviewed", name_of(&l["target"]))}</h3>
+                    {l["reviewed_version"]["summary"].as_str().map(|c| view! { <p class="muted">{format!("Reviewed at: {c}")}</p> })}
+                })}
+                {diff_panel(args)}
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+fn impact() -> AnyView {
+    let s = store();
+    let base = RwSignal::new(String::new());
+    let typed = RwSignal::new(String::new());
+    let res = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let b = base.get();
+        let _ = (s.rev.get(), s.vcs_rev.get());
+        async move {
+            let args = if b.is_empty() {
+                json!({})
+            } else {
+                json!({"base": b})
+            };
+            api::read(&p, "impact", args).await
+        }
+    });
+    let chosen = RwSignal::new(None::<String>);
+    let args = Signal::derive(move || {
+        chosen.get().map(|id| {
+            let b = base.get();
+            if b.is_empty() {
+                json!({"item": id})
+            } else {
+                json!({"item": id, "base": b})
+            }
+        })
+    });
+    view! {
+        <div class="split">
+            <div class="pad list-pane">
+                <form class="base" on:submit=move |ev| { ev.prevent_default(); base.set(typed.get_untracked().trim().to_string()); }>
+                    <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
+                    <button type="submit">"Compare"</button>
+                </form>
+                {move || match res.get() {
+                    None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                    Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    Some(Ok(v)) => {
+                        let changed = v["changed"].as_array().cloned().unwrap_or_default();
+                        let affected = v["affected"].as_array().cloned().unwrap_or_default();
+                        let notes = v["notes"].as_array().cloned().unwrap_or_default();
+                        let groups = ["added", "modified", "removed"];
+                        view! {
+                            <h2>{format!("Impact: changes since {}", v["base"].as_str().unwrap_or("HEAD"))}</h2>
+                            {changed.is_empty().then(|| view! { <p class="muted">"No item changed."</p> })}
+                            {groups.into_iter().map(|g| {
+                                let list: Vec<Value> = changed.iter().filter(|c| c["change"] == g).cloned().collect();
+                                (!list.is_empty()).then(|| view! {
+                                    <h3>{format!("{}{} ({})", g[..1].to_uppercase(), &g[1..], list.len())}</h3>
+                                    <ul class="queue">{list.into_iter().map(|c| {
+                                        let id = c["item"]["id"].as_str().unwrap_or("").to_string();
+                                        let id2 = id.clone();
+                                        view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| chosen.set(Some(id.clone()))>
+                                            {item_chip(name_of(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
+                                            <span class="ltitle">{c["item"]["title"].as_str().unwrap_or("").to_string()}</span>
+                                        </li> }
+                                    }).collect_view()}</ul>
+                                })
+                            }).collect_view()}
+                            {(!affected.is_empty()).then(|| view! {
+                                <h3>{format!("Affected downstream ({})", affected.len())}</h3>
+                                <ul class="queue">{affected.into_iter().map(|a| {
+                                    let via = format!("via {} ({})", name_of(&a["via"]), a["link"].as_str().unwrap_or(""));
+                                    view! { <li>{item_chip(name_of(&a["item"]), a["item"]["title"].as_str().unwrap_or("").to_string())}<span class="ltitle">{a["item"]["title"].as_str().unwrap_or("").to_string()}</span><span class="muted">{via}</span></li> }
+                                }).collect_view()}</ul>
+                            })}
+                            {notes.into_iter().map(|n| view! { <p class="muted">{n.as_str().unwrap_or("").to_string()}</p> }).collect_view()}
+                        }.into_any()
+                    }
+                }}
+            </div>
+            <div class="pad diff-pane">{diff_panel(args)}</div>
+        </div>
+    }
+    .into_any()
+}
+
+fn log() -> AnyView {
+    let s = store();
+    let res = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let _ = (s.rev.get(), s.vcs_rev.get());
+        async move { api::read(&p, "log", json!({"limit": 100})).await }
+    });
+    // None: nothing chosen; Some(None): uncommitted changes; Some(Some(id)): a commit.
+    let chosen = RwSignal::new(None::<Option<String>>);
+    let args = Signal::derive(move || {
+        chosen.get().map(|c| match c {
+            Some(id) => json!({"commit": id}),
+            None => json!({}),
+        })
+    });
+    view! {
+        <div class="split">
+            <div class="pad list-pane">
+                {move || match res.get() {
+                    None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                    Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                    Some(Ok(v)) => {
+                        let wt = v["working_tree"].as_array().map_or(0, Vec::len);
+                        let commits = v["commits"].as_array().cloned().unwrap_or_default();
+                        view! {
+                            <h2>"Log"</h2>
+                            <ul class="queue commits">
+                                {(wt > 0).then(|| view! {
+                                    <li class:active=move || chosen.get() == Some(None) on:click=move |_| chosen.set(Some(None))>
+                                        <span class="commit-id">"●"</span><span class="ltitle">{format!("Uncommitted changes ({wt} items)")}</span>
+                                    </li>
+                                })}
+                                {commits.into_iter().map(|c| {
+                                    let id = c["id"].as_str().unwrap_or("").to_string();
+                                    let id2 = id.clone();
+                                    let n = c["changed"].as_array().map_or_else(|| c["changed"].as_u64().unwrap_or(0) as usize, Vec::len);
+                                    view! {
+                                        <li class:active=move || chosen.get() == Some(Some(id2.clone())) on:click=move |_| chosen.set(Some(Some(id.clone())))>
+                                            <span class="commit-id">{c["id"].as_str().unwrap_or("").chars().take(8).collect::<String>()}</span>
+                                            <span class="ltitle">{c["summary"].as_str().unwrap_or("").to_string()}</span>
+                                            <span class="muted">{format!("{} · {} · {n} items", c["author"].as_str().unwrap_or(""), c["date"].as_str().unwrap_or("").chars().take(10).collect::<String>())}</span>
+                                        </li>
+                                    }
+                                }).collect_view()}
+                            </ul>
+                        }.into_any()
+                    }
+                }}
+            </div>
+            <div class="pad diff-pane">{diff_panel(args)}</div>
+        </div>
+    }
+    .into_any()
+}

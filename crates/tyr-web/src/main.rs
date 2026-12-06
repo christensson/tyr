@@ -1,12 +1,96 @@
+//! tyr's web UI: a Leptos app served by `tyr webui` (ADR 0020). It reads and writes only
+//! through the server's operations, the same ones as the CLI and MCP, and follows the
+//! project live over the event WebSocket.
+
+mod api;
+mod md;
+mod shell;
+mod state;
+mod views;
+
+use std::rc::Rc;
+
 use leptos::prelude::*;
+use leptos::task::spawn_local;
+
+use crate::state::{Route, Store};
 
 fn main() {
-    console_error();
-    leptos::mount::mount_to_body(|| view! { <p>"tyr web UI"</p> });
-}
-
-fn console_error() {
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&info.to_string().into());
     }));
+    leptos::mount::mount_to_body(|| {
+        let s = Store::new();
+        provide_context(s);
+        start(s);
+        view! { <shell::App/> }
+    });
+}
+
+fn location() -> (String, String) {
+    let loc = web_sys::window().map(|w| w.location());
+    (
+        loc.as_ref()
+            .and_then(|l| l.pathname().ok())
+            .unwrap_or_default(),
+        loc.as_ref()
+            .and_then(|l| l.search().ok())
+            .unwrap_or_default(),
+    )
+}
+
+fn route_from_location(s: Store) {
+    let ids: Vec<String> = s
+        .hello
+        .with_untracked(|h| {
+            h.as_ref()
+                .map(|h| h.projects.iter().map(|p| p.id.clone()).collect())
+        })
+        .unwrap_or_default();
+    let home = s
+        .hello
+        .with_untracked(|h| {
+            h.as_ref()
+                .and_then(|h| h.projects.iter().find(|p| p.home).map(|p| p.id.clone()))
+        })
+        .unwrap_or_else(|| "_".into());
+    let (path, search) = location();
+    let r = Route::parse(&path, &search, &ids, &home);
+    // Show the canonical address (an item's address becomes Browse's).
+    if r.url() != format!("{path}{search}")
+        && let Some(h) = web_sys::window().and_then(|w| w.history().ok())
+    {
+        let _ = h.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&r.url()));
+    }
+    s.route.set(r);
+}
+
+fn start(s: Store) {
+    spawn_local(async move {
+        match api::hello().await {
+            Ok(h) => {
+                s.hello.set(Some(h));
+                route_from_location(s);
+                s.reload();
+            }
+            Err(e) if e.kind == "unauthorized" => s.fatal.set(Some(
+                "This window is not signed in. Open the address `tyr webui` printed, or run `tyr webui` again for a new one."
+                    .into(),
+            )),
+            Err(e) => s.fatal.set(Some(e.message)),
+        }
+        api::connect(
+            Rc::new(move |e| s.on_event(e)),
+            Rc::new(move |up| {
+                let was = s.live.get_untracked();
+                s.live.set(up);
+                // After a reconnect, changes may have been missed.
+                if up && !was && s.hello.with_untracked(Option::is_some) {
+                    s.reload();
+                }
+            }),
+        );
+    });
+    let h = window_event_listener(leptos::ev::popstate, move |_| route_from_location(s));
+    std::mem::forget(h);
 }

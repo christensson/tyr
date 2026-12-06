@@ -1,0 +1,792 @@
+//! The app's state, shared through Leptos' context: the server's hello, the route, the
+//! project's items (one `list --full` per revision), the check, and the live feed.
+
+use std::collections::{HashMap, HashSet};
+
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tyr_core::api::wire::{CheckCounts, Event, Hello, Source};
+
+use crate::api;
+
+/// The perspectives, in the order of the header and keys 1–6.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Persp {
+    Browse,
+    Document,
+    Check,
+    Review,
+    Impact,
+    Log,
+}
+
+impl Persp {
+    pub const ALL: [Persp; 6] = [
+        Persp::Browse,
+        Persp::Document,
+        Persp::Check,
+        Persp::Review,
+        Persp::Impact,
+        Persp::Log,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Persp::Browse => "Browse",
+            Persp::Document => "Document",
+            Persp::Check => "Check",
+            Persp::Review => "Review",
+            Persp::Impact => "Impact",
+            Persp::Log => "Log",
+        }
+    }
+    pub fn slug(self) -> &'static str {
+        match self {
+            Persp::Browse => "browse",
+            Persp::Document => "doc",
+            Persp::Check => "check",
+            Persp::Review => "review",
+            Persp::Impact => "impact",
+            Persp::Log => "log",
+        }
+    }
+    fn from_slug(s: &str) -> Option<Persp> {
+        Persp::ALL.into_iter().find(|p| p.slug() == s)
+    }
+}
+
+/// Where the app is: `/p/{project}/{perspective}[/{file}]?item=KEY`, or
+/// `/p/{project}/item/{KEY}` (Browse, focused), as `tyr webui ITEM` opens it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Route {
+    pub project: String,
+    pub persp: Persp,
+    pub item: Option<String>,
+    pub file: Option<String>,
+}
+
+impl Route {
+    pub fn url(&self) -> String {
+        let mut u = format!("/p/{}/{}", self.project, self.persp.slug());
+        if let Some(f) = &self.file {
+            u.push('/');
+            u.push_str(f);
+        }
+        if let Some(i) = &self.item {
+            u.push_str("?item=");
+            u.push_str(&encode(i));
+        }
+        u
+    }
+
+    /// Read the browser's address; `ids` are the served projects' ids (they hold `/`).
+    pub fn parse(path: &str, search: &str, ids: &[String], home: &str) -> Route {
+        let mut r = Route {
+            project: home.to_string(),
+            persp: Persp::Browse,
+            item: None,
+            file: None,
+        };
+        r.item = search
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("item="))
+            .map(decode)
+            .filter(|i| !i.is_empty());
+        let Some(rest) = path.strip_prefix("/p/") else {
+            return r;
+        };
+        let rest = decode(rest);
+        let mut ids: Vec<&String> = ids.iter().collect();
+        ids.sort_by_key(|i| std::cmp::Reverse(i.len()));
+        let Some(id) = ids
+            .into_iter()
+            .find(|id| rest == **id || rest.starts_with(&format!("{id}/")))
+        else {
+            return r;
+        };
+        r.project = id.clone();
+        let tail = rest[id.len()..].trim_start_matches('/');
+        let (head, more) = tail.split_once('/').unwrap_or((tail, ""));
+        if head == "item" && !more.is_empty() {
+            r.item = Some(more.to_string());
+        } else if let Some(p) = Persp::from_slug(head) {
+            r.persp = p;
+            if !more.is_empty() {
+                r.file = Some(more.to_string());
+            }
+        }
+        r
+    }
+}
+
+/// Percent-decode a part of an address (`+` stays: paths and keys do not use it).
+pub fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Percent-encode a query value.
+pub fn encode(s: &str) -> String {
+    let mut o = String::new();
+    for &c in s.as_bytes() {
+        if c.is_ascii_alphanumeric() || b"-_.~".contains(&c) {
+            o.push(c as char);
+        } else {
+            o.push_str(&format!("%{c:02X}"));
+        }
+    }
+    o
+}
+
+/// An item as `list --full` gives it.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Row {
+    pub id: String,
+    #[serde(default)]
+    pub key: Option<String>,
+    #[serde(rename = "type")]
+    pub ty: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    pub file: String,
+    pub line: usize,
+    #[serde(default)]
+    pub end_line: Option<usize>,
+    #[serde(default)]
+    pub fields: serde_json::Map<String, Value>,
+    #[serde(default)]
+    pub data: String,
+    #[serde(default)]
+    pub links: Vec<RowLink>,
+    #[serde(default)]
+    pub hash: String,
+    #[serde(default)]
+    pub obsolete: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct RowLink {
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub target: String,
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+impl Row {
+    /// The key, else the short id: how tyr names an item.
+    pub fn name(&self) -> String {
+        self.key.clone().unwrap_or_else(|| self.id[..8].to_string())
+    }
+    pub fn title(&self) -> String {
+        self.title.clone().unwrap_or_default()
+    }
+}
+
+/// A diagnostic from `check`.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Diag {
+    pub file: String,
+    pub line: usize,
+    #[serde(default)]
+    pub col: usize,
+    pub severity: String,
+    pub code: String,
+    pub message: String,
+    #[serde(default)]
+    pub item: Option<Value>,
+}
+
+impl Diag {
+    pub fn item_id(&self) -> Option<String> {
+        match &self.item {
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(Value::Object(o)) => o.get("id").and_then(Value::as_str).map(str::to_string),
+            _ => None,
+        }
+    }
+}
+
+/// A change the feed shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Activity {
+    pub n: u64,
+    pub time: String,
+    pub source: Source,
+    pub actor: String,
+    pub project: String,
+    pub summary: String,
+    pub items: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Toast {
+    pub n: u64,
+    pub text: String,
+    pub error: bool,
+}
+
+/// The project's items, indexed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Index {
+    pub rows: Vec<Row>,
+    pub by_id: HashMap<String, usize>,
+    pub by_key: HashMap<String, usize>,
+    /// Link types whose target is downstream (`direction: down`).
+    pub down_types: HashSet<String>,
+    pub revision: u64,
+}
+
+impl Index {
+    pub fn new(rows: Vec<Row>, down_types: HashSet<String>, revision: u64) -> Index {
+        let mut by_id = HashMap::new();
+        let mut by_key = HashMap::new();
+        for (i, r) in rows.iter().enumerate() {
+            by_id.insert(r.id.clone(), i);
+            if let Some(k) = &r.key {
+                by_key.insert(k.clone(), i);
+            }
+        }
+        Index {
+            rows,
+            by_id,
+            by_key,
+            down_types,
+            revision,
+        }
+    }
+
+    /// An item by key, id or unique id prefix (≥ 8).
+    pub fn find(&self, name: &str) -> Option<&Row> {
+        if let Some(&i) = self.by_key.get(name).or_else(|| self.by_id.get(name)) {
+            return Some(&self.rows[i]);
+        }
+        if name.len() >= 8 {
+            let mut m = self.rows.iter().filter(|r| r.id.starts_with(name));
+            if let (Some(r), None) = (m.next(), m.next()) {
+                return Some(r);
+            }
+        }
+        None
+    }
+
+    /// The items one link above (upstream) `row`.
+    pub fn up(&self, row: &Row) -> Vec<usize> {
+        let mut v: Vec<usize> = row
+            .links
+            .iter()
+            .filter(|l| !self.down_types.contains(&l.ty))
+            .filter_map(|l| self.by_id.get(&l.target).copied())
+            .collect();
+        for (i, r) in self.rows.iter().enumerate() {
+            if r.links
+                .iter()
+                .any(|l| l.target == row.id && self.down_types.contains(&l.ty))
+            {
+                v.push(i);
+            }
+        }
+        v.dedup();
+        v
+    }
+
+    /// Each item's downstream items, by index.
+    pub fn children(&self) -> Vec<Vec<usize>> {
+        let mut ch = vec![Vec::new(); self.rows.len()];
+        for (i, r) in self.rows.iter().enumerate() {
+            for l in &r.links {
+                let Some(&t) = self.by_id.get(&l.target) else {
+                    continue;
+                };
+                if self.down_types.contains(&l.ty) {
+                    ch[i].push(t);
+                } else {
+                    ch[t].push(i);
+                }
+            }
+        }
+        for c in &mut ch {
+            c.sort_by(|a, b| natural(&self.rows[*a].name(), &self.rows[*b].name()));
+            c.dedup();
+        }
+        ch
+    }
+}
+
+/// Compare names with numbers in order: SW-2 before SW-10.
+pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    fn parts(s: &str) -> Vec<(String, u64)> {
+        let mut out = Vec::new();
+        let mut text = String::new();
+        let mut num = String::new();
+        for c in s.chars() {
+            if c.is_ascii_digit() {
+                num.push(c);
+            } else {
+                if !num.is_empty() {
+                    out.push((std::mem::take(&mut text), num.parse().unwrap_or(0)));
+                    num.clear();
+                }
+                text.push(c);
+            }
+        }
+        out.push((text, num.parse().unwrap_or(0)));
+        out
+    }
+    parts(a).cmp(&parts(b))
+}
+
+#[derive(Clone, Copy)]
+pub struct Store {
+    pub hello: RwSignal<Option<Hello>>,
+    pub fatal: RwSignal<Option<String>>,
+    pub route: RwSignal<Route>,
+    /// The current project's revision as last seen.
+    pub rev: RwSignal<u64>,
+    /// Bumped when the version control's state changes.
+    pub vcs_rev: RwSignal<u64>,
+    pub index: RwSignal<Index>,
+    pub model: RwSignal<Value>,
+    pub diags: RwSignal<Vec<Diag>>,
+    pub counts: RwSignal<CheckCounts>,
+    pub review_count: RwSignal<usize>,
+    pub live: RwSignal<bool>,
+    pub activity: RwSignal<Vec<Activity>>,
+    /// Ids changed by others since the user last looked, for a mark.
+    pub fresh: RwSignal<HashSet<String>>,
+    pub toasts: RwSignal<Vec<Toast>>,
+    pub theme: RwSignal<String>,
+    pub palette: RwSignal<bool>,
+    pub help: RwSignal<bool>,
+    pub feed: RwSignal<bool>,
+    pub nav_files: RwSignal<bool>,
+    pub filter: RwSignal<String>,
+    pub show_obsolete: RwSignal<bool>,
+    seq: StoredValue<u64>,
+    model_for: StoredValue<String>,
+}
+
+pub fn store() -> Store {
+    expect_context::<Store>()
+}
+
+fn storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok()?
+}
+
+pub fn saved(key: &str) -> Option<String> {
+    storage()?.get_item(key).ok()?
+}
+
+pub fn save(key: &str, value: &str) {
+    if let Some(s) = storage() {
+        let _ = s.set_item(key, value);
+    }
+}
+
+/// What a change did, in the feed's words: "added SW-3; changed SW-1, SW-2".
+pub fn describe(
+    added: &[String],
+    changed: &[String],
+    removed: &[String],
+    files: &[String],
+) -> String {
+    let mut parts = Vec::new();
+    for (verb, names) in [("added", added), ("changed", changed), ("removed", removed)] {
+        if !names.is_empty() {
+            parts.push(format!("{verb} {}", names.join(", ")));
+        }
+    }
+    if parts.is_empty() {
+        parts.push(format!("changed {}", files.join(", ")));
+    }
+    parts.join("; ")
+}
+
+pub fn now() -> String {
+    let d = js_sys::Date::new_0();
+    format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
+}
+
+impl Store {
+    pub fn new() -> Store {
+        let theme = saved("tyr-theme").unwrap_or_else(|| "auto".into());
+        Store {
+            hello: RwSignal::new(None),
+            fatal: RwSignal::new(None),
+            route: RwSignal::new(Route {
+                project: "_".into(),
+                persp: Persp::Browse,
+                item: None,
+                file: None,
+            }),
+            rev: RwSignal::new(0),
+            vcs_rev: RwSignal::new(0),
+            index: RwSignal::new(Index::default()),
+            model: RwSignal::new(Value::Null),
+            diags: RwSignal::new(Vec::new()),
+            counts: RwSignal::new(CheckCounts::default()),
+            review_count: RwSignal::new(0),
+            live: RwSignal::new(false),
+            activity: RwSignal::new(Vec::new()),
+            fresh: RwSignal::new(HashSet::new()),
+            toasts: RwSignal::new(Vec::new()),
+            theme: RwSignal::new(theme),
+            palette: RwSignal::new(false),
+            help: RwSignal::new(false),
+            feed: RwSignal::new(false),
+            nav_files: RwSignal::new(saved("tyr-nav").as_deref() == Some("files")),
+            filter: RwSignal::new(String::new()),
+            show_obsolete: RwSignal::new(false),
+            seq: StoredValue::new(0),
+            model_for: StoredValue::new(String::new()),
+        }
+    }
+
+    fn next(&self) -> u64 {
+        self.seq.update_value(|s| *s += 1);
+        self.seq.get_value()
+    }
+
+    pub fn project(&self) -> String {
+        self.route.with_untracked(|r| r.project.clone())
+    }
+
+    /// The served project the route names.
+    pub fn served(&self) -> Option<tyr_core::api::wire::ServedProject> {
+        let p = self.route.with(|r| r.project.clone());
+        self.hello.with(|h| {
+            h.as_ref()
+                .and_then(|h| h.projects.iter().find(|s| s.id == p).cloned())
+        })
+    }
+
+    pub fn toast(&self, text: impl Into<String>, error: bool) {
+        let n = self.next();
+        let text = text.into();
+        self.toasts.update(|t| t.push(Toast { n, text, error }));
+        let toasts = self.toasts;
+        let close = wasm_bindgen::closure::Closure::once_into_js(move || {
+            toasts.update(|t| t.retain(|x| x.n != n));
+        });
+        if let Some(w) = web_sys::window() {
+            let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
+                close.unchecked_ref(),
+                if error { 9000 } else { 5000 },
+            );
+        }
+    }
+
+    /// Go somewhere, adding to the browser's history.
+    pub fn go(&self, r: Route) {
+        if self.route.with_untracked(|cur| *cur == r) {
+            return;
+        }
+        if let Some(h) = web_sys::window().and_then(|w| w.history().ok()) {
+            let _ = h.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&r.url()));
+        }
+        self.route.set(r);
+    }
+
+    /// Focus an item, staying in the perspective (Document follows the item's file).
+    pub fn focus(&self, item: &str) {
+        let mut r = self.route.get_untracked();
+        r.item = Some(item.to_string());
+        if r.persp == Persp::Document
+            && let Some(row) = self.index.with_untracked(|i| i.find(item).cloned())
+        {
+            r.file = Some(row.file);
+        }
+        self.fresh.update(|f| {
+            if let Some(row) = self.index.with_untracked(|i| i.find(item).cloned()) {
+                f.remove(&row.id);
+            }
+        });
+        self.go(r);
+    }
+
+    pub fn persp(&self, p: Persp) {
+        let mut r = self.route.get_untracked();
+        r.persp = p;
+        if p == Persp::Document && r.file.is_none() {
+            r.file = r.item.as_ref().and_then(|i| {
+                self.index
+                    .with_untracked(|x| x.find(i).map(|r| r.file.clone()))
+            });
+        }
+        if p != Persp::Document {
+            r.file = None;
+        }
+        self.go(r);
+    }
+
+    /// Load what every view uses: the items, the model, the check. Called on start, on a
+    /// change and on switching projects.
+    pub fn reload(&self) {
+        let s = *self;
+        let project = self.project();
+        spawn_local(async move {
+            if s.model_for.get_value() != project
+                && let Ok(m) = api::read(&project, "model", json!({})).await
+            {
+                s.model.set(m);
+                s.model_for.set_value(project.clone());
+            }
+            let down: HashSet<String> = s.model.with_untracked(|m| {
+                m["links"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter(|l| l["direction"] == "down")
+                            .filter_map(|l| l["name"].as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            });
+            match api::op(&project, "list", json!({"full": true, "obsolete": true})).await {
+                Ok((v, rev)) => {
+                    let rows: Vec<Row> =
+                        serde_json::from_value(v["items"].clone()).unwrap_or_default();
+                    s.index.set(Index::new(rows, down, rev));
+                    s.rev.set(rev);
+                }
+                Err(e) => s.toast(e.message, true),
+            }
+            if let Ok(c) = api::read(&project, "check", json!({})).await {
+                let d: Vec<Diag> =
+                    serde_json::from_value(c["diagnostics"].clone()).unwrap_or_default();
+                let errors = d.iter().filter(|x| x.severity == "error").count();
+                s.counts.set(CheckCounts {
+                    errors,
+                    warnings: d.len() - errors,
+                });
+                s.diags.set(d);
+            }
+            if s.served().is_some_and(|p| p.review)
+                && let Ok(r) = api::read(&project, "review", json!({"list": true})).await
+            {
+                s.review_count
+                    .set(r["links"].as_array().map_or(0, Vec::len));
+            }
+        });
+    }
+
+    pub fn on_event(&self, e: Event) {
+        match e {
+            Event::Hello(h) => {
+                let new_instance = self
+                    .hello
+                    .with_untracked(|o| o.as_ref().is_some_and(|o| o.instance != h.instance));
+                self.hello.set(Some(h));
+                if new_instance {
+                    self.reload();
+                }
+            }
+            Event::Changed {
+                project,
+                revision,
+                source,
+                actor,
+                files,
+                items,
+                check,
+            } => {
+                let mine = project == self.project();
+                let names = |ids: &[String]| -> Vec<String> {
+                    self.index.with_untracked(|i| {
+                        ids.iter()
+                            .map(|id| {
+                                i.find(id)
+                                    .map_or_else(|| id[..8.min(id.len())].to_string(), Row::name)
+                            })
+                            .collect()
+                    })
+                };
+                let summary = describe(
+                    &names(&items.added),
+                    &names(&items.changed),
+                    &names(&items.removed),
+                    &files,
+                );
+                let n = self.next();
+                let mut all = items.added.clone();
+                all.extend(items.changed.iter().cloned());
+                self.activity.update(|a| {
+                    a.insert(
+                        0,
+                        Activity {
+                            n,
+                            time: now(),
+                            source,
+                            actor: actor.clone(),
+                            project: project.clone(),
+                            summary: summary.clone(),
+                            items: all.clone(),
+                        },
+                    );
+                    a.truncate(100);
+                });
+                if mine {
+                    if source != Source::Web {
+                        self.fresh.update(|f| f.extend(all.iter().cloned()));
+                        let who = match source {
+                            Source::Mcp => "An agent (MCP)",
+                            Source::Disk => "A change on disk",
+                            Source::Web => "You",
+                        };
+                        self.toast(format!("{who}: {summary}"), false);
+                    }
+                    self.counts.set(check);
+                    if revision > self.rev.get_untracked() {
+                        self.reload();
+                    }
+                }
+                self.hello.update(|h| {
+                    if let Some(h) = h
+                        && let Some(p) = h.projects.iter_mut().find(|p| p.id == project)
+                    {
+                        p.revision = revision;
+                    }
+                });
+            }
+            Event::Vcs { project } => {
+                if project == self.project() {
+                    self.vcs_rev.update(|v| *v += 1);
+                }
+            }
+            Event::Navigate(_) | Event::Answered { .. } => {}
+        }
+    }
+
+    pub fn apply_theme(&self) {
+        let t = self.theme.get();
+        save("tyr-theme", &t);
+        if let Some(el) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+        {
+            let _ = el.set_attribute("data-theme", &t);
+        }
+    }
+}
+
+use wasm_bindgen::JsCast;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(id: &str, key: &str, links: &[(&str, &str)]) -> Row {
+        Row {
+            id: id.into(),
+            key: Some(key.into()),
+            ty: "t".into(),
+            title: None,
+            file: "a.md".into(),
+            line: 1,
+            end_line: None,
+            fields: Default::default(),
+            data: String::new(),
+            links: links
+                .iter()
+                .map(|(t, to)| RowLink {
+                    ty: t.to_string(),
+                    target: to.to_string(),
+                    key: None,
+                })
+                .collect(),
+            hash: String::new(),
+            obsolete: false,
+        }
+    }
+
+    /// <tyr-item id="0b6f3a51-9d2e-4c47-8e15-6a3c2f7d9e01" type="unittest">
+    /// Every view has its own address: an address names the project (whose id holds `/`),
+    /// the perspective, a document's file and the focused item, and is read back the
+    /// same; `item/KEY` (as `tyr webui KEY` opens it) is Browse on the item. The trace
+    /// tree puts an item under the item it refines and above one that a `direction:
+    /// down` link reaches, in natural order (SW-2 before SW-10).
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn addresses_and_the_trace_tree() {
+        let ids = vec!["tyr/brake".to_string(), "tyr/brake-customer".to_string()];
+        let r = Route::parse(
+            "/p/tyr/brake-customer/doc/req/a%20b.md",
+            "?item=SW-1",
+            &ids,
+            "tyr/brake",
+        );
+        assert_eq!(r.project, "tyr/brake-customer");
+        assert_eq!(r.persp, Persp::Document);
+        assert_eq!(r.file.as_deref(), Some("req/a b.md"));
+        assert_eq!(r.item.as_deref(), Some("SW-1"));
+        let back = r.url();
+        let (path, search) = back.split_once('?').unwrap();
+        assert_eq!(
+            Route::parse(path, search, &ids, "x"),
+            Route {
+                file: Some("req/a b.md".into()),
+                ..r
+            }
+        );
+        let i = Route::parse("/p/tyr/brake/item/SW-9", "", &ids, "x");
+        assert_eq!(
+            (i.persp, i.item.as_deref(), i.project.as_str()),
+            (Persp::Browse, Some("SW-9"), "tyr/brake")
+        );
+        assert_eq!(
+            Route::parse("/", "", &ids, "tyr/brake").project,
+            "tyr/brake"
+        );
+
+        let idx = Index::new(
+            vec![
+                row("s1", "SYS-1", &[]),
+                row("w10", "SW-10", &[("refines", "s1")]),
+                row("w2", "SW-2", &[("refines", "s1")]),
+                row("n", "NOTE-1", &[("relates", "w2")]),
+            ],
+            ["relates".to_string()].into_iter().collect(),
+            1,
+        );
+        let ch = idx.children();
+        let names = |v: &[usize]| v.iter().map(|&i| idx.rows[i].name()).collect::<Vec<_>>();
+        assert_eq!(names(&ch[0]), ["SW-2", "SW-10"]);
+        assert_eq!(names(&ch[3]), ["SW-2"]);
+        assert_eq!(names(&idx.up(&idx.rows[2])), ["SYS-1", "NOTE-1"]);
+        assert!(idx.up(&idx.rows[0]).is_empty());
+        assert_eq!(idx.find("SW-10").map(Row::name).as_deref(), Some("SW-10"));
+    }
+
+    /// <tyr-item id="5c2e8f14-7a3b-4d96-b0e2-1f9a6c4d8e02" type="unittest">
+    /// A change from the event stream is told as the items it added, changed and
+    /// removed, by key, else as the files it changed.
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn changes_are_told_by_key() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            describe(&s(&["SW-3"]), &s(&["SW-1", "SW-2"]), &[], &s(&["a.md"])),
+            "added SW-3; changed SW-1, SW-2"
+        );
+        assert_eq!(describe(&[], &[], &[], &s(&["a.md"])), "changed a.md");
+    }
+}

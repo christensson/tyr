@@ -34,7 +34,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
   `auth.rs`, `watch.rs` (notify + 2 s poll). Wire types in `tyr-core/src/api/wire.rs`.
-- `tyr-web` (own workspace, wasm32 only): the Leptos app. `xtask`: `cargo xtask web`.
+- `tyr-web` (own workspace): the Leptos app; `api.rs` (ops, events), `state.rs` (store,
+  routes, index), `shell.rs` (frame, navigator, inspector, palette), `views.rs`
+  (perspectives), `md.rs` (escaping Markdown renderer), `static/` (page, CSS, `DESIGN.md`
+  tokens). Its native tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, discovery file), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
   (`app.rs` state and keys, `ui.rs` drawing and help, `mod.rs` loop and most TUI tests,
   one file per view: tree, document, check, review, impact, log, diff).
@@ -97,7 +100,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `tyr-server`'s build.rs; rebuild tyr after it. Without assets a placeholder page is served;
   `TYR_REQUIRE_WEB=1` fails the build instead. tyr-core must keep compiling to wasm32.
 - Every write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the TUI's
-  `write_lock`); `TYR_RUNTIME_DIR` moves lock, discovery and token files (tests).
+  `write_lock`); `TYR_RUNTIME_DIR` moves lock, discovery and token files; `.cargo/config.toml` sets it to
+  `target/tyr-runtime` for tests and `cargo run`.
 - CI pins Rust 1.93.1 (+ a stable canary). `gh` is not installed: read runs with curl.
 
 ## Skills

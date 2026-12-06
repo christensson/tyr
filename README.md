@@ -1121,6 +1121,21 @@ one-time address it prints (`--no-open` only prints it). It shows the project as
 made by an assistant, the command line or an editor appear as they happen, marked with who
 made them. A second `tyr webui` for the same project opens the running server.
 
+| Key | Does |
+|---|---|
+| Ctrl+K, `/` | Search all items and commands |
+| `1` – `6` | Browse, Document, Check, Review, Impact, Log |
+| ↑ ↓, `j` `k` | The previous or next item in the tree |
+| `f` | Filter the tree: text, or a query as in `tyr list` |
+| `y`, `Y` | Copy the item's key, its id |
+| `a` | Activity: changes by you, agents and on disk, newest first |
+| `r` | Read the project again |
+| `?` | Keys and help |
+
+Marks: ✗ an error, ! a warning, ● changed by an agent or on disk since you looked. Every
+view has its own address, so the browser's back and forward, bookmarks and shared links
+work.
+
 - The browser app is built into tyr. A tyr built from source without it serves a page
   saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and
   `wasm-bindgen-cli` of the version in `crates/tyr-web/Cargo.lock`), then build tyr again.

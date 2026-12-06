@@ -1,0 +1,734 @@
+//! Markdown to HTML for showing items and documents: the subset tyr's documents use
+//! (headings, paragraphs, lists, quotes and alerts, code, tables, rules, footnotes) and
+//! tyr's own tags. Everything taken from the text is escaped; the only markup in the
+//! output is the renderer's own. Links to items become in-app links: `resolve` names an
+//! item by the text of a link or a reference's target.
+
+/// Finds an item for a reference: its target (a UUID or key), or the text of a link
+/// that starts with a key. Answers the item's key (or short id), for an in-app link.
+pub trait Resolve {
+    fn item(&self, target: &str) -> Option<(String, String)>;
+}
+
+impl Resolve for () {
+    fn item(&self, _: &str) -> Option<(String, String)> {
+        None
+    }
+}
+
+pub fn escape(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            '\'' => o.push_str("&#39;"),
+            _ => o.push(c),
+        }
+    }
+    o
+}
+
+/// Render `text` as HTML. `skip_title` leaves out a first heading (an item's title is
+/// shown by the card around it).
+pub fn render(text: &str, r: &dyn Resolve, skip_title: bool) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    if skip_title {
+        while i < lines.len() && lines[i].trim().is_empty() {
+            i += 1;
+        }
+        if i < lines.len() && heading(lines[i]).is_some() {
+            i += 1;
+        }
+    }
+    blocks(&lines[i..], r, &mut out);
+    out
+}
+
+fn heading(l: &str) -> Option<(usize, &str)> {
+    let t = l.trim_start();
+    if l.len() - t.len() > 3 {
+        return None;
+    }
+    let n = t.chars().take_while(|&c| c == '#').count();
+    if (1..=6).contains(&n) && (t.len() == n || t[n..].starts_with(' ')) {
+        Some((n, t[n..].trim().trim_end_matches('#').trim_end()))
+    } else {
+        None
+    }
+}
+
+fn fence(l: &str) -> Option<(&str, &str)> {
+    let t = l.trim_start();
+    for f in ["```", "~~~"] {
+        if let Some(rest) = t.strip_prefix(f) {
+            let marker = &t[..f.len()
+                + rest
+                    .chars()
+                    .take_while(|&c| c == f.as_bytes()[0] as char)
+                    .count()];
+            return Some((
+                marker,
+                rest.trim_start_matches(f.as_bytes()[0] as char).trim(),
+            ));
+        }
+    }
+    None
+}
+
+fn is_rule(l: &str) -> bool {
+    let t: String = l.chars().filter(|c| !c.is_whitespace()).collect();
+    t.len() >= 3
+        && (t.chars().all(|c| c == '-')
+            || t.chars().all(|c| c == '*')
+            || t.chars().all(|c| c == '_'))
+}
+
+fn list_marker(l: &str) -> Option<(usize, bool, &str)> {
+    let indent = l.len() - l.trim_start().len();
+    let t = l.trim_start();
+    for m in ["- ", "* ", "+ "] {
+        if let Some(rest) = t.strip_prefix(m) {
+            return Some((indent, false, rest));
+        }
+    }
+    let d = t.chars().take_while(char::is_ascii_digit).count();
+    if d > 0 && d < 10 && (t[d..].starts_with(". ") || t[d..].starts_with(") ")) {
+        return Some((indent, true, &t[d + 2..]));
+    }
+    None
+}
+
+fn table_row(l: &str) -> Option<Vec<&str>> {
+    let t = l.trim();
+    if !t.contains('|') {
+        return None;
+    }
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    Some(split_cells(t))
+}
+
+fn split_cells(t: &str) -> Vec<&str> {
+    let mut cells = Vec::new();
+    let (mut start, mut code, mut prev) = (0, false, ' ');
+    for (i, c) in t.char_indices() {
+        match c {
+            '`' => code = !code,
+            '|' if !code && prev != '\\' => {
+                cells.push(t[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+        prev = c;
+    }
+    cells.push(t[start..].trim());
+    cells
+}
+
+fn alignments(l: &str) -> Option<Vec<&'static str>> {
+    let cells = table_row(l)?;
+    let mut out = Vec::new();
+    for c in cells {
+        let c = c.trim();
+        if c.is_empty() || !c.chars().all(|ch| matches!(ch, '-' | ':')) || !c.contains('-') {
+            return None;
+        }
+        out.push(match (c.starts_with(':'), c.ends_with(':')) {
+            (true, true) => "center",
+            (false, true) => "right",
+            _ => "",
+        });
+    }
+    Some(out)
+}
+
+/// A tyr tag on a line of its own: its name, attributes, and whether it closes there.
+fn tyr_tag(l: &str) -> Option<(&str, &str, bool)> {
+    let t = l.trim();
+    let rest = t.strip_prefix("<tyr-")?;
+    let name_len = rest.chars().take_while(|c| c.is_ascii_alphabetic()).count();
+    let name = &rest[..name_len];
+    let end = rest.rfind('>')?;
+    if end + 1 != rest.len() {
+        return None;
+    }
+    let attrs = rest[name_len..end].trim();
+    let closed = attrs.ends_with('/');
+    Some((name, attrs.trim_end_matches('/').trim(), closed))
+}
+
+fn attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
+    let mut s = attrs;
+    while let Some(at) = s.find(name) {
+        let before_ok = at == 0 || s.as_bytes()[at - 1].is_ascii_whitespace();
+        let rest = &s[at + name.len()..];
+        if before_ok && let Some(rest) = rest.strip_prefix('=') {
+            let q = rest.chars().next()?;
+            if q == '"' || q == '\'' {
+                let v = &rest[1..];
+                return v.find(q).map(|e| &v[..e]);
+            }
+        }
+        s = &s[at + name.len()..];
+    }
+    None
+}
+
+fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
+    let mut i = 0;
+    let mut para: Vec<&str> = Vec::new();
+    let flush = |para: &mut Vec<&str>, out: &mut String| {
+        if !para.is_empty() {
+            out.push_str("<p>");
+            out.push_str(&inline(&para.join("\n"), r));
+            out.push_str("</p>");
+            para.clear();
+        }
+    };
+    while i < lines.len() {
+        let l = lines[i];
+        if l.trim().is_empty() {
+            flush(&mut para, out);
+            i += 1;
+            continue;
+        }
+        if let Some((marker, lang)) = fence(l) {
+            flush(&mut para, out);
+            let mut j = i + 1;
+            let mut code = Vec::new();
+            while j < lines.len() && !lines[j].trim_start().starts_with(marker) {
+                code.push(lines[j]);
+                j += 1;
+            }
+            let lang = lang.split_whitespace().next().unwrap_or("");
+            out.push_str(&format!(
+                "<pre class=\"code\"{}><code>{}</code></pre>",
+                if lang.is_empty() {
+                    String::new()
+                } else {
+                    format!(" data-lang=\"{}\"", escape(lang))
+                },
+                escape(&code.join("\n"))
+            ));
+            i = j + 1;
+            continue;
+        }
+        if let Some((n, t)) = heading(l) {
+            flush(&mut para, out);
+            out.push_str(&format!("<h{n} class=\"md-h\">{}</h{n}>", inline(t, r)));
+            i += 1;
+            continue;
+        }
+        if let Some((name, attrs, closed)) = tyr_tag(l)
+            && matches!(name, "list" | "query" | "table")
+        {
+            flush(&mut para, out);
+            let mut j = i + 1;
+            let mut inner = Vec::new();
+            if !closed {
+                let close = format!("</tyr-{name}>");
+                while j < lines.len() && lines[j].trim() != close {
+                    inner.push(lines[j]);
+                    j += 1;
+                }
+                j += 1;
+            } else if name == "query" {
+                // A self-closing query inside a table: the table follows.
+                while j < lines.len() && !lines[j].trim().starts_with("</tyr-") {
+                    inner.push(lines[j]);
+                    j += 1;
+                }
+                j += 1;
+            }
+            let label = match name {
+                "list" => "list".to_string(),
+                "table" => "table".to_string(),
+                _ => match attr(attrs, "q") {
+                    Some(q) => format!("query <code>{}</code>", escape(q)),
+                    None => "query".to_string(),
+                },
+            };
+            out.push_str(&format!(
+                "<div class=\"tyr-block\"><div class=\"tyr-block-label\">{label}</div>"
+            ));
+            // A list inside its query: draw the query's label instead of a second frame.
+            let inner: Vec<&str> = inner
+                .into_iter()
+                .filter(|l| !l.trim().starts_with("<tyr-query") && l.trim() != "</tyr-query>")
+                .collect();
+            blocks(&inner, r, out);
+            out.push_str("</div>");
+            i = j;
+            continue;
+        }
+        if is_rule(l) && para.is_empty() {
+            out.push_str("<hr>");
+            i += 1;
+            continue;
+        }
+        if l.trim_start().starts_with('>') {
+            flush(&mut para, out);
+            let mut inner = Vec::new();
+            while i < lines.len() && lines[i].trim_start().starts_with('>') {
+                let t = lines[i].trim_start()[1..]
+                    .strip_prefix(' ')
+                    .unwrap_or(&lines[i].trim_start()[1..]);
+                inner.push(t);
+                i += 1;
+            }
+            let kind = inner.first().and_then(|f| {
+                let f = f.trim();
+                f.strip_prefix("[!")
+                    .and_then(|k| k.strip_suffix(']'))
+                    .map(str::to_ascii_lowercase)
+            });
+            match kind {
+                Some(k)
+                    if ["note", "tip", "important", "warning", "caution"].contains(&k.as_str()) =>
+                {
+                    out.push_str(&format!(
+                        "<div class=\"alert alert-{k}\"><div class=\"alert-title\">{}</div>",
+                        escape(&(k[..1].to_uppercase() + &k[1..]))
+                    ));
+                    blocks(&inner[1..], r, out);
+                    out.push_str("</div>");
+                }
+                _ => {
+                    out.push_str("<blockquote>");
+                    blocks(&inner, r, out);
+                    out.push_str("</blockquote>");
+                }
+            }
+            continue;
+        }
+        if let Some((_, ordered, _)) = list_marker(l)
+            && (para.is_empty() || !ordered)
+        {
+            flush(&mut para, out);
+            i = list(lines, i, r, out);
+            continue;
+        }
+        if para.is_empty()
+            && i + 1 < lines.len()
+            && table_row(l).is_some()
+            && let Some(al) = alignments(lines[i + 1])
+        {
+            let head = table_row(l).unwrap_or_default();
+            out.push_str("<div class=\"table-wrap\"><table><thead><tr>");
+            for (k, c) in head.iter().enumerate() {
+                out.push_str(&cell("th", c, al.get(k).copied().unwrap_or(""), r));
+            }
+            out.push_str("</tr></thead><tbody>");
+            let mut j = i + 2;
+            while j < lines.len()
+                && let Some(row) = table_row(lines[j])
+            {
+                out.push_str("<tr>");
+                for (k, c) in row.iter().enumerate() {
+                    out.push_str(&cell("td", c, al.get(k).copied().unwrap_or(""), r));
+                }
+                out.push_str("</tr>");
+                j += 1;
+            }
+            out.push_str("</tbody></table></div>");
+            i = j;
+            continue;
+        }
+        if let Some(rest) = l.strip_prefix("[^")
+            && let Some(close) = rest.find("]:")
+        {
+            flush(&mut para, out);
+            let name = &rest[..close];
+            let mut text = vec![rest[close + 2..].trim()];
+            i += 1;
+            while i < lines.len() && lines[i].starts_with("  ") && !lines[i].trim().is_empty() {
+                text.push(lines[i].trim());
+                i += 1;
+            }
+            out.push_str(&format!(
+                "<p class=\"footnote\"><sup>{}</sup> {}</p>",
+                escape(name),
+                inline(&text.join(" "), r)
+            ));
+            continue;
+        }
+        para.push(l.trim());
+        i += 1;
+    }
+    flush(&mut para, out);
+}
+
+fn cell(tag: &str, c: &str, align: &str, r: &dyn Resolve) -> String {
+    let style = if align.is_empty() {
+        String::new()
+    } else {
+        format!(" style=\"text-align:{align}\"")
+    };
+    format!("<{tag}{style}>{}</{tag}>", inline(c, r))
+}
+
+/// A list starting at `i`; answers the line after it.
+fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut String) -> usize {
+    let Some((indent, ordered, _)) = list_marker(lines[i]) else {
+        return i + 1;
+    };
+    out.push_str(if ordered { "<ol>" } else { "<ul>" });
+    while i < lines.len() {
+        let Some((ind, _, first)) = list_marker(lines[i]) else {
+            break;
+        };
+        if ind != indent {
+            break;
+        }
+        let mut body = vec![first.to_string()];
+        i += 1;
+        while i < lines.len() {
+            let l = lines[i];
+            let lind = l.len() - l.trim_start().len();
+            if l.trim().is_empty() {
+                if i + 1 < lines.len()
+                    && lines[i + 1].len() - lines[i + 1].trim_start().len() > indent
+                    && !lines[i + 1].trim().is_empty()
+                {
+                    body.push(String::new());
+                    i += 1;
+                    continue;
+                }
+                break;
+            }
+            if lind <= indent && list_marker(l).is_some() {
+                break;
+            }
+            if lind <= indent && list_marker(l).is_none() && lind < 2 {
+                // A lazy continuation line of the paragraph.
+                body.push(l.trim().to_string());
+                i += 1;
+                continue;
+            }
+            let strip = (indent + 2).min(lind);
+            body.push(l[strip..].to_string());
+            i += 1;
+        }
+        let refs: Vec<&str> = body.iter().map(String::as_str).collect();
+        let (task, refs) = match refs.first().map(|f| f.trim_start()) {
+            Some(f) if f.starts_with("[ ] ") || f.starts_with("[x] ") || f.starts_with("[X] ") => {
+                let mut v = refs.clone();
+                let checked = !f.starts_with("[ ]");
+                v[0] = &refs[0].trim_start()[4..];
+                (Some(checked), v)
+            }
+            _ => (None, refs),
+        };
+        out.push_str("<li>");
+        if let Some(c) = task {
+            out.push_str(if c {
+                "<span class=\"task done\">☑</span> "
+            } else {
+                "<span class=\"task\">☐</span> "
+            });
+        }
+        if refs.len() == 1 {
+            out.push_str(&inline(refs[0], r));
+        } else {
+            let mut inner = String::new();
+            blocks(&refs, r, &mut inner);
+            // A tight item's single paragraph is drawn without its margin.
+            out.push_str(&inner);
+        }
+        out.push_str("</li>");
+        while i < lines.len() && lines[i].trim().is_empty() {
+            if i + 1 < lines.len()
+                && list_marker(lines[i + 1]).is_some_and(|(ind, _, _)| ind == indent)
+            {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+    }
+    out.push_str(if ordered { "</ol>" } else { "</ul>" });
+    i
+}
+
+/// Inline markup: code spans, emphasis, links, footnote references, tyr's references.
+pub fn inline(s: &str, r: &dyn Resolve) -> String {
+    let mut out = String::new();
+    let b = s.as_bytes();
+    let mut i = 0;
+    let mut text_start = 0;
+    let push_text = |out: &mut String, from: usize, to: usize| {
+        if from < to {
+            out.push_str(&escape(&s[from..to]).replace('\n', " "));
+        }
+    };
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\\' && i + 1 < b.len() && b[i + 1].is_ascii_punctuation() {
+            push_text(&mut out, text_start, i);
+            out.push_str(&escape(&s[i + 1..i + 2]));
+            i += 2;
+            text_start = i;
+            continue;
+        }
+        if c == b'`' {
+            let n = s[i..].bytes().take_while(|&x| x == b'`').count();
+            let marker = &s[i..i + n];
+            if let Some(end) = s[i + n..].find(marker) {
+                push_text(&mut out, text_start, i);
+                out.push_str(&format!(
+                    "<code>{}</code>",
+                    escape(s[i + n..i + n + end].trim())
+                ));
+                i += n + end + n;
+                text_start = i;
+                continue;
+            }
+        }
+        if c == b'<'
+            && s[i..].starts_with("<tyr-ref")
+            && let Some((html, len)) = tyr_ref(&s[i..], r)
+        {
+            push_text(&mut out, text_start, i);
+            out.push_str(&html);
+            i += len;
+            text_start = i;
+            continue;
+        }
+        if c == b'<'
+            && (s[i..].starts_with("<br>")
+                || s[i..].starts_with("<br/>")
+                || s[i..].starts_with("<br />"))
+        {
+            push_text(&mut out, text_start, i);
+            out.push_str("<br>");
+            i += s[i..].find('>').unwrap_or(0) + 1;
+            text_start = i;
+            continue;
+        }
+        if c == b'<'
+            && let Some(end) = s[i..].find('>')
+        {
+            let url = &s[i + 1..i + end];
+            if url.starts_with("http://") || url.starts_with("https://") {
+                push_text(&mut out, text_start, i);
+                out.push_str(&format!(
+                    "<a href=\"{0}\" target=\"_blank\" rel=\"noreferrer\">{0}</a>",
+                    escape(url)
+                ));
+                i += end + 1;
+                text_start = i;
+                continue;
+            }
+        }
+        if c == b'[' {
+            if s[i..].starts_with("[^")
+                && let Some(end) = s[i..].find(']')
+            {
+                push_text(&mut out, text_start, i);
+                out.push_str(&format!(
+                    "<sup class=\"fn\">{}</sup>",
+                    escape(&s[i + 2..i + end])
+                ));
+                i += end + 1;
+                text_start = i;
+                continue;
+            }
+            if let Some((html, len)) = link(&s[i..], r) {
+                push_text(&mut out, text_start, i);
+                out.push_str(&html);
+                i += len;
+                text_start = i;
+                continue;
+            }
+        }
+        if (c == b'*' || c == b'_') && i + 1 < b.len() {
+            let n = if b[i + 1] == c { 2 } else { 1 };
+            let marker = &s[i..i + n];
+            let after = &s[i + n..];
+            let word_before = i > 0 && (b[i - 1] as char).is_alphanumeric();
+            let opens = !after.starts_with(' ') && (c != b'_' || !word_before);
+            if opens
+                && let Some(end) = after.find(marker)
+                && end > 0
+                && !after[..end].ends_with(' ')
+            {
+                let after_end = i + n + end + n;
+                let word_after = after_end < b.len() && (b[after_end] as char).is_alphanumeric();
+                if !(c == b'_' && word_after) {
+                    push_text(&mut out, text_start, i);
+                    let tag = if n == 2 { "strong" } else { "em" };
+                    out.push_str(&format!("<{tag}>{}</{tag}>", inline(&after[..end], r)));
+                    i = after_end;
+                    text_start = i;
+                    continue;
+                }
+            }
+        }
+        if c == b'~'
+            && s[i..].starts_with("~~")
+            && let Some(end) = s[i + 2..].find("~~")
+        {
+            push_text(&mut out, text_start, i);
+            out.push_str(&format!("<del>{}</del>", inline(&s[i + 2..i + 2 + end], r)));
+            i += end + 4;
+            text_start = i;
+            continue;
+        }
+        i += s[i..].chars().next().map_or(1, char::len_utf8);
+    }
+    push_text(&mut out, text_start, b.len());
+    out
+}
+
+fn item_link(key: &str, label: &str, title: Option<&str>) -> String {
+    format!(
+        "<a class=\"ref\" href=\"#\" data-item=\"{}\"{}>{}</a>",
+        escape(key),
+        title
+            .map(|t| format!(" title=\"{}\"", escape(t)))
+            .unwrap_or_default(),
+        label
+    )
+}
+
+fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
+    // [text](url)
+    let mut depth = 0;
+    let mut close = None;
+    for (k, ch) in s.char_indices() {
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(k);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    let rest = &s[close + 1..];
+    if !rest.starts_with('(') {
+        return None;
+    }
+    let end = rest.find(')')?;
+    let text = &s[1..close];
+    let url = rest[1..end].split_whitespace().next().unwrap_or("");
+    let len = close + 1 + end + 1;
+    let key = text.split(':').next().unwrap_or("").trim();
+    if !url.starts_with("http")
+        && !key.is_empty()
+        && let Some((k, title)) = r.item(key)
+    {
+        return Some((item_link(&k, &inline(text, r), Some(&title)), len));
+    }
+    if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
+        return Some((
+            format!(
+                "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">{}</a>",
+                escape(url),
+                inline(text, r)
+            ),
+            len,
+        ));
+    }
+    Some((
+        format!(
+            "<span class=\"link\" title=\"{}\">{}</span>",
+            escape(url),
+            inline(text, r)
+        ),
+        len,
+    ))
+}
+
+fn tyr_ref(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
+    let open_end = s.find('>')?;
+    let head = &s[..open_end];
+    let target = attr(head, "target").unwrap_or("");
+    let (inner, len) = if head.ends_with('/') {
+        ("", open_end + 1)
+    } else {
+        let close = s.find("</tyr-ref>")?;
+        (&s[open_end + 1..close], close + "</tyr-ref>".len())
+    };
+    let shown = if inner.trim().is_empty() {
+        target
+    } else {
+        inner.trim()
+    };
+    Some(match r.item(target) {
+        Some((key, title)) => (item_link(&key, &inline(shown, r), Some(&title)), len),
+        None => (
+            format!(
+                "<span class=\"ref missing\" title=\"no item {}\">{}</span>",
+                escape(target),
+                inline(shown, r)
+            ),
+            len,
+        ),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Keys;
+    impl Resolve for Keys {
+        fn item(&self, t: &str) -> Option<(String, String)> {
+            (t == "SW-1" || t.starts_with("8b8e")).then(|| ("SW-1".into(), "Latency".into()))
+        }
+    }
+
+    /// <tyr-item id="9e4d2b67-3c18-4f5a-a7d0-8b2e6f1c3a03" type="unittest">
+    /// Markdown is rendered with its blocks and inlines, a script in the text is
+    /// escaped, references and links starting with a key become in-app links (an unknown
+    /// target is marked), `<tyr-list>` is drawn as a framed block, and a quote in an
+    /// attribute cannot break out of the markup.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn escapes_and_renders() {
+        let html = render(
+            "### Title\n\nA <script>x</script> **bold** `a<b` and [SW-1: L](f.md#l).\n\n- one\n- two\n\n| a | b |\n|:--|--:|\n| 1 | 2 |\n\n> [!WARNING]\n> Careful.\n",
+            &Keys,
+            true,
+        );
+        assert!(!html.contains("<script>"), "{html}");
+        assert!(html.contains("&lt;script&gt;"));
+        assert!(!html.contains("Title"));
+        assert!(html.contains("<strong>bold</strong>"));
+        assert!(html.contains("<code>a&lt;b</code>"));
+        assert!(html.contains("data-item=\"SW-1\""));
+        assert!(html.contains("<ul><li>one</li><li>two</li></ul>"), "{html}");
+        assert!(html.contains("text-align:right"));
+        assert!(html.contains("alert-warning"));
+        references_and_blocks();
+    }
+
+    fn references_and_blocks() {
+        let html = render(
+            "See <tyr-ref target=\"8b8e724f\" show=\"key\">SW-1</tyr-ref> and <tyr-ref target=\"nope\"/>.\n\n<tyr-list>\n\n- [SW-1: L](a.md)\n\n</tyr-list>\n",
+            &Keys,
+            false,
+        );
+        assert!(html.contains("class=\"ref\""), "{html}");
+        assert!(html.contains("ref missing"), "{html}");
+        assert!(html.contains("tyr-block"), "{html}");
+        let attack = render(
+            "<tyr-ref target='\" onmouseover=\"x'>a</tyr-ref>",
+            &(),
+            false,
+        );
+        assert!(!attack.contains("\" onmouseover"), "{attack}");
+    }
+}
