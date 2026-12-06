@@ -66,10 +66,12 @@ all of them at once, and do not count it as done until each one has it.
   backtick span, with flags named as in the CLI, and check that the rewritten form reads
   well (a unit test in `mcp.rs` shows the pattern).
 - **Name the item**: by key, else short id, in every message and diagnostic about one.
-- **Text tyr owns** (a reference's text, a query's rows, later a table): `check` warns
+- **Text tyr owns** (a reference's text, a query's rows, a table's rows): `check` warns
   `stale-…` with what is wrong and `` `tyr check --fix` ``, `--fix` rewrites only that text
   and keeps every other byte, it stays out of fingerprints, and a model setting that turns
-  it off (`write_results: false`) makes the text empty, not ignored.
+  it off (`write_results: false`) makes the text empty, not ignored. A model-wide setting
+  is the default, a file type's overrides it (`line_width`, `write_results`). Source
+  comments get ASCII only from tyr (no box drawing; the TUI may use it).
 
 ## Help and documentation
 
@@ -94,7 +96,9 @@ all of them at once, and do not count it as done until each one has it.
   right edge. A link row reads from the focused item as `tyr show` does: `refines → SYS-1`
   (→ written in the focused item, ← in the other); references read the same way:
   `ref → SW-1: Title`, `ref ← file:line`, `query ← file:line` (a list whose query finds
-  the item; `tyr show` calls them "Listed by"). Views show the core's results (`check`,
+  the item; `tyr show` calls them "Listed by"). An item shown twice in a document (held
+  and listed, in a list and a table) is one `↑` `↓` stop, at its first place, and the
+  outline keeps the row selected. Views show the core's results (`check`,
   `impact`, `log`, `diff`, `review`); what counts as a problem or a change is decided
   there, not in the TUI.
 - **Opened from the CLI.** A command with a view takes `--tui` (`show`, `doc`, `diff`,

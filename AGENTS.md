@@ -26,8 +26,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation),
   `model/` (yaml, schema, validation, starter), `formats/` (Markdown, comment lexer),
   `scan.rs` `parse.rs` (files → items), `graph.rs` (links, up/down), `check.rs`
-  `diagnostic.rs`, `query.rs` (CEL), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`:
-  targets, written text, checks; ADR 0015), `edit.rs` `template.rs`, `review.rs`
+  `diagnostic.rs`, `query.rs` (CEL), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`,
+  `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
+  end; ADR 0015), `edit.rs` `template.rs`, `review.rs`
   (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
 - `tyr/src`: `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
   (`app.rs` state and keys, `ui.rs` drawing and help, `mod.rs` loop and most TUI tests,
@@ -66,11 +67,15 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Text tyr writes over several lines (query rows, wrapped tags) takes its line prefix
   from `TextLines::continuation_prefix` at the line's first tag, never `prefix_at`, which
   copies code or a `/*` before the tag onto every line. Compare written text through the
-  data view (comment markers and a blockquote's `>` left out) so that `--fix` converges.
+  data view (comment markers and a blockquote's `>` left out), the expected side
+  normalised the same way (`refs::compared`), so that `--fix` converges even for a value
+  starting with `>`. A value written into a comment that holds `<tyr-` is escaped
+  (`&lt;tyr-`): it would be parsed as a tag. Emptied children become self-closing.
 - Name an item with `graph::key_or_short` or `refs::name` (key, else short id), not
   `item_key(..).unwrap_or(..)` by hand.
 - Prefer the Edit tool: `perl s|…|` with `\|` corrupted files, and `cargo fmt` reflows
-  code under scripted patches. Multi-line help text uses `concat!`, not `\` continuations.
+  code under scripted patches. Multi-line strings (help, test expectations) use `concat!`:
+  a `\` continuation drops the next line's leading spaces, such as a comment's indent.
 - `--no-default-features` builds overwrite `target/debug/tyr`; rebuild before tmux checks.
 - `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`.
 - CI pins Rust 1.93.1 (+ a stable canary). `gh` is not installed: read runs with curl.
@@ -86,4 +91,6 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Offered renames: "gap" → "missing links", "retire" → "mark obsolete", REV → VERSION.
 - Two trailing spaces as a hard break are lost (text is trimmed).
 - An external project unavailable at TUI start is found only after `r`.
+- Tables in comments: non-ASCII titles are copied as is; a column only an external model
+  has is refused; rustdoc renders the grid's dash row as a heading underline.
 - Ideas not started: trace matrix report, baselines, ReqIF/CSV, JUnit import.
