@@ -413,8 +413,8 @@ block of its own outside every item:
 ```
 ````
 
-Besides the item type's fields, a layout may name the built-in `id`, `type`, `file` and
-`line`. Without a tag, the first layout whose `paths` match the file applies, else a
+Besides the item type's fields, a layout may name the built-in `key` (the item's key, else
+its short id), `id`, `type`, `file` and `line`. Without a tag, the first layout whose `paths` match the file applies, else a
 built-in one: the item's key on the left and its status on the right. An item with nothing
 in the left margin shows its short id there, unless its layout shows the id elsewhere. `tyr check` reports a layout the
 model does not define (`unknown-layout`) and a misplaced tag (`misplaced-doc-tag`).
@@ -446,7 +446,8 @@ adopt it in a project:
 2. run `tyr review .` once to record the targets as they are, and commit.
 
 Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and `obsolete` are
-reserved, and a field name cannot end in `-` (`NAME-=VALUE` removes a value).
+reserved, and a field name cannot end in `-` (`NAME-=VALUE` removes a value). A field named
+`key` must be `unique`: it is then the item's key, ahead of any other unique field.
 YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
 
 ## Commands
@@ -549,7 +550,7 @@ of `refines`).
 
 | Name | Value |
 |---|---|
-| `id`, `type`, `file`, `title`, `text`, `key` | strings (`key` is the item's first unique field; `data` is another name for `text`) |
+| `id`, `type`, `file`, `title`, `text`, `key` | strings (`key` is the item's field `key`, else its first unique field, else its short id; `data` is another name for `text`) |
 | `line` | int |
 | `obsolete` | bool; a query that uses it also sees obsolete items |
 | `fields` | map of all fields; each field is also a variable of its own, typed by the model |

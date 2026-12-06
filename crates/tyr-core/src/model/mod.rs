@@ -19,8 +19,8 @@ pub const RESERVED_FIELD_NAMES: [&str; 9] = [
 ];
 
 /// The built-in properties a layout may name besides the item type's fields: those with one
-/// short value.
-pub const LAYOUT_PROPERTIES: [&str; 4] = ["id", "type", "file", "line"];
+/// short value. `key` is the item's key, else its short id.
+pub const LAYOUT_PROPERTIES: [&str; 5] = ["key", "id", "type", "file", "line"];
 
 #[derive(Debug, Clone)]
 pub struct FileType {
@@ -736,7 +736,7 @@ impl Model {
 
     /// Where the document view shows the fields of an item type under a layout: the
     /// layout's rules for the type (or for `"*"`), else the built-in ones: the type's
-    /// first unique field (its key) on the left, `status` on the right if it has one.
+    /// key field (`key`, else its first unique field) on the left, `status` on the right if it has one.
     pub fn item_layout(&self, choice: &LayoutChoice, item_type: &str) -> ItemLayout {
         let named = match choice {
             LayoutChoice::Tag(n) | LayoutChoice::Paths(n) => self.layout(n),
@@ -750,9 +750,8 @@ impl Model {
         };
         ItemLayout {
             left: def
-                .fields
-                .iter()
-                .find(|f| f.unique)
+                .field("key")
+                .or_else(|| def.fields.iter().find(|f| f.unique))
                 .map(|f| vec![f.name.clone()])
                 .unwrap_or_default(),
             right: def
@@ -962,7 +961,7 @@ mod tests {
         assert!(err("  - name: x\n    items:\n      a: {middle: [k]}\n").contains("middle"));
         assert!(
             err("  - name: x\n    items:\n      a: {left: [nope]}\n")
-                .contains("'nope' is not a field of 'a' (nor one of id, type, file, line)")
+                .contains("'nope' is not a field of 'a' (nor one of key, id, type, file, line)")
         );
         let m = load(&format!(
             "{base}layouts:\n  - name: x\n    items:\n      a: {{before: [id, type], left: [file, line]}}\n      \"*\": {{after: [id]}}\n"

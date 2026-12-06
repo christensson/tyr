@@ -507,6 +507,12 @@ impl Model {
                             );
                         }
                     }
+                    if f.name == "key" && !f.unique {
+                        bail!(
+                            Model,
+                            "{fwhat}: a field named 'key' is the item's key: add unique: true, or give it another name"
+                        );
+                    }
                     fields.push(FieldDef {
                         name: f.name,
                         kind,

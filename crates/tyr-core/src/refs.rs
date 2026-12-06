@@ -327,7 +327,7 @@ pub fn resolve(graph: &crate::graph::Graph, target: &str) -> Option<(usize, bool
 
 /// How an item is named in a reference and in messages: its key, else its short id.
 pub fn name(project: &Project, it: &Item) -> String {
-    crate::graph::item_key(project, it).unwrap_or_else(|| it.short_id().to_string())
+    crate::graph::key_or_short(project, it)
 }
 
 /// The text tyr writes in reference `r` to `t`: the target's name (with its title for

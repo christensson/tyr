@@ -70,7 +70,7 @@ pub(super) struct RawLayout {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "ItemLayout")]
 pub(super) struct RawItemLayout {
-    /// Fields (or `id`, `type`, `file`, `line`) shown left of the item's title.
+    /// Fields (or `key`, `id`, `type`, `file`, `line`) shown left of the item's title.
     #[serde(default)]
     pub(super) left: Vec<String>,
     /// Shown right of the title.
@@ -211,7 +211,7 @@ pub(super) enum RawTypeRef {
 #[schemars(rename = "Field")]
 pub(super) struct RawField {
     /// The field's name, as written on items. Reserved: id, type, file, line, title, data,
-    /// fields, links, obsolete.
+    /// fields, links, obsolete. A field named key must be unique: it is the item's key.
     pub(super) name: String,
     /// Its field type.
     #[serde(rename = "type")]

@@ -70,7 +70,7 @@ pub struct CreateResult {
     /// What `check --strict` finds in the new item, such as a missing required word.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
-    /// The new item's key (its first unique field), when it has one.
+    /// The new item's key (its field `key`, else its first unique field), when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// Project-relative file, or `None` when the item was only rendered (no file given).

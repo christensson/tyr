@@ -118,7 +118,7 @@ links:
 #       sw_req:
 #         left: [key]            # left margin, first line
 #         right: [status]        # right edge, first line
-#         before: [id]           # a line above the text; besides fields: id, type, file, line
+#         before: [id]           # a line above the text; besides fields: key, id, type, file, line
 #         after: [priority]      # a line below the text
 #       "*": {left: [key]}
 "#;

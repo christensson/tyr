@@ -457,11 +457,26 @@ pub fn value_text(v: &serde_json::Value) -> String {
     }
 }
 
-/// Value of the first unique field an item has, used as its human-readable key.
+/// An item's human-readable key: its field `key` (always unique), else the first unique
+/// field it has.
 pub fn item_key(project: &Project, it: &Item) -> Option<String> {
-    let def = project.model.item_type(&it.item_type)?;
+    key_in(&project.model, it)
+}
+
+/// [`item_key`] by the model alone.
+pub fn key_in(model: &crate::model::Model, it: &Item) -> Option<String> {
+    let def = model.item_type(&it.item_type)?;
+    if let Some(v) = it.fields.get("key").filter(|_| def.field("key").is_some()) {
+        return Some(value_text(v));
+    }
     def.fields
         .iter()
         .filter(|f| f.unique)
         .find_map(|f| it.fields.get(&f.name).map(value_text))
+}
+
+/// The built-in property `key`: the item's key, else its short id. A key stands in for the
+/// id wherever an item is named, shown or selected.
+pub fn key_or_short(project: &Project, it: &Item) -> String {
+    item_key(project, it).unwrap_or_else(|| it.short_id().to_string())
 }

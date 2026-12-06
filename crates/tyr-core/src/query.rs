@@ -1,6 +1,7 @@
 //! CEL queries over items.
 //!
-//! Variables per item: `id`, `type`, `file`, `line`, `title`, `data`, `key`, `fields` (map),
+//! Variables per item: `id`, `type`, `file`, `line`, `title`, `data`, `key` (else the short
+//! id), `fields` (map),
 //! `links` (list of `{type, target}`), and every field name of the model as a top-level
 //! variable. Functions: `reaches(ref[, link])`, `reached_by(ref[, link])`, `related(ref)`,
 //! `links_to(link)`, `linked_from(link)`. `linked_from` also counts links that the other
@@ -18,7 +19,7 @@ use cel::extractors::Arguments;
 use cel::objects::{Key, Map};
 use cel::{Context, Env, ExecutionError, Program, Value};
 
-use crate::graph::{Graph, ItemRef, World, item_key};
+use crate::graph::{Graph, ItemRef, World, key_or_short};
 use crate::scan::Project;
 
 pub struct Query {
@@ -106,7 +107,7 @@ impl Query {
             ctx.add_variable_from_value("text", it.data.clone());
             ctx.add_variable_from_value("data", it.data.clone());
             ctx.add_variable_from_value("obsolete", it.obsolete);
-            ctx.add_variable_from_value("key", item_key(project, it).unwrap_or_default());
+            ctx.add_variable_from_value("key", key_or_short(project, it));
             let mut fields: HashMap<Key, Value> = HashMap::new();
             for (k, v) in &it.fields {
                 fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
@@ -678,6 +679,55 @@ mod tests {
             .into_iter()
             .map(|i| p.items[i].title.clone())
             .collect())
+    }
+
+    /// <tyr-item id="16d0c375-b002-4bac-ba5c-16429b3b0c69" type="unittest">
+    /// `key` is the field `key`, else the first unique field, else the short id; a field
+    /// called `key` must be unique.
+    /// <tyr-link type="verifies" target="3c7ee04c-2ee6-4c6e-836f-025198756b9c"/>
+    /// </tyr-item>
+    #[test]
+    fn key_stands_in_for_the_id() {
+        let (_d, p) = project();
+        let keys = |q: &str| {
+            let g = Arc::new(Graph::new(&p));
+            let all: Vec<usize> = (0..p.items.len()).collect();
+            Query::compile(q)
+                .unwrap()
+                .filter(&World::single(&p, &g), 0, &g, &all)
+                .unwrap()
+                .into_iter()
+                .map(|i| key_or_short(&p, &p.items[i]))
+                .collect::<Vec<_>>()
+        };
+        // Without a key, an item's key is its short id, in a query too.
+        assert_eq!(keys(r#"type == "sw""#), ["R-1", "33333333"]);
+        assert_eq!(keys(r#"key == "33333333""#), ["33333333"]);
+        assert_eq!(keys(r#"key.startsWith("R-")"#), ["R-1"]);
+
+        // The field `key` wins over an earlier unique field.
+        let d = tempfile::tempdir().unwrap();
+        let model = "items:\n  - name: a\n    fields:\n      - {name: code, type: string, unique: true}\n      - {name: key, type: string, unique: true}\n";
+        std::fs::write(d.path().join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(
+            d.path().join("r.md"),
+            "<tyr-item id=\"44444444-4444-4444-8444-444444444444\" type=\"a\" code=\"C-1\" key=\"K-1\">\nA\n</tyr-item>\n",
+        )
+        .unwrap();
+        let q = Project::scan(Model::discover(d.path()).unwrap());
+        assert_eq!(key_or_short(&q, &q.items[0]), "K-1");
+
+        // A field called `key` that is not unique is refused.
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            model.replace("key, type: string, unique: true", "key, type: string"),
+        )
+        .unwrap();
+        let e = Model::discover(d.path()).unwrap_err().to_string();
+        assert!(
+            e.contains("a field named 'key' is the item's key: add unique: true"),
+            "{e}"
+        );
     }
 
     /// <tyr-item id="38811b5b-20bd-4f02-bc92-0f4a30d6993e" type="unittest">

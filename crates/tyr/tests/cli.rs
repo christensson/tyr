@@ -2601,8 +2601,9 @@ fn create_many_from_a_file() {
 /// `list` answers with what was asked: `--select` gives columns and one row per item (null
 /// for a missing field), `--count` the number, `--group-by` counts per combination (also
 /// by type), `--limit` cuts the list and says how many matched, and an unknown name is
-/// refused.
+/// refused. `key` gives an item without a key its short id.
 /// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"/>
+/// <tyr-link type="verifies" target="3c7ee04c-2ee6-4c6e-836f-025198756b9c"/>
 /// </tyr-item>
 #[test]
 fn list_answers_sized_to_the_question() {
@@ -2711,6 +2712,16 @@ fn list_answers_sized_to_the_question() {
         tyr(p, &["list", "--limit", "2"])
             .stdout
             .contains(&format!("2 of {all} items"))
+    );
+
+    let r = tyr(
+        p,
+        &["list", "-q", r#"type == "note""#, "--select", "key,title"],
+    );
+    assert!(
+        r.stdout.contains("224333b9\tSensor filtering"),
+        "{}",
+        r.stdout
     );
 
     let r = tyr(p, &["list", "--select", "key,colour"]);
@@ -4768,7 +4779,7 @@ fn layouts_and_doc_tag() {
     assert_eq!(r.code, 2);
     assert!(
         r.stderr
-            .contains("layouts 'sw-spec': sw_req: left: 'nope' is not a field of 'sw_req' (nor one of id, type, file, line)"),
+            .contains("layouts 'sw-spec': sw_req: left: 'nope' is not a field of 'sw_req' (nor one of key, id, type, file, line)"),
         "{}",
         r.stderr
     );

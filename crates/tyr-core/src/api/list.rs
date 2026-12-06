@@ -351,7 +351,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                     .iter()
                     .map(|name| {
                         let v = match name.as_str() {
-                            "key" => s.key.clone().map(serde_json::Value::from),
+                            "key" => Some(s.key.clone().unwrap_or(s.short_id.clone()).into()),
                             "id" => Some(s.id.clone().into()),
                             "short_id" => Some(s.short_id.clone().into()),
                             "type" => Some(s.item_type.clone().into()),

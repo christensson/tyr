@@ -106,11 +106,17 @@ pub struct LaidItem {
 /// The values of `it` placed by its rules under the layout `choice`.
 pub fn lay_item(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
     let lay = model.item_layout(choice, &it.item_type);
-    let bare = |names: &[String]| names.iter().filter_map(|n| it.value(n)).collect::<Vec<_>>();
+    let value = |n: &str| match n {
+        "key" => Some(Value::from(
+            crate::graph::key_in(model, it).unwrap_or_else(|| it.short_id().to_string()),
+        )),
+        _ => it.value(n),
+    };
+    let bare = |names: &[String]| names.iter().filter_map(|n| value(n)).collect::<Vec<_>>();
     let named = |names: &[String]| {
         names
             .iter()
-            .filter_map(|n| Some((n.clone(), it.value(n)?)))
+            .filter_map(|n| Some((n.clone(), value(n)?)))
             .collect::<Vec<_>>()
     };
     let left = bare(&lay.left);

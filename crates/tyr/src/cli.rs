@@ -841,7 +841,7 @@ Example:
 
 const LIST_HELP: &str = "\
 Query language (CEL, https://cel.dev). Per item:
-  id, type, file, line, title, data, key   strings (line is an int)
+  id, type, file, line, title, data, key   strings (line is an int; key: else the short id)
   fields                                   map of all fields; every field is also a variable
   links                                    list of {type, target}
   obsolete                                 bool; using it also lists obsolete items

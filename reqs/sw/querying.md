@@ -112,3 +112,17 @@ Wherever an item is expected, tyr shall accept its full id, the value of a uniqu
 </tyr-item>
 ```
 
+```xml tyr
+<tyr-item id="3c7ee04c-2ee6-4c6e-836f-025198756b9c" type="sw-req" status="implemented">
+```
+
+### The item key
+
+An item's key shall be its field called `key`, else its first unique field; a field called `key` shall be refused unless it is unique, so that the field and the key never differ. Wherever items are queried, selected or laid out, the built-in property `key` shall give the item's key, else its short id, so that a key stands in for the id and every item has one.
+
+```xml tyr
+<tyr-field name="key">SW-REF-2</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
