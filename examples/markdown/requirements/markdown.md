@@ -401,3 +401,24 @@ An example item, shown but not read.
 <tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="07f8ca71-ea43-40a7-a05d-1b4e6039d026" type="md_req" status="approved">
+```
+
+### References
+
+A `<tyr-ref target="…"/>` tag shall show the item it names as a link: by key, as <tyr-ref target="6fe9a60e-077b-46be-8d55-9f412150b4b0">[MD-8](markdown.md#links)</tyr-ref> does for links, or by key and title, as in <tyr-ref target="2d9e7699-f027-4842-aed8-d612e1cdaf80" show="key-title">[MD-12: Tags in examples are not items](markdown.md#tags-in-examples-are-not-items)</tyr-ref>. A `<tyr-list>` shall show the items its references name as blocks:
+
+<tyr-list>
+
+- <tyr-ref target="f6ddef05-4947-4f84-a817-4c922c477d6c" show="key-title">[MD-1: Headings](markdown.md#headings)</tyr-ref>
+- <tyr-ref target="ebcd7343-038f-4e58-ba56-2eb4d6c04a81" show="key-title">[MD-2: Emphasis](markdown.md#emphasis)</tyr-ref>
+
+</tyr-list>
+
+```xml tyr
+<tyr-field name="key">MD-18</tyr-field>
+<tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
+</tyr-item>
+```

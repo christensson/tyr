@@ -45,6 +45,17 @@ tyr review                    # the links to review
 tyr review SW-BRK-1           # reviewed: record SYS-BRK-1 as it is now
 ```
 
+[`requirements/overview.md`](requirements/overview.md) holds no item: it refers to the
+requirements with `<tyr-ref>` tags, inline and in a `<tyr-list>`, and `SW-BRK-2` and the
+test in `src/lib.rs` refer to the item they follow the same way. tyr writes their text, a
+link in Markdown and plain text in code; change a referred item's title and `tyr check`
+reports the reference as stale until `tyr check --fix` rewrites it:
+
+```sh
+tyr doc                       # overview.md listed with its references and its list
+tyr stats                     # the references counted
+```
+
 Item texts are ordinary Markdown: `SW-BRK-1` holds a table and `SYS-BRK-2` a list, which
 `tyr tui` renders (`v` shows the text as written). [`../markdown`](../markdown) is a
 specification of how tyr shows Markdown, each requirement written in the syntax it

@@ -15,7 +15,8 @@ fn check_and_stats_on_example() {
     let r = tyr(d.path(), &["check"]);
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
     assert!(
-        r.stdout.contains("ok: 8 items, 10 links in 6 files"),
+        r.stdout
+            .contains("ok: 8 items, 10 links, 8 references in 7 files"),
         "{}",
         r.stdout
     );
@@ -789,7 +790,7 @@ fn stats_load_time() {
         line.starts_with("Load time ") && line.contains(" ms: model "),
         "{text}"
     );
-    assert!(line.contains("(6 files, "), "{line}");
+    assert!(line.contains("(7 files, "), "{line}");
 }
 
 /// <tyr-item id="9ec73485-99ed-469d-9279-b2e216fffadf" type="integrationtest">
@@ -2927,9 +2928,9 @@ fn examples_check_clean() {
     // The Markdown specification: one requirement per feature, each refining MD-0.
     let md = root.join("markdown");
     let j = tyr(&md, &["list", "--format", "json"]).json();
-    assert_eq!(j["items"].as_array().unwrap().len(), 18);
+    assert_eq!(j["items"].as_array().unwrap().len(), 19);
     let r = tyr(&md, &["trace", "MD-0", "--down"]);
-    assert_eq!(r.stdout.matches("refines ←").count(), 17, "{}", r.stdout);
+    assert_eq!(r.stdout.matches("refines ←").count(), 18, "{}", r.stdout);
 }
 
 /// <tyr-item id="e6e1ab1e-94fb-45a2-9c3e-3dce418b8edb" type="integrationtest">
@@ -3331,7 +3332,7 @@ fn obsolete_hidden_by_default() {
     );
 
     let r = tyr(p, &["trace", "SYS-BRK-2", "--down"]);
-    assert!(!r.stdout.contains("SW-BRK-2"), "{}", r.stdout);
+    assert!(!r.stdout.contains("SW-BRK-2 53f01fb8"), "{}", r.stdout);
     let r = tyr(p, &["trace", "SYS-BRK-2", "--down", "--obsolete"]);
     assert!(
         r.stdout
@@ -3845,7 +3846,8 @@ fn links_into_another_project() {
     assert!(
         r.stdout
             .contains("tyr-model.yaml:1:1: warning[external-unavailable]")
-            && r.stdout.contains("3 links into it were not checked"),
+            && r.stdout
+                .contains("3 links and 1 reference into it were not checked"),
         "{}",
         r.stdout
     );
@@ -4314,43 +4316,46 @@ fn doc_command() {
     };
     assert_eq!(
         ok(&["doc"]),
-        "requirements/software/brake-sw.md  3 items\n\
+        "requirements/overview.md           0 items, 6 references, 1 list\n\
+         requirements/software/brake-sw.md  3 items, 1 reference\n\
          requirements/system/brake.md       2 items\n\
-         src/lib.rs                         1 item\n\
+         src/lib.rs                         1 item, 1 reference\n\
          tests/test_latency.cpp             1 item\n\
          tests/test_light.py                1 item\n\
          \n\
-         8 items in 5 documents\n"
+         8 items in 6 documents\n"
     );
     assert_eq!(
         ok(&["doc", "--tree"]),
         "./\n\
          ├─ requirements/\n\
          │  ├─ software/\n\
-         │  │  └─ brake-sw.md    3 items\n\
-         │  └─ system/\n\
-         │     └─ brake.md       2 items\n\
+         │  │  └─ brake-sw.md    3 items, 1 reference\n\
+         │  ├─ system/\n\
+         │  │  └─ brake.md       2 items\n\
+         │  └─ overview.md       0 items, 6 references, 1 list\n\
          ├─ src/\n\
-         │  └─ lib.rs            1 item\n\
+         │  └─ lib.rs            1 item, 1 reference\n\
          └─ tests/\n   \
          ├─ test_latency.cpp  1 item\n   \
          └─ test_light.py     1 item\n\
          \n\
-         8 items in 5 documents\n"
+         8 items in 6 documents\n"
     );
     assert_eq!(
         ok(&["doc", "requirements", "--tree"]),
         "requirements/\n\
          ├─ software/\n\
-         │  └─ brake-sw.md  3 items\n\
-         └─ system/\n   \
-         └─ brake.md     2 items\n\
+         │  └─ brake-sw.md  3 items, 1 reference\n\
+         ├─ system/\n\
+         │  └─ brake.md     2 items\n\
+         └─ overview.md     0 items, 6 references, 1 list\n\
          \n\
-         5 items in 2 documents\n"
+         5 items in 3 documents\n"
     );
     let list = ok(&["doc", "requirements"]);
     assert!(
-        list.ends_with("5 items in 2 documents\n") && !list.contains("src/"),
+        list.ends_with("5 items in 3 documents\n") && !list.contains("src/"),
         "{list}"
     );
 
@@ -4377,7 +4382,8 @@ fn doc_command() {
         serde_json::json!({
             "scope": "requirements/",
             "documents": [
-                {"file": "requirements/software/brake-sw.md", "items": 3, "obsolete": 0},
+                {"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 6, "lists": 1},
+                {"file": "requirements/software/brake-sw.md", "items": 3, "obsolete": 0, "refs": 1},
                 {"file": "requirements/system/brake.md", "items": 2, "obsolete": 0}
             ],
             "items": 5
@@ -4400,7 +4406,7 @@ fn doc_command() {
     // The documents holding items: each once, in path order; an external one marked.
     assert_eq!(
         ok(&["doc", "--containing", "SW-BRK-1"]),
-        "requirements/software/brake-sw.md  3 items\n\n3 items in 1 document\n"
+        "requirements/software/brake-sw.md  3 items, 1 reference\n\n3 items in 1 document\n"
     );
     let many = ok(&[
         "doc",
@@ -4415,7 +4421,7 @@ fn doc_command() {
     ]);
     assert_eq!(
         many,
-        "requirements/software/brake-sw.md  3 items\n\
+        "requirements/software/brake-sw.md  3 items, 1 reference\n\
          requirements/system/brake.md       2 items\n\
          requirements/customer.md           3 items  in project tyr/brake-customer-reqs\n\
          \n\
@@ -4470,7 +4476,8 @@ fn doc_command() {
     let r = tyr(p, &["obsolete", "SW-BRK-2"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(
-        ok(&["doc"]).contains("requirements/software/brake-sw.md  3 items (1 obsolete)\n"),
+        ok(&["doc"])
+            .contains("requirements/software/brake-sw.md  3 items (1 obsolete), 1 reference\n"),
         "{}",
         ok(&["doc"])
     );
@@ -5627,7 +5634,7 @@ fn write_file(dir: &std::path::Path, rel: &str, text: &str) {
 fn references_are_checked_and_fixed() {
     let d = example();
     let p = d.path();
-    let f = "requirements/overview.md";
+    let f = "requirements/notes.md";
     write_file(
         p,
         f,
@@ -5642,13 +5649,13 @@ fn references_are_checked_and_fixed() {
     let r = tyr(p, &["check"]);
     assert_eq!(r.code, 1, "{}", r.stdout);
     for want in [
-        "overview.md:3:21: warning[stale-ref]: reference names SYS-BRK-1 by key; `tyr check --fix` writes its id",
+        "notes.md:3:21: warning[stale-ref]: reference names SYS-BRK-1 by key; `tyr check --fix` writes its id",
         "warning[stale-ref]: reference names SYS-BRK-2 by short id",
         "warning[stale-ref]: reference to a40ea637 has no text",
         "warning[stale-ref]: reference names tyr/brake-customer-reqs:CUS-BRK-1 by key",
-        "overview.md:5:7: error[dangling-ref]: reference to nope, which does not exist",
-        "overview.md:8:1: warning[misplaced-ref]: <tyr-ref> in an ```xml tyr block",
-        "10 links, 6 references in",
+        "notes.md:5:7: error[dangling-ref]: reference to nope, which does not exist",
+        "notes.md:8:1: warning[misplaced-ref]: <tyr-ref> in an ```xml tyr block",
+        "10 links, 14 references in",
     ] {
         assert!(r.stdout.contains(want), "{want}\n{}", r.stdout);
     }
@@ -5656,7 +5663,7 @@ fn references_are_checked_and_fixed() {
     let r = tyr(p, &["check", "--fix"]);
     assert!(
         r.stdout
-            .contains("requirements/overview.md: rewrote 5 references"),
+            .contains("requirements/notes.md: rewrote 5 references"),
         "{}",
         r.stdout
     );
@@ -5709,21 +5716,21 @@ fn documents_with_references_and_fingerprints() {
     let p = d.path();
     write_file(
         p,
-        "requirements/overview.md",
+        "requirements/notes.md",
         "# Overview\n\n<tyr-list>\n\n- <tyr-ref target=\"SYS-BRK-1\"/>\n- <tyr-ref target=\"SYS-BRK-2\"/>\n\n</tyr-list>\n",
     );
     let r = tyr(p, &["doc"]);
     assert!(
         r.stdout
-            .contains("requirements/overview.md           0 items, 2 references, 1 list\n"),
+            .contains("requirements/notes.md              0 items, 2 references, 1 list\n"),
         "{}",
         r.stdout
     );
-    assert!(r.stdout.contains("8 items in 6 documents"), "{}", r.stdout);
+    assert!(r.stdout.contains("8 items in 7 documents"), "{}", r.stdout);
     let j = tyr(p, &["doc", "--format", "json"]).json();
     assert_eq!(
         j["documents"][0],
-        json!({"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 2, "lists": 1})
+        json!({"file": "requirements/notes.md", "items": 0, "obsolete": 0, "refs": 2, "lists": 1})
     );
 
     // A reference at the start of SYS-BRK-2's heading, whose text then changes: the links
@@ -5812,7 +5819,7 @@ fn documents_with_references_and_fingerprints() {
         p,
         &[
             "doc",
-            "requirements/overview.md",
+            "requirements/notes.md",
             "--add",
             "Also <tyr-ref target=\"SW-BRK-1\"/>.",
         ],
@@ -5830,10 +5837,12 @@ fn documents_with_references_and_fingerprints() {
 fn reference_counts_in_stats() {
     let d = example();
     let p = d.path();
-    let r = tyr(p, &["stats"]);
+    // The customer's project has no reference.
+    let customer = d.top().join("brake-customer-reqs");
+    let r = tyr(&customer, &["stats"]);
     assert!(!r.stdout.contains("References"), "{}", r.stdout);
     assert!(
-        tyr(p, &["stats", "--format", "json"])
+        tyr(&customer, &["stats", "--format", "json"])
             .json()
             .get("refs")
             .is_none()
@@ -5841,7 +5850,7 @@ fn reference_counts_in_stats() {
 
     write_file(
         p,
-        "requirements/overview.md",
+        "requirements/notes.md",
         "# Overview\n\n<tyr-list>\n\n- <tyr-ref target=\"SYS-BRK-1\"/>\n- <tyr-ref target=\"nope\"/>\n\n</tyr-list>\n",
     );
     let sys = read(p, "requirements/system/brake.md").replacen(
@@ -5853,7 +5862,7 @@ fn reference_counts_in_stats() {
     let r = tyr(p, &["stats", "--no-uncovered"]);
     assert!(
         r.stdout.contains(
-            "References 3 (1 stale, 1 dangling), to 1 item\n  in items                    1\n  outside items               2\n  lists                       1\n  documents without items     1\n"
+            "References 11 (1 stale, 1 dangling), to 6 items\n  in items                    3\n  outside items               8\n  lists                       2\n  documents without items     2\n"
         ),
         "{}",
         r.stdout
@@ -5861,8 +5870,8 @@ fn reference_counts_in_stats() {
     let j = tyr(p, &["stats", "--format", "json"]).json();
     assert_eq!(
         j["refs"],
-        json!({"total": 3, "in_items": 1, "outside_items": 2, "stale": 1, "dangling": 1,
-               "items_referred_to": 1, "lists": 1, "documents_without_items": 1})
+        json!({"total": 11, "in_items": 3, "outside_items": 8, "stale": 1, "dangling": 1,
+               "items_referred_to": 6, "lists": 2, "documents_without_items": 2})
     );
     let j = tyr(p, &["stats", "requirements/system", "--format", "json"]).json();
     assert_eq!(j["refs"]["total"], 1);

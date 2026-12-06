@@ -38,7 +38,7 @@ within 10 ms[^budget].
 ### Brake light output
 
 While the actuator command is active, the brake software shall drive the brake light
-output high.
+output high, as <tyr-ref target="90d90628-8b5a-426d-8caf-9f707e50f4ff">[SYS-BRK-2](../system/brake.md#brake-light)</tyr-ref> requires.
 
 ```xml tyr
 <tyr-field name="key">SW-BRK-2</tyr-field>

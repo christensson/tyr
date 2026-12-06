@@ -972,14 +972,14 @@ fn multiple_fields_over_mcp() {
 fn references_over_mcp() {
     let d = example();
     std::fs::write(
-        d.path().join("requirements/overview.md"),
+        d.path().join("requirements/notes.md"),
         "# Overview\n\nSee <tyr-ref target=\"SYS-BRK-1\"/>.\n",
     )
     .unwrap();
     let mut c = Client::start(d.path(), false);
     let r = c.call("tyr_check", json!({}));
     let s = &r["structuredContent"];
-    assert_eq!(s["refs"], 1, "{r}");
+    assert_eq!(s["refs"], 9, "{r}");
     let stale = s["diagnostics"]
         .as_array()
         .unwrap()
@@ -996,13 +996,13 @@ fn references_over_mcp() {
     let r = c.call("tyr_assign_ids", json!({}));
     assert_eq!(
         r["structuredContent"]["fixed"][0],
-        json!({"file": "requirements/overview.md", "refs": 1}),
+        json!({"file": "requirements/notes.md", "refs": 1}),
         "{r}"
     );
     let r = c.call("tyr_doc", json!({}));
     assert_eq!(
         r["structuredContent"]["documents"][0],
-        json!({"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 1}),
+        json!({"file": "requirements/notes.md", "items": 0, "obsolete": 0, "refs": 1}),
         "{r}"
     );
 }
