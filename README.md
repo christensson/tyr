@@ -592,6 +592,7 @@ entry starts with the command's summary from the help.
 | `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM]] [--move HEADING [--before\|--after ITEM\|HEADING] [--to FILE]] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every document below it (a file with items, [references, lists](#references-in-text) or a `<tyr-doc>` tag), with how many items each holds (obsolete ones named), its references and lists, and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them, without headings and prose (a last line names `--outline`). `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--move HEADING` moves a section (the heading up to the next heading of the same or a higher level, with its items) `--before`/`--after` an item or heading, in this file or in `--to FILE` (created if missing, the section at its end without `--before`/`--after`); the items keep their ids and fingerprints. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete] [--tui]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. `--tui` opens the terminal UI on the item, the upstream or downstream list selected with `--up` or `--down` (not with `--depth` or `--link`). |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. See [Terminal UI](#terminal-ui). |
+| `tyr webui [ITEM] [--port N] [--host ADDR] [--allowed-host HOST]… [--no-open] [--readonly] [--write-externals] [--mcp [--mcp-readonly\|--mcp-files]]` | Open the web UI: browse, review and edit in your browser. Serves the project on 127.0.0.1 and opens the browser logged in, on ITEM when given; `--no-open` prints the address instead. `--mcp` also serves MCP over HTTP at `/mcp` with its own token. See [Web UI](#web-ui). |
 
 **Check**
 
@@ -641,7 +642,7 @@ new item's missing incoming link is left out: the item that links to it may come
 |---|---|
 | `tyr model [--schema\|--raw]` | Print the model as tyr understands it, with `--schema` the JSON Schema of `tyr-model.yaml`, or with `--raw` the file as written. `--replace OLD --with NEW`, `--from FILE\|-` (a JSON list of such replacements) or `--content TEXT\|-` change the file, written only when the result is a valid model (`--check` validates without writing). |
 | `tyr schema [OPERATION]` | Print the JSON Schemas of tyr's operations: what `--format json`, the MCP tools and other frontends exchange. |
-| `tyr mcp [--readonly \| [--write-externals] [--files]]` | Serve tyr's commands as MCP tools on stdin/stdout. See [MCP server](#mcp-server). |
+| `tyr mcp [--readonly \| [--write-externals] [--files]] [--port N [--host ADDR] [--allowed-host HOST]… [--token TOKEN]]` | Serve tyr's commands as MCP tools on stdin/stdout. With `--port`, MCP over HTTP at `/mcp` behind a bearer token. See [MCP server](#mcp-server). |
 | `tyr guide` | Print the guide for AI assistants working with tyr. |
 
 **Paths.** `list`, `show`, `doc`, `info`, `coverage`, `check`, `review`, `tui`, `log`, `diff` and `impact` take PATHs: files or directories relative
@@ -1096,6 +1097,40 @@ claude mcp add tyr-ro -- tyr -C /path/to/project mcp --readonly
 claude mcp add tyr -- tyr -C /path/to/product mcp --write-externals   # and its libraries
 claude mcp add tyr -- tyr -C /path/to/project mcp --files             # edit files, tyr checks
 ```
+
+**MCP over HTTP.** `tyr mcp --port N` serves the same tools over Streamable HTTP at
+`http://127.0.0.1:N/mcp` (`--port 0` takes a free port), with every flag above, for an
+assistant the client does not start itself. Clients send a bearer token: `--token`, else
+`$TYR_MCP_TOKEN`, else one tyr keeps per project in your runtime directory, so a client's
+setting survives restarts. It prints a ready line:
+
+```sh
+claude mcp add --transport http tyr http://127.0.0.1:7979/mcp --header "Authorization: Bearer …"
+```
+
+It listens on loopback only, unless `--host ADDR` and `--allowed-host HOST` name another
+address and the name clients use. `tyr webui --mcp` serves the same endpoint beside the
+web UI, so you watch and review what the agent writes as it writes it; `--mcp-readonly`
+keeps the agent to reading while you edit, `--mcp-files` gives it file mode.
+
+## Web UI
+
+`tyr webui` serves the project on `127.0.0.1` and opens your browser on it, logged in by a
+one-time address it prints (`--no-open` only prints it). It shows the project as the
+[Terminal UI](#terminal-ui) does, with the same perspectives, words and checks, and changes
+made by an assistant, the command line or an editor appear as they happen, marked with who
+made them. A second `tyr webui` for the same project opens the running server.
+
+- The browser app is built into tyr. A tyr built from source without it serves a page
+  saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and
+  `wasm-bindgen-cli` of the version in `crates/tyr-web/Cargo.lock`), then build tyr again.
+- It listens on loopback only, unless `--host ADDR` and `--allowed-host HOST` say otherwise;
+  pages of other sites cannot use it, and every write goes through tyr's operations, with
+  the [write lock and hashes](#editing-behaviour) that keep writers from overwriting each
+  other.
+- `--port N`, or `webui.port` in [tyr-config.yml](#your-configuration-tyr-configyml), fixes
+  the port; `webui.browser` names the browser.
+- `--readonly` changes no file; `--write-externals` lets it change the external projects.
 
 ## Your configuration: `tyr-config.yml`
 

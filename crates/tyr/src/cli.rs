@@ -39,7 +39,10 @@ Tab completion: add `source <(tyr completions bash)` to ~/.bashrc
 /// lists them this way, and the README's Commands section follows it (a test checks both).
 pub const GROUPS: &[(&str, &[&str])] = &[
     ("Start", &["init", "config", "completions", "help"]),
-    ("Find and read", &["list", "show", "doc", "trace", "tui"]),
+    (
+        "Find and read",
+        &["list", "show", "doc", "trace", "tui", "webui"],
+    ),
     ("Check", &["check", "coverage"]),
     (
         "Change",
@@ -468,8 +471,18 @@ pub enum Command {
 
     /// Serve tyr's commands as MCP tools on stdin/stdout.
     ///
-    /// For AI assistants. With --readonly only the read tools are offered.
+    /// For AI assistants. With --readonly only the read tools are offered. With --port, MCP
+    /// over HTTP (Streamable HTTP) at http://127.0.0.1:N/mcp, behind a bearer token; it
+    /// prints the address and a ready `claude mcp add` line.
     Mcp(McpCli),
+
+    /// Open the web UI: browse, review and edit in your browser.
+    ///
+    /// Serves the project on 127.0.0.1 and opens your browser, logged in with a one-time
+    /// address. Changes made by assistants, the command line or an editor show up live. A
+    /// second `tyr webui` for the same project opens the running one. With --mcp it also
+    /// serves MCP over HTTP at /mcp, for an assistant working beside you.
+    Webui(WebuiCli),
 
     /// Print the guide for AI assistants working with tyr.
     ///
@@ -1016,6 +1029,56 @@ pub struct McpCli {
     /// writes) and tyr_check. The write tools stay.
     #[arg(long, conflicts_with = "readonly")]
     pub files: bool,
+    /// Serve on this TCP port instead of standard input and output: MCP over Streamable
+    /// HTTP at /mcp (0 takes a free port).
+    #[arg(long, value_name = "N")]
+    pub port: Option<u16>,
+    /// The address to listen on (default 127.0.0.1); another than loopback needs
+    /// --allowed-host.
+    #[arg(long, value_name = "ADDR", requires = "port")]
+    pub host: Option<std::net::IpAddr>,
+    /// A host name clients use to reach the server, besides loopback's (repeatable).
+    #[arg(long, value_name = "HOST", requires = "port")]
+    pub allowed_host: Vec<String>,
+    /// The bearer token clients must send (default: $TYR_MCP_TOKEN, else one kept per
+    /// project in your runtime directory, so client settings survive restarts).
+    #[arg(long, value_name = "TOKEN", requires = "port")]
+    pub token: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct WebuiCli {
+    /// Open the browser on this item (id, unique id prefix, or unique field value).
+    #[arg(value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+    pub item: Option<String>,
+    /// The port to serve on (default: webui.port in tyr-config.yml, else a free one).
+    #[arg(long, value_name = "N")]
+    pub port: Option<u16>,
+    /// The address to listen on (default 127.0.0.1); another than loopback needs
+    /// --allowed-host.
+    #[arg(long, value_name = "ADDR")]
+    pub host: Option<std::net::IpAddr>,
+    /// A host name the browser uses to reach the server, besides loopback's (repeatable).
+    #[arg(long, value_name = "HOST")]
+    pub allowed_host: Vec<String>,
+    /// Print the address instead of opening the browser.
+    #[arg(long)]
+    pub no_open: bool,
+    /// Browse and review without changing any file.
+    #[arg(long, conflicts_with = "write_externals")]
+    pub readonly: bool,
+    /// Let the web UI change the external projects too.
+    #[arg(long)]
+    pub write_externals: bool,
+    /// Also serve MCP over HTTP at /mcp, with a token of its own.
+    #[arg(long)]
+    pub mcp: bool,
+    /// The MCP endpoint offers only the read tools, while you edit in the browser.
+    #[arg(long, requires = "mcp")]
+    pub mcp_readonly: bool,
+    /// The MCP endpoint in file mode (see `tyr mcp --files`).
+    #[arg(long, requires = "mcp", conflicts_with = "mcp_readonly")]
+    pub mcp_files: bool,
 }
 
 #[derive(Args, Debug)]

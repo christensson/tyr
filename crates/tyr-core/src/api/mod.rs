@@ -28,6 +28,7 @@ pub mod reference;
 pub mod review;
 pub mod scope;
 pub mod set;
+pub mod wire;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -244,6 +245,7 @@ fn load_externals(model: &Model, locations: &Locations) -> Result<Vec<External>>
 
 /// An open project: the current [`Snapshot`], the access granted, and the directory that
 /// relative paths in arguments are resolved against.
+#[derive(Clone)]
 pub struct Workspace {
     start: PathBuf,
     cwd: PathBuf,

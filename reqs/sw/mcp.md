@@ -112,3 +112,18 @@ With `--files`, `tyr mcp` shall tell the assistant in its instructions to edit t
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="6081e63c-c3ef-40d4-a435-26414bd6395e" type="sw-req" status="implemented">
+```
+
+### MCP over HTTP
+
+`tyr mcp --port N` shall serve the same tools over MCP Streamable HTTP at `/mcp`, with every flag of the stdio server, behind a bearer token from `--token`, `TYR_MCP_TOKEN` or one kept per project in the user's runtime directory, with the server's security, and print the address and a ready `claude mcp add` line; `tyr webui --mcp` shall mount the same endpoint with access of its own (`--mcp-readonly`, `--mcp-files`), and its writes shall reach the web UI as the agent's.
+
+```xml tyr
+<tyr-field name="key">SW-MCP-9</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+<tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```

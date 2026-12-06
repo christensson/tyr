@@ -1,0 +1,524 @@
+//! tyr's server (ADR 0020): the hub of workspaces, the HTTP API that runs any registry
+//! operation, live events on a WebSocket, the file watcher, the embedded browser app, and
+//! a place to mount the MCP endpoint. It knows nothing of the UI.
+//!
+//! Security, local: it binds to loopback, checks `Host` exactly, requires a same-origin
+//! `Origin` (or `Sec-Fetch-Site: same-origin`) and a JSON body on every write a browser
+//! sends, and lets a browser in only with a one-time code exchanged for a session cookie;
+//! API clients send a bearer token. [`Authenticator`] is the seam for a multi-user
+//! service.
+
+pub mod auth;
+pub mod hub;
+mod watch;
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path as UrlPath, Query, State};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use tyr_core::api::wire::{ErrorBody, Event, Hello, OpAnswer, Source};
+use tyr_core::resolver::Locations;
+
+pub use auth::{Authenticator, LocalSession, Principal};
+pub use axum;
+pub use hub::Hub;
+
+mod assets {
+    include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+}
+
+/// The id of the embedded browser app's build; empty when there is none.
+pub fn build_id() -> &'static str {
+    assets::BUILD
+}
+
+/// Whether the browser app is embedded (built with `cargo xtask web`).
+pub fn has_web() -> bool {
+    !assets::ASSETS.is_empty()
+}
+
+/// What to serve, and where.
+pub struct Options {
+    pub dir: PathBuf,
+    pub readonly: bool,
+    pub write_externals: bool,
+    pub locations: Locations,
+    /// The address to bind; loopback unless told otherwise.
+    pub host: IpAddr,
+    /// 0: any free port.
+    pub port: u16,
+    /// Host names besides loopback's that requests may carry (`--allowed-host`), needed
+    /// for a host that is not loopback.
+    pub allowed_hosts: Vec<String>,
+    /// Serve the browser app and its API; off for `tyr mcp --port`.
+    pub web: bool,
+}
+
+impl Options {
+    pub fn new(dir: PathBuf) -> Options {
+        Options {
+            dir,
+            readonly: false,
+            write_externals: false,
+            locations: Locations::default(),
+            host: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            port: 0,
+            allowed_hosts: Vec::new(),
+            web: true,
+        }
+    }
+}
+
+/// A server bound to its port, ready to run.
+pub struct Server {
+    pub hub: Arc<Hub>,
+    pub auth: Arc<LocalSession>,
+    pub addr: SocketAddr,
+    listener: tokio::net::TcpListener,
+    router: Router,
+}
+
+/// Shared by every request.
+#[derive(Clone)]
+struct App {
+    hub: Arc<Hub>,
+    auth: Arc<LocalSession>,
+    hosts: Arc<Vec<String>>,
+    port: u16,
+    mcp_url: Option<String>,
+}
+
+impl Server {
+    /// Open the projects and bind the port. `mcp`, when given, is mounted at `/mcp`
+    /// behind its own bearer token (`mcp_token`).
+    pub async fn bind(opts: Options, mcp: Option<(Router, String)>) -> Result<Server, String> {
+        if !opts.host.is_loopback() && opts.allowed_hosts.is_empty() {
+            return Err(format!(
+                "{} is not a loopback address: name the host clients will use with --allowed-host",
+                opts.host
+            ));
+        }
+        let dir = opts.dir.clone();
+        let (readonly, write_externals, locations) =
+            (opts.readonly, opts.write_externals, opts.locations.clone());
+        let hub = tokio::task::spawn_blocking(move || {
+            Hub::open(&dir, readonly, write_externals, locations)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.message)?;
+        let hub = Arc::new(hub);
+        {
+            let h = hub.clone();
+            let _ = tokio::task::spawn_blocking(move || h.settle()).await;
+        }
+        let listener = tokio::net::TcpListener::bind(SocketAddr::new(opts.host, opts.port))
+            .await
+            .map_err(|e| format!("cannot listen on {}:{}: {e}", opts.host, opts.port))?;
+        let addr = listener.local_addr().map_err(|e| e.to_string())?;
+        let port = addr.port();
+        let mut hosts = vec![
+            format!("127.0.0.1:{port}"),
+            format!("localhost:{port}"),
+            format!("[::1]:{port}"),
+        ];
+        for h in &opts.allowed_hosts {
+            hosts.push(if h.contains(':') && !h.ends_with(']') {
+                h.clone()
+            } else {
+                format!("{h}:{port}")
+            });
+        }
+        let auth = Arc::new(LocalSession::new(port));
+        let mcp_url = mcp.as_ref().map(|_| format!("http://127.0.0.1:{port}/mcp"));
+        let app = App {
+            hub: hub.clone(),
+            auth: auth.clone(),
+            hosts: Arc::new(hosts),
+            port,
+            mcp_url,
+        };
+        let mut router = Router::new();
+        if opts.web {
+            router = router
+                .route("/auth", get(auth_code))
+                .route("/api/v1/hello", get(hello))
+                .route("/api/v1/codes", post(new_code))
+                .route("/api/v1/projects/{project}/ops/{name}", post(run_op))
+                .route("/api/v1/events", get(events))
+                .fallback(get(asset));
+        }
+        if let Some((mcp, token)) = mcp {
+            let token = Arc::new(token);
+            router = router.nest_service(
+                "/mcp",
+                mcp.layer(middleware::from_fn(
+                    move |req: Request<Body>, next: Next| {
+                        let token = token.clone();
+                        async move { mcp_guard(&token, req, next).await }
+                    },
+                )),
+            );
+        }
+        let router = router
+            .layer(middleware::from_fn_with_state(app.clone(), guard))
+            .with_state(app);
+        Ok(Server {
+            hub,
+            auth,
+            addr,
+            listener,
+            router,
+        })
+    }
+
+    /// The address a browser opens: with a one-time code that logs it in.
+    pub fn login_url(&self, path: &str) -> String {
+        format!(
+            "http://127.0.0.1:{}/auth?code={}&next={}",
+            self.addr.port(),
+            self.auth.new_code(),
+            path
+        )
+    }
+
+    /// Serve until Ctrl+C. Watches the projects' files meanwhile.
+    pub async fn run(self) -> Result<(), String> {
+        watch::start(self.hub.clone());
+        axum::serve(self.listener, self.router)
+            .with_graceful_shutdown(async {
+                let _ = tokio::signal::ctrl_c().await;
+            })
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// A handle to tell the hub that a write happened elsewhere in this process (through
+    /// MCP), so that it rescans at once.
+    pub fn notifier(&self) -> Notifier {
+        Notifier {
+            hub: self.hub.clone(),
+            handle: tokio::runtime::Handle::current(),
+        }
+    }
+}
+
+/// Tells the hub of a write through MCP; usable from any thread.
+#[derive(Clone)]
+pub struct Notifier {
+    hub: Arc<Hub>,
+    handle: tokio::runtime::Handle,
+}
+
+impl Notifier {
+    pub fn written(&self) {
+        let hub = self.hub.clone();
+        self.handle
+            .spawn(async move { hub.rescan(Source::Mcp).await });
+    }
+}
+
+fn plain(status: StatusCode, msg: &str) -> Response {
+    (status, msg.to_string()).into_response()
+}
+
+/// Every request: an exact `Host`; for the API, a session or a token; for a write sent with
+/// a session cookie, proof that the page sending it is ours.
+async fn guard(State(app): State<App>, req: Request<Body>, next: Next) -> Response {
+    let headers = req.headers();
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
+    if !app.hosts.iter().any(|h| h == host) {
+        return plain(StatusCode::MISDIRECTED_REQUEST, "unknown host");
+    }
+    let path = req.uri().path();
+    if path.starts_with("/mcp") {
+        return next.run(req).await;
+    }
+    if path.starts_with("/api/") {
+        let bearer = auth::bearer(headers);
+        let principal = match &bearer {
+            Some(t) => app.auth.by_token(t),
+            None => app.auth.by_cookie(headers),
+        };
+        if principal.is_none() {
+            return plain(
+                StatusCode::UNAUTHORIZED,
+                "not logged in: open the address `tyr webui` printed",
+            );
+        }
+        let browser = bearer.is_none();
+        let upgrade = headers.contains_key(header::UPGRADE);
+        if browser && (req.method() != Method::GET || upgrade) && !same_origin(headers, host) {
+            return plain(StatusCode::FORBIDDEN, "cross-origin request refused");
+        }
+        if req.method() == Method::POST
+            && path.contains("/ops/")
+            && !headers
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.starts_with("application/json"))
+        {
+            return plain(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "send the arguments as application/json",
+            );
+        }
+    }
+    next.run(req).await
+}
+
+/// The request comes from a page of this server.
+fn same_origin(headers: &HeaderMap, host: &str) -> bool {
+    match headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()) {
+        Some(origin) => origin == format!("http://{host}"),
+        None => headers
+            .get("sec-fetch-site")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v == "same-origin"),
+    }
+}
+
+async fn mcp_guard(token: &str, req: Request<Body>, next: Next) -> Response {
+    if auth::bearer(req.headers()).as_deref() != Some(token) {
+        return plain(
+            StatusCode::UNAUTHORIZED,
+            "send the token `tyr mcp` printed as Authorization: Bearer TOKEN",
+        );
+    }
+    // A browser page of another site must not reach the agent's tools.
+    if let Some(origin) = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|o| o.to_str().ok())
+    {
+        let host = req
+            .headers()
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("");
+        if origin != format!("http://{host}") {
+            return plain(StatusCode::FORBIDDEN, "cross-origin request refused");
+        }
+    }
+    next.run(req).await
+}
+
+#[derive(serde::Deserialize)]
+struct CodeQuery {
+    code: String,
+    #[serde(default)]
+    next: Option<String>,
+}
+
+/// `/auth?code=…`: a one-time code for a session cookie, then on to the page.
+async fn auth_code(State(app): State<App>, Query(q): Query<CodeQuery>) -> Response {
+    let Some(session) = app.auth.redeem(&q.code) else {
+        return plain(
+            StatusCode::UNAUTHORIZED,
+            "this login address was used already or is unknown: run `tyr webui` again for a new one",
+        );
+    };
+    // Only a path of this server: never send the browser elsewhere.
+    let next = q
+        .next
+        .filter(|n| n.starts_with('/') && !n.starts_with("//"))
+        .unwrap_or_else(|| "/".into());
+    let mut r = Redirect::to(&next).into_response();
+    let cookie = format!(
+        "{}={session}; HttpOnly; SameSite=Strict; Path=/",
+        app.auth.cookie_name()
+    );
+    if let Ok(v) = HeaderValue::from_str(&cookie) {
+        r.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    r
+}
+
+/// `POST /api/v1/codes` (bearer only): a fresh login code, for a second `tyr webui` that
+/// opens the running server.
+async fn new_code(State(app): State<App>, headers: HeaderMap) -> Response {
+    if auth::bearer(&headers).is_none() {
+        return plain(StatusCode::FORBIDDEN, "a token is needed");
+    }
+    axum::Json(serde_json::json!({"code": app.auth.new_code(), "port": app.port})).into_response()
+}
+
+fn hello_of(app: &App) -> Hello {
+    Hello {
+        instance: app.hub.instance.clone(),
+        build: build_id().to_string(),
+        projects: app.hub.projects.iter().map(|p| p.served()).collect(),
+        user: "you".into(),
+        mcp: app.mcp_url.clone(),
+    }
+}
+
+async fn hello(State(app): State<App>) -> Response {
+    axum::Json(hello_of(&app)).into_response()
+}
+
+/// The HTTP status of an error kind (the table in `docs/architecture.md`).
+pub fn status_of(kind: tyr_core::ErrorKind) -> StatusCode {
+    use tyr_core::ErrorKind as K;
+    match kind {
+        K::NotFound => StatusCode::NOT_FOUND,
+        K::Ambiguous | K::Conflict => StatusCode::CONFLICT,
+        K::InvalidInput => StatusCode::BAD_REQUEST,
+        K::NotAllowed => StatusCode::UNPROCESSABLE_ENTITY,
+        K::ReadOnly => StatusCode::FORBIDDEN,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+async fn run_op(
+    State(app): State<App>,
+    UrlPath((project, name)): UrlPath<(String, String)>,
+    body: axum::body::Bytes,
+) -> Response {
+    let args: serde_json::Value = if body.is_empty() {
+        serde_json::Value::Null
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(e) => {
+                let a = OpAnswer {
+                    result: None,
+                    error: Some(ErrorBody {
+                        kind: "invalid-input".into(),
+                        message: format!("the body is not JSON: {e}"),
+                    }),
+                    revision: 0,
+                };
+                return (StatusCode::BAD_REQUEST, axum::Json(a)).into_response();
+            }
+        }
+    };
+    let (out, revision) = app.hub.run(&project, &name, args, Source::Web, "you").await;
+    match out {
+        Ok(result) => axum::Json(OpAnswer {
+            result: Some(result),
+            error: None,
+            revision,
+        })
+        .into_response(),
+        Err(e) => (
+            status_of(e.kind),
+            axum::Json(OpAnswer {
+                result: None,
+                error: Some(ErrorBody {
+                    kind: e.kind.name().to_string(),
+                    message: e.message,
+                }),
+                revision,
+            }),
+        )
+            .into_response(),
+    }
+}
+
+async fn events(State(app): State<App>, ws: WebSocketUpgrade) -> Response {
+    ws.on_upgrade(move |socket| send_events(app, socket))
+}
+
+async fn send_events(app: App, mut socket: WebSocket) {
+    let mut rx = app.hub.events.subscribe();
+    let hello = Event::Hello(hello_of(&app));
+    if let Ok(t) = serde_json::to_string(&hello)
+        && socket.send(Message::Text(t.into())).await.is_err()
+    {
+        return;
+    }
+    loop {
+        tokio::select! {
+            ev = rx.recv() => match ev {
+                Ok(ev) => {
+                    let Ok(t) = serde_json::to_string(&ev) else { continue };
+                    if socket.send(Message::Text(t.into())).await.is_err() {
+                        return;
+                    }
+                }
+                // Too slow to keep up: say hello again, so the client loads everything.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let Ok(t) = serde_json::to_string(&Event::Hello(hello_of(&app))) else { continue };
+                    if socket.send(Message::Text(t.into())).await.is_err() {
+                        return;
+                    }
+                }
+                Err(_) => return,
+            },
+            msg = socket.recv() => match msg {
+                // `subscribe` and later presence: nothing to do yet.
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                Some(Ok(_)) => {}
+            },
+        }
+    }
+}
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("wasm") => "application/wasm",
+        Some("css") => "text/css; charset=utf-8",
+        Some("woff2") => "font/woff2",
+        Some("svg") => "image/svg+xml",
+        Some("json") => "application/json",
+        _ => "application/octet-stream",
+    }
+}
+
+const PLACEHOLDER: &str = concat!(
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>tyr</title></head>",
+    "<body style=\"font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;line-height:1.5\">",
+    "<h1>tyr web UI</h1><p>This tyr was built without the web UI's browser app.</p>",
+    "<p>Build it with <code>cargo xtask web</code> (needs the <code>wasm32-unknown-unknown</code> ",
+    "target and <code>wasm-bindgen-cli</code>), then build tyr again.</p>",
+    "<p>The API and MCP endpoint work without it.</p></body></html>"
+);
+
+/// The browser app's files; any other path is the app itself, which routes it.
+async fn asset(req: Request<Body>) -> Response {
+    let path = req.uri().path();
+    if !has_web() {
+        return (
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            PLACEHOLDER,
+        )
+            .into_response();
+    }
+    let (name, bytes) = assets::ASSETS
+        .iter()
+        .find(|(p, _)| *p == path)
+        .or_else(|| assets::ASSETS.iter().find(|(p, _)| *p == "/index.html"))
+        .map(|(p, b)| (*p, *b))
+        .unwrap_or(("/index.html", b""));
+    let cache = if name == "/index.html" {
+        "no-cache"
+    } else {
+        "public, max-age=3600"
+    };
+    (
+        [
+            (header::CONTENT_TYPE, content_type(name)),
+            (header::CACHE_CONTROL, cache),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+#[cfg(test)]
+mod tests;

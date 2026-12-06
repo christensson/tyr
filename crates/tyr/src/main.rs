@@ -15,11 +15,13 @@ mod editor;
 mod logo;
 #[cfg(feature = "mcp")]
 mod mcp;
-#[cfg(feature = "tui")]
+#[cfg(any(feature = "tui", feature = "webui"))]
 mod opener;
 mod render;
 #[cfg(feature = "tui")]
 mod tui;
+#[cfg(any(feature = "webui", feature = "mcp-http"))]
+mod webui;
 
 use crate::cli::{
     CheckCli, Cli, ColorArg, Command, CompletionsCli, ConfigCli, DeleteCli, DiffStyle, DocCli,
@@ -238,9 +240,29 @@ fn run(cli: Cli) -> Result<ExitCode> {
             readonly,
             write_externals,
             files,
+            port: None,
+            ..
         }) => {
             crate::mcp::run(&dir, readonly, write_externals, files)?;
             Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(feature = "mcp-http")]
+        Command::Mcp(a) => {
+            crate::webui::mcp_http(&dir, a)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(all(feature = "mcp", not(feature = "mcp-http")))]
+        Command::Mcp(McpCli { .. }) => {
+            bail!("this tyr was built without MCP over HTTP (feature 'mcp-http')")
+        }
+        #[cfg(feature = "webui")]
+        Command::Webui(a) => {
+            crate::webui::run(&dir, a)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(not(feature = "webui"))]
+        Command::Webui(_) => {
+            bail!("this tyr was built without the web UI (feature 'webui')")
         }
         #[cfg(not(feature = "mcp"))]
         Command::Mcp(McpCli { .. }) => {
@@ -1671,6 +1693,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         | Command::Completions(CompletionsCli { .. })
         | Command::Config(ConfigCli { .. })
         | Command::Mcp(McpCli { .. })
+        | Command::Webui(_)
         | Command::Guide
         | Command::Model(ModelCli { .. })
         | Command::Schema(SchemaCli { .. })

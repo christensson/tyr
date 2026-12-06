@@ -1,0 +1,46 @@
+# Software requirements: the server of the web UI and of MCP over HTTP
+
+The server (`crates/tyr-server`, ADR 0020) serves the web UI and MCP over HTTP from one
+hub of workspaces.
+
+```xml tyr
+<tyr-item id="4d1d97cd-c582-4e78-987d-e9a1cd8e7645" type="sw-req" status="implemented">
+```
+
+### Every operation over HTTP
+
+The server shall run any registry operation at `POST /api/v1/projects/{project}/ops/{name}` with its JSON arguments, in the opened project (`_` or its id) or an external one by id or the id's last part, refuse a write on a project served read-only, answer `{result, revision}` or `{error: {kind, message}, revision}` with the HTTP status of the error kind, and raise the project's revision when a write changed it.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-1</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="aefe026c-e036-40fa-a917-3f0f3938b36f" type="sw-req" status="implemented">
+```
+
+### Local security
+
+The server shall listen on loopback unless told another address together with the host names clients use, refuse a request whose `Host` is not one of them, let a browser in only with a one-time code exchanged for an HttpOnly, SameSite=Strict session cookie named per port, accept API clients with a bearer token, and refuse a browser's write, or a WebSocket, whose `Origin` is not the server's own (or that has neither `Origin` nor `Sec-Fetch-Site: same-origin`), and an operation sent without a JSON content type.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-2</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="27b9779e-95d4-4bd4-8825-831c90ad179c" type="sw-req" status="implemented">
+```
+
+### Changes as events
+
+The server shall send each change of a served project on the WebSocket `/api/v1/events` as `changed` with the project, its new revision, where it came from (the web, MCP or the disk), the files that changed and the items added, changed and removed, and the check's counts; it shall watch the directories the scan reads and poll every 2 s, send nothing for a rescan that finds the files as tyr last wrote them, raise the revision of every project that loads a changed file, send `vcs` when the version control's state changes, and try an external project that was unavailable again on every poll.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-3</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

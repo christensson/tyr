@@ -40,6 +40,10 @@ pub struct TyrServer {
     /// File mode (`--files`, ADR 0017): the assistant edits the files with its own tools;
     /// text results give each item as `file:line-end`.
     files: bool,
+    /// Over HTTP inside a server: told after each write, so the web UI shows it at once
+    /// as the agent's.
+    #[cfg(feature = "mcp-http")]
+    notify: Option<Arc<std::sync::OnceLock<tyr_server::Notifier>>>,
 }
 
 /// The `project` argument the server adds to every tool when there are externals.
@@ -56,6 +60,8 @@ impl TyrServer {
             },
             write_externals,
             files,
+            #[cfg(feature = "mcp-http")]
+            notify: None,
         }
     }
 
@@ -185,6 +191,12 @@ impl TyrServer {
             ));
         }
         let out = op.run_in(&dir, access, crate::config::locations(), args)?;
+        #[cfg(feature = "mcp-http")]
+        if op.kind != Kind::Read
+            && let Some(n) = self.notify.as_ref().and_then(|c| c.get())
+        {
+            n.written();
+        }
         let (mut value, mut text) = (out.to_json(), for_tools(&text(&out)));
         tools_in_json(&mut value);
         let size = value.to_string().len().max(text.len());
@@ -559,6 +571,32 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Re
         service.waiting().await.context("MCP server stopped")?;
         anyhow::Ok(())
     })
+}
+
+/// MCP over Streamable HTTP, for mounting at `/mcp` of the server (`tyr mcp --port`,
+/// `tyr webui --mcp`): a fresh workspace per call, as on stdio; writes take the core's
+/// write lock and tell the server through `notify`.
+#[cfg(feature = "mcp-http")]
+pub fn http_router(
+    dir: &Path,
+    readonly: bool,
+    write_externals: bool,
+    files: bool,
+    notify: Arc<std::sync::OnceLock<tyr_server::Notifier>>,
+) -> tyr_server::axum::Router {
+    use rmcp::transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+    };
+    let mut server = TyrServer::new(dir, readonly, write_externals, files);
+    server.notify = Some(notify);
+    // The server checks Host and Origin itself, for every route.
+    let config = StreamableHttpServerConfig::default().disable_allowed_hosts();
+    let service = StreamableHttpService::new(
+        move || Ok(server.clone()),
+        Arc::new(LocalSessionManager::default()),
+        config,
+    );
+    tyr_server::axum::Router::new().fallback_service(service)
 }
 
 #[cfg(test)]

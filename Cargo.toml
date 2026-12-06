@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/tyr-core", "crates/tyr", "xtask"]
+members = ["crates/tyr-core", "crates/tyr-server", "crates/tyr", "xtask"]
 exclude = ["crates/tyr-web"]
 
 [workspace.package]
@@ -12,7 +12,9 @@ repository = "https://github.com/christensson/tyr"
 
 [workspace.dependencies]
 tyr-core = { path = "crates/tyr-core", version = "0.2.0" }
+tyr-server = { path = "crates/tyr-server", version = "0.2.0" }
 anstream = "1.0.1"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json", "query"] }
 anstyle = "1.0.15"
 anyhow = "1.0.105"
 cel = { version = "0.16.1", default-features = false, features = ["regex"] }
@@ -20,6 +22,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
 globset = "0.4.22"
 ignore = "0.4.35"
+notify = { version = "8.2.2", default-features = false, features = ["macos_fsevent"] }
 minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "serde"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 regex = "1.13.2"

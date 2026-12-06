@@ -1,8 +1,9 @@
 # tyr: notes for coding agents
 
 tyr ("Type Your Requirements") keeps requirements as `<tyr-item>` tags in Markdown and source
-comments, checked against `tyr-model.yaml`. A UI-free core (`crates/tyr-core`) serves three
-front ends in `crates/tyr`: CLI, MCP server, terminal UI. Linux, macOS and Windows; no
+comments, checked against `tyr-model.yaml`. A UI-free core (`crates/tyr-core`) serves four
+front ends: CLI, MCP server (stdio and HTTP) and terminal UI in `crates/tyr`, and the web UI
+(`tyr webui`: server `crates/tyr-server`, browser app `crates/tyr-web`, ADR 0020). Linux, macOS and Windows; no
 version control needed. Users read `README.md`; design is in `docs/architecture.md` and
 `docs/adr/`.
 
@@ -30,7 +31,11 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
   end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `edit.rs` `template.rs`, `review.rs`
   (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
-- `tyr/src`: `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
+- `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
+  rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
+  `auth.rs`, `watch.rs` (notify + 2 s poll). Wire types in `tyr-core/src/api/wire.rs`.
+- `tyr-web` (own workspace, wasm32 only): the Leptos app. `xtask`: `cargo xtask web`.
+- `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, discovery file), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
   (`app.rs` state and keys, `ui.rs` drawing and help, `mod.rs` loop and most TUI tests,
   one file per view: tree, document, check, review, impact, log, diff).
 - Tests: `#[cfg(test)]` at the end of each file; `crates/tyr/tests/{cli,mcp}.rs` with
@@ -87,6 +92,12 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   a `\` continuation drops the next line's leading spaces, such as a comment's indent.
 - `--no-default-features` builds overwrite `target/debug/tyr`; rebuild before tmux checks.
 - `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`.
+- Web: `cargo xtask web` builds `crates/tyr-web` (wasm32 target + `wasm-bindgen-cli` of the
+  version in its `Cargo.lock`) into `crates/tyr-server/assets/` (git-ignored), embedded by
+  `tyr-server`'s build.rs; rebuild tyr after it. Without assets a placeholder page is served;
+  `TYR_REQUIRE_WEB=1` fails the build instead. tyr-core must keep compiling to wasm32.
+- Every write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the TUI's
+  `write_lock`); `TYR_RUNTIME_DIR` moves lock, discovery and token files (tests).
 - CI pins Rust 1.93.1 (+ a stable canary). `gh` is not installed: read runs with curl.
 
 ## Skills

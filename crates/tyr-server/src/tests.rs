@@ -1,0 +1,325 @@
+use super::*;
+use std::io::{Read, Write};
+use std::path::Path;
+use tyr_core::api::wire::Event;
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let t = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &t);
+        } else {
+            std::fs::copy(e.path(), t).unwrap();
+        }
+    }
+}
+
+/// A copy of examples/brake and its library, without version control; the opened
+/// project's root (canonical, as tests elsewhere use it).
+fn example() -> (tempfile::TempDir, PathBuf) {
+    let d = tempfile::tempdir().unwrap();
+    let ex = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for name in ["brake", "brake-customer-reqs"] {
+        copy_dir(&ex.join(name), &d.path().join(name));
+        let m = d.path().join(name).join("tyr-model.yaml");
+        if let Ok(text) = std::fs::read_to_string(&m) {
+            let kept: String = text
+                .lines()
+                .filter(|l| !l.starts_with("vcs:"))
+                .map(|l| format!("{l}\n"))
+                .collect();
+            std::fs::write(&m, kept).unwrap();
+        }
+    }
+    let root = d.path().join("brake").canonicalize().unwrap();
+    (d, root)
+}
+
+struct Answer {
+    status: u16,
+    head: String,
+    body: String,
+}
+
+/// One HTTP/1.1 request with the given headers, by hand (no client library here).
+fn http(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Answer {
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
+        req.push_str(&format!("Host: 127.0.0.1:{port}\r\n"));
+    }
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    s.write_all(req.as_bytes()).unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    let (head, body) = out.split_once("\r\n\r\n").unwrap_or((&out, ""));
+    let status = head[9..12].parse().unwrap();
+    Answer {
+        status,
+        head: head.to_string(),
+        body: body.to_string(),
+    }
+}
+
+async fn serve(root: &Path) -> (u16, String, Arc<LocalSession>, Arc<Hub>) {
+    let server = Server::bind(Options::new(root.to_path_buf()), None)
+        .await
+        .unwrap();
+    let port = server.addr.port();
+    let (auth, hub) = (server.auth.clone(), server.hub.clone());
+    let token = auth.token.clone();
+    tokio::spawn(server.run());
+    (port, token, auth, hub)
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    tokio::task::spawn_blocking(f).await.unwrap()
+}
+
+/// <tyr-item id="9a0f3c52-6a2e-4d0e-b5b1-7c4e3a2d8f01" type="unittest">
+/// The server refuses a foreign `Host`, an API request without a session or token, a
+/// browser write from another origin or without a JSON body, and a login code used twice;
+/// a code gives an HttpOnly, SameSite=Strict cookie, with which the page's own requests
+/// run, and a bearer token works without a cookie.
+/// <tyr-link type="verifies" target="aefe026c-e036-40fa-a917-3f0f3938b36f"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn local_security() {
+    let (_d, root) = example();
+    let (port, token, auth, _) = serve(&root).await;
+    let ops = "/api/v1/projects/_/ops/info";
+    let json = ("Content-Type", "application/json");
+    let r = blocking(move || {
+        http(
+            port,
+            "GET",
+            "/api/v1/hello",
+            &[("Host", "evil.example:80")],
+            "",
+        )
+    })
+    .await;
+    assert_eq!(r.status, 421);
+    let r = blocking(move || http(port, "GET", "/api/v1/hello", &[], "")).await;
+    assert_eq!(r.status, 401, "{}", r.body);
+
+    let code = auth.new_code();
+    let path = format!("/auth?code={code}&next=/p/x");
+    let p2 = path.clone();
+    let r = blocking(move || http(port, "GET", &p2, &[], "")).await;
+    assert_eq!(r.status, 303, "{}", r.head);
+    assert!(r.head.contains("location: /p/x"), "{}", r.head);
+    let cookie_line = r
+        .head
+        .lines()
+        .find(|l| l.to_ascii_lowercase().starts_with("set-cookie:"))
+        .unwrap()
+        .to_string();
+    assert!(cookie_line.contains("HttpOnly") && cookie_line.contains("SameSite=Strict"));
+    let cookie = cookie_line[12..]
+        .split(';')
+        .next()
+        .unwrap()
+        .trim()
+        .to_string();
+    let r = blocking(move || http(port, "GET", &path, &[], "")).await;
+    assert_eq!(r.status, 401, "a code works once");
+
+    let origin = format!("http://127.0.0.1:{port}");
+    let (c, o) = (cookie.clone(), origin.clone());
+    let r = blocking(move || {
+        http(
+            port,
+            "POST",
+            ops,
+            &[("Cookie", &c), ("Origin", &o), json],
+            "{}",
+        )
+    })
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(r.body.contains("\"revision\":1"), "{}", r.body);
+    let c = cookie.clone();
+    let r = blocking(move || {
+        http(
+            port,
+            "POST",
+            ops,
+            &[("Cookie", &c), ("Origin", "http://evil.example"), json],
+            "{}",
+        )
+    })
+    .await;
+    assert_eq!(r.status, 403);
+    let c = cookie.clone();
+    let r = blocking(move || http(port, "POST", ops, &[("Cookie", &c), json], "{}")).await;
+    assert_eq!(r.status, 403, "no Origin and no Sec-Fetch-Site");
+    let (c, o) = (cookie.clone(), origin.clone());
+    let r = blocking(move || {
+        http(
+            port,
+            "POST",
+            ops,
+            &[
+                ("Cookie", &c),
+                ("Origin", &o),
+                ("Content-Type", "text/plain"),
+            ],
+            "{}",
+        )
+    })
+    .await;
+    assert_eq!(r.status, 415);
+    let bearer = format!("Bearer {token}");
+    let r =
+        blocking(move || http(port, "POST", ops, &[("Authorization", &bearer), json], "{}")).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+}
+
+/// <tyr-item id="4d2b7e61-0c8f-4a53-9e27-3f5a1c6b9d02" type="unittest">
+/// Operations run through the API with their JSON arguments: a read answers at the current
+/// revision, an error carries its kind and HTTP status (not found 404, read-only 403,
+/// conflict 409), and a write raises the revision.
+/// <tyr-link type="verifies" target="4d1d97cd-c582-4e78-987d-e9a1cd8e7645"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn operations_over_http() {
+    let (_d, root) = example();
+    let (port, token, _, _) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let post = move |path: &'static str, body: &'static str| {
+        let b = bearer.clone();
+        blocking(move || {
+            http(
+                port,
+                "POST",
+                path,
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                body,
+            )
+        })
+    };
+    let r = post("/api/v1/projects/_/ops/show", r#"{"item":"SW-BRK-1"}"#).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let hash = v["result"]["hash"].as_str().unwrap().to_string();
+    assert_eq!(v["revision"], 1);
+    let r = post("/api/v1/projects/_/ops/show", r#"{"item":"NOPE-1"}"#).await;
+    assert_eq!(r.status, 404);
+    assert!(r.body.contains("\"kind\":\"not-found\""), "{}", r.body);
+    let r = post("/api/v1/projects/_/ops/nonsense", "{}").await;
+    assert_eq!(r.status, 404);
+    let r = post(
+        "/api/v1/projects/_/ops/set",
+        r#"{"item":"SW-BRK-1","title":"Brake fast","expected":"0000000000000000"}"#,
+    )
+    .await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    let body: &'static str = Box::leak(
+        format!(r#"{{"item":"SW-BRK-1","title":"Brake fast","expected":"{hash}"}}"#)
+            .into_boxed_str(),
+    );
+    let r = post("/api/v1/projects/_/ops/set", body).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(v["revision"], 2);
+    // The library is served read-only.
+    let r = post(
+        "/api/v1/projects/brake-customer-reqs/ops/set",
+        r#"{"item":"x","title":"y"}"#,
+    )
+    .await;
+    assert!(
+        r.status == 403 || r.status == 404,
+        "{} {}",
+        r.status,
+        r.body
+    );
+}
+
+/// <tyr-item id="b7e19d24-5f3a-4c86-8e0b-2a6d4f1c7e03" type="unittest">
+/// A write through the hub sends `changed` from the web with the changed item; a rescan
+/// after it sends nothing (no echo of tyr's own write); an edit on disk sends `changed`
+/// from the disk; and a change in a library file raises the revision of the project that
+/// loads it as well as the library's.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn changes_become_events() {
+    let (d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let mut rx = hub.events.subscribe();
+    let home = hub.home().id.clone();
+    let (out, rev) = hub
+        .run(
+            &home,
+            "set",
+            serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"}),
+            Source::Web,
+            "you",
+        )
+        .await;
+    out.unwrap();
+    assert_eq!(rev, 2);
+    let Ok(Event::Changed {
+        source,
+        items,
+        files,
+        revision,
+        ..
+    }) = rx.try_recv()
+    else {
+        panic!("no changed event")
+    };
+    assert_eq!((source, revision), (Source::Web, 2));
+    assert_eq!(items.changed.len(), 1);
+    assert_eq!(files, vec!["requirements/software/brake-sw.md".to_string()]);
+    hub.rescan(Source::Disk).await;
+    assert!(rx.try_recv().is_err(), "an echo of the write");
+
+    // An editor changes a file; times may not move within one tick, so wait a little.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let f = root.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, text.replace("Brake fast", "Brake at once")).unwrap();
+    hub.rescan(Source::Disk).await;
+    let Ok(Event::Changed { source, items, .. }) = rx.try_recv() else {
+        panic!("no changed event")
+    };
+    assert_eq!(source, Source::Disk);
+    assert_eq!(items.changed.len(), 1);
+
+    // A library file: both projects change.
+    let lib = d.path().join("brake-customer-reqs");
+    let md = std::fs::read_dir(&lib)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|x| x == "md"))
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let text = std::fs::read_to_string(&md).unwrap();
+    std::fs::write(&md, format!("{text}\nOne more paragraph.\n")).unwrap();
+    hub.rescan(Source::Disk).await;
+    let mut projects = Vec::new();
+    while let Ok(Event::Changed { project, .. }) = rx.try_recv() {
+        projects.push(project);
+    }
+    assert_eq!(projects.len(), 2, "{projects:?}");
+}

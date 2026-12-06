@@ -1,0 +1,56 @@
+//! Embeds the browser app from `assets/` (written by `cargo xtask web`) as a table of
+//! files, with a build id. Without the assets a placeholder page says how to build them;
+//! with `TYR_REQUIRE_WEB=1` (release builds) their absence fails the build instead.
+
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+
+fn main() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    println!("cargo:rerun-if-changed=assets");
+    println!("cargo:rerun-if-env-changed=TYR_REQUIRE_WEB");
+    let mut files = Vec::new();
+    if dir.join("index.html").is_file() {
+        collect(&dir, &dir, &mut files);
+    } else if std::env::var("TYR_REQUIRE_WEB").is_ok_and(|v| v == "1") {
+        panic!("crates/tyr-server/assets has no web UI: run `cargo xtask web` first");
+    }
+    files.sort();
+    // A build id from the contents (FNV-1a), so a page of another build can tell.
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut table = String::from("pub static ASSETS: &[(&str, &[u8])] = &[\n");
+    for (rel, path) in &files {
+        for b in std::fs::read(path).unwrap_or_default() {
+            hash = (hash ^ b as u64).wrapping_mul(0x100000001b3);
+        }
+        writeln!(
+            table,
+            "    ({rel:?}, include_bytes!({:?})),",
+            path.display().to_string()
+        )
+        .unwrap();
+    }
+    table.push_str("];\n");
+    writeln!(table, "pub const BUILD: &str = \"{hash:016x}\";").unwrap();
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("assets.rs");
+    std::fs::write(out, table).unwrap();
+}
+
+fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            collect(root, &p, out);
+        } else {
+            let rel = p
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((format!("/{rel}"), p));
+        }
+    }
+}

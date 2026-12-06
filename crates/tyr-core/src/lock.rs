@@ -17,15 +17,17 @@ use crate::{Context, Result, err};
 
 /// The directory for tyr's per-user runtime files (locks, server discovery files, tokens):
 /// `$XDG_RUNTIME_DIR/tyr` on Linux, `~/Library/Caches/tyr` on macOS, `%LOCALAPPDATA%\tyr`
-/// on Windows, else `tyr-USER` in the temporary directory. Created when missing, readable
-/// by its owner only (on Unix).
+/// on Windows, else `tyr-USER` in the temporary directory; `$TYR_RUNTIME_DIR` overrides
+/// them. Created when missing, readable by its owner only (on Unix).
 pub fn runtime_dir() -> Result<PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    let dir = if cfg!(windows) {
+    let dir = if let Some(d) = env("TYR_RUNTIME_DIR") {
+        Some(d)
+    } else if cfg!(windows) {
         env("LOCALAPPDATA").map(|d| d.join("tyr"))
     } else if cfg!(target_os = "macos") {
         env("HOME").map(|d| d.join("Library/Caches/tyr"))

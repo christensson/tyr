@@ -33,6 +33,13 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build without optional frontends
         run: cargo build -p tyr --no-default-features --locked
+      - name: Feature matrix
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          for f in mcp mcp-http tui webui; do
+            cargo clippy -p tyr --all-targets --no-default-features --features "$f" --locked -- -D warnings
+          done
       - name: Core compiles to wasm32 (the web UI uses its types)
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -46,6 +53,36 @@ jobs:
             echo "tyr-core must not depend on frontend crates" >&2
             exit 1
           fi
+          if cargo tree -p tyr-server -e normal --prefix none | grep -E '^(leptos|web-sys|ratatui|clap) '; then
+            echo "tyr-server must not depend on UI crates" >&2
+            exit 1
+          fi
+
+  web:
+    name: web UI (wasm build and size)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.93.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            crates/tyr-web
+      - name: wasm-bindgen-cli of the locked version
+        run: |
+          v=$(grep -A1 'name = "wasm-bindgen"' crates/tyr-web/Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --version "$v" --locked
+      - name: Build the browser app
+        run: cargo xtask web
+      - name: Size budget (wasm, 3 MB)
+        run: test "$(stat -c %s crates/tyr-server/assets/tyr-web_bg.wasm)" -lt 3000000
+      - name: The app's native tests
+        run: cargo test --manifest-path crates/tyr-web/Cargo.toml --locked
+      - name: tyr with the app built in
+        run: TYR_REQUIRE_WEB=1 cargo build -p tyr --locked
 
   canary:
     name: canary (latest stable, non-blocking)

@@ -91,6 +91,14 @@ tui:
   # scrolls. While it is on, hold Shift (Option on macOS) to select text with the mouse.
   # M turns it on and off while the TUI runs; tyr tui --no-mouse starts without it.
   # mouse: true
+
+webui:
+  # The port tyr webui serves on; without it, a free one (a second tyr webui for the same
+  # project opens the running one either way).
+  # port: 7878
+  # The browser tyr webui opens, as a command (split like editor.command); without it,
+  # $TYR_BROWSER, then $BROWSER, then the system's default browser.
+  # browser: firefox --new-tab
 "#;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -101,6 +109,20 @@ pub struct Config {
     pub editor: EditorConfig,
     #[serde(default, deserialize_with = "null_is_default")]
     pub tui: TuiConfig,
+    #[serde(default, deserialize_with = "null_is_default")]
+    #[cfg_attr(not(feature = "webui"), allow(dead_code))]
+    pub webui: WebuiConfig,
+}
+
+/// `webui:` settings.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(not(feature = "webui"), allow(dead_code))]
+pub struct WebuiConfig {
+    /// The port `tyr webui` serves on; a free one without it.
+    pub port: Option<u16>,
+    /// The browser command `tyr webui` opens; else `$TYR_BROWSER`, `$BROWSER`, the system's.
+    pub browser: Option<String>,
 }
 
 /// `tui:` settings.

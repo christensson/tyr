@@ -145,6 +145,12 @@ pub trait Vcs {
     /// included (another worktree of the repository has its own); `None` when it cannot be
     /// told.
     fn repository(&self) -> Option<std::path::PathBuf>;
+    /// The files and directories whose change means the history or the last commit
+    /// changed (for git: HEAD, the index, the refs), for a long-running front end to watch.
+    /// Nothing outside this module knows what they are.
+    fn watch_paths(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
 }
 
 /// Commits as a backend reads them, newest first.

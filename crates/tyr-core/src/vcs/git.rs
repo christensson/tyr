@@ -234,6 +234,21 @@ impl Vcs for Git {
         PathBuf::from(dir.trim()).canonicalize().ok()
     }
 
+    fn watch_paths(&self) -> Vec<PathBuf> {
+        match self.run(&["rev-parse", "--absolute-git-dir"]) {
+            Ok(dir) => {
+                let dir = PathBuf::from(dir.trim());
+                vec![
+                    dir.join("HEAD"),
+                    dir.join("index"),
+                    dir.join("refs/heads"),
+                    dir.join("packed-refs"),
+                ]
+            }
+            Err(_) => Vec::new(),
+        }
+    }
+
     fn head(&self) -> &'static str {
         "HEAD"
     }
