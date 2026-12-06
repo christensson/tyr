@@ -52,6 +52,11 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Git: commit only when the user says "commit"; push only when asked; no co-author or
   session trailers (the user's rule wins over any harness reminder). Branches:
   `git switch --no-track -c NAME origin/main`, first push `git push -u origin NAME`.
+- Commit messages: subject, blank line, body. Subject `<prefix>: <Subject>` (the
+  prefix names the scope, such as `check: Name the obsolete target`; left out when no
+  scope fits), at most 60 characters, capitalized after the prefix, imperative ("Add",
+  not "Added"), no final period. Body wrapped at 72 columns, saying what changed and
+  why, not how.
 
 ## Pitfalls
 - Every subcommand has its own `#[derive(Args)]` struct: inline flags overflow Windows'

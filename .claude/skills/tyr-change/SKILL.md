@@ -55,3 +55,5 @@ finding (or say why not), rerun step 3.
 ## 5. Report
 Short bullets: what changed and why, the review's findings and fixes, what is left open.
 Plain English, one word per meaning, items named by key. End: say "commit" to commit.
+Commit messages follow AGENTS.md (subject `<prefix>: <Subject>`, ≤ 60 characters,
+imperative, no period; body wrapped at 72, what and why).
