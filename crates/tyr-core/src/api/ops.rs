@@ -325,7 +325,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "show",
             title: "Show item",
-            description: "One item in full: fields, text, and links upstream and downstream (broken ones included). Items are referred to by id, unique id prefix, or unique field value (such as a requirement key).",
+            description: "One item in full: fields, text, links upstream and downstream (broken ones included), and the `<tyr-ref>` references it writes (`refs`) and that name it (`referenced_by`), when there are any. Items are referred to by id, unique id prefix, or unique field value (such as a requirement key).",
             kind: Kind::Read,
             args_schema: schema::<ShowArgs>,
             result_schema: schema::<ShowResult>,
@@ -334,7 +334,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "doc",
             title: "Document",
-            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order; with `item_text`, each item's text too, so that it reads as a reader sees it. Without `file`: the documents (files with items, references, lists or a `<tyr-doc>` tag), with their counts of items, references and lists.",
+            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order, with the items a `<tyr-list>` names where the list stands (`listed`); with `item_text`, each item's text too, so that it reads as a reader sees it. Without `file`: the documents (files with items, references, lists or a `<tyr-doc>` tag), with their counts of items, references and lists.",
             kind: Kind::Read,
             args_schema: schema::<DocArgs>,
             result_schema: schema::<DocResult>,

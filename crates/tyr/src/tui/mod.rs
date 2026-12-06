@@ -35,8 +35,9 @@ pub enum Start {
         /// With no uncommitted change, show the last commit and say so.
         explain: bool,
     },
-    /// The focused item's document (`tyr doc --tui`).
-    Document,
+    /// The focused item's document (`tyr doc --tui`), or `file` when given (one that lists
+    /// the focused item).
+    Document { file: Option<String> },
 }
 
 /// Show the first view; whether it reads what it shows before the first draw.
@@ -63,8 +64,11 @@ fn begin(app: &mut App, view: Start) -> bool {
             app.open_history(subject, item, *diff, match_rows, explain);
             true
         }
-        Start::Document => {
+        Start::Document { file } => {
             app.set_perspective(app::Perspective::Document);
+            if let Some(f) = file {
+                app.open_doc(0, &f);
+            }
             false
         }
     }
@@ -2421,6 +2425,7 @@ mod tests {
     /// mouse off (shown in the header, clicks ignored) and on.
     /// <tyr-link type="verifies" target="480bbc5b-23ee-4337-b1c5-e227cfdec7ed"/>
     /// <tyr-link type="verifies" target="e7316939-68fb-43d0-a114-6c54b86d6ad5"/>
+    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"/>
     /// </tyr-item>
     #[test]
     fn links_and_mouse() {
@@ -2449,14 +2454,22 @@ mod tests {
         // The address is not shown: the link has a title.
         assert!(!screen(&app, 220, 30).contains(url));
 
-        // u opens it; the actions menu offers it.
+        // u offers it with the reference to the item (overview.md names SYS-BRK-1); so does
+        // the actions menu.
+        app.handle_key(key(KeyCode::Char('u')));
+        let s = screen(&app, 160, 30);
+        assert!(
+            s.contains("Open a link (2/2)") && s.contains("ref ← requirements/overview.md"),
+            "{s}"
+        );
         assert_eq!(
-            app.handle_key(key(KeyCode::Char('u'))),
+            app.handle_key(key(KeyCode::Enter)),
             Action::Open(url.into())
         );
         app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('u')));
         assert_eq!(
-            app.handle_key(key(KeyCode::Char('u'))),
+            app.handle_key(key(KeyCode::Enter)),
             Action::Open(url.into())
         );
         assert!(footer(&app, 200, 30).contains("u open link"));
@@ -2543,7 +2556,8 @@ mod tests {
         let Mode::LinkPicker(p) = &app.mode else {
             panic!("no link picker")
         };
-        assert_eq!(p.options.len(), 2);
+        // The two web links and the reference from overview.md.
+        assert_eq!(p.options.len(), 3);
         typed(&mut app, "brake");
         assert_eq!(
             app.handle_key(key(KeyCode::Enter)),
@@ -2559,8 +2573,27 @@ mod tests {
         app.reload().unwrap();
         app.focus_key_for_test("SYS-BRK-1");
         assert!(screen(&app, 220, 30).contains("spec: https://example.com/brake"));
-        // No links: u says so.
+        // Its one link a reference from a document's text: u opens the document there.
         app.focus_key_for_test("SW-BRK-1");
+        assert_eq!(app.handle_key(key(KeyCode::Char('u'))), Action::None);
+        assert_eq!(app.perspective, Perspective::Document);
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/overview.md"
+        );
+        assert_eq!(focused_key(&app), "SW-BRK-1");
+        // A reference in an item goes to that item.
+        app.focus_key_for_test("SYS-BRK-2");
+        let s = screen(&app, 220, 40);
+        assert!(s.contains("ref ← SW-BRK-2: Brake light output"), "{s}");
+        assert_eq!(
+            app.follow(Action::Open("tyr:SW-BRK-2".into())),
+            Action::None
+        );
+        assert_eq!(focused_key(&app), "SW-BRK-2");
+        // No links: u says so.
+        app.set_perspective(Perspective::Browse);
+        app.focus_key_for_test("CUS-BRK-3");
         assert_eq!(app.handle_key(key(KeyCode::Char('u'))), Action::None);
         assert_eq!(app.status, "this item has no links");
     }
@@ -3539,6 +3572,7 @@ mod tests {
     /// outline selecting a heading's item and opening a file; a click selecting an item
     /// and a second one going to its links; Tab through the panes; the footer and the help.
     /// <tyr-link type="verifies" target="5d2507d1-1747-4821-b09d-16751d92d72d"/>
+    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"/>
     /// </tyr-item>
     #[test]
     fn document_navigation() {
@@ -3599,7 +3633,44 @@ mod tests {
         );
         press(&mut app, KeyCode::Down);
         assert_eq!(focus_key(&app), "SYS-BRK-2");
+        // A document of references only is a file row too, with how many it holds; it
+        // opens on the first item it lists, shown as a listed row, and keeps that item.
         press(&mut app, KeyCode::Home);
+        assert!(
+            matches!(&app.outline()[0], super::document::OutlineRow::File { path, refs: Some(6), .. }
+                if path == "requirements/overview.md"),
+            "{:?}",
+            app.outline()
+        );
+        assert!(screen(&app, 160, 30).contains("╎ 6 references"));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/overview.md"
+        );
+        assert_eq!(focus_key(&app), "SW-BRK-1");
+        let rows = app.outline();
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r, super::document::OutlineRow::Listed(_)))
+        );
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("╎ SW-BRK-1") && s.contains("from requirements/software/brake-sw.md:4"),
+            "{s}"
+        );
+        // Another file row opens that file.
+        let at = rows
+            .iter()
+            .position(|r| {
+                matches!(r, super::document::OutlineRow::File { path, .. }
+                if path == "requirements/software/brake-sw.md")
+            })
+            .unwrap();
+        press(&mut app, KeyCode::Home);
+        for _ in 0..at {
+            press(&mut app, KeyCode::Down);
+        }
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             app.doc.as_ref().unwrap().doc.file,
@@ -3719,12 +3790,68 @@ mod tests {
         ] {
             let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
             let mut app = App::new(ws, Some(key)).unwrap();
-            assert!(!begin(&mut app, Start::Document));
+            assert!(!begin(&mut app, Start::Document { file: None }));
             assert_eq!(app.perspective, Perspective::Document);
             assert_eq!(app.doc.as_ref().unwrap().doc.file, file);
             let s = screen(&app, 130, 16);
             assert!(s.contains(&format!("{key} ▌")), "{s}");
         }
+    }
+
+    /// <tyr-item id="a155e040-1a57-487f-be1d-bb90a8615821" type="unittest">
+    /// A document of references only (`tyr doc requirements/overview.md --tui`): open on
+    /// the first item it lists, its references rendered as their targets' labels, the
+    /// listed items as dashed cards and outline rows that the arrow keys go between
+    /// without leaving the document; the Item pane shows where the item is referred to.
+    /// <tyr-link type="verifies" target="48ab8b2b-e670-4125-9514-16649e8186d6"/>
+    /// </tyr-item>
+    #[test]
+    fn document_of_references() {
+        use super::app::Perspective;
+        let (d, _) = example();
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, Some("SW-BRK-1")).unwrap();
+        let file = Some("requirements/overview.md".to_string());
+        assert!(!begin(&mut app, Start::Document { file }));
+        assert_eq!(app.perspective, Perspective::Document);
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/overview.md"
+        );
+        let s = screen(&app, 160, 50);
+        for t in [
+            "▾ requirements/overview.md     ╎ 6 references",
+            "╎ SW-BRK-1 Pedal to actuator latency",
+            "as SYS-BRK-2: Brake light",
+            "SW-BRK-1 ╎ Pedal to actuator latency",
+            "╎ from requirements/software/brake-sw.md:4",
+            "ref ← requirements/overview.md:15",
+        ] {
+            assert!(s.contains(t), "{t}: {s}");
+        }
+        assert!(!s.contains("target=") && !s.contains("brake.md#"), "{s}");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(focus_key(&app), "SW-BRK-2");
+        assert_eq!(
+            app.doc.as_ref().unwrap().doc.file,
+            "requirements/overview.md"
+        );
+        assert!(screen(&app, 160, 50).contains("SW-BRK-2 ╎"));
+
+        // An item listed twice is one stop; a reference to no item says so.
+        std::fs::write(
+            d.path().join("requirements/notes.md"),
+            "# Notes\n\n<tyr-list>\n\n- <tyr-ref target=\"SW-BRK-1\"/>\n- <tyr-ref target=\"SW-BRK-1\"/>\n- <tyr-ref target=\"NOPE-1\"/>\n\n</tyr-list>\n",
+        )
+        .unwrap();
+        app.reload().unwrap();
+        assert!(app.open_doc(0, "requirements/notes.md"));
+        app.focus_key_for_test("SW-BRK-1");
+        let s = screen(&app, 160, 150);
+        assert!(s.contains("NOPE-1 (missing)"), "{s}");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(focus_key(&app), "SW-BRK-1");
+        assert_eq!(app.status, "the last item");
     }
 
     /// <tyr-item id="51d3d35f-b620-41b4-b175-314beeb71bff" type="unittest">

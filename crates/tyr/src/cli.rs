@@ -282,6 +282,9 @@ pub enum Command {
 
     /// Show items: fields, text, and links upstream and downstream.
     ///
+    /// An item with references also lists the items it refers to (`ref →`) and the places
+    /// that refer to it (`ref ←`).
+    ///
     /// With several items, each is headed by a rule naming it, in the order given; a file
     /// or directory stands for its items, in the order they are written. All arguments are
     /// checked before anything is shown. With `--format json` one item is an object;
@@ -291,14 +294,14 @@ pub enum Command {
 
     /// List documents, or show one by its layout.
     ///
-    /// For a directory (or a pattern, or without PATH the whole project): every document
-    /// below it, recursively (a file with items, references, lists or a `<tyr-doc>` tag), with how many items
-    /// (and references and lists) each holds; `--tree` shows them
-    /// as a tree of their directories. For a file: its items as `tyr show FILE
-    /// --use-layout` shows them; `--outline` gives its prose with its items' keys and
-    /// titles, and `--item-text` adds the items' text (the `doc` operation). `--containing
-    /// ITEM` lists the document holding an item; `--tui` opens a document in the terminal
-    /// UI's Document perspective.
+    /// For a directory (or a pattern, or without PATH the whole project): every document below
+    /// it, recursively (a file with items, references, lists or a `<tyr-doc>` tag), with how
+    /// many items (and references and lists) each holds; `--tree` shows them as a tree of their
+    /// directories. For a file: its items as `tyr show FILE --use-layout` shows them;
+    /// `--outline` gives its prose with its items' keys and titles, and `--item-text` adds the
+    /// items' text (the `doc` operation). `--containing ITEM` lists the document holding an
+    /// item, and those that only refer to it; `--tui` opens a document in the terminal UI's
+    /// Document perspective.
     Doc(DocCli),
 
     /// Open an item in your editor, then check its file.

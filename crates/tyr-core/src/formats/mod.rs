@@ -251,6 +251,12 @@ pub(crate) fn markdown_views(data: String, max_fence_indent: usize, tag_blocks: 
     }
 }
 
+/// Markdown text with its code (fenced blocks, code spans) blanked to spaces, byte for
+/// byte: tags found in it are tags, not examples.
+pub(crate) fn code_blanked(text: &str) -> String {
+    markdown::mask_markdown_code(text, 3, false).scan
+}
+
 /// Blank `keep == false` bytes, keeping newlines. Multi-byte characters are blanked byte by
 /// byte, so the result stays valid UTF-8.
 pub(crate) fn apply_mask(text: &str, keep: &[bool]) -> String {

@@ -763,6 +763,7 @@ impl App {
 
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
         let a = self.handle_key_inner(key);
+        let a = self.follow(a);
         self.sync_doc();
         // The Log's diff shows the text as the item pane does, however it was opened.
         if let Some(h) = &mut self.hist {
@@ -2136,15 +2137,99 @@ impl App {
             .collect()
     }
 
+    /// Follow a reference instead of opening it in a browser: `tyr:ID` (or
+    /// `tyr:PROJECT:ID`) focuses the item, `tyr-file:PATH` opens the document in the
+    /// Document perspective. Other actions pass.
+    pub fn follow(&mut self, a: Action) -> Action {
+        let Action::Open(url) = &a else { return a };
+        if let Some(target) = url.strip_prefix("tyr:") {
+            match self.ws.resolve_any(target) {
+                Ok(r) => self.set_focus_ref(r, true),
+                Err(e) => self.status = e.message,
+            }
+            return Action::None;
+        }
+        if let Some(file) = url.strip_prefix("tyr-file:") {
+            let file = file.to_string();
+            if self.perspective != Perspective::Document {
+                self.set_perspective(Perspective::Document);
+            }
+            if !self.open_doc(0, &file) {
+                return Action::None;
+            }
+            if let Some(r) = self.doc_stops().first().copied() {
+                self.focus_only(r, true);
+            }
+            return Action::None;
+        }
+        a
+    }
+
+    /// The focused item's references, as links: `ref → NAME` for each it writes, `ref ←
+    /// WHERE` for each that names it; with the address [`Self::follow`] goes to.
+    pub fn ref_links(&self) -> Vec<(String, String)> {
+        let Some(f) = self.focus else {
+            return Vec::new();
+        };
+        let snap = self.ws.snapshot();
+        let w = snap.world();
+        let Some(m) = w.member(f.project) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for r in tyr_core::refs::refs_in(m.project, f.item) {
+            let target = tyr_core::refs::target_in(&w, f.project, &r.target, r.project.as_deref());
+            out.push(match target {
+                tyr_core::refs::Target::Found { item, .. } => (
+                    format!(
+                        "ref → {}",
+                        tyr_core::refs::label(&w, item, tyr_core::refs::Show::KeyTitle)
+                    ),
+                    tyr_core::refs::address(&w, item),
+                ),
+                _ => (
+                    format!(
+                        "ref → {}",
+                        tyr_core::refs::broken(&r.target, r.project.as_deref())
+                    ),
+                    String::new(),
+                ),
+            });
+        }
+        for r in tyr_core::refs::referrers(&w, f) {
+            let at = format!("{}:{}", r.file, r.line);
+            out.push(match r.item {
+                Some(i) => {
+                    let host = ItemRef::local(i);
+                    (
+                        format!(
+                            "ref ← {}",
+                            tyr_core::refs::label(&w, host, tyr_core::refs::Show::KeyTitle)
+                        ),
+                        tyr_core::refs::address(&w, host),
+                    )
+                }
+                None => (format!("ref ← {at}"), format!("tyr-file:{}", r.file)),
+            });
+        }
+        out
+    }
+
     /// Open the focused item's link, or let the user pick one of several.
     fn open_link(&mut self) -> Action {
         let links = self.links();
-        match links.as_slice() {
-            [] => {
+        let refs: Vec<(String, String)> = self
+            .ref_links()
+            .into_iter()
+            .filter(|(_, url)| !url.is_empty())
+            .collect();
+        match (links.as_slice(), refs.as_slice()) {
+            ([], []) => {
                 self.status = "this item has no links".into();
                 Action::None
             }
-            [(_, l)] => Action::Open(l.url.clone()),
+            ([(_, l)], []) => Action::Open(l.url.clone()),
+            ([], [(_, url)]) => Action::Open(url.clone()),
             _ => {
                 let options = links
                     .iter()
@@ -2156,6 +2241,11 @@ impl App {
                             value: l.url.clone(),
                         }
                     })
+                    .chain(refs.iter().map(|(label, url)| Opt {
+                        search: label.clone(),
+                        label: label.clone(),
+                        value: url.clone(),
+                    }))
                     .collect();
                 self.mode = Mode::LinkPicker(Picker::new("Open a link", options));
                 Action::None
@@ -2166,6 +2256,7 @@ impl App {
     /// A mouse click or wheel turn, by where things were drawn last.
     pub fn handle_mouse(&mut self, ev: MouseEvent) -> Action {
         let a = self.handle_mouse_inner(ev);
+        let a = self.follow(a);
         self.sync_doc();
         a
     }
@@ -2353,39 +2444,45 @@ impl App {
             return;
         };
         let file = self.ws.item_ref(f).file.clone();
-        let same = self
-            .doc
-            .as_ref()
-            .is_some_and(|d| d.project == f.project && d.doc.file == file);
+        // An item the open document shows (also through a list) keeps it open.
+        let same = self.doc.as_ref().is_some_and(|d| {
+            (d.project == f.project && d.doc.file == file) || d.items().contains(&f)
+        });
         if !same {
-            let items_only = self.doc.as_ref().is_some_and(|d| d.items_only);
-            let below = self.doc.as_ref().and_then(|d| d.below);
-            let size = self.doc.as_ref().map(|d| d.size.get());
             self.open_doc(f.project, &file);
-            if let Some(d) = &mut self.doc {
-                d.items_only = items_only;
-                d.below = below;
-                if let Some(s) = size {
-                    d.size.set(s);
-                }
-            }
         }
         if self.doc.as_ref().is_some_and(|d| d.shown != Some(f)) {
             self.scroll_to_item(f);
             let rows = self.outline();
             if let Some(d) = &mut self.doc {
                 d.shown = Some(f);
-                if let Some(p) = rows.iter().position(|r| *r == OutlineRow::Item(f)) {
+                if let Some(p) = rows
+                    .iter()
+                    .position(|r| *r == OutlineRow::Item(f) || *r == OutlineRow::Listed(f))
+                {
                     d.outline_sel = p;
                 }
             }
         }
     }
 
-    fn open_doc(&mut self, project: usize, file: &str) {
+    /// Open `file` of project `project` as the document, shown as the one before it was
+    /// (items only, the Item pane's place, the size); whether it opened.
+    pub fn open_doc(&mut self, project: usize, file: &str) -> bool {
         match DocView::open(&self.ws, project, file) {
-            Ok(d) => self.doc = Some(d),
-            Err(e) => self.status = format!("{e:#}"),
+            Ok(mut d) => {
+                if let Some(old) = &self.doc {
+                    d.items_only = old.items_only;
+                    d.below = old.below;
+                    d.size.set(old.size.get());
+                }
+                self.doc = Some(d);
+                true
+            }
+            Err(e) => {
+                self.status = format!("{e:#}");
+                false
+            }
         }
     }
 
@@ -2418,13 +2515,17 @@ impl App {
     }
 
     /// The items `↑` `↓` go between: those shown that a filter does not dim.
+    /// An item shown twice (held and listed, or listed twice) is one stop, at its first place.
     fn doc_stops(&self) -> Vec<ItemRef> {
-        self.doc.as_ref().map_or(Vec::new(), |d| {
-            d.items()
-                .into_iter()
-                .filter(|&r| !self.doc_hidden(r) && !self.doc_unmatched(r))
-                .collect()
-        })
+        let mut stops: Vec<ItemRef> = Vec::new();
+        if let Some(d) = &self.doc {
+            for r in d.items() {
+                if !self.doc_hidden(r) && !self.doc_unmatched(r) && !stops.contains(&r) {
+                    stops.push(r);
+                }
+            }
+        }
+        stops
     }
 
     /// Keys of the Document perspective that act whatever pane is active (scrolling and
@@ -2529,7 +2630,7 @@ impl App {
             d.outline_sel = row;
         }
         match r {
-            OutlineRow::Item(i) => {
+            OutlineRow::Item(i) | OutlineRow::Listed(i) => {
                 if self.focus != Some(i) {
                     self.focus_only(i, false);
                 }
@@ -2549,7 +2650,9 @@ impl App {
                 }
                 self.scroll_doc(0);
             }
-            OutlineRow::File { path, open: false } if open => {
+            OutlineRow::File {
+                path, open: false, ..
+            } if open => {
                 // The file's first item, in the open document's project, so that the Item
                 // pane has one.
                 let project = self.doc.as_ref().map_or(0, |d| d.project);
@@ -2558,9 +2661,18 @@ impl App {
                     .world()
                     .member(project)
                     .and_then(|m| m.project.items.iter().position(|it| it.file == path));
+                // Opened first: the item may be one the open document lists too.
+                if !self.open_doc(project, &path) {
+                    return;
+                }
                 match first {
                     Some(item) => self.focus_only(ItemRef { project, item }, true),
-                    None => self.open_doc(project, &path),
+                    // A document of references only: the first item it lists.
+                    None => {
+                        if let Some(r) = self.doc_stops().first().copied() {
+                            self.focus_only(r, true);
+                        }
+                    }
                 }
             }
             OutlineRow::File { .. } => {}
@@ -2584,7 +2696,9 @@ impl App {
             KeyCode::End | KeyCode::Char('G') => self.outline_select(n.saturating_sub(1), false),
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => match self.outline().get(sel) {
                 Some(OutlineRow::File { .. }) => self.outline_select(sel, true),
-                Some(OutlineRow::Item(_)) if key.code == KeyCode::Enter => self.pane = Pane::Lists,
+                Some(OutlineRow::Item(_) | OutlineRow::Listed(_)) if key.code == KeyCode::Enter => {
+                    self.pane = Pane::Lists
+                }
                 _ => self.pane = Pane::Doc,
             },
             _ => return false,

@@ -28,6 +28,9 @@ pub enum Part {
     Text { line: usize, text: String },
     /// An item, by its index in the project's items.
     Item { index: usize },
+    /// A reference of a `<tyr-list>` in the text outside items, by its index in the
+    /// project's references: the document view shows the item it names.
+    Listed { r: usize },
 }
 
 /// A document (a file with items, references, lists or a `<tyr-doc>` tag) and how many
@@ -159,10 +162,16 @@ pub fn document(project: &Project, file: &str) -> Result<Document> {
     let idx = LineIndex::new(&text);
     let line_of = |offset: usize| idx.pos(&text, offset).0;
     let lines: Vec<&str> = text.lines().collect();
-    // What each line holds: None for text, Some(Some(k)) for item k, Some(None) for a tag
-    // that is no item's (the document's `<tyr-doc>`).
-    let mut owner: Vec<Option<Option<usize>>> = vec![None; lines.len() + 1];
-    let mut mark = |from: usize, to: usize, who: Option<usize>| {
+    // What each line holds: None for text, else an item, a list or a tag that is no item's
+    // (the document's `<tyr-doc>`).
+    #[derive(Clone, Copy, PartialEq)]
+    enum Owner {
+        Item(usize),
+        List(usize),
+        Tag,
+    }
+    let mut owner: Vec<Option<Owner>> = vec![None; lines.len() + 1];
+    let mut mark = |from: usize, to: usize, who: Owner| {
         for o in owner
             .iter_mut()
             .take(to.min(lines.len()) + 1)
@@ -184,11 +193,17 @@ pub fn document(project: &Project, file: &str) -> Result<Document> {
         };
         let end = raw.close.as_ref().map_or(raw.body.end, |c| c.end);
         let (from, to) = widen(&views, &text, raw.open.start, end.max(raw.open.end));
-        mark(line_of(from), line_of(to), Some(index));
+        mark(line_of(from), line_of(to), Owner::Item(index));
     }
     if let Some(doc) = &scan.doc {
         let (from, to) = widen(&views, &text, doc.span.start, doc.span.end);
-        mark(line_of(from), line_of(to), None);
+        mark(line_of(from), line_of(to), Owner::Tag);
+    }
+    // Lists in the text outside items, as the project read them.
+    for (k, l) in project.lists.iter().enumerate() {
+        if l.file == file && l.item.is_none() {
+            mark(l.line, l.end_line, Owner::List(k));
+        }
     }
     let mut parts = Vec::new();
     let mut pending: Vec<(usize, &str)> = Vec::new();
@@ -207,19 +222,30 @@ pub fn document(project: &Project, file: &str) -> Result<Document> {
         }
         pending.clear();
     };
-    let mut last_item = None;
+    let mut last = None;
     for (k, l) in lines.iter().enumerate() {
         let n = k + 1;
         match owner[n] {
             None => pending.push((n, l)),
-            Some(Some(i)) => {
+            Some(o @ Owner::Item(i)) => {
                 flush(&mut pending, &mut parts);
-                if last_item != Some(i) {
+                if last != Some(o) {
                     parts.push(Part::Item { index: i });
-                    last_item = Some(i);
+                    last = Some(o);
                 }
             }
-            Some(None) => flush(&mut pending, &mut parts),
+            Some(o @ Owner::List(li)) => {
+                flush(&mut pending, &mut parts);
+                if last != Some(o) {
+                    parts.extend(
+                        (0..project.refs.len())
+                            .filter(|&r| project.refs[r].list == Some(li))
+                            .map(|r| Part::Listed { r }),
+                    );
+                    last = Some(o);
+                }
+            }
+            Some(Owner::Tag) => flush(&mut pending, &mut parts),
         }
     }
     flush(&mut pending, &mut parts);
@@ -300,6 +326,7 @@ mod tests {
             .map(|x| match x {
                 Part::Text { line, text } => format!("{line}: {text}"),
                 Part::Item { index } => format!("item {}", p.items[*index].fields["key"]),
+                Part::Listed { r } => format!("listed {}", p.refs[*r].target),
             })
             .collect();
         assert_eq!(
@@ -507,12 +534,18 @@ pub struct DocPart {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<DocItem>,
+    /// The item is not held here: a `<tyr-ref>` in a `<tyr-list>` on this line names it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub listed: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct DocItem {
     /// Its key, or else its short id.
     pub item: String,
+    /// The external project it is in, for an item listed from another project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     #[serde(rename = "type")]
     pub item_type: String,
     pub title: String,
@@ -521,6 +554,17 @@ pub struct DocItem {
     /// With `item_text`: the item's text, as `show` gives it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+}
+
+fn doc_item(project: &Project, it: &Item, external: Option<String>, text: bool) -> DocItem {
+    DocItem {
+        item: crate::graph::item_key(project, it).unwrap_or_else(|| it.short_id().to_string()),
+        project: external,
+        item_type: it.item_type.clone(),
+        title: it.title.clone(),
+        obsolete: it.obsolete,
+        text: text.then(|| it.data.clone()),
+    }
 }
 
 /// The project-relative path of `file`, given relative to the workspace's directory.
@@ -541,6 +585,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
         });
     };
     let (_, rel) = rel_file(ws, file)?;
+    let snap = ws.snapshot();
     let project = ws.project();
     let doc = document(project, &rel)?;
     let parts = doc
@@ -551,20 +596,39 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 line,
                 text: Some(text),
                 item: None,
+                listed: false,
             },
             Part::Item { index } => {
                 let it = &project.items[index];
                 DocPart {
                     line: it.line,
                     text: None,
-                    item: Some(DocItem {
-                        item: crate::graph::item_key(project, it)
-                            .unwrap_or_else(|| it.short_id().to_string()),
-                        item_type: it.item_type.clone(),
-                        title: it.title.clone(),
-                        obsolete: it.obsolete,
-                        text: args.item_text.then(|| it.data.clone()),
-                    }),
+                    item: Some(doc_item(project, it, None, args.item_text)),
+                    listed: false,
+                }
+            }
+            Part::Listed { r } => {
+                let rf = &project.refs[r];
+                let w = snap.world();
+                match crate::refs::target_in(&w, 0, &rf.target, rf.project.as_deref()) {
+                    crate::refs::Target::Found { item, .. } => {
+                        let m = w.member(item.project).expect("a found target");
+                        let external = (item.project != 0)
+                            .then(|| m.project.model.id.clone())
+                            .flatten();
+                        DocPart {
+                            line: rf.line,
+                            text: None,
+                            item: Some(doc_item(m.project, w.item(item), external, args.item_text)),
+                            listed: true,
+                        }
+                    }
+                    _ => DocPart {
+                        line: rf.line,
+                        text: Some(crate::refs::broken(&rf.target, rf.project.as_deref())),
+                        item: None,
+                        listed: true,
+                    },
                 }
             }
         })

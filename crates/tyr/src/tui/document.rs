@@ -35,15 +35,20 @@ pub struct DocView {
     pub below: Option<bool>,
     /// Whether the last draw, by the width alone, put the Item pane below.
     pub below_by_width: Cell<bool>,
+    /// The item each reference of a `<tyr-list>` in the text names, by the reference's
+    /// index in the project's references (`None`: no such item).
+    pub listed: Vec<(usize, Option<ItemRef>)>,
 }
 
 /// A row of the outline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutlineRow {
-    /// A file with items; the open one is unfolded.
+    /// A file tyr reads as a document; the open one is unfolded. `refs`: for a file that
+    /// holds no items, the references in it.
     File {
         path: String,
         open: bool,
+        refs: Option<usize>,
     },
     /// A heading of the open document's text, by its line in the file.
     Heading {
@@ -52,6 +57,8 @@ pub enum OutlineRow {
         line: usize,
     },
     Item(ItemRef),
+    /// An item a `<tyr-list>` of the open document shows: not held there.
+    Listed(ItemRef),
 }
 
 /// A document laid out for a width.
@@ -72,7 +79,26 @@ impl DocView {
             anyhow::bail!("the project of {file} is not available");
         };
         let doc = tyr_core::api::document::document(m.project, file)?;
+        let listed = doc
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::Listed { r } => Some(*r),
+                _ => None,
+            })
+            .map(|r| {
+                let rf = &m.project.refs[r];
+                let target =
+                    match tyr_core::refs::target_in(&w, project, &rf.target, rf.project.as_deref())
+                    {
+                        tyr_core::refs::Target::Found { item, .. } => Some(item),
+                        _ => None,
+                    };
+                (r, target)
+            })
+            .collect();
         Ok(DocView {
+            listed,
             project,
             doc,
             items_only: false,
@@ -97,7 +123,15 @@ impl DocView {
         Ok(())
     }
 
-    /// The items of the document, in order.
+    /// The item reference `r` of a list names, if there is one.
+    pub fn listed_item(&self, r: usize) -> Option<ItemRef> {
+        self.listed
+            .iter()
+            .find(|(x, _)| *x == r)
+            .and_then(|(_, t)| *t)
+    }
+
+    /// The items the document shows, in order: those it holds and those its lists name.
     pub fn items(&self) -> Vec<ItemRef> {
         self.doc
             .parts
@@ -107,33 +141,44 @@ impl DocView {
                     project: self.project,
                     item: *index,
                 }),
+                Part::Listed { r } => self.listed_item(*r),
                 Part::Text { .. } => None,
             })
             .collect()
     }
 
-    /// The outline: the files with items of the open document's project, the open one
-    /// unfolded into its headings and items, in document order.
+    /// The outline: the documents of the open document's project (files with items, and
+    /// those with only references or lists), the open one unfolded into its headings and
+    /// items, in document order.
     pub fn outline(&self, ws: &Workspace, hidden: &dyn Fn(ItemRef) -> bool) -> Vec<OutlineRow> {
-        let mut files: Vec<String> = Vec::new();
+        let mut files: Vec<(String, Option<usize>)> = Vec::new();
         let snap = ws.snapshot();
         let w = snap.world();
         if let Some(m) = w.member(self.project) {
-            for it in &m.project.items {
-                if !files.contains(&it.file) {
-                    files.push(it.file.clone());
+            let p = m.project;
+            for it in &p.items {
+                if !files.iter().any(|(f, _)| *f == it.file) {
+                    files.push((it.file.clone(), None));
                 }
             }
+            for f in &p.documents {
+                if !files.iter().any(|(x, _)| x == f) {
+                    let n = p.refs.iter().filter(|r| r.file == *f).count();
+                    files.push((f.clone(), (n > 0).then_some(n)));
+                }
+            }
+            files.sort_by(|a, b| a.0.cmp(&b.0));
         }
-        if !files.contains(&self.doc.file) {
-            files.push(self.doc.file.clone());
+        if !files.iter().any(|(f, _)| *f == self.doc.file) {
+            files.push((self.doc.file.clone(), None));
         }
         let mut rows = Vec::new();
-        for f in files {
+        for (f, refs) in files {
             let open = f == self.doc.file;
             rows.push(OutlineRow::File {
                 path: f.clone(),
                 open,
+                refs,
             });
             if !open {
                 continue;
@@ -157,6 +202,11 @@ impl DocView {
                         };
                         if !hidden(r) {
                             rows.push(OutlineRow::Item(r));
+                        }
+                    }
+                    Part::Listed { r } => {
+                        if let Some(t) = self.listed_item(*r).filter(|&t| !hidden(t)) {
+                            rows.push(OutlineRow::Listed(t));
                         }
                     }
                 }
@@ -232,10 +282,28 @@ fn plain_lines(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
 pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
     let snap = s.ws.snapshot();
     let w = snap.world();
-    let model = &w.member(v.project).unwrap_or(w.own()).project.model;
-    let laid_of = |it: &Item| -> LaidItem { lay_item(model, &v.doc.layout, it) };
-    let left_label = |r: ItemRef| -> String {
-        let laid = laid_of(s.ws.item_ref(r));
+    let Some(project) = w.member(v.project).map(|m| m.project) else {
+        return Laid::default();
+    };
+    let model = &project.model;
+    // An item a list shows takes the list's layout when it names one the model has.
+    let choice_of = |from: Option<usize>| -> tyr_core::model::LayoutChoice {
+        from.and_then(|k| project.refs[k].list)
+            .and_then(|l| project.lists[l].layout.clone())
+            .filter(|n| model.layout(n).is_some())
+            .map_or_else(|| v.doc.layout.clone(), tyr_core::model::LayoutChoice::Tag)
+    };
+    let laid_of =
+        |it: &Item, from: Option<usize>| -> LaidItem { lay_item(model, &choice_of(from), it) };
+    let shown_text = |k: usize, data: &str| -> String {
+        if s.rendered && v.doc.markdown {
+            tyr_core::refs::display_in(&w, k, data)
+        } else {
+            data.to_string()
+        }
+    };
+    let left_label = |r: ItemRef, from: Option<usize>| -> String {
+        let laid = laid_of(s.ws.item_ref(r), from);
         // The short id by default, unless the layout shows the id elsewhere.
         if laid.margin_id {
             s.ws.summary_ref(r).short_id
@@ -243,11 +311,26 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
             bare_all(&laid.left).join(" · ")
         }
     };
-    let items = v.items();
-    let margin = items
+    let shown_items: Vec<(ItemRef, Option<usize>)> = v
+        .doc
+        .parts
         .iter()
-        .filter(|&&r| !(s.hidden)(r))
-        .map(|&r| left_label(r).chars().count())
+        .filter_map(|p| match p {
+            Part::Item { index } => Some((
+                ItemRef {
+                    project: v.project,
+                    item: *index,
+                },
+                None,
+            )),
+            Part::Listed { r } => v.listed_item(*r).map(|t| (t, Some(*r))),
+            Part::Text { .. } => None,
+        })
+        .collect();
+    let margin = shown_items
+        .iter()
+        .filter(|&&(r, _)| !(s.hidden)(r))
+        .map(|&(r, from)| left_label(r, from).chars().count())
         .max()
         .unwrap_or(0)
         .min(MAX_MARGIN);
@@ -297,7 +380,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                     }
                     out.anchors.push((line + win[0], out.lines.len()));
                     let rendered = if v.doc.markdown && s.rendered {
-                        super::markdown::render(&chunk, width.max(10))
+                        super::markdown::render(&shown_text(v.project, &chunk), width.max(10))
                     } else {
                         plain_lines(
                             &chunk,
@@ -309,10 +392,36 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                     out.lines.push(Line::default());
                 }
             }
-            Part::Item { index } => {
-                let r = ItemRef {
-                    project: v.project,
-                    item: *index,
+            Part::Item { .. } | Part::Listed { .. } => {
+                let (r, from) = match p {
+                    Part::Listed { r } => match v.listed_item(*r) {
+                        Some(t) => (t, Some(*r)),
+                        None => {
+                            // A reference to no item: its target, as `tyr show` gives it.
+                            flush_hidden(&mut hidden_run, &mut out);
+                            out.lines.push(Line::from(vec![
+                                Span::raw(" ".repeat(margin + 1)),
+                                Span::styled("╎ ", dim),
+                                Span::styled(
+                                    tyr_core::refs::broken(
+                                        &project.refs[*r].target,
+                                        project.refs[*r].project.as_deref(),
+                                    ),
+                                    Style::new().fg(Color::Red),
+                                ),
+                            ]));
+                            out.lines.push(Line::default());
+                            continue;
+                        }
+                    },
+                    Part::Item { index } => (
+                        ItemRef {
+                            project: v.project,
+                            item: *index,
+                        },
+                        None,
+                    ),
+                    Part::Text { .. } => unreachable!("matched above"),
                 };
                 if (s.hidden)(r) {
                     hidden_run += 1;
@@ -320,11 +429,12 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 }
                 flush_hidden(&mut hidden_run, &mut out);
                 let it = s.ws.item_ref(r);
-                let laid = laid_of(it);
+                let laid = laid_of(it, from);
                 let selected = s.focus == Some(r);
                 let faded = it.obsolete || (s.unmatched)(r);
                 let bar = Span::styled(
-                    "▌ ",
+                    // Dashed for an item a list shows: it is held elsewhere.
+                    if from.is_some() { "╎ " } else { "▌ " },
                     if selected {
                         Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
                     } else if faded {
@@ -335,6 +445,17 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 );
                 let pad = || Span::raw(" ".repeat(margin + 1));
                 let start = out.lines.len();
+                if from.is_some() {
+                    // Where the item is held, as `tyr doc FILE` says it.
+                    let at = match w.member(r.project).and_then(|m| m.project.model.id.clone()) {
+                        Some(p) if r.project != v.project => {
+                            format!("from {p}: {}:{}", it.file, it.line)
+                        }
+                        _ => format!("from {}:{}", it.file, it.line),
+                    };
+                    out.lines
+                        .push(Line::from(vec![pad(), bar.clone(), Span::styled(at, dim)]));
+                }
                 let before = named_all(&laid.before);
                 if !before.is_empty() {
                     out.lines.push(Line::from(vec![
@@ -354,7 +475,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                     body_width
                 };
                 let mut body = if s.rendered && v.doc.markdown {
-                    super::markdown::render(&it.data, text_width)
+                    super::markdown::render(&shown_text(r.project, &it.data), text_width)
                 } else {
                     plain_lines(&it.data, text_width, Style::new())
                 };
@@ -364,7 +485,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 for (k, l) in body.into_iter().enumerate() {
                     let mut spans = Vec::new();
                     if k == 0 {
-                        let label: String = left_label(r).chars().take(margin).collect();
+                        let label: String = left_label(r, from).chars().take(margin).collect();
                         let style = if selected {
                             Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
                         } else if faded {
@@ -409,6 +530,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                         Span::styled(after.join(" · "), dim),
                     ]));
                 }
+
                 out.items.push((r, start, out.lines.len() - 1));
                 out.lines.push(Line::default());
             }

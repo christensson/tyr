@@ -4091,6 +4091,7 @@ fn show_renders_alerts() {
 /// and after lines, and the text; no link, no other field, no location and no text
 /// outside items. The JSON gives the same per item; `--tui` refuses it.
 /// <tyr-link type="verifies" target="c02937bc-f108-4993-a7a5-8402d8a3459d"/>
+/// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"/>
 /// </tyr-item>
 #[test]
 fn show_use_layout() {
@@ -4103,8 +4104,23 @@ fn show_use_layout() {
     };
     let out = show(&["show", "requirements", "--use-layout", "--plain"]);
     let lines: Vec<&str> = out.lines().collect();
+    // First the items overview.md lists, by its layout, with a dashed bar and where each
+    // is held; then the documents' own items.
     assert_eq!(
-        lines[0], "requirements/software/brake-sw.md  sw-spec (paths)",
+        lines[0], "requirements/overview.md  default layout",
+        "{out}"
+    );
+    assert_eq!(
+        lines[2].trim_end(),
+        "         ╎ from requirements/software/brake-sw.md:4",
+        "{out}"
+    );
+    assert!(
+        out.contains("SW-BRK-1 ╎ ### Pedal to actuator latency"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\nrequirements/software/brake-sw.md  sw-spec (paths)\n"),
         "{out}"
     );
     let first = lines
@@ -4132,11 +4148,17 @@ fn show_use_layout() {
         "Downstream",
         "refines",
         "━━",
-        "brake-sw.md:",
         "This document holds",
     ] {
         assert!(!out.contains(gone), "{gone}: {out}");
     }
+    // No location but where a listed item is held.
+    assert_eq!(
+        out.matches("brake-sw.md:").count(),
+        out.matches("╎ from requirements/software/brake-sw.md:")
+            .count(),
+        "{out}"
+    );
 
     // An item by key: its file's layout; rendered, with the TUI built in.
     let one = show(&["show", "SYS-BRK-2", "--use-layout", "--plain"]);
@@ -4403,10 +4425,13 @@ fn doc_command() {
         r.stderr
     );
 
-    // The documents holding items: each once, in path order; an external one marked.
+    // The documents holding items: each once, in path order; an external one marked. Then
+    // those that only refer to them.
     assert_eq!(
         ok(&["doc", "--containing", "SW-BRK-1"]),
-        "requirements/software/brake-sw.md  3 items, 1 reference\n\n3 items in 1 document\n"
+        "requirements/software/brake-sw.md  3 items, 1 reference\n\n3 items in 1 document\n\n\
+         Documents that refer to SW-BRK-1\n\
+         requirements/overview.md  0 items, 6 references, 1 list\n"
     );
     let many = ok(&[
         "doc",
@@ -4425,7 +4450,11 @@ fn doc_command() {
          requirements/system/brake.md       2 items\n\
          requirements/customer.md           3 items  in project tyr/brake-customer-reqs\n\
          \n\
-         8 items in 3 documents\n"
+         8 items in 3 documents\n\
+         \n\
+         Documents that refer to SYS-BRK-2, SW-BRK-1, SW-BRK-2, CUS-BRK-1\n\
+         requirements/overview.md  0 items, 6 references, 1 list\n\
+         src/lib.rs                1 item, 1 reference\n"
     );
     let j = tyr(p, &["doc", "--containing", "CUS-BRK-1", "--format", "json"]).json();
     assert_eq!(
@@ -5876,4 +5905,84 @@ fn reference_counts_in_stats() {
     let j = tyr(p, &["stats", "requirements/system", "--format", "json"]).json();
     assert_eq!(j["refs"]["total"], 1);
     assert_eq!(j["refs"]["documents_without_items"], 0);
+}
+
+/// <tyr-item id="631e87bf-d9d3-4ae7-a497-c09a703777a4" type="integrationtest">
+/// `tyr show` lists an item's references and those that name it, both ways, with the
+/// place of one outside items, in text and JSON; rendered, a reference is its target's
+/// label; `tyr doc FILE` of a document of references only shows the items its list names
+/// with a dashed bar and where each is held, and over JSON marks them listed.
+/// <tyr-link type="verifies" target="ccd33080-cd78-41b6-add1-bfd99f347f73"/>
+/// </tyr-item>
+#[test]
+fn references_shown() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| -> String {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let out = ok(&["show", "SW-BRK-2", "--plain"]);
+    assert!(
+        out.contains(
+            "References (1)\n  ref → SYS-BRK-2 90d90628 sys_req  Brake light  requirements/system/brake.md:26\n"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "Referenced by (2)\n  ref ← requirements/overview.md:16\n  ref ← a40ea637 test"
+        ),
+        "{out}"
+    );
+    // Without references, no such section.
+    let out = ok(&["show", "SYS-BRK-1", "--plain"]);
+    assert!(
+        out.contains("Referenced by (1)") && !out.contains("References ("),
+        "{out}"
+    );
+
+    let j = tyr(p, &["show", "SW-BRK-2", "--format", "json"]).json();
+    assert_eq!(j["refs"][0]["item"]["key"], "SYS-BRK-2", "{j}");
+    assert_eq!(
+        j["referenced_by"][0]["item"],
+        serde_json::Value::Null,
+        "{j}"
+    );
+    assert_eq!(
+        j["referenced_by"][0]["file"], "requirements/overview.md",
+        "{j}"
+    );
+    assert_eq!(j["referenced_by"][1]["item"]["short_id"], "a40ea637", "{j}");
+
+    if cfg!(feature = "tui") {
+        let out = ok(&["show", "SW-BRK-2", "--rendered"]);
+        assert!(
+            out.contains("brake light output high, as SYS-BRK-2 requires."),
+            "{out}"
+        );
+        assert!(
+            !out.contains("tyr-ref") && !out.contains("brake.md#"),
+            "{out}"
+        );
+    }
+
+    let out = ok(&["doc", "requirements/overview.md", "--plain"]);
+    assert!(
+        out.starts_with("requirements/overview.md  default layout\n"),
+        "{out}"
+    );
+    for t in [
+        "         ╎ from requirements/software/brake-sw.md:4",
+        "SW-BRK-1 ╎ ### Pedal to actuator latency",
+        "SW-BRK-2 ╎ ### Brake light output",
+    ] {
+        assert!(out.contains(t), "{t}: {out}");
+    }
+    let j = tyr(p, &["doc", "requirements/overview.md", "--format", "json"]).json();
+    assert_eq!(
+        j["items"][1]["listed_in"], "requirements/overview.md",
+        "{j}"
+    );
 }

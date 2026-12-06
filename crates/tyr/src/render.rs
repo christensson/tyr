@@ -11,7 +11,7 @@ use tyr_core::api::document::{DocResult, EditDocResult};
 use tyr_core::api::history::{Change, ChangedItem, CommitLog, ImpactResult, LogResult, LogStart};
 use tyr_core::api::init::InitResult;
 use tyr_core::api::link::LinkResult;
-use tyr_core::api::list::{LinkView, ListResult, ShowResult, TraceNode, TraceResult};
+use tyr_core::api::list::{LinkView, ListResult, RefView, ShowResult, TraceNode, TraceResult};
 use tyr_core::api::obsolete::ObsoleteResult;
 use tyr_core::api::projects::{ProjectsResult, Role};
 use tyr_core::api::review::ReviewResult;
@@ -858,7 +858,12 @@ pub fn rendered_markdown(text: &str, width: usize, s: &Styles) -> Vec<String> {
                 if is_link(span.style)
                     && let Some((label, url)) = links.get(at)
                 {
-                    out.push_str(&hyperlink(s, url, &styled));
+                    // A reference's `tyr:` address means nothing to a terminal.
+                    if url.starts_with("tyr:") {
+                        out.push_str(&styled);
+                    } else {
+                        out.push_str(&hyperlink(s, url, &styled));
+                    }
                     seen.push_str(&squash(&span.content));
                     if seen.len() >= squash(label).len() {
                         at += 1;
@@ -987,10 +992,11 @@ impl ShowText for ShowResult {
             }
             TextMode::Rendered { width } => {
                 #[cfg(feature = "tui")]
-                for l in rendered_markdown(&self.data, width.saturating_sub(4).max(20), s) {
+                for l in rendered_markdown(&self.display, width.saturating_sub(4).max(20), s) {
                     out.push_str(format!("    {l}").trim_end());
                     out.push('\n');
                 }
+                // No renderer: the text as written.
                 #[cfg(not(feature = "tui"))]
                 {
                     let _ = width;
@@ -1031,6 +1037,46 @@ impl ShowText for ShowResult {
         };
         section(&mut out, "Upstream", &self.upstream);
         section(&mut out, "Downstream", &self.downstream);
+        // References only when there are any: they are not links, and most items have none.
+        let refs = |out: &mut String, title: &str, list: &[RefView], outgoing: bool| {
+            if list.is_empty() {
+                return;
+            }
+            out.push_str(&format!(
+                "\n{}\n",
+                s.bold(&format!("{title} ({})", list.len()))
+            ));
+            for r in list {
+                let state = match r.state.as_deref() {
+                    Some("stale") => format!(" {}", s.warn("(stale)")),
+                    // A reference to no item says so as a broken link does.
+                    Some(_) if outgoing && r.item.is_none() => String::new(),
+                    Some(other) => format!(" {}", s.err(&format!("({other})"))),
+                    None => String::new(),
+                };
+                let what = match &r.item {
+                    Some(it) if outgoing => format!(
+                        "{}  {}",
+                        it.one_line(s),
+                        s.dim(&format!("{}:{}", it.file, it.line))
+                    ),
+                    Some(it) => format!(
+                        "{}  {}",
+                        it.one_line(s),
+                        s.dim(&format!("{}:{}", r.file, r.line))
+                    ),
+                    None if outgoing => broken(&r.target, r.project.as_deref(), s),
+                    None => format!("{}:{}", r.file, r.line),
+                };
+                out.push_str(&format!(
+                    "  {} {} {what}{state}\n",
+                    s.link("ref"),
+                    arrow(outgoing)
+                ));
+            }
+        };
+        refs(&mut out, "References", &self.refs, true);
+        refs(&mut out, "Referenced by", &self.referenced_by, false);
         out
     }
 }
@@ -1467,6 +1513,14 @@ pub struct LayoutItem {
     pub before: Vec<NamedValue>,
     pub after: Vec<NamedValue>,
     pub text: String,
+    /// The text with each reference shown as the item it names now, for rendering (which
+    /// needs the TUI's Markdown renderer).
+    #[serde(skip)]
+    #[cfg_attr(not(feature = "tui"), allow(dead_code))]
+    pub display: String,
+    /// For an item a `<tyr-list>` shows: the file the list is written in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listed_in: Option<String>,
 }
 
 /// The widest left margin, as in the TUI's document view.
@@ -1509,7 +1563,11 @@ pub fn layout_text(items: &[LayoutItem], s: &Styles, mode: TextMode, width: usiz
     let mut out = String::new();
     let mut k = 0;
     while k < items.len() {
-        let group_of = |it: &LayoutItem| (it.summary.project.clone(), it.summary.file.clone());
+        // An item a list shows belongs to the list's document.
+        let group_of = |it: &LayoutItem| match &it.listed_in {
+            Some(f) => (None, f.clone()),
+            None => (it.summary.project.clone(), it.summary.file.clone()),
+        };
         let end = items[k..]
             .iter()
             .position(|it| group_of(it) != group_of(&items[k]))
@@ -1519,9 +1577,10 @@ pub fn layout_text(items: &[LayoutItem], s: &Styles, mode: TextMode, width: usiz
             out.push('\n');
         }
         let head = &group[0];
-        out.push_str(&s.bold(&head.summary.file));
+        let (_, head_file) = group_of(head);
+        out.push_str(&s.bold(&head_file));
         out.push_str(&format!("  {}", s.dim(&head.layout)));
-        if let Some(p) = &head.summary.project {
+        if let (Some(p), None) = (&head.summary.project, &head.listed_in) {
             out.push_str(&format!("  {}", s.dim(&format!("in project {p}"))));
         }
         out.push_str("\n\n");
@@ -1543,12 +1602,21 @@ pub fn layout_text(items: &[LayoutItem], s: &Styles, mode: TextMode, width: usiz
             if n > 0 {
                 out.push('\n');
             }
+            // An item a list shows: a dashed bar, under where it is written.
+            let mark = if it.listed_in.is_some() { "╎" } else { "▌" };
             let bar = if it.summary.obsolete {
-                s.dim("▌")
+                s.dim(mark)
             } else {
-                s.paint(AnsiColor::Cyan.on_default(), "▌")
+                s.paint(AnsiColor::Cyan.on_default(), mark)
             };
             let pad = " ".repeat(margin + 1);
+            if it.listed_in.is_some() {
+                let place = match &it.summary.project {
+                    Some(p) => format!("from {p}: {}:{}", it.summary.file, it.summary.line),
+                    None => format!("from {}:{}", it.summary.file, it.summary.line),
+                };
+                out.push_str(&format!("{pad}{bar} {}\n", s.dim(&place)));
+            }
             if !it.before.is_empty() {
                 out.push_str(&format!("{pad}{bar} {}\n", s.dim(&named(&it.before))));
             }
@@ -1566,9 +1634,9 @@ pub fn layout_text(items: &[LayoutItem], s: &Styles, mode: TextMode, width: usiz
             // Each line as shown, and its width.
             let lines: Vec<(String, usize)> = match mode {
                 #[cfg(feature = "tui")]
-                TextMode::Rendered { .. } => rendered_markdown(&it.text, text_width, s)
+                TextMode::Rendered { .. } => rendered_markdown(&it.display, text_width, s)
                     .into_iter()
-                    .zip(rendered_markdown(&it.text, text_width, &Styles::PLAIN))
+                    .zip(rendered_markdown(&it.display, text_width, &Styles::PLAIN))
                     .map(|(l, p)| (l, p.trim_end().chars().count()))
                     .collect(),
                 _ => {
@@ -1616,6 +1684,12 @@ pub struct DocList {
     pub documents: Vec<tyr_core::api::document::DocCount>,
     /// All their items.
     pub items: usize,
+    /// With `--containing`: the other documents that refer to the items.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub referring: Vec<tyr_core::api::document::DocCount>,
+    /// With `--containing`: the items, by key, for the heading of `referring`.
+    #[serde(skip)]
+    pub named: String,
 }
 
 /// `3 items`, `1 item (1 obsolete)`, `0 items, 2 references, 1 list`,
@@ -1645,14 +1719,35 @@ fn count_of(n: usize, what: &str) -> String {
 impl DocList {
     /// The line after the documents, or what says there are none.
     fn summary(&self, s: &Styles) -> String {
-        format!(
+        let mut out = format!(
             "\n{}\n",
             s.dim(&format!(
                 "{} in {}",
                 count_of(self.items, "item"),
                 count_of(self.documents.len(), "document")
             ))
-        )
+        );
+        if !self.referring.is_empty() {
+            out.push_str(&format!(
+                "\n{}\n",
+                s.bold(&format!("Documents that refer to {}", self.named))
+            ));
+            let w = self
+                .referring
+                .iter()
+                .map(|d| d.file.chars().count())
+                .max()
+                .unwrap_or(0);
+            for d in &self.referring {
+                out.push_str(&format!(
+                    "{}{}  {}\n",
+                    d.file,
+                    " ".repeat(w - d.file.chars().count()),
+                    s.dim(&doc_count(d))
+                ));
+            }
+        }
+        out
     }
 
     fn empty(&self) -> Option<String> {

@@ -37,7 +37,9 @@ written apart from the text.
 - A reference's content is left out of the item's review fingerprint (ADR 0006), so a
   change to its target's title or place does not make links to the item suspect. Its tags
   are left out of the item's title. A reference is not a link and counts for no coverage
-  rule.
+  rule. A tag in a code span or a code block is an example, not a reference: it stays in
+  the fingerprint as written (links to an item whose text shows such an example became
+  suspect once when this was settled).
 - A `<tyr-list>` holds references; the document view shows their items as blocks, by a
   layout (`layout="…"`, else the document's). Between the references stands Markdown that
   code hosts render (a bulleted list). Showing items as blocks is the list's job, not a

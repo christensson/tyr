@@ -303,21 +303,25 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 bail!("--tui opens the terminal UI: it cannot be combined with --format");
             }
             let ws = open(access(readonly))?;
-            // The item to start on: the one named, else the first of the documents.
-            let item = match containing.as_slice() {
-                [one] => one.clone(),
+            // The item to start on: the one named, else the first of the documents (one an
+            // item-less document lists, in that document).
+            let (item, file) = match containing.as_slice() {
+                [one] => (one.clone(), None),
                 [] => {
-                    let refs = match &path {
-                        Some(p) => items_in(&ws, p)?,
-                        None => (0..ws.project().items.len()).map(ItemRef::local).collect(),
+                    let laid = match &path {
+                        Some(p) => laid_in(&ws, p)?,
+                        None => (0..ws.project().items.len())
+                            .map(|i| ItemRef::local(i).into())
+                            .collect(),
                     };
-                    let Some(&first) = refs.first() else {
+                    let Some(first) = laid.first() else {
                         bail!(
                             "no items in '{}': no document to open",
                             path.as_deref().unwrap_or(".")
                         );
                     };
-                    ws.item_ref(first).id.clone()
+                    let file = first.list.map(|k| ws.project().lists[k].file.clone());
+                    (ws.item_ref(first.item).id.clone(), file)
                 }
                 _ => bail!("--tui opens one document; give --containing once"),
             };
@@ -326,7 +330,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 Some(&item),
                 None,
                 &[],
-                crate::tui::Start::Document,
+                crate::tui::Start::Document { file },
                 no_mouse,
             )
         }
@@ -494,11 +498,76 @@ fn documents_containing(ws: &Workspace, items: &[String]) -> Result<crate::rende
     }
     docs.sort_by(|a, b| (a.0, &a.1.file).cmp(&(b.0, &b.1.file)));
     let documents: Vec<_> = docs.into_iter().map(|(_, d)| d).collect();
+    // The documents of this project that refer to the items, not listed above.
+    let mut referring: Vec<api::document::DocCount> = Vec::new();
+    let mut names = Vec::new();
+    for item in items {
+        let r = ws.resolve_any(item)?;
+        names.push(
+            ws.summary_ref(r)
+                .key
+                .unwrap_or_else(|| ws.summary_ref(r).short_id),
+        );
+        for x in tyr_core::refs::referrers(&w, r) {
+            let listed = documents
+                .iter()
+                .any(|d| d.project.is_none() && d.file == x.file)
+                || referring.iter().any(|d| d.file == x.file);
+            if !listed && let Some(d) = api::document::document_of(ws.project(), &x.file) {
+                referring.push(d);
+            }
+        }
+    }
+    referring.sort_by(|a, b| a.file.cmp(&b.file));
     Ok(crate::render::DocList {
         scope: "./".into(),
         items: documents.iter().map(|d| d.items).sum(),
         documents,
+        referring,
+        named: names.join(", "),
     })
+}
+
+/// An item to show by layout: written in its file, or shown by a `<tyr-list>` (by its index
+/// in the project's lists).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Laid {
+    item: ItemRef,
+    list: Option<usize>,
+}
+
+impl From<ItemRef> for Laid {
+    fn from(item: ItemRef) -> Laid {
+        Laid { item, list: None }
+    }
+}
+
+/// The items of the files `arg` names, with the items their lists show where each list's
+/// reference is written, in file order.
+fn laid_in(ws: &Workspace, arg: &str) -> tyr_core::Result<Vec<Laid>> {
+    let scope = api::scope::Scope::resolve(ws, &[arg.to_string()])?;
+    let p = ws.project();
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let mut v: Vec<((String, usize), Laid)> = p
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| scope.contains(&it.file))
+        .map(|(i, it)| ((it.file.clone(), it.line), ItemRef::local(i).into()))
+        .collect();
+    for r in p
+        .refs
+        .iter()
+        // The lists in the text outside items, as the document view shows them.
+        .filter(|r| r.list.is_some_and(|k| p.lists[k].item.is_none()) && scope.contains(&r.file))
+    {
+        if let tyr_core::refs::Target::Found { item, .. } = tyr_core::refs::target(&w, r) {
+            v.push(((r.file.clone(), r.line), Laid { item, list: r.list }));
+        }
+    }
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(v.into_iter().map(|(_, l)| l).collect())
 }
 
 /// The local items in the files a path argument covers, in the order of the scan.
@@ -517,7 +586,7 @@ fn items_in(ws: &Workspace, arg: &str) -> tyr_core::Result<Vec<ItemRef>> {
 /// Print `refs` as `tyr show --use-layout` does (and `tyr doc FILE`).
 fn show_by_layout(
     ws: &Workspace,
-    refs: &[ItemRef],
+    refs: &[Laid],
     f: Format,
     mode: crate::render::TextMode,
 ) -> Result<()> {
@@ -538,25 +607,41 @@ fn show_by_layout(
 
 /// The items `refs` as `tyr show --use-layout` shows them: each by the layout of its file
 /// (read once per file).
-fn layout_items(ws: &Workspace, refs: &[ItemRef]) -> Result<Vec<crate::render::LayoutItem>> {
+fn layout_items(ws: &Workspace, refs: &[Laid]) -> Result<Vec<crate::render::LayoutItem>> {
     use std::collections::HashMap;
     use tyr_core::api::document::{lay_item, layout_of_file};
     let snap = ws.snapshot();
     let w = snap.world();
     let mut layouts: HashMap<(usize, String), tyr_core::model::LayoutChoice> = HashMap::new();
     let mut laid = Vec::new();
-    for &r in refs {
+    for &Laid { item: r, list } in refs {
         let it = w.item(r);
         let Some(m) = w.member(r.project) else {
             bail!("the project of {} is not available", it.id);
         };
-        let key = (r.project, it.file.clone());
+        // An item a list shows takes the list's layout, else its document's.
+        let list = list.map(|k| &ws.project().lists[k]);
+        let (k, file) = match list {
+            Some(l) => (0, l.file.clone()),
+            None => (r.project, it.file.clone()),
+        };
+        let key = (k, file.clone());
         if !layouts.contains_key(&key) {
-            layouts.insert(key.clone(), layout_of_file(m.project, &it.file)?);
+            let project = w.member(k).map_or(m.project, |x| x.project);
+            layouts.insert(key.clone(), layout_of_file(project, &file)?);
         }
-        let choice = &layouts[&key];
+        let named = list
+            .and_then(|l| l.layout.as_deref())
+            .filter(|n| ws.project().model.layout(n).is_some())
+            .map(|n| tyr_core::model::LayoutChoice::Tag(n.to_string()));
+        let choice = named.as_ref().unwrap_or(&layouts[&key]);
+        let model = if list.is_some() {
+            &ws.project().model
+        } else {
+            &m.project.model
+        };
         let summary = ws.summary_ref(r);
-        let mut l = lay_item(&m.project.model, choice, it);
+        let mut l = lay_item(model, choice, it);
         if l.margin_id {
             l.left = vec![summary.short_id.clone().into()];
         }
@@ -568,6 +653,8 @@ fn layout_items(ws: &Workspace, refs: &[ItemRef]) -> Result<Vec<crate::render::L
             before: l.before.into_iter().map(Into::into).collect(),
             after: l.after.into_iter().map(Into::into).collect(),
             text: it.data.clone(),
+            display: tyr_core::refs::display_in(&w, r.project, &it.data),
+            listed_in: list.map(|l| l.file.clone()),
         });
     }
     Ok(laid)
@@ -833,7 +920,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 if tree {
                     bail!("--tree shows the documents of a directory; '{p}' is a file");
                 }
-                let refs = items_in(ws, p)?;
+                let refs = laid_in(ws, p)?;
                 if refs.is_empty() {
                     bail!("no items in '{p}'");
                 }
@@ -852,6 +939,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 scope: label,
                 items: docs.iter().map(|d| d.items).sum(),
                 documents: docs,
+                referring: Vec::new(),
+                named: String::new(),
             };
             emit(f, &r, |s| if tree { r.tree_text(s) } else { r.text(s) })?;
         }
@@ -939,7 +1028,21 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 }
             }
             if use_layout {
-                show_by_layout(ws, &refs, f, mode)?;
+                // A path stands for its items and the items its lists show.
+                let mut laid: Vec<Laid> = Vec::new();
+                for arg in &items {
+                    let more: Vec<Laid> = if is_path(ws, arg) {
+                        laid_in(ws, arg)?
+                    } else {
+                        vec![ws.resolve_any(arg)?.into()]
+                    };
+                    for l in more {
+                        if !laid.contains(&l) {
+                            laid.push(l);
+                        }
+                    }
+                }
+                show_by_layout(ws, &laid, f, mode)?;
                 return Ok(ExitCode::SUCCESS);
             }
             let shown: Vec<list::ShowResult> =

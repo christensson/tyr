@@ -235,13 +235,51 @@ pub enum Target<'a> {
     Missing,
 }
 
+/// The target of a reference written in the text of project `k` (0: the opened one): a
+/// bare target is an item of that project.
+pub fn target_in<'a>(
+    w: &World<'_>,
+    k: usize,
+    target: &str,
+    project: Option<&'a str>,
+) -> Target<'a> {
+    if k == 0 || project.is_some() {
+        return target_of(w, target, project);
+    }
+    if target.is_empty() {
+        return Target::Missing;
+    }
+    match w.member(k).and_then(|m| resolve(m.graph, target)) {
+        Some((item, by_key)) => Target::Found {
+            item: ItemRef { project: k, item },
+            by_key,
+        },
+        None => Target::Dangling,
+    }
+}
+
+/// How a reference that names no item reads: its target and why, as `tyr show` words a
+/// broken link (`SW-9 (missing)`, `CUS-1 (not found in project tyr/lib)`).
+pub fn broken(target: &str, project: Option<&str>) -> String {
+    match project {
+        Some(p) => format!("{target} (not found in project {p})"),
+        None => format!("{target} (missing)"),
+    }
+}
+
 /// The target of reference `r` of the opened project.
 pub fn target<'a>(w: &World<'a>, r: &'a Ref) -> Target<'a> {
-    if r.target.is_empty() {
+    target_of(w, &r.target, r.project.as_deref())
+}
+
+/// The item that `target` (in `project`, for another project's) names, as a reference of
+/// the opened project would.
+pub fn target_of<'a>(w: &World<'_>, target: &str, project: Option<&'a str>) -> Target<'a> {
+    if target.is_empty() {
         return Target::Missing;
     }
     let own = w.own();
-    let k = match r.project.as_deref() {
+    let k = match project {
         None => 0,
         Some(p) if own.project.model.id.as_deref() == Some(p) => 0,
         Some(p) => {
@@ -255,7 +293,7 @@ pub fn target<'a>(w: &World<'a>, r: &'a Ref) -> Target<'a> {
         }
     };
     let m = w.member(k).expect("checked");
-    match resolve(m.graph, &r.target) {
+    match resolve(m.graph, target) {
         Some((i, by_key)) => Target::Found {
             item: ItemRef {
                 project: k,
@@ -296,14 +334,7 @@ pub fn name(project: &Project, it: &Item) -> String {
 /// `key-title`), as a Markdown link to where the target is written when `r` is in a
 /// Markdown file and a link can be made.
 pub fn expected(w: &World, r: &Ref, t: ItemRef) -> String {
-    let m = w.member(t.project).expect("a found target");
-    let it = w.item(t);
-    let name = name(m.project, it);
-    let label = match r.show {
-        Show::Key => name,
-        Show::KeyTitle if it.title.is_empty() => name,
-        Show::KeyTitle => format!("{name}: {}", it.title),
-    };
+    let label = label(w, t, r.show);
     let own = w.own().project;
     let markdown = own
         .model
@@ -386,6 +417,100 @@ fn escape_url(s: &str) -> String {
         }
     }
     out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Showing
+
+/// The address a shown reference links to: `tyr:` and the item's id, with its project
+/// before a colon for another project's item (`tyr:tyr/lib:1234…`). Front ends go to the
+/// item when it is followed.
+pub fn address(w: &World, t: ItemRef) -> String {
+    let id = &w.item(t).id;
+    match w.member(t.project).and_then(|m| m.project.model.id.clone()) {
+        Some(p) if t.project != 0 => format!("tyr:{p}:{id}"),
+        _ => format!("tyr:{id}"),
+    }
+}
+
+/// The label a reference shows for `t`: its name, with its title for `key-title`.
+pub fn label(w: &World, t: ItemRef, show: Show) -> String {
+    let m = w.member(t.project).expect("a found target");
+    let it = w.item(t);
+    let name = name(m.project, it);
+    match show {
+        Show::KeyTitle if !it.title.is_empty() => format!("{name}: {}", it.title),
+        _ => name,
+    }
+}
+
+/// Text as a reader should see it: each reference made a Markdown link to the item it
+/// names as it is now (`[SW-12: Title](tyr:…)`, whatever text it holds), a reference to an
+/// item that does not exist shown as its target and `(missing)`, and list tags left out.
+/// Front ends render the result as Markdown.
+pub fn display(w: &World, text: &str) -> String {
+    display_in(w, 0, text)
+}
+
+/// [`display`] for text of project `k`, whose bare targets are that project's items.
+pub fn display_in(w: &World, k: usize, text: &str) -> String {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?s)<tyr-ref\b(?:[^>"']|"[^"]*"|'[^']*')*?(/>|>.*?</tyr-ref>)"#)
+            .expect("valid regex")
+    });
+    if !text.contains("<tyr-") {
+        return text.to_string();
+    }
+    let out = outside_code(text, &RE, |text, c| {
+        let whole = c.get(0).expect("whole match");
+        let node = &text[whole.range()];
+        // The opening tag: the whole node when self-closing, else up to its `>`.
+        let end = c.get(1).expect("end").len();
+        let open_end = if end == 2 && node.ends_with("/>") {
+            node.len()
+        } else {
+            node.len() - end + 1
+        };
+        let attrs = crate::parse::attr_spans(node, 0..open_end)
+            .map(|(a, _)| a)
+            .unwrap_or_default();
+        let get = |k: &str| {
+            attrs
+                .iter()
+                .find(|a| a.name == k)
+                .map(|a| a.value.trim().to_string())
+        };
+        let target = crate::scan::canonical_id(&get("target").unwrap_or_default());
+        let project = get("project").filter(|p| !p.is_empty());
+        let show = get("show")
+            .and_then(|s| Show::parse(&s))
+            .unwrap_or_default();
+        match target_in(w, k, &target, project.as_deref()) {
+            Target::Found { item, .. } => format!(
+                "[{}]({})",
+                escape_label(&label(w, item, show)),
+                address(w, item)
+            ),
+            _ if target.is_empty() => String::new(),
+            _ => escape_label(&broken(&target, project.as_deref())),
+        }
+    });
+    without_tags(&out).into_owned()
+}
+
+/// The references written in item `i` of the opened project, in order.
+pub fn refs_in(project: &Project, i: usize) -> Vec<&Ref> {
+    project.refs.iter().filter(|r| r.item == Some(i)).collect()
+}
+
+/// The references of the opened project to item `t`, in file order.
+pub fn referrers<'a>(w: &World<'a>, t: ItemRef) -> Vec<&'a Ref> {
+    w.own()
+        .project
+        .refs
+        .iter()
+        .filter(|r| matches!(target(w, r), Target::Found { item, .. } if item == t))
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -553,6 +678,29 @@ pub fn check(w: &World, out: &mut Vec<Diagnostic>, unchecked: &mut BTreeMap<Stri
     }
 }
 
+/// `text` with each match of `re` that is not in code replaced by `f(text, captures)`. The
+/// regex runs on the text with its code blanked, so the captures' ranges index `text`.
+fn outside_code<'a>(
+    text: &'a str,
+    re: &regex::Regex,
+    f: impl Fn(&str, &regex::Captures) -> String,
+) -> std::borrow::Cow<'a, str> {
+    let blanked = crate::formats::code_blanked(text);
+    let mut out = String::new();
+    let mut last = 0;
+    for c in re.captures_iter(&blanked) {
+        let m = c.get(0).expect("whole match");
+        out.push_str(&text[last..m.start()]);
+        out.push_str(&f(text, &c));
+        last = m.end();
+    }
+    if last == 0 {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    out.push_str(&text[last..]);
+    std::borrow::Cow::Owned(out)
+}
+
 /// Text with its reference and list tags removed and their content kept: what titles are
 /// taken from.
 pub fn without_tags(data: &str) -> std::borrow::Cow<'_, str> {
@@ -563,7 +711,7 @@ pub fn without_tags(data: &str) -> std::borrow::Cow<'_, str> {
     if !data.contains("<tyr-ref") && !data.contains("<tyr-list") {
         return std::borrow::Cow::Borrowed(data);
     }
-    RE.replace_all(data, "")
+    outside_code(data, &RE, |_, _| String::new())
 }
 
 /// Text with every reference left out, tags and content: what stays the same when
@@ -576,7 +724,7 @@ pub fn without_refs(data: &str) -> std::borrow::Cow<'_, str> {
     if !data.contains("<tyr-ref") {
         return std::borrow::Cow::Borrowed(data);
     }
-    RE.replace_all(data, "")
+    outside_code(data, &RE, |_, _| String::new())
 }
 
 /// The text of an item for its review fingerprint: each reference made `<tyr-ref/>`, its
@@ -591,7 +739,7 @@ pub fn without_contents(data: &str) -> std::borrow::Cow<'_, str> {
     if !data.contains("<tyr-ref") {
         return std::borrow::Cow::Borrowed(data);
     }
-    RE.replace_all(data, "<tyr-ref/>")
+    outside_code(data, &RE, |_, _| "<tyr-ref/>".to_string())
 }
 
 #[cfg(test)]

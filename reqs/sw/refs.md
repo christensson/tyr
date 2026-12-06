@@ -97,3 +97,31 @@ tyr stats shall count, when a project has references or lists, the references (i
 <tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ccd33080-cd78-41b6-add1-bfd99f347f73" type="sw-req" status="implemented">
+```
+
+### References shown
+
+tyr show shall list an item's references (`ref →`, the item each names) and the references that name it (`ref ←`, with the item or the place they are written in), marking stale and dangling ones, and shall render each reference as a link labelled with its target as it is now. tyr doc FILE and tyr show --use-layout shall show the items a `<tyr-list>` names where the list stands, with a dashed bar and the place each is held, by the list's layout or else its document's; tyr doc --containing shall also list the documents that only refer to the items.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-8</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="48ab8b2b-e670-4125-9514-16649e8186d6" type="sw-req" status="implemented">
+```
+
+### References in the terminal UI
+
+The terminal UI shall show a document with references but no items in the Document perspective's outline, with its count of references, and open it on the first item it lists. The Document view shall show the items a list names as cards with a dashed bar and the place each is held, also in the outline, as stops for the arrow keys, and shall render references in text as links. The Item pane shall show the focused item's references both ways; following one (a click or u) focuses the item named, or opens the document a reference outside items is written in.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-9</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```

@@ -519,6 +519,26 @@ pub struct LinkView {
     pub direction: Option<String>,
 }
 
+/// A reference (`<tyr-ref>`) seen from an item: one it writes, or one written to it.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct RefView {
+    /// In `refs`: the item named, `None` when it does not exist. In `referenced_by`: the
+    /// item the reference is written in, `None` for one in a document's text outside items.
+    pub item: Option<ItemSummary>,
+    /// Where the reference is written, project-relative.
+    pub file: String,
+    pub line: usize,
+    /// The target as written.
+    pub target: String,
+    /// The target's project, for an item of another project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    pub show: crate::refs::Show,
+    /// `stale` or `dangling`, as `check` reports the reference; left out when current.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ShowResult {
     #[serde(flatten)]
@@ -536,6 +556,17 @@ pub struct ShowResult {
     /// The links by direction: towards what fulfils or verifies this item.
     #[serde(skip)]
     pub downstream: Vec<LinkView>,
+    /// The references written in this item's text, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<RefView>,
+    /// The references to this item, in items and in documents' text, in file order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub referenced_by: Vec<RefView>,
+    /// The text as a reader sees it: each reference a Markdown link to the item it names
+    /// as it is now (see [`crate::refs::display`]). Not in the JSON, where `data` is the
+    /// text as written.
+    #[serde(skip)]
+    pub display: String,
 }
 
 pub fn show(ws: &Workspace, args: &ShowArgs) -> Result<ShowResult> {
@@ -618,14 +649,53 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
             links_out[li].direction = Some(word.to_string());
         }
     }
+    let state = |x: &crate::scan::Ref| match crate::refs::state(&w, x) {
+        crate::refs::State::Stale => Some("stale".to_string()),
+        crate::refs::State::Dangling => Some("dangling".to_string()),
+        _ => None,
+    };
+    let refs = if r.project == 0 {
+        crate::refs::refs_in(ws.project(), r.item)
+            .into_iter()
+            .map(|x| RefView {
+                item: match crate::refs::target(&w, x) {
+                    crate::refs::Target::Found { item, .. } => Some(ws.summary_ref(item)),
+                    _ => None,
+                },
+                file: x.file.clone(),
+                line: x.line,
+                target: x.target.clone(),
+                project: x.project.clone(),
+                show: x.show,
+                state: state(x),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let referenced_by = crate::refs::referrers(&w, r)
+        .into_iter()
+        .map(|x| RefView {
+            item: x.item.map(|i| ws.summary(i)),
+            file: x.file.clone(),
+            line: x.line,
+            target: x.target.clone(),
+            project: x.project.clone(),
+            show: x.show,
+            state: state(x),
+        })
+        .collect();
     ShowResult {
         summary: ws.summary_ref(r),
         fields: it.fields.clone(),
         data: it.data.clone(),
+        display: crate::refs::display_in(&w, r.project, &it.data),
         upstream,
         downstream,
         links_out,
         links_in,
+        refs,
+        referenced_by,
     }
 }
 

@@ -998,6 +998,26 @@ fn item_lines(
             Span::raw(value_text(v)),
         ]));
     }
+    // Its references, both ways; they go to the item (or document) with u or a click.
+    if app.focus == Some(i) {
+        for (label, url) in app.ref_links() {
+            if url.is_empty() {
+                lines.push(Line::styled(label, Style::new().fg(Color::Red)));
+                continue;
+            }
+            links.push((lines.len(), url));
+            let (head, rest) = label.split_at("ref → ".len());
+            lines.push(Line::from(vec![
+                Span::styled(head.to_string(), faint),
+                Span::styled(
+                    rest.to_string(),
+                    Style::new()
+                        .fg(Color::Blue)
+                        .add_modifier(Modifier::UNDERLINED),
+                ),
+            ]));
+        }
+    }
     // What check finds in it, where it is looked at.
     if i.is_local() {
         for p in app.check.of(i.item) {
@@ -1016,9 +1036,13 @@ fn item_lines(
 
 /// An item's text as the text pane shows it, `width` columns wide: rendered when `v` is
 /// on and a visualization applies, else as tyr read it; with the mode for a title.
-fn text_lines(app: &App, it: &tyr_core::scan::Item, width: u16) -> (Vec<Line<'static>>, String) {
+fn text_lines(app: &App, r: tyr_core::graph::ItemRef, width: u16) -> (Vec<Line<'static>>, String) {
+    let it = app.ws.item_ref(r);
     match app.rendered.then(|| view::for_item(it)).flatten() {
-        Some(v) => (v.render(&it.data, width), format!("rendered {}", v.name())),
+        Some(v) => (
+            v.render(&shown_text(app, r.project, &it.data), width),
+            format!("rendered {}", v.name()),
+        ),
         None => (
             it.data
                 .lines()
@@ -1027,6 +1051,12 @@ fn text_lines(app: &App, it: &tyr_core::scan::Item, width: u16) -> (Vec<Line<'st
             "plain text".to_string(),
         ),
     }
+}
+
+/// An item's text as rendered views show it: each reference a link to the item it names,
+/// as it is now.
+fn shown_text(app: &App, project: usize, data: &str) -> String {
+    tyr_core::refs::display_in(&app.ws.snapshot().world(), project, data)
 }
 
 /// Lines in a block, scrolled to `scroll` (at most to the end, which is recorded in
@@ -1128,7 +1158,7 @@ fn draw_data(f: &mut Frame, app: &App, area: Rect) {
     let (para, total) = match view {
         // A visualization wraps to the width itself (hanging indents, tables).
         Some(v) => {
-            let lines = v.render(&it.data, inner.width);
+            let lines = v.render(&shown_text(app, i.project, &it.data), inner.width);
             let n = lines.len();
             (Paragraph::new(lines), n)
         }
@@ -1296,7 +1326,7 @@ fn draw_outline(f: &mut Frame, app: &App, area: Rect) {
     let lines: Vec<ListItem> = rows
         .iter()
         .map(|r| match r {
-            OutlineRow::File { path, open } => ListItem::new(row(
+            OutlineRow::File { path, open, refs } => ListItem::new(row(
                 vec![Span::styled(
                     format!("{} {path}", if *open { "▾" } else { "▸" }),
                     if *open {
@@ -1305,7 +1335,14 @@ fn draw_outline(f: &mut Frame, app: &App, area: Rect) {
                         faint
                     },
                 )],
-                Vec::new(),
+                // A document with references and no items of its own.
+                match refs {
+                    Some(n) => vec![Span::styled(
+                        format!("╎ {n} reference{}", if *n == 1 { "" } else { "s" }),
+                        faint,
+                    )],
+                    None => Vec::new(),
+                },
                 width,
             )),
             OutlineRow::Heading { level, text, .. } => ListItem::new(row(
@@ -1320,16 +1357,23 @@ fn draw_outline(f: &mut Frame, app: &App, area: Rect) {
                 Vec::new(),
                 width,
             )),
-            OutlineRow::Item(r) => {
-                let it = app.ws.item_ref(*r);
-                let key = if r.is_local() {
+            OutlineRow::Item(x) | OutlineRow::Listed(x) => {
+                let listed = matches!(r, OutlineRow::Listed(_));
+                let it = app.ws.item_ref(*x);
+                // An item of another file or project, by the name it has there.
+                let key = if x.is_local() && !listed {
                     item_key(p, it)
                 } else {
-                    app.ws.summary_ref(*r).key
+                    app.ws.summary_ref(*x).key
                 };
                 let mut left = vec![
                     Span::raw("   "),
-                    Span::styled("● ", Style::new().fg(ACCENT)),
+                    // Dashed, as in the document: the item is held elsewhere.
+                    if listed {
+                        Span::styled("╎ ", faint)
+                    } else {
+                        Span::styled("● ", Style::new().fg(ACCENT))
+                    },
                 ];
                 left.extend(name_spans(key, it, it.obsolete, false));
                 ListItem::new(row(left, Vec::new(), width))
@@ -1558,7 +1602,7 @@ fn draw_review_item(
     };
     let (mut lines, links) = item_lines(app, i);
     lines.push(Line::raw(""));
-    let (text, _) = text_lines(app, app.ws.item_ref(i), inner.width.max(1));
+    let (text, _) = text_lines(app, i, inner.width.max(1));
     lines.extend(text);
     let top = r.item_scroll.min(r.item_max.get()) as usize;
     let rows = wrap_with_links(app, lines, &links, inner, top);
@@ -1593,7 +1637,7 @@ fn draw_review_target(
             let (head, _) = item_lines(app, t);
             lines.extend(head);
             lines.push(Line::raw(""));
-            lines.extend(text_lines(app, app.ws.item_ref(t), inner.width.max(1)).0);
+            lines.extend(text_lines(app, t, inner.width.max(1)).0);
         }
         None => lines.push(Line::raw(l.target.title.clone())),
     }
@@ -2339,8 +2383,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  s             switch between horizontal and vertical split\n",
             "  r             rescan files\n",
             "  P             the projects in the tree, the focused item's project selected\n",
-            "  u             open a link of the focused item in your browser (several:\n",
-            "                pick one)\n",
+            "  u             open a link of the focused item in your browser, or go to\n",
+            "                an item it refers to or that refers to it (several: pick one)\n",
             "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
             "                while it is on, hold Shift (Option on macOS) to select text",
         ),
@@ -2364,7 +2408,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "\n",
             "  The margin shows each item's key, its status at the right edge, and the\n",
             "  fields its layout names before and after it: a document picks a layout\n",
-            "  of the model with <tyr-doc layout=\"…\"/>, else one whose paths match it.",
+            "  of the model with <tyr-doc layout=\"…\"/>, else one whose paths match it.\n",
+            "  The items a <tyr-list> names have a dashed bar ╎ and say where they are\n",
+            "  held; a file with only references is in the outline with their count.",
         ),
     ),
     (
