@@ -97,4 +97,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - An external project unavailable at TUI start is found only after `r`.
 - Tables in comments: non-ASCII titles are copied as is; a column only an external model
   has is refused.
+- `/**` in Java/JS/C# also gets the table fence and paired tags, though classic Javadoc
+  does not render Markdown.
+- `info`/`coverage` limited to paths show rules on external types as 0/0 (100%).
 - Ideas not started: trace matrix report, baselines, ReqIF/CSV, JUnit import.

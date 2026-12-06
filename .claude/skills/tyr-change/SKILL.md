@@ -47,7 +47,9 @@ Look at 160, 100 and 70 columns: keys whole, titles cut with `…`, footer ends 
 Spawn one review agent (fresh context, not a fork) with the diff and the `tyr-ux` skill:
 "Read-only: do not edit files. Under 500 words. Findings ranked, each with file:line and a
 concrete fix." It checks drift between CLI help, MCP description and INSTRUCTIONS, README,
-TUI help, `reqs/sw`, `skills/tyr-requirements`, and plain bugs at narrow widths. Fix every
+TUI help, `reqs/sw`, `skills/tyr-requirements`, and plain bugs at narrow widths. Name
+the risky parts (read-backs, offsets, heuristics, performance) and let it run a scratch
+copy (`examples/brake` without `vcs:`): such reviews found real bugs, not only style. Fix every
 finding (or say why not), rerun step 3.
 
 ## 5. Report

@@ -76,7 +76,11 @@ all of them at once, and do not count it as done until each one has it.
 ## Help and documentation
 
 - A command's one-line summary is at most 60 characters and starts with a verb. The README
-  command table follows the help (a test checks it).
+  command table follows the help (a test checks it): the row's does-cell starts with the
+  summary, and the command cell ends in `` ` | ``.
+- A report command ends like `check` (`ok:`/`failed:` with counts; `coverage`:
+  `covered:`/`gaps:`), red only when an error-level rule fails. Pointers to other
+  commands in text output are backticked, so MCP rewrites them.
 - The tool description and the command's long help say the same thing. Write it once in
   the operation's description and doc comments; the CLI help adds examples.
 - The TUI layout follows the `frontend-design` skill when it is installed; its words, data
