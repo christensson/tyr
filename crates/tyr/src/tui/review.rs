@@ -79,8 +79,9 @@ impl ReviewView {
     }
 
     /// Read the links to review, keeping the selection on the same link, else on another
-    /// link of its group (to the same target), else on the one now at its place.
-    pub fn load(&mut self, ws: &mut Workspace) -> tyr_core::Result<()> {
+    /// link of its group (to the same target), else on the one now at its place. Only the
+    /// links of items in `paths` (the tree's scope), as `tyr review --list PATH`.
+    pub fn load(&mut self, ws: &mut Workspace, paths: &[String]) -> tyr_core::Result<()> {
         self.loading = false;
         let before = self.current().map(key);
         let group = self
@@ -92,6 +93,7 @@ impl ReviewView {
             ws,
             &ReviewArgs {
                 list: true,
+                items: paths.to_vec(),
                 ..ReviewArgs::default()
             },
         )?;

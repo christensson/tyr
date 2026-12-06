@@ -40,7 +40,7 @@ Tab completion: add `source <(tyr completions bash)` to ~/.bashrc
 pub const GROUPS: &[(&str, &[&str])] = &[
     ("Start", &["init", "config", "completions", "help"]),
     ("Find and read", &["list", "show", "doc", "trace", "tui"]),
-    ("Check", &["check"]),
+    ("Check", &["check", "coverage"]),
     (
         "Change",
         &[
@@ -51,7 +51,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         "History (needs vcs: git in the model)",
         &["log", "diff", "impact"],
     ),
-    ("Project", &["info", "coverage", "projects"]),
+    ("Project", &["info", "projects"]),
     ("For tools", &["model", "schema", "mcp", "guide"]),
 ];
 
@@ -493,6 +493,16 @@ pub struct CheckCli {
     /// directory; globs allowed). The whole project is still read, so links resolve.
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
+    /// Open the terminal UI in its Check perspective, with the paths, --strict and
+    /// --require-externals given (not with --fix or --summary).
+    #[arg(long, conflicts_with = "summary")]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
 }
 
 #[derive(Args, Debug)]
@@ -519,6 +529,17 @@ pub struct CoverageCli {
     /// Each rule's numbers, without the uncovered items.
     #[arg(long)]
     pub summary: bool,
+    /// Open the terminal UI in its Check perspective showing the coverage of each rule,
+    /// with the paths, --rule and --type given (not with --summary); C there switches to
+    /// the problems.
+    #[arg(long, conflicts_with = "summary")]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
 }
 
 #[derive(Args, Debug)]
@@ -632,6 +653,16 @@ pub struct ImpactCli {
     /// globs allowed). Affected items elsewhere are still listed.
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
+    /// Open the terminal UI in its Impact perspective, compared with --base, the tree
+    /// limited to the paths (not with --head: it compares with the working tree).
+    #[arg(long, conflicts_with = "head")]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
 }
 
 #[derive(Args, Debug)]
@@ -789,6 +820,17 @@ pub struct ReviewCli {
     /// List the links to review instead of marking them reviewed.
     #[arg(long)]
     pub list: bool,
+    /// Open the terminal UI in its Review perspective: the links to review, of the paths
+    /// given with --list, or of the item given with --list focused (not with --link or
+    /// --to; R there marks a link reviewed).
+    #[arg(long, conflicts_with_all = ["link", "to"])]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
 }
 
 #[derive(Args, Debug)]
@@ -1060,6 +1102,18 @@ pub struct ListCli {
     /// The global --project: list that project's items, seen from here.
     #[arg(skip)]
     pub project: Option<String>,
+    /// Open the terminal UI with the tree filtered as listed: the query, --type, --field
+    /// and --linked-to become one query (shown in the header, F clears it), the paths limit
+    /// the tree, --obsolete shows obsolete items (not with --select, --count, --group-by,
+    /// --full or --limit).
+    #[arg(long, conflicts_with_all = ["select", "count", "group_by", "full", "limit"])]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
 }
 
 /// How `tyr diff` lays out an item's text.
@@ -1159,6 +1213,16 @@ pub struct TraceCli {
     /// Also show obsolete items.
     #[arg(long)]
     pub obsolete: bool,
+    /// Open the terminal UI on the item, its upstream (--up) or downstream (--down) list
+    /// selected, the tree by trace (not with --depth or --link).
+    #[arg(long, conflicts_with_all = ["depth", "link"])]
+    pub tui: bool,
+    /// With --tui: browse without changing any file.
+    #[arg(long, requires = "tui")]
+    pub readonly: bool,
+    /// With --tui: start without the mouse.
+    #[arg(long, requires = "tui")]
+    pub no_mouse: bool,
 }
 
 #[derive(Args, Debug)]

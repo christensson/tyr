@@ -38,12 +38,27 @@ pub enum Start {
     /// The focused item's document (`tyr doc --tui`), or `file` when given (one that lists
     /// the focused item).
     Document { file: Option<String> },
+    /// The tree (`tyr list --tui`, `tyr trace --tui`): obsolete items shown or not, and the
+    /// focused item's upstream or downstream list selected.
+    Tree {
+        obsolete: bool,
+        side: Option<app::Side>,
+    },
+    /// The Check perspective (`tyr check --tui`, `tyr coverage --tui`).
+    Check(check::Options),
+    /// The Review perspective (`tyr review --tui`).
+    Review,
+    /// The Impact perspective (`tyr impact --tui`), compared with `base` (default: the last
+    /// commit).
+    Impact { base: Option<String> },
 }
 
-/// Show the first view; whether it reads what it shows before the first draw.
-fn begin(app: &mut App, view: Start) -> bool {
+/// Show the first view. Returns the perspective that reads what it shows before the first
+/// draw, and whose failure to open is an error ([`App::start_error`]).
+fn begin(app: &mut App, view: Start) -> Option<app::Perspective> {
+    use app::Perspective as P;
     match view {
-        Start::Browse => false,
+        Start::Browse => None,
         Start::Log {
             diff,
             match_rows,
@@ -62,14 +77,37 @@ fn begin(app: &mut App, view: Start) -> bool {
             // Not the hint for browsing: the Log has its own keys in the footer.
             app.status.clear();
             app.open_history(subject, item, *diff, match_rows, explain);
-            true
+            Some(P::Log)
         }
         Start::Document { file } => {
             app.set_perspective(app::Perspective::Document);
             if let Some(f) = file {
                 app.open_doc(0, &f);
             }
-            false
+            None
+        }
+        Start::Tree { obsolete, side } => {
+            if obsolete && !app.tree.show_obsolete {
+                app.toggle_obsolete();
+            }
+            if let Some(side) = side {
+                app.active = side;
+                app.pane = app::Pane::Lists;
+            }
+            None
+        }
+        Start::Check(options) => {
+            app.open_check(options);
+            Some(P::Check)
+        }
+        Start::Review => {
+            app.status.clear();
+            app.set_perspective(P::Review);
+            Some(P::Review)
+        }
+        Start::Impact { base } => {
+            app.open_impact(base);
+            Some(P::Impact)
         }
     }
 }
@@ -90,14 +128,10 @@ pub fn run(
     }
     // Read what the first view shows before taking over the terminal, so that a failure
     // (no version control, an unknown revision) is an ordinary error message.
-    if begin(&mut app, view) {
+    if let Some(p) = begin(&mut app, view) {
         app.load();
-        let failed = match app.history() {
-            None => true,
-            Some(h) => h.error.is_some(),
-        };
-        if failed {
-            anyhow::bail!("{}", app.status);
+        if let Some(e) = app.start_error(p) {
+            anyhow::bail!("{e}");
         }
     }
     let mut terminal = ratatui::init();
@@ -1079,14 +1113,17 @@ mod tests {
         // Started with versions (`tyr diff ITEM --tui --commit`), they are selected.
         app.perspective = Perspective::Browse;
         let v = DiffView::new(Some(id.clone()), Versions::Commit(first[..8].to_string()));
-        assert!(begin(
-            &mut app,
-            Start::Log {
-                diff: Box::new(v),
-                match_rows: true,
-                explain: false,
-            }
-        ));
+        assert_eq!(
+            begin(
+                &mut app,
+                Start::Log {
+                    diff: Box::new(v),
+                    match_rows: true,
+                    explain: false,
+                }
+            ),
+            Some(Perspective::Log)
+        );
         app.load();
         assert_eq!(hist(&app).log.selected, 2);
         assert_eq!(hist(&app).log.subject, Subject::Item(id.clone()));
@@ -1098,14 +1135,17 @@ mod tests {
                 head: None,
             },
         );
-        assert!(begin(
-            &mut app,
-            Start::Log {
-                diff: Box::new(v),
-                match_rows: true,
-                explain: true,
-            }
-        ));
+        assert_eq!(
+            begin(
+                &mut app,
+                Start::Log {
+                    diff: Box::new(v),
+                    match_rows: true,
+                    explain: true,
+                }
+            ),
+            Some(Perspective::Log)
+        );
         app.load();
         assert_eq!(hist(&app).log.subject, Subject::Project);
         assert_eq!(hist(&app).log.mark, Some(2));
@@ -1669,6 +1709,245 @@ mod tests {
                 .iter()
                 .any(|o| o.label.starts_with("Links to review"))
         );
+    }
+
+    /// <tyr-item id="c326bf83-8d4e-4813-b3b2-4882b9ad1a1f" type="unittest">
+    /// Coverage in the Check: started as `tyr coverage --tui`, each rule with
+    /// covered/total and ✓, the item without its link below and selected and focused, the
+    /// footer naming C; C switches to the problems and back, the status then the last line
+    /// of `tyr coverage`; the paths the tree is limited to limit problems and coverage; the
+    /// left pane stays under 120 columns; an unknown rule is an error.
+    /// <tyr-link type="verifies" target="15b6aa03-1506-4e65-9a83-e549bce65a3e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn coverage_in_check() {
+        use super::app::Perspective;
+        use super::check::{Options, Row};
+        use tyr_core::api::coverage;
+        let (_d, mut app) = broken();
+        let started = begin(
+            &mut app,
+            Start::Check(Options {
+                coverage: true,
+                ..Options::default()
+            }),
+        );
+        assert_eq!(started, Some(Perspective::Check));
+        assert_eq!(app.start_error(Perspective::Check), None);
+        // The same numbers as `tyr coverage`.
+        let cli = coverage::run(&app.ws, &coverage::CoverageArgs::default()).unwrap();
+        let numbers = |r: &[coverage::RuleCoverage]| -> Vec<(String, usize, usize)> {
+            r.iter()
+                .map(|r| (r.rule.clone(), r.covered, r.total))
+                .collect()
+        };
+        assert_eq!(numbers(&app.check.coverage), numbers(&cli.rules));
+        let rows = app.check.rows();
+        assert!(matches!(rows[0], Row::Rule(0)), "{rows:?}");
+        assert_eq!(
+            rows.iter().filter(|r| matches!(r, Row::Rule(_))).count(),
+            cli.rules.len()
+        );
+        assert!(matches!(rows[app.check_sel], Row::Uncovered(_)), "{rows:?}");
+        assert_eq!(focused_key(&app), "SW-BRK-2");
+        // The footer at the start, C among its keys.
+        assert_eq!(app.status, "");
+        app.fit(100);
+        assert!(app.tree.visible, "the Check stays under 120 columns");
+        assert!(screen(&app, 160, 30).contains("Coverage: what tyr coverage finds"));
+        let s = screen(&app, 100, 30);
+        assert!(s.contains("2/2 ✓") && s.contains("3/4"), "{s}");
+        assert!(s.contains("SW-BRK-2"), "{s}");
+        assert!(s.contains("C problems"), "{s}");
+
+        // C: the problems, and back.
+        press(&mut app, KeyCode::Char('C'));
+        assert!(!app.check.options.coverage);
+        assert!(matches!(app.check.rows()[0], Row::Group { .. }));
+        let s = screen(&app, 160, 30);
+        assert!(s.contains("Check: what tyr check finds"), "{s}");
+        assert!(s.contains("C coverage"), "{s}");
+        press(&mut app, KeyCode::Char('C'));
+        assert!(app.check.options.coverage);
+        assert_eq!(app.status, "gaps: 3 rules, 2 met; 1 missing link");
+
+        // The tree's paths limit both: SW-BRK-2 lies outside the system requirements.
+        app.set_scope(&["requirements/system".to_string()]).unwrap();
+        assert!(
+            app.check
+                .problems
+                .iter()
+                .all(|p| p.diagnostic.file != "requirements/software/brake.md")
+        );
+        assert!(
+            !app.check
+                .problems
+                .iter()
+                .any(|p| p.diagnostic.message.contains("verifies")),
+            "{:?}",
+            app.check.problems
+        );
+        assert_eq!(app.check.problems.len(), 1);
+        assert!(app.check.coverage.iter().all(|r| r.covered == r.total));
+        app.set_scope(&[]).unwrap();
+        assert_eq!(app.check.problems.len(), 2);
+
+        // An unknown rule: an error before the terminal UI starts.
+        let (_d, mut app) = example();
+        let started = begin(
+            &mut app,
+            Start::Check(Options {
+                coverage: true,
+                rules: vec!["nope".into()],
+                ..Options::default()
+            }),
+        );
+        let e = app.start_error(started.unwrap()).unwrap();
+        assert!(e.contains("unknown link type 'nope'"), "{e}");
+    }
+
+    /// <tyr-item id="54cffd51-0e2e-4271-a234-936742582357" type="unittest">
+    /// The views commands open with --tui: `list`'s flags as one query that finds what
+    /// `tyr list` finds; the tree with obsolete items and a list selected (`trace --up`);
+    /// Review; Impact with a base, and the error without version control or with an
+    /// unknown revision.
+    /// <tyr-link type="verifies" target="b7492f43-1ad8-46f5-b5c5-60bacd2ca573"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn starts_from_commands() {
+        use super::app::Perspective;
+        use tyr_core::api::list::{ListArgs, as_query, list};
+        let (_d, mut app) = example();
+        let ids = |app: &App, args: &ListArgs| -> Vec<String> {
+            let mut v: Vec<String> = list(&app.ws, args)
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|i| i.summary.id)
+                .collect();
+            v.sort();
+            v
+        };
+        let strings = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let cases = [
+            ListArgs {
+                types: strings(&["sw_req"]),
+                ..Default::default()
+            },
+            ListArgs {
+                types: strings(&["sw_req", "test"]),
+                field: strings(&["asil=D"]),
+                ..Default::default()
+            },
+            ListArgs {
+                field: strings(&["status="]),
+                ..Default::default()
+            },
+            ListArgs {
+                field: strings(&["status"]),
+                ..Default::default()
+            },
+            ListArgs {
+                field: strings(&["status= "]),
+                ..Default::default()
+            },
+            ListArgs {
+                field: strings(&["latency_ms=abc"]),
+                ..Default::default()
+            },
+            ListArgs {
+                field: strings(&["latency_ms=10.0"]),
+                ..Default::default()
+            },
+            ListArgs {
+                field: strings(&["latency_ms=10"]),
+                ..Default::default()
+            },
+            ListArgs {
+                field: strings(&["standard"]),
+                ..Default::default()
+            },
+            ListArgs {
+                linked_to: Some("SYS-BRK-1".into()),
+                ..Default::default()
+            },
+            ListArgs {
+                query: Some("title.contains(\"brake\")".into()),
+                field: strings(&["asil=B"]),
+                ..Default::default()
+            },
+        ];
+        for args in &cases {
+            let q = as_query(&app.ws, args).unwrap().unwrap();
+            let by_query = ListArgs {
+                query: Some(q.clone()),
+                ..Default::default()
+            };
+            assert_eq!(ids(&app, args), ids(&app, &by_query), "{q}");
+        }
+        assert!(as_query(&app.ws, &ListArgs::default()).unwrap().is_none());
+        let e = as_query(
+            &app.ws,
+            &ListArgs {
+                field: strings(&["standard=x"]),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(e.message.contains("url field 'standard'"), "{e}");
+        // The query filters the tree as `tyr tui -q` does.
+        let q = as_query(&app.ws, &cases[0]).unwrap().unwrap();
+        app.apply_filter(&q).unwrap();
+        assert_eq!(app.tree.match_count(), Some(ids(&app, &cases[0]).len()));
+        assert_eq!(app.filter_label().as_deref(), Some(q.as_str()));
+
+        // `trace --up --obsolete`: obsolete items shown, the upstream list selected.
+        let (_d, mut app) = example();
+        let started = begin(
+            &mut app,
+            Start::Tree {
+                obsolete: true,
+                side: Some(Side::Up),
+            },
+        );
+        assert_eq!(started, None);
+        assert!(app.tree.show_obsolete);
+        assert_eq!((app.active, app.pane), (Side::Up, Pane::Lists));
+
+        // Review.
+        let started = begin(&mut app, Start::Review);
+        app.load();
+        assert_eq!(app.start_error(started.unwrap()), None);
+        assert_eq!(app.perspective, Perspective::Review);
+
+        // Impact: not without version control.
+        let started = begin(&mut app, Start::Impact { base: None });
+        let e = app.start_error(started.unwrap()).unwrap();
+        assert!(e.contains("version control"), "{e}");
+        let Some((_d, mut app)) = with_history() else {
+            return;
+        };
+        let started = begin(
+            &mut app,
+            Start::Impact {
+                base: Some("HEAD~1".into()),
+            },
+        );
+        assert_eq!(app.start_error(started.unwrap()), None);
+        assert_eq!(app.perspective, Perspective::Impact);
+        assert_eq!(app.impact.as_ref().unwrap().base.as_deref(), Some("HEAD~1"));
+        app.fit(100);
+        assert!(app.tree.visible, "the Impact stays under 120 columns");
+        // As at the start: from Browse.
+        app.set_perspective(Perspective::Browse);
+        let started = begin(
+            &mut app,
+            Start::Impact {
+                base: Some("nope".into()),
+            },
+        );
+        let e = app.start_error(started.unwrap()).unwrap();
+        assert!(e.contains("nope"), "{e}");
     }
 
     /// The example with an error (an invalid status in SYS-BRK-2) and a gap (no test
@@ -3798,7 +4077,7 @@ mod tests {
         ] {
             let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
             let mut app = App::new(ws, Some(key)).unwrap();
-            assert!(!begin(&mut app, Start::Document { file: None }));
+            assert!(begin(&mut app, Start::Document { file: None }).is_none());
             assert_eq!(app.perspective, Perspective::Document);
             assert_eq!(app.doc.as_ref().unwrap().doc.file, file);
             let s = screen(&app, 130, 16);
@@ -3821,7 +4100,7 @@ mod tests {
         let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
         let mut app = App::new(ws, Some("SW-BRK-1")).unwrap();
         let file = Some("requirements/overview.md".to_string());
-        assert!(!begin(&mut app, Start::Document { file }));
+        assert!(begin(&mut app, Start::Document { file }).is_none());
         assert_eq!(app.perspective, Perspective::Document);
         assert_eq!(
             app.doc.as_ref().unwrap().doc.file,
@@ -3893,7 +4172,7 @@ mod tests {
         let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
         let mut app = App::new(ws, Some("SYS-BRK-2")).unwrap();
         let file = Some("requirements/overview.md".to_string());
-        assert!(!begin(&mut app, Start::Document { file }));
+        assert!(begin(&mut app, Start::Document { file }).is_none());
         app.focus_key_for_test("SYS-BRK-2");
         let s = screen(&app, 160, 150);
         for t in [
@@ -3953,7 +4232,7 @@ mod tests {
         let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
         let mut app = App::new(ws, Some("SYS-BRK-1")).unwrap();
         let file = Some("requirements/table.md".to_string());
-        assert!(!begin(&mut app, Start::Document { file }));
+        assert!(begin(&mut app, Start::Document { file }).is_none());
         app.focus_key_for_test("SYS-BRK-1");
         let s = screen(&app, 160, 40);
         for t in [

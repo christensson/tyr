@@ -571,7 +571,7 @@ impl App {
             to_review: 0,
         };
         app.tree.rebuild(&app.ws);
-        app.check = Check::compute(&app.ws);
+        app.recheck();
         app.to_review = app.count_to_review();
         if app.has_vcs() {
             app.impact = Some(Impact::compute(&app.ws, None, &[]));
@@ -691,6 +691,76 @@ impl App {
         self.focus.map(|f| self.ws.item_ref(f).id.clone())
     }
 
+    /// Check the project again, in the tree's scope, with the Check's options.
+    pub fn recheck(&mut self) {
+        let options = std::mem::take(&mut self.check.options);
+        self.check = Check::compute(&self.ws, &self.scope, &self.scope_paths, &options);
+    }
+
+    /// Show the Check perspective with `options`: what `tyr check` or `tyr coverage` shows.
+    pub fn open_check(&mut self, options: check::Options) {
+        self.check.options = options;
+        self.recheck();
+        self.check_sel = 0;
+        self.set_perspective(Perspective::Check);
+        // The footer's keys, C among them, instead of the hint for browsing; an unknown
+        // rule or type is said (and ends a start from the command line).
+        self.status = self.check.coverage_error.clone().unwrap_or_default();
+    }
+
+    /// Show the Impact perspective compared with `base` (default: the last commit), or say
+    /// why it cannot be shown.
+    pub fn open_impact(&mut self, base: Option<String>) {
+        if !self.has_vcs() {
+            self.status = NO_VCS.into();
+            return;
+        }
+        match self.set_impact_base(base) {
+            Ok(msg) => {
+                self.set_perspective(Perspective::Impact);
+                self.status = msg;
+            }
+            Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    /// Why perspective `p`, which the TUI was started in, could not be shown, once it has
+    /// read what it shows (`tyr log --tui` without version control, `tyr impact --tui`
+    /// with an unknown base, `tyr coverage --tui` with an unknown rule).
+    pub fn start_error(&self, p: Perspective) -> Option<String> {
+        let failed = self.perspective != p
+            || match p {
+                Perspective::Log => self.history().is_none_or(|h| h.error.is_some()),
+                Perspective::Review => self.rev.is_none(),
+                Perspective::Impact => self.impact.as_ref().is_none_or(|r| r.error.is_some()),
+                Perspective::Check => self.check.coverage_error.is_some(),
+                Perspective::Browse | Perspective::Document => false,
+            };
+        if !failed {
+            return None;
+        }
+        Some(match p {
+            Perspective::Check => self
+                .check
+                .coverage_error
+                .clone()
+                .unwrap_or_else(|| self.status.clone()),
+            _ => self.status.clone(),
+        })
+    }
+
+    /// Switch the Check between the problems and the coverage of each rule (`C`).
+    fn toggle_coverage(&mut self) {
+        self.check.options.coverage = !self.check.options.coverage;
+        if self.check.options.coverage {
+            // Computed only while shown.
+            self.recheck();
+        }
+        self.check_sel = 0;
+        self.status.clear();
+        self.set_perspective(Perspective::Check);
+    }
+
     /// Rescan the project and keep the focus on the same item when it still exists.
     pub fn reload(&mut self) -> Result<()> {
         let keep = self.focused_id();
@@ -703,7 +773,7 @@ impl App {
             self.status = format!("filter removed: {e}");
         }
         self.tree.rebuild(&self.ws);
-        self.check = Check::compute(&self.ws);
+        self.recheck();
         self.to_review = self.count_to_review();
         // The model may have gained or lost its version control since the last scan.
         self.impact = self.has_vcs().then(|| {
@@ -1177,7 +1247,10 @@ impl App {
             return;
         }
         self.fitted = true;
-        if width < 120 {
+        // Started in Check or Impact (`tyr check --tui`), the left pane is what was asked
+        // for: it stays.
+        let wanted = matches!(self.perspective, Perspective::Check | Perspective::Impact);
+        if width < 120 && !wanted {
             self.tree.visible = false;
             if self.pane == Pane::Tree {
                 self.pane = Pane::Lists;
@@ -1222,7 +1295,7 @@ impl App {
             return;
         };
         if r.loading {
-            if let Err(e) = r.load(&mut self.ws) {
+            if let Err(e) = r.load(&mut self.ws, &self.scope_paths) {
                 self.status = e.message;
                 let from = r.from;
                 self.rev = None;
@@ -1865,14 +1938,14 @@ impl App {
                 self.follow_impact();
             }
             Perspective::Check => {
-                if self.check.problems.is_empty() {
+                if self.check.options.coverage {
+                    self.status = self.check.coverage_summary();
+                } else if self.check.problems.is_empty() {
                     self.status = "no problems: check finds nothing".into();
                 }
                 let rows = self.check.rows();
-                let of_focus = |r: usize| {
-                    focus.is_some()
-                        && matches!(rows.get(r), Some(check::Row::Problem(k)) if self.check.problems[*k].item == focus)
-                };
+                let focus = self.focus;
+                let of_focus = |r: usize| focus.is_some() && self.check.row_item(&rows, r) == focus;
                 if !of_focus(self.check_sel)
                     && let Some(row) = (0..rows.len()).find(|&r| of_focus(r))
                 {
@@ -1901,6 +1974,10 @@ impl App {
             // To the item's links, to fix what is missing.
             KeyCode::Enter => {
                 self.pane = Pane::Lists;
+                return true;
+            }
+            KeyCode::Char('C') => {
+                self.toggle_coverage();
                 return true;
             }
             _ => return false,
@@ -2124,11 +2201,10 @@ impl App {
     /// Focus the item of the selected Check row, when it has one.
     fn follow_check(&mut self) {
         let rows = self.check.rows();
-        if let Some(check::Row::Problem(k)) = rows.get(self.check_sel)
-            && let Some(i) = self.check.problems[*k].item
-            && self.focus != Some(ItemRef::local(i))
+        if let Some(r) = self.check.row_item(&rows, self.check_sel)
+            && self.focus != Some(r)
         {
-            self.focus_only(ItemRef::local(i), false);
+            self.focus_only(r, false);
         }
     }
 
@@ -2923,7 +2999,9 @@ impl App {
             return 0;
         }
         let w = self.ws.snapshot().world();
-        (0..self.ws.project().items.len())
+        let p = self.ws.project();
+        (0..p.items.len())
+            .filter(|&i| self.scope.contains(&p.items[i].file))
             .map(|i| {
                 let r = ItemRef::local(i);
                 let mut edges: Vec<_> = w.edges(r).into_iter().filter(|e| e.outgoing).collect();
@@ -3480,10 +3558,20 @@ impl App {
 
     /// Limit the tree to `paths` (relative to the workspace's directory).
     pub fn set_scope(&mut self, paths: &[String]) -> Result<()> {
+        let was_scoped = !self.scope.is_all();
         self.scope = Scope::resolve(&self.ws, paths)?;
         self.scope_paths = paths.to_vec();
         if let Some(r) = &self.impact {
             self.impact = Some(Impact::compute(&self.ws, r.base.clone(), paths));
+        }
+        // Check and Review show what the paths hold, as `tyr check PATH` and
+        // `tyr review --list PATH` do.
+        if was_scoped || !self.scope.is_all() {
+            self.recheck();
+            self.to_review = self.count_to_review();
+        }
+        if let Some(r) = &mut self.rev {
+            r.loading = true;
         }
         self.refilter().map_err(|e| anyhow::anyhow!(e))?;
         // The item the TUI was started on stays focused: selected in the tree when the

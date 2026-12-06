@@ -478,6 +478,170 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     })
 }
 
+/// The CEL query that finds what `list` finds with `args`' query, `types`, `field` and
+/// `linked_to` (the TUI's filter for `tyr list --tui`), or `None` when none is given.
+/// Paths, obsolete items and the other arguments are not part of it. A value of a `url`
+/// field cannot be compared in a query.
+pub fn as_query(ws: &Workspace, args: &ListArgs) -> Result<Option<String>> {
+    let model = &ws.project().model;
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(q) = args.query.as_deref().filter(|q| !q.trim().is_empty()) {
+        parts.push(format!("({})", q.trim()));
+    }
+    if !args.types.is_empty() {
+        for t in &args.types {
+            if model.item_type(t).is_none() {
+                bail!(
+                    InvalidInput,
+                    "unknown item type '{t}' (the model defines: {})",
+                    model
+                        .items
+                        .iter()
+                        .map(|i| i.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+        }
+        let names: Vec<String> = args.types.iter().map(|t| cel_string(t)).collect();
+        parts.push(format!("type in [{}]", names.join(", ")));
+    }
+    for f in &args.field {
+        let (name, want) = match split_field(f) {
+            Ok((k, v)) => (k, Some(v)),
+            Err(_) => (f.trim().to_string(), None),
+        };
+        parts.push(field_query(model, &name, want.as_deref())?);
+    }
+    if let Some(r) = &args.linked_to {
+        let s = ws.summary_ref(ws.resolve_any(r)?);
+        parts.push(format!("related({})", cel_string(&s.key.unwrap_or(s.id))));
+    }
+    Ok((!parts.is_empty()).then(|| parts.join(" && ")))
+}
+
+/// The query for one `--field NAME[=VALUE]` of `list`: the same items, by the field's kind
+/// in the model.
+fn field_query(model: &crate::model::Model, name: &str, want: Option<&str>) -> Result<String> {
+    use crate::model::FieldKind;
+    let ident = name
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let defs: Vec<&crate::model::FieldDef> =
+        model.items.iter().filter_map(|t| t.field(name)).collect();
+    if defs.iter().any(|d| matches!(d.kind, FieldKind::Url)) && want.is_some_and(|w| !w.is_empty())
+    {
+        bail!(
+            InvalidInput,
+            "a value of the url field '{name}' cannot be compared in a query; list without --tui: `tyr list --field {name}={}`",
+            want.unwrap_or_default()
+        );
+    }
+    let multiple = defs.iter().any(|d| d.multiple);
+    if multiple && defs.iter().any(|d| !d.multiple) {
+        bail!(
+            InvalidInput,
+            "'{name}' holds one value in some item types and several in others: it cannot be compared in a query"
+        );
+    }
+    // A name that is not an identifier is reached by index (`fields["a-b"]`).
+    let (f, has) = if ident {
+        (format!("fields.{name}"), format!("has(fields.{name})"))
+    } else {
+        let n = cel_string(name);
+        (format!("fields[{n}]"), format!("{n} in fields"))
+    };
+    // The literals a value written as `w` stands for, by the kinds the field has.
+    let literals = |w: &str| -> Vec<String> {
+        // A value its kind does not accept is kept as written: as a string.
+        let mut out: Vec<String> = vec![cel_string(w)];
+        for d in &defs {
+            let lit = match &d.kind {
+                FieldKind::String | FieldKind::Enum(_) | FieldKind::Pattern(_) => {
+                    Some(cel_string(w))
+                }
+                FieldKind::Int { .. } => w
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|i| i.to_string() == w)
+                    .map(|i| i.to_string()),
+                // `list` compares the value as written by JSON (`10.0`).
+                FieldKind::Float { .. } => w
+                    .parse::<f64>()
+                    .ok()
+                    .and_then(serde_json::Number::from_f64)
+                    .map(|n| n.to_string())
+                    .filter(|t| t == w),
+                FieldKind::Bool => (w == "true" || w == "false").then(|| w.to_string()),
+                FieldKind::Url => None,
+            };
+            if let Some(l) = lit
+                && !out.contains(&l)
+            {
+                out.push(l);
+            }
+        }
+        out
+    };
+    let any_of = |lits: Vec<String>, test: &dyn Fn(&str) -> String| -> String {
+        match lits.len() {
+            0 => "false".to_string(),
+            1 => test(&lits[0]),
+            _ => format!(
+                "({})",
+                lits.iter()
+                    .map(|l| test(l))
+                    .collect::<Vec<_>>()
+                    .join(" || ")
+            ),
+        }
+    };
+    Ok(match (want, multiple) {
+        (None, false) => has,
+        (None, true) => format!("({has} && size({f}) > 0)"),
+        // As `list`: an unset field, or the value as written (spaces only).
+        (Some(w), false) if w.trim().is_empty() => {
+            format!("(!({has}) || {f} == {})", cel_string(w))
+        }
+        (Some(w), true) if w.trim().is_empty() => format!("(!({has}) || size({f}) == 0)"),
+        (Some(w), false) => format!(
+            "({has} && {})",
+            any_of(literals(w), &|l| format!("{f} == {l}"))
+        ),
+        (Some(w), true) => {
+            let values: Vec<&str> = w
+                .split(',')
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .collect();
+            let mut all = vec![has.clone()];
+            for v in values {
+                all.push(any_of(literals(v), &|l| format!("{l} in {f}")));
+            }
+            format!("({})", all.join(" && "))
+        }
+    })
+}
+
+/// `s` as a CEL string literal.
+fn cel_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// Whether a CEL query uses the `obsolete` variable (then it decides about obsolete items).
 pub fn mentions_obsolete(query: &str) -> bool {
     let b = query.as_bytes();

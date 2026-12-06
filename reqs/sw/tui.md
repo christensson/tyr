@@ -454,3 +454,17 @@ When the model has a link type with `review: true`, the TUI shall offer a perspe
 <tyr-link type="refines" target="a5aae8ef-8761-47d6-8e41-152bf9fc5f9d"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="15b6aa03-1506-4e65-9a83-e549bce65a3e" type="sw-req" status="implemented">
+```
+
+### Coverage in the Check perspective
+
+A key in the Check perspective (`C`) shall switch between the problems check finds and the coverage of each rule, as `tyr coverage` gives it: each rule with covered/total at the right, a ✓ when every item has its link, and below it the items without it, which `↑` `↓` select and focus as problems are; switched to coverage, the status line shall say what the last line of `tyr coverage` says (started in coverage mode, the footer shows the keys). The footer and the help shall name the key. The Check and the Review perspectives shall show what the paths the tree is limited to hold, as `tyr check PATH`, `tyr coverage PATH` and `tyr review --list PATH` do; problems of the model are always shown. Started in Check or Impact from the command line on a terminal under 120 columns, the left pane shall stay shown.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-32</tyr-field>
+<tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+</tyr-item>
+```

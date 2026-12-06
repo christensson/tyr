@@ -181,6 +181,34 @@ fn name_items(ws: &Workspace, diagnostics: &mut [crate::diagnostic::Diagnostic])
     }
 }
 
+/// What `check` reports in `scope` without fixing anything (also the TUI's Check):
+/// `strict` adds the wording checks, `require_externals` makes an unavailable external
+/// project an error. Problems of the model are kept whatever the scope.
+pub fn diagnostics(
+    ws: &Workspace,
+    scope: &Scope,
+    strict: bool,
+    require_externals: bool,
+) -> Vec<crate::diagnostic::Diagnostic> {
+    let mut diagnostics = crate::check::check(&ws.snapshot().world());
+    if require_externals {
+        for d in &mut diagnostics {
+            if d.code == crate::diagnostic::Code::ExternalUnavailable {
+                d.severity = Severity::Error;
+            }
+        }
+    }
+    if strict {
+        diagnostics.extend(crate::check::strict(ws.project()));
+        crate::diagnostic::sort_diagnostics(&mut diagnostics);
+    }
+    let model = &ws.project().model;
+    let model_file = model.rel_path(&model.model_path);
+    diagnostics.retain(|d| scope.contains(&d.file) || d.file == model_file);
+    name_items(ws, &mut diagnostics);
+    diagnostics
+}
+
 pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
     let scope = Scope::resolve(ws, &args.paths)?;
     let mut fixed = Vec::new();
@@ -394,23 +422,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             ws.refresh()?;
         }
     }
-    let mut diagnostics = crate::check::check(&ws.snapshot().world());
-    if args.require_externals {
-        for d in &mut diagnostics {
-            if d.code == crate::diagnostic::Code::ExternalUnavailable {
-                d.severity = Severity::Error;
-            }
-        }
-    }
-    if args.strict {
-        diagnostics.extend(crate::check::strict(ws.project()));
-        crate::diagnostic::sort_diagnostics(&mut diagnostics);
-    }
-    // Problems of the model itself are reported whatever the scope.
-    let model = &ws.project().model;
-    let model_file = model.rel_path(&model.model_path);
-    diagnostics.retain(|d| scope.contains(&d.file) || d.file == model_file);
-    name_items(ws, &mut diagnostics);
+    let diagnostics = diagnostics(ws, &scope, args.strict, args.require_externals);
     let errors = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Error)

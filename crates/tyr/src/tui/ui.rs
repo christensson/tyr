@@ -524,8 +524,27 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
 fn draw_check(f: &mut Frame, app: &App, area: Rect) {
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let faint = Style::new().fg(Color::DarkGray);
-    let b = block(" Check: what tyr check finds ", active);
+    let coverage = app.check.options.coverage;
+    let b = block(
+        if coverage {
+            " Coverage: what tyr coverage finds "
+        } else {
+            " Check: what tyr check finds "
+        },
+        active,
+    );
     let rows = app.check.rows();
+    if coverage && rows.is_empty() {
+        let text = match &app.check.coverage_error {
+            Some(e) => Line::styled(format!(" {e}"), Style::new().fg(Color::Yellow)),
+            None => Line::styled(" No coverage rule applies.", faint),
+        };
+        f.render_widget(
+            Paragraph::new(text).wrap(Wrap { trim: false }).block(b),
+            area,
+        );
+        return;
+    }
     if rows.is_empty() {
         let p = Paragraph::new(vec![
             Line::styled(" ✓ No problems.", Style::new().fg(Color::Green)),
@@ -558,6 +577,45 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
                     vec![Span::styled(count.to_string(), Style::new().fg(color))],
                     width,
                 ))
+            }
+            check::Row::Rule(k) => {
+                let r = &app.check.coverage[*k];
+                let full = r.covered == r.total;
+                let color = if full {
+                    Color::Green
+                } else if r.severity == tyr_core::diagnostic::Severity::Error {
+                    Color::Red
+                } else {
+                    Color::Yellow
+                };
+                let mut right = vec![Span::styled(
+                    format!("{}/{}", r.covered, r.total),
+                    Style::new().fg(color),
+                )];
+                if full {
+                    right.push(Span::styled(" ✓", Style::new().fg(color)));
+                }
+                ListItem::new(row(
+                    vec![Span::styled(
+                        r.rule.clone(),
+                        Style::new().fg(color).add_modifier(Modifier::BOLD),
+                    )],
+                    right,
+                    width,
+                ))
+            }
+            check::Row::Uncovered(r) => {
+                let sum = app.ws.summary_ref(*r);
+                let it = app.ws.item_ref(*r);
+                let mut left = vec![Span::raw("  ")];
+                if sum.project.is_some() {
+                    left.push(Span::styled("↗ ", faint));
+                }
+                left.extend(name_spans(sum.key.clone(), it, false, false));
+                if let Some(p) = &sum.project {
+                    left.push(Span::styled(format!("  [{p}]"), faint));
+                }
+                ListItem::new(row(left, Vec::new(), width))
             }
             check::Row::Problem(k) => {
                 let pr = &app.check.problems[*k];
@@ -592,7 +650,9 @@ fn draw_check(f: &mut Frame, app: &App, area: Rect) {
             Style::new().add_modifier(Modifier::BOLD)
         })
         .highlight_symbol(if active { "▶" } else { " " });
-    let mut state = ListState::default().with_selected(Some(app.check_sel));
+    // Nothing is selected where every rule is met: a heading is not a row to act on.
+    let sel = check::Check::is_problem(&rows, app.check_sel).then_some(app.check_sel);
+    let mut state = ListState::default().with_selected(sel);
     f.render_stateful_widget(list, area, &mut state);
     app.hits.borrow_mut().left = Some((area.inner(Margin::new(1, 1)), state.offset()));
 }
@@ -2046,10 +2106,12 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             width,
         )
     } else if app.pane == Pane::Tree && app.tree.visible && app.perspective == Perspective::Check {
+        let coverage = app.check.options.coverage;
         key_hints(
             &[
-                ("↑↓", "problem"),
+                ("↑↓", if coverage { "item" } else { "problem" }),
                 ("enter", "to its links"),
+                ("C", if coverage { "problems" } else { "coverage" }),
                 ("space", "actions"),
                 ("1", "browse"),
                 ("q", "quit"),
@@ -2347,7 +2409,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                items marked in the margin with the fields its layout names\n",
             "  3             Check: what tyr check finds, grouped: errors, gaps (links a\n",
             "                rule requires and an item lacks), warnings; ↑↓ goes from problem\n",
-            "                to problem with the item beside it, enter goes to its links\n",
+            "                to problem with the item beside it, enter goes to its links;\n",
+            "                C shows the coverage of each rule instead, as tyr coverage:\n",
+            "                covered/total (✓ when every item has its link), the items\n",
+            "                without it below, and C again the problems\n",
             "  4             Review (with review: true on a link type): the links to\n",
             "                review, grouped by the target that changed, each beside the item\n",
             "                it is written in and what changed in the target since review\n",

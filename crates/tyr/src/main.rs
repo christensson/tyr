@@ -284,6 +284,156 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let item = &item;
             start_tui(ws, Some(item), None, &[], no_mouse)
         }
+        #[cfg(feature = "tui")]
+        Command::List(a) if a.tui => {
+            tui_text_only(f)?;
+            if let Some(p) = &a.project {
+                bail!(
+                    "--tui shows this project's items; open the other project's TUI instead: `tyr --project {p} tui`"
+                );
+            }
+            let ws = open(access(a.readonly))?;
+            let args = api::list::ListArgs {
+                query: a.query,
+                types: a.types,
+                field: a.field,
+                linked_to: a.linked_to,
+                ..Default::default()
+            };
+            let query = api::list::as_query(&ws, &args)?;
+            start_tui_in(
+                ws,
+                None,
+                query.as_deref(),
+                &a.paths,
+                crate::tui::Start::Tree {
+                    // As `tyr list`: also when the query decides about obsolete items.
+                    obsolete: a.obsolete
+                        || query.as_deref().is_some_and(api::list::mentions_obsolete),
+                    side: None,
+                },
+                a.no_mouse,
+            )
+        }
+        #[cfg(feature = "tui")]
+        Command::Trace(a) if a.tui => {
+            tui_text_only(f)?;
+            let ws = open(access(a.readonly))?;
+            use crate::tui::app::Side;
+            let side = match (a.up, a.down) {
+                (true, _) => Some(Side::Up),
+                (_, true) => Some(Side::Down),
+                _ => None,
+            };
+            start_tui_in(
+                ws,
+                Some(&a.item),
+                None,
+                &[],
+                crate::tui::Start::Tree {
+                    obsolete: a.obsolete,
+                    side,
+                },
+                a.no_mouse,
+            )
+        }
+        #[cfg(feature = "tui")]
+        Command::Check(a) if a.tui => {
+            tui_text_only(f)?;
+            if a.fix {
+                bail!(
+                    "--tui opens the Check without changing files; fix first with `tyr check --fix`, then open it with `tyr check --tui`"
+                );
+            }
+            let ws = open(access(a.readonly))?;
+            let options = crate::tui::check::Options {
+                strict: a.strict,
+                require_externals: a.require_externals,
+                ..Default::default()
+            };
+            start_tui_in(
+                ws,
+                None,
+                None,
+                &a.paths,
+                crate::tui::Start::Check(options),
+                a.no_mouse,
+            )
+        }
+        #[cfg(feature = "tui")]
+        Command::Coverage(a) if a.tui => {
+            tui_text_only(f)?;
+            let ws = open(access(a.readonly))?;
+            let options = crate::tui::check::Options {
+                coverage: true,
+                rules: a.rule,
+                types: a.types,
+                ..Default::default()
+            };
+            start_tui_in(
+                ws,
+                None,
+                None,
+                &a.paths,
+                crate::tui::Start::Check(options),
+                a.no_mouse,
+            )
+        }
+        #[cfg(feature = "tui")]
+        Command::Review(a) if a.tui => {
+            tui_text_only(f)?;
+            if !a.list && !a.targets.is_empty() {
+                bail!(
+                    "`tyr review {}` marks links reviewed; to open them in the terminal UI, list them: `tyr review --list {} --tui`",
+                    a.targets.join(" "),
+                    a.targets.join(" ")
+                );
+            }
+            let ws = open(access(a.readonly))?;
+            for t in &a.targets {
+                if !is_path(&ws, t)
+                    && ws.resolve_any(t).is_err()
+                    && let Some(e) = missing_path(&ws, t)
+                {
+                    return Err(e);
+                }
+            }
+            // One item is focused, with every link to review; paths limit the tree.
+            let (item, paths) = match item_target(&ws, &a.targets)? {
+                Some(i) => (Some(i), Vec::new()),
+                None => (None, a.targets),
+            };
+            start_tui_in(
+                ws,
+                item.as_deref(),
+                None,
+                &paths,
+                crate::tui::Start::Review,
+                a.no_mouse,
+            )
+        }
+        #[cfg(feature = "tui")]
+        Command::Impact(a) if a.tui => {
+            tui_text_only(f)?;
+            let ws = open(access(a.readonly))?;
+            start_tui_in(
+                ws,
+                None,
+                None,
+                &a.paths,
+                crate::tui::Start::Impact { base: a.base },
+                a.no_mouse,
+            )
+        }
+        #[cfg(not(feature = "tui"))]
+        Command::List(cli::ListCli { tui: true, .. })
+        | Command::Trace(cli::TraceCli { tui: true, .. })
+        | Command::Check(CheckCli { tui: true, .. })
+        | Command::Coverage(cli::CoverageCli { tui: true, .. })
+        | Command::Review(ReviewCli { tui: true, .. })
+        | Command::Impact(ImpactCli { tui: true, .. }) => {
+            bail!("this tyr was built without the terminal UI (feature 'tui')")
+        }
         #[cfg(not(feature = "tui"))]
         Command::Tui(TuiCli { .. })
         | Command::Show(ShowCli { tui: true, .. })
@@ -783,6 +933,15 @@ fn log_tui(
     Ok(ExitCode::SUCCESS)
 }
 
+/// `--tui` shows text in the terminal: it cannot be combined with `--format json`.
+#[cfg(feature = "tui")]
+fn tui_text_only(f: Format) -> Result<()> {
+    if !matches!(f, Format::Text) {
+        bail!("--tui opens the terminal UI: it cannot be combined with --format");
+    }
+    Ok(())
+}
+
 /// Whether the TUI starts with the mouse on: not with --no-mouse, else as tyr-config.yml
 /// says (on by default).
 #[cfg(feature = "tui")]
@@ -848,6 +1007,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             require_externals,
             summary,
             paths,
+            ..
         }) => {
             query_hint(ws, &paths)?;
             let r = check::run(
@@ -1165,6 +1325,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             link,
             to,
             list,
+            ..
         }) => {
             for t in &targets {
                 if !is_path(ws, t)
@@ -1206,7 +1367,9 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 eprintln!("hint: give ITEM|PATH to mark these reviewed (`tyr review .` for all)");
             }
         }
-        Command::Impact(ImpactCli { base, head, paths }) => {
+        Command::Impact(ImpactCli {
+            base, head, paths, ..
+        }) => {
             query_hint(ws, &paths)?;
             let r = history::impact(ws, &history::ImpactArgs { base, head, paths })?;
             emit(f, &r, |s| r.text(s))?;

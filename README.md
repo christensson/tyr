@@ -562,17 +562,18 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--select NAME,…] [--count] [--group-by FIELD,…] [--limit N] [--obsolete] [--project ID] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. `-f NAME=` lists the items without the field. With `--format json`, `--full` adds each item's fields, text and outgoing links. `--select`, `--count`, `--group-by` and `--limit` answer with less than whole items (see [Queries](#queries)). Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. |
+| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--select NAME,…] [--count] [--group-by FIELD,…] [--limit N] [--obsolete] [--project ID] [--tui] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. `-f NAME=` lists the items without the field. With `--format json`, `--full` adds each item's fields, text and outgoing links. `--select`, `--count`, `--group-by` and `--limit` answer with less than whole items (see [Queries](#queries)). Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. `--tui` opens the terminal UI with the tree filtered the same way: the query, `-t`, `-f` and `--linked-to` become one query shown in the header (a url field's value cannot be compared in a query), the paths limit the tree. |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is), and [references](#references-in-text) both ways. Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`); a file or directory stands for its items, in the order they are written. On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--use-layout` shows each item as the TUI's document view does, by its file's [layout](#the-model-tyr-modelyaml): only the fields the layout names, in the margin and on the lines before and after the text, under a line naming each file and its layout; no links and no text outside items (`tyr show requirements/software --use-layout` reads a specification's requirements). `--tui` opens one item in the terminal UI instead. |
 | `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM]] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every document below it (a file with items, [references, lists](#references-in-text) or a `<tyr-doc>` tag), with how many items each holds (obsolete ones named), its references and lists, and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them. `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
-| `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. |
+| `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete] [--tui]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. `--tui` opens the terminal UI on the item, the upstream or downstream list selected with `--up` or `--down` (not with `--depth` or `--link`). |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. See [Terminal UI](#terminal-ui). |
 
 **Check**
 
 | Command | Does |
 |---|---|
-| `tyr check [--fix] [--strict] [--require-externals] [--summary] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text), the items stale queries find and the rows of stale tables, and writes self-closing tags in documentation comments paired. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. |
+| `tyr check [--fix] [--strict] [--require-externals] [--summary] [--tui] [PATH]…` | Validate items against the model. Diagnostics are `file:line:col: error[code]: KEY: message`; exit status 1 on errors. `--summary` counts them per code instead, with the first three of each. `--fix` assigns ids to items without one, rewrites Markdown tags in the model's tag style, wraps long tags and rewrites stale [references](#references-in-text), the items stale queries find and the rows of stale tables, and writes self-closing tags in documentation comments paired. `--strict` also requires a title on every item and, for item types with `required_words`, one of those words in the text, not counting words inside alerts such as `> [!NOTE]`. With PATHs, only problems there are reported (and fixed). `--require-externals` makes an unavailable external project an error instead of a warning. `--tui` opens the terminal UI's Check perspective with the same paths and options (fix first: not with `--fix`). |
+| `tyr coverage [--rule LINKTYPE]… [--type TYPE]… [--summary] [--tui] [PATH]…`, `tyr cov` | Show coverage per link rule, and the items that miss it: covered and total items per `require_*` rule, then the items without the link, and a last line with the rules met and the items without their link (`--summary`: the numbers only). `--rule` keeps the rules of those link names (and those whose `any_of` lists one), `--type` the items of those types and the rules they are subject to. Exit status 0 whatever the coverage: `tyr check` fails on missing links. `--tui` opens the terminal UI's Check perspective showing the same coverage (`C` there switches to the problems). |
 
 **Change**
 
@@ -585,7 +586,7 @@ entry starts with the command's summary from the help.
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
 | `tyr delete ITEM…` | Delete items that nothing else links to: samples or drafts that were never released. Several go all or nothing, in any order; refused, naming them, while other items link in. |
-| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. |
+| `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--tui]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. `--tui` opens them in the terminal UI's Review perspective: all, or with `--list ITEM\|PATH` an item focused or the tree limited to the paths. |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
 **History (needs vcs: git in the model)**
@@ -594,14 +595,13 @@ entry starts with the command's summary from the help.
 |---|---|
 | `tyr log [ITEM \| PATH…] [-n N] [-p] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--tui]` | Show the commits that changed items: for an item, newest first, and whether it has uncommitted changes; without an item, or with paths, each commit with the items it changed there, after uncommitted changes. `-p` shows under each commit what it changed, as `tyr diff` does; the options of `tyr diff` (`--only`, `--field`, `--style`, `-U`, `-w`) apply and imply it, and `--only`/`--field` leave out commits that changed nothing in those parts. `--tui` opens the log in the terminal UI's Log perspective. |
 | `tyr diff [ITEM \| PATH…] [--base REV] [--head REV] [-c REV] [--summary] [--only PART] [--field NAME]… [--style STYLE] [-U N] [-w] [--exit-code] [--tui]` | Show what changed in items: fields, links, text. Between two versions (default: the last commit and the working tree; `-c` for one commit): fields with old and new value (a multiple field as the values gained and lost: `~ market: +uk -eu`), links added and removed, and the text with changed words marked. Without an item: every item that changed in the project or under the paths. `--only fields,links,text` and `--field NAME` limit it, `--style unified\|side-by-side\|words` lays the text out, `-U N` sets the context lines, `-w` ignores whitespace, `--summary` gives one row per item (field names, links, whether the text changed), `--exit-code` exits 1 when something differs, and `--tui` opens it in the terminal UI's Log perspective, the versions given selected in the log. |
-| `tyr impact [--base REV] [--head REV] [PATH…]` | Show changed items and the items they affect: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first; changes in external projects count, with the items here that link to them. The items a change may affect. |
+| `tyr impact [--base REV] [--head REV] [--tui] [PATH…]` | Show changed items and the items they affect: the items added, modified or removed between two versions (default: the last commit and the working tree) and every item downstream of them, nearest first; changes in external projects count, with the items here that link to them. The items a change may affect. `--tui` opens the terminal UI's Impact perspective compared with `--base`, the tree limited to the paths (not with `--head`). |
 
 **Project**
 
 | Command | Does |
 |---|---|
 | `tyr info [PATH]…` | Show what the project holds, at a glance: the project (id, root, model file, version control), the check's result in numbers, documents per file type (with items, and with only [references](#references-in-text), lists or tables), items and links per type, suspect and unreviewed links (with `review: true`), references, lists, tables and queries with the stale and invalid ones, external projects with the links and references written into them, each coverage rule in numbers, and the load time per phase (model, scan, index) with the bytes scanned. |
-| `tyr coverage [--rule LINKTYPE]… [--type TYPE]… [--summary] [PATH]…`, `tyr cov` | Show coverage per link rule, and the items that miss it: covered and total items per `require_*` rule, then the items without the link, and a last line with the rules met and the items without their link (`--summary`: the numbers only). `--rule` keeps the rules of those link names (and those whose `any_of` lists one), `--type` the items of those types and the rules they are subject to. Exit status 0 whatever the coverage: `tyr check` fails on missing links. |
 | `tyr projects [--all]` | Show this project and the projects it links into, with where each was found or why it is unavailable. `tyr projects add [[ID] PATH] [--local] [--force]` and `tyr projects remove ID [--local]` record where projects are on this machine. See [Several projects](#several-projects). |
 
 **For tools**
@@ -733,7 +733,11 @@ the two link lists a row reads from the focused item, as in `tyr show`: it start
 link type and an arrow telling which item the link is written in, so `refines → SYS-BRK-1`
 means the focused item refines SYS-BRK-1, and `verifies ← Measures the time …` that the test
 verifies the focused item. `tyr tui ITEM` starts on an item; `tyr show ITEM --tui` does the
-same, and `tyr doc --tui --containing ITEM` starts on it in the Document perspective.
+same, and `tyr doc --tui --containing ITEM` starts on it in the Document perspective. Other
+commands open their own view with `--tui` and the same arguments: `tyr list -t sw-req --tui`
+(the tree filtered), `tyr trace ITEM --down --tui`, `tyr check reqs/sw --tui` and
+`tyr coverage --tui` (Check), `tyr review --tui`, `tyr impact --base main --tui`, besides
+`tyr log` and `tyr diff` (Log).
 
 The left pane shows one of six **perspectives**; the focused item, its links and every key
 stay the same in each, except in the Review and the Log, which have panes and keys of their
@@ -761,7 +765,10 @@ like items; a file with only references is in the outline with their count,
   selected in the document is the focused item when you switch back.
 - **`3` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
-  `Enter` goes on to its links to fix it.
+  `Enter` goes on to its links to fix it. `C` shows the coverage of each rule instead, as
+  `tyr coverage` does: covered/total, ✓ when every item has its link, and the items
+  without it below; `C` again shows the problems. With paths, Check and Review show only
+  what the paths hold.
 - **`4` Review** (only with `review: true` on a link type, see
   [Reviewed links](#the-model-tyr-modelyaml)): the links to review, one decision at a time.
   The left pane groups the suspect links under the target that changed, the unreviewed ones
@@ -860,6 +867,7 @@ What has no terminal form is shown as written, and `v` shows the text exactly as
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
 | `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links |
+| `C` | in Check: the coverage of each rule, or the problems |
 | `Home` `End` / `g` `G` | first / last row, in every list, outline and diff |
 | `Backspace` / `Alt+←` | back to the previous item; `Alt+→` forward again |
 | `/` | fuzzy search over keys, titles and text |

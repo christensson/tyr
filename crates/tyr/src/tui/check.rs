@@ -4,7 +4,10 @@
 use std::collections::HashMap;
 
 use tyr_core::api::Workspace;
+use tyr_core::api::coverage::{self, CoverageArgs, RuleCoverage};
+use tyr_core::api::scope::Scope;
 use tyr_core::diagnostic::{Code, Diagnostic, Severity};
+use tyr_core::graph::ItemRef;
 
 /// How bad the worst problem of an item is, for the mark beside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -38,6 +41,27 @@ pub enum Row {
     Group { label: String, count: usize },
     /// A problem, by its index in [`Check::problems`].
     Problem(usize),
+    /// In coverage mode, a coverage rule as `tyr coverage` shows it, by its index in
+    /// [`Check::coverage`].
+    Rule(usize),
+    /// In coverage mode, an item a rule finds without its link.
+    Uncovered(ItemRef),
+}
+
+/// What the Check perspective shows, as the arguments of `tyr check` and `tyr coverage`
+/// that it opened with.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Show the coverage of each rule instead of the problems (`tyr coverage --tui`, `C`).
+    pub coverage: bool,
+    /// `tyr check --strict`.
+    pub strict: bool,
+    /// `tyr check --require-externals`.
+    pub require_externals: bool,
+    /// `tyr coverage --rule`.
+    pub rules: Vec<String>,
+    /// `tyr coverage --type`.
+    pub types: Vec<String>,
 }
 
 /// A link a rule requires and an item lacks, and on which side of the item it belongs.
@@ -54,13 +78,24 @@ pub struct Check {
     pub problems: Vec<Problem>,
     marks: HashMap<usize, Mark>,
     missing: HashMap<usize, Vec<Missing>>,
+    /// What it shows and how it was computed.
+    pub options: Options,
+    /// The coverage of each rule in the scope, as `tyr coverage` gives it.
+    pub coverage: Vec<RuleCoverage>,
+    /// Why the coverage could not be computed (an unknown rule or item type).
+    pub coverage_error: Option<String>,
+    /// The items each rule of [`Check::coverage`] finds without its link, in its order.
+    uncovered: Vec<Vec<ItemRef>>,
 }
 
 impl Check {
-    /// Check the project as `tyr check` does, without its options.
-    pub fn compute(ws: &Workspace) -> Check {
+    /// Check the project as `tyr check PATH…` does with `options`; the problems of files
+    /// outside `scope` are left out (those of the model are kept), and the coverage of the
+    /// items in it is computed as `tyr coverage PATH…` does.
+    pub fn compute(ws: &Workspace, scope: &Scope, paths: &[String], options: &Options) -> Check {
         let snap = ws.snapshot();
-        let diags = tyr_core::check::check(&snap.world());
+        let diags =
+            tyr_core::api::check::diagnostics(ws, scope, options.strict, options.require_externals);
         let items = &ws.project().items;
         // Items by file, to find the one a diagnostic's line is in.
         let mut by_file: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -120,6 +155,35 @@ impl Check {
                 });
             }
         }
+        check.options = options.clone();
+        // The coverage only where it is shown: check found the gaps already.
+        if !options.coverage {
+            return check;
+        }
+        match coverage::run(
+            ws,
+            &CoverageArgs {
+                paths: paths.to_vec(),
+                rules: options.rules.clone(),
+                types: options.types.clone(),
+                summary: false,
+            },
+        ) {
+            Ok(r) => check.coverage = r.rules,
+            Err(e) => check.coverage_error = Some(e.message),
+        }
+        let w = snap.world();
+        let find = |id: &str| {
+            (0..w.members.len()).find_map(|k| {
+                let item = *w.member(k)?.graph.by_id.get(id)?;
+                Some(ItemRef { project: k, item })
+            })
+        };
+        check.uncovered = check
+            .coverage
+            .iter()
+            .map(|r| r.uncovered.iter().filter_map(|s| find(&s.id)).collect())
+            .collect();
         check
     }
 
@@ -132,9 +196,31 @@ impl Check {
             .filter(move |m| m.upstream == upstream)
     }
 
-    /// Whether row `k` of [`Check::rows`] is a problem (not a heading).
+    /// The last line of `tyr coverage`, for the status line, or why there is no coverage.
+    pub fn coverage_summary(&self) -> String {
+        if let Some(e) = &self.coverage_error {
+            return e.clone();
+        }
+        let narrowed = !self.options.rules.is_empty() || !self.options.types.is_empty();
+        let plain = crate::render::Styles { color: false };
+        crate::render::coverage_verdict(&plain, &self.coverage, narrowed)
+            .trim_end()
+            .to_string()
+    }
+
+    /// Whether row `k` of [`Check::rows`] can be selected: a problem or an item without
+    /// its link (not a heading).
     pub fn is_problem(rows: &[Row], k: usize) -> bool {
-        matches!(rows.get(k), Some(Row::Problem(_)))
+        matches!(rows.get(k), Some(Row::Problem(_) | Row::Uncovered(_)))
+    }
+
+    /// The item of row `k`, if it has one.
+    pub fn row_item(&self, rows: &[Row], k: usize) -> Option<ItemRef> {
+        match rows.get(k)? {
+            Row::Problem(p) => self.problems[*p].item.map(ItemRef::local),
+            Row::Uncovered(r) => Some(*r),
+            Row::Group { .. } | Row::Rule(_) => None,
+        }
     }
 
     pub fn count(&self, kind: Kind) -> usize {
@@ -152,8 +238,17 @@ impl Check {
     }
 
     /// The rows of the Check pane: errors, then each kind of gap, then warnings by code,
-    /// each under a heading with its count.
+    /// each under a heading with its count. In coverage mode, each rule followed by the
+    /// items it finds without their link.
     pub fn rows(&self) -> Vec<Row> {
+        if self.options.coverage {
+            let mut out = Vec::new();
+            for (k, items) in self.uncovered.iter().enumerate() {
+                out.push(Row::Rule(k));
+                out.extend(items.iter().copied().map(Row::Uncovered));
+            }
+            return out;
+        }
         let mut groups: Vec<((Kind, String), Vec<usize>)> = Vec::new();
         for (k, p) in self.problems.iter().enumerate() {
             let label = match p.kind {

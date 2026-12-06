@@ -1837,6 +1837,101 @@ fn diff_tui_refusals() {
     assert_ne!(tyr(p, &["log", "--tui", "-p"]).code, 0);
 }
 
+/// <tyr-item id="cbaa37bb-5454-468a-aaf1-4572b8c902a0" type="integrationtest">
+/// `--tui` on `list`, `trace`, `check`, `coverage`, `review` and `impact` refuses what its
+/// view cannot honour, naming the argument, before the terminal UI starts: the shapes of
+/// `list`, `--depth`/`--link`, `--fix` with the commands to run instead, `--summary`,
+/// a confirming `review` with the listing command, `--head`, `--format`, `--project` of
+/// `list`, a url field's value, an unknown rule, item or revision, a project without
+/// version control or a reviewed link type; a build without the terminal UI refuses them.
+/// <tyr-link type="verifies" target="b7492f43-1ad8-46f5-b5c5-60bacd2ca573"></tyr-link>
+/// </tyr-item>
+#[test]
+fn command_tui_refusals() {
+    let d = example();
+    let p = d.path();
+    let refused = |args: &[&str], says: &str| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stderr);
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+    };
+    if cfg!(not(feature = "tui")) {
+        for args in [
+            &["list", "--tui"][..],
+            &["trace", "SW-BRK-1", "--tui"],
+            &["check", "--tui"],
+            &["coverage", "--tui"],
+            &["review", "--tui"],
+            &["impact", "--tui"],
+        ] {
+            refused(args, "without the terminal UI");
+        }
+        return;
+    }
+    for (args, says) in [
+        (&["list", "--count", "--tui"][..], "'--count'"),
+        (&["list", "--select", "key", "--tui"], "'--select"),
+        (&["list", "--group-by", "type", "--tui"], "'--group-by"),
+        (&["list", "--limit", "2", "--tui"], "'--limit"),
+        (&["trace", "SW-BRK-1", "--depth", "1", "--tui"], "'--depth"),
+        (
+            &["trace", "SW-BRK-1", "--link", "refines", "--tui"],
+            "'--link",
+        ),
+        (&["check", "--summary", "--tui"], "'--summary'"),
+        (&["coverage", "--summary", "--tui"], "'--summary'"),
+        (&["review", "--to", "SYS-BRK-1", "--tui"], "'--to"),
+        (&["impact", "--head", "HEAD", "--tui"], "'--head"),
+        (&["list", "--readonly"], "--tui"),
+        (
+            &["check", "--fix", "--tui"],
+            "`tyr check --fix`, then open it with `tyr check --tui`",
+        ),
+        (
+            &["review", "SW-BRK-1", "--tui"],
+            "`tyr review --list SW-BRK-1 --tui`",
+        ),
+        (&["list", "--tui", "--format", "json"], "--format"),
+        (&["--format", "json", "check", "--tui"], "--format"),
+        (
+            &["--project", "tyr/brake-customer-reqs", "list", "--tui"],
+            "`tyr --project tyr/brake-customer-reqs tui`",
+        ),
+        (
+            &["list", "-f", "standard=x", "--tui"],
+            "url field 'standard'",
+        ),
+        (&["list", "-t", "nope", "--tui"], "unknown item type 'nope'"),
+        (
+            &["coverage", "--rule", "nope", "--tui"],
+            "unknown link type 'nope'",
+        ),
+        (&["trace", "NOPE-1", "--tui"], "'NOPE-1'"),
+        (&["review", "--list", "NOPE-1", "--tui"], "NOPE-1"),
+        // The copy has no version control.
+        (&["impact", "--tui"], "vcs: git"),
+    ] {
+        refused(args, says);
+    }
+    let w = example_without_review();
+    let r = tyr(w.path(), &["review", "--tui"]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("review: true"), "{}", r.stderr);
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    refused(
+        &["impact", "--base", "nope", "--tui"],
+        "unknown revision 'nope'",
+    );
+}
+
 /// <tyr-item id="2fa0aca6-b9e1-4194-9048-5203a2eb01ca" type="integrationtest">
 /// `tyr log -p`: each commit as a rule with the item's diff behind a gutter, for an item
 /// and for paths; the uncommitted changes first; the diff options imply `-p` and filter

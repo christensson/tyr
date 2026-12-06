@@ -103,6 +103,20 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 ```
 
 ```xml tyr
+<tyr-item id="b7492f43-1ad8-46f5-b5c5-60bacd2ca573" type="sw-req" status="implemented">
+```
+
+### Open a command's view in the TUI
+
+`--tui` on `list`, `trace`, `check`, `coverage`, `review` and `impact` shall open the terminal UI in the view that shows what the command shows, with its arguments applied. `tyr list --tui` shall show the tree filtered by one query made of the query, `--type`, `--field` and `--linked-to`, finding the items `tyr list` finds, the paths limiting the tree and `--obsolete` showing obsolete items; a value of a url field, which a query cannot compare, shall be refused. `tyr trace ITEM --tui` shall focus the item with the tree by trace, and `--up` or `--down` shall select that list. `tyr check --tui` shall open the Check perspective with the paths, `--strict` and `--require-externals`; `tyr coverage --tui` shall open it showing the coverage of each rule, with the paths, `--rule` and `--type`. `tyr review --tui` and `tyr review --list ITEM|PATH --tui` shall open the Review perspective, an item focused and paths limiting the tree. `tyr impact --tui` shall open the Impact perspective compared with `--base`, the paths limiting the tree. Arguments the view cannot honour shall be refused, naming the argument: `--select`, `--count`, `--group-by`, `--full`, `--limit` and `--project` of `list`, `--depth` and `--link` of `trace`, `--fix` (with the hint to fix first and then open) and `--summary` of `check` and `coverage`, `--link`, `--to` and items without `--list` of `review` (that form marks links reviewed), and `--head` of `impact`. What the view cannot show (no version control, an unknown revision, rule, item type or item, no reviewed link type) shall be an error before the terminal UI starts; `--tui` shall be refused with `--format`, `--readonly` and `--no-mouse` shall work as for `tyr tui`, and a build without the terminal UI shall refuse the flag.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-15</tyr-field>
+<tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="f07d5a75-15d9-4744-bfb8-86a2c3bcac42" type="sw-req" status="implemented">
 ```
 

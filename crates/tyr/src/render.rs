@@ -145,6 +145,36 @@ fn count_rows(rows: &[(String, usize)], name: impl Fn(&str) -> String) -> String
 
 /// One line per coverage rule: `rule: covered/total (percent)`, and with `missing` the items
 /// without the link under it.
+/// The last line of `tyr coverage` (also the TUI's status line in coverage mode): like
+/// check's, how many rules, and how many required links are missing (an item missing two
+/// rules' links counts twice), red when a failing rule is an error. `narrowed`: --rule or
+/// --type was given.
+pub fn coverage_verdict(s: &Styles, rules: &[RuleCoverage], narrowed: bool) -> String {
+    if rules.is_empty() {
+        return if narrowed {
+            "No coverage rule of those link names or item types applies.\n"
+        } else {
+            "No coverage rule applies (require_incoming / require_outgoing in the model).\n"
+        }
+        .into();
+    }
+    let missing: usize = rules.iter().map(|r| r.total - r.covered).sum();
+    let met = rules.iter().filter(|r| r.covered == r.total).count();
+    let n = count_of(rules.len(), "rule");
+    let error = rules
+        .iter()
+        .any(|r| r.covered < r.total && r.severity == Severity::Error);
+    if missing == 0 {
+        format!("{}: {n}, every item has its links\n", s.ok("covered"))
+    } else {
+        format!(
+            "{}: {n}, {met} met; {}\n",
+            if error { s.err("gaps") } else { s.warn("gaps") },
+            count_of(missing, "missing link")
+        )
+    }
+}
+
 fn coverage_lines(s: &Styles, rules: &[RuleCoverage], missing: bool) -> String {
     let mut out = String::new();
     for c in rules {
@@ -405,34 +435,10 @@ impl Text for CoverageResult {
                 sc.items_total
             ));
         }
-        if self.rules.is_empty() {
-            out.push_str(if self.narrowed {
-                "No coverage rule of those link names or item types applies.\n"
-            } else {
-                "No coverage rule applies (require_incoming / require_outgoing in the model).\n"
-            });
-            return out;
+        if !self.rules.is_empty() {
+            out.push_str(&coverage_lines(s, &self.rules, true));
         }
-        out.push_str(&coverage_lines(s, &self.rules, true));
-        // Like check's last line: how many rules, and how many required links are missing
-        // (an item missing two rules' links counts twice), red when a failing rule is an
-        // error.
-        let missing: usize = self.rules.iter().map(|r| r.total - r.covered).sum();
-        let met = self.rules.iter().filter(|r| r.covered == r.total).count();
-        let rules = count_of(self.rules.len(), "rule");
-        let error = self
-            .rules
-            .iter()
-            .any(|r| r.covered < r.total && r.severity == Severity::Error);
-        out.push_str(&if missing == 0 {
-            format!("{}: {rules}, every item has its links\n", s.ok("covered"))
-        } else {
-            format!(
-                "{}: {rules}, {met} met; {}\n",
-                if error { s.err("gaps") } else { s.warn("gaps") },
-                count_of(missing, "missing link")
-            )
-        });
+        out.push_str(&coverage_verdict(s, &self.rules, self.narrowed));
         out
     }
 }
