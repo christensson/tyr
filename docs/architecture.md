@@ -28,7 +28,7 @@ flowchart TB
   subgraph api["API (tyr_core::api)"]
     ws["Workspace + Snapshot\nAccess, refresh"]
     ops["Operations registry\nops.rs: name, kind, schemas, run"]
-    fns["Typed operations\ncheck, stats, list, show, trace,\nimpact, log, create, link, obsolete"]
+    fns["Typed operations\ncheck, stats, list, show, trace, doc,\nimpact, log, diff, review, create, set,\nlink, obsolete, delete, edit_model, init"]
     err["Error + ErrorKind"]
   end
   subgraph domain["Domain"]
@@ -69,7 +69,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 |---|---|
 | `crates/tyr-core/src/api/mod.rs` | `Workspace` (open with `Access`, `refresh`), `Snapshot` (immutable `Project` + `Graph`), `ItemSummary`, `API_VERSION`. |
 | `crates/tyr-core/src/api/ops.rs` | The operations registry: every operation with its kind and JSON Schemas, run on JSON arguments. |
-| `crates/tyr-core/src/api/{check,stats,list,history,create,link,obsolete}.rs` | The operations as typed functions: argument struct in, serializable result out. `scope.rs` limits them to paths. |
+| `crates/tyr-core/src/api/{check,stats,list,history,diff,review,document,create,set,link,obsolete,delete,edit_model,init,projects}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`. `scope.rs` limits them to paths. |
 | `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
 | `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model. |
 | `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
@@ -80,10 +80,14 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr-core/src/markdown.rs` | The few Markdown rules the core needs (alerts, left out by the wording check), shared with the TUI's Markdown view. |
 | `crates/tyr-core/src/query.rs` | CEL queries over items. |
 | `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites. |
-| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact` and `log` only. |
+| `crates/tyr-core/src/review.rs` | Fingerprints of link targets for suspect links ([ADR 0006](adr/0006-suspect-links.md)). |
+| `crates/tyr-core/src/diff.rs` | What changed in an item between two versions: fields, links, text. |
+| `crates/tyr-core/src/resolver.rs` | Where external projects are found (`tyr-projects.yml`, `--project-path`). |
+| `crates/tyr-core/src/vcs/` | Optional version control behind the `Vcs` trait; `git.rs` is the only backend. Used by `impact`, `log`, `diff` and `review`. |
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
-| `crates/tyr/src/config.rs`, `editor.rs` | The user's `tyr-config.yml` (found per platform) and the editor command built from it; frontend settings, so not in the core. |
-| `crates/tyr/src/tui/` | Terminal UI (ratatui): app state and keys (`app.rs`), the tree pane (`tree.rs`), text visualizations (`view.rs`, `markdown.rs`), drawing (`ui.rs`). |
+| `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
+| `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |
+| `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, file polling and most tests (`mod.rs`), app state and keys (`app.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), one file per perspective (`document`, `check`, `review`, `impact`, `log`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), search (`fuzzy.rs`). |
 | `crates/tyr/src/mcp.rs` | MCP server (rmcp) built from the operations registry. |
 
 ## Data flow: reading
@@ -107,7 +111,7 @@ flowchart LR
    Everything outside comments (for source code) or inside code spans and fences (for
    Markdown) is blanked, so offsets, lines and columns stay those of the file. Markdown
    fences with the info string `xml tyr` (tag blocks) are the exception: their content is
-   scanned, and only their fence lines are blanked, in both views See
+   scanned, and only their fence lines are blanked, in both views. See
    [ADR 0008](adr/0008-fenced-markdown-tags.md).
 4. `parse` finds the tags; `scan_text` turns them into `Item`s and file-level diagnostics.
 5. `Graph::new` resolves links; `check`, `stats`, `query` and `trace` work on the graph.
@@ -204,14 +208,15 @@ The diagnostics it reports have stable codes, listed in [diagnostics.md](diagnos
 - Paths in items, diagnostics and JSON are project-relative with `/`.
 - Line endings (LF or CRLF) and a BOM are kept on edit.
 - Writes are atomic: a temporary file in the same directory, then a rename.
-- tyr does not need git: it reads `.gitignore` files, and only `impact` and `log` run git,
+- tyr does not need git: it reads `.gitignore` files, and only `impact`, `log`, `diff` and
+  `review` (finding the reviewed version) run git,
   when the model sets `vcs: git` (see [Version control](#version-control-optional)).
 - CI builds and tests on Linux, macOS and Windows, and builds the slim CLI.
 
 ## Version control (optional)
 
 tyr works on plain files and never needs version control. History features (`impact`,
-`log`) use the model's `vcs:` setting (`git` or `none`; absent means none) through
+`log`, `diff`, the reviewed version in `review`) use the model's `vcs:` setting (`git` or `none`; absent means none) through
 `tyr_core::vcs`, and fail with `NotAllowed` and a hint when it is not set. Rules:
 
 - Nothing outside `crates/tyr-core/src/vcs/` runs a VCS command or knows which VCS is used.
@@ -252,15 +257,14 @@ ones, and `resolve_own` refuses those for commands that change items.
 
 These are not built, but every change must keep them possible:
 
-- **Suspect links** ([ADR 0006](adr/0006-suspect-links.md)): a link will carry a
-  fingerprint of its target's text, and `check` will flag links whose target changed.
-  To keep this possible, edits keep unknown attributes on every tag, item text is
-  normalized only in `formats::clean_block`, and diagnostic codes stay an enum.
 - **Long-running frontends**: see the next section.
 
 ## Long-running frontends (designed, not built)
 
-The CLI rescans per command and the MCP server per call, which is fast enough for those.
+The CLI rescans per command and the MCP server per call (a fresh `Workspace`, no state
+kept), which is fast enough for those. The TUI is long-running but needs no more: after 2 s
+without a key it compares file times from `scan::disk_state`, which shares its walk with
+`Project::scan`, and rescans fully when any file it reads changed (no file watcher).
 A long-running server (REST, LSP) will need the following, built when the first such
 frontend arrives:
 
