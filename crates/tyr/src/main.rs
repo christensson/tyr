@@ -1356,6 +1356,11 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             show,
             mention,
             list,
+            query,
+            sort,
+            limit,
+            table,
+            columns,
         }) => {
             let r = tyr_core::api::reference::run(
                 ws,
@@ -1365,6 +1370,11 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     show,
                     mention,
                     list,
+                    query,
+                    sort,
+                    limit,
+                    table,
+                    columns,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;

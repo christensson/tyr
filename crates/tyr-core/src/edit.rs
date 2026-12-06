@@ -1734,9 +1734,12 @@ pub enum RefPlace<'a> {
     /// Replace this text, which must stand once in the host's text outside tags and code,
     /// as a word of its own, with the one reference.
     Mention(&'a str),
-    /// Add the references to the host's last `<tyr-list>`, or to a new list at the end of
-    /// its text.
+    /// Add the references (and queries) to the host's last `<tyr-list>`, or to a new list
+    /// at the end of its text.
     List,
+    /// Add them to a `<tyr-table>`: a new one with these columns, else the host's last
+    /// table, else a new one with `key, title`.
+    Table(Option<&'a str>),
 }
 
 /// The host's text for [`add_refs`]: its region of the file, the item's index (`None` for
@@ -1912,47 +1915,105 @@ pub fn add_refs(
                 ),
             }
         }
-        RefPlace::List => {
-            let last = doc.parsed.raw_lists.iter().enumerate().rfind(|(_, l)| {
-                l.item == host_index && region.start <= l.open.start && l.close.end <= region.end
-            });
+        RefPlace::List | RefPlace::Table(_) => {
+            let table = matches!(place, RefPlace::Table(_));
+            let new_columns = match place {
+                RefPlace::Table(c) => c,
+                _ => None,
+            };
+            // A query stands on its own line, after a blank one in a list (so that it does
+            // not continue the item before it); a reference in a list is a list item; in a
+            // table, children are plain lines.
+            // `first`: right after the list's opening tag or a query, where a blank line makes
+            // what follows read as a list (after a tag line, Markdown reads on as HTML).
+            let line_of = |t: &str, prefix: &str, first: bool| -> String {
+                let blank = prefix.trim_end();
+                if table {
+                    format!("{nl}{prefix}{t}")
+                } else if t.starts_with("<tyr-query") {
+                    format!("{nl}{blank}{nl}{prefix}{t}")
+                } else if first {
+                    format!("{nl}{blank}{nl}{prefix}- {t}")
+                } else {
+                    format!("{nl}{prefix}- {t}")
+                }
+            };
+            let last = doc
+                .parsed
+                .raw_lists
+                .iter()
+                .enumerate()
+                .filter(|_| new_columns.is_none())
+                .rfind(|(_, l)| {
+                    l.columns.is_some() == table
+                        && l.item == host_index
+                        && region.start <= l.open.start
+                        && l.close.end <= region.end
+                });
             match last {
                 Some((li, l)) => {
-                    // After the list's last reference, else after its opening tag.
-                    let after = doc
+                    // After the list's last child, else after its opening tag.
+                    // (its end, and whether it is a query)
+                    let last_child = doc
                         .parsed
                         .raw_refs
                         .iter()
                         .filter(|r| r.list == Some(li))
-                        .map(|r| r.span.end)
+                        .map(|r| (r.span.end, false))
+                        .chain(
+                            doc.parsed
+                                .raw_queries
+                                .iter()
+                                .filter(|q| q.list == li)
+                                .map(|q| (q.span.end, true)),
+                        )
                         .max();
+                    let after = last_child.map(|(end, _)| end);
+                    let mut prev_query = last_child.is_none_or(|(_, q)| q);
                     let end = after.unwrap_or(l.open.end);
                     let pos = before_cr(&doc.text, doc.line_end(end));
                     // The comment marker (or quote) of the line, up to its content.
-                    let prefix = doc.prefix_at(end);
-                    // A blank line after the opening tag, so that the items read as a list.
-                    let mut add = match after {
-                        Some(_) => String::new(),
-                        None => format!("{nl}{}", prefix.trim_end()),
-                    };
-                    let first = pos + add.len() + nl.len() + prefix.len() + 2;
+                    // That of the container's opening tag: a child's line also holds its
+                    // list marker, and a blockquote's `>` is content to `prefix_at`.
+                    let prefix = doc.lines().continuation_prefix(l.open.start);
+                    let mut add = String::new();
+                    let mut first = None;
                     for t in tags {
-                        add.push_str(&format!("{nl}{prefix}- {t}"));
+                        let line = line_of(t, &prefix, prev_query);
+                        prev_query = t.starts_with("<tyr-query");
+                        first.get_or_insert(pos + add.len() + line.len() - t.len());
+                        add.push_str(&line);
                     }
                     edits.push((pos..pos, add));
-                    first
+                    first.unwrap_or(pos)
                 }
                 None => {
                     // A new list after the host's last line of text (a code block's closing
                     // fence included: code is blank in the scan view); in a document, at its
                     // end.
-                    let mut pos = None;
+                    // The host's lists and tables are not text: the new block goes after
+                    // the last of them when it ends later than the text.
+                    let blocks: Vec<Range<usize>> = doc
+                        .parsed
+                        .raw_lists
+                        .iter()
+                        .filter(|l| {
+                            l.item == host_index
+                                && region.start <= l.open.start
+                                && l.close.end <= region.end
+                        })
+                        .map(|l| l.open.start..l.close.end)
+                        .collect();
+                    let mut pos = blocks.iter().map(|b| doc.line_end(b.end)).max();
                     let mut fenced = false;
                     let mut ls = region.start;
                     while ls < region.end && host_index.is_some() {
                         let le = doc.line_end(ls).min(region.end);
                         let has_text = doc.scan_view[ls..le].char_indices().any(|(i, c)| {
-                            !c.is_whitespace() && in_text(&(ls + i..ls + i + c.len_utf8()))
+                            let r = ls + i..ls + i + c.len_utf8();
+                            !c.is_whitespace()
+                                && in_text(&r)
+                                && !blocks.iter().any(|b| b.start < r.end && r.start < b.end)
                         });
                         // The line without its comment marker (code is blank in the scan
                         // view, so the marker is read from the text).
@@ -1964,7 +2025,7 @@ pub fn add_refs(
                         if fence {
                             fenced = !fenced;
                         }
-                        if has_text || fence || fenced {
+                        if (has_text || fence || fenced) && pos.is_none_or(|p| p < le) {
                             pos = Some(le);
                         }
                         ls = le + 1;
@@ -1981,19 +2042,33 @@ pub fn add_refs(
                         ),
                     };
                     let blank = prefix.trim_end();
-                    let mut add = format!("{nl}{blank}{nl}{prefix}<tyr-list>{nl}{blank}");
-                    let first = add.len();
+                    let mut add = match new_columns {
+                        _ if table => format!(
+                            "{nl}{blank}{nl}{prefix}<tyr-table columns=\"{}\">",
+                            new_columns.unwrap_or("key, title")
+                        ),
+                        _ => format!("{nl}{blank}{nl}{prefix}<tyr-list>"),
+                    };
+                    let mut first = None;
+                    let mut prev_query = true;
                     for t in tags {
-                        add.push_str(&format!("{nl}{prefix}- {t}"));
+                        let line = line_of(t, &prefix, prev_query);
+                        prev_query = t.starts_with("<tyr-query");
+                        first.get_or_insert(add.len() + line.len() - t.len());
+                        add.push_str(&line);
                     }
-                    add.push_str(&format!("{nl}{blank}{nl}{prefix}</tyr-list>"));
+                    if table {
+                        add.push_str(&format!("{nl}{prefix}</tyr-table>"));
+                    } else {
+                        add.push_str(&format!("{nl}{blank}{nl}{prefix}</tyr-list>"));
+                    }
                     if host_index.is_none() {
                         add.push_str(nl);
                         edits.push((pos..doc.text.len(), add));
                     } else {
                         edits.push((pos..pos, add.clone()));
                     }
-                    pos + first + nl.len() + prefix.len() + 2
+                    pos + first.unwrap_or(0)
                 }
             }
         }
@@ -2015,7 +2090,8 @@ pub fn add_refs(
         )
     };
     let same = check.parsed.items.len() == doc.parsed.items.len()
-        && check.parsed.raw_refs.len() == doc.parsed.raw_refs.len() + tags.len()
+        && check.parsed.raw_refs.len() + check.parsed.raw_queries.len()
+            == doc.parsed.raw_refs.len() + doc.parsed.raw_queries.len() + tags.len()
         && check.parsed.diagnostics.len() <= doc.parsed.diagnostics.len()
         && check
             .parsed

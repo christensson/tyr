@@ -432,7 +432,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "ref",
             title: "Refer to items",
-            description: "Write a `<tyr-ref>` to `to` into the text of `from` (an item, or a Markdown document's file for its text outside items), with its text written as `check` with `fix` writes it. By default the target's key (or `mention`) where it is mentioned in the text, once and as a word of its own, becomes the reference. With `list`, the items are added to the last `<tyr-list>` in `from` (a new one at the end of its text), where documents show them as blocks; items it lists already are left out. `show: key-title` shows the title too. A reference is not a link: it counts for no coverage rule.",
+            description: "Write a `<tyr-ref>` to `to` into the text of `from` (an item, or a Markdown document's file for its text outside items), with its text written as `check` with `fix` writes it. By default the target's key (or `mention`) where it is mentioned in the text, once and as a word of its own, becomes the reference. With `list`, the items are added to the last `<tyr-list>` in `from` (a new one at the end of its text), where documents show them as blocks; items it lists already are left out. `query` (with `sort`, `limit`) adds a `<tyr-query>` whose items the list shows, kept up to date; `table`, or `columns` for a new table, puts the items and the query in a `<tyr-table>`, a row each. `show: key-title` shows the title too. A reference is not a link: it counts for no coverage rule.",
             kind: Kind::Write,
             args_schema: schema::<RefArgs>,
             result_schema: schema::<RefResult>,

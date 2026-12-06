@@ -130,10 +130,11 @@ queries find, one row each:
 </tyr-table>
 ```
 
-Columns are the names `select` takes and the model's fields. Add lists, queries and tables
-as prose with `tyr_edit_doc {add}`; `tyr_assign_ids` then writes what they find into the
-file (a pipe table in Markdown, plain ASCII in a source comment) and keeps it up to date,
-unless `write_results: false` (model-wide or per file type) keeps it out. Never write
-between their tags yourself. For the prose afterwards,
+Columns are the names `select` takes and the model's fields. Write them with
+`tyr_ref {from, query, sort: "key"}` (a list) or `tyr_ref {from, query, columns: ["key",
+"title"]}` (a table; `to` adds named rows, `table: true` adds to the last table). tyr writes
+what they find into the file (a pipe table in Markdown, plain ASCII in a source comment)
+and `tyr_assign_ids` keeps it up to date, unless `write_results: false` (model-wide or per
+file type) keeps it out. Never write between their tags yourself. For the prose afterwards,
 `tyr_edit_doc {file, edits: [{replace, with}, {add, after: KEY}, …]}` makes several changes
 in one call, all or nothing.

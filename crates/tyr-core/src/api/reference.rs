@@ -1,4 +1,5 @@
-//! `tyr ref`: write a `<tyr-ref>` into an item's text or a document's text.
+//! `tyr ref`: write a `<tyr-ref>` into an item's text or a document's text, or items, a
+//! `<tyr-query>` or both into a `<tyr-list>` or a `<tyr-table>`.
 
 use serde::{Deserialize, Serialize};
 
@@ -8,13 +9,14 @@ use crate::graph::ItemRef;
 use crate::refs::Show;
 use crate::{Result, bail};
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct RefArgs {
     /// Where the reference is written: an item (id, unique id prefix or key), or a Markdown
     /// document's file for its text outside items.
     pub from: String,
     /// The items referred to, by id, key or unique id prefix; an item of an external
-    /// project as `PROJECT:ITEM`. Several only with `list`.
+    /// project as `PROJECT:ITEM`. Several only with `list` or `table`; none with `query`.
+    #[serde(default)]
     pub to: Vec<String>,
     /// How each reference shows its target: `key` (its key, else its short id; the
     /// default) or `key-title` (also its title).
@@ -29,6 +31,26 @@ pub struct RefArgs {
     /// reference.
     #[serde(default)]
     pub list: bool,
+    /// A query (CEL, as `tyr list -q` takes it) whose items the list or table shows, kept up
+    /// to date by `tyr check --fix`: a `<tyr-query>` added after the items, in the last
+    /// list (implies `list`) or with `table` in a table.
+    #[serde(default)]
+    pub query: Option<String>,
+    /// With `query`: `key` orders its items by key (numbers as numbers); `file`, the
+    /// default, by file and line.
+    #[serde(default)]
+    pub sort: Option<String>,
+    /// With `query`: keep its first N items.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// Add the items (and the query) to a `<tyr-table>` instead of a list: the last one in
+    /// `from`, else a new one with the columns `key, title`.
+    #[serde(default)]
+    pub table: bool,
+    /// The columns of a new table (implies `table`), as `tyr list --select` names them, or
+    /// fields: `["key", "title", "status"]`.
+    #[serde(default)]
+    pub columns: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -45,8 +67,50 @@ pub struct RefResult {
     /// Whether they were added to a list.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub list: bool,
+    /// Whether they were added to a table.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub table: bool,
+    /// The query written, and how many items it finds now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<QueryWritten>,
     /// False when every item was in the list already.
     pub changed: bool,
+}
+
+/// A query written by `ref`.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct QueryWritten {
+    /// The query, as given.
+    pub q: String,
+    /// How many items it finds now (at most `limit`).
+    pub found: usize,
+}
+
+/// The `<tyr-query>` tag for `q`: single-quoted (CEL strings are double-quoted), with `&`,
+/// `<`, `>` and `'` written as entities, which tyr decodes when it reads the attribute.
+fn query_tag(
+    q: &str,
+    sort: Option<&str>,
+    limit: Option<usize>,
+    show: Option<Show>,
+) -> Result<String> {
+    let q = q
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('\'', "&apos;");
+    let mut tag = format!("<tyr-query q='{q}'");
+    if let Some(s) = sort {
+        tag.push_str(&format!(" sort=\"{s}\""));
+    }
+    if let Some(n) = limit {
+        tag.push_str(&format!(" limit=\"{n}\""));
+    }
+    if let Some(s) = show {
+        tag.push_str(&format!(" show=\"{}\"", s.name()));
+    }
+    tag.push_str("/>");
+    Ok(tag)
 }
 
 pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
@@ -61,20 +125,54 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             )
         })?,
     };
-    if args.to.is_empty() {
-        bail!(InvalidInput, "give the item to refer to");
+    let table = args.table || !args.columns.is_empty();
+    let list = args.list || (args.query.is_some() && !table);
+    if args.to.is_empty() && args.query.is_none() {
+        bail!(InvalidInput, "give the item to refer to, or a query");
     }
-    if args.list && args.mention.is_some() {
+    if args.list && table {
         bail!(
             InvalidInput,
-            "give `mention` to turn a mention into a reference, or `list` to add to a list, not both"
+            "give `list` to add to a list or `table` (or `columns`) to add to a table, not both"
         );
     }
-    if !args.list && args.to.len() > 1 {
+    if args.mention.is_some() && (list || table) {
+        bail!(
+            InvalidInput,
+            "give `mention` to turn a mention into a reference, or add to a list or table, not both"
+        );
+    }
+    if !list && !table && args.to.len() > 1 {
         bail!(
             InvalidInput,
             "a mention becomes one reference; give one item, or `list` to list several"
         );
+    }
+    if args.query.is_none() && (args.sort.is_some() || args.limit.is_some()) {
+        bail!(
+            InvalidInput,
+            "`sort` and `limit` shape a query; give `query` too"
+        );
+    }
+    if let Some(s) = &args.sort
+        && !["file", "key"].contains(&s.as_str())
+    {
+        bail!(InvalidInput, "unknown sort '{s}' (use file or key)");
+    }
+    if args.limit == Some(0) {
+        bail!(InvalidInput, "`limit` takes a number above 0");
+    }
+    let columns: Vec<String> = args
+        .columns
+        .iter()
+        .flat_map(|c| c.split(','))
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+        .collect();
+    if !args.columns.is_empty()
+        && let Some(m) = crate::refs::column_problem(&ws.project().model, &columns)
+    {
+        bail!(InvalidInput, "{m}");
     }
     // Where: an existing file is a document, else an item of this project.
     let as_file = ws.locate(&args.from);
@@ -105,33 +203,71 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         }
     }
     let given: Vec<ItemSummary> = targets.iter().map(|&t| ws.summary_ref(t)).collect();
-    // A list keeps each item once.
-    if args.list {
+    // A list (or table) keeps each item once: those it names or its queries find are left
+    // out. The one written to is the host's last of its kind; a new table (`columns`) has
+    // none yet.
+    if (list || table) && columns.is_empty() {
         let p = ws.project();
-        let listed: Vec<ItemRef> = p
-            .refs
+        let into = p
+            .lists
             .iter()
-            .filter(|r| r.file == rel && r.list.is_some() && r.item == host_item)
-            .filter_map(|r| match crate::refs::target(&w, r) {
-                crate::refs::Target::Found { item, .. } => Some(item),
-                _ => None,
-            })
-            .collect();
-        targets.retain(|t| !listed.contains(t));
+            .rposition(|l| l.file == rel && l.item == host_item && l.columns.is_some() == table);
+        if let Some(li) = into {
+            let listed: Vec<ItemRef> = crate::refs::table_rows(&w, 0, li)
+                .into_iter()
+                .filter_map(|r| match r {
+                    crate::refs::Row::Item(t) => Some(t),
+                    crate::refs::Row::Broken(_) => None,
+                })
+                .collect();
+            targets.retain(|t| !listed.contains(t));
+        }
     }
     let summaries: Vec<ItemSummary> = targets.iter().map(|&t| ws.summary_ref(t)).collect();
     let from = host_item.map(|i| ws.summary(i));
-    if targets.is_empty() {
+    // The query, checked before anything is written.
+    let query = match &args.query {
+        None => None,
+        Some(q) => {
+            let mut attrs = vec![("q", q.as_str())];
+            if let Some(s) = &args.sort {
+                attrs.push(("sort", s));
+            }
+            let spec = crate::refs::QuerySpec::from_attrs(attrs)
+                .map_err(|m| crate::err!(InvalidInput, "{m}"))?;
+            let found = match crate::refs::query_rows(&w, 0, &spec) {
+                Ok(rows) => rows.len(),
+                Err(e) => bail!(InvalidInput, "the query fails: {}", e.message()),
+            };
+            let found = args.limit.map_or(found, |n| found.min(n));
+            let tag = query_tag(
+                q,
+                args.sort.as_deref(),
+                args.limit,
+                args.show.as_ref().map(|_| show),
+            )?;
+            Some((
+                tag,
+                QueryWritten {
+                    q: q.clone(),
+                    found,
+                },
+            ))
+        }
+    };
+    if targets.is_empty() && query.is_none() {
         return Ok(RefResult {
             file: rel,
             line: 0,
             from,
             to: given,
-            list: true,
+            list,
+            table,
+            query: None,
             changed: false,
         });
     }
-    let tags: Vec<String> = targets
+    let mut tags: Vec<String> = targets
         .iter()
         .map(|&t| {
             let it = w.item(t);
@@ -149,7 +285,10 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             tag
         })
         .collect();
-    let mention = match (&args.mention, args.list) {
+    if let Some((tag, _)) = &query {
+        tags.push(tag.clone());
+    }
+    let mention = match (&args.mention, list || table) {
         (_, true) => None,
         (Some(m), false) => Some(m.clone()),
         (None, false) => {
@@ -171,8 +310,10 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         Some(id) => RefHost::Item(id),
         None => RefHost::Document,
     };
+    let joined = columns.join(", ");
     let place = match &mention {
         Some(m) => RefPlace::Mention(m),
+        None if table => RefPlace::Table((!columns.is_empty()).then_some(joined.as_str())),
         None => RefPlace::List,
     };
     let model = ws.project().model.clone();
@@ -192,27 +333,47 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     ws.refresh()?;
     // The references just written: they stand together from `at` on, so they are the first
     // ones there in the file's order, the order of `RefFix::nth` and of `Project::refs`.
-    let written: Vec<usize> = {
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let scan = crate::scan::scan_text(&model, &path, &rel, &text);
-        scan.map(|s| {
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let scan = crate::scan::scan_text(&model, &path, &rel, &text);
+    let written: Vec<usize> = scan
+        .as_ref()
+        .map(|s| {
             s.raw_refs
                 .iter()
                 .enumerate()
                 .filter(|(_, r)| r.open.start >= at)
                 .map(|(k, _)| k)
-                .take(tags.len())
+                .take(targets.len())
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // The query written, and the table it went into, by their place in the file.
+    let written_query = scan.as_ref().and_then(|s| {
+        query.as_ref()?;
+        s.raw_queries.iter().position(|q| q.open.start >= at)
+    });
+    let written_table = scan.as_ref().and_then(|s| {
+        s.raw_lists
+            .iter()
+            .position(|l| l.columns.is_some() && l.open.start < at && at < l.close.start)
+    });
+    let line = match (written.first(), written_query) {
+        (Some(&r), _) => ws
+            .project()
+            .refs
+            .iter()
+            .filter(|x| x.file == rel)
+            .nth(r)
+            .map_or(0, |r| r.line),
+        (None, Some(q)) => ws
+            .project()
+            .queries
+            .iter()
+            .filter(|x| x.file == rel)
+            .nth(q)
+            .map_or(0, |q| q.line),
+        (None, None) => 0,
     };
-    let line = ws
-        .project()
-        .refs
-        .iter()
-        .filter(|r| r.file == rel)
-        .nth(written.first().copied().unwrap_or(usize::MAX))
-        .map_or(0, |r| r.line);
     // Their text, as `tyr check --fix` writes it; other references are left as they are.
     let fixes = crate::refs::fixes(&ws.snapshot().world());
     if let Some(list) = fixes.get(&rel) {
@@ -226,12 +387,33 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             ws.refresh()?;
         }
     }
+    // The query's items and the table's rows, likewise.
+    if let Some(q) = written_query
+        && let Some(list) = crate::refs::query_fixes(&ws.snapshot().world()).get(&rel)
+    {
+        let mine: Vec<_> = list.iter().filter(|f| f.nth == q).cloned().collect();
+        if !mine.is_empty() {
+            crate::edit::update_queries(&model, &path, &mine)?;
+            ws.refresh()?;
+        }
+    }
+    if let Some(t) = written_table
+        && let Some(list) = crate::refs::table_fixes(&ws.snapshot().world()).get(&rel)
+    {
+        let mine: Vec<_> = list.iter().filter(|f| f.nth == t).cloned().collect();
+        if !mine.is_empty() {
+            crate::edit::update_tables(&model, &path, &mine)?;
+            ws.refresh()?;
+        }
+    }
     Ok(RefResult {
         file: rel,
         line,
         from,
         to: summaries,
-        list: args.list,
+        list,
+        table,
+        query: query.map(|(_, q)| q),
         changed: true,
     })
 }

@@ -1374,7 +1374,7 @@ mod tests {
         let m = menu(&app);
         assert_eq!(m.title, "Actions for SW-BRK-1");
         let keys: String = m.items.iter().map(|i| i.key).collect();
-        assert_eq!(keys, "saxcnoflrueyi");
+        assert_eq!(keys, "saxcnoflwtrueyi");
         // All can be used but reviewing links (they are reviewed); u goes to the reference
         // from overview.md.
         assert!(
@@ -1539,7 +1539,7 @@ mod tests {
             .map(|i| i.key)
             .collect();
         // u still goes to the reference from overview.md.
-        assert_eq!(blocked, "saxcnoflr");
+        assert_eq!(blocked, "saxcnoflwtr");
         assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
         app.handle_key(key(KeyCode::Esc));
         app.handle_key(key(KeyCode::Char('a')));
@@ -3970,6 +3970,66 @@ mod tests {
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         let s = screen(&app, 30, 40);
         assert!(s.contains("…"), "{s}");
+    }
+
+    /// <tyr-item id="7d2c4b1a-9e8f-4a3b-8c5d-6e7f8a9b0c1d" type="unittest">
+    /// The actions menu lists the items a query finds and adds a table of them (columns
+    /// filled in with `key, title`), through the `ref` operation, saying how many items the
+    /// query finds and where; nothing is then stale.
+    /// <tyr-link type="verifies" target="8253e961-a1c9-41a1-b6ce-8d28bc137833"/>
+    /// </tyr-item>
+    #[test]
+    fn queries_and_tables_from_the_actions_menu() {
+        let (d, mut app) = example();
+        app.focus_key_for_test("SW-BRK-2");
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('w'));
+        typed(&mut app, "type == \"sys_req\"");
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            app.status.starts_with(
+                "listed the 2 items the query finds at requirements/software/brake-sw.md:"
+            ),
+            "{}",
+            app.status
+        );
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('t'));
+        let Mode::Wizard(w) = &app.mode else {
+            panic!("no wizard: {}", app.status)
+        };
+        let super::app::Prompt::Input(i) = &w.prompt else {
+            panic!("not an input")
+        };
+        assert_eq!(i.value, "key, title");
+        press(&mut app, KeyCode::Enter);
+        typed(&mut app, "asil == \"D\"");
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            app.status.starts_with(
+                "wrote a table of the 2 items the query finds at requirements/software/brake-sw.md:"
+            ),
+            "{}",
+            app.status
+        );
+        let sw =
+            std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();
+        assert!(sw.contains("<tyr-query q='type == \"sys_req\"'>"), "{sw}");
+        assert!(
+            sw.contains(
+                "<tyr-table columns=\"key, title\">\n<tyr-query q='asil == \"D\"'/>\n\n| Key"
+            ),
+            "{sw}"
+        );
+        // Written as `check --fix` writes them: nothing stale (the item changed, so a
+        // reviewed link to it is suspect).
+        let r = tyr_core::api::check::run(&mut app.ws, &Default::default()).unwrap();
+        let ds = r.diagnostics.unwrap_or_default();
+        assert_eq!(r.errors, 0, "{ds:?}");
+        assert!(
+            !ds.iter().any(|d| d.code.as_str().starts_with("stale")),
+            "{ds:?}"
+        );
     }
 
     /// <tyr-item id="fe817c7b-c5c5-4609-8ae3-5665b6137bff" type="unittest">

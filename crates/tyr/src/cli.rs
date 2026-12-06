@@ -362,7 +362,10 @@ pub enum Command {
     /// By default TO's key (or `--mention TEXT`), where it stands once in the text as a
     /// word of its own, becomes the reference. With `--list`, the items are added to the
     /// last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show
-    /// them as blocks. A reference is not a link: it counts for no coverage rule.
+    /// them as blocks. With `--query`, a `<tyr-query>` shows the items a CEL query finds,
+    /// kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and
+    /// the query go into a `<tyr-table>`, a row each. A reference is not a link: it counts
+    /// for no coverage rule.
     #[command(after_help = REF_HELP)]
     Ref(RefCli),
 
@@ -653,8 +656,9 @@ pub struct RefCli {
     /// The item, or the Markdown document's file, to write the reference in.
     #[arg(value_name = "FROM", add = ArgValueCompleter::new(complete::items))]
     pub from: String,
-    /// The items referred to (several with --list); PROJECT:ITEM for another project's.
-    #[arg(value_name = "TO", required = true, add = ArgValueCompleter::new(complete::items))]
+    /// The items referred to (several with --list or --table); PROJECT:ITEM for another
+    /// project's.
+    #[arg(value_name = "TO", required_unless_present = "query", add = ArgValueCompleter::new(complete::items))]
     pub to: Vec<String>,
     /// How the reference shows its target: key (its key, else its short id) or key-title.
     #[arg(long, value_parser = ["key", "key-title"])]
@@ -665,8 +669,32 @@ pub struct RefCli {
     pub mention: Option<String>,
     /// Add the items to a `<tyr-list>` instead: the last one in FROM, else a new one at the
     /// end of its text.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["table", "columns"])]
     pub list: bool,
+    /// Also show the items this CEL query finds (see `tyr list --help`), kept up to date by
+    /// `tyr check --fix`: a `<tyr-query>` in the list (implies --list), or with --table in
+    /// the table.
+    #[arg(short = 'q', long, value_name = "QUERY", conflicts_with = "mention")]
+    pub query: Option<String>,
+    /// With --query: order its items by key (numbers as numbers) or by file (the default).
+    #[arg(long, value_parser = ["file", "key"], requires = "query")]
+    pub sort: Option<String>,
+    /// With --query: keep its first N items.
+    #[arg(long, value_name = "N", requires = "query")]
+    pub limit: Option<usize>,
+    /// Add the items (and the query) to a `<tyr-table>`: the last one in FROM, else a new
+    /// one with the columns key and title.
+    #[arg(long, conflicts_with = "mention")]
+    pub table: bool,
+    /// The columns of a new table (implies --table), as `tyr list --select` names them, or
+    /// fields: --columns key,title,status.
+    #[arg(
+        long,
+        value_name = "COLUMN",
+        value_delimiter = ',',
+        conflicts_with = "mention"
+    )]
+    pub columns: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -915,6 +943,9 @@ Examples:
   tyr ref SW-BRK-2 1cb97a70 --mention 'the latency test'
   tyr ref docs/overview.md SW-BRK-1 SW-BRK-2 --list
   tyr ref docs/overview.md tyr/regulations:REG-7
+  tyr ref docs/overview.md -q 'status != \"approved\"' --sort key
+  tyr ref docs/overview.md -q 'type == \"sys_req\"' --columns key,title,asil
+  tyr ref docs/overview.md SW-BRK-9 --table   add a row to the last table
 
 `tyr show ITEM` lists the references an item writes and those that name it.";
 

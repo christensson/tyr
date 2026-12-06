@@ -66,6 +66,9 @@ written apart from the text.
   terminal shows a table too wide for it. A model-wide `line_width` is the default for
   every file type, and a file type's `write_results` overrides the model's. `stale-table`
   warns about rows not as tyr writes them; they are left out of the fingerprint.
+- `tyr ref` writes them all: a reference in place of a mention, items into the last list
+  or table (or a new one), and a query (`--query`) into a list or table, then their text
+  as `check --fix` writes it, so that what one call writes is current at once.
 - A file with references, lists or a `<tyr-doc>` tag is a document even without items:
   `tyr doc` lists it and `tyr check` checks it.
 

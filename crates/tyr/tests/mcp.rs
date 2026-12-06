@@ -1048,8 +1048,10 @@ fn references_over_mcp() {
 
 /// <tyr-item id="ea7eaa17-19b3-4b52-a76d-86de7aecebe0" type="integrationtest">
 /// `tyr_ref` takes `to` as a list: several items added to a document's list in one call;
-/// a mention that is not in the text is refused with hints naming `tyr_ref`.
+/// a mention that is not in the text is refused with hints naming `tyr_ref`; it writes a
+/// table of the items a query finds.
 /// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"/>
+/// <tyr-link type="verifies" target="f13a314b-93b1-4286-b32b-731d138e0626"/>
 /// </tyr-item>
 #[test]
 fn references_written_over_mcp() {
@@ -1070,5 +1072,20 @@ fn references_written_over_mcp() {
     assert!(
         msg.contains("tyr_ref") && !msg.contains("`tyr ref"),
         "{msg}"
+    );
+    // A table of the items a query finds.
+    let r = c.call(
+        "tyr_ref",
+        json!({"from": "requirements/notes.md", "query": "type == \"sys_req\"", "columns": ["key", "title"]}),
+    );
+    let s = &r["structuredContent"];
+    assert_eq!(s["table"], true, "{r}");
+    assert_eq!(s["query"]["found"], 2, "{r}");
+    let text = std::fs::read_to_string(d.path().join("requirements/notes.md")).unwrap();
+    assert!(
+        text.contains(
+            "| [SYS-BRK-2](system/brake.md#brake-light)          | Brake light          |"
+        ),
+        "{text}"
     );
 }

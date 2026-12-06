@@ -503,11 +503,25 @@ impl Text for RefResult {
         for t in &self.to {
             out.push_str(&format!("  {} → {}\n", s.link("ref"), t.one_line(s)));
         }
+        if let Some(q) = &self.query {
+            out.push_str(&format!(
+                "  {} {}: {}\n",
+                s.link("query"),
+                q.q,
+                count_of(q.found, "item")
+            ));
+        }
         out.push_str(&format!(
             "  {}\n",
             s.dim(&format!(
                 "{}{}:{}",
-                if self.list { "in a list at " } else { "at " },
+                if self.table {
+                    "in a table at "
+                } else if self.list {
+                    "in a list at "
+                } else {
+                    "at "
+                },
                 self.file,
                 self.line
             ))

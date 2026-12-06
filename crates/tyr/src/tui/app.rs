@@ -225,6 +225,10 @@ pub enum WizardKind {
     RefMention,
     /// Add an item to a `<tyr-list>` in the focused item's text.
     RefList,
+    /// List the items a query finds (`<tyr-query>`) in the focused item's text.
+    RefQuery,
+    /// Add a `<tyr-table>` of the items a query finds to the focused item's text.
+    RefTable,
 }
 
 /// One entry of the actions menu.
@@ -3051,6 +3055,16 @@ impl App {
                 label: "list an item in its text (<tyr-list>)".into(),
                 blocked: w(None),
             },
+            MenuItem {
+                key: 'w',
+                label: "list the items a query finds (<tyr-query>)".into(),
+                blocked: w(None),
+            },
+            MenuItem {
+                key: 't',
+                label: "add a table of the items a query finds (<tyr-table>)".into(),
+                blocked: w(None),
+            },
         ];
         // Only when the model reviews links.
         let mut items = items;
@@ -3141,6 +3155,8 @@ impl App {
             'o' => self.start(WizardKind::Obsolete),
             'f' => self.start(WizardKind::RefMention),
             'l' => self.start(WizardKind::RefList),
+            'w' => self.start(WizardKind::RefQuery),
+            't' => self.start(WizardKind::RefTable),
             'r' => self.review_links(),
             'e' => {
                 if let Some(f) = self.focus {
@@ -3982,6 +3998,26 @@ impl App {
                 }
             }
             WizardKind::RefMention | WizardKind::RefList => Ok(None),
+            WizardKind::RefQuery | WizardKind::RefTable => {
+                let query = Prompt::Input(Input {
+                    title: "Items where".into(),
+                    hint: "a CEL query, as `tyr list -q` takes it: type == \"sw_req\"".into(),
+                    value: String::new(),
+                });
+                Ok(match (&w.kind, a.len()) {
+                    (WizardKind::RefQuery, 0) => Some(query),
+                    (WizardKind::RefTable, 0) => Some(Prompt::Input(Input {
+                        title: "Table columns".into(),
+                        hint: format!(
+                            "separated by commas: fields, or {}",
+                            tyr_core::api::list::SELECTABLE.join(", ")
+                        ),
+                        value: "key, title".into(),
+                    })),
+                    (WizardKind::RefTable, 1) => Some(query),
+                    _ => None,
+                })
+            }
             WizardKind::SetField => {
                 let o = self
                     .origin(w)
@@ -4402,6 +4438,33 @@ impl App {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());
                 return self.set_impact_base(base);
             }
+            WizardKind::RefQuery | WizardKind::RefTable => {
+                let table = w.kind == WizardKind::RefTable;
+                let (columns, query) = if table {
+                    (vec![a[0].clone()], a[1].trim().to_string())
+                } else {
+                    (Vec::new(), a[0].trim().to_string())
+                };
+                let r = tyr_core::api::reference::run(
+                    &mut self.ws,
+                    &tyr_core::api::reference::RefArgs {
+                        from: w.origin.clone(),
+                        query: Some(query),
+                        columns,
+                        ..Default::default()
+                    },
+                )?;
+                self.reload()?;
+                let found = r.query.map_or(0, |q| q.found);
+                // A table is always new; a list may be one the item already has.
+                return Ok(format!(
+                    "{} the {found} item{} the query finds at {}:{}",
+                    if table { "wrote a table of" } else { "listed" },
+                    if found == 1 { "" } else { "s" },
+                    r.file,
+                    r.line
+                ));
+            }
             WizardKind::RefMention | WizardKind::RefList => {
                 let list = w.kind == WizardKind::RefList;
                 let r = tyr_core::api::reference::run(
@@ -4409,9 +4472,8 @@ impl App {
                     &tyr_core::api::reference::RefArgs {
                         from: w.origin.clone(),
                         to: vec![a[0].clone()],
-                        show: None,
-                        mention: None,
                         list,
+                        ..Default::default()
                     },
                 )?;
                 self.reload()?;
@@ -4460,7 +4522,9 @@ impl App {
             | WizardKind::Obsolete
             | WizardKind::ImpactBase
             | WizardKind::RefMention
-            | WizardKind::RefList => {
+            | WizardKind::RefList
+            | WizardKind::RefQuery
+            | WizardKind::RefTable => {
                 unreachable!("handled above")
             }
             WizardKind::Child | WizardKind::Sibling => {

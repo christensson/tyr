@@ -6617,3 +6617,171 @@ fn tables_in_documents() {
         read(p, "requirements/notes.md")
     );
 }
+
+/// <tyr-item id="3a9b8c7d-6e5f-4a1b-9c2d-8e7f6a5b4c3d" type="integrationtest">
+/// `tyr ref --query` adds a query to a list (a new one, then the last one) with its items
+/// written; `--columns` makes a new table, mixing named items and a query, with its rows;
+/// `--table` adds to the last table; in a source comment the table is a grid. Markdown
+/// gets blank lines before a query and an item after one. A failing query, an unknown
+/// column, and --sort without --query are refused before anything is written; MCP takes
+/// the same arguments.
+/// <tyr-link type="verifies" target="f13a314b-93b1-4286-b32b-731d138e0626"/>
+/// </tyr-item>
+#[test]
+fn writing_queries_and_tables() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/notes.md";
+    write_file(p, f, "# Notes\n");
+    let r = tyr(
+        p,
+        &["ref", f, "--query", "type == \"sys_req\"", "--sort", "key"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stdout,
+        "referred: requirements/notes.md\n  query type == \"sys_req\": 2 items\n  in a list at requirements/notes.md:5\n"
+    );
+    let r = tyr(p, &["ref", f, "SW-BRK-1", "--list"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        read(p, f),
+        concat!(
+            "# Notes\n\n<tyr-list>\n\n",
+            "<tyr-query q='type == \"sys_req\"' sort=\"key\">\n\n",
+            "- [SYS-BRK-1: Brake on pedal press](system/brake.md#brake-on-pedal-press)\n",
+            "- [SYS-BRK-2: Brake light](system/brake.md#brake-light)\n\n",
+            "</tyr-query>\n\n",
+            "- <tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\">[SW-BRK-1](software/brake-sw.md#pedal-to-actuator-latency)</tyr-ref>\n\n",
+            "</tyr-list>\n",
+        )
+    );
+
+    // A new table of a named item and a query, then an item added to it.
+    let r = tyr(
+        p,
+        &[
+            "ref",
+            f,
+            "SW-BRK-1",
+            "-q",
+            "asil == \"B\"",
+            "--columns",
+            "key,asil",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("in a table at requirements/notes.md:"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["ref", f, "SYS-BRK-1", "--table", "--format", "json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["table"], true);
+    assert!(
+        read(p, f).ends_with(concat!(
+            "<tyr-table columns=\"key, asil\">\n",
+            "<tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\"/>\n",
+            "<tyr-query q='asil == \"B\"'/>\n",
+            "<tyr-ref target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\"/>\n\n",
+            "| Key                                                        | Asil |\n",
+            "| ---------------------------------------------------------- | ---- |\n",
+            "| [SW-BRK-1](software/brake-sw.md#pedal-to-actuator-latency) | D    |\n",
+            "| [SW-BRK-2](software/brake-sw.md#brake-light-output)        | B    |\n",
+            "| [SYS-BRK-2](system/brake.md#brake-light)                   | B    |\n",
+            "| [SYS-BRK-1](system/brake.md#brake-on-pedal-press)          | D    |\n\n",
+            "</tyr-table>\n",
+        )),
+        "{}",
+        read(p, f)
+    );
+
+    // In a source comment: a grid.
+    let r = tyr(
+        p,
+        &[
+            "ref",
+            "a40ea637",
+            "-q",
+            "type == \"sys_req\"",
+            "--columns",
+            "key,title",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        read(p, "src/lib.rs").contains("    /// SYS-BRK-2  Brake light\n    /// </tyr-table>\n"),
+        "{}",
+        read(p, "src/lib.rs")
+    );
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("stale"), "{}", r.stdout);
+    assert!(r.stdout.contains(" 0 errors"), "{}", r.stdout);
+
+    // In an item that has a list, a new table goes after it; a query with `&&` is escaped.
+    let b = "requirements/system/brake.md";
+    assert_eq!(tyr(p, &["ref", "SYS-BRK-2", "SW-BRK-2", "--list"]).code, 0);
+    let r = tyr(
+        p,
+        &[
+            "ref",
+            "SYS-BRK-2",
+            "-q",
+            "asil == \"B\" && type == \"sw_req\"",
+            "--columns",
+            "key",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, b);
+    assert!(
+        text.contains(concat!(
+            "</tyr-list>\n\n<tyr-table columns=\"key\">\n",
+            "<tyr-query q='asil == \"B\" &amp;&amp; type == \"sw_req\"'/>\n"
+        )),
+        "{text}"
+    );
+
+    // Appended inside a blockquote, the lines keep its `>`.
+    let q = "requirements/quoted.md";
+    write_file(
+        p,
+        q,
+        concat!(
+            "# Quoted\n\n> <tyr-list>\n>\n",
+            "> - <tyr-ref target=\"8b8e724f-75cb-4fca-b665-e6c6a4643fa8\">[SW-BRK-1](software/brake-sw.md#pedal-to-actuator-latency)</tyr-ref>\n",
+            ">\n> </tyr-list>\n",
+        ),
+    );
+    let r = tyr(p, &["ref", q, "SW-BRK-2", "--list"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        read(p, q).contains("\n> - <tyr-ref target="),
+        "{}",
+        read(p, q)
+    );
+    assert!(!read(p, q).contains("\n- <tyr-ref"), "{}", read(p, q));
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("stale"), "{}", r.stdout);
+    assert!(r.stdout.contains(" 0 errors"), "{}", r.stdout);
+
+    // Refused, and nothing written.
+    let before = read(p, f);
+    for (args, msg) in [
+        (
+            vec!["ref", f, "--query", "frob(1)"],
+            "the query fails: unknown variable 'frob'",
+        ),
+        (
+            vec!["ref", f, "SW-BRK-1", "--columns", "key,colour"],
+            "has column 'colour'",
+        ),
+        (vec!["ref", f, "SW-BRK-1", "--sort", "key"], "--query"),
+    ] {
+        let r = tyr(p, &args);
+        assert_ne!(r.code, 0, "{args:?}");
+        assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
+    }
+    assert_eq!(read(p, f), before);
+}

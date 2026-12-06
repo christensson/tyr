@@ -440,25 +440,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                 .find("<tyr-")
                 .map_or(raw.open.start, |p| ls + p);
             l.indent = lines.continuation_prefix(first).chars().count();
-            let message = if columns.is_empty() {
-                Some(
-                    "<tyr-table> needs columns, as `tyr list --select` names them: columns=\"key, title, status\""
-                        .to_string(),
-                )
-            } else {
-                columns
-                    .iter()
-                    .find(|c| {
-                        !crate::api::list::SELECTABLE.contains(&c.as_str())
-                            && !model.items.iter().any(|t| t.field(c).is_some())
-                    })
-                    .map(|c| {
-                        format!(
-                            "<tyr-table> has column '{c}', which is no field of the model nor one of {}",
-                            crate::api::list::SELECTABLE.join(", ")
-                        )
-                    })
-            };
+            let message = crate::refs::column_problem(model, columns);
             if let Some(message) = message {
                 let (line, col) = idx.pos(text, raw.open.start);
                 diagnostics.push(Diagnostic {

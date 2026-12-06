@@ -211,7 +211,8 @@ The pedal signal is filtered as <tyr-ref target="8454cb39-8c77-495a-a5b4-a4a7184
 ```
 
 `tyr ref ITEM SW-BRK-3` turns the item's mention of `SW-BRK-3` into such a reference, and
-`tyr ref FILE SW-BRK-1 SW-BRK-2 --list` lists items in a document. Or write it with the
+`tyr ref FILE SW-BRK-1 SW-BRK-2 --list` lists items in a document; `--query` and
+`--columns` write the [queries and tables](#references-in-text) below. Or write it with the
 target alone, by id, key or short id (`<tyr-ref target="SW-BRK-3"/>`):
 `tyr check --fix` writes the target's id and the text. The text is tyr's: the target's key
 (else its short id), with `show="key-title"` also its title. In a Markdown file it is a link
@@ -566,7 +567,7 @@ entry starts with the command's summary from the help.
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
 | `tyr set ITEM [NAME=VALUE…] [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the whole text; the changed lines are shown. Values are checked against the model first, and the field keeps the way it is written. |
 | `tyr link FROM [LINKTYPE] TO` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. |
-| `tyr ref FROM TO… [--show key\|key-title] [--mention TEXT] [--list]` | Refer to items in text: FROM TO…. Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as `tyr check --fix` writes it. By default TO's key (or `--mention TEXT`), where it stands once in the text as a word of its own, becomes the reference. With `--list`, the items are added to the last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show them as blocks. A reference is not a link: it counts for no coverage rule. |
+| `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N]] [--table] [--columns C,…]` | Refer to items in text: FROM TO…. Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as `tyr check --fix` writes it. By default TO's key (or `--mention TEXT`), where it stands once in the text as a word of its own, becomes the reference. With `--list`, the items are added to the last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show them as blocks. With `--query`, a `<tyr-query>` shows the items a CEL query finds, kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and the query go into a `<tyr-table>`, a row each. A reference is not a link: it counts for no coverage rule. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
 | `tyr delete ITEM…` | Delete items that nothing else links to: samples or drafts that were never released. Several go all or nothing, in any order; refused, naming them, while other items link in. |
@@ -801,7 +802,8 @@ external projects it links into.
 **`space`** opens the actions for the focused item: set a field (from its allowed values,
 ticked in a checklist for a multiple field),
 add or remove a link, new child or sibling, mark obsolete or bring back, refer to an item
-its text mentions or list one in it (as `tyr ref` does), review its links
+its text mentions, list one in it, list the items a query finds or add a table of them (as
+`tyr ref` does), review its links
 (see [Reviewed links](#the-model-tyr-modelyaml)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
 
 Linked items of [external projects](#several-projects) appear marked `↗` and with their

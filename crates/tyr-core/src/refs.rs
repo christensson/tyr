@@ -924,6 +924,29 @@ pub fn table_rows(w: &World, k: usize, li: usize) -> Vec<Row> {
     rows
 }
 
+/// What is wrong with a table's columns, if anything: none given, or one that is neither
+/// a name `tyr list --select` takes nor a field of the model.
+pub fn column_problem(model: &crate::model::Model, columns: &[String]) -> Option<String> {
+    if columns.is_empty() {
+        return Some(
+            "<tyr-table> needs columns, as `tyr list --select` names them: columns=\"key, title, status\""
+                .to_string(),
+        );
+    }
+    columns
+        .iter()
+        .find(|c| {
+            !crate::api::list::SELECTABLE.contains(&c.as_str())
+                && !model.items.iter().any(|t| t.field(c).is_some())
+        })
+        .map(|c| {
+            format!(
+                "<tyr-table> has column '{c}', which is no field of the model nor one of {}",
+                crate::api::list::SELECTABLE.join(", ")
+            )
+        })
+}
+
 /// A column's heading: its name with a capital first letter, `_` as a space.
 pub fn heading(column: &str) -> String {
     let mut c = column.replace('_', " ");

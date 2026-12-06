@@ -251,3 +251,31 @@ A file type's `write_results` shall override the model's for its files, and `tyr
 <tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="f13a314b-93b1-4286-b32b-731d138e0626" type="sw-req" status="implemented">
+```
+
+### Writing queries and tables
+
+The `ref` operation shall take `query` (with `sort` and `limit`): a `<tyr-query>` added after the items, to the last list in FROM or a new one (it implies `list`), with its items written as `check` with `fix` writes them; and `table` (implied by `columns`): the items and the query added to the last `<tyr-table>` in FROM, or with `columns` to a new table with those columns (`key, title` by default), with its rows written. Named items and a query shall mix. A query that fails, unknown columns, or `sort` and `limit` without a query shall be refused before anything is written. In Markdown a blank line shall stand before a query and before an item after one, so that the list renders.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-19</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8253e961-a1c9-41a1-b6ce-8d28bc137833" type="sw-req" status="implemented">
+```
+
+### Writing queries and tables in the terminal UI
+
+The terminal UI's actions menu shall offer to list the items a query finds (asking for the query) and to add a table of them (asking for the columns, `key, title` filled in, then the query), through the `ref` operation, saying in the status line what was written, how many items the query finds and where.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-20</tyr-field>
+<tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
+</tyr-item>
+```
