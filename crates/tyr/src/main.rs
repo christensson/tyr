@@ -23,8 +23,8 @@ mod tui;
 
 use crate::cli::{
     CheckCli, Cli, ColorArg, Command, CompletionsCli, ConfigCli, DeleteCli, DiffStyle, DocCli,
-    EditCli, Format, ImpactCli, InfoCli, InitCli, LinkCli, LogCli, McpCli, ModelCli, ObsoleteCli,
-    ProjectsCli, RefCli, ReviewCli, SchemaCli, SetCli, ShowCli, TuiCli, UnlinkCli,
+    EditCli, Format, ImpactCli, InfoCli, InitCli, LinkCli, LogCli, McpCli, ModelCli, MoveCli,
+    ObsoleteCli, ProjectsCli, RefCli, ReviewCli, SchemaCli, SetCli, ShowCli, TuiCli, UnlinkCli,
 };
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::{self, Access, Workspace};
@@ -1040,8 +1040,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             before,
             after,
             from,
+            move_section,
+            to,
             ..
-        }) if replace.is_some() || add.is_some() || from.is_some() => {
+        }) if replace.is_some() || add.is_some() || from.is_some() || move_section.is_some() => {
             let args = api::document::EditDocArgs {
                 file: path,
                 replace,
@@ -1049,6 +1051,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 add,
                 before,
                 after,
+                move_section,
+                to,
                 edits: match from.as_deref() {
                     None => Vec::new(),
                     Some(from) => read_json_list(from)?,
@@ -1336,6 +1340,23 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         }
         Command::Delete(DeleteCli { item }) => {
             let r = api::delete::run(ws, &api::delete::DeleteArgs { items: item })?;
+            emit(f, &r, |s| r.text(s))?;
+        }
+        Command::Move(MoveCli {
+            item,
+            before,
+            after,
+            to,
+        }) => {
+            let r = api::moving::run(
+                ws,
+                &api::moving::MoveArgs {
+                    items: item,
+                    before,
+                    after,
+                    to,
+                },
+            )?;
             emit(f, &r, |s| r.text(s))?;
         }
         Command::Obsolete(ObsoleteCli { item, undo }) => {

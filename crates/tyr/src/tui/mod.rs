@@ -1610,6 +1610,74 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
     }
 
+    /// <tyr-item id="5205ef4c-4d75-4cfc-b064-b2b449654bdb" type="unittest">
+    /// The actions menu's `m` moves the focused item next to another item picked from a
+    /// list of the items in files its type may be in, before or after it in Markdown and
+    /// only after it in a source file, and the status line says where it is now.
+    /// <tyr-link type="verifies" target="8505a3cf-c8ec-472c-8021-d6df8886b505"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn move_from_the_actions_menu() {
+        let (d, mut app) = example();
+        let sw = d.path().join("requirements/software/brake-sw.md");
+        app.focus_key_for_test("SW-BRK-2");
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('m')));
+        let s = screen(&app, 120, 40);
+        assert!(s.contains("Move it next to"), "{s}");
+        answer(&mut app, "SW-BRK-1");
+        let s = screen(&app, 120, 40);
+        assert!(
+            s.contains("before SW-BRK-1") && s.contains("after SW-BRK-1"),
+            "{s}"
+        );
+        answer(&mut app, "before");
+        assert!(
+            app.status
+                .starts_with("moved SW-BRK-2 to requirements/software/brake-sw.md:"),
+            "{}",
+            app.status
+        );
+        let t = std::fs::read_to_string(&sw).unwrap();
+        assert!(t.find("SW-BRK-2").unwrap() < t.find("SW-BRK-1").unwrap());
+        assert_eq!(focused_key(&app), "SW-BRK-2");
+        // Next to an item in a source file: after it only.
+        app.handle_key(key(KeyCode::Char('/')));
+        typed(&mut app, "4a31d54d");
+        app.handle_key(key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('m')));
+        // Only items in files a test may be in.
+        match &app.mode {
+            Mode::Wizard(w) => match &w.prompt {
+                super::app::Prompt::Pick(p) => {
+                    let labels: Vec<&str> = p.options.iter().map(|o| o.label.as_str()).collect();
+                    assert!(labels.iter().all(|l| l.contains("  test  ")), "{labels:?}");
+                    assert!(
+                        labels.iter().any(|l| l.starts_with("a40ea637")),
+                        "{labels:?}"
+                    );
+                }
+                _ => panic!("no picker"),
+            },
+            _ => panic!("no wizard: {}", app.status),
+        }
+        answer(&mut app, "a40ea637");
+        let s = screen(&app, 120, 40);
+        assert!(
+            s.contains("after a40ea637") && !s.contains("before a40ea637"),
+            "{s}"
+        );
+        answer(&mut app, "after");
+        assert!(
+            app.status.starts_with("moved 4a31d54d to src/lib.rs:"),
+            "{}",
+            app.status
+        );
+        let rs = std::fs::read_to_string(d.path().join("src/lib.rs")).unwrap();
+        assert_eq!(rs.matches("<tyr-item").count(), 2, "{rs}");
+    }
+
     /// <tyr-item id="a25a41ee-1f9e-4430-8645-4b1d2bb28389" type="unittest">
     /// The actions menu: opened with space, from the tree too; each action by its key or
     /// by the arrows; setting a field from its allowed values, from an input, and removing
@@ -1627,7 +1695,7 @@ mod tests {
         let m = menu(&app);
         assert_eq!(m.title, "Actions for SW-BRK-1");
         let keys: String = m.items.iter().map(|i| i.key).collect();
-        assert_eq!(keys, "saxcnoflwtrueyY");
+        assert_eq!(keys, "saxcnomflwtrueyY");
         // All can be used but reviewing links (they are reviewed); u goes to the reference
         // from overview.md.
         assert!(
@@ -1792,7 +1860,7 @@ mod tests {
             .map(|i| i.key)
             .collect();
         // u still goes to the reference from overview.md.
-        assert_eq!(blocked, "saxcnoflwtr");
+        assert_eq!(blocked, "saxcnomflwtr");
         assert!(m.items[0].blocked.as_deref().unwrap().contains("read-only"));
         app.handle_key(key(KeyCode::Esc));
         app.handle_key(key(KeyCode::Char('a')));

@@ -483,3 +483,17 @@ The TUI shall give a key the same meaning in every perspective and pane where it
 <tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="8505a3cf-c8ec-472c-8021-d6df8886b505" type="sw-req" status="implemented">
+```
+
+### Move an item from the TUI
+
+The actions menu's `m` shall move the focused item next to another item of the project, picked from a list, before it (in Markdown) or after it, through the same operation as `tyr move`; the status line says where the item is now.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-34</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```

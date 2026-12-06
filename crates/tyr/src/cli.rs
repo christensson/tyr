@@ -44,7 +44,8 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     (
         "Change",
         &[
-            "create", "set", "link", "unlink", "ref", "obsolete", "delete", "review", "edit",
+            "create", "set", "link", "unlink", "ref", "obsolete", "delete", "move", "review",
+            "edit",
         ],
     ),
     (
@@ -412,6 +413,18 @@ pub enum Command {
     /// history stay.
     Delete(DeleteCli),
 
+    /// Move items next to another item or into a file.
+    ///
+    /// An item keeps its id, fields, links and text, so links to it and their review
+    /// fingerprints stay as they were. Between Markdown files its bytes move as they are;
+    /// into or out of a source file it is written again in that file's comment style.
+    /// Several items keep the order given. Refused where the model does not allow the
+    /// item's type, when the item shares its comment with other text, and when it would not
+    /// read the same where it lands; all or nothing. A section (a heading with its prose and
+    /// items) moves with `tyr doc FILE --move HEADING`.
+    #[command(group(clap::ArgGroup::new("place").required(true).multiple(true).args(["before", "after", "to"])))]
+    Move(MoveCli),
+
     /// Retire an item, or bring it back.
     ///
     /// An obsolete item keeps its id, key and links, so references and history stay
@@ -597,6 +610,7 @@ pub struct ShowCli {
 }
 
 #[derive(Args, Debug)]
+#[command(group(clap::ArgGroup::new("placed").args(["add", "move_section"])))]
 pub struct DocCli {
     /// A directory, pattern or file (relative to the current directory; globs
     /// allowed).
@@ -642,14 +656,24 @@ pub struct DocCli {
     /// Prose to add: at the end of the file (created if missing), or by --before/--after.
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["tree", "tui", "outline"])]
     pub add: Option<String>,
-    /// With --add: just before this item.
-    #[arg(long, value_name = "ITEM", requires = "add", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
+    /// With --add: just before this item. With --move: before this item or heading.
+    #[arg(long, value_name = "ITEM", requires = "placed", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
     pub before: Option<String>,
-    /// With --add: just after this item.
-    #[arg(long, value_name = "ITEM", requires = "add", add = ArgValueCompleter::new(complete::items))]
+    /// With --add: just after this item. With --move: after this item, or after the
+    /// section of this heading.
+    #[arg(long, value_name = "ITEM", requires = "placed", add = ArgValueCompleter::new(complete::items))]
     pub after: Option<String>,
+    /// Move a section of the file: the heading (its text, or its line with #s), its prose
+    /// and items, up to the next heading of the same or a higher level; --before/--after an
+    /// item or heading, or to the end of --to. Items keep their ids, links and fingerprints.
+    #[arg(long = "move", value_name = "HEADING", conflicts_with_all = ["tree", "tui", "outline", "add", "replace", "from", "item_text"])]
+    pub move_section: Option<String>,
+    /// With --move: the Markdown file the section goes to (created if missing).
+    #[arg(long, value_name = "FILE", requires = "move_section", value_hint = ValueHint::FilePath)]
+    pub to: Option<String>,
     /// Several edits in one go: a JSON list of edits, each with the arguments of the
-    /// `edit_doc` operation (replace, with, add, before, after, file), from a file or `-`;
+    /// `edit_doc` operation (replace, with, add, before, after, move, to, file), from a file
+    /// or `-`;
     /// all or nothing.
     #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
           conflicts_with_all = ["replace", "add", "tree", "tui", "outline"])]
@@ -826,6 +850,23 @@ pub struct DeleteCli {
     /// Item ids, unique id prefixes, or unique field values.
     #[arg(required = true, add = ArgValueCompleter::new(complete::items))]
     pub item: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct MoveCli {
+    /// Item ids, unique id prefixes, or unique field values, in the order they land.
+    #[arg(required = true, add = ArgValueCompleter::new(complete::items))]
+    pub item: Vec<String>,
+    /// Put them just before this item (in a Markdown file).
+    #[arg(long, value_name = "ITEM", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
+    pub before: Option<String>,
+    /// Put them just after this item.
+    #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
+    pub after: Option<String>,
+    /// The file to move them to (created if missing): at its end, or with --before or
+    /// --after naming an item in it.
+    #[arg(long, value_name = "FILE")]
+    pub to: Option<String>,
 }
 
 #[derive(Args, Debug)]

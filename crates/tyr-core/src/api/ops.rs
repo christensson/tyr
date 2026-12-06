@@ -166,6 +166,7 @@ pub enum Output {
     Doc(DocResult),
     EditDoc(EditDocResult),
     Delete(DeleteResult),
+    Move(super::moving::MoveResult),
 }
 
 impl Output {
@@ -194,6 +195,7 @@ impl Output {
             Output::Doc(r) => j(r),
             Output::EditDoc(r) => j(r),
             Output::Delete(r) => j(r),
+            Output::Move(r) => j(r),
         }
     }
 }
@@ -412,7 +414,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "edit_doc",
             title: "Edit document prose",
-            description: "Change the prose of a Markdown document, never its items: the title, introduction, section headings and paragraphs between items. `replace` with `with` changes text outside every item that occurs once in the file. `add` writes a paragraph or heading: before or after an item (`before`, `after`), or at the end of `file`, which is created if missing (start a new document with its title and introduction this way, then create items in it). `edits: [{...}, ...]` makes several edits in one call, all or nothing, as `set` does with an item.",
+            description: "Change the prose of a Markdown document, never its items: the title, introduction, section headings and paragraphs between items. `replace` with `with` changes text outside every item that occurs once in the file. `add` writes a paragraph or heading: before or after an item (`before`, `after`), or at the end of `file`, which is created if missing (start a new document with its title and introduction this way, then create items in it). `move` with a heading moves that section (up to the next heading of the same or a higher level, with its items, which keep their ids and fingerprints) `before` or `after` an item or heading, in `file` or in the document `to` (created if missing; at its end without `before`/`after`). `edits: [{...}, ...]` makes several edits in one call, all or nothing, as `set` does with an item.",
             kind: Kind::Write,
             args_schema: schema::<EditDocArgs>,
             result_schema: schema::<EditDocResult>,
@@ -470,6 +472,15 @@ pub fn operations() -> Vec<Operation> {
             args_schema: schema::<DeleteArgs>,
             result_schema: schema::<DeleteResult>,
             run: Runner::Project(|ws, a| Ok(Output::Delete(super::delete::run(ws, &args(a)?)?))),
+        },
+        Operation {
+            name: "move",
+            title: "Move items",
+            description: "Put items elsewhere: `before` (in Markdown) or `after` an item (in the same file or another), or at the end of the file `to` (created if missing; with `before` or `after`, the item named must be in it). `items` is one or a list, kept in that order. An item keeps its id, fields, links and text, so links to it and their review fingerprints stay as they were: between Markdown files its bytes move as they are; into or out of a source file it is written again in that file's comment style. Refused where the model does not allow the item's type, when the item shares its comment with other text, and when it would not read the same where it lands. All or nothing. Sections (a heading with its prose and items) move with edit_doc and `move`.",
+            kind: Kind::Write,
+            args_schema: schema::<super::moving::MoveArgs>,
+            result_schema: schema::<super::moving::MoveResult>,
+            run: Runner::Project(|ws, a| Ok(Output::Move(super::moving::run(ws, &args(a)?)?))),
         },
         Operation {
             name: "review",
@@ -637,7 +648,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(writes, 12); // init, edit_model, edit_doc, ref and delete among them
+        assert_eq!(writes, 13); // init, edit_model, edit_doc, ref, delete and move among them
         // The library functions check too, not only the registry.
         let l = link::LinkArgs {
             from: "SW-BRK-1".into(),

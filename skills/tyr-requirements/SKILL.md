@@ -86,6 +86,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
 - Change text with `tyr_set {item, replace, with}` (a word or a sentence), or
   `{title}`. Retire released items with `tyr_obsolete`; `tyr_delete {items: [...]}` is for drafts
   nothing else links to, several in one call.
+- Reorganize with `tyr_move {items, before|after|to}` (items keep ids, links and review
+  fingerprints) and `tyr_edit_doc {file, move: HEADING, before|after, to}` for a whole
+  section; never by deleting and creating again, which gives new ids and breaks links.
 
 ## Cheap answers
 

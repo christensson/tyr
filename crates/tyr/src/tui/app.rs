@@ -229,6 +229,8 @@ pub enum WizardKind {
     RefQuery,
     /// Add a `<tyr-table>` of the items a query finds to the focused item's text.
     RefTable,
+    /// Move the focused item before or after another item.
+    Move,
 }
 
 /// One entry of the actions menu.
@@ -3446,6 +3448,12 @@ impl App {
             },
             MenuItem {
                 on: None,
+                key: 'm',
+                label: "move it before or after another item".into(),
+                blocked: w((!f.is_local()).then(|| "it is in another project".to_string())),
+            },
+            MenuItem {
+                on: None,
                 key: 'f',
                 label: "refer to an item it mentions".into(),
                 blocked: w(self
@@ -3568,6 +3576,7 @@ impl App {
             'l' => self.start(WizardKind::RefList),
             'w' => self.start(WizardKind::RefQuery),
             't' => self.start(WizardKind::RefTable),
+            'm' => self.start(WizardKind::Move),
             'r' => self.review_links(),
             'e' => {
                 if let Some(f) = self.focus {
@@ -4409,6 +4418,61 @@ impl App {
                 }
             }
             WizardKind::RefMention | WizardKind::RefList => Ok(None),
+            WizardKind::Move => {
+                let from = self
+                    .origin(w)
+                    .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                match a.len() {
+                    0 => {
+                        // Only next to items in files the item's type may be in.
+                        let others: Vec<usize> = (0..items.len())
+                            .filter(|&i| i != from)
+                            .filter(|&i| {
+                                tyr_core::api::moving::allowed_in(
+                                    model,
+                                    std::iter::once(self.ws.item(from)),
+                                    &self.ws.item(i).path,
+                                )
+                                .is_ok()
+                            })
+                            .collect();
+                        if others.is_empty() {
+                            anyhow::bail!("there is no other item to move it next to");
+                        }
+                        Ok(Some(Prompt::Pick(self.item_picker(
+                            "Move it next to",
+                            Some(&others),
+                            &[],
+                        ))))
+                    }
+                    1 => {
+                        let to = self.ws.resolve_own(&a[0], "move next to")?;
+                        let markdown = (model.file_type_for(&self.ws.item(to).path))
+                            .is_some_and(|ft| ft.layout().markdown);
+                        // Before an item only in Markdown; in a source file, after it.
+                        let name = {
+                            let s = self.ws.summary(to);
+                            s.key.unwrap_or(s.short_id)
+                        };
+                        let mut places = vec!["after"];
+                        if markdown {
+                            places.insert(0, "before");
+                        }
+                        Ok(Some(Prompt::Pick(Picker::new(
+                            "Put it",
+                            places
+                                .iter()
+                                .map(|p| Opt {
+                                    label: format!("{p} {name}"),
+                                    search: p.to_string(),
+                                    value: p.to_string(),
+                                })
+                                .collect(),
+                        ))))
+                    }
+                    _ => Ok(None),
+                }
+            }
             WizardKind::RefQuery | WizardKind::RefTable => {
                 let query = Prompt::Input(Input {
                     title: "Items where".into(),
@@ -4829,6 +4893,34 @@ impl App {
                     r.to.key.unwrap_or(r.to.short_id)
                 ));
             }
+            WizardKind::Move => {
+                let (before, after) = match a.get(1).map(String::as_str) {
+                    Some("before") => (Some(a[0].clone()), None),
+                    _ => (None, Some(a[0].clone())),
+                };
+                let r = tyr_core::api::moving::run(
+                    &mut self.ws,
+                    &tyr_core::api::moving::MoveArgs {
+                        items: vec![w.origin.clone()],
+                        before,
+                        after,
+                        to: None,
+                    },
+                )?;
+                // The move rescanned the workspace: the focus is found again by id.
+                self.reload()?;
+                let m = r
+                    .moved
+                    .first()
+                    .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                self.focus_id(&m.id, false);
+                return Ok(format!(
+                    "moved {} to {}:{}",
+                    m.key.clone().unwrap_or(m.short_id.clone()),
+                    m.file,
+                    m.line
+                ));
+            }
             WizardKind::Obsolete => {
                 let undo = self.origin(w).is_some_and(|o| self.ws.item(o).obsolete);
                 let r = obsolete::run(
@@ -4939,7 +5031,8 @@ impl App {
             | WizardKind::RefMention
             | WizardKind::RefList
             | WizardKind::RefQuery
-            | WizardKind::RefTable => {
+            | WizardKind::RefTable
+            | WizardKind::Move => {
                 unreachable!("handled above")
             }
             WizardKind::Child | WizardKind::Sibling => {

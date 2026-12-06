@@ -818,22 +818,30 @@ impl Text for DocResult {
 }
 
 impl Text for EditDocResult {
-    fn text(&self, _s: &Styles) -> String {
-        if let Some(n) = self.edits {
-            if self.files.is_empty() {
-                format!("unchanged ({n} edit{})\n", plural(n))
-            } else {
-                format!(
-                    "changed: {} ({n} edit{})\n",
-                    self.files.join(", "),
-                    plural(n)
-                )
-            }
-        } else if self.changed {
-            format!("changed: {}\n", self.file)
-        } else {
-            format!("unchanged: {}\n", self.file)
+    fn text(&self, s: &Styles) -> String {
+        let mut out = edit_doc_changed(self);
+        for f in &self.files_removed {
+            out.push_str(&format!("removed {f}, which held nothing else\n"));
         }
+        out.push_str(&findings_text(s, &self.findings));
+        out
+    }
+}
+
+/// The files an `edit_doc` changed, or that it changed none.
+fn edit_doc_changed(r: &EditDocResult) -> String {
+    if let Some(n) = r.edits {
+        if r.files.is_empty() {
+            format!("unchanged ({n} edit{})\n", plural(n))
+        } else {
+            format!("changed: {} ({n} edit{})\n", r.files.join(", "), plural(n))
+        }
+    } else if r.changed && r.files.len() > 1 {
+        format!("changed: {}\n", r.files.join(", "))
+    } else if r.changed {
+        format!("changed: {}\n", r.file)
+    } else {
+        format!("unchanged: {}\n", r.file)
     }
 }
 
@@ -846,6 +854,25 @@ impl Text for DeleteResult {
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }
+        out
+    }
+}
+
+impl Text for tyr_core::api::moving::MoveResult {
+    fn text(&self, s: &Styles) -> String {
+        let mut out = String::new();
+        for m in &self.moved {
+            out.push_str(&format!(
+                "moved: {}  ({}:{})\n",
+                m.one_line(s),
+                m.file,
+                m.line
+            ));
+        }
+        for f in &self.files_removed {
+            out.push_str(&format!("removed {f}, which held nothing else\n"));
+        }
+        out.push_str(&findings_text(s, &self.findings));
         out
     }
 }

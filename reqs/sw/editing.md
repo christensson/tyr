@@ -232,6 +232,34 @@ The `create`, `link`, `unlink` and `set` operations shall return as `findings` w
 ```
 
 ```xml tyr
+<tyr-item id="7b0d2614-9079-42d6-a6ed-769a087c36a3" type="sw-req" status="implemented">
+```
+
+### Move items
+
+`tyr move ITEM… --before ITEM | --after ITEM | --to FILE` (MCP `tyr_move`) shall take items out of their place and put them next to another item, in the same file or another, or at the end of a file, created if missing. Several items keep the order given. An item keeps its id, fields, links and text, so links to it and its review fingerprints stay current: between Markdown files its bytes move unchanged; into or out of a source file it is written again in that file's comment style. The move is refused where the item type's files or paths forbid the destination, before an item in a source file, out of a comment that holds other text, and when an item would read differently where it lands; then every file is put back. A file left empty is removed. References to the items now out of date are reported (`tyr check --fix` rewrites them).
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-13</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="0b7cc107-2d39-4abb-999d-6d82cc370fbc" type="sw-req" status="implemented">
+```
+
+### Move a document's section
+
+`tyr doc FILE --move HEADING --before|--after ITEM|HEADING [--to FILE]` (MCP `tyr_edit_doc {move, before|after, to}`, also in a `--from` batch) shall move a section of a Markdown document, its heading up to the next heading of the same or a higher level with the items in it, next to an item or heading, in the same document or another, or to the end of FILE. The items keep their ids, fields, links and text; otherwise, or where the item types' files or paths forbid the destination, or next to what the section holds, nothing is written. Setext headings count as headings, a file left empty is removed, and references now out of date are reported.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-14</tyr-field>
+<tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d" type="sw-req" status="implemented">
 ```
 

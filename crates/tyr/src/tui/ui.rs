@@ -2539,8 +2539,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
         "Actions (space)",
         concat!(
             "  space         actions for the focused item: set a field, add or remove a\n",
-            "                link, new child or sibling, mark obsolete or bring back, refer\n",
-            "                to an item the text mentions or list one, list or tabulate\n",
+            "                link, new child or sibling, mark obsolete or bring back, move\n",
+            "                it before or after another item, refer to an item the text\n",
+            "                mentions or list one, list or tabulate\n",
             "                the items a query finds (tyr ref), review its links (with\n",
             "                review: true in the model), open in the editor, copy its key\n",
             "                or id; what cannot be done says why. Each has its key; a, c, n,\n",

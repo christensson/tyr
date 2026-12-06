@@ -798,7 +798,7 @@ fn schema_command() {
     let j = r.json();
     assert_eq!(j["api_version"], 1);
     let ops = j["operations"].as_array().unwrap();
-    assert_eq!(ops.len(), 24);
+    assert_eq!(ops.len(), 25);
     for o in ops {
         assert_eq!(o["args"]["type"], "object", "{o}");
         assert_eq!(o["result"]["type"], "object", "{o}");
@@ -8627,4 +8627,238 @@ fn without_end_lines(mut j: Value) -> Value {
         _ => {}
     }
     j
+}
+
+/// <tyr-item id="fbfe00fa-17d8-4600-81ae-5bc92f10fc9c" type="integrationtest">
+/// `tyr move` puts items next to another item or at the end of a file, several in the
+/// order given, keeping their ids, links and fingerprints, removes a file left empty, moves
+/// an item between source files in the destination's style, and refuses a destination
+/// the item type forbids with every file left as it was.
+/// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_items() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let sw = "requirements/software/brake-sw.md";
+    let original = read(p, sw);
+    let clean = |p: &std::path::Path| {
+        let out = tyr(p, &["check"]).stdout;
+        assert!(out.contains("0 errors, 0 warnings"), "{out}");
+    };
+
+    // In the same file.
+    let out = ok(&["move", "SW-BRK-2", "--before", "SW-BRK-1"]);
+    assert!(out.contains("moved: SW-BRK-2"), "{out}");
+    assert!(
+        out.contains("(requirements/software/brake-sw.md:4)"),
+        "{out}"
+    );
+    let t = read(p, sw);
+    assert!(
+        t.find("SW-BRK-2").unwrap() < t.find("SW-BRK-1").unwrap(),
+        "{t}"
+    );
+    clean(p);
+    // Two items to a new file, in the order given; back again, and the file is gone.
+    ok(&[
+        "move",
+        "SW-BRK-1",
+        "224333b9",
+        "--to",
+        "requirements/software/more.md",
+    ]);
+    let more = read(p, "requirements/software/more.md");
+    assert!(more.find("SW-BRK-1").unwrap() < more.find("Sensor filtering").unwrap());
+    assert!(!read(p, sw).contains("SW-BRK-1"));
+    let out = ok(&["move", "SW-BRK-1", "224333b9", "--after", "SW-BRK-2"]);
+    assert!(
+        out.contains("removed requirements/software/more.md"),
+        "{out}"
+    );
+    assert!(!p.join("requirements/software/more.md").exists());
+    ok(&["move", "SW-BRK-1", "--before", "SW-BRK-2"]);
+    // Byte for byte as before: so the reviewed links to them are still current.
+    assert_eq!(read(p, sw), original);
+    clean(p);
+
+    // Between source files, written in the destination's comment style.
+    ok(&["move", "4a31d54d", "--after", "a40ea637"]);
+    assert!(!read(p, "tests/test_light.py").contains("tyr-item"));
+    let rs = read(p, "src/lib.rs");
+    assert!(
+        rs.contains("The brake light output follows the actuator command."),
+        "{rs}"
+    );
+    assert_eq!(rs.matches("<tyr-item").count(), 2, "{rs}");
+    clean(p);
+
+    // Refused: a type's paths, before an item in a source file, an item next to itself.
+    let before = read(p, sw);
+    for (args, says) in [
+        (
+            &["move", "SW-BRK-1", "--to", "requirements/system/x.md"][..],
+            "may not be in requirements/system/x.md",
+        ),
+        (
+            &["move", "SW-BRK-1", "--to", "src/x.rs"][..],
+            "may not be in rust files",
+        ),
+        (
+            &["move", "4a31d54d", "--before", "a40ea637"][..],
+            "goes after another",
+        ),
+        (
+            &["move", "SW-BRK-1", "--after", "SW-BRK-1"][..],
+            "next to itself",
+        ),
+    ] {
+        let r = tyr(p, args);
+        assert_ne!(r.code, 0, "{args:?}");
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+    }
+    assert_eq!(read(p, sw), before);
+    assert!(!p.join("requirements/system/x.md").exists());
+    assert!(!p.join("src/x.rs").exists());
+}
+
+/// <tyr-item id="7347c72c-f1cf-4b56-a5de-c63904462d0a" type="integrationtest">
+/// `tyr doc FILE --move HEADING` moves a section with what it holds before or after a
+/// heading, to another document and back, and leaves the documents as they were; setext
+/// headings end a section, a batch edit takes the outer file, a move next to what the
+/// section holds or where its items' type may not be is refused, and stale references
+/// are reported.
+/// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_sections() {
+    let d = example();
+    let p = d.path();
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let f = "requirements/overview.md";
+    let original = read(p, f);
+    ok(&[
+        "doc",
+        f,
+        "--move",
+        "Safety levels",
+        "--before",
+        "Software requirements",
+    ]);
+    let t = read(p, f);
+    assert!(t.find("## Safety levels").unwrap() < t.find("## Software requirements").unwrap());
+    assert!(
+        t.contains("</tyr-table>\n\n## Software requirements"),
+        "{t}"
+    );
+    ok(&[
+        "doc",
+        f,
+        "--move",
+        "Safety levels",
+        "--after",
+        "Not yet approved",
+    ]);
+    assert_eq!(read(p, f), original);
+    // To another document, created, and back.
+    ok(&[
+        "doc",
+        f,
+        "--move",
+        "Not yet approved",
+        "--to",
+        "requirements/other.md",
+    ]);
+    assert!(read(p, "requirements/other.md").starts_with("## Not yet approved"));
+    assert!(!read(p, f).contains("Not yet approved"));
+    ok(&[
+        "doc",
+        "requirements/other.md",
+        "--move",
+        "Not yet approved",
+        "--before",
+        "Safety levels",
+        "--to",
+        f,
+    ]);
+    assert_eq!(read(p, f), original);
+    assert!(!p.join("requirements/other.md").exists());
+    // A section that is not there.
+    let r = tyr(
+        p,
+        &["doc", f, "--move", "Nowhere", "--before", "Safety levels"],
+    );
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr
+            .contains("no heading 'Nowhere' outside items in requirements/overview.md"),
+        "{}",
+        r.stderr
+    );
+
+    // A setext heading ends a section; the first heading counts after a byte order mark.
+    let g = "requirements/g.md";
+    std::fs::write(
+        p.join(g),
+        "\u{feff}# Top\n\n## Alpha\n\nA.\n\nGamma\n-----\n\nG.\n\n## Beta\n\nB.\n\n### Sub\n\nS.\n",
+    )
+    .unwrap();
+    ok(&["doc", g, "--move", "Alpha", "--after", "Beta"]);
+    assert_eq!(
+        read(p, g),
+        "\u{feff}# Top\n\nGamma\n-----\n\nG.\n\n## Beta\n\nB.\n\n### Sub\n\nS.\n\n## Alpha\n\nA.\n"
+    );
+    // In a batch, an edit takes the outer file.
+    let batch = p.join("batch.json");
+    std::fs::write(&batch, r#"[{"move": "Alpha", "before": "Gamma"}]"#).unwrap();
+    ok(&["doc", g, "--from", batch.to_str().unwrap()]);
+    assert!(read(p, g).starts_with("\u{feff}# Top\n\n## Alpha\n\nA.\n\nGamma\n"));
+    // Refused: next to what the section holds; where the items' type may not be.
+    let r = tyr(p, &["doc", g, "--move", "Beta", "--before", "Sub"]);
+    assert!(
+        r.stderr.contains("cannot be moved next to what it holds"),
+        "{}",
+        r.stderr
+    );
+    let sw = "requirements/software/brake-sw.md";
+    ok(&["doc", sw, "--add", "## Group", "--before", "SW-BRK-1"]);
+    let before = read(p, sw);
+    let r = tyr(
+        p,
+        &[
+            "doc",
+            sw,
+            "--move",
+            "Group",
+            "--to",
+            "requirements/system/x.md",
+        ],
+    );
+    assert!(
+        r.stderr
+            .contains("sw_req items may not be in requirements/system/x.md"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, sw), before);
+    assert!(!p.join("requirements/system/x.md").exists());
+    // Moved to another file: the references now out of date are reported.
+    let out = ok(&[
+        "doc",
+        sw,
+        "--move",
+        "Group",
+        "--to",
+        "requirements/software/g.md",
+    ]);
+    assert!(out.contains("warning[stale]"), "{out}");
 }

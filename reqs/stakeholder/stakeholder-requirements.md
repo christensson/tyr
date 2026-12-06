@@ -295,7 +295,7 @@ As a requirements engineer, I need the tasks I do every day to be found in the t
 
 ### Maintain items without an editor
 
-As a requirements author, I need to change a field such as an item's status, remove a link and retire an item from tyr itself, with the model enforced and the rest of the file untouched, so that routine maintenance does not need an editor and cannot break the file.
+As a requirements author, I need to change a field such as an item's status, remove a link, retire an item and move items or a document's sections elsewhere from tyr itself, with the model enforced and the rest of the file untouched, so that routine maintenance does not need an editor and cannot break the file.
 
 ```xml tyr
 <tyr-field name="key">STK-24</tyr-field>

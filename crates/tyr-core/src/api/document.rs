@@ -871,6 +871,16 @@ pub struct EditDocArgs {
     /// Add the prose just after this item.
     #[serde(default)]
     pub after: Option<String>,
+    /// Move a section of `file`: its heading (the heading's text, or its whole line with
+    /// `#`s), the prose and items under it up to the next heading of the same or a higher
+    /// level. It goes `before` or `after` an item or a heading (after a heading: after its
+    /// section), or to the end of `to`.
+    #[serde(default, rename = "move")]
+    pub move_section: Option<String>,
+    /// With `move`: the Markdown file the section goes to (created if missing); `before`
+    /// and `after` then name an item or heading there. Default: `file`.
+    #[serde(default)]
+    pub to: Option<String>,
     /// Several edits in one call, each with the arguments above, applied in order; `file`
     /// given outside applies to every edit without a file or an item. All or nothing: when
     /// one fails, the files are put back as they were.
@@ -887,9 +897,147 @@ pub struct EditDocResult {
     /// With `edits`: how many edits were applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edits: Option<usize>,
-    /// With `edits`: every file the edits changed, in order (`file` is the first).
+    /// With `edits` (or `move` to another file): every file changed, in order (`file` is
+    /// the first).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// With `move`: files the section left empty, which were removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files_removed: Vec<String>,
+    /// With `move`: what it changed in the check, such as references to the section's
+    /// items now out of date (`check --fix` rewrites them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
+}
+
+/// `edit_doc` with `move`: a section to another place, its items reading as they did.
+fn move_section(
+    ws: &mut crate::api::Workspace,
+    args: &EditDocArgs,
+    heading: &str,
+) -> Result<EditDocResult> {
+    use crate::edit::SectionTo;
+    if args.replace.is_some() || args.with.is_some() || args.add.is_some() {
+        bail!(
+            InvalidInput,
+            "`move` moves a section; give `replace` or `add` in an edit of their own"
+        );
+    }
+    let Some(file) = &args.file else {
+        bail!(InvalidInput, "give the file that holds the section to move");
+    };
+    let (from, rel) = rel_file(ws, file)?;
+    let (to, to_rel) = match &args.to {
+        Some(t) => rel_file(ws, t)?,
+        None => (from.clone(), rel.clone()),
+    };
+    let place = match (&args.before, &args.after) {
+        (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
+        (None, None) if args.to.is_none() => bail!(
+            InvalidInput,
+            "say where: `before` or `after` an item or heading, or `to` a file"
+        ),
+        (None, None) => SectionTo::End,
+        (Some(r), None) | (None, Some(r)) => {
+            let after = args.after.is_some();
+            match ws.resolve_own(r, "move a section next to") {
+                Ok(i) if ws.item(i).path == to => SectionTo::Item {
+                    id: ws.item(i).id.clone(),
+                    after,
+                },
+                Ok(i) => bail!(
+                    InvalidInput,
+                    "item {} is in {}, not in {to_rel}",
+                    ws.item(i).short_id(),
+                    ws.item(i).file
+                ),
+                Err(_) => SectionTo::Heading {
+                    text: r.clone(),
+                    after,
+                },
+            }
+        }
+    };
+    // Every item of the files keeps its fingerprint, fields and links.
+    let shape = |ws: &crate::api::Workspace| -> Vec<(String, String, usize)> {
+        let mut v: Vec<(String, String, usize)> = (ws.project().items.iter())
+            .filter(|it| it.path == from || it.path == to)
+            .map(|it| {
+                (
+                    it.id.clone(),
+                    crate::review::fingerprint(&ws.project().model, it),
+                    it.links.len(),
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let was = shape(ws);
+    let in_from: Vec<String> = (ws.project().items.iter())
+        .filter(|it| it.path == from)
+        .map(|it| it.id.clone())
+        .collect();
+    let checked = {
+        let ids: Vec<&str> = in_from.iter().map(String::as_str).collect();
+        ws.findings(&ids, false, false)?
+    };
+    let saved: Vec<(std::path::PathBuf, Option<String>)> = [&from, &to]
+        .iter()
+        .map(|p| ((*p).clone(), std::fs::read_to_string(p).ok()))
+        .collect();
+    let restore = |ws: &mut crate::api::Workspace| {
+        for (p, t) in &saved {
+            match t {
+                Some(t) => {
+                    let _ = std::fs::write(p, t);
+                }
+                None => {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+        let _ = ws.refresh();
+    };
+    if let Err(e) = crate::edit::move_section(&ws.project().model, &from, heading, &to, &place) {
+        restore(ws);
+        return Err(e);
+    }
+    ws.refresh()?;
+    if from != to {
+        let moved =
+            (ws.project().items.iter()).filter(|it| it.path == to && in_from.contains(&it.id));
+        if let Err(e) = crate::api::moving::allowed_in(&ws.project().model.clone(), moved, &to) {
+            restore(ws);
+            return Err(e);
+        }
+    }
+    if shape(ws) != was {
+        restore(ws);
+        bail!(
+            NotAllowed,
+            "moving the section '{}' would change the items in it; move it by editing the files",
+            heading.trim()
+        );
+    }
+    let mut files = vec![rel.clone()];
+    let mut files_removed = Vec::new();
+    if to_rel != rel {
+        files.push(to_rel);
+        if !from.exists() {
+            files_removed.push(rel.clone());
+        }
+    }
+    let ids: Vec<&str> = in_from.iter().map(String::as_str).collect();
+    let findings = crate::api::new_findings(&checked, ws.findings(&ids, false, false)?);
+    Ok(EditDocResult {
+        file: rel,
+        changed: true,
+        edits: None,
+        files,
+        files_removed,
+        findings,
+    })
 }
 
 /// `edit_doc` with `edits`: each edit in turn; when one fails, every file is put back.
@@ -914,9 +1062,13 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
     }
     let mut saved: Vec<(std::path::PathBuf, Option<String>)> = Vec::new();
     let mut files: Vec<String> = Vec::new();
+    let mut files_removed: Vec<String> = Vec::new();
+    let mut findings: Vec<String> = Vec::new();
     for (n, part) in args.edits.iter().enumerate() {
         let mut p = part.clone();
-        if p.file.is_none() && p.before.is_none() && p.after.is_none() {
+        if p.file.is_none()
+            && (p.move_section.is_some() || (p.before.is_none() && p.after.is_none()))
+        {
             p.file = args.file.clone();
         }
         let outcome = (|| -> Result<EditDocResult> {
@@ -934,12 +1086,31 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
             if !saved.iter().any(|(s, _)| *s == path) {
                 saved.push((path.clone(), std::fs::read_to_string(&path).ok()));
             }
+            if let Some(t) = &p.to {
+                let to = rel_file(ws, t)?.0;
+                if !saved.iter().any(|(s, _)| *s == to) {
+                    saved.push((to.clone(), std::fs::read_to_string(&to).ok()));
+                }
+            }
             run_edit_doc(ws, &p)
         })();
         match outcome {
             Ok(r) => {
-                if r.changed && !files.contains(&r.file) {
-                    files.push(r.file);
+                let changed = if r.files.is_empty() {
+                    vec![r.file]
+                } else {
+                    r.files
+                };
+                for f in changed {
+                    if r.changed && !files.contains(&f) {
+                        files.push(f);
+                    }
+                }
+                files_removed.extend(r.files_removed);
+                for f in r.findings {
+                    if !findings.contains(&f) {
+                        findings.push(f);
+                    }
                 }
             }
             Err(e) => {
@@ -968,6 +1139,8 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
         changed: !files.is_empty(),
         edits: Some(args.edits.len()),
         files,
+        files_removed,
+        findings,
     })
 }
 
@@ -977,6 +1150,12 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         return run_edit_many(ws, args);
     }
     ws.require_write("change documents")?;
+    if let Some(heading) = &args.move_section {
+        return move_section(ws, args, heading);
+    }
+    if args.to.is_some() {
+        bail!(InvalidInput, "`to` goes with `move`, the section to move");
+    }
     let anchor = match (&args.before, &args.after) {
         (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
         (Some(r), None) | (None, Some(r)) => {
@@ -1033,5 +1212,7 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         changed,
         edits: None,
         files: Vec::new(),
+        files_removed: Vec::new(),
+        findings: Vec::new(),
     })
 }

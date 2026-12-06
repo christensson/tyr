@@ -131,6 +131,7 @@ fn read_write_server() {
             "tyr_ref",
             "tyr_obsolete",
             "tyr_delete",
+            "tyr_move",
             "tyr_review",
             "tyr_assign_ids"
         ]
@@ -939,6 +940,64 @@ fn delete_several_in_one_call() {
         "{r}"
     );
     assert!(!d.path().join("r.md").exists());
+}
+
+/// <tyr-item id="d8ba73a1-9dae-45e3-85a4-f6794f82f5b1" type="integrationtest">
+/// `tyr_move` moves several items in the order given, and `tyr_edit_doc {move}` a section
+/// with its items, each to another file and back, leaving the files as they were.
+/// <tyr-link type="verifies" target="7b0d2614-9079-42d6-a6ed-769a087c36a3"></tyr-link>
+/// <tyr-link type="verifies" target="0b7cc107-2d39-4abb-999d-6d82cc370fbc"></tyr-link>
+/// </tyr-item>
+#[test]
+fn move_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("tyr-model.yaml"),
+        "items:\n  - name: req\n    fields:\n      - {name: key, type: {type: pattern, regex: 'R-\\d+'}, required: true, unique: true}\n",
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "r.md", "doc_title": "Reqs", "items": [
+            {"title": "One", "heading": "First"}, {"title": "Two"}, {"title": "Three"}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap();
+    let before = read("r.md");
+
+    let r = c.call("tyr_move", json!({"items": ["R-3", "R-2"], "to": "s.md"}));
+    assert_eq!(r["isError"], false, "{r}");
+    let moved: Vec<&str> = (r["structuredContent"]["moved"].as_array().unwrap().iter())
+        .map(|m| m["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(moved, ["R-3", "R-2"]);
+    let s = read("s.md");
+    assert!(s.find("R-3").unwrap() < s.find("R-2").unwrap(), "{s}");
+    let r = c.call("tyr_move", json!({"items": ["R-2", "R-3"], "after": "R-1"}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(
+        r["structuredContent"]["files_removed"],
+        json!(["s.md"]),
+        "{r}"
+    );
+    assert_eq!(read("r.md"), before);
+
+    let r = c.call(
+        "tyr_edit_doc",
+        json!({"file": "r.md", "move": "First", "to": "t.md"}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(read("t.md").contains("R-3"));
+    let r = c.call(
+        "tyr_edit_doc",
+        json!({"file": "t.md", "move": "First", "to": "r.md"}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(read("r.md"), before);
+    let r = c.call("tyr_check", json!({}));
+    assert_eq!(r["structuredContent"]["errors"], 0, "{r}");
 }
 
 /// <tyr-item id="00e63435-ce17-427d-9447-fc3449b5ac6e" type="integrationtest">

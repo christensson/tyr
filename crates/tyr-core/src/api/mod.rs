@@ -19,6 +19,7 @@ pub mod info;
 pub mod init;
 pub mod link;
 pub mod list;
+pub mod moving;
 pub mod obsolete;
 pub mod ops;
 pub mod projects;
