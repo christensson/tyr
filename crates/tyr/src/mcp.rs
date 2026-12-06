@@ -20,12 +20,13 @@ use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde_json::{Value, json};
 
+use crate::render::for_tools;
 use crate::render::{LinkText, Styles, Text};
 use tyr_core::api::Access;
 use tyr_core::api::ops::{self, Kind, Output};
 use tyr_core::model::Model;
 
-const PREFIX: &str = "tyr_";
+const PREFIX: &str = crate::render::TOOL_PREFIX;
 
 /// The largest result a read tool returns, in bytes; a larger one is refused with advice on
 /// narrowing it, since a client would cut it off or fill its context with it.
@@ -185,7 +186,7 @@ impl TyrServer {
             ));
         }
         let out = op.run_in(&dir, access, crate::config::locations(), args)?;
-        let (mut value, mut text) = (out.to_json(), for_tools(&text(&out)));
+        let (mut value, mut text) = (out.to_json(), text(&out));
         tools_in_json(&mut value);
         let size = value.to_string().len().max(text.len());
         if size > MAX_RESULT && op.kind == Kind::Read {
@@ -268,94 +269,38 @@ fn with_ranges(text: &str, value: &Value) -> String {
     out
 }
 
-/// Messages are written for the command line; over MCP, a command in backticks
-/// (`` `tyr review SW-1 --to SYS-2` ``) is named as its tool (`` `tyr_review (SW-1, to: SYS-2)` ``).
-fn for_tools(msg: &str) -> String {
-    if !msg.contains("`tyr ") {
-        return msg.to_string();
-    }
-    let mut out = String::new();
-    let mut rest = msg;
-    while let Some(at) = rest.find("`tyr ") {
-        let (before, span) = rest.split_at(at + 1);
-        out.push_str(before);
-        let Some(end) = span.find('`') else {
-            rest = span;
-            break;
-        };
-        let cmd = &span[..end];
-        out.push_str(&as_tool(&cmd[4..]).unwrap_or_else(|| cmd.to_string()));
-        rest = &span[end..];
-    }
-    out.push_str(rest);
-    out
-}
+/// The keys of a structured result that hold tyr's own messages, which name commands.
+/// Everything else (item text, fields, titles, document prose, the model as written) is
+/// the project's and is given as written.
+const MESSAGE_KEYS: &[&str] = &[
+    "message",
+    "hint",
+    "findings",
+    "notes",
+    "reason",
+    "externals",
+];
 
-/// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.
-fn as_tool(cmd: &str) -> Option<String> {
-    let mut words: Vec<&str> = cmd.split_whitespace().collect();
-    // The global `--project ID` before the command is the tool's `project` argument.
-    let project = match words.as_slice() {
-        ["--project", id, ..] => {
-            let id = id.to_string();
-            words.drain(..2);
-            Some(id)
+/// [`for_tools`] on tyr's own messages in a structured result ([`MESSAGE_KEYS`]).
+fn tools_in_json(v: &mut Value) {
+    fn rename(v: &mut Value) {
+        match v {
+            Value::String(s) if s.contains("`tyr ") => *s = for_tools(s),
+            Value::Array(a) => a.iter_mut().for_each(rename),
+            _ => {}
         }
-        _ => None,
-    };
-    let first = *words.first()?;
-    let name = match first {
-        "check" if words.contains(&"--fix") => "assign_ids",
-        "doc"
-            if words
-                .iter()
-                .any(|w| ["--replace", "--add", "--from"].contains(w)) =>
-        {
-            "edit_doc"
-        }
-        "model"
-            if words
-                .iter()
-                .any(|w| ["--replace", "--content", "--check", "--from"].contains(w)) =>
-        {
-            "edit_model"
-        }
-        n => n,
-    };
-    if name == "assign_ids" {
-        words.retain(|w| *w != "--fix");
     }
-    ops::find(name).ok()?;
-    let mut args: Vec<String> = Vec::new();
-    let mut rest = words[1..].iter().peekable();
-    while let Some(w) = rest.next() {
-        match w.strip_prefix("--") {
-            Some(flag) => {
-                let flag = flag.replace('-', "_");
-                match rest.next_if(|v| !v.starts_with("--")) {
-                    Some(v) => args.push(format!("{flag}: {v}")),
-                    None => args.push(format!("{flag}: true")),
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(tools_in_json),
+        Value::Object(o) => {
+            for (k, x) in o.iter_mut() {
+                if MESSAGE_KEYS.contains(&k.as_str()) {
+                    rename(x);
+                } else {
+                    tools_in_json(x);
                 }
             }
-            None => args.push(w.to_string()),
         }
-    }
-    if let Some(id) = project {
-        args.push(format!("project: {id}"));
-    }
-    Some(if args.is_empty() {
-        format!("{PREFIX}{name}")
-    } else {
-        format!("{PREFIX}{name} ({})", args.join(", "))
-    })
-}
-
-/// [`for_tools`] on every string of a structured result.
-fn tools_in_json(v: &mut Value) {
-    match v {
-        Value::String(s) if s.contains("`tyr ") => *s = for_tools(s),
-        Value::Array(a) => a.iter_mut().for_each(tools_in_json),
-        Value::Object(o) => o.values_mut().for_each(tools_in_json),
         _ => {}
     }
 }
@@ -375,7 +320,7 @@ fn placed(args: &Value) -> bool {
 
 /// The text content of a tool result.
 fn text(out: &Output) -> String {
-    let s = Styles::PLAIN;
+    let s = Styles::TOOLS;
     match out {
         Output::Init(r) => r.text(&s),
         Output::EditModel(r) => r.text(&s),
@@ -600,30 +545,33 @@ mod tests {
     #[test]
     fn hints_name_tools() {
         assert_eq!(
-            super::for_tools("item has no id (run `tyr check --fix` to assign one)"),
+            crate::render::for_tools("item has no id (run `tyr check --fix` to assign one)"),
             "item has no id (run `tyr_assign_ids` to assign one)"
         );
         assert_eq!(
-            super::for_tools("review it (`tyr review SW-1 --to SYS-2`) or `tyr obsolete`"),
+            crate::render::for_tools("review it (`tyr review SW-1 --to SYS-2`) or `tyr obsolete`"),
             "review it (`tyr_review (SW-1, to: SYS-2)`) or `tyr_obsolete`"
         );
         assert_eq!(
-            super::for_tools("`tyr doc FILE --add TEXT` or `tyr model --check`"),
+            crate::render::for_tools("`tyr doc FILE --add TEXT` or `tyr model --check`"),
             "`tyr_edit_doc (FILE, add: TEXT)` or `tyr_edit_model (check: true)`"
         );
         assert_eq!(
-            super::for_tools(
+            crate::render::for_tools(
                 "`tyr model --content TEXT` or `tyr set ITEM --replace OLD --with NEW`"
             ),
             "`tyr_edit_model (content: TEXT)` or `tyr_set (ITEM, replace: OLD, with: NEW)`"
         );
         assert_eq!(
-            super::for_tools("start it: `tyr --project regs init`"),
+            crate::render::for_tools("start it: `tyr --project regs init`"),
             "start it: `tyr_init (project: regs)`"
         );
-        assert_eq!(super::for_tools("`tyr nope` and `x`"), "`tyr nope` and `x`");
         assert_eq!(
-            super::for_tools("not in ```xml tyr blocks; `tyr check --fix` rewrites them"),
+            crate::render::for_tools("`tyr nope` and `x`"),
+            "`tyr nope` and `x`"
+        );
+        assert_eq!(
+            crate::render::for_tools("not in ```xml tyr blocks; `tyr check --fix` rewrites them"),
             "not in ```xml tyr blocks; `tyr_assign_ids` rewrites them"
         );
     }

@@ -250,7 +250,7 @@ impl Text for InfoResult {
             },
             count_of(c.errors, "error"),
             count_of(c.warnings, "warning"),
-            s.dim("(`tyr check`)")
+            s.dim(&s.cmd("(`tyr check`)"))
         ));
 
         let d = &self.documents;
@@ -310,7 +310,7 @@ impl Text for InfoResult {
                 },
                 r.unreviewed,
                 if r.suspect + r.unreviewed > 0 {
-                    format!("  {}", s.dim("(`tyr review`)"))
+                    format!("  {}", s.dim(&s.cmd("(`tyr review`)")))
                 } else {
                     String::new()
                 }
@@ -377,7 +377,7 @@ impl Text for InfoResult {
                 "{}{}  {}\n",
                 heading(s, "Externals"),
                 self.externals.len(),
-                s.dim("(`tyr projects`)")
+                s.dim(&s.cmd("(`tyr projects`)"))
             ));
             let w = self
                 .externals
@@ -404,7 +404,7 @@ impl Text for InfoResult {
             out.push_str(&format!(
                 "{}{}\n",
                 heading(s, "Coverage"),
-                s.dim("(`tyr coverage` lists the items without the link)")
+                s.dim(&s.cmd("(`tyr coverage` lists the items without the link)"))
             ));
             out.push_str(&coverage_lines(s, &self.coverage, false));
         }
@@ -599,7 +599,10 @@ impl Text for CheckResult {
                 .unwrap_or_default();
             out.push_str(&format!(
                 "{}:{}:{}: {sev}: {item}{}\n",
-                d.file, d.line, d.col, d.message
+                d.file,
+                d.line,
+                d.col,
+                s.cmd(&d.message)
             ));
         }
         for c in self.summary.iter().flatten() {
@@ -621,7 +624,10 @@ impl Text for CheckResult {
                     .unwrap_or_default();
                 out.push_str(&format!(
                     "  {}:{}:{}: {item}{}\n",
-                    d.file, d.line, d.col, d.message
+                    d.file,
+                    d.line,
+                    d.col,
+                    s.cmd(&d.message)
                 ));
             }
             if c.count > c.examples.len() {
@@ -641,7 +647,7 @@ impl Text for CheckResult {
             }
         }
         if let Some(h) = &self.hint {
-            out.push_str(&format!("{}\n", s.dim(h)));
+            out.push_str(&format!("{}\n", s.dim(&s.cmd(h))));
         }
         let status = if self.errors == 0 {
             s.ok("ok")
@@ -707,7 +713,7 @@ impl LinkText for LinkResult {
 fn findings_text(s: &Styles, findings: &[String]) -> String {
     findings
         .iter()
-        .map(|m| format!("  {}\n", s.warn(m)))
+        .map(|m| format!("  {}\n", s.warn(&s.cmd(m))))
         .collect()
 }
 
@@ -878,7 +884,7 @@ impl Text for tyr_core::api::moving::MoveResult {
 }
 
 impl Text for tyr_core::api::edit_model::EditModelResult {
-    fn text(&self, _s: &Styles) -> String {
+    fn text(&self, s: &Styles) -> String {
         let what = if self.written {
             "changed"
         } else if self.changed {
@@ -891,10 +897,10 @@ impl Text for tyr_core::api::edit_model::EditModelResult {
             self.path, self.item_types, self.link_rules
         );
         for x in &self.externals {
-            msg.push_str(&format!("{x}\n"));
+            msg.push_str(&format!("{}\n", s.cmd(x)));
         }
         if let Some(h) = &self.hint {
-            msg.push_str(&format!("{h}\n"));
+            msg.push_str(&format!("{}\n", s.cmd(h)));
         }
         msg
     }
@@ -1035,14 +1041,17 @@ impl Text for ReviewResult {
                 out.push_str(&format!("not reviewed: {}\n", l.item.one_line(s)));
                 last = Some(&l.item.id);
             }
-            out.push_str(&format!(
-                "  {} → {}: {} (`tyr unlink {} {} {}`, or link another item)\n",
-                s.link(&l.link_type),
-                l.target.one_line(s),
-                l.reason,
+            let unlink = s.cmd(&format!(
+                "(`tyr unlink {} {} {}`, or link another item)",
                 l.item.name(),
                 l.link_type,
                 l.target.name()
+            ));
+            out.push_str(&format!(
+                "  {} → {}: {} {unlink}\n",
+                s.link(&l.link_type),
+                l.target.one_line(s),
+                s.cmd(&l.reason),
             ));
         }
         let n = self.links.len();
@@ -1526,7 +1535,7 @@ impl Text for ImpactResult {
         if self.changed.is_empty() {
             out.push_str(&format!("No item changed from {base} to {head}.\n"));
             for n in &self.notes {
-                out.push_str(&format!("{}\n", s.warn(n)));
+                out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
             }
             return out;
         }
@@ -1550,7 +1559,7 @@ impl Text for ImpactResult {
             ));
         }
         for n in &self.notes {
-            out.push_str(&format!("{}\n", s.warn(n)));
+            out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
         }
         out
     }
@@ -1672,7 +1681,7 @@ pub fn log_start_text(start: &LogStart, s: &Styles) -> String {
         ));
     }
     for n in &start.notes {
-        out.push_str(&format!("{}\n", s.warn(n)));
+        out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
     }
     if !start.working_tree.is_empty() || !start.working_tree_model.is_empty() {
         out.push_str(&format!("{}\n", s.warn("uncommitted changes")));
@@ -1746,11 +1755,116 @@ fn tree(out: &mut String, nodes: &[TraceNode], indent: &str, s: &Styles) {
 #[derive(Clone, Copy)]
 pub struct Styles {
     pub color: bool,
+    /// Over MCP: a command in tyr's own messages is named as its tool ([`for_tools`]).
+    pub tools: bool,
+}
+
+/// The prefix of the MCP tools' names.
+pub const TOOL_PREFIX: &str = "tyr_";
+
+/// Messages are written for the command line; over MCP, a command in backticks
+/// (`` `tyr review SW-1 --to SYS-2` ``) is named as its tool (`` `tyr_review (SW-1, to: SYS-2)` ``).
+pub fn for_tools(msg: &str) -> String {
+    if !msg.contains("`tyr ") {
+        return msg.to_string();
+    }
+    let mut out = String::new();
+    let mut rest = msg;
+    while let Some(at) = rest.find("`tyr ") {
+        let (before, span) = rest.split_at(at + 1);
+        out.push_str(before);
+        let Some(end) = span.find('`') else {
+            rest = span;
+            break;
+        };
+        let cmd = &span[..end];
+        out.push_str(&as_tool(&cmd[4..]).unwrap_or_else(|| cmd.to_string()));
+        rest = &span[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.
+fn as_tool(cmd: &str) -> Option<String> {
+    let mut words: Vec<&str> = cmd.split_whitespace().collect();
+    // The global `--project ID` before the command is the tool's `project` argument.
+    let project = match words.as_slice() {
+        ["--project", id, ..] => {
+            let id = id.to_string();
+            words.drain(..2);
+            Some(id)
+        }
+        _ => None,
+    };
+    let first = *words.first()?;
+    let name = match first {
+        "check" if words.contains(&"--fix") => "assign_ids",
+        "doc"
+            if words
+                .iter()
+                .any(|w| ["--replace", "--add", "--from"].contains(w)) =>
+        {
+            "edit_doc"
+        }
+        "model"
+            if words
+                .iter()
+                .any(|w| ["--replace", "--content", "--check", "--from"].contains(w)) =>
+        {
+            "edit_model"
+        }
+        n => n,
+    };
+    if name == "assign_ids" {
+        words.retain(|w| *w != "--fix");
+    }
+    tyr_core::api::ops::find(name).ok()?;
+    let mut args: Vec<String> = Vec::new();
+    let mut rest = words[1..].iter().peekable();
+    while let Some(w) = rest.next() {
+        match w.strip_prefix("--") {
+            Some(flag) => {
+                let flag = flag.replace('-', "_");
+                match rest.next_if(|v| !v.starts_with("--")) {
+                    Some(v) => args.push(format!("{flag}: {v}")),
+                    None => args.push(format!("{flag}: true")),
+                }
+            }
+            None => args.push(w.to_string()),
+        }
+    }
+    if let Some(id) = project {
+        args.push(format!("project: {id}"));
+    }
+    Some(if args.is_empty() {
+        format!("{TOOL_PREFIX}{name}")
+    } else {
+        format!("{TOOL_PREFIX}{name} ({})", args.join(", "))
+    })
 }
 
 impl Styles {
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
-    pub const PLAIN: Styles = Styles { color: false };
+    pub const PLAIN: Styles = Styles {
+        color: false,
+        tools: false,
+    };
+    /// Plain, and with commands in tyr's messages named as MCP tools.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub const TOOLS: Styles = Styles {
+        color: false,
+        tools: true,
+    };
+
+    /// A message of tyr's own: over MCP its commands named as tools.
+    pub fn cmd(&self, msg: &str) -> String {
+        if self.tools {
+            for_tools(msg)
+        } else {
+            msg.to_string()
+        }
+    }
 
     pub fn paint(&self, style: Style, t: &str) -> String {
         if self.color {
@@ -1880,7 +1994,10 @@ mod tests {
     #[test]
     fn rendered_text_and_links() {
         let md = "### Title\n\nSee **bold** and [the long link label](https://a.org/x) or <https://b.org>.";
-        let on = Styles { color: true };
+        let on = Styles {
+            color: true,
+            tools: false,
+        };
         let lines = rendered_markdown(md, 30, &on).join("\n");
         assert!(lines.contains("\x1b[1m"), "{lines:?}");
         assert!(lines.contains("\x1b]8;;https://a.org/x\x1b\\"), "{lines:?}");
@@ -1891,14 +2008,14 @@ mod tests {
             2,
             "{lines:?}"
         );
-        let off = rendered_markdown(md, 30, &Styles { color: false }).join("\n");
+        let off = rendered_markdown(md, 30, &Styles::PLAIN).join("\n");
         assert!(!off.contains('\x1b'), "{off:?}");
         assert!(
             off.starts_with("Title\n\nSee bold and the long link"),
             "{off:?}"
         );
         assert!(!off.contains("**") && !off.contains("]("), "{off:?}");
-        assert_eq!(hyperlink(&Styles { color: false }, "https://x", "x"), "x");
+        assert_eq!(hyperlink(&Styles::PLAIN, "https://x", "x"), "x");
     }
 }
 

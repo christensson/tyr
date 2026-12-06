@@ -1299,3 +1299,63 @@ fn file_mode() {
     let r = tyr(p, &["mcp", "--files", "--readonly"]);
     assert_eq!(r.code, 2, "{}", r.stderr);
 }
+
+/// <tyr-item id="063fdbad-3851-4058-b621-4976eeeb94a3" type="integrationtest">
+/// Over MCP only tyr's own messages name commands as tools: a document's prose and an
+/// item's text that mention `tyr check --fix` come back as written from `tyr_doc`,
+/// `tyr_show` and `tyr_list`, in the text and in the structured result, while a
+/// diagnostic's hint still names `tyr_assign_ids`.
+/// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+/// </tyr-item>
+#[test]
+fn the_projects_text_is_not_renamed() {
+    let d = example();
+    let p = d.path();
+    std::fs::write(
+        p.join("requirements/notes.md"),
+        "# Notes\n\nRun `tyr check --fix` after editing.\n",
+    )
+    .unwrap();
+    let mut c = Client::start(p, false);
+    let r = c.call(
+        "tyr_set",
+        json!({"item": "SW-BRK-2", "replace": "drive the brake light", "with": "drive (see `tyr check --fix`) the brake light"}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let calls = [
+        (
+            "tyr_doc",
+            json!({"file": "requirements/notes.md", "outline": true}),
+        ),
+        ("tyr_show", json!({"item": "SW-BRK-2"})),
+        (
+            "tyr_list",
+            json!({"query": "key == \"SW-BRK-2\"", "full": true}),
+        ),
+    ];
+    for (tool, args) in calls {
+        let r = c.call(tool, args);
+        let all = r.to_string();
+        assert!(
+            all.contains("`tyr check --fix`") && !all.contains("tyr_assign_ids"),
+            "{tool}: {all}"
+        );
+    }
+    // tyr's own hint is still named as the tool.
+    let sw = p.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&sw).unwrap();
+    std::fs::write(
+        &sw,
+        text.replace(
+            "target=\"90d90628-8b5a-426d-8caf-9f707e50f4ff\" reviewed",
+            "target=\"SYS-BRK-2\" reviewed",
+        ),
+    )
+    .unwrap();
+    let r = c.call("tyr_check", json!({}));
+    let all = r.to_string();
+    assert!(
+        all.contains("`tyr_assign_ids`") && !all.contains("`tyr check --fix` writes"),
+        "{all}"
+    );
+}

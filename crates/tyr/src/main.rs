@@ -117,7 +117,10 @@ fn tyr_main() -> ExitCode {
     match run(cli) {
         Ok(code) => code,
         Err(e) => {
-            let s = Styles { color: true };
+            let s = Styles {
+                color: true,
+                tools: false,
+            };
             let _ = writeln!(anstream::stderr(), "{} {e:#}", s.err("error:"));
             ExitCode::from(2)
         }
@@ -151,7 +154,10 @@ fn emit<T: Serialize>(
 ) -> Result<()> {
     match format {
         Format::Json => out(&format!("{}\n", serde_json::to_string_pretty(value)?)),
-        Format::Text => out(&text(&Styles { color: true })),
+        Format::Text => out(&text(&Styles {
+            color: true,
+            tools: false,
+        })),
     }
 }
 
@@ -764,7 +770,10 @@ fn show_by_layout(
             serde_json::to_string_pretty(&serde_json::json!({ "items": laid }))?
         ))?,
         Format::Text => {
-            let s = Styles { color: true };
+            let s = Styles {
+                color: true,
+                tools: false,
+            };
             let width = crate::render::terminal_width().unwrap_or(80);
             out(&crate::render::layout_text(&laid, &s, mode, width))?;
         }
@@ -1108,7 +1117,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 show_by_layout(ws, &refs, f, show_mode(plain, rendered)?)?;
                 if matches!(f, Format::Text) {
                     // The layout view leaves out headings and prose: say where they are.
-                    let s = Styles { color: true };
+                    let s = Styles {
+                        color: true,
+                        tools: false,
+                    };
                     // Quoted when the shell would split it, so that it can be pasted.
                     let arg = if p
                         .chars()
@@ -1258,7 +1270,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 ))?,
                 Format::Text => {
                     use crate::render::ShowText;
-                    let s = Styles { color: true };
+                    let s = Styles {
+                        color: true,
+                        tools: false,
+                    };
                     let width = crate::render::terminal_width();
                     let mut text = String::new();
                     for (k, r) in shown.iter().enumerate() {
@@ -1488,7 +1503,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 return Ok(ExitCode::SUCCESS);
             }
             // Print each commit as it is found.
-            let s = Styles { color: true };
+            let s = Styles {
+                color: true,
+                tools: false,
+            };
             let width = crate::render::terminal_width();
             let text = diff_text(&opts, width, &s);
             let for_item = args.item.is_some();
