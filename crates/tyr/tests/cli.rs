@@ -8862,3 +8862,42 @@ fn move_sections() {
     ]);
     assert!(out.contains("warning[stale]"), "{out}");
 }
+
+/// <tyr-item id="69b57471-1009-4d17-aeac-e17b8973a907" type="integrationtest">
+/// A link written by key that the model does not allow, to an item of this project or of
+/// the external one, is reported at once as `link-not-allowed`, not as `link-by-key`, and
+/// `check --fix` leaves it as written.
+/// <tyr-link type="verifies" target="33373212-51e4-4b27-9ea2-d152223aafe3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn forbidden_links_written_by_key() {
+    let d = example();
+    let p = d.path();
+    let sw = p.join("requirements/software/brake-sw.md");
+    let key = "<tyr-field name=\"key\">SW-BRK-2</tyr-field>\n";
+    let text = std::fs::read_to_string(&sw).unwrap();
+    assert!(text.contains(key));
+    let forbidden = concat!(
+        "<tyr-link type=\"refines\" target=\"SW-BRK-1\"/>\n",
+        "<tyr-link type=\"refines\" target=\"CUS-BRK-1\"/>\n"
+    );
+    std::fs::write(&sw, text.replace(key, &format!("{key}{forbidden}"))).unwrap();
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stdout.contains(
+            "error[link-not-allowed]: SW-BRK-2: 'refines' links from sw_req to sw_req are not allowed"
+        ) && r.stdout.contains(concat!(
+            "error[link-not-allowed]: SW-BRK-2: 'refines' links from sw_req to ",
+            "tyr/brake-customer-reqs:customer_req are not allowed"
+        )) && !r.stdout.contains("link-by-key")
+            && r.stdout.contains("2 errors, 0 warnings"),
+        "{}",
+        r.stdout
+    );
+    let before = std::fs::read_to_string(&sw).unwrap();
+    let r = tyr(p, &["check", "--fix"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(!r.stdout.contains("wrote the target's id"), "{}", r.stdout);
+    assert_eq!(std::fs::read_to_string(&sw).unwrap(), before);
+}

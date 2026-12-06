@@ -82,8 +82,44 @@ fn allowed_text(model: &crate::model::Model, from: &str, allowed: &[&str]) -> St
     model.links_from_text(from)
 }
 
-/// A link whose target is written by key (or short id) and names item `r`.
-fn link_by_key(w: &World, it: &Item, l: &crate::scan::Link, r: ItemRef) -> Diagnostic {
+/// `link-not-allowed`: no rule of the model allows a link of this type from the item's type
+/// to `to` (a type of this project, or qualified with another project's id).
+fn not_allowed(
+    model: &crate::model::Model,
+    it: &Item,
+    l: &crate::scan::Link,
+    to: &str,
+    e: Severity,
+) -> Diagnostic {
+    let allowed = model.links_between(&it.item_type, to);
+    diag(
+        it,
+        l.line,
+        l.col,
+        e,
+        Code::LinkNotAllowed,
+        format!(
+            "'{}' links from {} to {to} are not allowed{}",
+            l.link_type,
+            it.item_type,
+            allowed_text(model, &it.item_type, &allowed)
+        ),
+    )
+}
+
+/// A link whose target is written by key (or short id) and names item `r`: `link-by-key`,
+/// or `link-not-allowed` when the model allows no such link to that item, which
+/// `check --fix` then leaves as written.
+fn link_by_key(
+    w: &World,
+    model: &crate::model::Model,
+    it: &Item,
+    l: &crate::scan::Link,
+    r: ItemRef,
+) -> Diagnostic {
+    if let Some(d) = forbidden_by_key(w, model, it, l, r) {
+        return d;
+    }
     let target = w.item(r);
     if uuid::Uuid::parse_str(&l.target).is_ok() {
         let pid = w.ids[r.project].unwrap_or_default();
@@ -117,6 +153,19 @@ fn link_by_key(w: &World, it: &Item, l: &crate::scan::Link, r: ItemRef) -> Diagn
             l.link_type, l.target, target.id
         ),
     )
+}
+
+/// For a link written by key that names item `r`: `link-not-allowed` when the model knows
+/// both types and allows no such link between them.
+fn forbidden_by_key(
+    w: &World,
+    model: &crate::model::Model,
+    it: &Item,
+    l: &crate::scan::Link,
+    r: ItemRef,
+) -> Option<Diagnostic> {
+    (!crate::linktext::allowed(w, it, l, r))
+        .then(|| not_allowed(model, it, l, &w.type_name(r, 0), Severity::Error))
 }
 
 /// With `link_text: true`: a link whose text is not its target's key.
@@ -458,7 +507,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 };
                 let Some(&t) = m.graph.by_id.get(&l.target) else {
                     if let Some(r) = crate::linktext::by_key(w, 0, l) {
-                        out.push(link_by_key(w, it, l, r));
+                        out.push(link_by_key(w, model, it, l, r));
                         continue;
                     }
                     out.push(diag(
@@ -503,26 +552,13 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 if model.item_type(&it.item_type).is_some()
                     && model.link_rule(&l.link_type, &it.item_type, &to).is_none()
                 {
-                    let allowed = model.links_between(&it.item_type, &to);
-                    out.push(diag(
-                        it,
-                        l.line,
-                        l.col,
-                        e,
-                        Code::LinkNotAllowed,
-                        format!(
-                            "'{}' links from {} to {to} are not allowed{}",
-                            l.link_type,
-                            it.item_type,
-                            allowed_text(model, &it.item_type, &allowed)
-                        ),
-                    ));
+                    out.push(not_allowed(model, it, l, &to, e));
                 }
                 continue;
             }
             let Some(&t) = graph.by_id.get(&l.target) else {
                 if let Some(r) = crate::linktext::by_key(w, 0, l) {
-                    out.push(link_by_key(w, it, l, r));
+                    out.push(link_by_key(w, model, it, l, r));
                     continue;
                 }
                 out.push(diag(
@@ -582,21 +618,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 .link_rule(&l.link_type, &it.item_type, &target.item_type)
                 .is_none()
             {
-                let allowed = model.links_between(&it.item_type, &target.item_type);
-                out.push(diag(
-                    it,
-                    l.line,
-                    l.col,
-                    e,
-                    Code::LinkNotAllowed,
-                    format!(
-                        "'{}' links from {} to {} are not allowed{}",
-                        l.link_type,
-                        it.item_type,
-                        target.item_type,
-                        allowed_text(model, &it.item_type, &allowed)
-                    ),
-                ));
+                out.push(not_allowed(model, it, l, &target.item_type, e));
             }
         }
     }

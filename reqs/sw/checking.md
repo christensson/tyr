@@ -236,7 +236,7 @@ In a documentation comment (`///`, `//!`, `/**`, `/*!`) the tags tyr writes with
 
 ### Links written by key
 
-`tyr check` shall report a link whose `target` is not an id but names exactly one item by key, unique field value or short id, or is the id of exactly one other project's item without `project="…"` (in the project its `project` attribute names, else in this project, else in exactly one external project) as an error (`link-by-key`) naming the id (and project), not as `dangling-link`, and not also as a missing link of the coverage rule the link, allowed by the model, would meet; a key that names items of several other projects shall be reported as such, asking for `project="…"`; `tyr check --fix` shall write the id as the target, and `project="…"` for an item of another project (ADR 0016).
+`tyr check` shall report a link whose `target` is not an id but names exactly one item by key, unique field value or short id, or is the id of exactly one other project's item without `project="…"` (in the project its `project` attribute names, else in this project, else in exactly one external project) as an error (`link-by-key`) naming the id (and project), not as `dangling-link`, and not also as a missing link of the coverage rule the link, allowed by the model, would meet; a key that names items of several other projects shall be reported as such, asking for `project="…"`; `tyr check --fix` shall write the id as the target, and `project="…"` for an item of another project (ADR 0016). A link written by key that the model does not allow between the two items shall be reported as `link-not-allowed` instead of `link-by-key`, and `--fix` shall leave it as written.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-16</tyr-field>
