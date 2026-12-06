@@ -2190,6 +2190,31 @@ mod tests {
         (d, app)
     }
 
+    /// <tyr-item id="78e1fddd-bc87-4a28-a952-b9060f4517f7" type="unittest">
+    /// With suspect links, opening Check says in the status line what `tyr check` adds:
+    /// the command that lists the items further down.
+    /// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn check_names_where_to_look_after_suspect_links() {
+        let (d, _) = example();
+        let f = d.path().join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&f).unwrap().replace(
+            "when the driver presses the brake pedal",
+            "as soon as the driver presses the brake pedal",
+        );
+        std::fs::write(&f, text).unwrap();
+        let s = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(s, Some("SYS-BRK-1")).unwrap();
+        app.handle_key(key(KeyCode::Char('3')));
+        assert!(
+            app.status
+                .contains("(`tyr trace KEY --down` for 1cb97a70, SW-BRK-1)"),
+            "{}",
+            app.status
+        );
+    }
+
     /// <tyr-item id="96e09844-92fe-44e5-92a1-b08bd4748b64" type="unittest">
     /// Perspectives and Check: the header tabs and counts; 3 shows what check finds in
     /// groups with counts, the selection passing over headings and focusing each problem's

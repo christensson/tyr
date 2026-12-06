@@ -6,7 +6,7 @@
 
 ### Validation
 
-`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors.
+`tyr check` shall validate ids, item types, placement, fields and links against the model, report each problem as `file:line:col: severity[code]: message` and exit with status 1 when there are errors. A required link that is missing because its only targets are obsolete shall be reported naming those links, which do not count.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-1</tyr-field>
@@ -163,7 +163,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 
 ### Suspect and unreviewed links
 
-`tyr check` shall report a link of a reviewed type whose fingerprint no longer matches its target as `suspect-link`, and one without a fingerprint as `unreviewed-link`, both warnings naming the `tyr review` command that confirms the link, and a `reviewed` value that is not a fingerprint as a malformed tag. It shall report nothing for links of other types, links from obsolete items, dangling links, links to obsolete items or links the model does not allow (each reported on its own, and to be retargeted or removed, not reviewed). `tyr check --fix` shall never write a fingerprint.
+`tyr check` shall report a link of a reviewed type whose fingerprint no longer matches its target as `suspect-link`, and one without a fingerprint as `unreviewed-link`, both warnings naming the `tyr review` command that confirms the link, and a `reviewed` value that is not a fingerprint as a malformed tag. It shall report nothing for links of other types, links from obsolete items, dangling links, links to obsolete items or links the model does not allow (each reported on its own, and to be retargeted or removed, not reviewed). `tyr check --fix` shall never write a fingerprint. With suspect links, `check` shall end with a hint (`hint` in JSON, the status line of the terminal UI's Check view) naming the `tyr trace KEY --down` command that lists the items further down from each item holding one.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-9</tyr-field>

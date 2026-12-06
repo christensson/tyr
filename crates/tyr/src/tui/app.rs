@@ -725,8 +725,11 @@ impl App {
         self.check_sel = 0;
         self.set_perspective(Perspective::Check);
         // The footer's keys, C among them, instead of the hint for browsing; an unknown
-        // rule or type is said (and ends a start from the command line).
-        self.status = self.check.coverage_error.clone().unwrap_or_default();
+        // rule or type is said (and ends a start from the command line); else where to look
+        // when links are suspect, as `tyr check` says it.
+        self.status = (self.check.coverage_error.clone())
+            .or_else(|| self.check.hint.clone())
+            .unwrap_or_default();
     }
 
     /// Show the Impact perspective compared with `base` (default: the last commit), or say
@@ -2263,6 +2266,9 @@ impl App {
                     self.status = self.check.coverage_summary();
                 } else if self.check.problems.is_empty() {
                     self.status = "no problems: check finds nothing".into();
+                } else if let Some(h) = &self.check.hint {
+                    // Where to look further down, as `tyr check` ends with it.
+                    self.status = h.clone();
                 }
                 let rows = self.check.rows();
                 let focus = self.focus;

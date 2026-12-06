@@ -91,7 +91,7 @@
 
 ### Add links
 
-`tyr link FROM [LINKTYPE] TO` shall write a link into FROM when the model allows it, inferring LINKTYPE when only one, or only one specific, link type fits, and do nothing if the link exists.
+`tyr link FROM [LINKTYPE] TO` shall write a link into FROM when the model allows it, inferring LINKTYPE when only one, or only one specific, link type fits, and do nothing if the link exists. A link the model does not allow shall be refused naming the link types allowed between the two types, or when there are none, what the source type may link to (`satisfies → stk`), and `check` shall say the same of such a link in a file.
 
 ```xml tyr
 <tyr-field name="key">SW-LINK-1</tyr-field>

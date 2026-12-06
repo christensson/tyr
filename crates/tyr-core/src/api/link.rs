@@ -85,7 +85,10 @@ pub fn choose_link_type(
                     NotAllowed,
                     "'{t}' links from {from} to {to} are not allowed{}",
                     if allowed.is_empty() {
-                        format!("; no link type is allowed from {from} to {to}")
+                        format!(
+                            "; no link type is allowed from {from} to {to}{}",
+                            model.links_from_text(from)
+                        )
                     } else {
                         format!(" (allowed: {})", allowed.join(", "))
                     }
@@ -96,7 +99,11 @@ pub fn choose_link_type(
         None => match model.default_link(from, to) {
             Ok(t) => Ok(t),
             Err(allowed) if allowed.is_empty() => {
-                bail!(NotAllowed, "no link type is allowed from {from} to {to}")
+                bail!(
+                    NotAllowed,
+                    "no link type is allowed from {from} to {to}{}",
+                    model.links_from_text(from)
+                )
             }
             Err(many) => bail!(
                 Ambiguous,

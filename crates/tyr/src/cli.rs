@@ -306,11 +306,11 @@ pub enum Command {
     /// For a directory (or a pattern, or without PATH the whole project): every document below
     /// it, recursively (a file with items, references, lists or a `<tyr-doc>` tag), with how
     /// many items (and references and lists) each holds; `--tree` shows them as a tree of their
-    /// directories. For a file: its items as `tyr show FILE --use-layout` shows them;
-    /// `--outline` gives its prose with its items' keys and titles, and `--item-text` adds the
-    /// items' text (the `doc` operation). `--containing ITEM` lists the document holding an
-    /// item, and those that only refer to it; `--tui` opens a document in the terminal UI's
-    /// Document perspective.
+    /// directories. For a file: its items as `tyr show FILE --use-layout` shows them, without
+    /// headings and prose; `--outline` gives its prose with its items' keys and titles, and
+    /// `--item-text` adds the items' text (the `doc` operation). `--containing ITEM` lists the
+    /// document holding an item, and those that only refer to it; `--tui` opens a document in
+    /// the terminal UI's Document perspective.
     Doc(DocCli),
 
     /// Open an item in your editor, then check its file.

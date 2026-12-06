@@ -908,6 +908,32 @@ impl Model {
             .collect()
     }
 
+    /// What an item of type `from` may link to, for a message when nothing fits:
+    /// `satisfies → stk_req`, `relates → any type of this project`, one per rule.
+    pub fn links_from(&self, from: &str) -> Vec<String> {
+        self.links
+            .iter()
+            .filter(|r| r.allows_from(from))
+            .map(|r| {
+                let to = if r.to.is_empty() {
+                    "any type of this project".to_string()
+                } else {
+                    r.to.join(" or ")
+                };
+                format!("{} → {to}", r.name)
+            })
+            .collect()
+    }
+
+    /// What a message adds when no link type fits an item of type `from`:
+    /// `; sys_req may link: satisfies → stk_req`.
+    pub fn links_from_text(&self, from: &str) -> String {
+        match self.links_from(from).as_slice() {
+            [] => format!("; {from} may not link to anything"),
+            all => format!("; {from} may link: {}", all.join(", ")),
+        }
+    }
+
     /// The link type to use between two item types when none is given: the only allowed one,
     /// or else the only one whose rule names one of the two types (a catch-all rule such as
     /// `relates` from anything to anything does not compete with specific rules).

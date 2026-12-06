@@ -94,6 +94,9 @@ pub struct CheckResult {
     /// most first; `diagnostics` is then left out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<Vec<CodeCount>>,
+    /// With suspect links and version control: where to see what lies further downstream.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 /// How many diagnostics of one code, severity and link rule, with the first few.
@@ -447,6 +450,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         .filter(|d| d.severity == Severity::Error)
         .count();
     let warnings = diagnostics.len() - errors;
+    let hint = suspect_hint(&diagnostics);
     let (diagnostics, summary) = if args.summary {
         (None, Some(summarise(diagnostics)))
     } else {
@@ -480,5 +484,28 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         summary,
         fixed,
         scope: (!scope.is_all()).then(|| scope.labels().to_vec()),
+        hint,
+    })
+}
+/// What `check` adds when links are suspect: a suspect link shows the first step down from
+/// a change, and the items linking to the item holding it may need a look too, named with
+/// the command that lists them. Shared by `tyr check` and the terminal UI's Check view.
+pub fn suspect_hint(diagnostics: &[Diagnostic]) -> Option<String> {
+    let suspect: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.code == crate::diagnostic::Code::SuspectLink)
+        .collect();
+    let mut items: Vec<&str> = suspect.iter().filter_map(|d| d.item.as_deref()).collect();
+    items.sort_unstable();
+    items.dedup();
+    let head = match suspect.len() {
+        0 => return None,
+        1 => "1 suspect link: items further down may need a look too".to_string(),
+        n => format!("{n} suspect links: items further down may need a look too"),
+    };
+    Some(match items.as_slice() {
+        [] => head,
+        [one] => format!("{head} (`tyr trace {one} --down`)"),
+        many => format!("{head} (`tyr trace KEY --down` for {})", many.join(", ")),
     })
 }

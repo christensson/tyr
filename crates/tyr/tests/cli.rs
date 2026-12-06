@@ -5041,10 +5041,10 @@ fn paths_with_dir_option() {
 /// <tyr-item id="3c5abdf1-c44b-46da-91d4-9f913d1e8234" type="integrationtest">
 /// `tyr doc` lists the files with items, in path order with their counts in one column
 /// and the totals; `--tree` shows them as a tree of their directories below the scope;
-/// a directory narrows both; a file shows its items as `show --use-layout` does, and
-/// refuses `--tree`; the JSON gives the scope, the files with their counts and the
-/// total; obsolete items are counted and named; a missing path and a file without items
-/// are errors. `--containing` lists the documents holding items, each once, in path
+/// a directory narrows both; a file shows its items as `show --use-layout` does, then
+/// names `--outline` for the headings and prose, and refuses `--tree`; the JSON gives the
+/// scope, the files with their counts and the total; obsolete items are counted and
+/// named; a missing path and a file without items are errors. `--containing` lists the documents holding items, each once, in path
 /// order, an external one marked; `--tui` is refused where it cannot open one document.
 /// <tyr-link type="verifies" target="c90344fb-5997-41fd-ba31-ede180a5dc95"></tyr-link>
 /// <tyr-link type="verifies" target="b3c6a763-2f37-44e9-bd63-4ae73231c97f"></tyr-link>
@@ -5107,7 +5107,10 @@ fn doc_command() {
     let f = "requirements/software/brake-sw.md";
     assert_eq!(
         ok(&["doc", f, "--plain"]),
-        ok(&["show", f, "--use-layout", "--plain"])
+        format!(
+            "{}\n`tyr doc {f} --outline` shows the headings and prose too\n",
+            ok(&["show", f, "--use-layout", "--plain"])
+        )
     );
     assert_eq!(
         ok(&["doc", f, "--format", "json"]),
@@ -8091,6 +8094,108 @@ fn nested_groups_stay_together() {
             "\"sys_req\" \"D\" 1",
             "\"note\" null 1"
         ],
+        "{j}"
+    );
+}
+
+/// <tyr-item id="f4b8e2a9-1c6d-4e73-8a05-6d2c9b7e1f38" type="integrationtest">
+/// A link the model does not allow between two types names what the source type may link
+/// to, in `link`'s refusal and in `check`.
+/// <tyr-link type="verifies" target="c7ab9d72-972f-488a-b2bc-35b118410c74"></tyr-link>
+/// </tyr-item>
+#[test]
+fn refused_link_names_what_is_allowed() {
+    let d = tempfile::tempdir().unwrap();
+    let p = &common::real_path(d.path());
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        concat!(
+            "items:\n  - name: stk\n    fields:\n      - {name: key, type: string, unique: true}\n",
+            "  - name: sys\n    fields:\n      - {name: key, type: string, unique: true}\n",
+            "links:\n  - {name: satisfies, from: sys, to: stk}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        p.join("r.md"),
+        concat!(
+            "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000001\" type=\"sys\" key=\"S-1\">\nOne.\n</tyr-item>\n\n",
+            "<tyr-item id=\"aaaaaaaa-0000-4000-8000-000000000002\" type=\"sys\" key=\"S-2\">\nTwo.\n",
+            "<tyr-link type=\"satisfies\" target=\"aaaaaaaa-0000-4000-8000-000000000001\"/>\n</tyr-item>\n"
+        ),
+    )
+    .unwrap();
+    let r = tyr(p, &["link", "S-1", "S-2"]);
+    assert!(
+        r.stderr
+            .contains("no link type is allowed from sys to sys; sys may link: satisfies → stk"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "'satisfies' links from sys to sys are not allowed; sys may link: ",
+            "satisfies → stk"
+        )),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="8e1d5c3b-4a72-4f96-b0e8-2c7a9f6d3b15" type="integrationtest">
+/// A required link whose only target is obsolete is missing, and the message says that
+/// link is there but does not count.
+/// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>
+/// </tyr-item>
+#[test]
+fn obsolete_target_does_not_count() {
+    let d = example();
+    let p = d.path();
+    assert_eq!(tyr(p, &["obsolete", "SYS-BRK-2"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "error[missing-outgoing-link]: SW-BRK-2: needs at least one outgoing 'refines' link ",
+            "to sys_req; the link to SYS-BRK-2 does not count: it is obsolete"
+        )),
+        "{}",
+        r.stdout
+    );
+}
+
+/// <tyr-item id="2a9c6e81-5b3f-4d07-9e14-7c8b3f0a6d52" type="integrationtest">
+/// `check` ends a list with suspect links with a hint naming the `tyr trace … --down`
+/// command that lists the items further down from the item holding the link, in text and
+/// as `hint` in JSON; without suspect links there is none.
+/// <tyr-link type="verifies" target="c33ef0d1-5b0a-4dcb-8172-ee42547cc84e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn suspect_links_point_downstream() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("suspect"), "{}", r.stdout);
+    let sys = read(p, "requirements/system/brake.md").replace(
+        "when the driver presses the brake pedal",
+        "as soon as the driver presses the brake pedal",
+    );
+    std::fs::write(p.join("requirements/system/brake.md"), sys).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "2 suspect links: items further down may need a look too \
+             (`tyr trace KEY --down` for 1cb97a70, SW-BRK-1)"
+        ),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["check", "--format", "json"]).json();
+    assert!(
+        j["hint"]
+            .as_str()
+            .unwrap()
+            .contains("for 1cb97a70, SW-BRK-1"),
         "{j}"
     );
 }

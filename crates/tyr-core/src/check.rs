@@ -73,6 +73,15 @@ fn review_diags(
     }
 }
 
+/// What a `link-not-allowed` message adds: the link types allowed between the two types,
+/// else what the source type may link to at all.
+fn allowed_text(model: &crate::model::Model, from: &str, allowed: &[&str]) -> String {
+    if !allowed.is_empty() {
+        return format!(" (allowed: {})", allowed.join(", "));
+    }
+    model.links_from_text(from)
+}
+
 /// A link whose target is written by key (or short id) and names item `r`.
 fn link_by_key(w: &World, it: &Item, l: &crate::scan::Link, r: ItemRef) -> Diagnostic {
     let target = w.item(r);
@@ -505,11 +514,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                             "'{}' links from {} to {to} are not allowed{}",
                             l.link_type,
                             it.item_type,
-                            if allowed.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" (allowed: {})", allowed.join(", "))
-                            }
+                            allowed_text(model, &it.item_type, &allowed)
                         ),
                     ));
                 }
@@ -589,11 +594,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         l.link_type,
                         it.item_type,
                         target.item_type,
-                        if allowed.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" (allowed: {})", allowed.join(", "))
-                        }
+                        allowed_text(model, &it.item_type, &allowed)
                     ),
                 ));
             }
@@ -710,10 +711,39 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     ),
                 )
             } else {
+                // Links of the rule to obsolete items of the types it counts are there but do
+                // not count: say so, each target once, another project's with its id.
+                let mut obsolete: Vec<String> = it
+                    .links
+                    .iter()
+                    .filter(|l| l.link_type == c.link || c.any_of.contains(&l.link_type))
+                    .filter_map(|l| crate::linktext::by_id(w, 0, l))
+                    .filter(|&r| w.item(r).obsolete)
+                    .filter(|&r| {
+                        c.other_types.is_empty() || c.other_types.contains(&w.type_name(r, 0))
+                    })
+                    .map(|r| {
+                        let key = crate::linktext::text_for(w, r);
+                        match (r.project, w.ids[r.project]) {
+                            (0, _) | (_, None) => key,
+                            (_, Some(pid)) => format!("{pid}:{key}"),
+                        }
+                    })
+                    .collect();
+                let mut seen = std::collections::HashSet::new();
+                obsolete.retain(|k| seen.insert(k.clone()));
+                let why = match obsolete.as_slice() {
+                    [] => String::new(),
+                    [one] => format!("; the link to {one} does not count: it is obsolete"),
+                    many => format!(
+                        "; the links to {} do not count: they are obsolete",
+                        many.join(", ")
+                    ),
+                };
                 (
                     Code::MissingOutgoingLink,
                     format!(
-                        "needs at least one outgoing {} link{}",
+                        "needs at least one outgoing {} link{}{why}",
                         c.links_quoted(),
                         to_text(&c.other_types)
                     ),

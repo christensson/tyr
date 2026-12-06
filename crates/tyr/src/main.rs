@@ -1101,6 +1101,25 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     bail!("no items in '{p}'");
                 }
                 show_by_layout(ws, &refs, f, show_mode(plain, rendered)?)?;
+                if matches!(f, Format::Text) {
+                    // The layout view leaves out headings and prose: say where they are.
+                    let s = Styles { color: true };
+                    // Quoted when the shell would split it, so that it can be pasted.
+                    let arg = if p
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || "/._-+:@,".contains(c))
+                    {
+                        p.clone()
+                    } else {
+                        format!("'{}'", p.replace('\'', "'\\''"))
+                    };
+                    out(&format!(
+                        "\n{}\n",
+                        s.dim(&format!(
+                            "`tyr doc {arg} --outline` shows the headings and prose too"
+                        ))
+                    ))?;
+                }
                 return Ok(ExitCode::SUCCESS);
             }
             let paths: Vec<String> = path.into_iter().collect();

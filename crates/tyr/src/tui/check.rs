@@ -86,6 +86,8 @@ pub struct Check {
     pub coverage_error: Option<String>,
     /// The items each rule of [`Check::coverage`] finds without its link, in its order.
     uncovered: Vec<Vec<ItemRef>>,
+    /// What `tyr check` adds when links are suspect: where to look further down.
+    pub hint: Option<String>,
 }
 
 impl Check {
@@ -102,7 +104,10 @@ impl Check {
         for (i, it) in items.iter().enumerate() {
             by_file.entry(it.file.as_str()).or_default().push(i);
         }
-        let mut check = Check::default();
+        let mut check = Check {
+            hint: tyr_core::api::check::suspect_hint(&diags),
+            ..Check::default()
+        };
         for d in diags {
             // A missing link is a gap whatever the model's severity for it.
             let kind = match (d.severity, d.code) {
