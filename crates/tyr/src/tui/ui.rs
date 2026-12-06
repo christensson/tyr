@@ -96,6 +96,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Browse => {}
         Mode::Help => draw_help(f, app, area),
         Mode::Actions(m) => draw_actions(f, area, m),
+        Mode::View(m) => draw_actions(f, area, m),
         Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) => draw_picker(f, area, p),
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
@@ -751,11 +752,11 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
             app.tree.mode.label(),
             Style::new().add_modifier(Modifier::BOLD),
         ),
-        Span::styled(" (m) ", Style::new().fg(Color::DarkGray)),
+        Span::styled(" (z m) ", Style::new().fg(Color::DarkGray)),
     ];
     if app.tree.show_obsolete {
         title.push(Span::styled(
-            "with obsolete (o) ",
+            "with obsolete (z o) ",
             Style::new().fg(Color::DarkGray),
         ));
     }
@@ -1325,7 +1326,7 @@ fn draw_doc_text(f: &mut Frame, app: &App, area: Rect) {
     ];
     if d.items_only {
         title.push(Span::styled(
-            "items only (i) ",
+            "items only (z i) ",
             Style::new().fg(Color::Yellow),
         ));
     }
@@ -1716,8 +1717,8 @@ fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
     let v = &h.log;
     let dim = Style::new().fg(Color::DarkGray);
     let (what, other) = match v.subject {
-        Subject::Item(_) => (format!(" Log of {} ", v.heading), "· m: all items "),
-        Subject::Project => (format!(" Log: {} ", v.heading), "· m: this item "),
+        Subject::Item(_) => (format!(" Log of {} ", v.heading), "· z a: all items "),
+        Subject::Project => (format!(" Log: {} ", v.heading), "· z a: this item "),
     };
     let mut title = vec![Span::raw(what)];
     if v.subject != Subject::Project || v.item.is_some() {
@@ -1921,7 +1922,7 @@ fn draw_diff(
     }
     title.push(Span::styled(
         format!(
-            "{} (s)  {} (W)  {} (v) ",
+            "{} (s)  {} (z W)  {} (v) ",
             if side { "side by side" } else { "inline" },
             if v.words { "words" } else { "lines" },
             if v.rendered { "rendered" } else { "plain" }
@@ -1930,7 +1931,7 @@ fn draw_diff(
     ));
     if v.ignore_whitespace {
         title.push(Span::styled(
-            "whitespace ignored (w) ",
+            "whitespace ignored (z w) ",
             Style::new().fg(Color::Yellow),
         ));
     }
@@ -1945,7 +1946,7 @@ fn draw_diff(
     .collect();
     if !hidden.is_empty() {
         title.push(Span::styled(
-            format!("hidden: {} ", hidden.join(", ")),
+            format!("hidden: {} (z) ", hidden.join(", ")),
             Style::new().fg(Color::Yellow),
         ));
     }
@@ -1974,14 +1975,13 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let line = if !app.status.is_empty() {
         Line::styled(format!(" {}", app.status), Style::new().fg(Color::Yellow))
     } else if let Some(h) = app.history() {
+        // Empty: nothing to go back to, and the hint is left out.
         let esc = if h.esc_clears() {
             "remove mark"
+        } else if app.back.is_empty() {
+            ""
         } else {
             "back"
-        };
-        let other = match h.log.subject {
-            Subject::Item(_) => "all items",
-            Subject::Project => "this item",
         };
         let log = if app.tree.visible {
             "hide log"
@@ -1991,37 +1991,40 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         let keys: Vec<(&str, &str)> = match h.pane {
             LogPane::Log => vec![
                 ("↑↓", "version"),
-                ("space", "mark"),
+                ("m", "mark"),
                 ("J K", "move mark"),
-                ("m", other),
                 ("tab", "commit, diff"),
                 ("enter", "diff"),
+                ("z", "view"),
                 ("t", log),
                 ("esc", esc),
+                ("q", "quit"),
             ],
             LogPane::Commit => vec![
                 ("↑↓", "item"),
                 ("enter", "go to item"),
                 ("< >", "older/newer"),
-                ("m", other),
+                ("z", "view"),
                 ("t", log),
                 ("tab", "diff"),
                 ("esc", esc),
+                ("q", "quit"),
             ],
             LogPane::Diff => vec![
                 ("↑↓", "scroll"),
-                ("n p", "next/prev change"),
+                ("n N", "next/prev change"),
                 ("< >", "older/newer"),
                 ("s", "side by side/inline"),
-                ("f l x", "fields, links, text"),
+                ("z", "view"),
                 ("t", log),
                 ("tab", if app.tree.visible { "log" } else { "commit" }),
                 ("esc", esc),
-                // Their state is in the title: these hints can give way first.
-                ("W", if h.diff.words { "lines" } else { "words" }),
+                ("q", "quit"),
+                // Its state is in the title: this hint can give way first.
                 ("v", if app.rendered { "plain" } else { "rendered" }),
             ],
         };
+        let keys: Vec<(&str, &str)> = keys.into_iter().filter(|(_, d)| !d.is_empty()).collect();
         key_hints(&keys, width)
     } else if let Some(r) = app.review() {
         let list = if app.tree.visible {
@@ -2043,22 +2046,23 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         let mut keys: Vec<(&str, &str)> = vec![first, ("R", "mark reviewed")];
         let diff = r.diff.as_ref().filter(|_| r.pane == RevPane::Diff);
         if diff.is_some() {
-            keys.extend([("n p", "next/prev change"), ("s", "side by side/inline")]);
+            keys.extend([("n N", "next/prev change"), ("s", "side by side/inline")]);
         }
         keys.extend([
             ("enter", "go to item"),
             ("d", "log"),
+            ("space", "actions"),
             ("tab", next),
+            ("z", "view"),
             ("t", list),
-            ("esc", "back"),
         ]);
-        if let Some(d) = diff {
-            // Their state is in the title: these hints can give way first.
-            keys.extend([
-                ("f l x", "fields, links, text"),
-                ("W", if d.words { "lines" } else { "words" }),
-                ("v", if app.rendered { "plain" } else { "rendered" }),
-            ]);
+        if !app.back.is_empty() {
+            keys.push(("esc", "back"));
+        }
+        keys.push(("q", "quit"));
+        if diff.is_some() {
+            // Its state is in the title: this hint can give way first.
+            keys.push(("v", if app.rendered { "plain" } else { "rendered" }));
         }
         key_hints(&keys, width)
     } else if app.perspective == Perspective::Document && app.pane == Pane::Tree && app.tree.visible
@@ -2068,14 +2072,13 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("↑↓", "move"),
                 ("enter", "open"),
                 ("tab", "document"),
-                ("i", "items only"),
+                ("z", "view"),
                 ("1", "browse"),
                 ("q", "quit"),
             ],
             width,
         )
     } else if app.perspective == Perspective::Document && app.pane == Pane::Doc {
-        let items_only = app.doc.as_ref().is_some_and(|d| d.items_only);
         let u = u_hint(app);
         with_targets(
             app,
@@ -2083,11 +2086,11 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("↑↓", "item"),
                 ("pgup pgdn", "scroll"),
                 u.map_or(("", ""), |w| ("u", w)),
-                ("i", if items_only { "all text" } else { "items only" }),
                 ("v", if app.rendered { "plain" } else { "rendered" }),
                 ("enter", "links"),
                 ("space", "actions"),
                 ("/", "search"),
+                ("z", "view"),
                 ("1", "browse"),
                 ("q", "quit"),
             ],
@@ -2101,7 +2104,9 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("b", "base from the log"),
                 ("enter", "to its links"),
                 ("space", "actions"),
+                ("z", "view"),
                 ("1", "browse"),
+                ("q", "quit"),
             ],
             width,
         )
@@ -2111,7 +2116,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             &[
                 ("↑↓", if coverage { "item" } else { "problem" }),
                 ("enter", "to its links"),
-                ("C", if coverage { "problems" } else { "coverage" }),
+                ("z c", if coverage { "problems" } else { "coverage" }),
                 ("space", "actions"),
                 ("1", "browse"),
                 ("q", "quit"),
@@ -2126,7 +2131,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("space", "actions"),
                 ("/", "search"),
                 ("f", "filter"),
-                ("m", "trace/files"),
+                ("z", "view"),
                 ("tab", "links"),
                 ("q", "quit"),
             ],
@@ -2148,9 +2153,13 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         keys.extend([
             ("a", "link"),
             ("c", "new child"),
+            ("z", "view"),
             ("t", "tree"),
-            ("q", "quit"),
         ]);
+        if !app.back.is_empty() {
+            keys.push(("esc", "back"));
+        }
+        keys.push(("q", "quit"));
         with_targets(app, &keys, width)
     };
     f.render_widget(Paragraph::new(line), area);
@@ -2314,10 +2323,19 @@ fn draw_actions(f: &mut Frame, area: Rect, m: &super::app::ActionsMenu) {
                 ),
                 Some(_) => (faint, faint),
             };
-            let mut spans = vec![
-                Span::styled(format!(" {}  ", i.key), key),
-                Span::styled(i.label.clone(), label),
-            ];
+            let mut spans = vec![Span::styled(format!(" {}  ", i.key), key)];
+            // A setting of the view menu: whether it is on.
+            if let Some(on) = i.on {
+                spans.push(Span::styled(
+                    if on { "[x] " } else { "[ ] " },
+                    if on && i.blocked.is_none() {
+                        Style::new().fg(ACCENT)
+                    } else {
+                        faint
+                    },
+                ));
+            }
+            spans.push(Span::styled(i.label.clone(), label));
             if let Some(why) = &i.blocked {
                 spans.push(Span::styled(format!("  ({why})"), faint));
             }
@@ -2328,7 +2346,10 @@ fn draw_actions(f: &mut Frame, area: Rect, m: &super::app::ActionsMenu) {
         .items
         .iter()
         .map(|i| {
-            i.label.chars().count() + i.blocked.as_ref().map_or(0, |w| w.chars().count() + 4) + 8
+            i.label.chars().count()
+                + i.blocked.as_ref().map_or(0, |w| w.chars().count() + 4)
+                + if i.on.is_some() { 4 } else { 0 }
+                + 8
         })
         .max()
         .unwrap_or(30)
@@ -2391,14 +2412,65 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  ← →  h l      walk to the selected upstream / downstream item\n",
             "  enter         walk to the selected item of the active list; in a left pane\n",
             "                (tree, Check, Impact): go to the item's links\n",
-            "  home end      first / last item of the active list\n",
-            "  backspace     back to the previous item (also alt+←); alt+→ forward again\n",
-            "  pgup pgdn     scroll the text\n",
-            "  v             show the text rendered (Markdown) or plain\n",
-            "  esc q         back one level; q quits when browsing\n",
+            "  g G           first / last row (also home end)\n",
+            "  backspace     back to the previous item (also ctrl+o, alt+←); alt+→ forward\n",
             "\n",
             "  The footer shows where ← and → go; the list that is not active marks its\n",
             "  selection with ›.",
+        ),
+    ),
+    (
+        "Everywhere",
+        concat!(
+            "  1 … 6         perspective: Browse, Document, Check, Review, Impact, Log\n",
+            "  space         actions for the focused item\n",
+            "  z             view: what this perspective shows and how ([x]: on)\n",
+            "  /             fuzzy search all items\n",
+            "  esc           back: close a menu, remove a mark you set in the Log, else\n",
+            "                the perspective you came from\n",
+            "  q             quit (ctrl+c too)\n",
+            "  ?             this help\n",
+            "  ctrl+d ctrl+u a page down / up in the active pane\n",
+            "  pgdn pgup     scroll the text (item text, document, diff) from any pane;\n",
+            "                ctrl+e ctrl+y (or ctrl+↓ ctrl+↑) a line\n",
+            "  t             show / hide the left pane (tree, outline, list, log)\n",
+            "  s             the layout: panes side by side or stacked; in Document the\n",
+            "                item beside or below; in a diff side by side or inline\n",
+            "  v             show the text rendered (Markdown) or plain\n",
+            "  y Y           copy the focused item's key / its id\n",
+            "  e             open the item in your editor at its line (tyr config)\n",
+            "  u             open a link of the focused item in your browser, or go to a\n",
+            "                reference: an item it refers to, one that refers to it, the\n",
+            "                document a reference stands in, a list whose query finds it;\n",
+            "                in Document, also where a listed item is held (several: pick\n",
+            "                one)\n",
+            "  a             add a link from this item\n",
+            "  c             create a new item downstream of this one\n",
+            "  n             create a sibling after this one (same type, same upstream\n",
+            "                links); in the Log and Review: the next change\n",
+            "  d             what changed: the focused item in the Log; in Impact the\n",
+            "                selected item, in Review the target\n",
+            "  r             rescan files\n",
+            "  P             the projects in the tree, the focused item's project selected\n",
+            "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
+            "                while it is on, hold Shift (Option on macOS) to select text\n",
+            "\n",
+            "  In a list of choices, type to filter; ↑ ↓ or ctrl+p ctrl+n select, enter\n",
+            "  takes it, esc cancels; ctrl+w deletes a word, ctrl+u the whole input.",
+        ),
+    ),
+    (
+        "View (z)",
+        concat!(
+            "  z t z s z v   the left pane, the layout, rendered text (as t s v)\n",
+            "  z o           show / hide obsolete items (tree, lists, search, document)\n",
+            "  z m           the tree by trace (top-level items first) or by files\n",
+            "  z c           in Check: the coverage of each rule, or the problems\n",
+            "  z i           in Document: items only, the text around them hidden\n",
+            "  z a           in the Log: the log of this item or of all items\n",
+            "  z f z l z x   in a diff: show / hide fields, links, text\n",
+            "  z W           in a diff: compare the text by words or by lines\n",
+            "  z w           in a diff: ignore changes in whitespace only",
         ),
     ),
     (
@@ -2410,9 +2482,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  3             Check: what tyr check finds, grouped: errors, gaps (links a\n",
             "                rule requires and an item lacks), warnings; ↑↓ goes from problem\n",
             "                to problem with the item beside it, enter goes to its links;\n",
-            "                C shows the coverage of each rule instead, as tyr coverage:\n",
+            "                z c shows the coverage of each rule instead, as tyr coverage:\n",
             "                covered/total (✓ when every item has its link), the items\n",
-            "                without it below, and C again the problems\n",
+            "                without it below, and z c again the problems\n",
             "  4             Review (with review: true on a link type): the links to\n",
             "                review, grouped by the target that changed, each beside the item\n",
             "                it is written in and what changed in the target since review\n",
@@ -2424,8 +2496,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  6             Log (with vcs: in the model): the commits that changed the\n",
             "                focused item, the one selected, and what changed\n",
             "\n",
-            "  The focused item is the same in each perspective, and so are the keys,\n",
-            "  except in the Review and the Log, which have their own panes and keys.\n",
+            "  The focused item is the same in each perspective, and so are the keys;\n",
+            "  the Review and the Log have panes of their own and a few keys more.\n",
             "  3, 4 and 5 select the focused item's row when it has one; else the row\n",
             "  selected there last stays, and its item is focused.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
@@ -2435,12 +2507,11 @@ pub(super) const HELP: &[(&str, &str)] = &[
     (
         "Tree (left pane)",
         concat!(
-            "  t             show / hide the tree\n",
             "  ← →  h l      fold / unfold; on a folded row ← goes to the parent\n",
             "  enter         to the item's links (a folder row: fold or unfold)\n",
             "  g G           first / last row\n",
-            "  m             tree by trace (top-level items first) or by files\n",
-            "  o             show / hide obsolete items (here, in the lists and in search)",
+            "  z m           tree by trace (top-level items first) or by files\n",
+            "  z o           show / hide obsolete items (here, in the lists and in search)",
         ),
     ),
     (
@@ -2454,46 +2525,31 @@ pub(super) const HELP: &[(&str, &str)] = &[
         ),
     ),
     (
-        "Actions",
+        "Actions (space)",
         concat!(
             "  space         actions for the focused item: set a field, add or remove a\n",
             "                link, new child or sibling, mark obsolete or bring back, refer\n",
             "                to an item the text mentions or list one, list or tabulate\n",
             "                the items a query finds (tyr ref), review its links (with\n",
             "                review: true in the model), open in the editor, copy its key\n",
-            "                or id; what cannot be done says why\n",
-            "  /             fuzzy search all items\n",
-            "  a             add a link from this item\n",
-            "  c             create a new item downstream of this one\n",
-            "  n             create a sibling after this one (same type, same upstream\n",
-            "                links)\n",
-            "  e             open the item in your editor at its line (tyr config)\n",
-            "  s             switch between horizontal and vertical split\n",
-            "  r             rescan files\n",
-            "  P             the projects in the tree, the focused item's project selected\n",
-            "  u             open a link of the focused item in your browser, or go to a\n",
-            "                reference: an item it refers to, one that refers to it, the\n",
-            "                document a reference stands in, a list whose query finds it;\n",
-            "                in Document, also where a listed item is held (several: pick\n",
-            "                one)\n",
-            "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
-            "                while it is on, hold Shift (Option on macOS) to select text",
+            "                or id; what cannot be done says why. Each has its key; a, c, n,\n",
+            "                e, u, y and Y also work without space.",
         ),
     ),
     (
         "Document",
         concat!(
             "  ↑ ↓  k j      in the document: previous / next item, scrolled into view\n",
-            "  pgup pgdn     scroll the document a page (ctrl+↑ ctrl+↓: a line)\n",
-            "  home end      first / last item\n",
+            "  g G           first / last item (also home end)\n",
+            "  pgdn pgup     scroll the document a page (ctrl+e ctrl+y: a line)\n",
             "  tab           next pane: outline, document, upstream, downstream\n",
             "  ← →  h l      walk to the selected upstream / downstream item; in another\n",
             "                file, that document opens (backspace comes back)\n",
             "  enter         to the item's links; in the outline: open a file, or go to\n",
             "                the document\n",
-            "  i             items only: hide or show the text around the items\n",
+            "  z i           items only: hide or show the text around the items\n",
             "  v             the text rendered (Markdown) or plain, without tyr's tags\n",
-            "  o             show or hide obsolete items\n",
+            "  z o           show or hide obsolete items\n",
             "  s             the item pane beside or below the document\n",
             "  t             show or hide the outline\n",
             "\n",
@@ -2520,11 +2576,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  d             the target in the Log, the version it was reviewed against\n",
             "                marked\n",
             "  tab           next pane: list, item, diff (shift+tab: back)\n",
-            "  s W v w       in the diff, as in the Log: side by side, words, rendered,\n",
-            "                whitespace; f l x the parts, n p the next / previous change\n",
-            "  space e u     actions, editor and web links of the item, as elsewhere\n",
+            "  n N  s        in the diff, as in the Log: next / previous change, side by\n",
+            "                side; z for the rest\n",
             "  t             hide or show the list (as the tree: hidden under 120 columns)\n",
-            "  esc q         back to the perspective Review was opened from\n",
+            "  esc           back to the perspective you came from\n",
             "\n",
             "  Without the reviewed version (no vcs, reviewed before it was committed, a\n",
             "  target in another project, or an unreviewed link) the target is shown as it\n",
@@ -2540,11 +2595,11 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  d             the focused item's uncommitted changes, else the last commit\n",
             "                that changed it, in the Log\n",
             "  ↑ ↓  k j      in the log: the version shown; what that commit changed\n",
-            "  space         mark the selected version (●); the diff then compares the\n",
+            "  m             mark the selected version (●); the diff then compares the\n",
             "                marked and the selected ones, the older as the old version\n",
             "  J K           move the mark (also shift+↓ shift+↑)\n",
             "  < >  , .      the next older / newer version, from any pane\n",
-            "  m             the log of this item or of all items\n",
+            "  z a           the log of this item or of all items\n",
             "  tab           next pane: log, commit, diff (shift+tab: back)\n",
             "  enter         in the log: to the diff\n",
             "  enter         in the commit pane: go to the item; ↑↓ there scrolls the\n",
@@ -2553,15 +2608,15 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  s             old and new side by side, or inline\n",
             "  v             the text rendered (Markdown) or plain, as in the item pane,\n",
             "                from any pane\n",
-            "  n p           next / previous change\n",
-            "  W             the text by words or by lines, from any pane: by words, a\n",
-            "                paragraph only re-wrapped (as written) is unchanged, and inline\n",
-            "                is one running text, the removed words struck through\n",
-            "  w             ignore changes in whitespace only\n",
-            "  f l x         hide or show fields, links, text, from any pane\n",
+            "  n N           next / previous change\n",
+            "  z W           the text by words or by lines: by words, a paragraph only\n",
+            "                re-wrapped (as written) is unchanged, and inline is one running\n",
+            "                text, the removed words struck through\n",
+            "  z w           ignore changes in whitespace only\n",
+            "  z f z l z x   hide or show fields, links, text\n",
             "  t             hide or show the log (as the tree elsewhere)\n",
-            "  esc q         remove a mark you set; else back to the perspective the Log\n",
-            "                was opened from (also when it opened with a version marked)\n",
+            "  esc           remove a mark you set; else back to the perspective you came\n",
+            "                from (also when the Log opened with a version marked)\n",
             "\n",
             "  The diff shows one item's whole text; of all items, each changed item\n",
             "  with a few lines around its changes. The text is compared as it is\n",
@@ -2600,7 +2655,7 @@ pub fn help_text(first: &str) -> String {
     for (h, body) in sections {
         out.push_str(&format!("{h}\n{body}\n\n"));
     }
-    out.push_str("↑ ↓ scroll this help; any other key closes it");
+    out.push_str("↑ ↓ j k scroll this help, g G to the top / end; esc, q or ? closes it");
     out
 }
 
@@ -2621,9 +2676,9 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(Clear, r);
     // Never scroll past the last line.
     let lines = text.lines().count() as u16;
-    let scroll = app
-        .help_scroll
-        .min(lines.saturating_sub(r.height.saturating_sub(2)));
+    let max = lines.saturating_sub(r.height.saturating_sub(2));
+    app.help_max.set(max);
+    let scroll = app.help_scroll.min(max);
     f.render_widget(
         Paragraph::new(text)
             .scroll((scroll, 0))

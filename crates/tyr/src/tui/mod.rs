@@ -329,6 +329,13 @@ mod tests {
         }
     }
 
+    /// Change setting `c` of the view menu (`z`), and read what the view then waits for.
+    fn view(app: &mut App, c: char) {
+        press(app, KeyCode::Char('z'));
+        assert!(matches!(app.mode, Mode::View(_)), "{}", app.status);
+        press(app, KeyCode::Char(c));
+    }
+
     /// Press a key with modifiers, and read what the view then waits for.
     fn press_key(app: &mut App, k: KeyEvent) {
         if app.handle_key(k) == Action::Load {
@@ -432,7 +439,7 @@ mod tests {
         let s = screen(&app, 140, 36);
         assert!(s.contains("5 Impact (1)") && s.contains("6 Log"), "{s}");
         assert!(
-            s.contains("Log of SYS-BRK-1") && s.contains("m: all items"),
+            s.contains("Log of SYS-BRK-1") && s.contains("z a: all items"),
             "{s}"
         );
         assert!(
@@ -468,7 +475,7 @@ mod tests {
         assert!(s.contains("Diff: commit "), "{s}");
 
         // All items: each commit with the items it changed.
-        press(&mut app, KeyCode::Char('m'));
+        view(&mut app, 'a');
         assert_eq!(hist(&app).log.subject, Subject::Project);
         let all = log_rows(&app);
         assert_eq!(all[..2], ["uncommitted 1", "Second 1"]);
@@ -478,7 +485,7 @@ mod tests {
         );
         let s = screen(&app, 140, 36);
         assert!(
-            s.contains("Log: all items") && s.contains("m: this item"),
+            s.contains("Log: all items") && s.contains("z a: this item"),
             "{s}"
         );
         assert!(s.contains("modified   SYS-BRK-1"), "{s}");
@@ -487,7 +494,8 @@ mod tests {
         assert!(matches!(app.mode, Mode::Help));
         let s = screen(&app, 140, 60);
         assert!(s.contains("│Log (needs vcs"), "{s}");
-        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.mode, Mode::Browse));
         assert_eq!(app.perspective, Perspective::Log);
 
         // The first commit added several items: stacked in the diff, listed in the
@@ -510,9 +518,9 @@ mod tests {
             .item
             .id
             .clone();
-        // Keys of browsing that act on the hidden focused item do nothing here.
+        // Keys of browsing that move the focus or change the hidden tree do nothing here.
         let focus = app.focus;
-        for k in [KeyCode::Char('/'), KeyCode::Char('a'), KeyCode::Backspace] {
+        for k in [KeyCode::Char('f'), KeyCode::Char('P'), KeyCode::Backspace] {
             press(&mut app, k);
             assert!(matches!(app.mode, Mode::Browse), "{k:?}");
             assert_eq!(app.focus, focus, "{k:?}");
@@ -522,7 +530,7 @@ mod tests {
         press(&mut app, KeyCode::Char('d'));
         assert_eq!(hist(&app).log.subject, Subject::Item(want.clone()));
         assert_eq!(diff_of(&app).versions, commit);
-        press(&mut app, KeyCode::Char('m'));
+        view(&mut app, 'a');
         press(&mut app, KeyCode::End);
         press(&mut app, KeyCode::Tab);
         press(&mut app, KeyCode::Down);
@@ -544,8 +552,8 @@ mod tests {
         app.hist = None;
         press(&mut app, KeyCode::Char('6'));
         assert_eq!(log_rows(&app), ["First 0"]);
-        press(&mut app, KeyCode::Char('m'));
-        press(&mut app, KeyCode::Char('m'));
+        view(&mut app, 'a');
+        view(&mut app, 'a');
         assert_eq!(log_rows(&app), ["First 0"]);
         // Hidden log: the commit and diff take the width; t shows it again.
         press(&mut app, KeyCode::Char('t'));
@@ -556,7 +564,7 @@ mod tests {
         press(&mut app, KeyCode::Tab);
         press(&mut app, KeyCode::Char('t'));
         assert!(app.tree.visible);
-        press(&mut app, KeyCode::Char('q'));
+        press(&mut app, KeyCode::Esc);
         assert_eq!(app.perspective, Perspective::Browse);
 
         // Older commits are read when moving past the last one read.
@@ -581,7 +589,7 @@ mod tests {
         assert_eq!(log_rows(&app).len(), 1);
         let s = screen(&app, 120, 30);
         assert!(s.contains("Log: requirements/software/"), "{s}");
-        press(&mut app, KeyCode::Char('m'));
+        view(&mut app, 'a');
         assert!(
             app.status.contains("no item of this project"),
             "{}",
@@ -679,27 +687,27 @@ mod tests {
             s.contains("Fields") && s.contains("~ status: approved → review"),
             "{s}"
         );
-        // x hides the text from any pane; t hides the log, never the text.
+        // z x hides the text from any pane; t hides the log, never the text.
         assert_eq!(hist(&app).pane, super::log::Pane::Log);
-        press(&mut app, KeyCode::Char('x'));
+        view(&mut app, 'x');
         let s = screen(&app, 180, 40);
         assert!(s.contains("hidden: text") && !s.contains("Text"), "{s}");
-        press(&mut app, KeyCode::Char('x'));
+        view(&mut app, 'x');
         press(&mut app, KeyCode::Char('t'));
         assert!(!app.tree.visible && diff_of(&app).show.text);
         press(&mut app, KeyCode::Char('t'));
         assert!(app.tree.visible);
-        // f l x hide parts in the diff pane too.
+        // z f z l z x hide parts in the diff pane too.
         press(&mut app, KeyCode::Tab);
         press(&mut app, KeyCode::Tab);
         assert_eq!(hist(&app).pane, super::log::Pane::Diff);
-        press(&mut app, KeyCode::Char('f'));
+        view(&mut app, 'f');
         let s = screen(&app, 180, 40);
         assert!(
             !s.contains("~ status") && s.contains("hidden: fields"),
             "{s}"
         );
-        press(&mut app, KeyCode::Char('f'));
+        view(&mut app, 'f');
         press(&mut app, KeyCode::Char('<'));
         let s = screen(&app, 180, 40);
         assert!(
@@ -729,18 +737,19 @@ mod tests {
         );
         press(&mut app, KeyCode::End);
         assert_eq!(diff_of(&app).scroll, diff_of(&app).seen.get().1);
-        press(&mut app, KeyCode::Char('p'));
+        press(&mut app, KeyCode::Char('N'));
         assert!(diff_of(&app).scroll <= at);
         press(&mut app, KeyCode::Home);
         assert_eq!(diff_of(&app).scroll, 0);
 
         // Whitespace is ignored on request; help opens over the perspective.
-        press(&mut app, KeyCode::Char('w'));
+        view(&mut app, 'w');
         assert!(diff_of(&app).ignore_whitespace);
         assert!(screen(&app, 180, 40).contains("whitespace ignored"));
         press(&mut app, KeyCode::Char('?'));
         assert!(matches!(app.mode, Mode::Help));
-        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Char('q'));
+        assert!(matches!(app.mode, Mode::Browse));
         assert_eq!(app.perspective, Perspective::Log);
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.perspective, Perspective::Browse);
@@ -755,10 +764,13 @@ mod tests {
         assert!(s.contains("added  SW-BRK-1") && s.contains("First"), "{s}");
         // The diff pane's choices stay for the next diff.
         assert!(diff_of(&app).ignore_whitespace);
-        // q goes back one level, as Esc does; it quits only from browsing.
-        assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::None);
+        // Esc goes back one level; q quits from any perspective.
+        assert_eq!(app.handle_key(key(KeyCode::Esc)), Action::None);
         assert_eq!(app.perspective, Perspective::Browse);
+        press(&mut app, KeyCode::Char('d'));
+        assert_eq!(app.perspective, Perspective::Log);
         assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
+        press(&mut app, KeyCode::Esc);
 
         // An item of another project is compared there.
         app.focus_key_for_test("CUS-BRK-1");
@@ -864,7 +876,7 @@ mod tests {
     }
 
     /// <tyr-item id="293f715b-19b6-4526-926a-db11901faef1" type="unittest">
-    /// The Log's diff compared by words: W from any pane, the title saying so; side by
+    /// The Log's diff compared by words: z W from any pane, the title saying so; side by
     /// side the removed words marked left and the added right; inline one running text
     /// with the removed words struck through; n to the change; a paragraph only re-wrapped
     /// is no change, said with the key to compare by lines; the choice kept for the next
@@ -887,21 +899,21 @@ mod tests {
                 .collect()
         };
 
-        // By lines to start with; W in the log pane compares by words.
+        // By lines to start with; z W in the log pane compares by words.
         press(&mut app, KeyCode::Char('d'));
-        assert!(screen(&app, 180, 40).contains("lines (W)"));
+        assert!(screen(&app, 180, 40).contains("lines (z W)"));
         assert_eq!(hist(&app).pane, super::log::Pane::Log);
-        press(&mut app, KeyCode::Char('W'));
+        view(&mut app, 'W');
         assert!(diff_of(&app).words);
         assert!(app.status.contains("compared by words"), "{}", app.status);
         let s = screen(&app, 180, 40);
-        assert!(s.contains("side by side (s)  words (W)"), "{s}");
+        assert!(s.contains("side by side (s)  words (z W)"), "{s}");
         assert_eq!(styled(&app, Modifier::REVERSED), ["as soon as", "once"]);
 
         // Inline: one running text, the removed words struck through.
         press(&mut app, KeyCode::Char('s'));
         let s = screen(&app, 180, 40);
-        assert!(s.contains("inline (s)  words (W)"), "{s}");
+        assert!(s.contains("inline (s)  words (z W)"), "{s}");
         assert!(
             s.contains("~ The brake controller shall apply the brakes as soon as once the"),
             "{s}"
@@ -913,10 +925,10 @@ mod tests {
         assert!(screen(&app, 90, 10).contains("~ The brake controller"));
 
         // Back to lines, and to words again.
-        press(&mut app, KeyCode::Char('W'));
-        assert!(screen(&app, 180, 40).contains("lines (W)"));
+        view(&mut app, 'W');
+        assert!(screen(&app, 180, 40).contains("lines (z W)"));
         assert_eq!(app.status, "compared by lines");
-        press(&mut app, KeyCode::Char('W'));
+        view(&mut app, 'W');
         press(&mut app, KeyCode::Esc);
 
         // A paragraph only re-wrapped: no word changed, plain or rendered.
@@ -934,12 +946,12 @@ mod tests {
         assert!(diff_of(&app).words);
         let s = screen(&app, 180, 40);
         assert!(
-            s.contains("only the Markdown or line breaks changed: press v for the plain text, W"),
+            s.contains("only the Markdown or line breaks changed: press v for the plain text, z W"),
             "{s}"
         );
         // Narrow, the title keeps the choices and drops the versions.
         let s = screen(&app, 100, 30);
-        assert!(s.contains("words (W)  rendered (v)"), "{s}");
+        assert!(s.contains("words (z W)  rendered (v)"), "{s}");
         press(&mut app, KeyCode::Char('v'));
         let s = screen(&app, 180, 40);
         assert!(
@@ -947,10 +959,10 @@ mod tests {
             "{s}"
         );
         assert!(
-            s.contains("only line breaks or spacing changed: press W to compare by lines"),
+            s.contains("only line breaks or spacing changed: press z W to compare by lines"),
             "{s}"
         );
-        press(&mut app, KeyCode::Char('W'));
+        view(&mut app, 'W');
         let s = screen(&app, 180, 40);
         assert!(
             s.contains("- The brake controller **shall** switch on the brake"),
@@ -961,7 +973,7 @@ mod tests {
     /// <tyr-item id="832fe3dc-597e-467f-bb55-8b7b186710a0" type="unittest">
     /// Choosing the versions in the log: the selected commit's change; a marked version
     /// compared with the selected one, the older as base, as either moves; the mark moved
-    /// with J and K and shift+arrows; the mark removed with space and esc; marking in the
+    /// with J and K and shift+arrows; the mark removed with m and esc; marking in the
     /// log of all items; a version that is not in the log (Impact's base, `tyr diff
     /// --base`) kept as the old version; Impact's d opening the Log.
     /// <tyr-link type="verifies" target="495db402-f27f-4187-9e2b-09ca68984f35"></tyr-link>
@@ -988,7 +1000,7 @@ mod tests {
         assert!(screen(&app, 160, 40).contains("~ status: approved → review"));
 
         // A mark: the marked and the selected versions, the older as base.
-        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('m'));
         assert_eq!(hist(&app).log.mark, Some(1));
         assert!(app.status.contains("marked"), "{}", app.status);
         assert!(screen(&app, 160, 30).contains("● "));
@@ -1041,13 +1053,13 @@ mod tests {
         press(&mut app, KeyCode::Char('<'));
         assert_eq!(versions(&app), Versions::Commit(second.clone()));
 
-        // Esc removes the mark first; space on the marked row too.
+        // Esc removes the mark first; m on the marked row too.
         assert!(footer(&app, 160, 30).contains("remove mark"));
         press(&mut app, KeyCode::Esc);
         assert_eq!(hist(&app).log.mark, None);
         assert_eq!(app.perspective, Perspective::Log);
-        press(&mut app, KeyCode::Char(' '));
-        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('m'));
+        press(&mut app, KeyCode::Char('m'));
         assert_eq!(hist(&app).log.mark, None);
         assert!(app.status.contains("mark removed"), "{}", app.status);
         // J without a mark marks the next older row.
@@ -1055,10 +1067,10 @@ mod tests {
         assert_eq!(hist(&app).log.mark, Some(2));
 
         // All items: marking works there too, and switching removes the mark.
-        press(&mut app, KeyCode::Char('m'));
+        view(&mut app, 'a');
         assert_eq!(hist(&app).log.subject, Subject::Project);
         assert_eq!(hist(&app).log.mark, None);
-        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('m'));
         press(&mut app, KeyCode::End);
         assert_eq!(
             versions(&app),
@@ -1351,15 +1363,28 @@ mod tests {
         let tree = s.find("Tree (left pane)").unwrap();
         let browse = s.find("│Browse").unwrap();
         assert!(tree < browse, "{s}");
+        // j and g scroll it, other keys do nothing, Esc closes it.
+        app.handle_key(key(KeyCode::Char('j')));
+        assert_eq!(app.help_scroll, 1);
         app.handle_key(key(KeyCode::Char('x')));
+        app.handle_key(key(KeyCode::Char('g')));
+        assert!(matches!(app.mode, Mode::Help) && app.help_scroll == 0);
+        // G goes to the end as drawn, and k moves up from there at once.
+        let max = app.help_max.get();
+        assert!(max > 0 && max < 400, "{max}");
+        app.handle_key(key(KeyCode::Char('G')));
+        app.handle_key(key(KeyCode::Char('k')));
+        assert_eq!(app.help_scroll, max - 1);
+        app.handle_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Browse));
 
-        // q goes back from the log; it quits only from browsing.
+        // q quits.
         assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
     }
 
     /// <tyr-item id="26bf7a78-ad3c-4efe-9c00-ac632ad35083" type="unittest">
-    /// With version control the footer hints the log and the diff, and q leaves the log
-    /// instead of quitting.
+    /// With version control the footer hints the log and the diff; Esc leaves the log,
+    /// and q quits from it.
     /// <tyr-link type="verifies" target="2679cf3d-2f60-48ac-a023-964983bb1a24"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1373,8 +1398,196 @@ mod tests {
         app.handle_key(key(KeyCode::Char('6')));
         app.load();
         assert_eq!(app.perspective, super::app::Perspective::Log);
-        assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::None);
+        assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
+        assert_eq!(app.handle_key(key(KeyCode::Esc)), Action::None);
         assert_eq!(app.perspective, super::app::Perspective::Browse);
+    }
+
+    /// <tyr-item id="4fff2f22-a758-4b9b-b793-305a9421082e" type="unittest">
+    /// One key map: Esc goes back through the perspectives left, q quits from any; the
+    /// view menu marks its settings and changes them; g G, Ctrl+D Ctrl+U in the lists,
+    /// PgDn and Ctrl+E scrolling the text from the tree; y Y copy without the menu, Ctrl+E
+    /// is not e; Ctrl+O goes back; the pickers move with Ctrl+N Ctrl+P and lose a word
+    /// with Ctrl+W; the help scrolls with j.
+    /// <tyr-link type="verifies" target="fad5c3e2-5b7c-483a-afe3-fbc73886fbd7"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn one_key_map() {
+        use super::app::Perspective;
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        let (_d, mut app) = example();
+
+        // Esc: back through the perspectives left, newest first; q quits from any.
+        press(&mut app, KeyCode::Char('3'));
+        press(&mut app, KeyCode::Char('2'));
+        assert_eq!(app.perspective, Perspective::Document);
+        assert!(footer(&app, 200, 30).contains("q quit"));
+        assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Check);
+        assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Browse);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert!(app.status.contains("q quits"), "{}", app.status);
+        // Each perspective is gone back to once: the way back ends.
+        for c in ['3', '1', '3', '1'] {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Check);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Browse);
+        press(&mut app, KeyCode::Esc);
+        assert!(app.status.contains("q quits"), "{}", app.status);
+
+        // The view menu: each setting with its key and whether it is on.
+        app.pane = Pane::Tree;
+        press(&mut app, KeyCode::Char('z'));
+        let s = screen(&app, 140, 30);
+        assert!(s.contains(" View "), "{s}");
+        assert!(s.contains("o  [ ] show obsolete items"), "{s}");
+        assert!(s.contains("t  [x] show the tree"), "{s}");
+        assert!(s.contains("m  [ ] tree by files"), "{s}");
+        press(&mut app, KeyCode::Char('o'));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert!(app.tree.show_obsolete);
+        press(&mut app, KeyCode::Char('z'));
+        assert!(screen(&app, 140, 30).contains("o  [x] show obsolete items"));
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(
+            app.perspective,
+            Perspective::Browse,
+            "Esc closed the menu only"
+        );
+        // In Check it offers the coverage, in Document items only.
+        press(&mut app, KeyCode::Char('3'));
+        view(&mut app, 'c');
+        assert!(app.check.options.coverage);
+        press(&mut app, KeyCode::Char('2'));
+        view(&mut app, 'i');
+        assert!(app.doc.as_ref().unwrap().items_only);
+        press(&mut app, KeyCode::Char('1'));
+
+        // g G and Ctrl+D Ctrl+U in the link lists.
+        app.pane = Pane::Lists;
+        app.active = super::app::Side::Down;
+        assert!(app.down.len() > 1);
+        press(&mut app, KeyCode::Char('G'));
+        assert_eq!(app.sel_down, app.down.len() - 1);
+        press(&mut app, KeyCode::Char('g'));
+        assert_eq!(app.sel_down, 0);
+        press_key(&mut app, ctrl('d'));
+        assert_eq!(app.sel_down, app.down.len() - 1);
+        press_key(&mut app, ctrl('u'));
+        assert_eq!(app.sel_down, 0);
+
+        // PgDn and Ctrl+E scroll the text from the tree too; Ctrl+Y back.
+        app.focus_key_for_test("SW-BRK-1");
+        let _ = screen(&app, 140, 14);
+        app.pane = Pane::Tree;
+        let row = app.tree.sel;
+        press(&mut app, KeyCode::PageDown);
+        assert!(app.scroll > 0);
+        assert_eq!(app.tree.sel, row, "the tree's selection stays");
+        let paged = app.scroll;
+        press_key(&mut app, ctrl('y'));
+        assert_eq!(app.scroll, paged - 1);
+        press_key(&mut app, ctrl('e'));
+        assert_eq!(app.scroll, paged);
+
+        // y Y copy the key and the id without the menu; Ctrl+E is not e.
+        let id = app.focused_id().unwrap();
+        assert_eq!(
+            app.handle_key(key(KeyCode::Char('y'))),
+            Action::Copy("SW-BRK-1".into())
+        );
+        assert_eq!(app.handle_key(key(KeyCode::Char('Y'))), Action::Copy(id));
+        assert_eq!(app.handle_key(ctrl('e')), Action::None);
+
+        // Ctrl+O goes back to the item before.
+        app.pane = Pane::Lists;
+        app.focus_key_for_test("SYS-BRK-1");
+        app.active = super::app::Side::Down;
+        press(&mut app, KeyCode::Right);
+        assert_ne!(focused_key(&app), "SYS-BRK-1");
+        press_key(&mut app, ctrl('o'));
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+
+        // Pickers: Ctrl+N Ctrl+P move, typed letters filter, Ctrl+W removes a word.
+        press(&mut app, KeyCode::Char('/'));
+        press_key(&mut app, ctrl('n'));
+        press_key(&mut app, ctrl('n'));
+        press_key(&mut app, ctrl('p'));
+        match &app.mode {
+            Mode::Search(p) => assert_eq!((p.selected, p.input.as_str()), (1, "")),
+            _ => panic!("no search"),
+        }
+        typed(&mut app, "brake light");
+        press_key(&mut app, ctrl('w'));
+        match &app.mode {
+            Mode::Search(p) => assert_eq!(p.input, "brake "),
+            _ => panic!("no search"),
+        }
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.mode, Mode::Browse));
+    }
+
+    /// <tyr-item id="b4dc79c2-dfc1-448b-a2c1-5b669d499d91" type="unittest">
+    /// In the Log space opens the actions for the focused item, m marks a version, Ctrl+O
+    /// does nothing as Backspace, and an item found by search is shown in Browse; Esc
+    /// returns to the Log the Browse was reached from, as it was left; opened first, the
+    /// Log offers no Esc back.
+    /// <tyr-link type="verifies" target="fad5c3e2-5b7c-483a-afe3-fbc73886fbd7"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn one_key_map_in_the_log() {
+        use super::app::Perspective;
+        let Some((_d, mut app)) = with_history() else {
+            return;
+        };
+        press(&mut app, KeyCode::Char('6'));
+        assert_eq!(app.perspective, Perspective::Log);
+        press(&mut app, KeyCode::Char(' '));
+        assert!(
+            menu(&app).title.contains("SYS-BRK-1"),
+            "{}",
+            menu(&app).title
+        );
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(
+            app.perspective,
+            Perspective::Log,
+            "Esc closed the menu only"
+        );
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('m'));
+        assert_eq!(hist(&app).log.mark, Some(1));
+        let focus = app.focus;
+        press_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
+        );
+        assert_eq!(app.focus, focus);
+        // Search: the item found, in Browse; Esc back to the Log as it was.
+        press(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "SW-BRK-2");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.perspective, Perspective::Browse);
+        assert_eq!(focused_key(&app), "SW-BRK-2");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Log);
+        assert_eq!(hist(&app).log.mark, Some(1));
+        // Nothing to go back to: the footer offers no Esc.
+        app.back.clear();
+        press(&mut app, KeyCode::Char('m'));
+        assert!(
+            !footer(&app, 200, 30).contains("esc"),
+            "{}",
+            footer(&app, 200, 30)
+        );
     }
 
     /// The actions menu, or why it is not open.
@@ -1414,7 +1627,7 @@ mod tests {
         let m = menu(&app);
         assert_eq!(m.title, "Actions for SW-BRK-1");
         let keys: String = m.items.iter().map(|i| i.key).collect();
-        assert_eq!(keys, "saxcnoflwtrueyi");
+        assert_eq!(keys, "saxcnoflwtrueyY");
         // All can be used but reviewing links (they are reviewed); u goes to the reference
         // from overview.md.
         assert!(
@@ -1527,7 +1740,7 @@ mod tests {
         );
         app.handle_key(key(KeyCode::Char(' ')));
         let id = app.focused_id().unwrap();
-        assert_eq!(app.handle_key(key(KeyCode::Char('i'))), Action::Copy(id));
+        assert_eq!(app.handle_key(key(KeyCode::Char('Y'))), Action::Copy(id));
         app.handle_key(key(KeyCode::Char(' ')));
         assert!(matches!(
             app.handle_key(key(KeyCode::Char('e'))),
@@ -1548,7 +1761,7 @@ mod tests {
         let m = menu(&app);
         for i in &m.items {
             // u changes nothing: overview.md refers to CUS-BRK-1.
-            let free = matches!(i.key, 'e' | 'y' | 'i' | 'u');
+            let free = matches!(i.key, 'e' | 'y' | 'Y' | 'u');
             assert_eq!(i.blocked.is_none(), free, "{i:?}");
         }
         assert!(
@@ -1714,7 +1927,7 @@ mod tests {
     /// <tyr-item id="c326bf83-8d4e-4813-b3b2-4882b9ad1a1f" type="unittest">
     /// Coverage in the Check: started as `tyr coverage --tui`, each rule with
     /// covered/total and ✓, the item without its link below and selected and focused, the
-    /// footer naming C; C switches to the problems and back, the status then the last line
+    /// footer naming z c; z c switches to the problems and back, the status then the last line
     /// of `tyr coverage`; the paths the tree is limited to limit problems and coverage; the
     /// left pane stays under 120 columns; an unknown rule is an error.
     /// <tyr-link type="verifies" target="15b6aa03-1506-4e65-9a83-e549bce65a3e"></tyr-link>
@@ -1750,7 +1963,7 @@ mod tests {
         );
         assert!(matches!(rows[app.check_sel], Row::Uncovered(_)), "{rows:?}");
         assert_eq!(focused_key(&app), "SW-BRK-2");
-        // The footer at the start, C among its keys.
+        // The footer at the start, z c among its keys.
         assert_eq!(app.status, "");
         app.fit(100);
         assert!(app.tree.visible, "the Check stays under 120 columns");
@@ -1758,16 +1971,16 @@ mod tests {
         let s = screen(&app, 100, 30);
         assert!(s.contains("2/2 ✓") && s.contains("3/4"), "{s}");
         assert!(s.contains("SW-BRK-2"), "{s}");
-        assert!(s.contains("C problems"), "{s}");
+        assert!(s.contains("z c problems"), "{s}");
 
-        // C: the problems, and back.
-        press(&mut app, KeyCode::Char('C'));
+        // z c: the problems, and back.
+        view(&mut app, 'c');
         assert!(!app.check.options.coverage);
         assert!(matches!(app.check.rows()[0], Row::Group { .. }));
         let s = screen(&app, 160, 30);
         assert!(s.contains("Check: what tyr check finds"), "{s}");
-        assert!(s.contains("C coverage"), "{s}");
-        press(&mut app, KeyCode::Char('C'));
+        assert!(s.contains("z c coverage"), "{s}");
+        view(&mut app, 'c');
         assert!(app.check.options.coverage);
         assert_eq!(app.status, "gaps: 3 rules, 2 met; 1 missing link");
 
@@ -2130,8 +2343,8 @@ mod tests {
     /// reviewed commit; R marks one link reviewed, writes the fingerprint, says how many are
     /// left and moves to the next link of the group, and is refused read-only; Enter goes
     /// to the item in Browse, d opens the target's log with the reviewed version marked,
-    /// Esc goes back; without version control, and for a link never reviewed, the target is
-    /// shown as it is with a note saying why.
+    /// Esc goes back, space in the diff opens the actions only; without version control,
+    /// and for a link never reviewed, the target is shown as it is with a note saying why.
     /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2258,14 +2471,21 @@ mod tests {
             "{s}"
         );
         assert!(s.contains("brakes once"), "{s}");
-        // The diff's keys work as in the Log.
-        press(&mut app, KeyCode::Char('W'));
+        // The diff's settings work as in the Log.
+        view(&mut app, 'W');
         assert!(rev(&app).diff.as_ref().unwrap().words);
         // Tab goes through the panes; t hides the list.
         press(&mut app, KeyCode::Tab);
         assert_eq!(rev(&app).pane, RevPane::Item);
         press(&mut app, KeyCode::Tab);
         assert_eq!(rev(&app).pane, RevPane::Diff);
+        // Space in the diff opens the actions only, as everywhere.
+        let scrolled = rev(&app).diff.as_ref().unwrap().scroll;
+        press(&mut app, KeyCode::Char(' '));
+        assert!(matches!(app.mode, Mode::Actions(_)));
+        assert_eq!(rev(&app).diff.as_ref().unwrap().scroll, scrolled);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.perspective, Perspective::Review);
         press(&mut app, KeyCode::Char('t'));
         assert!(!screen(&app, 160, 30).contains("2 links to review"));
         press(&mut app, KeyCode::Char('t'));
@@ -2683,7 +2903,7 @@ mod tests {
             .unwrap();
         app.handle_key(key(KeyCode::Char('?')));
         assert!(!app.files_changed(), "not while a dialog is open");
-        app.handle_key(key(KeyCode::Char('x')));
+        app.handle_key(key(KeyCode::Esc));
         assert!(app.files_changed());
         assert_eq!(app.status, "files changed on disk: rescanned");
         assert_eq!(app.check.count(super::check::Kind::Error), 0);
@@ -3393,7 +3613,7 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(text.contains("scroll this help") && !text.contains("select in the active pane"));
-        app.handle_key(key(KeyCode::Char('x')));
+        app.handle_key(key(KeyCode::Char('?')));
         assert!(matches!(app.mode, Mode::Browse));
     }
 
@@ -3521,7 +3741,7 @@ mod tests {
         let (_d, mut app) = example();
         app.handle_key(key(KeyCode::Char('t')));
         app.handle_key(key(KeyCode::Char('t')));
-        app.handle_key(key(KeyCode::Char('m')));
+        view(&mut app, 'm');
         assert_eq!(app.tree.mode, super::tree::TreeMode::Files);
         let labels = tree_labels(&app);
         assert!(
@@ -3539,7 +3759,7 @@ mod tests {
         assert!(s.contains("▾ requirements/"), "{s}");
         assert!(s.contains("└─") || s.contains("├─"), "{s}");
         assert!(s.contains("Downstream (2)"), "{s}");
-        app.handle_key(key(KeyCode::Char('m')));
+        view(&mut app, 'm');
         app.handle_key(key(KeyCode::Right));
         let s = screen(&app, 140, 30);
         eprintln!("{s}");
@@ -3616,11 +3836,11 @@ mod tests {
         assert!(s.contains("1 match"), "{s}");
 
         // Files mode shows only the match, in its file.
-        app.handle_key(key(KeyCode::Char('m')));
+        view(&mut app, 'm');
         let files = tree_labels(&app);
         assert_eq!(files.last().unwrap().trim(), "SW-BRK-2", "{files:?}");
         assert!(files.iter().all(|l| !l.contains("system")), "{files:?}");
-        app.handle_key(key(KeyCode::Char('m')));
+        view(&mut app, 'm');
 
         // A broken query keeps the prompt open with the error; Esc leaves the filter as is.
         app.handle_key(key(KeyCode::Char('f')));
@@ -3686,7 +3906,7 @@ mod tests {
             .into_owned()])
             .unwrap();
         assert_eq!(app.tree.match_count(), Some(3));
-        app.handle_key(key(KeyCode::Char('m')));
+        view(&mut app, 'm');
         let files = tree_labels(&app);
         assert!(
             files
@@ -3703,8 +3923,8 @@ mod tests {
     }
 
     /// <tyr-item id="11f7ff36-0cb8-42e3-9211-ea81bd5d9399" type="unittest">
-    /// Obsolete items are left out of the tree, the link lists and search until `o` shows
-    /// them, dimmed and labelled; `o` again hides them.
+    /// Obsolete items are left out of the tree, the link lists and search until `z o`
+    /// shows them, dimmed and labelled; `z o` again hides them.
     /// <tyr-link type="verifies" target="2e31cd7e-ae7d-4611-a839-17b1d2e86df4"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -3735,7 +3955,7 @@ mod tests {
         let picker = app.item_picker("Search", None, &[]);
         assert!(picker.options.iter().all(|o| o.value != id));
 
-        app.handle_key(key(KeyCode::Char('o')));
+        view(&mut app, 'o');
         assert!(
             app.status.starts_with("showing obsolete items"),
             "{}",
@@ -3766,9 +3986,9 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(screen.contains("(obsolete)"), "{screen}");
-        assert!(screen.contains("with obsolete (o)"), "{screen}");
+        assert!(screen.contains("with obsolete (z o)"), "{screen}");
 
-        app.handle_key(key(KeyCode::Char('o')));
+        view(&mut app, 'o');
         assert!(!shown(&app));
         assert!(app.down.iter().all(|e| app.ws.item_ref(e.item).id != id));
     }
@@ -3994,13 +4214,7 @@ mod tests {
             press(&mut app, KeyCode::Tab);
         }
         let f = footer(&app, 160, 30);
-        for k in [
-            "↑↓ item",
-            "pgup pgdn scroll",
-            "i items only",
-            "v plain",
-            "? help",
-        ] {
+        for k in ["↑↓ item", "pgup pgdn scroll", "z view", "v plain", "? help"] {
             assert!(f.contains(k), "{k}: {f}");
         }
         press(&mut app, KeyCode::Char('?'));
@@ -4009,7 +4223,7 @@ mod tests {
     }
 
     /// <tyr-item id="ee7344ee-bafc-489e-bb31-c18b8271c5b6" type="unittest">
-    /// `i` hides the text outside items and `v` shows the items as written, without tags;
+    /// `z i` hides the text outside items and `v` shows the items as written, without tags;
     /// the Item pane shows every field and both link lists; under 100 columns beside the
     /// outline it goes below the document, and `s` puts it beside; a narrow screen draws.
     /// <tyr-link type="verifies" target="a4f6201f-9509-47e6-8c39-f57cf253d2c9"></tyr-link>
@@ -4039,10 +4253,10 @@ mod tests {
             item.1 > doc.1 + 40
         };
         assert!(beside(&s));
-        press(&mut app, KeyCode::Char('i'));
+        view(&mut app, 'i');
         let s = screen(&app, 200, 40);
         assert!(
-            !s.contains("This document holds") && s.contains("items only (i)"),
+            !s.contains("This document holds") && s.contains("items only (z i)"),
             "{s}"
         );
         press(&mut app, KeyCode::Char('v'));
@@ -4503,14 +4717,14 @@ mod tests {
         // In files mode too.
         app.handle_key(key(KeyCode::Char('t')));
         app.handle_key(key(KeyCode::Char('t')));
-        app.handle_key(key(KeyCode::Char('m')));
+        view(&mut app, 'm');
         assert_eq!(selected(&app), "CUS-BRK-1");
         assert!(
             tree_labels(&app)
                 .iter()
                 .any(|l| l.ends_with("requirements/customer.md"))
         );
-        app.handle_key(key(KeyCode::Char('m')));
+        view(&mut app, 'm');
         // And back: the tree selects SYS-BRK-1 again.
         app.pane = super::app::Pane::Lists;
         app.handle_key(key(KeyCode::Right));

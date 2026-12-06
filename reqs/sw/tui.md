@@ -62,7 +62,7 @@ Setting a multiple enum field in the TUI, and giving one when an item is created
 
 ### Tree pane
 
-`tyr tui` shall show a tree pane of all items, by trace (items without upstream links at the top, their downstream items below) or by files (directories, files, items in file order), switched with `m`. Rows shall fold and unfold, the rest of the screen shall follow the tree's selection, an item focused elsewhere shall be revealed in the tree, and `t` shall show and hide the pane; `Tab` moves between the tree and the lists.
+`tyr tui` shall show a tree pane of all items, by trace (items without upstream links at the top, their downstream items below) or by files (directories, files, items in file order), switched in the view menu (`z m`). Rows shall fold and unfold, the rest of the screen shall follow the tree's selection, an item focused elsewhere shall be revealed in the tree, and `t` shall show and hide the pane; `Tab` moves between the tree and the lists.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-4</tyr-field>
@@ -151,7 +151,7 @@ When the model names a version control system, the TUI shall offer a perspective
 
 ### Key help in the TUI
 
-A key in the TUI shall show the keys of every view, those of the view it was opened from first. The help shall scroll when it does not fit the terminal, and closing it shall return to the view it was opened from.
+A key in the TUI shall show the keys of every view, those of the view it was opened from first. The help shall scroll when it does not fit the terminal, with the keys that move in a list (↑↓, `k` `j`, `g` `G`, the page keys); Esc, `q` and `?` shall close it and return to the view it was opened from, and other keys shall do nothing.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-10</tyr-field>
@@ -196,7 +196,7 @@ In the Log perspective the diff shall show what the selected commit changed, or 
 
 ### Readable panes and keys that can be found
 
-The TUI shall show in every row an item's key and title first (in the link lists after the link type, see below), cut with an ellipsis where the pane is too narrow, and at the right edge its status (its field called status). In the upstream and downstream lists a row shall read from the focused item, as in `tyr show`: it shall start with the link type, padded so that the items line up, and an arrow telling which item the link is written in (→ the focused item, ← the other), and the item's key and title shall follow; the link's review state and the item's mark shall stand at the right edge after the status. The status shall give way first, and the right edge entirely before an item's key would be cut. An item's short id shall be shown in a row only when it has neither key nor title. The item pane shall show key, type and status on one line, then the title once and the other fields; the file, line and short id shall head the text pane, which shall tell which lines it shows when the text does not fit. The header shall name the project by its id, else its name, else its directory. The footer shall show only the keys of the current view that fit the width, the most used first, and always end with the key for help; history keys shall be hinted only when the model names a version control system. Esc and q shall go back one level in every view, and q shall quit only from browsing. Enter in the left pane (tree, Check or Impact) shall go to the item's links; in the tree, left and right fold, and Enter on a folder row folds it. The active pane shall be marked by a bold title as well as by colour. On a terminal under 120 columns the tree shall start hidden, and under 80 columns the panes shall start stacked; the user's own choices shall not be overridden later.
+The TUI shall show in every row an item's key and title first (in the link lists after the link type, see below), cut with an ellipsis where the pane is too narrow, and at the right edge its status (its field called status). In the upstream and downstream lists a row shall read from the focused item, as in `tyr show`: it shall start with the link type, padded so that the items line up, and an arrow telling which item the link is written in (→ the focused item, ← the other), and the item's key and title shall follow; the link's review state and the item's mark shall stand at the right edge after the status. The status shall give way first, and the right edge entirely before an item's key would be cut. An item's short id shall be shown in a row only when it has neither key nor title. The item pane shall show key, type and status on one line, then the title once and the other fields; the file, line and short id shall head the text pane, which shall tell which lines it shows when the text does not fit. The header shall name the project by its id, else its name, else its directory. The footer shall show only the keys of the current view that fit the width, the most used first, and always end with the key for help; history keys shall be hinted only when the model names a version control system. Enter in the left pane (tree, Check or Impact) shall go to the item's links; in the tree, left and right fold, and Enter on a folder row folds it. The active pane shall be marked by a bold title as well as by colour. On a terminal under 120 columns the tree shall start hidden, and under 80 columns the panes shall start stacked; the user's own choices shall not be overridden later.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-13</tyr-field>
@@ -226,7 +226,7 @@ A key in the TUI shall open a menu of what can be done to the focused item, each
 
 ### Perspectives
 
-The TUI shall offer perspectives that change only what its left pane shows, keeping the item, its links, its text and every key the same: Browse, the tree of all items, Document (SW-TUI-25), Check, what the project's check finds, and Impact (SW-TUI-17); the Review (SW-TUI-31) and the Log (SW-TUI-9) are the exceptions, with panes and keys of their own. A number key shall switch to each, in the order 1 Browse, 2 Document, 3 Check, 4 Review (with a reviewed link type), 5 Impact and 6 Log (the last two with version control), and the header shall show them as tabs in that order with the current one marked, the number of problems beside Check, of links to review beside Review and of changed items beside Impact. Switching to Check, Review or Impact shall select the focused item's row when it has one: the row already selected when it is the item's, else the item's first (in Review a link written in it, else one to it). When the item has none, the row selected there last shall stay selected and its item be focused, so that the row selected and the item shown never differ.
+The TUI shall offer perspectives that change only what its left pane shows, keeping the item, its links, its text and the keys the same (SW-TUI-33): Browse, the tree of all items, Document (SW-TUI-25), Check, what the project's check finds, and Impact (SW-TUI-17); the Review (SW-TUI-31) and the Log (SW-TUI-9) have panes of their own and a few keys more. A number key shall switch to each, in the order 1 Browse, 2 Document, 3 Check, 4 Review (with a reviewed link type), 5 Impact and 6 Log (the last two with version control), and the header shall show them as tabs in that order with the current one marked, the number of problems beside Check, of links to review beside Review and of changed items beside Impact. Switching to Check, Review or Impact shall select the focused item's row when it has one: the row already selected when it is the item's, else the item's first (in Review a link written in it, else one to it). When the item has none, the row selected there last shall stay selected and its item be focused, so that the row selected and the item shown never differ.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-15</tyr-field>
@@ -389,7 +389,7 @@ The TUI shall have a perspective `2 Document` that shows one file as a document:
 
 ### Document navigation
 
-In the Document perspective ↑↓ (`k` `j`) shall select the previous or next item and scroll it into view, Home and End the first and last; PgUp and PgDn shall scroll a page and Ctrl+↑↓ a line; ← → (`h` `l`) shall walk to the selected upstream or downstream item, opening its document if it is in another file, and Backspace shall come back; Enter shall go to the item's links; `v` shall switch between rendered and plain text; Tab shall cycle outline, document, upstream and downstream. In the outline ↑↓ shall select a row, scrolling the document to that heading or item, and Enter on a file shall open it. A click on an item shall select it, a second click go to its links, and the wheel shall scroll. The footer and the help shall name these keys, the help showing its Document section first in this perspective.
+In the Document perspective ↑↓ (`k` `j`) shall select the previous or next item and scroll it into view, Home and End (`g` `G`) the first and last; PgUp and PgDn shall scroll a page and Ctrl+E Ctrl+Y (Ctrl+↓ Ctrl+↑) a line; ← → (`h` `l`) shall walk to the selected upstream or downstream item, opening its document if it is in another file, and Backspace shall come back; Enter shall go to the item's links; `v` shall switch between rendered and plain text; Tab shall cycle outline, document, upstream and downstream. In the outline ↑↓ shall select a row, scrolling the document to that heading or item, and Enter on a file shall open it. A click on an item shall select it, a second click go to its links, and the wheel shall scroll. The footer and the help shall name these keys, the help showing its Document section first in this perspective.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-26</tyr-field>
@@ -403,7 +403,7 @@ In the Document perspective ↑↓ (`k` `j`) shall select the previous or next i
 
 ### Items only and the Item pane
 
-In the Document perspective `i` shall hide or show the text outside items. Hidden obsolete items shall leave a dim line naming how many are hidden and the key `o` that shows them, and items an active filter does not match shall be dimmed. A pane beside the document shall show the selected item with all its fields, and its upstream and downstream links; under 100 columns beside the outline it shall go below the document, and `s` shall switch between beside and below.
+In the Document perspective the view menu (`z i`) shall hide or show the text outside items. Hidden obsolete items shall leave a dim line naming how many are hidden and the keys `z o` that show them, and items an active filter does not match shall be dimmed. A pane beside the document shall show the selected item with all its fields, and its upstream and downstream links; under 100 columns beside the outline it shall go below the document, and `s` shall switch between beside and below.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-27</tyr-field>
@@ -461,10 +461,25 @@ When the model has a link type with `review: true`, the TUI shall offer a perspe
 
 ### Coverage in the Check perspective
 
-A key in the Check perspective (`C`) shall switch between the problems check finds and the coverage of each rule, as `tyr coverage` gives it: each rule with covered/total at the right, a ✓ when every item has its link, and below it the items without it, which `↑` `↓` select and focus as problems are; switched to coverage, the status line shall say what the last line of `tyr coverage` says (started in coverage mode, the footer shows the keys). The footer and the help shall name the key. The Check and the Review perspectives shall show what the paths the tree is limited to hold, as `tyr check PATH`, `tyr coverage PATH` and `tyr review --list PATH` do; problems of the model are always shown. Started in Check or Impact from the command line on a terminal under 120 columns, the left pane shall stay shown.
+The view menu in the Check perspective (`z c`) shall switch between the problems check finds and the coverage of each rule, as `tyr coverage` gives it: each rule with covered/total at the right, a ✓ when every item has its link, and below it the items without it, which `↑` `↓` select and focus as problems are; switched to coverage, the status line shall say what the last line of `tyr coverage` says (started in coverage mode, the footer shows the keys). The footer and the help shall name the keys. The Check and the Review perspectives shall show what the paths the tree is limited to hold, as `tyr check PATH`, `tyr coverage PATH` and `tyr review --list PATH` do; problems of the model are always shown. Started in Check or Impact from the command line on a terminal under 120 columns, the left pane shall stay shown.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-32</tyr-field>
 <tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fad5c3e2-5b7c-483a-afe3-fbc73886fbd7" type="sw-req" status="implemented">
+```
+
+### One key map in every view
+
+The TUI shall give a key the same meaning in every perspective and pane where it applies, and use only keys that reach a terminal program on Linux, macOS and Windows without the terminal or the system taking them: no Ctrl chord a terminal or window manager commonly binds (Ctrl+Tab, Ctrl+PgUp/PgDn, Ctrl+Shift) and no Ctrl+arrow without another key for the same action, and keys that work with the arrows, Enter, Esc, Home, End and the page keys alone besides the vim letters. Space shall open the actions for the focused item in every perspective, the Log and the Review included, and the keys that act on the item without the menu (`a` `c` `e` `u`, and `y` `Y` to copy its key and id) shall work there too. `q` shall quit from any perspective; Esc shall go back one level: close a menu or dialog, remove a mark set in the Log, else return to the perspective left last, through every perspective left in turn. `z` shall open a view menu of the settings of the current perspective, each with its key and a mark when it is on: the left pane, the layout and rendered text (also `t` `s` `v`), obsolete items (`z o`), the tree by trace or files (`z m`), Check's coverage (`z c`), Document's items only (`z i`), the Log of this item or of all items (`z a`), and a diff's parts, words and whitespace (`z f` `z l` `z x` `z W` `z w`); one that cannot apply now shall say why. `g` and `G` shall go to the first and last row wherever Home and End do; Ctrl+D and Ctrl+U shall page the active pane; PgUp and PgDn shall scroll the reading pane (the item text, the document, the diff) from any pane, and Ctrl+E and Ctrl+Y a line; Ctrl+O shall go back to the previous item as Backspace does. In a diff `n` and `N` shall go to the next and previous change, and in the Log `m` shall mark a version. A list of choices shall move with Ctrl+N and Ctrl+P as with ↓ and ↑, its input losing a word with Ctrl+W. Searching from the Log or the Review shall show the item found in Browse.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-33</tyr-field>
+<tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+<tyr-link type="refines" target="109e6501-506e-4302-8bc1-c8d47aaefb21"/>
 </tyr-item>
 ```

@@ -238,6 +238,8 @@ pub struct MenuItem {
     pub label: String,
     /// Why the action cannot be used now, if it cannot.
     pub blocked: Option<String>,
+    /// For a setting of the view menu: whether it is on.
+    pub on: Option<bool>,
 }
 
 /// What can be done to the focused item (space).
@@ -275,6 +277,8 @@ pub enum Mode {
     Filter(FilterPrompt),
     /// The actions menu for the focused item.
     Actions(ActionsMenu),
+    /// The view menu (`z`): what the current perspective shows, and how.
+    View(ActionsMenu),
     /// The quick filters of the tree, and the way to a query.
     QuickFilter(Picker),
     /// The versions the Impact can compare with, from the log (empty while it is read).
@@ -378,6 +382,8 @@ pub struct App {
     fitted: bool,
     /// How far the help is scrolled.
     pub help_scroll: u16,
+    /// How far the help can scroll, as last drawn.
+    pub help_max: std::cell::Cell<u16>,
     /// The view the help was opened over.
     under_help: Option<Mode>,
     /// The document the Document perspective shows.
@@ -388,6 +394,8 @@ pub struct App {
     pub rev: Option<ReviewView>,
     /// How many links need review (suspect or unreviewed), counted at every scan.
     pub to_review: usize,
+    /// The perspectives left, newest last, for Esc to go back to.
+    pub back: Vec<Perspective>,
 }
 
 /// The neighbours of item `r` in one direction, also across projects, sorted by link
@@ -423,10 +431,10 @@ pub fn project_neighbours(ws: &Workspace, r: ItemRef, dir: Direction) -> Vec<Ent
         .collect()
 }
 
-/// The keys of a diff that work from any pane of the perspective showing it: the parts
-/// (`f` `l` `x`), the layout (`s`), rendered or plain (`v`, the item pane's setting too),
-/// words or lines (`W`), whitespace (`w`) and the next or previous change (`n` `p`).
-/// `None` for other keys.
+/// The keys of a diff that work from any pane of the perspective showing it: the layout
+/// (`s`), rendered or plain (`v`, the item pane's setting too) and the next or previous
+/// change (`n` `N`). The other settings are in the view menu ([`diff_setting`]). `None`
+/// for other keys.
 fn diff_key(
     d: &mut DiffView,
     rendered: &mut bool,
@@ -434,21 +442,7 @@ fn diff_key(
     key: KeyEvent,
 ) -> Option<Action> {
     match key.code {
-        KeyCode::Char('f') | KeyCode::Char('l') | KeyCode::Char('x') => {
-            let show = &mut d.show;
-            let part = match key.code {
-                KeyCode::Char('f') => &mut show.fields,
-                KeyCode::Char('l') => &mut show.links,
-                _ => &mut show.text,
-            };
-            *part = !*part;
-        }
-        KeyCode::Char('s') => {
-            let side = !d.is_side_by_side(d.seen.get().0);
-            d.side_by_side = Some(side);
-            d.scroll = 0;
-            *status = if side { "side by side" } else { "inline" }.into();
-        }
+        KeyCode::Char('s') => return diff_setting(d, 's', status),
         KeyCode::Char('v') => {
             *rendered = !*rendered;
             d.rendered = *rendered;
@@ -460,27 +454,12 @@ fn diff_key(
             }
             .into();
         }
-        KeyCode::Char('W') => {
-            d.words = !d.words;
-            d.scroll = 0;
-            *status = if d.words {
-                "compared by words"
-            } else {
-                "compared by lines"
-            }
-            .into();
-        }
-        KeyCode::Char('w') => {
-            d.ignore_whitespace = !d.ignore_whitespace;
-            d.loading = true;
-            return Some(Action::Load);
-        }
         KeyCode::Char('n') => {
             if !d.jump(true) {
                 *status = "no change further down".into();
             }
         }
-        KeyCode::Char('p') => {
+        KeyCode::Char('N') => {
             if !d.jump(false) {
                 *status = "no change further up".into();
             }
@@ -490,14 +469,53 @@ fn diff_key(
     Some(Action::None)
 }
 
-/// Scroll a diff pane with the arrows, the page keys, space, Home and End.
+/// Change a setting of a diff: the parts (`f` `l` `x`), the layout (`s`), words or lines
+/// (`W`) and whitespace (`w`). `None` for another key.
+fn diff_setting(d: &mut DiffView, c: char, status: &mut String) -> Option<Action> {
+    match c {
+        'f' | 'l' | 'x' => {
+            let show = &mut d.show;
+            let part = match c {
+                'f' => &mut show.fields,
+                'l' => &mut show.links,
+                _ => &mut show.text,
+            };
+            *part = !*part;
+        }
+        's' => {
+            let side = !d.is_side_by_side(d.seen.get().0);
+            d.side_by_side = Some(side);
+            d.scroll = 0;
+            *status = if side { "side by side" } else { "inline" }.into();
+        }
+        'W' => {
+            d.words = !d.words;
+            d.scroll = 0;
+            *status = if d.words {
+                "compared by words"
+            } else {
+                "compared by lines"
+            }
+            .into();
+        }
+        'w' => {
+            d.ignore_whitespace = !d.ignore_whitespace;
+            d.loading = true;
+            return Some(Action::Load);
+        }
+        _ => return None,
+    }
+    Some(Action::None)
+}
+
+/// Scroll a diff pane with the arrows, Ctrl+U Ctrl+D (as PgUp PgDn), Home and End.
 fn diff_scroll_key(d: &mut DiffView, key: KeyEvent) {
     let page = 10;
     match key.code {
         KeyCode::Up | KeyCode::Char('k') => d.scroll_by(-1),
         KeyCode::Down | KeyCode::Char('j') => d.scroll_by(1),
         KeyCode::PageUp => d.scroll_by(-page),
-        KeyCode::PageDown | KeyCode::Char(' ') => d.scroll_by(page),
+        KeyCode::PageDown => d.scroll_by(page),
         KeyCode::Home | KeyCode::Char('g') => d.scroll = 0,
         KeyCode::End | KeyCode::Char('G') => d.scroll_by(i32::from(u16::MAX)),
         _ => {}
@@ -505,7 +523,8 @@ fn diff_scroll_key(d: &mut DiffView, key: KeyEvent) {
 }
 
 /// In a perspective of panes of its own (Log, Review), the keys of browsing that move
-/// the focus or change the tree do nothing: neither is shown. `None` for the rest.
+/// the focus or change the tree do nothing: neither is shown. `None` for the rest, which
+/// work as everywhere: the actions, the editor, links, search, help, quit, back.
 fn none_or_swallow(key: KeyEvent) -> Option<Action> {
     match key.code {
         KeyCode::Up
@@ -518,7 +537,7 @@ fn none_or_swallow(key: KeyEvent) -> Option<Action> {
         | KeyCode::PageUp
         | KeyCode::PageDown
         | KeyCode::Backspace
-        | KeyCode::Char('h' | 'j' | 'k' | 'g' | 'G' | 'F' | '/' | 'a' | 'c' | 'n' | 'o' | 'P') => {
+        | KeyCode::Char('h' | 'j' | 'k' | 'l' | 'g' | 'G' | 'f' | 'F' | 'n' | 'N' | 'P') => {
             Some(Action::None)
         }
         _ => None,
@@ -564,11 +583,13 @@ impl App {
             text_max: std::cell::Cell::new(0),
             fitted: false,
             help_scroll: 0,
+            help_max: std::cell::Cell::new(u16::MAX),
             under_help: None,
             doc: None,
             hist: None,
             rev: None,
             to_review: 0,
+            back: Vec::new(),
         };
         app.tree.rebuild(&app.ws);
         app.recheck();
@@ -625,9 +646,9 @@ impl App {
             self.focus_only(r, false);
         }
         self.status = if on {
-            "showing obsolete items (o to hide)".into()
+            "showing obsolete items (z o hides them)".into()
         } else {
-            "obsolete items hidden (o to show)".into()
+            "obsolete items hidden (z o shows them)".into()
         };
     }
 
@@ -840,7 +861,9 @@ impl App {
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
+        let (before, depth) = (self.perspective, self.back.len());
         let a = self.handle_key_inner(key);
+        self.left_perspective(before, depth);
         let a = self.follow(a);
         self.sync_doc();
         // The Log's diff shows the text as the item pane does, however it was opened.
@@ -858,25 +881,40 @@ impl App {
         match mode {
             Mode::Browse => self.browse_key(key),
             Mode::Help => {
-                // The arrows scroll the help; any other key closes it.
-                let by: i16 = match key.code {
-                    KeyCode::Up => -1,
-                    KeyCode::Down => 1,
-                    KeyCode::PageUp => -10,
-                    KeyCode::PageDown => 10,
-                    _ => 0,
+                // The keys that move in a list scroll the help; Esc, q and ? close it.
+                let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+                // The help is short: no need to know its length here (the drawing stops
+                // at its end).
+                let end = 400;
+                let by: Option<i16> = match key.code {
+                    KeyCode::Up | KeyCode::Char('k') if !ctrl => Some(-1),
+                    KeyCode::Down | KeyCode::Char('j') if !ctrl => Some(1),
+                    KeyCode::PageUp => Some(-10),
+                    KeyCode::PageDown => Some(10),
+                    KeyCode::Char('u') if ctrl => Some(-10),
+                    KeyCode::Char('d') if ctrl => Some(10),
+                    KeyCode::Home | KeyCode::Char('g') => Some(-end),
+                    KeyCode::End | KeyCode::Char('G') => Some(end),
+                    _ => None,
                 };
-                if by == 0 {
-                    self.help_scroll = 0;
-                    self.mode = self.under_help.take().unwrap_or(Mode::Browse);
-                } else {
-                    // The help is short: no need to know its length here.
-                    self.help_scroll = self.help_scroll.saturating_add_signed(by).min(200);
-                    self.mode = Mode::Help;
+                match (by, key.code) {
+                    (Some(by), _) => {
+                        let max = self.help_max.get();
+                        self.help_scroll =
+                            self.help_scroll.min(max).saturating_add_signed(by).min(max);
+                    }
+                    (None, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('?')) => {
+                        self.help_scroll = 0;
+                        self.mode = self.under_help.take().unwrap_or(Mode::Browse);
+                        return Action::None;
+                    }
+                    _ => {}
                 }
+                self.mode = Mode::Help;
                 Action::None
             }
             Mode::Actions(m) => self.actions_key(m, key),
+            Mode::View(m) => self.view_key(m, key),
             Mode::LinkPicker(mut p) => match key.code {
                 KeyCode::Esc => Action::None,
                 KeyCode::Enter => match p.current() {
@@ -933,6 +971,11 @@ impl App {
                         if let Some(o) = p.current() {
                             let id = o.value.clone();
                             self.focus_id(&id, true);
+                            // The Log and the Review show no item of their own: the item
+                            // found is shown in Browse, as Enter on a row there does.
+                            if matches!(self.perspective, Perspective::Log | Perspective::Review) {
+                                return self.set_perspective(Perspective::Browse);
+                            }
                         }
                     }
                     _ => {
@@ -977,6 +1020,25 @@ impl App {
 
     fn browse_key(&mut self, key: KeyEvent) -> Action {
         self.status.clear();
+        // The reading pane (item text, document, diff) scrolls from any pane: PgUp PgDn a
+        // page, Ctrl+E Ctrl+Y (or Ctrl+↑ Ctrl+↓, which macOS may take) a line. Ctrl+D
+        // Ctrl+U page the focused pane, as PgUp PgDn did there: they go on as those.
+        // AltGr comes as Ctrl+Alt on Windows: a character typed with it is no chord.
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT);
+        let key = match (ctrl, key.code) {
+            (false, KeyCode::PageDown) => return self.scroll_reading(1, true),
+            (false, KeyCode::PageUp) => return self.scroll_reading(-1, true),
+            (true, KeyCode::Char('e') | KeyCode::Down) => return self.scroll_reading(1, false),
+            (true, KeyCode::Char('y') | KeyCode::Up) => return self.scroll_reading(-1, false),
+            (true, KeyCode::Char('d')) => KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
+            (true, KeyCode::Char('u')) => KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE),
+            // As Backspace: also swallowed where no item is walked (Log, Review).
+            (true, KeyCode::Char('o')) => KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
+            // No other chord is used: Ctrl+E is not e.
+            (true, _) => return Action::None,
+            _ => key,
+        };
         if self.perspective == Perspective::Document && self.document_key(key) {
             return Action::None;
         }
@@ -1007,7 +1069,11 @@ impl App {
         }
         match key.code {
             KeyCode::Char('q') => return Action::Quit,
+            KeyCode::Esc => return self.back_perspective(),
             KeyCode::Char('?') => self.mode = Mode::Help,
+            KeyCode::Char('z') => self.open_view_menu(),
+            KeyCode::Char('y') => return self.copy_focused(false),
+            KeyCode::Char('Y') => return self.copy_focused(true),
             KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => self.go_back(),
             KeyCode::Right if key.modifiers.contains(KeyModifiers::ALT) => self.go_forward(),
             KeyCode::Up
@@ -1016,6 +1082,10 @@ impl App {
             | KeyCode::Char('j')
             | KeyCode::Home
             | KeyCode::End
+            | KeyCode::Char('g')
+            | KeyCode::Char('G')
+            | KeyCode::PageUp
+            | KeyCode::PageDown
                 if !self.lists_ready() => {}
             KeyCode::Up | KeyCode::Char('k') => {
                 let (_, sel) = self.list_mut();
@@ -1028,10 +1098,19 @@ impl App {
                     *sel += 1;
                 }
             }
-            KeyCode::Home => *self.list_mut().1 = 0,
-            KeyCode::End => {
+            KeyCode::Home | KeyCode::Char('g') => *self.list_mut().1 = 0,
+            KeyCode::End | KeyCode::Char('G') => {
                 let (list, sel) = self.list_mut();
                 *sel = list.len().saturating_sub(1);
+            }
+            // Ctrl+U Ctrl+D (see above): a page of the active list.
+            KeyCode::PageUp => {
+                let (_, sel) = self.list_mut();
+                *sel = sel.saturating_sub(10);
+            }
+            KeyCode::PageDown => {
+                let (list, sel) = self.list_mut();
+                *sel = (*sel + 10).min(list.len().saturating_sub(1));
             }
             KeyCode::Tab => self.next_pane(true),
             KeyCode::BackTab => self.next_pane(false),
@@ -1049,12 +1128,6 @@ impl App {
             KeyCode::Right | KeyCode::Char('l') => self.walk(Side::Down),
             KeyCode::Enter => self.walk(self.active),
             KeyCode::Backspace => self.go_back(),
-            KeyCode::PageDown => {
-                self.scroll = self.scroll.saturating_add(10).min(self.text_max.get())
-            }
-            KeyCode::PageUp => {
-                self.scroll = self.scroll.min(self.text_max.get()).saturating_sub(10)
-            }
             KeyCode::Char('s') => {
                 self.split = match self.split {
                     Split::Horizontal => Split::Vertical,
@@ -1094,7 +1167,6 @@ impl App {
             KeyCode::Char(' ') => self.open_actions(),
             KeyCode::Char('d') => return self.open_diff(),
             KeyCode::Char('f') => self.open_filters(),
-            KeyCode::Char('o') => self.toggle_obsolete(),
             KeyCode::Char('F') => {
                 if self.filter.is_some() || self.quick.is_some() {
                     self.clear_filter();
@@ -1122,6 +1194,309 @@ impl App {
         Action::None
     }
 
+    /// After a key or a click: a perspective left other than by going back (`before`,
+    /// with `depth` perspectives to go back to then) is the one Esc returns to.
+    fn left_perspective(&mut self, before: Perspective, depth: usize) {
+        if self.perspective == before || self.back.len() < depth {
+            return;
+        }
+        // Each perspective once, where it was left last: every way back ends.
+        self.back.retain(|p| *p != before);
+        self.back.push(before);
+    }
+
+    /// Back to the perspective left last (`Esc`). The Log comes back as it was left.
+    fn back_perspective(&mut self) -> Action {
+        let Some(p) = self.back.pop() else {
+            self.status = "nothing to go back to: q quits".into();
+            return Action::None;
+        };
+        if p == Perspective::Log
+            && let Some(h) = &mut self.hist
+        {
+            self.perspective = Perspective::Log;
+            if !self.tree.visible && h.pane == super::log::Pane::Log {
+                h.pane = super::log::Pane::Diff;
+            }
+            return if h.pending() {
+                Action::Load
+            } else {
+                Action::None
+            };
+        }
+        self.set_perspective(p)
+    }
+
+    /// Scroll the reading pane, from any pane: the item text, the document, or the diff
+    /// (in the Review, the target or its diff). `page`: by pages, else by lines.
+    fn scroll_reading(&mut self, by: isize, page: bool) -> Action {
+        match self.perspective {
+            Perspective::Document => {
+                let rows = self
+                    .doc
+                    .as_ref()
+                    .map_or(10, |d| d.size.get().1.saturating_sub(2).max(1) as isize);
+                self.scroll_doc(if page { by * rows } else { by });
+            }
+            Perspective::Log => {
+                if let Some(h) = &mut self.hist {
+                    h.diff.scroll_by((if page { by * 10 } else { by }) as i32);
+                }
+            }
+            Perspective::Review => {
+                let Some(r) = &mut self.rev else {
+                    return Action::None;
+                };
+                let n = if page { by * 10 } else { by };
+                match &mut r.diff {
+                    Some(d) => d.scroll_by(n as i32),
+                    None => {
+                        let max = r.target_max.get();
+                        r.target_scroll = r
+                            .target_scroll
+                            .min(max)
+                            .saturating_add_signed(n as i16)
+                            .min(max);
+                    }
+                }
+            }
+            Perspective::Browse | Perspective::Check | Perspective::Impact => {
+                let n = if page { by * 10 } else { by };
+                let max = self.text_max.get();
+                self.scroll = self
+                    .scroll
+                    .min(max)
+                    .saturating_add_signed(n as i16)
+                    .min(max);
+            }
+        }
+        Action::None
+    }
+
+    /// Copy the focused item's key (else its id), or its id (`y`, `Y`, the actions menu).
+    fn copy_focused(&mut self, id: bool) -> Action {
+        let Some(f) = self.focus else {
+            self.status = "no item in focus".into();
+            return Action::None;
+        };
+        let s = self.ws.summary_ref(f);
+        let text = if id { s.id } else { s.key.unwrap_or(s.id) };
+        self.status = format!("copied {text} (where the terminal allows it)");
+        Action::Copy(text)
+    }
+
+    /// The diff the current perspective shows, if any.
+    fn shown_diff(&mut self) -> Option<&mut DiffView> {
+        match self.perspective {
+            Perspective::Log => self.hist.as_mut().map(|h| &mut h.diff),
+            Perspective::Review => self.rev.as_mut().and_then(|r| r.diff.as_mut()),
+            _ => None,
+        }
+    }
+
+    /// The view menu (`z`): the settings of the current perspective, each with its key
+    /// and whether it is on.
+    pub fn open_view_menu(&mut self) {
+        let setting = |key: char, label: &str, on: bool| MenuItem {
+            key,
+            label: label.into(),
+            blocked: None,
+            on: Some(on),
+        };
+        let mut items = Vec::new();
+        let left = match self.perspective {
+            Perspective::Browse => "the tree",
+            Perspective::Document => "the outline",
+            Perspective::Check => "the problems",
+            Perspective::Impact => "the changes",
+            Perspective::Review => "the list",
+            Perspective::Log => "the log",
+        };
+        items.push(setting('t', &format!("show {left}"), self.tree.visible));
+        match self.perspective {
+            Perspective::Browse => {
+                items.push(setting(
+                    'm',
+                    "tree by files (else by trace)",
+                    self.tree.mode == super::tree::TreeMode::Files,
+                ));
+            }
+            Perspective::Check => {
+                items.push(setting(
+                    'c',
+                    "coverage of each rule (else the problems)",
+                    self.check.options.coverage,
+                ));
+            }
+            Perspective::Document => {
+                let only = self.doc.as_ref().is_some_and(|d| d.items_only);
+                items.push(setting('i', "items only (hide the text around them)", only));
+            }
+            Perspective::Log => {
+                let all = self
+                    .hist
+                    .as_ref()
+                    .is_some_and(|h| h.log.subject == Subject::Project);
+                items.push(setting('a', "log of all items (else of this item)", all));
+            }
+            Perspective::Impact | Perspective::Review => {}
+        }
+        if !matches!(self.perspective, Perspective::Log | Perspective::Review) {
+            items.push(setting('o', "show obsolete items", self.tree.show_obsolete));
+        }
+        items.push(setting(
+            'v',
+            "text rendered (else as written)",
+            self.rendered,
+        ));
+        let layout = match self.perspective {
+            Perspective::Document => {
+                let below = self
+                    .doc
+                    .as_ref()
+                    .is_some_and(|d| d.below.unwrap_or(d.below_by_width.get()));
+                Some(("item below the document (else beside)", below))
+            }
+            Perspective::Log | Perspective::Review => None,
+            _ => Some((
+                "panes side by side (else stacked)",
+                self.split == Split::Vertical,
+            )),
+        };
+        if let Some((label, on)) = layout {
+            items.push(setting('s', label, on));
+        }
+        if matches!(self.perspective, Perspective::Log | Perspective::Review) {
+            // The Review without the reviewed version shows the target as it is.
+            let none = (self.perspective == Perspective::Review
+                && self.rev.as_ref().is_some_and(|r| r.diff.is_none()))
+            .then(|| "no change to compare: the target is shown as it is now".to_string());
+            let d = self.shown_diff().map(|d| {
+                (
+                    d.is_side_by_side(d.seen.get().0),
+                    d.show,
+                    d.words,
+                    d.ignore_whitespace,
+                )
+            });
+            let (side, show, words, ws) = d.unwrap_or_default();
+            for (key, label, on) in [
+                ('s', "diff side by side (else inline)", side),
+                ('f', "diff: fields", show.fields),
+                ('l', "diff: links", show.links),
+                ('x', "diff: text", show.text),
+                (
+                    'W',
+                    "diff: compare the text by words (else by lines)",
+                    words,
+                ),
+                ('w', "diff: ignore changes in whitespace", ws),
+            ] {
+                let mut item = setting(key, label, on);
+                item.blocked = none.clone();
+                items.push(item);
+            }
+        }
+        self.mode = Mode::View(ActionsMenu {
+            title: "View".into(),
+            items,
+            selected: 0,
+        });
+    }
+
+    fn view_key(&mut self, mut m: ActionsMenu, key: KeyEvent) -> Action {
+        self.status.clear();
+        let pick = match key.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('z') => return Action::None,
+            KeyCode::Up | KeyCode::Char('k') => {
+                m.selected = m.selected.saturating_sub(1);
+                None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                m.selected = (m.selected + 1).min(m.items.len().saturating_sub(1));
+                None
+            }
+            KeyCode::Enter => m.items.get(m.selected).map(|i| i.key),
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                m.items.iter().find(|i| i.key == c).map(|i| i.key)
+            }
+            _ => None,
+        };
+        let Some(c) = pick else {
+            self.mode = Mode::View(m);
+            return Action::None;
+        };
+        if let Some(why) = m
+            .items
+            .iter()
+            .find(|i| i.key == c)
+            .and_then(|i| i.blocked.clone())
+        {
+            self.status = why;
+            self.mode = Mode::View(m);
+            return Action::None;
+        }
+        self.apply_view(c)
+    }
+
+    /// Change setting `c` of the view menu.
+    fn apply_view(&mut self, c: char) -> Action {
+        match c {
+            // Keys of their own too: as those, in whatever pane is active.
+            't' | 's' | 'v' => {
+                return self.browse_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            }
+            'm' => {
+                self.tree.switch_mode(&self.ws, self.focus);
+                self.status = format!("tree by {}", self.tree.mode.label());
+            }
+            'o' => self.toggle_obsolete(),
+            'c' => self.toggle_coverage(),
+            'i' => {
+                if let Some(d) = &mut self.doc {
+                    d.items_only = !d.items_only;
+                    self.status = if d.items_only {
+                        "items only: the text around them is hidden (z i shows it)".into()
+                    } else {
+                        "the whole document (z i shows items only)".into()
+                    };
+                    d.shown = None;
+                }
+            }
+            'a' => return self.switch_log_subject(),
+            _ => {
+                let mut status = String::new();
+                let action = self
+                    .shown_diff()
+                    .and_then(|d| diff_setting(d, c, &mut status));
+                if !status.is_empty() {
+                    self.status = status;
+                }
+                return action.unwrap_or(Action::None);
+            }
+        }
+        Action::None
+    }
+
+    /// The Log of this item or of all items (`z a`).
+    fn switch_log_subject(&mut self) -> Action {
+        let Some(h) = self.hist.as_mut() else {
+            return Action::None;
+        };
+        if !h.log.switch() {
+            self.status = "no item of this project is focused: this is the log of all items".into();
+            return Action::None;
+        }
+        h.diff.item = match &h.log.subject {
+            Subject::Item(id) => Some(id.clone()),
+            Subject::Project => None,
+        };
+        h.diff.result = None;
+        h.diff.note.clear();
+        self.status = "reading history…".into();
+        Action::Load
+    }
+
     /// Open the Log perspective (`6`): the log of the focused item, or of all items
     /// in the tree's scope when no item of this project is focused. A log already open
     /// on the same item, or on all items, is shown as it was left.
@@ -1138,7 +1513,6 @@ impl App {
             }
             None => None,
         };
-        let from = self.perspective;
         if let Some(h) = &mut self.hist {
             let same = match &h.log.subject {
                 Subject::Project => true,
@@ -1147,9 +1521,6 @@ impl App {
             if same {
                 if item.is_some() {
                     h.log.item = item;
-                }
-                if from != Perspective::Log {
-                    h.from = from;
                 }
                 self.perspective = Perspective::Log;
                 self.tree.visible = true;
@@ -1185,11 +1556,7 @@ impl App {
             diff.ignore_whitespace = old.diff.ignore_whitespace;
             diff.words = old.diff.words;
         }
-        let from = match (&self.hist, self.perspective) {
-            (Some(h), Perspective::Log) => h.from,
-            (_, p) => p,
-        };
-        let mut h = History::new(subject, item, diff, from);
+        let mut h = History::new(subject, item, diff);
         h.match_rows = match_rows;
         h.explain = explain;
         if !self.tree.visible {
@@ -1297,9 +1664,9 @@ impl App {
         if r.loading {
             if let Err(e) = r.load(&mut self.ws, &self.scope_paths) {
                 self.status = e.message;
-                let from = r.from;
                 self.rev = None;
-                self.set_perspective(from);
+                let p = self.back.pop().unwrap_or(Perspective::Browse);
+                self.set_perspective(p);
                 return;
             }
             if self.status == "reading links to review…" {
@@ -1378,9 +1745,9 @@ impl App {
                 }
                 Err(e) => {
                     self.status = e.message;
-                    let from = h.from;
                     self.hist = None;
-                    self.set_perspective(from);
+                    let p = self.back.pop().unwrap_or(Perspective::Browse);
+                    self.set_perspective(p);
                     return;
                 }
             }
@@ -1432,14 +1799,23 @@ impl App {
         let page = 10;
         // Keys of every pane.
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => {
-                if h.esc_clears() && h.log.clear_mark() {
-                    h.follow();
-                    self.status = "mark removed".into();
-                    return Some(Action::Load);
+            // A mark the user set goes first; else back, as everywhere.
+            KeyCode::Esc if h.esc_clears() && h.log.clear_mark() => {
+                h.follow();
+                self.status = "mark removed".into();
+                return Some(Action::Load);
+            }
+            KeyCode::Esc => return None,
+            KeyCode::Char('m') => {
+                h.mark_given = false;
+                self.status = if h.log.toggle_mark() {
+                    "marked: move ↑↓ to compare it with another version"
+                } else {
+                    "mark removed"
                 }
-                let from = h.from;
-                return Some(self.set_perspective(from));
+                .into();
+                h.follow();
+                return Some(Action::Load);
             }
             KeyCode::Char('<') | KeyCode::Char(',') => return Some(self.move_head(1, true)),
             KeyCode::Char('>') | KeyCode::Char('.') => return Some(self.move_head(-1, true)),
@@ -1458,21 +1834,6 @@ impl App {
                 h.log
                     .move_mark(if key.code == KeyCode::Down { 1 } else { -1 });
                 h.follow();
-                return Some(Action::Load);
-            }
-            KeyCode::Char('m') => {
-                if !h.log.switch() {
-                    self.status =
-                        "no item of this project is focused: this is the log of all items".into();
-                    return Some(Action::None);
-                }
-                h.diff.item = match &h.log.subject {
-                    Subject::Item(id) => Some(id.clone()),
-                    Subject::Project => None,
-                };
-                h.diff.result = None;
-                h.diff.note.clear();
-                self.status = "reading history…".into();
                 return Some(Action::Load);
             }
             KeyCode::Tab | KeyCode::BackTab => {
@@ -1549,17 +1910,6 @@ impl App {
                     let by = last.saturating_sub(h.log.selected) as isize;
                     return Some(self.move_head(by, false));
                 }
-                KeyCode::Char(' ') => {
-                    h.mark_given = false;
-                    self.status = if h.log.toggle_mark() {
-                        "marked: move ↑↓ to compare it with another version"
-                    } else {
-                        "mark removed"
-                    }
-                    .into();
-                    h.follow();
-                    return Some(Action::Load);
-                }
                 KeyCode::Enter => h.pane = LogPane::Diff,
                 _ => {}
             },
@@ -1587,24 +1937,9 @@ impl App {
                 diff_scroll_key(&mut h.diff, key);
             }
         }
-        // Keys of browsing that act on the focused item, move it, or change the tree do
-        // nothing here: neither is shown.
-        match key.code {
-            KeyCode::Up
-            | KeyCode::Down
-            | KeyCode::Left
-            | KeyCode::Right
-            | KeyCode::Enter
-            | KeyCode::Home
-            | KeyCode::End
-            | KeyCode::PageUp
-            | KeyCode::PageDown
-            | KeyCode::Backspace
-            | KeyCode::Char(
-                'h' | 'j' | 'k' | 'g' | 'G' | ' ' | 'F' | '/' | 'a' | 'c' | 'e' | 'u' | 'o' | 'P',
-            ) => Some(Action::None),
-            _ => None,
-        }
+        // Keys of browsing that move the focus or change the tree do nothing here:
+        // neither is shown.
+        none_or_swallow(key)
     }
 
     /// Go to the item selected in the commit pane, in the Browse perspective.
@@ -1642,23 +1977,13 @@ impl App {
             self.status = NO_REVIEW.into();
             return Action::None;
         }
-        let from = self.perspective;
         self.perspective = Perspective::Review;
         // As the Log: the list stays hidden where the tree is (under 120 columns at start).
         let list = self.tree.visible;
         // The focused item's link (SW-TUI-15).
         let want = self.focused_id();
-        // Back from the Log Review opened: Esc still goes where it went before.
-        let back = from == Perspective::Log
-            && self
-                .hist
-                .as_ref()
-                .is_some_and(|h| h.from == Perspective::Review);
         match &mut self.rev {
             Some(r) => {
-                if !back {
-                    r.from = from;
-                }
                 if r.loading {
                     r.want = want;
                 } else if let Some(id) = want {
@@ -1676,7 +2001,7 @@ impl App {
                 Action::None
             }
             None => {
-                let mut r = ReviewView::new(from);
+                let mut r = ReviewView::new();
                 r.want = want;
                 if !list {
                     r.pane = super::review::Pane::Item;
@@ -1695,10 +2020,6 @@ impl App {
         let r = self.rev.as_mut()?;
         let page = 10;
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => {
-                let from = r.from;
-                return Some(self.set_perspective(from));
-            }
             KeyCode::Tab | KeyCode::BackTab => {
                 let mut order = vec![RevPane::Item, RevPane::Diff];
                 if visible {
@@ -1746,7 +2067,7 @@ impl App {
                 }
             }
             None => {
-                if let KeyCode::Char('f' | 'l' | 'x' | 's' | 'W' | 'w' | 'n' | 'p') = key.code {
+                if let KeyCode::Char('s' | 'n' | 'N') = key.code {
                     let has_vcs = self.has_vcs();
                     let r = self.rev.as_ref()?;
                     self.status = match r.no_diff_reason(has_vcs) {
@@ -1974,10 +2295,6 @@ impl App {
             // To the item's links, to fix what is missing.
             KeyCode::Enter => {
                 self.pane = Pane::Lists;
-                return true;
-            }
-            KeyCode::Char('C') => {
-                self.toggle_coverage();
                 return true;
             }
             _ => return false,
@@ -2419,7 +2736,9 @@ impl App {
 
     /// A mouse click or wheel turn, by where things were drawn last.
     pub fn handle_mouse(&mut self, ev: MouseEvent) -> Action {
+        let (before, depth) = (self.perspective, self.back.len());
         let a = self.handle_mouse_inner(ev);
+        self.left_perspective(before, depth);
         let a = self.follow(a);
         self.sync_doc();
         a
@@ -2700,23 +3019,7 @@ impl App {
             .doc
             .as_ref()
             .map_or(10, |d| d.size.get().1.saturating_sub(2).max(1) as isize);
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::PageDown => self.scroll_doc(page),
-            KeyCode::PageUp => self.scroll_doc(-page),
-            KeyCode::Down if ctrl => self.scroll_doc(1),
-            KeyCode::Up if ctrl => self.scroll_doc(-1),
-            KeyCode::Char('i') => {
-                if let Some(d) = &mut self.doc {
-                    d.items_only = !d.items_only;
-                    self.status = if d.items_only {
-                        "items only: the text around them is hidden (i shows it)".into()
-                    } else {
-                        "the whole document (i shows items only)".into()
-                    };
-                    d.shown = None;
-                }
-            }
             KeyCode::Char('s') => {
                 if let Some(d) = &mut self.doc {
                     let now = d.below.unwrap_or(d.below_by_width.get());
@@ -2725,6 +3028,9 @@ impl App {
                 }
             }
             _ if self.pane != Pane::Doc => return false,
+            // Ctrl+U Ctrl+D (as PgUp PgDn) in the document pane: a page.
+            KeyCode::PageDown => self.scroll_doc(page),
+            KeyCode::PageUp => self.scroll_doc(-page),
             KeyCode::Up | KeyCode::Char('k') | KeyCode::Down | KeyCode::Char('j') => {
                 let stops = self.doc_stops();
                 let down = matches!(key.code, KeyCode::Down | KeyCode::Char('j'));
@@ -2746,22 +3052,15 @@ impl App {
                     }
                 }
             }
-            KeyCode::Home | KeyCode::End => {
+            KeyCode::Home | KeyCode::End | KeyCode::Char('g') | KeyCode::Char('G') => {
+                let first = matches!(key.code, KeyCode::Home | KeyCode::Char('g'));
                 let stops = self.doc_stops();
-                let to = if key.code == KeyCode::Home {
-                    stops.first()
-                } else {
-                    stops.last()
-                };
+                let to = if first { stops.first() } else { stops.last() };
                 if let Some(&r) = to {
                     self.focus_only(r, false);
                 }
                 if let Some(d) = &mut self.doc {
-                    d.scroll = if key.code == KeyCode::Home {
-                        0
-                    } else {
-                        usize::MAX
-                    };
+                    d.scroll = if first { 0 } else { usize::MAX };
                 }
                 self.scroll_doc(0);
                 if let Some(d) = &mut self.doc {
@@ -2859,6 +3158,9 @@ impl App {
             }
             KeyCode::Home | KeyCode::Char('g') => self.outline_select(0, false),
             KeyCode::End | KeyCode::Char('G') => self.outline_select(n.saturating_sub(1), false),
+            // Ctrl+U Ctrl+D (as PgUp PgDn): a page.
+            KeyCode::PageUp => self.outline_select(sel.saturating_sub(10), false),
+            KeyCode::PageDown => self.outline_select((sel + 10).min(n.saturating_sub(1)), false),
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => match self.outline().get(sel) {
                 Some(OutlineRow::File { .. }) => self.outline_select(sel, true),
                 Some(OutlineRow::Item(_) | OutlineRow::Listed(_)) if key.code == KeyCode::Enter => {
@@ -3091,36 +3393,43 @@ impl App {
         let w = |b: Option<String>| blocked.clone().or(b);
         let items = vec![
             MenuItem {
+                on: None,
                 key: 's',
                 label: format!("set a field{field_list}"),
                 blocked: w(fields.is_empty().then(|| "its type has no fields".into())),
             },
             MenuItem {
+                on: None,
                 key: 'a',
                 label: "add a link".into(),
                 blocked: w(None),
             },
             MenuItem {
+                on: None,
                 key: 'x',
                 label: "remove a link".into(),
                 blocked: w(no_links),
             },
             MenuItem {
+                on: None,
                 key: 'c',
                 label: "new item downstream (child)".into(),
                 blocked: w(None),
             },
             MenuItem {
+                on: None,
                 key: 'n',
                 label: "new item after this one (sibling)".into(),
                 blocked: w(None),
             },
             MenuItem {
+                on: None,
                 key: 'o',
                 label: obsolete.into(),
                 blocked: w(None),
             },
             MenuItem {
+                on: None,
                 key: 'f',
                 label: "refer to an item it mentions".into(),
                 blocked: w(self
@@ -3129,16 +3438,19 @@ impl App {
                     .then(|| "its text mentions no item by key".to_string())),
             },
             MenuItem {
+                on: None,
                 key: 'l',
                 label: "list an item in its text (<tyr-list>)".into(),
                 blocked: w(None),
             },
             MenuItem {
+                on: None,
                 key: 'w',
                 label: "list the items a query finds (<tyr-query>)".into(),
                 blocked: w(None),
             },
             MenuItem {
+                on: None,
                 key: 't',
                 label: "add a table of the items a query finds (<tyr-table>)".into(),
                 blocked: w(None),
@@ -3156,6 +3468,7 @@ impl App {
                 counts.push(format!("{unreviewed} unreviewed"));
             }
             items.push(MenuItem {
+                on: None,
                 key: 'r',
                 label: if counts.is_empty() {
                     "review links".into()
@@ -3169,23 +3482,27 @@ impl App {
         }
         items.extend([
             MenuItem {
+                on: None,
                 key: 'u',
                 label: "open a link or go to a reference".into(),
                 blocked: (self.links().is_empty() && self.references().is_empty())
                     .then(|| "it has no links or references".to_string()),
             },
             MenuItem {
+                on: None,
                 key: 'e',
                 label: "open in your editor".into(),
                 blocked: None,
             },
             MenuItem {
+                on: None,
                 key: 'y',
                 label: format!("copy {name}"),
                 blocked: None,
             },
             MenuItem {
-                key: 'i',
+                on: None,
+                key: 'Y',
                 label: "copy its id".into(),
                 blocked: None,
             },
@@ -3242,17 +3559,8 @@ impl App {
                     return Action::Edit(it.path.clone(), it.line, it.col);
                 }
             }
-            'y' | 'i' => {
-                if let Some(f) = self.focus {
-                    let s = self.ws.summary_ref(f);
-                    let text = match c {
-                        'y' => s.key.unwrap_or(s.id),
-                        _ => s.id,
-                    };
-                    self.status = format!("copied {text} (where the terminal allows it)");
-                    return Action::Copy(text);
-                }
-            }
+            'y' => return self.copy_focused(false),
+            'Y' => return self.copy_focused(true),
             _ => {}
         }
         Action::None
@@ -3277,10 +3585,9 @@ impl App {
                 }
                 None => self.tree.toggle(ws),
             },
-            KeyCode::Char('m') => {
-                self.tree.switch_mode(ws, self.focus);
-                self.status = format!("tree by {}", self.tree.mode.label());
-            }
+            // Ctrl+U Ctrl+D (as PgUp PgDn): a page.
+            KeyCode::PageUp => self.tree.up(10),
+            KeyCode::PageDown => self.tree.down(10),
             _ => return false,
         }
         // The rest of the screen follows the tree's selection; a project row that shows
@@ -4721,6 +5028,15 @@ fn picker_key(p: &mut Picker, key: KeyEvent) {
             }
         }
         KeyCode::Up => p.selected = p.selected.saturating_sub(1),
+        // Ctrl+P Ctrl+N, as in readline and fzf: typed letters filter.
+        KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            p.selected = p.selected.saturating_sub(1)
+        }
+        KeyCode::Char('n') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if p.selected + 1 < p.filtered.len() {
+                p.selected += 1;
+            }
+        }
         KeyCode::Down => {
             if p.selected + 1 < p.filtered.len() {
                 p.selected += 1;
@@ -4744,6 +5060,13 @@ fn input_key(value: &mut String, key: KeyEvent) {
             value.pop();
         }
         KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => value.clear(),
+        // The word before the cursor, and the spaces after it.
+        KeyCode::Char('w') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            let kept = value.trim_end().len();
+            value.truncate(kept);
+            let start = value.rfind(char::is_whitespace).map_or(0, |i| i + 1);
+            value.truncate(start);
+        }
         KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => value.push(c),
         _ => {}
     }

@@ -282,7 +282,7 @@ As a reviewer of requirements, I need to see what changed in an item between two
 
 ### Everyday work within reach in the terminal UI
 
-As a requirements engineer, I need the tasks I do every day to be found in the terminal UI without reading the manual, the view of a command to open from that command with its arguments, and the screen to stay readable on a small terminal, so that I work in it instead of beside it.
+As a requirements engineer, I need the tasks I do every day to be found in the terminal UI without reading the manual, a key to do the same thing in every view and to reach tyr on every platform's terminal, the view of a command to open from that command with its arguments, and the screen to stay readable on a small terminal, so that I work in it instead of beside it.
 
 ```xml tyr
 <tyr-field name="key">STK-22</tyr-field>

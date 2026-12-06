@@ -746,7 +746,7 @@ there last stays, and its item is focused. The numbers are the same in every pro
 perspective the project cannot use leaves its number unused:
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
-  their downstream items below) or by files (`m`). The rest of the screen follows the
+  their downstream items below) or by files (`z m`). The rest of the screen follows the
   tree's selection.
 - **`2` Document:** the focused item's file read as a document: its headings and text, and
   each item marked with a bar in the margin, the fields of the document's
@@ -754,7 +754,7 @@ perspective the project cannot use leaves its number unused:
   files and the open one's headings and items; a pane beside the document (below it under
   100 columns; `s` switches) shows the selected item's fields and its upstream and
   downstream items. `↑` `↓` go from item to item, `PgUp` `PgDn` scroll a page and
-  `Ctrl+↑` `Ctrl+↓` a line, `←` `→` walk to a linked item, opening its document, and `i`
+  `Ctrl+E` `Ctrl+Y` a line, `←` `→` walk to a linked item, opening its document, and `z i`
   hides the text outside items. The items a `<tyr-list>` names or its `<tyr-query>` finds
   stand where the list is, with a dashed bar `╎` and the place each is held (a query that
   finds nothing says so), and a `<tyr-table>` is drawn as a table whose rows `↑` `↓` reach
@@ -765,9 +765,9 @@ like items; a file with only references is in the outline with their count,
   selected in the document is the focused item when you switch back.
 - **`3` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
-  `Enter` goes on to its links to fix it. `C` shows the coverage of each rule instead, as
+  `Enter` goes on to its links to fix it. `z c` shows the coverage of each rule instead, as
   `tyr coverage` does: covered/total, ✓ when every item has its link, and the items
-  without it below; `C` again shows the problems. With paths, Check and Review show only
+  without it below; `z c` again shows the problems. With paths, Check and Review show only
   what the paths hold.
 - **`4` Review** (only with `review: true` on a link type, see
   [Reviewed links](#the-model-tyr-modelyaml)): the links to review, one decision at a time.
@@ -776,7 +776,8 @@ like items; a file with only references is in the outline with their count,
   the target since the link was reviewed (with `vcs:`; else the target as it is now, with a
   note saying why). `R` marks the selected link reviewed, as `tyr review ITEM --to TARGET
   --link TYPE` does, and moves to the next one. `Enter` goes to the item, `d` opens the
-  target's log with the reviewed version marked, and the diff takes the Log's keys.
+  target's log with the reviewed version marked, and the diff takes the Log's keys. `Space`
+  opens the actions for the item, as everywhere.
 - **`5` Impact** (only with `vcs:` in the model): the items added, modified and removed since
   a version (`b` picks it from a list of commits, or lets you type one; by default the last
   commit), then the items affected downstream of them, as `tyr impact` lists them. `d` shows
@@ -785,7 +786,7 @@ like items; a file with only references is in the outline with their count,
   three panes:
 
   ```
-  ╭ Log of SYS-BRK-1 · m: all items ─╮╭ Commit ─────────────────────────────────╮
+  ╭ Log of SYS-BRK-1 · z a: all items╮╭ Commit ─────────────────────────────────╮
   │    Uncommitted changes           ││Sooner braking                           │
   │▶   2026-12-01  a1b2c3d4  Sooner… ││a1b2c3d4  ana  2026-12-01 10:15          │
   │    2026-11-28  4d5e6f70  First   ││1 item changed:                          │
@@ -796,9 +797,9 @@ like items; a file with only references is in the outline with their count,
   ╰──────────────────────────────────╯╰─────────────────────────────────────────╯
   ```
 
-  The log on the left lists the commits that changed the focused item (`m`: all items, each
+  The log on the left lists the commits that changed the focused item (`z a`: all items, each
   with how many it changed). Top right, the selected commit; below it, what that commit
-  changed. `space` marks a version (`●`): the diff then compares the marked and the
+  changed. `m` marks a version (`●`): the diff then compares the marked and the
   selected versions, the older as the old one, as you move either (`↑` `↓` the selection,
   `J` `K` or `Shift+↑` `Shift+↓` the mark). `<` `>` step to an older or newer version from
   any pane, `Tab` moves between the panes, and `t` hides the log for a wider diff. The
@@ -808,7 +809,7 @@ like items; a file with only references is in the outline with their count,
   focused item's uncommitted changes, else on its last commit. The diff compares the text
   as the item pane shows it: rendered, so a heading or a list item looks as it does there and
   a changed word is marked however the paragraph wraps. `v` switches the item pane and the
-  diff between rendered and plain text. `W` compares by words instead of lines, side by side
+  diff between rendered and plain text. `z W` compares by words instead of lines, side by side
   or inline: in plain text a paragraph only re-wrapped is unchanged, and inline shows one
   running text with the removed words struck through.
 
@@ -859,32 +860,43 @@ PlantUML diagrams, which the forges draw, are shown as their source, labelled.
 What has no terminal form is shown as written, and `v` shows the text exactly as written.
 `examples/markdown` shows each feature.
 
+One key does the same thing in every perspective, and every key reaches tyr in the usual
+terminals on Linux, macOS and Windows: arrows, `Enter`, `Esc`, `Home` `End` and the page
+keys are enough, the vim letters work too, and the few `Ctrl` keys are ones no terminal or
+window manager takes for itself.
+
 | Key | Action |
 |---|---|
 | `1` … `6` | perspective: Browse, Document, Check, Review (needs `review: true`), Impact and Log (the last two need `vcs:`) |
-| `space` | actions for the focused item |
+| `space` | actions for the focused item, in every perspective |
+| `z` | view: the settings of the perspective, each with its key and `[x]` when on (below) |
+| `Esc` | back: closes a menu, removes a mark you set in the Log, else returns to the perspective you came from |
+| `q` / `Ctrl+C` | quit |
+| `?` | help, starting with the keys of the current view; `↑` `↓` `j` `k` `g` `G` scroll it, `Esc` `q` `?` close it |
 | `↑` `↓` / `k` `j` | select in the active pane |
+| `Home` `End` / `g` `G` | first / last row, in every list, outline, document and diff |
+| `Ctrl+D` `Ctrl+U` | page down / up in the active pane |
+| `PgDn` `PgUp` | scroll the text (item text, document, diff) from any pane; `Ctrl+E` `Ctrl+Y` (or `Ctrl+↓` `Ctrl+↑`) a line |
 | `Tab` / `Shift+Tab` | next / previous pane: left pane, upstream list, downstream list |
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
 | `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links |
-| `C` | in Check: the coverage of each rule, or the problems |
-| `Home` `End` / `g` `G` | first / last row, in every list, outline and diff |
-| `Backspace` / `Alt+←` | back to the previous item; `Alt+→` forward again |
-| `/` | fuzzy search over keys, titles and text |
+| `Backspace` / `Ctrl+O` / `Alt+←` | back to the previous item; `Alt+→` forward again |
+| `/` | fuzzy search over keys, titles and text; from the Log or Review the item found opens in Browse |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
-| `e` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) |
-| `t` / `m` / `f` `F` / `o` | show or hide the tree / trace or files / filter (quick filters or a query), remove filter / show obsolete items |
-| `s` / `v` / `PgUp` `PgDn` | horizontal or vertical split / text rendered or plain / scroll the text |
-| `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`) |
-| in the Log | `space` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `m` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back, `f` `l` `x` hide fields, links, text; in the diff `space` `PgDn` a page, `s` inline or side by side, `n` `p` next and previous change, `w` ignore whitespace, `W` compare by words, `v` text rendered or plain |
-| `r` / `P` | rescan / the projects in the tree, the focused item's project selected |
+| `e` / `u` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) / open a link of the focused item in your browser, or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
+| `y` / `Y` | copy the focused item's key / its id |
+| `t` / `s` / `v` | show or hide the left pane / the layout: split horizontal or vertical, in Document the item beside or below, in a diff side by side or inline / text rendered or plain |
+| `f` `F` | filter the tree (quick filters or a query) / remove the filter |
+| `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`); in Impact the selected item, in Review the target |
+| `z o` / `z m` / `z c` / `z i` | show obsolete items / tree by trace or files / in Check: coverage of each rule or the problems / in Document: items only |
+| in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
-| `u` | open a link of the focused item in your browser, or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
-| `i` / `Ctrl+↑` `Ctrl+↓` | in Document: hide or show the text outside items / scroll a line |
-| `M` | mouse on / off |
-| `Esc` `q` | back one level; `q` quits when browsing, `Ctrl+C` anywhere |
-| `?` | help, starting with the keys of the current view; arrows scroll it, any other key closes it |
+| `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected / mouse on or off |
+
+In a list of choices (search, pickers, the base of Impact) type to filter; `↑` `↓` or
+`Ctrl+P` `Ctrl+N` select, `Enter` takes it, `Esc` cancels, `Ctrl+W` deletes a word and
+`Ctrl+U` the whole input.
 
 ## Version control
 

@@ -8,7 +8,6 @@ use std::cell::Cell;
 use tyr_core::api::Workspace;
 use tyr_core::api::review::{self, ReviewArgs, ReviewLink};
 
-use super::app::Perspective;
 use super::diff::{DiffView, Versions};
 
 /// The panes of the Review perspective.
@@ -54,14 +53,18 @@ pub struct ReviewView {
     pub target_max: Cell<u16>,
     /// The list is still to be read (see `App::load`).
     pub loading: bool,
-    /// The perspective to go back to.
-    pub from: Perspective,
     /// The item to select once the list is read: the focused item when Review was entered.
     pub want: Option<String>,
 }
 
+impl Default for ReviewView {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ReviewView {
-    pub fn new(from: Perspective) -> ReviewView {
+    pub fn new() -> ReviewView {
         ReviewView {
             links: Vec::new(),
             rows: Vec::new(),
@@ -73,7 +76,6 @@ impl ReviewView {
             target_scroll: 0,
             target_max: Cell::new(0),
             loading: true,
-            from,
             want: None,
         }
     }

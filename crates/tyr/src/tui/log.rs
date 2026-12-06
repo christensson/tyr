@@ -9,7 +9,6 @@ use tyr_core::api::Workspace;
 use tyr_core::api::history::{self, ChangedItem, LogArgs};
 use tyr_core::vcs::Commit;
 
-use super::app::Perspective;
 use super::diff::{DiffView, Versions};
 
 /// Commits read at a time.
@@ -226,8 +225,6 @@ pub struct History {
     pub pane: Pane,
     /// The selected row of the commit pane's items.
     pub item_sel: usize,
-    /// The perspective the Log was entered from, to return to.
-    pub from: Perspective,
     /// The versions of `diff` are to be matched to rows once the log is read: put the
     /// selection (and the mark) on them. Without this, they come from the selection.
     pub match_rows: bool,
@@ -244,13 +241,12 @@ pub struct History {
 impl History {
     /// The log of `subject` with `diff` beside it, comparing what the selected row
     /// changed; set `match_rows` to compare the versions `diff` has instead.
-    pub fn new(subject: Subject, item: Option<String>, diff: DiffView, from: Perspective) -> Self {
+    pub fn new(subject: Subject, item: Option<String>, diff: DiffView) -> Self {
         History {
             log: LogView::new(subject, item),
             diff,
             pane: Pane::Log,
             item_sel: 0,
-            from,
             match_rows: false,
             explain: false,
             error: None,

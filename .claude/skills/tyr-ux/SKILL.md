@@ -108,9 +108,14 @@ all of them at once, and do not count it as done until each one has it.
 - **Opened from the CLI.** A command with a view takes `--tui` (`show`, `doc`, `diff`,
   `log`; `tyr tui ITEM`) with the same arguments and defaults.
 - **Keys stay put.** Perspective numbers 1–6 are fixed; one the project cannot use leaves
-  a gap. Esc and q go back one level; q quits only from Browse. The footer shows the keys
-  that fit, most used first, ending in `? help`; the help and the README keys table list
-  every key.
+  a gap. A key means the same in every perspective (SW-TUI-33): space actions, `z` view
+  menu (settings, with `[x]`), Esc back (menu, Log mark, then the perspective left last),
+  q quit, `g` `G` first/last, Ctrl+D/U page the active pane, PgUp/PgDn scroll the reading
+  pane from any pane. A new setting goes in the `z` menu, not on a key of its own. Only
+  keys every terminal passes: no Ctrl+Tab, Ctrl+PgUp/PgDn, Ctrl+Shift, nor a Ctrl+arrow
+  without another key; avoid `[ ] { } \ @` (AltGr on Nordic layouts). The footer shows
+  the keys that fit, most used first, ending in `? help`; the help and the README keys
+  table list every key.
 - **One focus.** All perspectives share the focused item; entering a list perspective
   selects its row; the highlighted row and the item shown always agree.
 - **Opt-in means absent.** Without `review: true` or `vcs`, the tab, keys and words are

@@ -451,10 +451,10 @@ fn item_lines(
 const ONLY_MARKDOWN: &str =
     "only the Markdown changed, not what it shows: press v for the plain text";
 /// When only line breaks or blanks changed and the text is compared by words.
-const ONLY_SPACING: &str = "only line breaks or spacing changed: press W to compare by lines";
+const ONLY_SPACING: &str = "only line breaks or spacing changed: press z W to compare by lines";
 /// When the text is rendered and compared by words, and neither shows a change.
 const ONLY_WRITING: &str =
-    "only the Markdown or line breaks changed: press v for the plain text, W to compare by lines";
+    "only the Markdown or line breaks changed: press v for the plain text, z W to compare by lines";
 
 /// The text compared as rendered, or by words, or both: in styled lines, each wrapped to
 /// its column after comparing.

@@ -448,7 +448,7 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
         if *n > 0 {
             out.lines.push(Line::styled(
                 format!(
-                    "{}{n} obsolete item{} hidden (o)",
+                    "{}{n} obsolete item{} hidden (z o)",
                     " ".repeat(gutter),
                     if *n == 1 { "" } else { "s" }
                 ),
