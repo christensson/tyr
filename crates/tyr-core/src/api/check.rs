@@ -17,8 +17,9 @@ pub struct CheckArgs {
     #[serde(skip)]
     #[schemars(skip)]
     pub fix: bool,
-    /// Also apply the wording rules: every item has a title, and items whose type lists
-    /// `required_words` in the model contain one of those words.
+    /// Also apply the wording rules: every item has a title, and the item types' rules in
+    /// the model hold (`required_words`, `forbidden_words`, `required_paragraphs`,
+    /// `one_requirement`).
     #[serde(default)]
     pub strict: bool,
     /// Only report diagnostics in these files or directories (or matching these globs),

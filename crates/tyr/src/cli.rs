@@ -496,8 +496,11 @@ pub struct CheckCli {
     /// then check (the `assign_ids` operation, `tyr_assign_ids` over MCP).
     #[arg(long)]
     pub fix: bool,
-    /// Also check wording: every item has a title, and items whose type sets
-    /// `required_words` in the model (e.g. shall, should, must) use one of them.
+    /// Also check wording: every item has a title, and the item types' wording rules in
+    /// the model hold: one of `required_words` (e.g. shall), none of `forbidden_words`, a
+    /// paragraph starting with each of `required_paragraphs` (e.g. Acceptance:), and with
+    /// `one_requirement` one sentence holding a required word. Text in alerts
+    /// (> [!NOTE]) and code does not count.
     #[arg(long)]
     pub strict: bool,
     /// Fail when an external project is not available, instead of warning that links

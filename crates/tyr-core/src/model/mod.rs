@@ -501,6 +501,13 @@ pub struct ItemType {
     /// Words of which `tyr check --strict` requires one in the item's text (lower case),
     /// such as `shall`, `should`, `must`. Empty: no requirement.
     pub required_words: Vec<String>,
+    /// Words and phrases `tyr check --strict` refuses in the text, as the model writes them
+    /// (compared word by word, in any case).
+    pub forbidden_words: Vec<String>,
+    /// Starts of which `tyr check --strict` requires each to start a paragraph or list item.
+    pub required_paragraphs: Vec<String>,
+    /// `tyr check --strict` refuses more than one sentence holding a required word.
+    pub one_requirement: bool,
 }
 
 impl ItemType {
@@ -1177,6 +1184,49 @@ vcs: svn
         assert!(e.to_string().contains("give at least one word"), "{e}");
         let e = load("items:\n  - name: a\n    required_words: [shall not]\n").unwrap_err();
         assert!(e.to_string().contains("not a single word"), "{e}");
+    }
+
+    /// <tyr-item id="9c101e15-2688-4bbb-ac05-bbbf35519984" type="unittest">
+    /// The wording rules load, forbidden phrases kept as written, and the model refuses empty
+    /// lists, an entry without a word,
+    /// and `one_requirement` without `required_words`; the starter lists forbidden words.
+    /// <tyr-link type="verifies" target="693c78c2-335f-498c-b2c8-ce229464651c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn wording_rules_load() {
+        let m = load(STARTER_MODEL).unwrap();
+        assert!(
+            m.item_type("sys_req")
+                .unwrap()
+                .forbidden_words
+                .contains(&"easily".into())
+        );
+        let m = load(concat!(
+            "items:\n  - name: a\n    required_words: [shall]\n",
+            "    forbidden_words: [Easily, \"as  appropriate\", user-friendly]\n",
+            "    required_paragraphs: [\" Acceptance: \"]\n    one_requirement: true\n",
+        ))
+        .unwrap();
+        let a = m.item_type("a").unwrap();
+        assert_eq!(
+            a.forbidden_words,
+            ["Easily", "as  appropriate", "user-friendly"]
+        );
+        assert_eq!(a.required_paragraphs, ["Acceptance:"]);
+        assert!(a.one_requirement);
+        for (yaml, says) in [
+            ("forbidden_words: []", "give at least one word"),
+            ("forbidden_words: [\"...\"]", "has no word in it"),
+            ("required_paragraphs: []", "give at least one start"),
+            ("required_paragraphs: [\" \"]", "is not the start of a line"),
+            (
+                "one_requirement: true",
+                "one_requirement needs required_words",
+            ),
+        ] {
+            let e = load(&format!("items:\n  - name: a\n    {yaml}\n")).unwrap_err();
+            assert!(e.to_string().contains(says), "{yaml}: {e}");
+        }
     }
 
     /// <tyr-item id="dff09428-2880-4a3f-97f8-db6be96bbef8" type="unittest">

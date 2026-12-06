@@ -969,6 +969,87 @@ fn check_strict_wording() {
     );
 }
 
+/// <tyr-item id="210b325a-a0b6-4469-bc78-627dfda20936" type="integrationtest">
+/// `check --strict` applies an item type's wording rules: a forbidden phrase, a missing
+/// `Acceptance:` paragraph and two sentences with a required word are errors naming what
+/// was found and what to do; text in an alert or a table and the "shall" of the acceptance
+/// paragraph and its list do not count, and without `--strict` the rules do not run.
+/// <tyr-link type="verifies" target="693c78c2-335f-498c-b2c8-ce229464651c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn check_wording_rules() {
+    let d = example();
+    let model = path(d.path(), "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap().replace(
+        "    template: templates/sw_req.md.j2\n",
+        concat!(
+            "    template: templates/sw_req.md.j2\n    required_words: [shall]\n",
+            "    forbidden_words: [quickly, as appropriate]\n",
+            "    required_paragraphs: [\"Acceptance:\"]\n    one_requirement: true\n",
+        ),
+    );
+    std::fs::write(&model, m).unwrap();
+    let f = path(d.path(), "requirements/software/brake-sw.md");
+    let t = std::fs::read_to_string(&f).unwrap().replacen(
+        "within 10 ms[^budget].\n",
+        concat!(
+            "within 10 ms[^budget].\n\n**Acceptance**:\n\n- the bench test shall pass;\n",
+            "- the vehicle test shall pass.\n\n| Test | It shall |\n|---|---|\n\n",
+            "> [!NOTE]\n> It shall react quickly. It shall log.\n",
+        ),
+        1,
+    );
+    std::fs::write(&f, t).unwrap();
+    let codes = |d: &std::path::Path| -> Vec<(String, String)> {
+        let r = tyr(d, &["check", "--strict", "--format", "json"]);
+        r.json()["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["code"] != "suspect-link")
+            .map(|d| {
+                let item = d["item"].as_str().unwrap().to_string();
+                (d["code"].as_str().unwrap().to_string(), item)
+            })
+            .collect()
+    };
+    // SW-BRK-1 passes (its "shall" in the note and acceptance do not count); SW-BRK-2 lacks
+    // the paragraph.
+    assert_eq!(
+        codes(d.path()),
+        [("missing-paragraph".to_string(), "SW-BRK-2".to_string())]
+    );
+    assert_eq!(tyr(d.path(), &["check"]).code, 0);
+
+    let t = std::fs::read_to_string(&f).unwrap().replacen(
+        "within 10 ms[^budget].\n",
+        "within 10 ms[^budget]. As appropriate, it shall also log.\n",
+        1,
+    );
+    std::fs::write(&f, t).unwrap();
+    let text = tyr(d.path(), &["check", "--strict"]).stdout;
+    assert!(
+        text.contains(
+            "error[forbidden-word]: SW-BRK-1: the text uses \"as appropriate\" (forbidden_words of sw_req)"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(concat!(
+            "error[several-requirements]: SW-BRK-1: 2 sentences hold one of the words shall ",
+            "(one_requirement of sw_req): \"When the pedal sensor reports a…\", ",
+            "\"As appropriate, it shall also log.\"; split the item, one requirement each"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "SW-BRK-2: no paragraph starts with \"Acceptance:\" (required_paragraphs of sw_req): add one starting so"
+        ),
+        "{text}"
+    );
+}
+
 /// <tyr-item id="fcbfb35d-6770-4c09-ad3a-4d2b71e2d494" type="integrationtest">
 /// From a subdirectory, PATHs limit list, info, coverage and check to files and directories there
 /// (globs too), while links to items elsewhere still count; the query is `-q`, and a

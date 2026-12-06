@@ -570,6 +570,61 @@ impl Model {
                         })
                         .collect::<Result<Vec<_>>>()?,
                 };
+                let forbidden_words = match &it.forbidden_words {
+                    None => Vec::new(),
+                    Some(w) if w.is_empty() => bail!(
+                        Model,
+                        "items '{}': forbidden_words: give at least one word, or leave it out",
+                        it.name
+                    ),
+                    Some(w) => w
+                        .iter()
+                        .map(|w| {
+                            // The check compares words: `user-friendly` is `user friendly`,
+                            // `e.g.` is `e g`; an entry needs one.
+                            let w = w.trim();
+                            if w.chars().any(char::is_alphanumeric) && !w.contains('\n') {
+                                Ok(w.to_string())
+                            } else {
+                                Err(err!(
+                                    Model,
+                                    "items '{}': forbidden_words: '{w}' has no word in it",
+                                    it.name
+                                ))
+                            }
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                };
+                let required_paragraphs = match &it.required_paragraphs {
+                    None => Vec::new(),
+                    Some(p) if p.is_empty() => bail!(
+                        Model,
+                        "items '{}': required_paragraphs: give at least one start, or leave it out",
+                        it.name
+                    ),
+                    Some(p) => p
+                        .iter()
+                        .map(|p| {
+                            let t = p.trim();
+                            if t.is_empty() || t.contains('\n') {
+                                Err(err!(
+                                    Model,
+                                    "items '{}': required_paragraphs: '{p}' is not the start of a line",
+                                    it.name
+                                ))
+                            } else {
+                                Ok(t.to_string())
+                            }
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                };
+                if it.one_requirement && required_words.is_empty() {
+                    bail!(
+                        Model,
+                        "items '{}': one_requirement needs required_words, the words that make a sentence a requirement",
+                        it.name
+                    );
+                }
                 items.push(ItemType {
                     name: it.name,
                     files: item_files,
@@ -579,6 +634,9 @@ impl Model {
                     fields,
                     title,
                     required_words,
+                    forbidden_words,
+                    required_paragraphs,
+                    one_requirement: it.one_requirement,
                 });
                 Ok(())
             })();

@@ -73,6 +73,11 @@ One MCP server serves a project and the projects it links into: tools take `proj
 - One need per item, stated as a testable "shall" sentence, with an acceptance criterion
   (a number and how it is measured) and a rationale. Both go in the item's text, as
   their own sentences or paragraphs, unless the model has a field for them.
+- The model can hold these rules per item type, checked by `tyr_check {strict: true}`:
+  `required_words: [shall]`, `forbidden_words: [easily, quickly, as appropriate]`,
+  `required_paragraphs: ["Acceptance:"]` (a paragraph or list item starting so) and
+  `one_requirement: true` (one sentence with a required word; the required paragraphs,
+  and a list right after one ending in `:`, left out).
 - `line_width` (model-wide, or per file type) wraps the opening tags' attributes and
   fits tables in source comments; tyr never rewraps your prose.
 - Name the source: a stakeholder, a clause, an interview. Mark what you could not confirm

@@ -143,6 +143,20 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 ```
 
 ```xml tyr
+<tyr-item id="693c78c2-335f-498c-b2c8-ce229464651c" type="sw-req" status="implemented">
+```
+
+### Wording rules per item type
+
+`tyr check --strict` shall also apply, per item type, the wording rules the model sets, as errors, reading only the text's prose (not alerts, code, HTML comments or a blockquote's `>`): `forbidden_words`, words or phrases the text, its headings, tables and footnotes included, must not contain as whole words in any case (`forbidden-word`, naming each as the model writes it); `required_paragraphs`, starts of which each must begin a paragraph or list item, in any case and whatever the emphasis (`missing-paragraph`, naming the missing ones and saying to add one); and `one_requirement: true`, at most one sentence of the paragraphs and list items holding one of `required_words` (`several-requirements`, naming the sentences' first words and saying to split the item). For `one_requirement`, the paragraphs `required_paragraphs` asks for, and the list right after one that ends with a colon, shall not count, and a sentence shall not end after an abbreviation such as `e.g.`. The model shall refuse an empty list, an entry without a word, and `one_requirement` without `required_words`. The starter model shall list a few `forbidden_words`.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-19</tyr-field>
+<tyr-link type="refines" target="c3e1e257-7392-40df-9d7b-b79eeb3b70c8"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="88b5b780-e7e1-4b82-87aa-5d69ef1bee14" type="sw-req" status="implemented">
 ```
 

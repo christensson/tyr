@@ -279,6 +279,17 @@ pub(super) struct RawItem {
     pub(super) title: Option<RawTitle>,
     /// `tyr check --strict`: the text must contain one of these words.
     pub(super) required_words: Option<Vec<String>>,
+    /// `tyr check --strict`: the text must not contain these words or phrases (whole
+    /// words, any case), such as `easily`, `as appropriate`.
+    pub(super) forbidden_words: Option<Vec<String>>,
+    /// `tyr check --strict`: for each entry, a paragraph or list item of the text must start
+    /// with it (any case), such as `Acceptance:`.
+    pub(super) required_paragraphs: Option<Vec<String>>,
+    /// `tyr check --strict`: at most one sentence of the text may hold one of
+    /// `required_words` (which it needs); sentences in the paragraphs `required_paragraphs`
+    /// asks for do not count.
+    #[serde(default)]
+    pub(super) one_requirement: bool,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

@@ -109,6 +109,9 @@ codes! {
     StaleQuery = "stale-query": "A <tyr-query>'s text is no longer the items its query finds (an item was added, changed or removed); `tyr check --fix` rewrites it. With `write_results: false` (in the model or for its file type), its text is to be empty.",
     // Wording (only with `tyr check --strict`)
     MissingRequiredWord = "missing-required-word": "With --strict: the item's text contains none of the words its type lists in `required_words` (such as shall, should, must).",
+    ForbiddenWord = "forbidden-word": "With --strict: the item's text contains a word or phrase its type lists in `forbidden_words` (such as easily, as appropriate).",
+    MissingParagraph = "missing-paragraph": "With --strict: no paragraph or list item of the item's text starts with an entry of its type's `required_paragraphs` (such as `Acceptance:`).",
+    SeveralRequirements = "several-requirements": "With --strict, for an item type with `one_requirement: true`: more than one sentence of the item's text holds one of its `required_words`, outside the paragraphs `required_paragraphs` asks for; split the item.",
     MissingTitle = "missing-title": "With --strict: the item has no title (its text is empty, or the model's title source finds nothing).",
     Placeholder = "placeholder": "The item's title or text is still the placeholder of the template `create` writes (`TODO: title`, `TODO: describe the …`). A warning; an error with --strict.",
 }

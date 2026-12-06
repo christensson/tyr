@@ -289,7 +289,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "check",
             title: "Check",
-            description: "Validate every item against the model. Returns diagnostics (file, line, code, message) and counts. With strict, also require a title on every item and, for item types with required_words in the model, one of those words in the text. With summary, counts per code and severity with three examples each, instead of every diagnostic. With suspect links, hint names the items to trace further down.",
+            description: "Validate every item against the model. Returns diagnostics (file, line, code, message) and counts. With strict, also require a title on every item and apply the item types' wording rules in the model (required_words, forbidden_words, required_paragraphs, one_requirement). With summary, counts per code and severity with three examples each, instead of every diagnostic. With suspect links, hint names the items to trace further down.",
             kind: Kind::Read,
             args_schema: schema::<CheckArgs>,
             result_schema: schema::<CheckResult>,

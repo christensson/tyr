@@ -191,7 +191,7 @@ As a team member with a large repository, I need to see how long the tool takes 
 
 ### Requirements worded as obligations
 
-As a quality engineer, I need the tool to flag requirements that are not worded as obligations (no shall, should or must, or no title), with the words configurable per item type, and the obligation stated in the requirement's own text, not only in a note or warning beside it, so that vague statements are found before review and the check can gate CI.
+As a quality engineer, I need the tool to flag requirements that are not worded as obligations (no shall, should or must, or no title), with the obligation stated in the requirement's own text, not only in a note or warning beside it, and to flag what our phrasing rules forbid, such as vague words, a missing acceptance criterion or two needs in one item, with the words and rules configurable per item type, so that vague statements are found before review and the check can gate CI.
 
 ```xml tyr
 <tyr-field name="key">STK-15</tyr-field>

@@ -73,6 +73,9 @@ items:
     # paths: [requirements/system/**]      # optional: where this item type may live
     # template: templates/sys_req.md.j2    # optional: MiniJinja template for `tyr create`
     required_words: [shall, should, must]  # `tyr check --strict` wants one in the text
+    forbidden_words: [easily, quickly, user-friendly, as appropriate, etc]  # and none of these
+    # required_paragraphs: ["Acceptance:"]  # a paragraph starting so: the acceptance criterion
+    # one_requirement: true                 # one sentence with a required word: one need per item
     fields:
       - name: key
         type: req_key
