@@ -132,6 +132,18 @@ pub struct LinkFix {
     pub text: Option<String>,
 }
 
+/// Whether the model allows link `l` of item `it` to item `r` (true when it does not know
+/// the link type or one of the item types: that is reported on its own).
+pub(crate) fn allowed(w: &World, it: &crate::scan::Item, l: &Link, r: ItemRef) -> bool {
+    let model = &w.own().project.model;
+    let to = w.type_name(r, 0);
+    let known = model.item_type(&it.item_type).is_some()
+        && (r.project != 0 || model.item_type(&to).is_some());
+    !known
+        || !model.has_link(&l.link_type)
+        || model.link_rule(&l.link_type, &it.item_type, &to).is_some()
+}
+
 /// The links of the opened project to fix, by file: those written by key, and with
 /// `link_text: true` those whose text is not their target's key.
 pub fn fixes(w: &World) -> BTreeMap<String, Vec<LinkFix>> {
@@ -145,6 +157,9 @@ pub fn fixes(w: &World) -> BTreeMap<String, Vec<LinkFix>> {
             let (found, target) = match by_id(w, 0, l) {
                 Some(r) => (Some(r), None),
                 None => match by_key(w, 0, l) {
+                    // A link the model does not allow is left as written: `check` reports
+                    // it as `link-not-allowed`.
+                    Some(r) if !allowed(w, it, l, r) => (None, None),
                     Some(r) => {
                         let id = w.item(r).id.clone();
                         let project = (r.project != 0 && l.project.is_none())

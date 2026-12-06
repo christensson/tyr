@@ -101,7 +101,7 @@ impl DiffText<'_> {
                         r.base.label, r.head.label
                     );
                     for n in &r.notes {
-                        out.push_str(&format!("{}\n", s.warn(n)));
+                        out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
                     }
                     out
                 }
@@ -120,7 +120,7 @@ impl DiffText<'_> {
             out.push('\n');
         }
         for n in &r.notes {
-            out.push_str(&format!("{}\n", s.warn(n)));
+            out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
         }
         out
     }
@@ -169,7 +169,7 @@ impl DiffText<'_> {
             ));
         }
         for n in &start.notes {
-            out.push_str(&format!("{}\n", s.warn(n)));
+            out.push_str(&format!("{}\n", s.warn(&s.cmd(n))));
         }
         if !start.working_tree_diffs.is_empty() || !start.working_tree_model.is_empty() {
             out.push_str(&format!("\n{}\n", rule(None, rule_width, s)));

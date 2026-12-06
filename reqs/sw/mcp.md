@@ -62,7 +62,7 @@ The MCP server shall not return a read tool's result larger than 40 kB: it shall
 
 ### Messages an assistant can act on
 
-Over MCP, a hint that names a command (`tyr check --fix`, `tyr review X --to Y`) shall name the tool and its arguments instead; every diagnostic of `check` shall name the item it is in by key or short id; `create` shall refuse an item without a place rather than only render it, and shall report what `check --strict` finds in each new item.
+Over MCP, a hint that names a command (`tyr check --fix`, `tyr review X --to Y`) shall name the tool and its arguments instead, in tyr's own messages only: the project's text (item text, fields, titles, document prose, the model as written) shall be given as written; every diagnostic of `check` shall name the item it is in by key or short id; `create` shall refuse an item without a place rather than only render it, and shall report what `check --strict` finds in each new item.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-5</tyr-field>

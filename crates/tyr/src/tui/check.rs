@@ -207,7 +207,7 @@ impl Check {
             return e.clone();
         }
         let narrowed = !self.options.rules.is_empty() || !self.options.types.is_empty();
-        let plain = crate::render::Styles { color: false };
+        let plain = crate::render::Styles::PLAIN;
         crate::render::coverage_verdict(&plain, &self.coverage, narrowed)
             .trim_end()
             .to_string()

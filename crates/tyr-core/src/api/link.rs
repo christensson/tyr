@@ -20,7 +20,7 @@ pub struct LinkArgs {
     /// Write the link without its target's fingerprint, as needing a review: `check` warns
     /// `unreviewed-link` until `tyr review` confirms it. For a link brought in from another
     /// tool where it needed a review. No effect for a link type without `review: true`, nor on
-    /// a link that exists already.
+    /// a link that exists already. A link to an obsolete item gets no fingerprint either way.
     #[serde(default)]
     pub unreviewed: bool,
     /// The hash of the item `from` as last read (`show`, `list` with `full`): the write is refused
@@ -211,8 +211,12 @@ pub fn link(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
         .links
         .iter()
         .any(|l| l.link_type == lt && l.target == to.id && l.project == to.project);
-    let born_reviewed = !exists && model.reviewed_type(&lt) && !args.unreviewed;
-    let born_unreviewed = !exists && model.reviewed_type(&lt) && args.unreviewed;
+    // A link to an obsolete item is not reviewed, as `tyr review` does not review one: it
+    // gets no fingerprint, and `check` warns `link-to-obsolete` instead.
+    let obsolete = ws.snapshot().world().item(to.item).obsolete;
+    let reviewed_type = model.reviewed_type(&lt) && !obsolete;
+    let born_reviewed = !exists && reviewed_type && !args.unreviewed;
+    let born_unreviewed = !exists && reviewed_type && args.unreviewed;
     let mut ids = vec![from.id.as_str()];
     if to.project.is_none() {
         ids.push(to.id.as_str());
