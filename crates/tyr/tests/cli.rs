@@ -3213,6 +3213,76 @@ fn list_answers_sized_to_the_question() {
     assert_eq!(r.code, 2);
 }
 
+/// <tyr-item id="4f2b9c71-0d3e-4a86-b5c2-7e1f9a3d6b58" type="integrationtest">
+/// `list --offset` skips matches before `--limit` and says how many matched; `--search`
+/// keeps the items, or documents, whose title or key holds every word in any case, with
+/// the other filters.
+/// <tyr-link type="verifies" target="dedc7ed9-94a7-48dd-b650-da1a4b98e3d6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn list_pages_and_words() {
+    let d = example();
+    let p = d.path();
+    let keys = |args: &[&str]| -> Vec<String> {
+        let mut a = vec!["list", "--select", "key", "--format", "json"];
+        a.extend_from_slice(args);
+        let j = tyr(p, &a).json();
+        (j["rows"].as_array().unwrap().iter())
+            .map(|r| r[0].as_str().unwrap().to_string())
+            .collect()
+    };
+    let all = keys(&[]);
+    assert_eq!(keys(&["--offset", "2", "--limit", "3"]), all[2..5]);
+    assert_eq!(keys(&["--offset", "99"]), Vec::<String>::new());
+    let j = tyr(p, &["list", "--offset", "1", "--format", "json"]).json();
+    assert_eq!(j["count"], all.len(), "{j}");
+    assert_eq!(keys(&["--search", "PEDAL brake"]), ["SYS-BRK-1"]);
+    assert_eq!(keys(&["-s", "sw-brk-1"]), ["SW-BRK-1"]);
+    assert!(keys(&["-s", "brake", "-t", "sys_req"]).len() < keys(&["-s", "brake"]).len());
+    assert_eq!(keys(&["-s", "no such words"]), Vec::<String>::new());
+    let r = tyr(
+        p,
+        &["list", "-t", "tyr-doc", "-s", "overview", "--select", "key"],
+    );
+    assert_eq!(r.stdout, "requirements/overview.md\n");
+}
+
+/// <tyr-item id="b83e5d14-7c2a-4f90-9e61-3d5a8c0b2f47" type="integrationtest">
+/// `list --select laid` gives each item's values where its own document's layout places
+/// them, as `doc` does.
+/// <tyr-link type="verifies" target="f15b22e5-419f-4aaf-8e40-4f37e4f2a658"></tyr-link>
+/// </tyr-item>
+#[test]
+fn list_gives_laid_values() {
+    let d = example();
+    let p = d.path();
+    let j = tyr(
+        p,
+        &[
+            "list", "-s", "SW-BRK-2", "--select", "key,laid", "--format", "json",
+        ],
+    )
+    .json();
+    let laid = &j["rows"][0][1];
+    assert_eq!(laid["left"][0]["value"], "SW-BRK-2", "{j}");
+    let doc = tyr(
+        p,
+        &[
+            "doc",
+            "requirements/software/brake-sw.md",
+            "--item-text",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    let placed = (doc["parts"].as_array().into_iter().flatten())
+        .find(|part| part["item"]["item"] == "SW-BRK-2")
+        .map(|part| part["item"]["placed"].clone())
+        .unwrap();
+    assert_eq!(&placed, laid, "{doc}");
+}
+
 /// <tyr-item id="a8d37d91-f25b-464f-81dd-4d589aefe189" type="integrationtest">
 /// A url field in the brake example: shown as title <url> by show, with title and address
 /// in JSON, reached by a query, checked by set; --no-mouse is accepted and tyr config

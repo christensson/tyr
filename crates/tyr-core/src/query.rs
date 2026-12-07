@@ -85,6 +85,62 @@ pub const FUNCTIONS: [&str; 5] = [
     "linked_from",
 ];
 
+/// How a search box reads what was typed: nothing, words for titles and keys
+/// (`list`'s `search`), or a CEL query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryMode {
+    Empty,
+    Text,
+    Cel,
+}
+
+/// Whether `text` is meant as a query or as words: a query has an operator (`==`, `!=`,
+/// `<=`, `>=`, `<`, `>` between spaces, `&&`, `||`, `in [`), a quote, a call (`size(`,
+/// `title.contains(`) or is a negated name (`!obsolete`), or is `obsolete`. Words with
+/// brackets or a dash (`Brake (front)`, `STK-5`) stay words. The search boxes of both UIs
+/// decide by this.
+pub fn classify(text: &str) -> QueryMode {
+    let t = text.trim();
+    if t.is_empty() {
+        return QueryMode::Empty;
+    }
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let operator = [
+        "==", "!=", "<=", ">=", "&&", "||", "\"", "'", " < ", " > ", " in [",
+    ]
+    .iter()
+    .any(|o| t.contains(o));
+    // A call: a name right before `(`, which words seldom have (`size(x)`, `a.b(`).
+    let chars: Vec<char> = t.chars().collect();
+    let call = chars
+        .windows(2)
+        .any(|w| ident(w[0]) && w[1] == '(' && !w[0].is_ascii_digit());
+    let negated = t.strip_prefix('!').is_some_and(|r| {
+        let r = r.trim_start();
+        !r.is_empty() && r.chars().all(|c| ident(c) || c == '.')
+    });
+    if operator || call || negated || t == "obsolete" {
+        QueryMode::Cel
+    } else {
+        QueryMode::Text
+    }
+}
+
+/// The words of a search, lower-cased.
+pub fn search_words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_lowercase).collect()
+}
+
+/// Whether every one of `words` (from [`search_words`]) occurs in the title or the key, in
+/// any case: what `list`'s `search` and the search views match.
+pub fn words_match(words: &[String], key: Option<&str>, title: &str) -> bool {
+    let title = title.to_lowercase();
+    let key = key.map(str::to_lowercase).unwrap_or_default();
+    words
+        .iter()
+        .all(|w| title.contains(w.as_str()) || key.contains(w.as_str()))
+}
+
 impl Query {
     pub fn compile(source: &str) -> Result<Query> {
         let env = Arc::new(Env::stdlib());
@@ -794,6 +850,45 @@ mod tests {
         let m = Model::discover(d.path()).unwrap();
         let p = Project::scan(m);
         (d, p)
+    }
+
+    /// <tyr-item id="8e3f1c52-6a7d-4b09-b1e4-9c2d5a7f3e10" type="unittest">
+    /// What is typed in a search box is read as words unless it has an operator, a quote,
+    /// a call or a negation, or is `obsolete`; words match title or key in any case, every
+    /// word.
+    /// <tyr-link type="verifies" target="a5e954e1-4558-4af6-8578-3abbad9956e8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn words_or_query() {
+        use QueryMode::*;
+        for (text, mode) in [
+            ("", Empty),
+            ("   ", Empty),
+            ("brake pressure", Text),
+            ("STK-5", Text),
+            ("Brake (front)", Text),
+            ("v1.2 release", Text),
+            ("lights in the cabin", Text),
+            ("type == \"sw-req\"", Cel),
+            ("asil != 'A'", Cel),
+            ("prio >= 2", Cel),
+            ("prio > 2", Cel),
+            ("asil in [\"C\", \"D\"]", Cel),
+            ("title.contains(\"x\")", Cel),
+            ("size(tags) == 0", Cel),
+            ("reaches(\"SYS-1\")", Cel),
+            ("obsolete", Cel),
+            ("!obsolete", Cel),
+            ("a && b", Cel),
+        ] {
+            assert_eq!(classify(text), mode, "{text:?}");
+        }
+        let w = search_words("Brake  LAT");
+        assert_eq!(w, ["brake", "lat"]);
+        assert!(words_match(&w, Some("R-1"), "Brake latency"));
+        assert!(!words_match(&w, Some("R-1"), "Brake system"));
+        assert!(words_match(&search_words("r-1"), Some("R-1"), "x"));
+        assert!(words_match(&[], None, "anything"));
     }
 
     fn run(p: &Project, q: &str) -> Result<Vec<String>> {

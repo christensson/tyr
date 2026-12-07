@@ -52,7 +52,8 @@ pub struct ListArgs {
     /// (the fingerprint `set` takes as `expected`), `links` (outgoing, as `type KEY`),
     /// `link_ids` (outgoing, as `type ID`: the target's whole id, `PROJECT:ID` in another
     /// project), `linked_from` (incoming, as `KEY type`: the item that links here and how,
-    /// from other projects too), or field names. Far smaller than `full` when only some
+    /// from other projects too), `laid` (the values its document's layout places, as `doc`
+    /// gives them), or field names. Far smaller than `full` when only some
     /// fields are needed.
     #[serde(default)]
     pub select: Vec<String>,
@@ -66,6 +67,14 @@ pub struct ListArgs {
     /// Give at most this many items (or rows); `count` then says how many matched.
     #[serde(default)]
     pub limit: Option<usize>,
+    /// Skip this many matching items first (with `limit`, a page); `count` then says how
+    /// many matched.
+    #[serde(default)]
+    pub offset: Option<usize>,
+    /// Only items whose title or key holds every one of these words, in any case: e.g.
+    /// `brake pedal` or `STK-5`.
+    #[serde(default)]
+    pub search: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -79,7 +88,8 @@ pub struct ListResult {
     /// for a field the item lacks, `[]` for a multiple one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<Vec<serde_json::Value>>>,
-    /// How many items match: with `count` or `group_by`, and when `limit` cut the list.
+    /// How many items match: with `count` or `group_by`, and when `limit` or `offset` cut
+    /// the list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<usize>,
     /// With `group_by`: each combination of values that occurs, with its count, by count.
@@ -113,7 +123,7 @@ fn reference(s: ItemSummary) -> String {
 }
 
 /// The properties `select` may name besides fields.
-pub const SELECTABLE: [&str; 14] = [
+pub const SELECTABLE: [&str; 15] = [
     "key",
     "id",
     "short_id",
@@ -128,6 +138,7 @@ pub const SELECTABLE: [&str; 14] = [
     "links",
     "link_ids",
     "linked_from",
+    "laid",
 ];
 
 /// The properties a `<tyr-table>` may show besides fields: those of [`SELECTABLE`] a
@@ -342,6 +353,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     let scope = Scope::resolve(ws, &args.paths)?;
     let query = args.query.as_deref().filter(|q| !q.trim().is_empty());
     let with_obsolete = args.obsolete || query.is_some_and(mentions_obsolete);
+    let words = crate::query::search_words(args.search.as_deref().unwrap_or_default());
     let at = |i: usize| ItemRef {
         project: k,
         item: i,
@@ -354,6 +366,12 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                 && (args.types.is_empty() || args.types.contains(&it.item_type))
                 && fields_match(&it.fields, &fields)
                 && linked.is_none_or(|l| w.edges(at(i)).iter().any(|e| e.other == l))
+                && (words.is_empty()
+                    || crate::query::words_match(
+                        &words,
+                        crate::graph::item_key(p, it).as_deref(),
+                        &it.title,
+                    ))
         })
         .collect();
     if let Some(q) = query {
@@ -414,9 +432,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             scope: scope_labels,
         });
     }
-    if let Some(n) = args.limit {
-        candidates.truncate(n);
-    }
+    page(&mut candidates, args);
     let count = (candidates.len() < total).then_some(total);
     if !args.select.is_empty() {
         let rows = candidates
@@ -439,6 +455,15 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                             "text" => Some(it.data.clone().into()),
                             "obsolete" => Some(it.obsolete.into()),
                             "hash" => Some(it.hash().into()),
+                            // Where its own document's layout places its values.
+                            "laid" => super::document::layout_of_file(p, &it.file).ok().and_then(
+                                |choice| {
+                                    serde_json::to_value(super::document::lay_item_named(
+                                        &p.model, &choice, it,
+                                    ))
+                                    .ok()
+                                },
+                            ),
                             // Outgoing links as `type KEY`, across projects too.
                             "links" => Some(
                                 w.edges(at(i))
@@ -575,6 +600,15 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     })
 }
 
+/// The page `offset` and `limit` ask for.
+fn page(candidates: &mut Vec<usize>, args: &ListArgs) {
+    let skip = args.offset.unwrap_or(0).min(candidates.len());
+    candidates.drain(..skip);
+    if let Some(n) = args.limit {
+        candidates.truncate(n);
+    }
+}
+
 /// A document as `list` gives it: type `tyr-doc`, its path as key and file, its id (the
 /// path when its tag gives none) and title; `project` for a document of project `k` > 0.
 pub fn doc_summary(w: &World, k: usize, doc: &crate::scan::Document) -> ItemSummary {
@@ -643,6 +677,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
         }
     }
     let scope = Scope::resolve(ws, &args.paths)?;
+    let words = crate::query::search_words(args.search.as_deref().unwrap_or_default());
     let values = |d: &crate::scan::Document| {
         let mut have = d.fields.clone();
         for b in ["id", "type", "title", "file", "name", "key", "dir"] {
@@ -654,7 +689,9 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
     let mut candidates: Vec<usize> = (0..p.docs.len())
         .filter(|&i| {
             let d = &p.docs[i];
-            (k != 0 || scope.contains(&d.key)) && fields_match(&values(d), &fields)
+            (k != 0 || scope.contains(&d.key))
+                && fields_match(&values(d), &fields)
+                && (words.is_empty() || crate::query::words_match(&words, Some(&d.key), &d.title))
         })
         .collect();
     if let Some(q) = args.query.as_deref().filter(|q| !q.trim().is_empty()) {
@@ -682,9 +719,7 @@ fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Resul
             scope: scope_labels,
         });
     }
-    if let Some(n) = args.limit {
-        candidates.truncate(n);
-    }
+    page(&mut candidates, args);
     let count = (candidates.len() < total).then_some(total);
     if !args.select.is_empty() {
         let rows = candidates

@@ -20,6 +20,7 @@ pub mod markdown;
 pub mod model;
 pub mod parse;
 pub mod query;
+pub mod query_builder;
 pub mod refs;
 pub mod resolver;
 pub mod review;

@@ -1376,6 +1376,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 count: a.count,
                 group_by: a.group_by,
                 limit: a.limit,
+                offset: a.offset,
+                search: a.search,
             };
             let r = list::list(ws, &args)?;
             emit(f, &r, |s| r.text(s))?;

@@ -99,6 +99,62 @@ The `doc` operation and `tyr doc FILE --outline` shall give a file as a document
 ```
 
 ```xml tyr
+<tyr-item id="dedc7ed9-94a7-48dd-b650-da1a4b98e3d6" type="sw-req" status="implemented">
+```
+
+### Pages and words
+
+`list` shall take `offset` (`--offset N`) to skip that many matches before `limit`, so that a front end reads a long answer a page at a time, saying how many matched whenever the list is cut; and `search` (`--search WORDS`, `-s`) to keep only the items, or documents, whose title or key holds every one of the words, in any case, together with every other filter.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-8</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="f15b22e5-419f-4aaf-8e40-4f37e4f2a658" type="sw-req" status="implemented">
+```
+
+### Placed values in lists
+
+`select` shall also take `laid`: the values the layout of the item's own document places, left, right, before and after its text, as `doc` gives them, so that a front end can show items of many documents as each document shows them.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-9</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="a5e954e1-4558-4af6-8578-3abbad9956e8" type="sw-req" status="implemented">
+```
+
+### Words or a query
+
+The core shall tell words from a query in what a search box holds by one rule that both UIs follow: a query has an operator (`==`, `!=`, `<=`, `>=`, `&&`, `||`, `<` or `>` between spaces, `in [`), a quote, a call (`size(`, `title.contains(`) or a negation (`!obsolete`), or is `obsolete`; anything else is words, `STK-5` and `Brake (front)` among them. Words shall match as `search` does.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-10</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9c6847fd-eab3-46a5-8cc2-8808bc15e84c" type="sw-req" status="implemented">
+```
+
+### Query builder and query help
+
+The core shall offer the search views a builder of queries from conditions chosen from lists: the item type, key, title, text, file, obsolete, the links (has a link of a type, is linked from by a type, reaches or is reached by an item, along a link type or any) and every field of the model, with the comparisons its kind allows (is, is not, is any of; contains, starts with, matches; greater, less; includes, is empty; true, false; is set, is not set where items may lack it), joined by all or any. It shall write them as a CEL query and read back exactly the queries it writes, and no other. The core shall also give the help both views show: words or a query, the variables with the model's own fields and values, the operators, the functions and examples made of the model's types, fields and link types.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-11</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="5efaac47-d7c4-4e65-9468-01988658cfac" type="sw-req" status="implemented">
 ```
 

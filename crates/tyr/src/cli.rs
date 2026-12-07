@@ -1200,6 +1200,7 @@ Query language (CEL, https://cel.dev). Per item:
   links_to(link)              has an outgoing link of this type
   linked_from(link)           has an incoming link of this type, also one written in
                               another loaded project (with --project)
+  text, doc                   the item's text; its document (doc.title, its fields)
 An item for which the query cannot be evaluated (e.g. it lacks a field) does not match.
 
 PATH limits the list to items in those files or directories, relative to the current
@@ -1212,6 +1213,8 @@ Examples:
   tyr list -q 'has(fields.priority) && priority >= 3'
   tyr list -q 'data.contains(\"brake\")'
   tyr list -q 'reaches(\"REQ-SYS-1\", \"refines\")'
+  tyr list -s 'brake pedal'                    title or key holds both words
+  tyr list --select key,title --offset 200 --limit 200   the second page of 200
   tyr list -t sw_req -f status=draft requirements/software/brake.md";
 
 const CREATE_HELP: &str = "\
@@ -1374,6 +1377,12 @@ pub struct ListCli {
     /// At most N items.
     #[arg(long, value_name = "N")]
     pub limit: Option<usize>,
+    /// Skip the first N matching items (with --limit, a page).
+    #[arg(long, value_name = "N")]
+    pub offset: Option<usize>,
+    /// Only items whose title or key holds every one of these words, in any case.
+    #[arg(short = 's', long, value_name = "WORDS")]
+    pub search: Option<String>,
     /// The global --project: list that project's items, seen from here.
     #[arg(skip)]
     pub project: Option<String>,
@@ -1381,7 +1390,7 @@ pub struct ListCli {
     /// and --linked-to become one query (shown in the header, F clears it), the paths limit
     /// the tree, --obsolete shows obsolete items (not with --select, --count, --group-by,
     /// --full or --limit).
-    #[arg(long, conflicts_with_all = ["select", "count", "group_by", "full", "limit"])]
+    #[arg(long, conflicts_with_all = ["select", "count", "group_by", "full", "limit", "offset", "search"])]
     pub tui: bool,
     /// With --tui: browse without changing any file.
     #[arg(long, requires = "tui")]
