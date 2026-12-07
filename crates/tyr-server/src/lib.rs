@@ -628,20 +628,32 @@ async fn asset(req: Request<Body>) -> Response {
         .or_else(|| assets::ASSETS.iter().find(|(p, _)| *p == "/index.html"))
         .map(|(p, b)| (*p, *b))
         .unwrap_or(("/index.html", b""));
-    let cache = if name == "/index.html" {
-        "no-cache"
-    } else {
-        "public, max-age=3600"
-    };
-    (
-        [
-            (header::CONTENT_TYPE, content_type(name)),
-            (header::CACHE_CONTROL, cache),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        bytes,
-    )
-        .into_response()
+    // Every file is checked again on each use (an unchanged one answers 304 by its
+    // ETag): after an upgrade, the page and its code are never of two versions.
+    let tag = etag(bytes);
+    let fresh = req
+        .headers()
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == tag));
+    let headers = [
+        (header::CONTENT_TYPE, content_type(name).to_string()),
+        (header::CACHE_CONTROL, "no-cache".to_string()),
+        (header::ETAG, tag),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+    ];
+    if fresh {
+        return (StatusCode::NOT_MODIFIED, headers).into_response();
+    }
+    (headers, bytes).into_response()
+}
+
+/// A file's ETag: a hash of its bytes (FNV-1a), quoted.
+fn etag(bytes: &[u8]) -> String {
+    let h = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("\"{h:016x}-{}\"", bytes.len())
 }
 
 #[cfg(test)]

@@ -1150,6 +1150,16 @@ between items changes it in place (`tyr doc FILE --replace`); while you edit, th
 waits with changes made meanwhile, and a save based on text an agent changed is refused and
 offers **Keep mine** or **Use theirs**.
 
+**Edit text** opens the text as rich text or as Markdown (**Rich text** / **Markdown**; the
+browser remembers your choice). As rich text, paragraphs, headings, lists and quotes are
+edited as they look; type `# `, `## `, `- `, `1. ` or `> ` at the start of a line to make
+that block, `/` on an empty line for a block menu, and Ctrl+K or `@` to insert a reference
+to an item (written with its text when you save). Ctrl+B and Ctrl+I mark bold and
+italic. What it cannot show as written (tables, code blocks, HTML, footnotes) stays
+as it is, as a block whose Markdown you edit with **Edit source**, and a block you leave
+alone keeps its bytes. When an agent changed the item while you edited, **Compare** shows
+word by word what it changed and what you changed from the text you both started from.
+
 An assistant can point you at something with `tyr_navigate` (or `tyr navigate` on the
 command line): every open window offers it with the assistant's note, and you choose
 **Go there**, **Later** (kept behind the ⚑ count in the header) or **Dismiss**.

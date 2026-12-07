@@ -992,29 +992,31 @@ fn Palette() -> impl IntoView {
     }
 }
 
+/// The app's keys, as the help lists them.
+pub const KEYS: &[(&str, &str)] = &[
+    ("Ctrl+K, /", "search all items and commands"),
+    ("1 – 6", "Browse, Document, Check, Review, Impact, Log"),
+    ("↑ ↓, j k", "the previous or next item in the tree"),
+    ("f", "filter the tree (text, or a query as in tyr list)"),
+    ("y, Y", "copy the item's key, its id"),
+    ("a", "activity: changes by you, agents and on disk"),
+    ("e", "edit the item's text (Browse); Ctrl+Enter saves"),
+    ("R", "mark the link reviewed (Review)"),
+    ("r", "read the project again"),
+    ("Alt+← →", "back and forward (the browser's)"),
+    ("esc", "close"),
+    ("?", "this help"),
+];
+
 #[component]
 fn Help() -> impl IntoView {
     let s = store();
-    let keys = [
-        ("Ctrl+K, /", "search all items and commands"),
-        ("1 – 6", "Browse, Document, Check, Review, Impact, Log"),
-        ("↑ ↓, j k", "the previous or next item in the tree"),
-        ("f", "filter the tree (text, or a query as in tyr list)"),
-        ("y, Y", "copy the item's key, its id"),
-        ("a", "activity: changes by you, agents and on disk"),
-        ("e", "edit the item's text (Browse); Ctrl+Enter saves"),
-        ("R", "mark the link reviewed (Review)"),
-        ("r", "read the project again"),
-        ("Alt+← →", "back and forward (the browser's)"),
-        ("esc", "close"),
-        ("?", "this help"),
-    ];
     view! {
         <Show when=move || s.help.get()>
             <div class="overlay" on:click=move |_| s.help.set(false)>
                 <div class="dialog" role="dialog" aria-label="Keys" on:click=|ev| ev.stop_propagation()>
                     <h2>"Keys"</h2>
-                    <dl class="keys">{keys.iter().map(|(k, d)| view! { <dt><kbd>{*k}</kbd></dt><dd>{*d}</dd> }).collect_view()}</dl>
+                    <dl class="keys">{KEYS.iter().chain(crate::wysiwyg::EDITOR_KEYS).map(|(k, d)| view! { <dt><kbd>{*k}</kbd></dt><dd>{*d}</dd> }).collect_view()}</dl>
                     <p class="muted">"Marks: ✗ an error, ! a warning or gap, ● changed by an agent or on disk since you looked. Every view has its own address: copy it to share or bookmark it."</p>
                 </div>
             </div>

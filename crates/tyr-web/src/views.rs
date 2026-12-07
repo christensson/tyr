@@ -331,7 +331,7 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                         title="Write a reference, a list kept by a query, or a table at the end of the document (tyr ref FILE)">"Insert reference…"</button>
                 })}
             </div>
-            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write at the end of {f}"), None, move || referring.set(false))}</div> } })}
+            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write at the end of {f}"), None, crate::build::Kind::Reference, move || referring.set(false))}</div> } })}
             <div class="doc-grid">
                 <nav class="outline" aria-label="Outline">
                     {outline.into_iter().map(|(h, t, line)| view! {
@@ -418,7 +418,7 @@ fn check() -> AnyView {
                     <button class:active=move || tab.get() on:click=move |_| tab.set(true)>"Coverage"</button>
                 </div>
                 {crate::edit::writable().then(|| view! {
-                    <button on:click=move |_| crate::edit::write("check", json!({"fix": true}), "Fixed what tyr can fix", |_| {})
+                    <button on:click=move |_| crate::edit::write("assign_ids", json!({}), "Fixed what tyr can fix", |_| {})
                         title="Write the text tyr keeps (references, lists, queries, tables): tyr check --fix">"Fix (tyr check --fix)"</button>
                 })}
             </div>

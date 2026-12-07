@@ -85,8 +85,18 @@ The plan was reviewed by a second model (Fable 5.2). Its findings are folded in.
   agent editing items of the same file does not block a prose edit. The Document
   perspective is not read again while prose or the builder is open; it says that changes
   wait.
-- **Not yet built:** WYSIWYG, the Ctrl+K reference picker, the `/` menu, inline diagnostics
-  and the three-way compare (M5); `tui --mcp` and the TUI's request list, the model view
+- **M5 as built:** a rich text editor of our own on `contenteditable` (no editor library):
+  `rich.rs` splits Markdown into blocks that join back byte for byte and edits only
+  paragraphs, headings, flat lists and quotes with a strict inline subset; everything else is
+  an atom edited as Markdown; unchanged blocks keep their bytes (tested on every Markdown file
+  of the repository). Input rules change the DOM by hand, not with `execCommand`, which
+  copied blocks around. References inserted are bare `<tyr-ref target="ID"/>` written by
+  `assign_ids {paths: [file]}` after the save (`assign_ids` gained `paths`; the `check`
+  operation never fixes, so the Check view's Fix button now uses `assign_ids` too). The
+  three-way compare is a word diff of each side against the text both started from. Assets
+  are served `no-cache` with an ETag. Not built: inline diagnostics in the editor, rich text
+  for prose between items (it stays Markdown).
+- **Not yet built:** `tui --mcp` and the TUI's request list, the model view
   and `edit_model` in the web, the accessibility audit, performance on a large project, a
   Content-Security-Policy (M6).
 
@@ -557,6 +567,17 @@ each later milestone, check `git log` for new commits and re-sync this section.
 ---
 
 # Handoff: what the implementing session needs
+
+## Next: M6 rest (M5 committed on `webui-m5`, 2026-12-07)
+
+`tui --mcp` and the TUI's request list, the model view and `edit_model` in the web, the
+accessibility audit, performance on a large project, a CSP. Known gaps of M5: no inline
+diagnostics in the editor; prose between items is edited as Markdown only; pasting HTML
+from another page may move a block's identity (`data-b`) so that block is written again
+from the editor (its text kept, its wrapping not).
+
+Testing note: the browser profile keeps editor drafts in localStorage; clear it before a
+scripted run, or an old draft is restored into the editor.
 
 ## Starting a new session
 

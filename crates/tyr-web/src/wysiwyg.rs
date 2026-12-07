@@ -1,0 +1,1217 @@
+//! The WYSIWYG editor (ADR 0021, M5): one `contenteditable` over the blocks of
+//! [`crate::rich`]. The browser edits; on every change the editor reads its blocks back
+//! (only the structure it knows: paragraphs, headings, lists, quotes, bold, italic, code,
+//! links, references; anything else is dropped, so pasted HTML is sanitized by
+//! construction) and writes Markdown, keeping each block it did not change byte for byte.
+//! Atoms (code, tables, tyr blocks…) are shown rendered and edited as source.
+//!
+//! Keys: Ctrl+K (or `@`) inserts a reference, `/` in an empty line opens the block menu,
+//! `# `, `- `, `1. `, `> ` start a heading, a list or a quote, Ctrl+B and Ctrl+I mark
+//! text, Ctrl+Enter saves. A key of an item written as plain text is underlined (the
+//! check's `plain-key`), with "Make a reference".
+
+use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::{Element, HtmlElement, Node};
+
+use crate::md::escape;
+use crate::rich::{self, Edited, Inline, Kind, ReadBack};
+use crate::state::store;
+
+/// The editor's keys, for the help. None needs AltGr on a Nordic keyboard (`@` does, so
+/// Ctrl+K does the same).
+pub const EDITOR_KEYS: &[(&str, &str)] = &[
+    ("Ctrl+K, @", "in the editor: insert a reference to an item"),
+    (
+        "/",
+        "in the editor, on an empty line: headings, lists, code, tables, lists of items",
+    ),
+    ("Ctrl+B, Ctrl+I", "in the editor: bold, italic"),
+    (
+        "# - 1. >",
+        "in the editor, at a line's start, then a space: heading, list, quote",
+    ),
+    ("Ctrl+Enter", "save the text"),
+];
+
+/// How an item's key or title is found for a reference's label.
+fn label(target: &str) -> String {
+    let s = store();
+    s.index.with_untracked(|i| {
+        i.find(target)
+            .map(|r| r.name())
+            .unwrap_or_else(|| target.chars().take(8).collect())
+    })
+}
+
+/// The id of an item of this project with this key.
+fn key_id(key: &str) -> Option<String> {
+    store().index.with_untracked(|i| {
+        i.rows
+            .iter()
+            .find(|r| r.fields.get("key").and_then(|v| v.as_str()) == Some(key))
+            .map(|r| r.id.clone())
+    })
+}
+
+/// Text as HTML, a key of an item written as plain text underlined.
+fn text_html(t: &str, is_key: &dyn Fn(&str) -> bool) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String| {
+        if word.is_empty() {
+            return;
+        }
+        let w = word.trim_end_matches(['-', '.']);
+        let rest = &word[w.len()..];
+        if w.chars().any(|c| c.is_ascii_digit()) && is_key(w) {
+            out.push_str(&format!(
+                "<span class=\"pk\" data-key=\"{0}\" title=\"{0} is written as text: click to make it a reference\">{0}</span>{1}",
+                escape(w),
+                escape(rest)
+            ));
+        } else {
+            out.push_str(&escape(word));
+        }
+        word.clear();
+    };
+    for c in t.chars() {
+        if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out);
+            out.push_str(&escape(&c.to_string()));
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
+/// Runs as HTML the editor reads back.
+pub fn inline_html(
+    runs: &[Inline],
+    is_key: &dyn Fn(&str) -> bool,
+    label: &dyn Fn(&str) -> String,
+) -> String {
+    let mut out = String::new();
+    for r in runs {
+        match r {
+            Inline::Text { text, bold, italic } => {
+                let mut h = text_html(text, is_key);
+                if *italic {
+                    h = format!("<em>{h}</em>");
+                }
+                if *bold {
+                    h = format!("<strong>{h}</strong>");
+                }
+                out.push_str(&h);
+            }
+            Inline::Code(c) => out.push_str(&format!("<code>{}</code>", escape(c))),
+            Inline::Link { text, href } => out.push_str(&format!(
+                "<a href=\"{}\">{}</a>",
+                escape(href),
+                escape(text)
+            )),
+            Inline::Ref(src) => {
+                let target = src
+                    .split("target=\"")
+                    .nth(1)
+                    .and_then(|t| t.split('"').next())
+                    .unwrap_or("");
+                out.push_str(&format!(
+                    "<span class=\"ref\" contenteditable=\"false\" data-src=\"{}\">{}</span>",
+                    escape(src),
+                    escape(&label(target))
+                ));
+            }
+            Inline::NewRef(id) => out.push_str(&format!(
+                "<span class=\"ref\" contenteditable=\"false\" data-new-ref=\"{}\">{}</span>",
+                escape(id),
+                escape(&label(id))
+            )),
+        }
+    }
+    out
+}
+
+/// The text as the editor's HTML: each block an element carrying its source and the gap
+/// before it, so that an unchanged block is written back as it was.
+pub fn editor_html(
+    md: &str,
+    is_key: &dyn Fn(&str) -> bool,
+    label: &dyn Fn(&str) -> String,
+    atom: &dyn Fn(&str) -> String,
+) -> (String, String) {
+    let (blocks, tail) = rich::blocks(md);
+    let mut out = String::new();
+    for (k, b) in blocks.iter().enumerate() {
+        let attrs = format!(
+            " data-b=\"{k}\" data-gap=\"{}\" data-src=\"{}\"",
+            escape(&b.gap),
+            escape(&b.src)
+        );
+        let content = rich::editable(b).then(|| rich::content(b)).flatten();
+        let h = |runs: &[Inline]| inline_html(runs, is_key, label);
+        let html = match (b.kind, content) {
+            (Kind::Paragraph, Some(c)) => format!("<p{attrs}>{}</p>", h(&c[0])),
+            (Kind::Heading(n), Some(c)) => format!("<h{n}{attrs}>{}</h{n}>", h(&c[0])),
+            (Kind::Quote, Some(c)) => {
+                format!("<blockquote{attrs}><p>{}</p></blockquote>", h(&c[0]))
+            }
+            (Kind::List { ordered }, Some(c)) => {
+                let tag = if ordered { "ol" } else { "ul" };
+                let items: String = c.iter().map(|it| format!("<li>{}</li>", h(it))).collect();
+                format!("<{tag}{attrs}>{items}</{tag}>")
+            }
+            _ => format!(
+                "<div class=\"atom\" contenteditable=\"false\"{attrs}><button type=\"button\" class=\"mini atom-edit\" title=\"Edit this block as Markdown\">Edit source</button><div class=\"md\">{}</div></div>",
+                atom(&b.src)
+            ),
+        };
+        out.push_str(&html);
+    }
+    if blocks.is_empty() {
+        out.push_str("<p><br></p>");
+    }
+    (out, tail)
+}
+
+fn el(n: &Node) -> Option<&Element> {
+    n.dyn_ref::<Element>()
+}
+
+/// The runs of an element: its text with the marks the editor knows; anything else
+/// counts for its text only.
+fn read_inline(n: &Node, bold: bool, italic: bool, out: &mut Vec<Inline>) {
+    let kids = n.child_nodes();
+    for k in 0..kids.length() {
+        let Some(c) = kids.get(k) else { continue };
+        if c.node_type() == Node::TEXT_NODE {
+            let t: String = c
+                .text_content()
+                .unwrap_or_default()
+                .chars()
+                .filter(|&ch| ch != '\u{200b}' && ch != '\u{feff}')
+                .map(|ch| {
+                    if ch == '\u{a0}' || ch == '\n' {
+                        ' '
+                    } else {
+                        ch
+                    }
+                })
+                .collect();
+            out.push(Inline::Text {
+                text: t,
+                bold,
+                italic,
+            });
+            continue;
+        }
+        let Some(e) = el(&c) else { continue };
+        match e.tag_name().as_str() {
+            "STRONG" | "B" => read_inline(&c, true, italic, out),
+            "EM" | "I" => read_inline(&c, bold, true, out),
+            "CODE" => out.push(Inline::Code(c.text_content().unwrap_or_default())),
+            "A" => out.push(Inline::Link {
+                text: c.text_content().unwrap_or_default(),
+                href: e.get_attribute("href").unwrap_or_default(),
+            }),
+            "BR" => out.push(rich::text(" ")),
+            // A chip pasted from elsewhere counts only if it holds a reference.
+            "SPAN"
+                if e.get_attribute("data-src").is_some_and(|s| {
+                    s.starts_with("<tyr-ref ")
+                        && rich::inline(&s)
+                            .is_some_and(|r| matches!(r.as_slice(), [Inline::Ref(_)]))
+                }) =>
+            {
+                out.push(Inline::Ref(e.get_attribute("data-src").unwrap_or_default()))
+            }
+            "SPAN"
+                if e.get_attribute("data-new-ref").is_some_and(|id| {
+                    !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+                }) =>
+            {
+                out.push(Inline::NewRef(
+                    e.get_attribute("data-new-ref").unwrap_or_default(),
+                ))
+            }
+            "BUTTON" | "TEXTAREA" | "SCRIPT" | "STYLE" | "IMG" => {}
+            _ => read_inline(&c, bold, italic, out),
+        }
+    }
+}
+
+fn runs_of(n: &Node) -> Vec<Inline> {
+    let mut v = Vec::new();
+    read_inline(n, false, false, &mut v);
+    let v = rich::norm(&v);
+    // Spaces at either end of a block are not text.
+    let mut v = v;
+    if let Some(Inline::Text { text, .. }) = v.first_mut() {
+        *text = text.trim_start().to_string();
+    }
+    if let Some(Inline::Text { text, .. }) = v.last_mut() {
+        *text = text.trim_end().to_string();
+    }
+    rich::merge(v)
+}
+
+/// The editor's blocks read back.
+pub fn read_back(root: &Element) -> Vec<ReadBack> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut nodes = Vec::new();
+    flatten(root, &mut nodes);
+    for c in nodes {
+        if c.node_type() == Node::TEXT_NODE {
+            let t = c.text_content().unwrap_or_default();
+            if !t.trim().is_empty() {
+                out.push(ReadBack {
+                    gap: None,
+                    src: None,
+                    edited: Edited::Paragraph(vec![rich::text(t.trim())]),
+                });
+            }
+            continue;
+        }
+        let Some(e) = el(&c) else { continue };
+        // A block the browser split keeps the attributes of the one it came from: only
+        // the first counts as that block.
+        let first = e.get_attribute("data-b").is_some_and(|b| seen.insert(b));
+        let (gap, src) = if first {
+            (e.get_attribute("data-gap"), e.get_attribute("data-src"))
+        } else {
+            (None, None)
+        };
+        let tag = e.tag_name();
+        let edited = if e
+            .get_attribute("class")
+            .is_some_and(|c| c.split(' ').any(|x| x == "atom"))
+        {
+            let ta = e
+                .query_selector("textarea")
+                .ok()
+                .flatten()
+                .and_then(|t| t.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
+            match ta {
+                Some(t) => Edited::Source(t.value()),
+                None => Edited::Source(e.get_attribute("data-src").unwrap_or_default()),
+            }
+        } else {
+            match tag.as_str() {
+                "H1" | "H2" | "H3" | "H4" | "H5" | "H6" => {
+                    Edited::Heading(tag[1..].parse().unwrap_or(2), runs_of(&c))
+                }
+                "UL" | "OL" => {
+                    let lis = e.query_selector_all("li").ok();
+                    let items: Vec<Vec<Inline>> = (0..lis.as_ref().map_or(0, |l| l.length()))
+                        .filter_map(|i| lis.as_ref()?.get(i))
+                        .map(|li| {
+                            // A nested list's items are read as items of their own.
+                            let mut v = Vec::new();
+                            let kids = li.child_nodes();
+                            for j in 0..kids.length() {
+                                if let Some(n) = kids.get(j) {
+                                    if el(&n).is_some_and(|x| {
+                                        x.tag_name() == "UL" || x.tag_name() == "OL"
+                                    }) {
+                                        continue;
+                                    }
+                                    let mut one = Vec::new();
+                                    if n.node_type() == Node::TEXT_NODE {
+                                        one.push(rich::text(&n.text_content().unwrap_or_default()));
+                                    } else {
+                                        let wrap = n.clone();
+                                        let mut inner = Vec::new();
+                                        let fake = web_sys::window()
+                                            .and_then(|w| w.document())
+                                            .and_then(|d| d.create_element("span").ok());
+                                        if let Some(f) = fake {
+                                            let _ = f.append_child(
+                                                &wrap.clone_node_with_deep(true).unwrap_or(wrap),
+                                            );
+                                            read_inline(&f, false, false, &mut inner);
+                                        }
+                                        one.extend(inner);
+                                    }
+                                    v.extend(one);
+                                }
+                            }
+                            let v = rich::norm(&v);
+                            let mut v = v;
+                            if let Some(Inline::Text { text, .. }) = v.first_mut() {
+                                *text = text.trim_start().to_string();
+                            }
+                            if let Some(Inline::Text { text, .. }) = v.last_mut() {
+                                *text = text.trim_end().to_string();
+                            }
+                            rich::merge(v)
+                        })
+                        .filter(|v| !v.is_empty())
+                        .collect();
+                    if items.is_empty() {
+                        continue;
+                    }
+                    Edited::List {
+                        ordered: tag == "OL",
+                        items,
+                    }
+                }
+                "BLOCKQUOTE" => Edited::Quote(runs_of(&c)),
+                "PRE" => Edited::Source(format!(
+                    "```\n{}\n```",
+                    c.text_content().unwrap_or_default().trim_end()
+                )),
+                "HR" => Edited::Source("---".into()),
+                _ => {
+                    let r = runs_of(&c);
+                    if r.is_empty() && src.is_none() {
+                        continue;
+                    }
+                    Edited::Paragraph(r)
+                }
+            }
+        };
+        if matches!(&edited, Edited::Paragraph(r) if r.is_empty()) && src.is_some() {
+            // An emptied paragraph: gone.
+            continue;
+        }
+        out.push(ReadBack { gap, src, edited });
+    }
+    out
+}
+
+fn is_block(tag: &str) -> bool {
+    matches!(
+        tag,
+        "P" | "DIV"
+            | "H1"
+            | "H2"
+            | "H3"
+            | "H4"
+            | "H5"
+            | "H6"
+            | "UL"
+            | "OL"
+            | "BLOCKQUOTE"
+            | "PRE"
+            | "HR"
+            | "TABLE"
+    )
+}
+
+fn is_atom(e: &Element) -> bool {
+    e.get_attribute("class")
+        .is_some_and(|c| c.split(' ').any(|x| x == "atom"))
+}
+
+/// The editor's blocks in order. The browser sometimes puts blocks inside a paragraph
+/// (a list made in an empty line, say): such a paragraph gives its blocks, and the text
+/// between them as paragraphs of their own.
+fn flatten(parent: &Node, out: &mut Vec<Node>) {
+    let kids = parent.child_nodes();
+    let mut loose: Vec<Node> = Vec::new();
+    let flush = |loose: &mut Vec<Node>, out: &mut Vec<Node>| {
+        if loose.is_empty() {
+            return;
+        }
+        if let Some(p) = document().and_then(|d| d.create_element("p").ok()) {
+            for n in loose.drain(..) {
+                if let Ok(c) = n.clone_node_with_deep(true) {
+                    let _ = p.append_child(&c);
+                }
+            }
+            out.push(p.into());
+        }
+        loose.clear();
+    };
+    let nested = |e: &Element| {
+        let k = e.children();
+        (0..k.length()).any(|i| k.item(i).is_some_and(|c| is_block(&c.tag_name())))
+    };
+    for k in 0..kids.length() {
+        let Some(c) = kids.get(k) else { continue };
+        match el(&c) {
+            Some(e) if matches!(e.tag_name().as_str(), "P" | "DIV") && !is_atom(e) && nested(e) => {
+                flush(&mut loose, out);
+                flatten(&c, out);
+            }
+            Some(e) if is_block(&e.tag_name()) => {
+                flush(&mut loose, out);
+                out.push(c);
+            }
+            _ if parent
+                .dyn_ref::<Element>()
+                .is_some_and(|p| p.get_attribute("contenteditable").is_some()) =>
+            {
+                // Loose text at the editor's top level is a block of its own.
+                flush(&mut loose, out);
+                out.push(c);
+            }
+            _ => loose.push(c),
+        }
+    }
+    flush(&mut loose, out);
+}
+
+/// Lifts blocks the browser put inside a top-level paragraph out to the top level, the
+/// text around them in paragraphs of their own, so that later commands (a heading made
+/// with `# `, say) act on one block. The caret stays where it was.
+fn unnest(root: &Element) {
+    let Some(d) = document() else { return };
+    let sel = web_sys::window().and_then(|w| w.get_selection().ok().flatten());
+    let caret = sel
+        .as_ref()
+        .and_then(|s| Some((s.anchor_node()?, s.anchor_offset())));
+    let kids = root.children();
+    let tops: Vec<Element> = (0..kids.length()).filter_map(|i| kids.item(i)).collect();
+    let mut moved = false;
+    for top in tops {
+        if !matches!(top.tag_name().as_str(), "P" | "DIV") || is_atom(&top) {
+            continue;
+        }
+        let inner = top.children();
+        if !(0..inner.length()).any(|i| inner.item(i).is_some_and(|c| is_block(&c.tag_name()))) {
+            continue;
+        }
+        let nodes: Vec<Node> = {
+            let c = top.child_nodes();
+            (0..c.length()).filter_map(|i| c.get(i)).collect()
+        };
+        let mut para: Option<Element> = None;
+        for n in nodes {
+            if el(&n).is_some_and(|e| is_block(&e.tag_name())) {
+                para = None;
+                let _ = root.insert_before(&n, Some(&top));
+            } else {
+                if para.is_none()
+                    && let Ok(p) = d.create_element("p")
+                {
+                    let _ = root.insert_before(&p, Some(&top));
+                    para = Some(p);
+                }
+                if let Some(p) = &para {
+                    let _ = p.append_child(&n);
+                }
+            }
+        }
+        top.remove();
+        moved = true;
+    }
+    if moved && let (Some(s), Some((n, o))) = (sel, caret) {
+        let _ = s.collapse_with_offset(Some(&n), o);
+    }
+}
+
+fn document() -> Option<web_sys::Document> {
+    web_sys::window()?.document()
+}
+
+fn exec(cmd: &str, value: &str) {
+    if let Some(d) = document().and_then(|d| d.dyn_into::<web_sys::HtmlDocument>().ok()) {
+        let _ = d.exec_command_with_show_ui_and_value(cmd, false, value);
+    }
+}
+
+/// The innermost block holding the caret (a paragraph, heading, list item…), if the
+/// caret is in the editor.
+fn caret_block(root: &Element) -> Option<Element> {
+    let sel = web_sys::window()?.get_selection().ok()??;
+    let mut n: Node = sel.anchor_node()?;
+    let mut found: Option<Element> = None;
+    loop {
+        if n.is_same_node(Some(root)) {
+            return found;
+        }
+        if found.is_none()
+            && let Some(e) = el(&n)
+            && (is_block(&e.tag_name()) || e.tag_name() == "LI")
+        {
+            found = Some(e.clone());
+        }
+        n = n.parent_node()?;
+    }
+}
+
+/// Whether the caret follows a character that is not a space, in the same text.
+fn word_before_caret() -> bool {
+    let Some(sel) = web_sys::window().and_then(|w| w.get_selection().ok().flatten()) else {
+        return false;
+    };
+    let (Some(n), o) = (sel.anchor_node(), sel.anchor_offset()) else {
+        return false;
+    };
+    if n.node_type() != Node::TEXT_NODE || o == 0 {
+        return false;
+    }
+    let t: Vec<u16> = n
+        .text_content()
+        .unwrap_or_default()
+        .encode_utf16()
+        .collect();
+    t.get(o as usize - 1)
+        .and_then(|&u| char::from_u32(u as u32))
+        .is_some_and(|c| !c.is_whitespace() && c != '\u{200b}')
+}
+
+fn saved_range() -> Option<web_sys::Range> {
+    let sel = web_sys::window()?.get_selection().ok()??;
+    (sel.range_count() > 0)
+        .then(|| sel.get_range_at(0).ok())
+        .flatten()
+}
+
+fn restore(r: &web_sys::Range) {
+    if let Some(sel) = web_sys::window().and_then(|w| w.get_selection().ok().flatten()) {
+        let _ = sel.remove_all_ranges();
+        let _ = sel.add_range(r);
+    }
+}
+
+/// Put `node` where the range is, and the caret after it.
+fn insert_at(r: &web_sys::Range, node: &Node) {
+    let _ = r.delete_contents();
+    let _ = r.insert_node(node);
+    let _ = r.set_start_after(node);
+    r.collapse_with_to_start(true);
+    restore(r);
+}
+
+/// A reference chip for a new reference to `id`.
+fn chip(id: &str) -> Option<Element> {
+    let e = document()?.create_element("span").ok()?;
+    let _ = e.set_attribute("class", "ref");
+    let _ = e.set_attribute("contenteditable", "false");
+    let _ = e.set_attribute("data-new-ref", id);
+    e.set_text_content(Some(&label(id)));
+    Some(e)
+}
+
+/// What a popup of the editor is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Popup {
+    /// The item picker; `at`: opened by typing `@`, which it types when closed.
+    Picker { at: bool },
+    /// The block menu, opened by `/`.
+    Blocks,
+}
+
+/// What the block menu offers.
+const BLOCK_MENU: &[(&str, &str)] = &[
+    ("h1", "Heading 1"),
+    ("h2", "Heading 2"),
+    ("h3", "Heading 3"),
+    ("ul", "Bulleted list"),
+    ("ol", "Numbered list"),
+    ("quote", "Quote"),
+    ("code", "Code block"),
+    ("table", "Table"),
+    ("ref", "Reference to an item…"),
+    ("list", "List of items (or a query)…"),
+    ("items-table", "Table of items…"),
+];
+
+/// Opens the reference builder with a kind.
+pub type Builder = StoredValue<Box<dyn Fn(crate::build::Kind)>, LocalStorage>;
+
+/// The rich editor of `text`. `changed` gets the Markdown after each change; `save` runs
+/// on Ctrl+Enter; `builder` opens the reference builder (`list` or `table`) when the text
+/// has no unsaved changes.
+pub fn rich_editor(
+    text: RwSignal<String>,
+    label_text: String,
+    changed: impl Fn(String) + Copy + Send + Sync + 'static,
+    save: impl Fn() + Copy + Send + Sync + 'static,
+    builder: Option<Builder>,
+) -> AnyView {
+    let s = store();
+    let root = NodeRef::<leptos::html::Div>::new();
+    // The Markdown the editor shows, and what follows its last block.
+    let shown = StoredValue::new(String::new());
+    let tail = StoredValue::new(String::new());
+    let range = StoredValue::new_local(None::<web_sys::Range>);
+    let popup = RwSignal::new(None::<(Popup, f64, f64)>);
+    let query = RwSignal::new(String::new());
+    let chosen = RwSignal::new(0usize);
+    let plain_key = RwSignal::new(None::<(String, f64, f64)>);
+    let is_key = move |w: &str| {
+        s.index.with_untracked(|i| {
+            i.rows
+                .iter()
+                .any(|r| r.fields.get("key").and_then(|v| v.as_str()) == Some(w))
+        })
+    };
+    let render = move |md: &str| {
+        let Some(r) = root.get_untracked() else {
+            return;
+        };
+        let (html, t) = editor_html(md, &is_key, &label, &|src| {
+            crate::shell::markdown(src, false)
+        });
+        r.set_inner_html(&html);
+        shown.set_value(md.to_string());
+        tail.set_value(t);
+    };
+    // Also called after the editor closed (a blur as it goes): then it does nothing.
+    let emit = move || {
+        let Some(Some(r)) = root.try_get_untracked() else {
+            return;
+        };
+        let (Some(t), Some(was)) = (tail.try_get_value(), shown.try_get_value()) else {
+            return;
+        };
+        let md = rich::assemble(&read_back(&r), &t);
+        if md != was {
+            shown.set_value(md.clone());
+            changed(md);
+        }
+    };
+    // Show the text; again when it changes from outside (Use theirs, the item followed).
+    Effect::new(move |_| {
+        let t = text.get();
+        if root.get().is_some() && t != shown.get_value() {
+            render(&t);
+        }
+        exec("defaultParagraphSeparator", "p");
+    });
+    let open = move |p: Popup| {
+        let Some(r) = root.get_untracked() else {
+            return;
+        };
+        range.set_value(saved_range());
+        let rect = r.get_bounding_client_rect();
+        let at = saved_range()
+            .map(|x| x.get_bounding_client_rect())
+            .filter(|x| x.height() > 0.0);
+        let (x, y) = at.map_or((8.0, 8.0), |a| {
+            (a.left() - rect.left(), a.bottom() - rect.top() + 4.0)
+        });
+        query.set(String::new());
+        chosen.set(0);
+        popup.set(Some((p, x.max(0.0), y.max(0.0))));
+        // Typing goes to the popup's field.
+        set_timeout(
+            || {
+                if let Some(q) = document()
+                    .and_then(|d| d.query_selector(".popup-q").ok().flatten())
+                    .and_then(|q| q.dyn_into::<HtmlElement>().ok())
+                {
+                    let _ = q.focus();
+                }
+            },
+            std::time::Duration::from_millis(0),
+        );
+    };
+    let close_popup = move |typed: Option<&str>| {
+        let p = popup.get_untracked();
+        popup.set(None);
+        if let Some(r) = root.get_untracked() {
+            let _ = r.focus();
+        }
+        if let Some(rg) = range.get_value() {
+            restore(&rg);
+        }
+        if let (Some((Popup::Picker { at: true }, ..)), Some(t))
+        | (Some((Popup::Blocks, ..)), Some(t)) = (p, typed)
+        {
+            exec("insertText", t);
+        }
+    };
+    let pick_item = move |id: String| {
+        popup.set(None);
+        if let Some(r) = root.get_untracked() {
+            let _ = r.focus();
+        }
+        if let (Some(rg), Some(c)) = (range.get_value(), chip(&id)) {
+            insert_at(&rg, &c);
+            emit();
+        }
+    };
+    let matches = Memo::new(move |_| {
+        let q = query.get();
+        let mut v: Vec<(i32, String, String, String)> = s.index.with(|i| {
+            i.rows
+                .iter()
+                .filter(|r| !r.obsolete)
+                .filter_map(|r| {
+                    let hay = format!("{} {}", r.name(), r.title());
+                    let score = if q.is_empty() {
+                        Some(0)
+                    } else {
+                        crate::shell::fuzzy(&q, &hay)
+                    };
+                    score.map(|sc| (sc, r.id.clone(), r.name(), r.title()))
+                })
+                .collect()
+        });
+        v.sort_by_key(|x| std::cmp::Reverse(x.0));
+        v.truncate(8);
+        v
+    });
+    let menu = Memo::new(move |_| {
+        let q = query.get().to_lowercase();
+        BLOCK_MENU
+            .iter()
+            .filter(|(_, l)| l.to_lowercase().contains(&q))
+            .copied()
+            .collect::<Vec<_>>()
+    });
+    let apply_block = move |what: &str| {
+        close_popup(None);
+        let Some(r) = root.get_untracked() else {
+            return;
+        };
+        match what {
+            "h1" | "h2" | "h3" => exec("formatBlock", what),
+            "quote" => exec("formatBlock", "blockquote"),
+            "ul" => exec("insertUnorderedList", ""),
+            "ol" => exec("insertOrderedList", ""),
+            "code" | "table" => {
+                let src = if what == "code" {
+                    "```\n\n```"
+                } else {
+                    "| Column | Column |\n| --- | --- |\n|  |  |"
+                };
+                if let Some(b) = caret_block(&r)
+                    && let Some(d) = document()
+                    && let Ok(div) = d.create_element("div")
+                {
+                    let _ = div.set_attribute("class", "atom");
+                    let _ = div.set_attribute("contenteditable", "false");
+                    let _ = div.set_attribute("data-src", src);
+                    div.set_inner_html(&format!(
+                        "<textarea class=\"atom-src\" rows=\"4\">{}</textarea><button type=\"button\" class=\"mini atom-done\">Done</button>",
+                        escape(src)
+                    ));
+                    if let Some(parent) = b.parent_node() {
+                        let _ = parent.replace_child(&div, &b);
+                    }
+                    if let Some(t) = div
+                        .query_selector("textarea")
+                        .ok()
+                        .flatten()
+                        .and_then(|t| t.dyn_into::<HtmlElement>().ok())
+                    {
+                        let _ = t.focus();
+                    }
+                }
+            }
+            "ref" => {
+                open(Popup::Picker { at: false });
+                return;
+            }
+            "list" | "items-table" => {
+                let kind = if what == "list" {
+                    crate::build::Kind::List
+                } else {
+                    crate::build::Kind::Table
+                };
+                match builder {
+                    Some(b) if text.get_untracked() == shown.get_value() => {
+                        b.with_value(|f| f(kind))
+                    }
+                    _ => s.toast(
+                        "Save the text first: a list or table of items is written by tyr ref.",
+                        true,
+                    ),
+                }
+                return;
+            }
+            _ => {}
+        }
+        emit();
+    };
+    let on_key = move |ev: web_sys::KeyboardEvent| {
+        let in_source = ev
+            .target()
+            .and_then(|t| t.dyn_into::<Element>().ok())
+            .is_some_and(|t| t.tag_name() == "TEXTAREA");
+        let ctrl = ev.ctrl_key() || ev.meta_key();
+        if ctrl && ev.key() == "Enter" {
+            ev.prevent_default();
+            emit();
+            save();
+            return;
+        }
+        if in_source {
+            return;
+        }
+        if ctrl && ev.key().eq_ignore_ascii_case("k") {
+            ev.prevent_default();
+            ev.stop_propagation();
+            open(Popup::Picker { at: false });
+        } else if ev.key() == "@"
+            // AltGr types `@` on many layouts and reads as Ctrl+Alt on Windows.
+            && (!ctrl || ev.alt_key())
+            // Not inside a word, such as an email address.
+            && !word_before_caret()
+        {
+            ev.prevent_default();
+            open(Popup::Picker { at: true });
+        } else if ev.key() == "/" && !ctrl {
+            let empty = root
+                .get_untracked()
+                .and_then(|r| caret_block(&r))
+                .is_some_and(|b| b.text_content().unwrap_or_default().trim().is_empty());
+            if empty {
+                ev.prevent_default();
+                open(Popup::Blocks);
+            }
+        } else if ev.key() == "Escape" && plain_key.get_untracked().is_some() {
+            plain_key.set(None);
+        }
+    };
+    // Input rules: `# `, `## `, `### `, `- `, `* `, `1. `, `> ` at the start of a line.
+    let on_input = move |ev: web_sys::Event| {
+        let typed_space = ev
+            .dyn_ref::<web_sys::InputEvent>()
+            .and_then(|e| e.data())
+            .is_some_and(|d| d.ends_with(' '));
+        if let Some(r) = root.get_untracked() {
+            unnest(&r);
+        }
+        if typed_space
+            && let Some(r) = root.get_untracked()
+            && let Some(b) = caret_block(&r)
+            && matches!(b.tag_name().as_str(), "P" | "DIV")
+        {
+            let t = b.text_content().unwrap_or_default().replace('\u{a0}', " ");
+            let rule = [
+                ("### ", "h3"),
+                ("## ", "h2"),
+                ("# ", "h1"),
+                ("- ", "ul"),
+                ("* ", "ul"),
+                ("1. ", "ol"),
+                ("> ", "quote"),
+            ]
+            .into_iter()
+            .find(|(m, _)| t.starts_with(m) && b.child_nodes().length() == 1)
+            // Only a marker just typed at the start of the line: not a `- ` read from
+            // the text, with the caret elsewhere.
+            .filter(|(m, _)| {
+                web_sys::window()
+                    .and_then(|w| w.get_selection().ok().flatten())
+                    .is_some_and(|sel| {
+                        sel.anchor_node().is_some_and(|n| {
+                            b.first_child().is_some_and(|f| f.is_same_node(Some(&n)))
+                        }) && sel.anchor_offset() as usize == m.len()
+                    })
+            });
+            if let Some((m, what)) = rule {
+                // The block is replaced by hand: the browser's commands, run from an
+                // input event, copy blocks around the caret in some cases.
+                let rest = t[m.len()..].to_string();
+                let tag = match what {
+                    "ul" | "ol" => what,
+                    "quote" => "blockquote",
+                    h => h,
+                };
+                if let Some(d) = document()
+                    && let Ok(new) = d.create_element(tag)
+                {
+                    let inner: Element = if matches!(what, "ul" | "ol") {
+                        match d.create_element("li") {
+                            Ok(li) => {
+                                let _ = new.append_child(&li);
+                                li
+                            }
+                            Err(_) => new.clone(),
+                        }
+                    } else if what == "quote" {
+                        match d.create_element("p") {
+                            Ok(p) => {
+                                let _ = new.append_child(&p);
+                                p
+                            }
+                            Err(_) => new.clone(),
+                        }
+                    } else {
+                        new.clone()
+                    };
+                    let text = d.create_text_node(if rest.is_empty() { "\u{200b}" } else { &rest });
+                    let _ = inner.append_child(&text);
+                    if let Some(parent) = b.parent_node() {
+                        let _ = parent.replace_child(&new, &b);
+                    }
+                    if let Some(sel) =
+                        web_sys::window().and_then(|w| w.get_selection().ok().flatten())
+                    {
+                        // Where the marker was: before the text that follows it.
+                        let at = if rest.is_empty() { 1 } else { 0 };
+                        let _ = sel.collapse_with_offset(Some(&text), at);
+                    }
+                }
+            }
+        }
+        emit();
+    };
+    let on_click = move |ev: web_sys::MouseEvent| {
+        let Some(t) = ev.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
+            return;
+        };
+        let Some(r) = root.get_untracked() else {
+            return;
+        };
+        if let Ok(Some(b)) = t.closest("button.atom-edit") {
+            ev.prevent_default();
+            if let Ok(Some(atom)) = b.closest(".atom") {
+                let src = atom.get_attribute("data-src").unwrap_or_default();
+                let rows = src.lines().count().clamp(2, 24) + 1;
+                atom.set_inner_html(&format!(
+                    "<textarea class=\"atom-src\" rows=\"{rows}\" aria-label=\"Markdown of this block\">{}</textarea><button type=\"button\" class=\"mini atom-done\">Done</button>",
+                    escape(&src)
+                ));
+                if let Some(ta) = atom
+                    .query_selector("textarea")
+                    .ok()
+                    .flatten()
+                    .and_then(|t| t.dyn_into::<HtmlElement>().ok())
+                {
+                    let _ = ta.focus();
+                }
+            }
+        } else if t.closest("button.atom-done").ok().flatten().is_some() {
+            ev.prevent_default();
+            emit();
+            let md = shown.get_value();
+            render(&md);
+        } else if let Ok(Some(pk)) = t.closest("span.pk") {
+            let key = pk.get_attribute("data-key").unwrap_or_default();
+            if let Ok(Some(old)) = r.query_selector("span.pk[data-pending]") {
+                let _ = old.remove_attribute("data-pending");
+            }
+            let _ = pk.set_attribute("data-pending", "");
+            let a = pk.get_bounding_client_rect();
+            let b = r.get_bounding_client_rect();
+            plain_key.set(Some((key, a.left() - b.left(), a.bottom() - b.top() + 4.0)));
+        } else {
+            plain_key.set(None);
+        }
+    };
+    let make_ref = move |_| {
+        let Some((key, ..)) = plain_key.get_untracked() else {
+            return;
+        };
+        plain_key.set(None);
+        let Some(r) = root.get_untracked() else {
+            return;
+        };
+        if let (Ok(Some(pk)), Some(id)) = (r.query_selector("span.pk[data-pending]"), key_id(&key))
+            && let Some(c) = chip(&id)
+            && let Some(parent) = pk.parent_node()
+        {
+            let _ = parent.replace_child(&c, &pk);
+            emit();
+        }
+    };
+    // Markdown pasted as text becomes blocks; HTML is read back as the editor knows it.
+    let on_paste = move |ev: web_sys::ClipboardEvent| {
+        let Some(dt) = ev.clipboard_data() else {
+            return;
+        };
+        let html = dt.get_data("text/html").unwrap_or_default();
+        let plain = dt.get_data("text/plain").unwrap_or_default();
+        if html.is_empty() && plain.contains('\n') {
+            ev.prevent_default();
+            let (h, _) = editor_html(&plain, &is_key, &label, &|src| {
+                crate::shell::markdown(src, false)
+            });
+            // Pasted blocks are new: they take no place of a block of the text.
+            let h = document()
+                .and_then(|d| d.create_element("div").ok())
+                .map(|t| {
+                    t.set_inner_html(&h);
+                    if let Ok(l) = t.query_selector_all("[data-b]") {
+                        for i in 0..l.length() {
+                            if let Some(e) = l.get(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                                let _ = e.remove_attribute("data-b");
+                                let _ = e.remove_attribute("data-gap");
+                                if !is_atom(&e) {
+                                    let _ = e.remove_attribute("data-src");
+                                }
+                            }
+                        }
+                    }
+                    t.inner_html()
+                })
+                .unwrap_or(h);
+            exec("insertHTML", &h);
+            emit();
+        }
+    };
+    let tool = move |cmd: &'static str, label: &'static str, title: &'static str| {
+        view! {
+            <button type="button" class="tool" title=title aria-label=title
+                on:mousedown=move |ev| ev.prevent_default()
+                on:click=move |_| {
+                    match cmd {
+                        "code" => {
+                            if let Some(rg) = saved_range()
+                                && !rg.collapsed()
+                                && let Some(c) = document().and_then(|d| d.create_element("code").ok())
+                            {
+                                let _ = rg.surround_contents(&c);
+                            }
+                        }
+                        "ref" => open(Popup::Picker { at: false }),
+                        "h2" => exec("formatBlock", "h2"),
+                        "p" => exec("formatBlock", "p"),
+                        "quote" => exec("formatBlock", "blockquote"),
+                        c => exec(c, ""),
+                    }
+                    emit();
+                }>{label}</button>
+        }
+    };
+    view! {
+        <div class="rich-wrap">
+            <div class="toolbar rich-tools" role="toolbar" aria-label="Format">
+                {tool("bold", "B", "Bold (Ctrl+B)")}
+                {tool("italic", "I", "Italic (Ctrl+I)")}
+                {tool("code", "‹›", "Code")}
+                {tool("p", "¶", "Paragraph")}
+                {tool("h2", "H", "Heading")}
+                {tool("insertUnorderedList", "•", "Bulleted list")}
+                {tool("insertOrderedList", "1.", "Numbered list")}
+                {tool("quote", "❝", "Quote")}
+                {tool("ref", "↗ Reference", "Insert a reference to an item (Ctrl+K)")}
+                <span class="muted small">"/ on an empty line: more"</span>
+            </div>
+            <div class="rich md" node_ref=root contenteditable="true" role="textbox" aria-multiline="true"
+                aria-label=label_text spellcheck="true"
+                on:keydown=on_key on:input=on_input on:click=on_click on:paste=on_paste
+                on:blur=move |_| emit()></div>
+            {move || plain_key.get().map(|(key, x, y)| view! {
+                <div class="popup" style=format!("left:{x}px;top:{y}px")>
+                    <button class="primary" on:mousedown=|ev| ev.prevent_default() on:click=make_ref>{format!("Make {key} a reference")}</button>
+                </div>
+            })}
+            {move || popup.get().map(|(p, x, y)| {
+                let is_picker = matches!(p, Popup::Picker { .. });
+                view! {
+                    <div class="popup" style=format!("left:{x}px;top:{y}px") role="dialog"
+                        aria-label=if is_picker { "Insert a reference" } else { "Insert a block" }>
+                        <input type="text" class="popup-q" autofocus role="combobox"
+                            aria-expanded="true" aria-controls="popup-list" aria-autocomplete="list"
+                            aria-label=if is_picker { "Item to refer to" } else { "Block to insert" }
+                            aria-activedescendant=move || format!("popup-opt-{}", chosen.get())
+                            on:blur=move |_| { let _ = popup.try_set(None); }
+                            placeholder=if is_picker { "Item: key or words of its title" } else { "Block: heading, list, table…" }
+                            prop:value=move || query.get()
+                            on:input=move |ev| { query.set(event_target_value(&ev)); chosen.set(0); }
+                            on:keydown=move |ev| {
+                                let n = if is_picker { matches.with(Vec::len) } else { menu.with(Vec::len) };
+                                match ev.key().as_str() {
+                                    "ArrowDown" => { ev.prevent_default(); chosen.update(|c| *c = (*c + 1).min(n.saturating_sub(1))); }
+                                    "ArrowUp" => { ev.prevent_default(); chosen.update(|c| *c = c.saturating_sub(1)); }
+                                    "Enter" => {
+                                        ev.prevent_default();
+                                        let c = chosen.get_untracked();
+                                        if is_picker {
+                                            if let Some(m) = matches.with_untracked(|m| m.get(c).cloned()) { pick_item(m.1); }
+                                        } else if let Some((k, _)) = menu.with_untracked(|m| m.get(c).copied()) {
+                                            apply_block(k);
+                                        }
+                                    }
+                                    "Escape" => {
+                                        ev.prevent_default();
+                                        ev.stop_propagation();
+                                        close_popup(Some(if is_picker { "@" } else { "/" }));
+                                    }
+                                    _ => {}
+                                }
+                            }/>
+                        <ul class="popup-list" id="popup-list" role="listbox">
+                            {move || if is_picker {
+                                matches.get().into_iter().enumerate().map(|(k, (_, id, name, title))| view! {
+                                    <li role="option" id=format!("popup-opt-{k}") aria-selected=move || (chosen.get() == k).to_string() class:on=move || chosen.get() == k
+                                        on:mousedown=|ev| ev.prevent_default() on:click=move |_| pick_item(id.clone())>
+                                        <span class="key">{name}</span>" "{title}
+                                    </li>
+                                }).collect_view().into_any()
+                            } else {
+                                menu.get().into_iter().enumerate().map(|(k, (what, l))| view! {
+                                    <li role="option" id=format!("popup-opt-{k}") aria-selected=move || (chosen.get() == k).to_string() class:on=move || chosen.get() == k
+                                        on:mousedown=|ev| ev.prevent_default() on:click=move |_| apply_block(what)>{l}</li>
+                                }).collect_view().into_any()
+                            }}
+                        </ul>
+                    </div>
+                }
+            })}
+        </div>
+    }
+    .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="59345b11-8577-4f59-81dd-a6f988a3bfd4" type="unittest">
+    /// The editor shows rich blocks as HTML carrying their source and gap, atoms rendered
+    /// with an "Edit source" button, references as chips with their key, and a key written
+    /// as plain text underlined; text is escaped.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn editor_html_carries_the_source() {
+        let is_key = |w: &str| w == "SW-1";
+        let label = |t: &str| {
+            if t == "8b8e724f" {
+                "SW-2".to_string()
+            } else {
+                t.to_string()
+            }
+        };
+        let (h, tail) = editor_html(
+            "# T\n\nSee SW-1 and <tyr-ref target=\"8b8e724f\"/> <b>.\n\n```\nx\n```\n",
+            &is_key,
+            &label,
+            &|src| format!("[{src}]"),
+        );
+        assert_eq!(tail, "\n");
+        assert!(
+            h.starts_with("<h1 data-b=\"0\" data-gap=\"\" data-src=\"# T\">T</h1>"),
+            "{h}"
+        );
+        // A `<b>` is HTML: the paragraph is an atom, shown rendered.
+        assert!(h.contains("class=\"atom\""), "{h}");
+        let (h, _) = editor_html(
+            "See SW-1, and **SW-1x** <tyr-ref target=\"8b8e724f\"/>.",
+            &is_key,
+            &label,
+            &|s| s.into(),
+        );
+        assert!(h.contains("<span class=\"pk\" data-key=\"SW-1\""), "{h}");
+        assert!(h.contains("<strong>SW-1x</strong>"), "{h}");
+        assert!(h.contains(">SW-2</span>"), "{h}");
+    }
+
+    /// <tyr-item id="9723f38f-ca53-4a50-834c-2236151947bd" type="unittest">
+    /// No key of the web UI or its editor needs AltGr on a Swedish, Norwegian, Danish or
+    /// Finnish keyboard, except `@`, which Ctrl+K stands in for; none is one the browser
+    /// keeps (Ctrl+L, T, W, N, R).
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn keys_work_on_nordic_layouts() {
+        // Typed with AltGr (or a dead key) on those layouts.
+        let altgr = [
+            '@', '[', ']', '{', '}', '\\', '|', '~', '$', '£', '€', '`', '´', '^',
+        ];
+        for (keys, _) in crate::shell::KEYS.iter().chain(EDITOR_KEYS) {
+            for c in keys.chars() {
+                assert!(
+                    !altgr.contains(&c) || (c == '@' && keys.contains("Ctrl+K")),
+                    "{keys}"
+                );
+            }
+            for reserved in ["Ctrl+L", "Ctrl+T", "Ctrl+W", "Ctrl+N", "Ctrl+R"] {
+                assert!(!keys.contains(reserved), "{keys}");
+            }
+        }
+    }
+}

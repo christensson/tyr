@@ -171,10 +171,11 @@ pub fn refer_form(
     from: String,
     place: String,
     expected: Option<String>,
+    start: Kind,
     close: impl Fn() + Copy + 'static,
 ) -> AnyView {
     let s = store();
-    let kind = RwSignal::new(Kind::Reference);
+    let kind = RwSignal::new(start);
     let spec = RwSignal::new(Spec {
         columns: "key, title".into(),
         ..Spec::default()

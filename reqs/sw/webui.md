@@ -8,7 +8,7 @@ The browser front end (`tyr webui`, `crates/tyr-web`, ADR 0020).
 
 ### Start the web UI
 
-`tyr webui [ITEM]` shall serve the project and its externals on loopback (`--port`, else `webui.port` in tyr-config.yml, else a free port), print a one-time login address and open it in the browser (`webui.browser`, else `TYR_BROWSER`, `BROWSER`, the system's) unless `--no-open`, on the item when one is given; `--readonly` and `--write-externals` as elsewhere. It shall write a discovery file readable by the user only, so that a second `tyr webui` for the same project opens the running server with a new login address instead of starting another. A build without the browser app shall serve a page that says how to build it.
+`tyr webui [ITEM]` shall serve the project and its externals on loopback (`--port`, else `webui.port` in tyr-config.yml, else a free port), print a one-time login address and open it in the browser (`webui.browser`, else `TYR_BROWSER`, `BROWSER`, the system's) unless `--no-open`, on the item when one is given; `--readonly` and `--write-externals` as elsewhere. It shall write a discovery file readable by the user only, so that a second `tyr webui` for the same project opens the running server with a new login address instead of starting another. A build without the browser app shall serve a page that says how to build it. The app's files shall be checked again on each use (an unchanged one answering 304 by its ETag), so that after an upgrade a browser never runs code of two versions.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-1</tyr-field>
@@ -125,6 +125,20 @@ Unless served read-only, the Document perspective of a Markdown file shall edit 
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-9</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="9c81582d-9ad6-49a8-a8b2-9796a012f478" type="sw-req" status="implemented">
+```
+
+### Edit text as rich text
+
+Unless served read-only, the web UI's text editor shall offer the item's text as rich text besides Markdown (the choice kept in the browser; Markdown alone for text with CR line ends): paragraphs, headings, lists and quotes edited as they look, with bold, italic, code and links, `/` for a block menu, Ctrl+K or `@` to insert a reference to an item, and `# `, `- `, `1. `, `> ` at the start of a line making that block. What it cannot show as written (tables, code blocks, HTML, footnotes, tyr tags other than references) shall stay as it is, shown as a block whose Markdown can be edited, and a block left unchanged shall keep its bytes. The references it inserts shall get their text after the save (`assign_ids` on that file). When the item changed meanwhile, the editor shall show word by word what each side changed from the text both started from. No key of the editor shall need AltGr on a Nordic keyboard, except `@`, which Ctrl+K stands in for.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-10</tyr-field>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```

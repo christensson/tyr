@@ -366,3 +366,32 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .prose-edit textarea { width: 100%; font: 13px/1.55 var(--mono); padding: 8px 10px; resize: vertical; }
 @media (hover: none) { .prose.editable .edit-prose { opacity: 1; } }
 .prose-edit pre.theirs { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); padding: 6px 8px; margin: 6px 0; max-height: 200px; overflow: auto; }
+
+/* The rich editor */
+.mode { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; margin: 8px 0 6px; }
+.mode button { border: 0; border-radius: 0; font-size: 12px; }
+.mode button + button { border-left: 1px solid var(--border); }
+.mode button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.rich-wrap { position: relative; }
+.rich-tools { gap: 2px; padding: 4px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r) var(--r) 0 0; background: var(--panel-2); }
+.rich-tools .tool { min-width: 28px; padding: 2px 6px; border-color: transparent; background: none; }
+.rich-tools .tool:hover { border-color: var(--border); background: var(--panel); }
+.rich-tools .muted { margin-left: auto; padding-right: 4px; }
+.rich { min-height: 220px; max-height: 70vh; overflow: auto; padding: 10px 14px; border: 1px solid var(--border); border-radius: 0 0 var(--r) var(--r); background: var(--panel); outline: none; }
+.rich:focus-visible, .rich:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.rich .atom { position: relative; border: 1px dashed var(--border); border-radius: var(--r); padding: 4px 8px; margin: 8px 0; background: var(--panel-2); }
+.rich .atom .atom-edit { position: absolute; right: 6px; top: 6px; opacity: .6; }
+.rich .atom:hover .atom-edit, .rich .atom .atom-edit:focus { opacity: 1; }
+.rich .atom-src { width: 100%; font: 12.5px/1.5 var(--mono); padding: 6px 8px; resize: vertical; }
+.rich .pk { text-decoration: underline wavy var(--warn); text-underline-offset: 3px; cursor: pointer; }
+.rich .ref { cursor: default; }
+.popup { position: absolute; z-index: 30; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); padding: 6px; min-width: 260px; max-width: 420px; }
+.popup-q { width: 100%; }
+.popup-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 260px; overflow: auto; }
+.popup-list li { padding: 4px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.popup-list li.on, .popup-list li:hover { background: var(--accent-soft); }
+.popup-list .key { font: 12px var(--mono); color: var(--muted); }
+pre.wdiff { white-space: pre-wrap; }
+pre.wdiff del { background: var(--mark-del); text-decoration: line-through; }
+pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
+.rich span.ref { font: .92em var(--mono); background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 0 4px; }

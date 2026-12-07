@@ -323,3 +323,32 @@ async fn changes_become_events() {
     }
     assert_eq!(projects.len(), 2, "{projects:?}");
 }
+
+/// <tyr-item id="927e7e13-1c93-46e5-8af8-ff6fcab6d3df" type="unittest">
+/// The app's files are checked again on each use: they carry an ETag of their bytes and
+/// `no-cache`, and a request naming that ETag is answered 304 without the file.
+/// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn assets_are_revalidated() {
+    assert_eq!(etag(b"a"), etag(b"a"));
+    assert_ne!(etag(b"a"), etag(b"b"));
+    if !has_web() {
+        return;
+    }
+    let (_d, root) = example();
+    let (port, ..) = serve(&root).await;
+    let first = blocking(move || http(port, "GET", "/tyr.css", &[], "")).await;
+    assert_eq!(first.status, 200, "{}", first.head);
+    let head = first.head.to_lowercase();
+    assert!(head.contains("cache-control: no-cache"), "{head}");
+    let tag = head
+        .lines()
+        .find_map(|l| l.strip_prefix("etag: "))
+        .unwrap()
+        .to_string();
+    let again =
+        blocking(move || http(port, "GET", "/tyr.css", &[("If-None-Match", &tag)], "")).await;
+    assert_eq!(again.status, 304, "{}", again.head);
+    assert!(again.body.is_empty());
+}

@@ -6,9 +6,12 @@ mod api;
 mod build;
 mod edit;
 mod md;
+mod rich;
 mod shell;
 mod state;
 mod views;
+mod wdiff;
+mod wysiwyg;
 
 use std::rc::Rc;
 
@@ -24,6 +27,7 @@ fn main() {
     leptos::mount::mount_to_body(|| {
         let s = Store::new();
         provide_context(s);
+        crate::state::set_store(s);
         start(s);
         view! { <shell::App/> }
     });

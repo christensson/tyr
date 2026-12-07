@@ -407,9 +407,22 @@ pub struct Store {
     model_for: StoredValue<String>,
 }
 
+thread_local! {
+    /// The app's store, for code that runs outside a component (a callback after an
+    /// answer, say), where the context is not there.
+    static STORE: std::cell::Cell<Option<Store>> = const { std::cell::Cell::new(None) };
+}
+
+/// Make `s` the store [`store`] gives outside components.
+pub fn set_store(s: Store) {
+    STORE.with(|c| c.set(Some(s)));
+}
+
 #[track_caller]
 pub fn store() -> Store {
-    expect_context::<Store>()
+    use_context::<Store>()
+        .or_else(|| STORE.with(std::cell::Cell::get))
+        .expect("the store is set when the app starts")
 }
 
 fn storage() -> Option<web_sys::Storage> {

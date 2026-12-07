@@ -389,7 +389,7 @@ pub fn item_actions(v: &Value) -> AnyView {
             }}
         </div>
         {move || creating.get().map(|down| new_item_form(down, &id, &name, &ty, &file, creating))}
-        {move || referring.get().then(|| crate::build::refer_form(n3.clone(), format!("Write into the text of {n3}"), Some(h3.clone()), move || referring.set(false)))}
+        {move || referring.get().then(|| crate::build::refer_form(n3.clone(), format!("Write into the text of {n3}"), Some(h3.clone()), crate::build::Kind::Reference, move || referring.set(false)))}
     }
     .into_any()
 }
@@ -522,6 +522,13 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
         Some((b, t)) if t != row.data => (b, t, true),
         _ => (row.hash.clone(), row.data.clone(), false),
     };
+    // The rich editor unless the user chose Markdown; text with CR is edited as written.
+    let rich =
+        RwSignal::new(saved("tyr-editor").as_deref() != Some("plain") && !text.contains('\r'));
+    let referring = RwSignal::new(None::<crate::build::Kind>);
+    // Where the draft started, for the three-way compare (unknown for a restored draft).
+    let started = RwSignal::new((!restored).then(|| row.data.clone()));
+    let file = row.file.clone();
     let orig = RwSignal::new(text.clone());
     let base = RwSignal::new(base);
     let text = RwSignal::new(text);
@@ -542,6 +549,7 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
         {
             text.set(r.data.clone());
             orig.set(r.data.clone());
+            started.set(Some(r.data.clone()));
             base.set(r.hash.clone());
         }
     });
@@ -561,6 +569,13 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
     let (p2, i2) = (project.clone(), id.clone());
     let do_save = move |expected: String| {
         let (p, i) = (p2.clone(), i2.clone());
+        let f2 = file.clone();
+        // References added in the editor name their target only: their text is written
+        // after the save, as `check --fix` does, in this file. Decided now: the editor
+        // may be gone when the answer comes.
+        let bare =
+            |t: &str| t.matches("<tyr-ref").count() as i64 - t.matches("</tyr-ref>").count() as i64;
+        let fix_refs = bare(&text.get_untracked()) > bare(&orig.get_untracked());
         busy.set(true);
         write(
             "set",
@@ -571,6 +586,14 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
                 match r {
                     Ok(_) => {
                         drop_draft(&p, &i);
+                        if fix_refs {
+                            write(
+                                "assign_ids",
+                                json!({"paths": [f2.clone()]}),
+                                "References written",
+                                |_| {},
+                            );
+                        }
                         close();
                     }
                     Err(e) if e.kind == "conflict" => saved_err.set(Some(e.message)),
@@ -580,7 +603,8 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
         );
     };
     let do_save = StoredValue::new_local(do_save);
-    let (p3, i3) = (project.clone(), id.clone());
+    let pid = StoredValue::new((project.clone(), id.clone()));
+    let n3 = StoredValue::new(name.clone());
     let n2 = name.clone();
     view! {
         <div class="text-editor">
@@ -607,32 +631,77 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
                     }.into_any()
                 }
             })}
-            {move || (compare.get()).then(|| theirs.get().map(|r| view! {
-                <div class="compare">
-                    <div><h4>"Theirs (now on disk)"</h4><pre>{r.data.clone()}</pre></div>
-                    <div><h4>"Yours"</h4><pre>{move || text.get()}</pre></div>
-                </div>
-            }))}
-            <textarea class="plain" spellcheck="true" aria-label=format!("Text of {name}")
-                prop:value=move || text.get()
-                on:input=move |ev| {
-                    let t = event_target_value(&ev);
-                    store_draft(&p3, &i3, &base.get_untracked(), &t);
-                    text.set(t);
+            {move || (compare.get()).then(|| theirs.get().map(|r| {
+                // Each side compared with where both started; without it, yours with theirs.
+                let (left, right) = match started.get() {
+                    Some(from) => (
+                        ("They changed", crate::wdiff::html(&crate::wdiff::diff(&from, &r.data))),
+                        ("You changed", crate::wdiff::html(&crate::wdiff::diff(&from, &text.get()))),
+                    ),
+                    None => (
+                        ("Theirs (now on disk)", crate::md::escape(&r.data)),
+                        ("Yours, compared with theirs", crate::wdiff::html(&crate::wdiff::diff(&r.data, &text.get()))),
+                    ),
+                };
+                view! {
+                    <div class="compare">
+                        <div><h4>{left.0}</h4><pre class="wdiff" inner_html=left.1></pre></div>
+                        <div><h4>{right.0}</h4><pre class="wdiff" inner_html=right.1></pre></div>
+                    </div>
                 }
-                on:keydown=move |ev: web_sys::KeyboardEvent| {
-                    if (ev.ctrl_key() || ev.meta_key()) && ev.key() == "Enter" {
-                        ev.prevent_default();
-                        if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }
-                    }
-                }></textarea>
+            }))}
+            <div class="mode" role="group" aria-label="Editor">
+                <button type="button" aria-pressed=move || rich.get().to_string() class:on=move || rich.get()
+                    on:click=move |_| { rich.set(true); save("tyr-editor", "rich"); }
+                    disabled=move || orig.with(|t| t.contains('\r'))
+                    title=move || if orig.with(|t| t.contains('\r')) {
+                        "This text has CR LF line ends, which only the Markdown editor keeps"
+                    } else {
+                        "Edit as rendered text; blocks it cannot keep are edited as Markdown"
+                    }>"Rich text"</button>
+                <button type="button" aria-pressed=move || (!rich.get()).to_string() class:on=move || !rich.get()
+                    on:click=move |_| { rich.set(false); save("tyr-editor", "plain"); }
+                    title="Edit the Markdown as written in the file">"Markdown"</button>
+            </div>
+            {move || if rich.get() {
+                let pid = pid;
+                crate::wysiwyg::rich_editor(
+                    text,
+                    format!("Text of {}", n3.get_value()),
+                    move |md| {
+                        pid.with_value(|(p, i)| store_draft(p, i, &base.get_untracked(), &md));
+                        text.set(md);
+                    },
+                    move || if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); },
+                    Some(StoredValue::new_local(Box::new(move |k| referring.set(Some(k))) as Box<dyn Fn(crate::build::Kind)>)),
+                )
+            } else {
+                view! {
+                    <textarea class="plain" spellcheck="true" aria-label=format!("Text of {}", n3.get_value())
+                        prop:value=move || text.get()
+                        on:input=move |ev| {
+                            let t = event_target_value(&ev);
+                            pid.with_value(|(p, i)| store_draft(p, i, &base.get_untracked(), &t));
+                            text.set(t);
+                        }
+                        on:keydown=move |ev: web_sys::KeyboardEvent| {
+                            if (ev.ctrl_key() || ev.meta_key()) && ev.key() == "Enter" {
+                                ev.prevent_default();
+                                if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); }
+                            }
+                        }></textarea>
+                }.into_any()
+            }}
+            {move || referring.get().map(|k| crate::build::refer_form(
+                n3.get_value(), format!("Write into the text of {}", n3.get_value()), Some(base.get_untracked()), k,
+                move || referring.set(None)))}
             {move || saved_err.get().map(|e| view! { <p class="error-text">{e}</p> })}
             <div class="form-actions">
                 <button class="primary" disabled=move || busy.get() || conflict().is_some()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
                     title="Save (Ctrl+Enter): tyr set --text, refused if the item changed meanwhile">"Save"</button>
                 <button on:click=move |_| { drop_draft(&project, &id); close(); }>"Cancel"</button>
-                <span class="muted small">"Markdown, as written in the file. Ctrl+Enter saves."</span>
+                <span class="muted small">"Ctrl+Enter saves. Refused if the item changed meanwhile."</span>
             </div>
         </div>
     }
