@@ -698,6 +698,15 @@ pub struct DocCli {
     #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
           conflicts_with_all = ["replace", "add", "tree", "tui", "outline"])]
     pub from: Option<String>,
+    /// With --replace: the hash of the prose it replaces as last read (each part's `hash` in
+    /// `tyr doc FILE --outline --format json`); the edit is refused if that prose changed
+    /// since.
+    #[arg(long, value_name = "HASH", requires = "replace")]
+    pub expected: Option<String>,
+    /// With --replace: replace the first place the text stands on or after line N, when it
+    /// stands in several.
+    #[arg(long, value_name = "N", requires = "replace")]
+    pub line: Option<usize>,
 }
 
 #[derive(Args, Debug)]

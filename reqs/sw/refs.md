@@ -146,7 +146,7 @@ The terminal UI shall show a document with references but no items in the Docume
 
 ### Writing references
 
-The `ref` operation (`tyr ref FROM TO…`, MCP `tyr_ref`) shall write a reference to TO into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as tyr check --fix writes it and every other byte kept: by default in place of TO's key (or a given mention) where it stands once in the text, outside tags and code, as a word of its own; with `list`, into the last list in FROM or a new one at the end of its text, leaving out items it lists already. It shall refuse a mention that is missing or ambiguous with a hint naming `--mention` and `--list`, and say what it wrote and where.
+The `ref` operation (`tyr ref FROM TO…`, MCP `tyr_ref`) shall write a reference to TO into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as tyr check --fix writes it and every other byte kept: by default in place of TO's key (or a given mention) where it stands once in the text, outside tags and code, as a word of its own; with `list`, into the last list in FROM or a new one at the end of its text (its lines starting as the text's first line does, never inside a footnote or a list item the text ends with), leaving out items it lists already. It shall refuse a mention that is missing or ambiguous with a hint naming `--mention` and `--list`, and say what it wrote and where.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-10</tyr-field>

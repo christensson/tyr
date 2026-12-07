@@ -1117,8 +1117,13 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
 /// Where prose goes in a document: [`edit_prose`].
 #[derive(Debug, Clone)]
 pub enum ProseEdit {
-    /// Replace text outside every item; it must occur once there.
-    Replace { old: String, new: String },
+    /// Replace text outside every item; it must occur once there, or else the first place
+    /// it stands on or after `line` (1-based) is replaced.
+    Replace {
+        old: String,
+        new: String,
+        line: Option<usize>,
+    },
     /// Insert a paragraph (or heading) before the item with this id.
     Before { id: String, text: String },
     /// Insert a paragraph after the item with this id.
@@ -1180,7 +1185,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
     let items: Vec<Range<usize>> = doc.parsed.raw.iter().map(|r| doc.item_span(r)).collect();
     out = doc.text.clone();
     match edit {
-        ProseEdit::Replace { old, new } => {
+        ProseEdit::Replace { old, new, line } => {
             text_of(old)?;
             text_of(new)?;
             if old.is_empty() {
@@ -1195,8 +1200,16 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                 .match_indices(old.as_str())
                 .map(|(at, m)| at..at + m.len())
                 .filter(|r| !items.iter().any(|i| i.start < r.end && r.start < i.end))
+                .filter(|r| line.is_none_or(|l| doc.text[..r.start].matches('\n').count() + 1 >= l))
+                .take(if line.is_some() { 1 } else { usize::MAX })
                 .collect();
             match hits.len() {
+                0 if line.is_some() => bail!(
+                    NotFound,
+                    "the text to replace is not in the prose of {} from line {} on",
+                    path.display(),
+                    line.unwrap_or(0)
+                ),
                 0 => bail!(
                     NotFound,
                     "the text to replace is not in the prose of {} (item text is changed with `set`)",
@@ -1210,7 +1223,7 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                 }
                 n => bail!(
                     Ambiguous,
-                    "the text to replace occurs {n} times outside items; give more of the text around it"
+                    "the text to replace occurs {n} times outside items; give more of the text around it, or the line it starts on (`line`)"
                 ),
             }
         }
@@ -3198,6 +3211,11 @@ pub fn add_refs(
                         .map(|l| l.open.start..l.close.end)
                         .collect();
                     let mut pos = blocks.iter().map(|b| doc.line_end(b.end)).max();
+                    // The end of the host's first line of text after its tag's line: its
+                    // prefix (a comment's marker, a blockquote's `>`) starts the new
+                    // block's lines. The last line's would carry Markdown indentation,
+                    // such as a footnote's.
+                    let mut first_line = None;
                     let mut fenced = false;
                     let mut ls = region.start;
                     while ls < region.end && host_index.is_some() {
@@ -3221,13 +3239,26 @@ pub fn add_refs(
                         if (has_text || fence || fenced) && pos.is_none_or(|p| p < le) {
                             pos = Some(le);
                         }
+                        // Not the opening tag's line: what precedes the tag there may be
+                        // code.
+                        if has_text && first_line.is_none() && ls > region.start {
+                            first_line = Some(le);
+                        }
                         ls = le + 1;
                     }
                     let (pos, prefix) = match pos {
                         _ if host_index.is_none() => (doc.text.trim_end().len(), String::new()),
                         Some(p) => {
                             let p = before_cr(&doc.text, p);
-                            (p, doc.prefix_at(p))
+                            let prefix = match (first_line, host_index) {
+                                (Some(l), _) => doc.prefix_at(before_cr(&doc.text, l)),
+                                // The text is on the tag's line only.
+                                (None, Some(k)) => doc
+                                    .lines()
+                                    .continuation_prefix(doc.parsed.raw[k].open.start),
+                                (None, None) => doc.prefix_at(p),
+                            };
+                            (p, prefix)
                         }
                         None => bail!(
                             InvalidInput,

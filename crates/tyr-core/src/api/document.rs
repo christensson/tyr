@@ -656,6 +656,9 @@ pub struct DocPart {
     /// A `<tyr-table>` starting on this line, its rows as they are now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<DocTable>,
+    /// For prose: a hash of its text, for `edit_doc`'s `expected`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
 }
 
 /// A table of a document: its columns and its rows.
@@ -736,6 +739,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
         .map(|p| match p {
             Part::Text { line, text } => DocPart {
                 line,
+                hash: Some(crate::scan::text_hash(&text)),
                 text: Some(text),
                 item: None,
                 listed: false,
@@ -749,6 +753,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     item: Some(doc_item(project, it, None, args.item_text)),
                     listed: false,
                     table: None,
+                    hash: None,
                 }
             }
             Part::Listed { r } => {
@@ -766,6 +771,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                             item: Some(doc_item(m.project, w.item(item), external, args.item_text)),
                             listed: true,
                             table: None,
+                            hash: None,
                         }
                     }
                     _ => DocPart {
@@ -774,6 +780,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         item: None,
                         listed: true,
                         table: None,
+                        hash: None,
                     },
                 }
             }
@@ -793,6 +800,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     )),
                     listed: true,
                     table: None,
+                    hash: None,
                 }
             }
             Part::QueryNote { q, text } => DocPart {
@@ -801,6 +809,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 item: None,
                 listed: true,
                 table: None,
+                hash: None,
             },
             Part::Table { li, rows } => {
                 let l = &project.lists[li];
@@ -839,6 +848,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     item: None,
                     listed: true,
                     table: Some(DocTable { columns, rows }),
+                    hash: None,
                 }
             }
         })
@@ -861,6 +871,10 @@ pub struct EditDocArgs {
     /// What takes the place of `replace`; empty removes it.
     #[serde(default)]
     pub with: Option<String>,
+    /// With `replace`: replace the first place the text stands on or after this line
+    /// (`doc` gives each prose part's), when it stands in several.
+    #[serde(default)]
+    pub line: Option<usize>,
     /// Prose to add: a heading, an introduction, a paragraph. Added at the end of `file`
     /// (created if missing), or next to `before` or `after`.
     #[serde(default)]
@@ -881,6 +895,10 @@ pub struct EditDocArgs {
     /// and `after` then name an item or heading there. Default: `file`.
     #[serde(default)]
     pub to: Option<String>,
+    /// With `replace`: the hash of the prose `replace` is in, as `doc` with `file` gave
+    /// it: the edit is refused with a conflict if that prose changed since (ADR 0022).
+    #[serde(default)]
+    pub expected: Option<String>,
     /// Several edits in one call, each with the arguments above, applied in order; `file`
     /// given outside applies to every edit without a file or an item. All or nothing: when
     /// one fails, the files are put back as they were.
@@ -910,6 +928,44 @@ pub struct EditDocResult {
     pub findings: Vec<String>,
 }
 
+/// Refuse a `replace` in `rel` when `expected` is given and no prose of the file that
+/// holds the text to replace has that hash any more (ADR 0022).
+fn check_prose_expected(
+    ws: &crate::api::Workspace,
+    rel: &str,
+    replace: &str,
+    line: Option<usize>,
+    expected: Option<&str>,
+) -> Result<()> {
+    let Some(e) = expected.filter(|e| !e.is_empty()) else {
+        return Ok(());
+    };
+    let snap = ws.snapshot();
+    let world = snap.world();
+    let doc = document(&world, 0, rel)?;
+    // The prose the edit changes: with `line`, the first part holding the text that does
+    // not end before that line.
+    let mut held = doc.parts.iter().filter_map(|p| match p {
+        Part::Text { text, line: at }
+            if text.contains(replace) && line.is_none_or(|l| at + text.lines().count() > l) =>
+        {
+            Some(text)
+        }
+        _ => None,
+    });
+    let same = match line {
+        Some(_) => held.next().is_some_and(|t| crate::scan::text_hash(t) == e),
+        None => held.any(|t| crate::scan::text_hash(t) == e),
+    };
+    if !same {
+        bail!(
+            Conflict,
+            "the text in {rel} changed since it was read (no prose there has the hash {e} any more); read it again with `tyr doc {rel} --outline --format json`"
+        );
+    }
+    Ok(())
+}
+
 /// `edit_doc` with `move`: a section to another place, its items reading as they did.
 fn move_section(
     ws: &mut crate::api::Workspace,
@@ -921,6 +977,12 @@ fn move_section(
         bail!(
             InvalidInput,
             "`move` moves a section; give `replace` or `add` in an edit of their own"
+        );
+    }
+    if args.expected.is_some() {
+        bail!(
+            InvalidInput,
+            "`expected` goes with `replace`: the hash of the prose it replaces"
         );
     }
     let Some(file) = &args.file else {
@@ -1060,6 +1122,12 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
             "an edit of `edits` cannot have `edits` itself"
         );
     }
+    if args.expected.is_some() {
+        bail!(
+            InvalidInput,
+            "with `edits`, give `expected` in the edit it belongs to"
+        );
+    }
     let mut saved: Vec<(std::path::PathBuf, Option<String>)> = Vec::new();
     let mut files: Vec<String> = Vec::new();
     let mut files_removed: Vec<String> = Vec::new();
@@ -1188,6 +1256,7 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         (Some(old), Some(new), None, None) => ProseEdit::Replace {
             old: old.clone(),
             new: new.clone(),
+            line: args.line,
         },
         (None, None, Some(text), None) => ProseEdit::Append { text: text.clone() },
         (None, None, Some(text), Some(a)) if args.before.is_some() => ProseEdit::Before {
@@ -1203,6 +1272,16 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
             "give `replace` with `with`, or `add` (with `before`, `after` or alone to append)"
         ),
     };
+    match (&edit, &args.expected) {
+        (ProseEdit::Replace { old, .. }, e) => {
+            check_prose_expected(ws, &rel, old, args.line, e.as_deref())?;
+        }
+        (_, Some(_)) => bail!(
+            InvalidInput,
+            "`expected` goes with `replace`: the hash of the prose it replaces"
+        ),
+        (_, None) => {}
+    }
     let changed = crate::edit::edit_prose(&ws.project().model, &path, &edit)?;
     if changed {
         ws.refresh()?;

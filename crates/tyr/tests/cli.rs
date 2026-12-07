@@ -7255,8 +7255,11 @@ fn references_shown() {
 /// `tyr ref` turns an item's mention of a key into a reference with its text written,
 /// `--show key-title` included, refuses a missing mention with the hint naming
 /// `--mention` and `--list`, adds items to a document's list (a new one first, then the
-/// same one, leaving out an item listed already), says what it wrote and where, and
-/// refuses a file that does not exist with the command that starts one.
+/// same one, leaving out an item listed already; a new list in an item whose text ends
+/// with a footnote starts where the text does, not inside the footnote, and one in a
+/// code comment after code repeats the comment marker, not the code), says what it
+/// wrote and where, and refuses a file that does not exist with the command that starts
+/// one.
 /// <tyr-link type="verifies" target="15bd7c8b-0138-4327-8548-5009a7a6e88f"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -7354,6 +7357,38 @@ fn references_written() {
         "{}",
         r.stdout
     );
+    // SW-BRK-1's text ends with a footnote, whose last line is indented.
+    let r = run(&["ref", "SW-BRK-1", "SW-BRK-2", "--list"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let sw = read("requirements/software/brake-sw.md");
+    assert!(
+        sw.contains("  to the actuator and the brakes.\n\n<tyr-list>\n\n- <tyr-ref "),
+        "{sw}"
+    );
+    // In a code comment after code, the new list's lines start with the comment marker,
+    // never with the code before the tag.
+    std::fs::write(
+        p.join("tests/x.cpp"),
+        concat!(
+            "int x = 1; // <tyr-item id=\"11111111-2222-4333-8444-555555555555\" type=\"unittest\">Code text\n",
+            "           // more text.\n",
+            "           // </tyr-item>\n",
+            "int y = 2; // <tyr-item id=\"21111111-2222-4333-8444-555555555555\" type=\"unittest\">Only line</tyr-item>\n",
+        )
+        ,
+    )
+    .unwrap();
+    for item in ["11111111", "21111111"] {
+        let r = run(&["ref", item, "SW-BRK-1", "--list"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    let code = read("tests/x.cpp");
+    assert!(
+        code.contains("           // more text.\n           //\n           // <tyr-list>\n"),
+        "{code}"
+    );
+    assert!(code.contains("Only line\n//\n// <tyr-list>\n"), "{code}");
+    assert_eq!(code.matches("int ").count(), 2, "{code}");
 
     let j = tyr(
         p,
@@ -8383,6 +8418,42 @@ fn removed_prose_leaves_one_blank_line() {
     assert_eq!(read(p, f), before);
 }
 
+/// <tyr-item id="5b598317-abea-4481-a26a-7e817689cb46" type="integrationtest">
+/// Prose that stands twice is refused without `--line`, naming it in the hint; with
+/// `--line` the first place on or after that line is replaced, and the other kept.
+/// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn repeated_prose_chosen_by_line() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/notes.md";
+    std::fs::write(
+        p.join(f),
+        "# Notes\n\n## Rationale\n\nOne.\n\n## Rationale\n\nTwo.\n",
+    )
+    .unwrap();
+    let edit = |line: Option<&str>| {
+        let mut a = vec!["doc", f, "--replace", "## Rationale", "--with", "## Why"];
+        if let Some(l) = line {
+            a.extend(["--line", l]);
+        }
+        tyr(p, &a)
+    };
+    let r = edit(None);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("occurs 2 times") && r.stderr.contains("(`line`)"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(edit(Some("4")).code, 0);
+    assert_eq!(
+        read(p, f),
+        "# Notes\n\n## Rationale\n\nOne.\n\n## Why\n\nTwo.\n"
+    );
+}
+
 /// <tyr-item id="d7a3f610-2c8e-4b95-a41d-8e6b0c9f3a52" type="integrationtest">
 /// Grouped by two fields, the groups of the first field's value stay together, by that
 /// value's total, then by count.
@@ -8867,6 +8938,7 @@ fn move_sections() {
 /// `show` gives an item's hash; `set`, `link` and `obsolete` with `--expected` and a hash the
 /// item no longer has fail with a conflict and change no file, and with the current hash
 /// they write. `model --raw` gives the model file's hash, and `model --expected` refuses a
+/// stale one; `doc FILE` gives each prose part's, and `doc --replace --expected` refuses a
 /// stale one.
 /// <tyr-link type="verifies" target="79019159-f7fe-4c62-94ef-88b444e7d6cd"></tyr-link>
 /// </tyr-item>
@@ -8931,6 +9003,39 @@ fn expected_hash_refuses_stale_writes() {
     );
     let r = tyr(p, &["model", "--check", "--expected", &model_hash]);
     assert_eq!(r.code, 0, "{}", r.stderr);
+
+    let sw = "requirements/software/brake-sw.md";
+    let r = tyr(p, &["doc", sw, "--outline", "--format", "json"]);
+    let v: Value = serde_json::from_str(&r.stdout).unwrap();
+    let doc_hash = v["parts"][0]["hash"].as_str().unwrap().to_string();
+    assert_eq!(doc_hash.len(), 16);
+    let edit = |expected: &str| {
+        tyr(
+            p,
+            &[
+                "doc",
+                sw,
+                "--replace",
+                "# Software requirements: braking",
+                "--with",
+                "# Software requirements: braking and holding",
+                "--expected",
+                expected,
+            ],
+        )
+    };
+    let r = edit(&doc_hash);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let file = read(p, sw);
+    let r = edit(&doc_hash);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains(&format!("{sw} changed since it was read")),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, sw), file);
 }
 
 /// <tyr-item id="69b57471-1009-4d17-aeac-e17b8973a907" type="integrationtest">

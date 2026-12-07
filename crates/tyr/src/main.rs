@@ -1125,6 +1125,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             from,
             move_section,
             to,
+            expected,
+            line,
             ..
         }) if replace.is_some() || add.is_some() || from.is_some() || move_section.is_some() => {
             let args = api::document::EditDocArgs {
@@ -1136,6 +1138,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 after,
                 move_section,
                 to,
+                expected,
+                line,
                 edits: match from.as_deref() {
                     None => Vec::new(),
                     Some(from) => read_json_list(from)?,
