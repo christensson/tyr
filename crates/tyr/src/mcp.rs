@@ -564,8 +564,9 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Re
             dir.display()
         ),
     }
+    // Time too: rmcp waits a while for answers still being sent when the input closes.
     let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
+        .enable_all()
         .build()
         .context("cannot start the async runtime")?;
     rt.block_on(async {

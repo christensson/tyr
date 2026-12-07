@@ -6,7 +6,7 @@
 
 ### Tools mirror the commands
 
-`tyr mcp` shall serve MCP over stdio with a tool for every operation of the registry, returning the same data as the command line's JSON output, and report failures as tool errors.
+`tyr mcp` shall serve MCP over stdio with a tool for every operation of the registry, returning the same data as the command line's JSON output, and report failures as tool errors. When its input closes it shall end with status 0, also right after a call.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-1</tyr-field>

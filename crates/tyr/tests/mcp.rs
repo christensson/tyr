@@ -1482,3 +1482,37 @@ fn log_goes_on_over_mcp() {
     let r = c.call("tyr_log", json!({"item": "SYS-BRK-1", "next": next}));
     assert_eq!(r["isError"], true, "{r}");
 }
+
+/// <tyr-item id="932e8ce4-c290-4e8f-b659-696470a414ee" type="integrationtest">
+/// The stdio server ends cleanly when its input closes right after a call: no panic,
+/// exit status 0.
+/// <tyr-link type="verifies" target="b871e9fa-e97a-44a2-b1d2-be741cda3ec3"></tyr-link>
+/// </tyr-item>
+#[test]
+fn ends_cleanly_when_input_closes() {
+    let d = example();
+    for call in ["tyr_check", "tyr_info"] {
+        let mut child = Command::new(EXE)
+            .arg("-C")
+            .arg(d.path())
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        for m in [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": call, "arguments": {}}}),
+        ] {
+            writeln!(stdin, "{m}").unwrap();
+        }
+        drop(stdin);
+        let out = child.wait_with_output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!err.contains("panicked"), "{call}: {err}");
+        assert!(out.status.success(), "{call}: {:?} {err}", out.status);
+    }
+}
