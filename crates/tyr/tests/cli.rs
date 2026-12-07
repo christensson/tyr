@@ -712,22 +712,33 @@ fn completion() {
 /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
 /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
 /// </tyr-item>
+/// `text` with its item tags taken out of their `xml tyr` blocks; the document's
+/// `<tyr-doc>` keeps its block (check --fix leaves it as written).
+fn items_unfenced(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let doc = |k: Option<&&str>| k.is_some_and(|l| l.starts_with("<tyr-doc"));
+    (lines.iter().enumerate())
+        .filter(|&(k, l)| match *l {
+            "```xml tyr" => doc(lines.get(k + 1)),
+            "```" => k > 0 && doc(lines.get(k - 1)),
+            _ => true,
+        })
+        .map(|(_, l)| format!("{l}\n"))
+        .collect()
+}
+
 #[test]
 fn tag_style_warning_and_fix() {
     let d = example();
     let f = "requirements/system/brake.md";
     let fenced = read(d.path(), f);
     // Plain tags are flagged and `check --fix` puts them in `xml tyr` blocks again.
-    let plain: String = fenced
-        .lines()
-        .filter(|l| !matches!(*l, "```xml tyr" | "```"))
-        .map(|l| format!("{l}\n"))
-        .collect();
+    let plain = items_unfenced(&fenced);
     std::fs::write(d.path().join(f), &plain).unwrap();
     let r = tyr(d.path(), &["check"]);
     assert_eq!(r.code, 0, "warnings only: {}", r.stdout);
     assert!(
-        r.stdout.contains("brake.md:6:1: warning[tag-style]:"),
+        r.stdout.contains("brake.md:10:1: warning[tag-style]:"),
         "{}",
         r.stdout
     );
@@ -744,7 +755,7 @@ fn tag_style_warning_and_fix() {
     let spans = plain
         .lines()
         .map(|l| {
-            if l.starts_with("<tyr-") || l.starts_with("</tyr-") {
+            if (l.starts_with("<tyr-") || l.starts_with("</tyr-")) && !l.starts_with("<tyr-doc") {
                 format!("`{l}`\n\n")
             } else {
                 format!("{l}\n")
@@ -758,7 +769,7 @@ fn tag_style_warning_and_fix() {
     std::fs::write(d.path().join(f), &spans).unwrap();
     let r = tyr(d.path(), &["check"]);
     assert!(
-        r.stdout.contains("brake.md:6:2: warning[tag-style]:"),
+        r.stdout.contains("brake.md:10:2: warning[tag-style]:"),
         "{}",
         r.stdout
     );
@@ -1107,13 +1118,13 @@ fn plain_keys_warn_and_fix() {
                 "plain text; `tyr ref requirements/overview.md SW-BRK-1` writes it as a reference"
             ),
             concat!(
-                "requirements/system/brake.md:12:90: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
+                "requirements/system/brake.md:16:90: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
                 "written as plain text; it stands 2 times in SYS-BRK-1's text: write ",
                 "`<tyr-ref target=\"SYS-BRK-2\"/>` in its place and run `tyr check --fix`, or set ",
                 "`plain_keys: fix` to write all"
             ),
             concat!(
-                "requirements/system/brake.md:12:118: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
+                "requirements/system/brake.md:16:118: warning[plain-key]: SYS-BRK-1: SYS-BRK-2 is ",
                 "written as plain text; it stands 2 times in SYS-BRK-1's text: write ",
                 "`<tyr-ref target=\"SYS-BRK-2\"/>` in its place and run `tyr check --fix`, or set ",
                 "`plain_keys: fix` to write all"
@@ -5312,7 +5323,7 @@ fn doc_command() {
         ok(&["doc"]),
         "requirements/overview.md           0 items, 6 references, 2 lists, 1 table\n\
          requirements/software/brake-sw.md  3 items, 1 reference\n\
-         requirements/system/brake.md       2 items\n\
+         requirements/system/brake.md       2 items  owner=Brake team  status=approved\n\
          src/lib.rs                         1 item, 1 reference\n\
          tests/test_latency.cpp             1 item\n\
          tests/test_light.py                1 item\n\
@@ -5326,7 +5337,7 @@ fn doc_command() {
          │  ├─ software/\n\
          │  │  └─ brake-sw.md    3 items, 1 reference\n\
          │  ├─ system/\n\
-         │  │  └─ brake.md       2 items\n\
+         │  │  └─ brake.md       2 items  owner=Brake team  status=approved\n\
          │  └─ overview.md       0 items, 6 references, 2 lists, 1 table\n\
          ├─ src/\n\
          │  └─ lib.rs            1 item, 1 reference\n\
@@ -5342,7 +5353,7 @@ fn doc_command() {
          ├─ software/\n\
          │  └─ brake-sw.md  3 items, 1 reference\n\
          ├─ system/\n\
-         │  └─ brake.md     2 items\n\
+         │  └─ brake.md     2 items  owner=Brake team  status=approved\n\
          └─ overview.md     0 items, 6 references, 2 lists, 1 table\n\
          \n\
          5 items in 3 documents\n"
@@ -5381,7 +5392,8 @@ fn doc_command() {
             "documents": [
                 {"file": "requirements/overview.md", "items": 0, "obsolete": 0, "refs": 6, "lists": 2, "tables": 1},
                 {"file": "requirements/software/brake-sw.md", "items": 3, "obsolete": 0, "refs": 1},
-                {"file": "requirements/system/brake.md", "items": 2, "obsolete": 0}
+                {"file": "requirements/system/brake.md", "items": 2, "obsolete": 0,
+                 "fields": {"owner": "Brake team", "status": "approved"}}
             ],
             "items": 5
         })
@@ -5422,7 +5434,7 @@ fn doc_command() {
     assert_eq!(
         many,
         "requirements/software/brake-sw.md  3 items, 1 reference\n\
-         requirements/system/brake.md       2 items\n\
+         requirements/system/brake.md       2 items  owner=Brake team  status=approved\n\
          requirements/customer.md           3 items  in project tyr/brake-customer-reqs\n\
          \n\
          8 items in 3 documents\n\
@@ -5729,7 +5741,7 @@ fn layouts_and_doc_tag() {
     let r = tyr(p, &["check"]);
     assert!(
         r.stdout
-            .contains("error[unknown-field]: the model gives documents no fields (`documents: fields:`), but 'layout' is given; the layout is named by tyr-layout=\"…\""),
+            .contains("error[unknown-field]: unknown field 'layout' for tyr-doc (known: owner, status); the layout is named by tyr-layout=\"…\""),
         "{}",
         r.stdout
     );
@@ -5738,11 +5750,7 @@ fn layouts_and_doc_tag() {
     std::fs::write(path(p, "requirements/notes.md"), doc).unwrap();
     let f = "requirements/system/brake.md";
     let fenced = read(p, f);
-    let plain: String = fenced
-        .lines()
-        .filter(|l| !matches!(*l, "```xml tyr" | "```"))
-        .map(|l| format!("{l}\n"))
-        .collect();
+    let plain = items_unfenced(&fenced);
     std::fs::write(path(p, f), format!("{doc}{plain}")).unwrap();
     let r = tyr(p, &["check", "--fix"]);
     assert!(
@@ -7206,7 +7214,7 @@ fn references_shown() {
     let out = ok(&["show", "SW-BRK-2", "--plain"]);
     assert!(
         out.contains(
-            "References (1)\n  ref → SYS-BRK-2 90d90628 sys_req  Brake light  requirements/system/brake.md:26\n"
+            "References (1)\n  ref → SYS-BRK-2 90d90628 sys_req  Brake light  requirements/system/brake.md:30\n"
         ),
         "{out}"
     );
@@ -9417,7 +9425,16 @@ fn documents_with_fields() {
     let d = example();
     let p = d.path();
     let sys = "requirements/system/brake.md";
-    let model = read(p, "tyr-model.yaml");
+    // From a model without `documents:` (the example's taken out, with its tag).
+    let example_model = read(p, "tyr-model.yaml");
+    let start = example_model.find("# Fields of the documents").unwrap();
+    let end = example_model.find("# How the TUI's Document").unwrap();
+    let model = format!("{}{}", &example_model[..start], &example_model[end..]);
+    std::fs::write(path(p, "tyr-model.yaml"), &model).unwrap();
+    let tag = "```xml tyr\n<tyr-doc owner=\"Brake team\" status=\"approved\"/>\n```\n\n";
+    let text = read(p, sys);
+    assert!(text.contains(tag), "{text}");
+    std::fs::write(path(p, sys), text.replace(tag, "")).unwrap();
 
     // Without `documents:`, a document has no fields to set.
     let r = tyr(p, &["set", sys, "owner=ana"]);

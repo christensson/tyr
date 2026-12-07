@@ -65,3 +65,14 @@ Item texts are ordinary Markdown: `SW-BRK-1` holds a table and `SYS-BRK-2` a lis
 `tyr tui` renders (`v` shows the text as written). [`../markdown`](../markdown) is a
 specification of how tyr shows Markdown, each requirement written in the syntax it
 describes.
+
+Documents have fields of their own: the model declares `owner` and `status` under
+`documents:`, and [`requirements/system/brake.md`](requirements/system/brake.md) gives them
+in its `<tyr-doc>` tag. Documents are listed and queried as items of the built-in type
+`tyr-doc`, and an item's query sees its document as `doc`:
+
+```sh
+tyr list --type tyr-doc --select key,owner,status   # the documents and their fields
+tyr list -q 'doc.status == "approved"'             # the items of approved documents
+tyr set requirements/software/brake-sw.md owner="Brake team" status=draft
+```

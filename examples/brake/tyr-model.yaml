@@ -74,6 +74,13 @@ links:
   - name: relates
     direction: down
 
+# Fields of the documents themselves, written as attributes of a <tyr-doc …/> in the file
+# (`tyr set FILE owner=…`). `paths` limits where required ones are expected.
+documents:
+  fields:
+    - {name: owner, type: string}
+    - {name: status, type: status}
+
 # How the TUI's Document perspective (`2`) shows the items of each specification: which fields
 # (or the built-in id, type, file and line), and where. A document can also name one with
 # <tyr-doc tyr-layout="…"/>.

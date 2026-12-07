@@ -1817,7 +1817,7 @@ mod tests {
             assert!(!s.contains("key: SYS-BRK-1"), "{s}");
             assert!(!s.contains("7712bd70-d5e9"), "the long id: {s}");
             assert!(
-                s.contains("requirements/system/brake.md:7  7712bd70"),
+                s.contains("requirements/system/brake.md:11  7712bd70"),
                 "{w}: {s}"
             );
             assert!(s.contains("asil: D"), "{s}");
@@ -3668,8 +3668,8 @@ mod tests {
         std::fs::write(&model, text).unwrap();
         let sys = d.path().join("requirements/system/brake.md");
         let text = std::fs::read_to_string(&sys).unwrap().replacen(
-            r#"status="approved""#,
-            r#"status="approved" spec="[Brake spec](https://example.com/brake)""#,
+            r#"asil="D" status="approved""#,
+            r#"asil="D" status="approved" spec="[Brake spec](https://example.com/brake)""#,
             1,
         );
         std::fs::write(&sys, text).unwrap();
@@ -4473,23 +4473,8 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn document_in_the_tree() {
+        // The example's model gives documents an owner and a status.
         let (d, _) = example();
-        let model = d.path().join("tyr-model.yaml");
-        let text = std::fs::read_to_string(&model).unwrap();
-        std::fs::write(
-            &model,
-            text.replacen(
-                "\nitems:\n",
-                concat!(
-                    "\ndocuments:\n  fields:\n",
-                    "    - {name: owner, type: string}\n",
-                    "    - {name: version, type: string}\n",
-                    "\nitems:\n"
-                ),
-                1,
-            ),
-        )
-        .unwrap();
         let notes = d.path().join("requirements/notes.md");
         std::fs::write(
             &notes,
@@ -4523,7 +4508,7 @@ mod tests {
         eprintln!("{s}");
         assert!(s.contains(" Document "), "{s}");
         assert!(s.contains("owner: ana"), "{s}");
-        assert!(s.contains("not set: version"), "{s}");
+        assert!(s.contains("not set: status"), "{s}");
         assert!(s.contains("(documents have no links)"), "{s}");
         assert!(s.contains("2 reads the document"), "{s}");
         // Space s sets one of its fields.
@@ -4536,19 +4521,22 @@ mod tests {
         app.handle_key(key(KeyCode::Char('s')));
         let s = screen(&app, 140, 30);
         assert!(s.contains("Set a field of requirements/notes.md"), "{s}");
-        answer(&mut app, "version");
-        answer(&mut app, "1.2");
-        assert_eq!(app.status, "version: (not set) → 1.2");
+        answer(&mut app, "status");
+        answer(&mut app, "draft");
+        assert_eq!(app.status, "status: (not set) → draft");
         let t = std::fs::read_to_string(&notes).unwrap();
-        assert!(t.contains(r#"<tyr-doc owner="ana" version="1.2"/>"#), "{t}");
+        assert!(
+            t.contains(r#"<tyr-doc owner="ana" status="draft"/>"#),
+            "{t}"
+        );
         let s = screen(&app, 140, 30);
-        assert!(s.contains("version: 1.2"), "{s}");
+        assert!(s.contains("status: draft"), "{s}");
         // 2 reads it in Document, where it stays open though it has no items.
         app.handle_key(key(KeyCode::Char('2')));
         assert_eq!(app.perspective, super::app::Perspective::Document);
         assert_eq!(app.doc.as_ref().unwrap().doc.file, "requirements/notes.md");
         let s = screen(&app, 140, 30);
-        assert!(s.contains("owner=ana  version=1.2"), "{s}");
+        assert!(s.contains("owner=ana  status=draft"), "{s}");
         app.handle_key(key(KeyCode::Down));
         assert_eq!(app.doc.as_ref().unwrap().doc.file, "requirements/notes.md");
         // A rescan keeps it open.
@@ -5269,7 +5257,7 @@ mod tests {
             "  Not yet approved",
             "╎ SYS-BRK-2 Brake light",
             "SYS-BRK-2 ╎ Brake light",
-            "╎ from requirements/system/brake.md:26",
+            "╎ from requirements/system/brake.md:30",
             "query ← requirements/overview.md:27",
         ] {
             assert!(s.contains(t), "{t}: {s}");

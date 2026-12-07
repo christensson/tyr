@@ -1,5 +1,9 @@
 # System requirements: braking
 
+```xml tyr
+<tyr-doc owner="Brake team" status="approved"/>
+```
+
 This document holds the system requirements of the brake controller. Items are written
 as `<tyr-item>` nodes; see the repository README.
 
