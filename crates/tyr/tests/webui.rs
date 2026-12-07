@@ -25,6 +25,8 @@ impl Drop for Running {
 
 /// Start `tyr ARGS` in `dir` and read `n` lines of its standard output. The runtime
 /// directory is `runtime`, so discovery files and tokens stay in the test's copy.
+/// The note of a tyr built without the browser app is not counted, and the rest of the
+/// output is read until the server stops: a write to a closed pipe would end it.
 fn start(dir: &Path, runtime: &Path, args: &[&str], n: usize) -> Running {
     let mut child = Command::new(EXE)
         .args(args)
@@ -40,13 +42,16 @@ fn start(dir: &Path, runtime: &Path, args: &[&str], n: usize) -> Running {
         .unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap());
     let mut lines = Vec::new();
-    for _ in 0..n {
+    while lines.len() < n {
         let mut l = String::new();
         if out.read_line(&mut l).unwrap() == 0 {
             break;
         }
-        lines.push(l.trim_end().to_string());
+        if !l.trim_start().starts_with("this tyr has no browser app") {
+            lines.push(l.trim_end().to_string());
+        }
     }
+    std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
     Running { child, lines }
 }
 
