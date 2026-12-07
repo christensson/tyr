@@ -271,7 +271,8 @@ impl Hub {
             Ok(op) => op,
             Err(e) => return (Err(e), p.revision()),
         };
-        let write = op.kind != tyr_core::api::ops::Kind::Read;
+        // `review --list` reads: beside other reads, not behind the write gate.
+        let write = op.writes(&args);
         let _gate = if write {
             Some(self.gate.lock().await)
         } else {

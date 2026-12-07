@@ -22,7 +22,8 @@ pub struct Delta {
     pub changed: Vec<String>,
     pub removed: Vec<String>,
     /// The files whose items changed, were added or removed, old and new place of a moved
-    /// item, sorted.
+    /// item, and those of documents added, removed or changed (their title or
+    /// `<tyr-doc>`), sorted.
     pub files: Vec<String>,
 }
 
@@ -75,6 +76,23 @@ impl Delta {
         for (file, hashes) in a_anon.iter().chain(&b_anon) {
             if a_anon.get(file) != b_anon.get(file) || hashes.is_empty() {
                 files.insert(file);
+            }
+        }
+        // Documents are no items (ADR 0024): one added, removed, or with another id,
+        // title or `<tyr-doc>` (its fields, layout) counts by its file.
+        type Doc<'a> = (&'a str, &'a str, Option<&'a [(String, String)]>);
+        fn docs(s: &Snapshot) -> BTreeMap<&str, Doc<'_>> {
+            (s.project.docs.iter())
+                .map(|d| {
+                    let attrs = d.tag.as_ref().map(|t| t.attrs.as_slice());
+                    (d.key.as_str(), (d.id.as_str(), d.title.as_str(), attrs))
+                })
+                .collect()
+        }
+        let (a_docs, b_docs) = (docs(old), docs(new));
+        for (key, doc) in a_docs.iter().chain(&b_docs) {
+            if a_docs.get(key) != Some(doc) || b_docs.get(key) != Some(doc) {
+                files.insert(key);
             }
         }
         d.files = files.into_iter().map(str::to_string).collect();
@@ -164,5 +182,25 @@ mod tests {
         );
         let back = Delta::between(ws.snapshot(), &before);
         assert_eq!(back.removed, vec![new_id]);
+    }
+
+    /// <tyr-item id="f3dd3994-2a38-4082-9a44-3575f45cf3ee" type="unittest">
+    /// A document's own change, a layout given in its `<tyr-doc>`, changes no item but
+    /// counts by its file, so that a front end reads the document again.
+    /// <tyr-link type="verifies" target="fb4b210e-2db5-4611-82eb-26cd6873abc1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn delta_names_a_changed_document() {
+        let d = copy();
+        let path = d.path().join("requirements/overview.md");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut ws = Workspace::open(d.path(), Access::ReadWrite).unwrap();
+        let before = ws.snapshot().clone();
+        let tag = "\n```xml tyr\n<tyr-doc tyr-layout=\"sw-spec\"/>\n```\n";
+        std::fs::write(&path, format!("{text}{tag}")).unwrap();
+        ws.refresh().unwrap();
+        let delta = Delta::between(&before, ws.snapshot());
+        assert!(delta.added.is_empty() && delta.changed.is_empty() && delta.removed.is_empty());
+        assert_eq!(delta.files, vec!["requirements/overview.md".to_string()]);
     }
 }

@@ -5302,7 +5302,7 @@ impl App {
                         title: "Table columns".into(),
                         hint: format!(
                             "separated by commas: fields, or {}",
-                            tyr_core::api::list::SELECTABLE.join(", ")
+                            tyr_core::api::list::TABLE_COLUMNS.join(", ")
                         ),
                         value: "key, title".into(),
                     })),

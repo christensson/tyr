@@ -1353,8 +1353,10 @@ pub struct ListCli {
     /// Include obsolete items (also included when the query uses `obsolete`).
     #[arg(long)]
     pub obsolete: bool,
-    /// Only these properties of each item (comma-separated): key, id, type, title, file,
-    /// line, text, obsolete, links (outgoing, as `type KEY`), or field names.
+    /// Only these properties of each item (comma-separated): key, id, short_id, type,
+    /// title, file, line, end_line, text, obsolete, hash, links (outgoing, as `type KEY`),
+    /// link_ids (outgoing, as `type ID`), linked_from (incoming, as `KEY type`), or field
+    /// names.
     #[arg(
         long,
         value_delimiter = ',',

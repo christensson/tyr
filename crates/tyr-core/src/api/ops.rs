@@ -98,9 +98,12 @@ impl Operation {
     /// refreshes the workspace first, so it sees every write made before, and again after,
     /// so the workspace shows what it wrote.
     pub fn run(&self, ws: &mut Workspace, args: Value) -> Result<Output> {
-        self.allowed(ws.access())?;
+        let writes = self.writes(&args);
+        if writes {
+            self.allowed(ws.access())?;
+        }
         let root = ws.project().model.root.clone();
-        let _lock = if self.kind == Kind::Read {
+        let _lock = if !writes {
             None
         } else {
             let lock = crate::lock::WriteLock::acquire(&root)?;
@@ -121,7 +124,7 @@ impl Operation {
                 f(&root, &locations, args)
             }
         };
-        if self.kind != Kind::Read {
+        if writes {
             // A failed write puts its files back; refresh either way. A model left invalid
             // by a write keeps the last snapshot.
             let _ = ws.refresh();
@@ -160,6 +163,15 @@ impl Operation {
     /// Whether the operation needs a project to run in.
     pub fn needs_project(&self) -> bool {
         matches!(self.run, Runner::Project(_))
+    }
+
+    /// Whether this call may write: a write operation, unless its arguments only read
+    /// (`review` with `list`). A call that only reads runs without the write lock, on a
+    /// read-only workspace too, and a server runs it beside others.
+    pub fn writes(&self, args: &Value) -> bool {
+        let lists =
+            self.name == "review" && args.get("list").and_then(Value::as_bool) == Some(true);
+        self.kind != Kind::Read && !lists
     }
 
     fn allowed(&self, access: Access) -> Result<()> {
@@ -644,7 +656,8 @@ mod tests {
 
     /// <tyr-item id="e30abc6d-2d76-4dc1-8e2b-bd2758db39a9" type="unittest">
     /// A read-only workspace refuses every write operation of the registry and every
-    /// writing library function, and leaves the files untouched.
+    /// writing library function, and leaves the files untouched; `review` with `list`
+    /// only reads and runs.
     /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -683,6 +696,10 @@ mod tests {
             }
         }
         assert_eq!(writes, 13); // init, edit_model, edit_doc, ref, delete and move among them
+        // Listing the links to review only reads: allowed.
+        let review = find("review").unwrap();
+        let listed = review.run(&mut ws, json!({"list": true}));
+        assert!(listed.is_ok(), "{:?}", listed.err());
         // The library functions check too, not only the registry.
         let l = link::LinkArgs {
             from: "SW-BRK-1".into(),

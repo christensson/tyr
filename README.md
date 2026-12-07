@@ -765,7 +765,8 @@ nor a field of the model is an error, so typos are caught.
 
 A list can answer with less than whole items, which keeps an answer short for a script or
 an assistant: `--select key,title,priority` gives only those columns (`links` gives the outgoing links
-as `type KEY`, `linked_from` the incoming ones as `KEY type`, "SYS-1 satisfies", from other projects too), `--count` only the
+as `type KEY`, `link_ids` the same with the target's whole id, `linked_from` the incoming ones as `KEY type`, "SYS-1 satisfies", from other projects too;
+`hash` is the fingerprint `tyr set --expected` takes, `end_line` where the item ends), `--count` only the
 number, `--group-by stakeholder,priority` the number per combination of values, and
 `--limit N` the first N items together with how many there are in all.
 

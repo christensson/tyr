@@ -48,10 +48,12 @@ pub struct ListArgs {
     #[serde(default)]
     pub project: Option<String>,
     /// Give only these properties of each item, as `rows` instead of `items`: `key`, `id`,
-    /// `short_id`, `type`, `title`, `file`, `line`, `text`, `obsolete`, `links` (outgoing,
-    /// as `type KEY`), `linked_from` (incoming, as `KEY type`: the item that links here and how, from other
-    /// projects too), or
-    /// field names. Far smaller than `full` when only some fields are needed.
+    /// `short_id`, `type`, `title`, `file`, `line`, `end_line`, `text`, `obsolete`, `hash`
+    /// (the fingerprint `set` takes as `expected`), `links` (outgoing, as `type KEY`),
+    /// `link_ids` (outgoing, as `type ID`: the target's whole id, `PROJECT:ID` in another
+    /// project), `linked_from` (incoming, as `KEY type`: the item that links here and how,
+    /// from other projects too), or field names. Far smaller than `full` when only some
+    /// fields are needed.
     #[serde(default)]
     pub select: Vec<String>,
     /// Give only how many items match (`count`), no items.
@@ -111,7 +113,26 @@ fn reference(s: ItemSummary) -> String {
 }
 
 /// The properties `select` may name besides fields.
-pub const SELECTABLE: [&str; 11] = [
+pub const SELECTABLE: [&str; 14] = [
+    "key",
+    "id",
+    "short_id",
+    "type",
+    "title",
+    "file",
+    "line",
+    "end_line",
+    "text",
+    "obsolete",
+    "hash",
+    "links",
+    "link_ids",
+    "linked_from",
+];
+
+/// The properties a `<tyr-table>` may show besides fields: those of [`SELECTABLE`] a
+/// reader wants in a document (a hash, ids and an end line would only go stale there).
+pub const TABLE_COLUMNS: [&str; 11] = [
     "key",
     "id",
     "short_id",
@@ -124,6 +145,15 @@ pub const SELECTABLE: [&str; 11] = [
     "links",
     "linked_from",
 ];
+
+/// An item as `select` names it in `link_ids`: its whole id, with `PROJECT:` before it
+/// when it belongs to another project.
+fn id_reference(s: ItemSummary) -> String {
+    match s.project {
+        Some(p) => format!("{p}:{}", s.id),
+        None => s.id,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ListItem {
@@ -405,8 +435,10 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                             "title" => Some(s.title.clone().into()),
                             "file" => Some(s.file.clone().into()),
                             "line" => Some(s.line.into()),
+                            "end_line" => Some(s.end_line.into()),
                             "text" => Some(it.data.clone().into()),
                             "obsolete" => Some(it.obsolete.into()),
+                            "hash" => Some(it.hash().into()),
                             // Outgoing links as `type KEY`, across projects too.
                             "links" => Some(
                                 w.edges(at(i))
@@ -417,6 +449,22 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                                             "{} {}",
                                             it.links[e.link].link_type,
                                             reference(ws.summary_ref(e.other))
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .into(),
+                            ),
+                            // Outgoing links as `type ID`: what a front end keeps to
+                            // follow them by id.
+                            "link_ids" => Some(
+                                w.edges(at(i))
+                                    .into_iter()
+                                    .filter(|e| e.outgoing)
+                                    .map(|e| {
+                                        format!(
+                                            "{} {}",
+                                            it.links[e.link].link_type,
+                                            id_reference(ws.summary_ref(e.other))
                                         )
                                     })
                                     .collect::<Vec<_>>()

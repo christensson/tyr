@@ -48,7 +48,7 @@ Operations shall fail with an error that carries a kind (not found, ambiguous, i
 
 ### Read-only access in the core
 
-A workspace opened read-only shall refuse every operation that changes files, with a read-only error, whichever frontend calls it.
+A workspace opened read-only shall refuse every operation that changes files, with a read-only error, whichever frontend calls it. A call that only reads, such as `review` with `list`, shall run there, and without the write lock; a read-only MCP server still offers only the tools that never write.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-4</tyr-field>
@@ -120,7 +120,7 @@ The core shall reach version control only through one trait in its `vcs` module,
 
 ### What changed between two snapshots
 
-The core library shall compare two snapshots of a project by item id and hash and give the items added, changed (also moved to another file) and removed, and the files they are in, so that a long-running front end can say what changed whoever changed it.
+The core library shall compare two snapshots of a project by item id and hash and give the items added, changed (also moved to another file) and removed, and the files they are in, and also the file of a document added, removed or changed in its title, id, layout or fields (documents are no items), so that a long-running front end can say what changed whoever changed it.
 
 ```xml tyr
 <tyr-field name="key">SW-ARCH-9</tyr-field>

@@ -938,13 +938,13 @@ pub fn column_problem(model: &crate::model::Model, columns: &[String]) -> Option
     columns
         .iter()
         .find(|c| {
-            !crate::api::list::SELECTABLE.contains(&c.as_str())
+            !crate::api::list::TABLE_COLUMNS.contains(&c.as_str())
                 && !model.items.iter().any(|t| t.field(c).is_some())
         })
         .map(|c| {
             format!(
                 "<tyr-table> has column '{c}', which is no field of the model nor one of {}",
-                crate::api::list::SELECTABLE.join(", ")
+                crate::api::list::TABLE_COLUMNS.join(", ")
             )
         })
 }

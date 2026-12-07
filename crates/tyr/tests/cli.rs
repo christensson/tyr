@@ -3026,6 +3026,59 @@ fn create_many_from_a_file() {
     assert_eq!(r.code, 2, "{}", r.stderr);
 }
 
+/// <tyr-item id="1111c641-abec-423e-8d70-aaf5394395da" type="integrationtest">
+/// `--select` gives what a front end keeps of each item instead of `--full`: `hash` and
+/// `end_line` as `--full` gives them, and `link_ids` the outgoing links with each target's
+/// whole id.
+/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"></tyr-link>
+/// </tyr-item>
+#[test]
+fn list_selects_hash_and_link_ids() {
+    let d = example();
+    let p = d.path();
+    let q = "key == \"SW-BRK-1\"";
+    let full = tyr(p, &["list", "--full", "-q", q, "--format", "json"]).json();
+    let it = &full["items"][0];
+    let j = tyr(
+        p,
+        &[
+            "list",
+            "--select",
+            "id,hash,end_line,link_ids",
+            "-q",
+            q,
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    let row = &j["rows"][0];
+    assert_eq!(row[0], it["id"]);
+    assert_eq!(row[1], it["hash"]);
+    assert_eq!(row[2], it["end_line"]);
+    let target = it["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["type"] == "refines")
+        .unwrap();
+    let sys = tyr(
+        p,
+        &[
+            "list",
+            "--select",
+            "id",
+            "-q",
+            &format!("key == \"{}\"", target["key"].as_str().unwrap()),
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    let want = format!("refines {}", sys["rows"][0][0].as_str().unwrap());
+    assert!(row[3].as_array().unwrap().contains(&json!(want)), "{j}");
+}
+
 /// <tyr-item id="26cfe4f0-fb1d-4357-8206-3fa9df93331b" type="integrationtest">
 /// `list` answers with what was asked: `--select` gives columns and one row per item (null
 /// for a missing field), `--count` the number, `--group-by` counts per combination (also
@@ -7722,10 +7775,23 @@ fn tables_in_documents() {
         "{}",
         r.stdout
     );
+    // `list --select` takes `hash`, a table does not: it would go stale.
     write_file(
         p,
         src,
-        &read(p, src).replacen("key, colour", "key, title, status", 1),
+        &read(p, src).replacen("key, colour", "key, hash", 1),
+    );
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout
+            .contains("<tyr-table> has column 'hash', which is no field"),
+        "{}",
+        r.stdout
+    );
+    write_file(
+        p,
+        src,
+        &read(p, src).replacen("key, hash", "key, title, status", 1),
     );
 
     // write_results: false on Markdown files only.

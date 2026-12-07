@@ -172,7 +172,7 @@ impl TyrServer {
                 };
                 if access == Access::ReadOnly
                     && self.access == Access::ReadWrite
-                    && op.kind != Kind::Read
+                    && op.writes(&args)
                 {
                     return Err(tyr_core::err!(
                         ReadOnly,
@@ -200,17 +200,16 @@ impl TyrServer {
                 "give `file`, `after` or `before` (for every item of `items`), so that the item is written"
             ));
         }
+        let writes = op.writes(&args);
         let out = op.run_in(&dir, access, crate::config::locations(), args)?;
         #[cfg(feature = "mcp-http")]
-        if op.kind != Kind::Read
-            && let Some(n) = self.notify.as_ref().and_then(|c| c.get())
-        {
+        if writes && let Some(n) = self.notify.as_ref().and_then(|c| c.get()) {
             n.written();
         }
         let (mut value, mut text) = (out.to_json(), text(&out));
         tools_in_json(&mut value);
         let size = value.to_string().len().max(text.len());
-        if size > MAX_RESULT && op.kind == Kind::Read {
+        if size > MAX_RESULT && !writes {
             return Err(tyr_core::err!(
                 InvalidInput,
                 "the result is {} kB, more than an answer should hold ({} kB): narrow it with a query, a type or paths, or ask list for select (only some fields), count, group_by or limit, check for summary, coverage for summary; show gives one item in full",
