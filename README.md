@@ -1143,6 +1143,13 @@ never overwritten: the editor shows who changed the item, with **Compare**, **Ke
 and **Use theirs**. Text not yet saved is kept in the browser and comes back when the item
 is opened again.
 
+**Insert reference…** (on an item, or on a document's bar) writes a reference, a list or a
+table with `tyr ref`: pick items by key or give a query, whose items show while you type,
+and the form shows the command it runs. In the Document perspective, **Edit** on the text
+between items changes it in place (`tyr doc FILE --replace`); while you edit, the document
+waits with changes made meanwhile, and a save based on text an agent changed is refused and
+offers **Keep mine** or **Use theirs**.
+
 An assistant can point you at something with `tyr_navigate` (or `tyr navigate` on the
 command line): every open window offers it with the assistant's note, and you choose
 **Go there**, **Later** (kept behind the ⚑ count in the header) or **Dismiss**.
@@ -1223,7 +1230,8 @@ project, so two writers never take the same key. Editors ignore that lock; for t
 `show --format json` (and `list --full`) gives each item's `hash`, and `set`, `link`,
 `unlink`, `ref`, `obsolete`, `delete` and `move` take `--expected HASH` (MCP `expected`):
 the write is refused with a conflict, and nothing written, when the item changed since it
-was read. `model --raw` gives the model file's hash for `model --expected`.
+was read. `model --raw` gives the model file's hash for `model --expected`, and `doc FILE
+--format json` each prose part's for `doc FILE --replace … --expected`.
 
 ## Development
 

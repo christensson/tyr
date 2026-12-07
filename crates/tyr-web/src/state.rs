@@ -407,6 +407,7 @@ pub struct Store {
     model_for: StoredValue<String>,
 }
 
+#[track_caller]
 pub fn store() -> Store {
     expect_context::<Store>()
 }

@@ -202,10 +202,28 @@ fn overview() -> AnyView {
 fn document() -> AnyView {
     let s = store();
     let items_only = RwSignal::new(false);
+    let ed = DocEdit {
+        editing: RwSignal::new(None),
+        referring: RwSignal::new(false),
+        draft: RwSignal::new(String::new()),
+    };
+    // While the user edits prose or builds a reference, the document is not read again:
+    // a redraw would take the editor away. Changes made meanwhile show when they finish;
+    // a save based on stale text is refused (`expected`).
+    let shown_rev = Memo::new(move |prev: Option<&u64>| match prev {
+        Some(p) if ed.busy() => *p,
+        _ => s.rev.get(),
+    });
+    // Another document, or another project: nothing stays open.
+    Effect::new(move |_| {
+        s.route.with(|r| (r.project.clone(), r.file.clone()));
+        ed.editing.set(None);
+        ed.referring.set(false);
+    });
     let doc = LocalResource::new(move || {
         let p = s.route.with(|r| r.project.clone());
         let file = s.route.with(|r| r.file.clone());
-        let _ = s.rev.get();
+        let _ = shown_rev.get();
         async move {
             match file {
                 Some(f) => Some(api::read(&p, "doc", json!({"file": f, "item_text": true})).await),
@@ -241,14 +259,31 @@ fn document() -> AnyView {
                     }.into_any()
                 }
                 Some(Some(Err(e))) => view! { <p class="pad error-text">{e.message}</p> }.into_any(),
-                Some(Some(Ok(v))) => doc_body(v, items_only),
+                Some(Some(Ok(v))) => doc_body(v, items_only, ed, shown_rev),
             }}
         </div>
     }
     .into_any()
 }
 
-fn doc_body(v: Value, items_only: RwSignal<bool>) -> AnyView {
+/// What is open in the Document perspective; it outlives a redraw of the document.
+#[derive(Clone, Copy)]
+struct DocEdit {
+    /// The prose part being edited, by its line.
+    editing: RwSignal<Option<u64>>,
+    /// The builder is open.
+    referring: RwSignal<bool>,
+    /// What is typed in the prose editor.
+    draft: RwSignal<String>,
+}
+
+impl DocEdit {
+    fn busy(&self) -> bool {
+        self.editing.with(Option::is_some) || self.referring.get()
+    }
+}
+
+fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u64>) -> AnyView {
     let s = store();
     let file = v["file"].as_str().unwrap_or("").to_string();
     let parts = v["parts"].as_array().cloned().unwrap_or_default();
@@ -276,12 +311,27 @@ fn doc_body(v: Value, items_only: RwSignal<bool>) -> AnyView {
             .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
     };
     let code_file = !file.ends_with(".md") && !file.ends_with(".markdown");
+    let editable = !code_file && crate::edit::writable();
+    let DocEdit {
+        editing,
+        referring,
+        draft,
+    } = ed;
+    let file2 = file.clone();
     view! {
         <div class="doc-wrap">
             <div class="doc-bar">
                 <span class="path">{file.clone()}</span>
                 <label class="check"><input type="checkbox" prop:checked=move || items_only.get() on:change=move |ev| items_only.set(event_target_checked(&ev))/>"items only"</label>
+                {move || (ed.busy() && s.rev.get() != shown_rev.get()).then(|| view! {
+                    <span class="notice" role="status">"Changed meanwhile: shown when you finish"</span>
+                })}
+                {(editable).then(|| view! {
+                    <button class="mini" on:click=move |_| referring.update(|o| *o = !*o) aria-expanded=move || referring.get().to_string()
+                        title="Write a reference, a list kept by a query, or a table at the end of the document (tyr ref FILE)">"Insert reference…"</button>
+                })}
             </div>
+            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write at the end of {f}"), None, move || referring.set(false))}</div> } })}
             <div class="doc-grid">
                 <nav class="outline" aria-label="Outline">
                     {outline.into_iter().map(|(h, t, line)| view! {
@@ -293,7 +343,24 @@ fn doc_body(v: Value, items_only: RwSignal<bool>) -> AnyView {
                         let line = p["line"].as_u64().unwrap_or(0);
                         if let Some(t) = p["text"].as_str() {
                             let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else { markdown(t, false) };
-                            return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
+                            if !editable {
+                                return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
+                            }
+                            let (f, t, hash) = (file.clone(), t.to_string(), p["hash"].as_str().map(str::to_string));
+                            return view! {
+                                <div class="prose editable" id=format!("l{line}") class:hidden=move || items_only.get()>
+                                    {move || if editing.get() == Some(line) {
+                                        crate::build::prose_editor(f.clone(), line, hash.clone(), t.clone(), draft, move || editing.set(None))
+                                    } else {
+                                        let (html, t) = (html.clone(), t.clone());
+                                        view! {
+                                            <button class="mini edit-prose" title="Edit this text (tyr doc FILE --replace)"
+                                                on:click=move |_| { draft.set(t.clone()); editing.set(Some(line)); }>"Edit"</button>
+                                            <div class="md" inner_html=html></div>
+                                        }.into_any()
+                                    }}
+                                </div>
+                            }.into_any();
                         }
                         let it = &p["item"];
                         let name = it["item"].as_str().unwrap_or("").to_string();

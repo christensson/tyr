@@ -269,6 +269,81 @@ fn web_writes_refuse_stale_hashes() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
+/// <tyr-item id="5c1e9a47-d0b3-4f2e-a86c-71e4b9d2f308" type="integrationtest">
+/// The Document perspective edits the text between items with the hash of that text as
+/// read (`doc` gives it): the edit is made once, and made again with that hash (the text
+/// changed meanwhile) it is refused as a conflict and the file keeps its bytes. A change
+/// to an item of the same file meanwhile does not stop it.
+/// <tyr-link type="verifies" target="48a3b6d2-41ca-4520-9ff0-8249d2aefea5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn web_prose_edits_refuse_changed_text() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let s = start(
+        d.path(),
+        runtime.path(),
+        &["webui", "--no-open", "--port", "0"],
+        2,
+    );
+    let port = port_of(&s.lines[0]);
+    let file = std::fs::read_dir(runtime.path().join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("webui-"))
+        .unwrap()
+        .path();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let (_, doc) = http(
+        port,
+        "POST",
+        "/api/v1/projects/_/ops/doc",
+        &headers,
+        r#"{"file":"requirements/software/brake-sw.md","item_text":true}"#,
+    );
+    let hash = doc.split("\"hash\":\"").nth(1).unwrap()[..16].to_string();
+    let edit = || {
+        http(
+            port,
+            "POST",
+            "/api/v1/projects/_/ops/edit_doc",
+            &headers,
+            &format!(
+                concat!(
+                    r#"{{"file":"requirements/software/brake-sw.md","#,
+                    r##""replace":"# Software requirements: braking","##,
+                    r##""with":"# Software requirements: braking and holding","##,
+                    r#""expected":"{}"}}"#
+                ),
+                hash
+            ),
+        )
+    };
+    let path = d.path().join("requirements/software/brake-sw.md");
+    // An agent changes an item of the same file meanwhile.
+    let (status, answer) = http(
+        port,
+        "POST",
+        "/api/v1/projects/_/ops/set",
+        &headers,
+        r#"{"item":"SW-BRK-2","fields":["status=approved"]}"#,
+    );
+    assert_eq!(status, 200, "{answer}");
+    let (status, answer) = edit();
+    assert_eq!(status, 200, "{answer}");
+    let before = std::fs::read_to_string(&path).unwrap();
+    assert!(before.starts_with("# Software requirements: braking and holding\n"));
+    let (status, answer) = edit();
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+}
+
 /// <tyr-item id="a6f2c8d4-1b39-4e70-9c5a-3d8e7b2f1c07" type="integrationtest">
 /// `tyr navigate` finds the running web UI by its discovery file and asks it to show an
 /// item, saying how many windows are open; an unknown item, an unknown perspective and a

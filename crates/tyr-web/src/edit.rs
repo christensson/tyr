@@ -362,11 +362,14 @@ pub fn item_actions(v: &Value) -> AnyView {
         .with_untracked(|i| i.find(&id).is_some_and(|r| r.obsolete));
     let confirm = RwSignal::new(false);
     let creating = RwSignal::new(None::<bool>);
+    let referring = RwSignal::new(false);
     let (id1, id2, h1, h2) = (id.clone(), id.clone(), hash.clone(), hash.clone());
+    let (h3, n3) = (hash.clone(), name.clone());
     view! {
         <div class="actions">
             <button on:click=move |_| creating.set(Some(false)) title="New item after this one, of its type, in its file (tyr create --after)">"New after"</button>
             <button on:click=move |_| creating.set(Some(true)) title="New item downstream, linked to this one (tyr create --link)">"New downstream"</button>
+            <button on:click=move |_| referring.update(|o| *o = !*o) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">"Insert reference…"</button>
             <button on:click=move |_| {
                 write("obsolete", json!({"item": id1, "undo": obsolete, "expected": h1}), if obsolete { "Brought back" } else { "Marked obsolete" }, |_| {});
             } title="tyr obsolete">{if obsolete { "Bring back" } else { "Mark obsolete" }}</button>
@@ -386,6 +389,7 @@ pub fn item_actions(v: &Value) -> AnyView {
             }}
         </div>
         {move || creating.get().map(|down| new_item_form(down, &id, &name, &ty, &file, creating))}
+        {move || referring.get().then(|| crate::build::refer_form(n3.clone(), format!("Write into the text of {n3}"), Some(h3.clone()), move || referring.set(false)))}
     }
     .into_any()
 }

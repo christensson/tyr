@@ -67,9 +67,11 @@ The plan was reviewed by a second model (Fable 5.2). Its findings are folded in.
 **Done so far, and what changed from the plan (2026-12-07):**
 - **Built:** M0, M1a, M2 (server, MCP over HTTP, `tyr webui`), M3 (read-only app at
   TUI parity: navigator, inspector, the six perspectives with word diffs, palette, keys,
-  live updates, activity list), M4 without builders (fields, title, plain text, links, new
-  items, obsolete, delete, review, `check --fix`, `expected` on every write, drafts and
-  the conflict banner), and from M6 `tyr navigate` / `tyr_navigate` with request cards.
+  live updates, activity list), M4 (fields, title, plain text, links, new items, obsolete,
+  delete, review, `check --fix`, `expected` on every write, drafts and the conflict
+  banner; the reference/list/table builder over `ref`, with a live query preview; prose
+  edited in the Document perspective with `edit_doc` `replace` + `line` + `expected`, the
+  hash of the prose part), and from M6 `tyr navigate` / `tyr_navigate` with request cards.
 - **Changed:** the app reads results as JSON values (typed results later); no `tyr tree`,
   `tyr search` or `tyr source` (the tree and fuzzy search run in the app on `list --full`;
   code files show their text as written); no `tyr-markdown` extraction (the app has its own
@@ -78,8 +80,12 @@ The plan was reviewed by a second model (Fable 5.2). Its findings are folded in.
   embedded and no icon set is used (system font stacks, text glyphs); `xtask` is a workspace
   of its own so that `cargo run` runs tyr; tests keep runtime files under
   `target/tyr-runtime` (`.cargo/config.toml`).
-- **Not yet built:** the ref/list/query/table builders and `edit_doc` by part with
-  `expected` (M4); WYSIWYG, the Ctrl+K reference picker, the `/` menu, inline diagnostics
+- **M4 as built:** `edit_doc` keeps its text-based `replace` rather than a line span; `line`
+  chooses among repeats and `expected` is the prose part's hash (`doc` gives it), so an
+  agent editing items of the same file does not block a prose edit. The Document
+  perspective is not read again while prose or the builder is open; it says that changes
+  wait.
+- **Not yet built:** WYSIWYG, the Ctrl+K reference picker, the `/` menu, inline diagnostics
   and the three-way compare (M5); `tui --mcp` and the TUI's request list, the model view
   and `edit_model` in the web, the accessibility audit, performance on a large project, a
   Content-Security-Policy (M6).

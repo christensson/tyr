@@ -100,3 +100,31 @@ Every write of an item from the web UI shall carry the item's hash as read (`exp
 <tyr-link type="refines" target="df1875e7-2c9c-4833-bf15-49a1c3ba35a0"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="a0f4f068-acc1-4971-9247-dcebd3d1561e" type="sw-req" status="implemented">
+```
+
+### Write references, lists and tables from a builder
+
+Unless served read-only, the web UI shall offer a builder that writes, into an item or into a Markdown document's text outside items, a reference, a list or a table with one `ref` call: the items chosen by key, or a query (CEL, as `tyr list -q` takes it) whose items it finds shown while it is typed, with the order, the limit, the columns and whether the title is shown. The builder shall show the `tyr ref` command that writes the same, and say what is missing instead of writing.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-8</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="48a3b6d2-41ca-4520-9ff0-8249d2aefea5" type="sw-req" status="implemented">
+```
+
+### Edit a document's text between items
+
+Unless served read-only, the Document perspective of a Markdown file shall edit the text between items in place (`edit_doc` with the text as read replaced, Ctrl+Enter saves, Escape cancels), so that a change made meanwhile is refused instead of overwritten.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-9</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

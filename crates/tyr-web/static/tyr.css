@@ -347,3 +347,22 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .req-what .key { color: var(--accent); }
 .req-msg { margin: 4px 0; white-space: pre-wrap; }
 .req-btn { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+
+/* Builders and prose editing */
+.edit-form label.check { display: flex; gap: 6px; align-items: center; color: var(--text); }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; width: max-content; }
+.segmented button { border: 0; border-radius: 0; background: var(--panel); }
+.segmented button + button { border-left: 1px solid var(--border); }
+.segmented button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.picks input { flex: 1; min-width: 180px; }
+.chip button { border: 0; background: none; color: inherit; padding: 0 0 0 4px; font: inherit; }
+.chip button:hover { color: var(--err); }
+.preview { margin: -4px 0 0; }
+.cmd code { font: 12px var(--mono); color: var(--muted); word-break: break-all; }
+.prose.editable { position: relative; }
+.prose.editable .edit-prose { position: absolute; right: 0; top: 4px; opacity: 0; }
+.prose.editable:hover .edit-prose, .prose.editable .edit-prose:focus { opacity: 1; }
+.prose-edit textarea { width: 100%; font: 13px/1.55 var(--mono); padding: 8px 10px; resize: vertical; }
+@media (hover: none) { .prose.editable .edit-prose { opacity: 1; } }
+.prose-edit pre.theirs { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); padding: 6px 8px; margin: 6px 0; max-height: 200px; overflow: auto; }

@@ -264,9 +264,19 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
                 "<div class=\"tyr-block\"><div class=\"tyr-block-label\">{label}</div>"
             ));
             // A list inside its query: draw the query's label instead of a second frame.
+            // A table's rows are named by self-closing references on lines of their own:
+            // its Markdown rows show them.
             let inner: Vec<&str> = inner
                 .into_iter()
-                .filter(|l| !l.trim().starts_with("<tyr-query") && l.trim() != "</tyr-query>")
+                .filter(|l| {
+                    let t = l.trim();
+                    !t.starts_with("<tyr-query")
+                        && t != "</tyr-query>"
+                        && !(name == "table"
+                            && t.starts_with("<tyr-ref ")
+                            && t.ends_with("/>")
+                            && t.matches('<').count() == 1)
+                })
                 .collect();
             blocks(&inner, r, out);
             out.push_str("</div>");
@@ -733,6 +743,14 @@ mod tests {
         assert!(html.contains("class=\"ref\""), "{html}");
         assert!(html.contains("ref missing"), "{html}");
         assert!(html.contains("tyr-block"), "{html}");
+        // A table shows its rows, not the references that name them.
+        let table = render(
+            "<tyr-table columns=\"key\">\n<tyr-ref target=\"8b8e724f\"/>\n\n| Key |\n| --- |\n| SW-1 |\n\n</tyr-table>\n",
+            &Keys,
+            false,
+        );
+        assert!(table.contains("<table"), "{table}");
+        assert!(!table.contains("class=\"ref"), "{table}");
         let attack = render(
             "<tyr-ref target='\" onmouseover=\"x'>a</tyr-ref>",
             &(),
