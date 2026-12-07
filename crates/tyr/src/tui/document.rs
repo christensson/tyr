@@ -383,6 +383,146 @@ fn lay_table(
     out.lines.push(Line::default());
 }
 
+/// One item to lay out as Document draws it.
+pub struct One {
+    pub r: ItemRef,
+    /// Its values placed by the layout.
+    pub laid: LaidItem,
+    /// The left margin of its first line.
+    pub label: String,
+    /// Held elsewhere (shown by a list): where, drawn above it behind a dashed bar.
+    pub held: Option<String>,
+    /// Its text is Markdown (rendered when `s.rendered`).
+    pub markdown: bool,
+}
+
+/// The left margin of an item laid as `laid`: its values, else its short id.
+pub fn margin_label(ws: &Workspace, r: ItemRef, laid: &LaidItem) -> String {
+    if laid.margin_id {
+        ws.summary_ref(r).short_id
+    } else {
+        bare_all(&laid.left).join(" · ")
+    }
+}
+
+/// Lay out one item: its margin label, bar, values before, text with values at the right,
+/// values after, and an empty line; records its rows in `out.items`. Document and Search
+/// draw items with it.
+pub fn lay_one(
+    out: &mut Laid,
+    w: &tyr_core::graph::World,
+    s: &Shown,
+    one: &One,
+    margin: usize,
+    body_width: usize,
+) {
+    let r = one.r;
+    let it = s.ws.item_ref(r);
+    let laid = &one.laid;
+    let dim = Style::new().fg(Color::DarkGray);
+    let selected = s.focus == Some(r);
+    let faded = it.obsolete || (s.unmatched)(r);
+    let bar = Span::styled(
+        // Dashed for an item a list shows: it is held elsewhere.
+        if one.held.is_some() { "╎ " } else { "▌ " },
+        if selected {
+            Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+        } else if faded {
+            dim
+        } else {
+            Style::new().fg(ACCENT)
+        },
+    );
+    let pad = || Span::raw(" ".repeat(margin + 1));
+    let start = out.lines.len();
+    if let Some(at) = &one.held {
+        out.lines.push(Line::from(vec![
+            pad(),
+            bar.clone(),
+            Span::styled(at.clone(), dim),
+        ]));
+    }
+    let before = named_all(&laid.before);
+    if !before.is_empty() {
+        out.lines.push(Line::from(vec![
+            pad(),
+            bar.clone(),
+            Span::styled(before.join(" · "), dim),
+        ]));
+    }
+    let right = bare_all(&laid.right).join(" · ");
+    let mut right_w = right.chars().count();
+    if it.obsolete {
+        right_w += if right_w > 0 { 11 } else { 8 };
+    }
+    let text_width = if right_w > 0 {
+        body_width.saturating_sub(right_w + 1).max(10)
+    } else {
+        body_width
+    };
+    let mut body = if s.rendered && one.markdown {
+        super::markdown::render(
+            &tyr_core::refs::display_in(w, r.project, &it.data),
+            text_width,
+        )
+    } else {
+        plain_lines(&it.data, text_width, Style::new())
+    };
+    if body.is_empty() {
+        body.push(Line::styled("(no text)", dim));
+    }
+    for (k, l) in body.into_iter().enumerate() {
+        let mut spans = Vec::new();
+        if k == 0 {
+            let label: String = one.label.chars().take(margin).collect();
+            let style = if selected {
+                Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            } else if faded {
+                dim
+            } else {
+                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+            };
+            spans.push(Span::styled(format!("{label:<margin$}"), style));
+            spans.push(Span::raw(" "));
+        } else {
+            spans.push(pad());
+        }
+        spans.push(bar.clone());
+        let used: usize = l.spans.iter().map(|x| x.width()).sum();
+        spans.extend(l.spans.into_iter().map(|x| {
+            if faded {
+                Span::styled(x.content, x.style.patch(dim))
+            } else {
+                x
+            }
+        }));
+        if k == 0 && right_w > 0 {
+            let mut r = right.clone();
+            if it.obsolete {
+                r = if r.is_empty() {
+                    "obsolete".into()
+                } else {
+                    format!("{r} · obsolete")
+                };
+            }
+            let gap = body_width.saturating_sub(used + right_w).max(1);
+            spans.push(Span::raw(" ".repeat(gap)));
+            spans.push(Span::styled(r, dim.add_modifier(Modifier::BOLD)));
+        }
+        out.lines.push(Line::from(spans));
+    }
+    let after = named_all(&laid.after);
+    if !after.is_empty() {
+        out.lines.push(Line::from(vec![
+            pad(),
+            bar.clone(),
+            Span::styled(after.join(" · "), dim),
+        ]));
+    }
+    out.items.push((r, start, out.lines.len() - 1));
+    out.lines.push(Line::default());
+}
+
 /// Lay out the document for `width` columns.
 pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
     let snap = s.ws.snapshot();
@@ -407,13 +547,8 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
         }
     };
     let left_label = |r: ItemRef, from: Option<usize>| -> String {
-        let laid = laid_of(s.ws.item_ref(r), from);
         // The short id by default, unless the layout shows the id elsewhere.
-        if laid.margin_id {
-            s.ws.summary_ref(r).short_id
-        } else {
-            bare_all(&laid.left).join(" · ")
-        }
+        margin_label(s.ws, r, &laid_of(s.ws.item_ref(r), from))
     };
     let shown_items: Vec<(ItemRef, Option<usize>)> = v
         .doc
@@ -561,110 +696,23 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
                 }
                 flush_hidden(&mut hidden_run, &mut out);
                 let it = s.ws.item_ref(r);
-                let laid = laid_of(it, from);
-                let selected = s.focus == Some(r);
-                let faded = it.obsolete || (s.unmatched)(r);
-                let bar = Span::styled(
-                    // Dashed for an item a list shows: it is held elsewhere.
-                    if from.is_some() { "╎ " } else { "▌ " },
-                    if selected {
-                        Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
-                    } else if faded {
-                        dim
-                    } else {
-                        Style::new().fg(ACCENT)
-                    },
-                );
-                let pad = || Span::raw(" ".repeat(margin + 1));
-                let start = out.lines.len();
-                if from.is_some() {
-                    // Where the item is held, as `tyr doc FILE` says it.
-                    let at = match w.member(r.project).and_then(|m| m.project.model.id.clone()) {
+                // Where the item is held, as `tyr doc FILE` says it.
+                let held = from.map(|_| {
+                    match w.member(r.project).and_then(|m| m.project.model.id.clone()) {
                         Some(p) if r.project != v.project => {
                             format!("from {p}: {}:{}", it.file, it.line)
                         }
                         _ => format!("from {}:{}", it.file, it.line),
-                    };
-                    out.lines
-                        .push(Line::from(vec![pad(), bar.clone(), Span::styled(at, dim)]));
-                }
-                let before = named_all(&laid.before);
-                if !before.is_empty() {
-                    out.lines.push(Line::from(vec![
-                        pad(),
-                        bar.clone(),
-                        Span::styled(before.join(" · "), dim),
-                    ]));
-                }
-                let right = bare_all(&laid.right).join(" · ");
-                let mut right_w = right.chars().count();
-                if it.obsolete {
-                    right_w += if right_w > 0 { 11 } else { 8 };
-                }
-                let text_width = if right_w > 0 {
-                    body_width.saturating_sub(right_w + 1).max(10)
-                } else {
-                    body_width
-                };
-                let mut body = if s.rendered && v.doc.markdown {
-                    super::markdown::render(&shown_text(r.project, &it.data), text_width)
-                } else {
-                    plain_lines(&it.data, text_width, Style::new())
-                };
-                if body.is_empty() {
-                    body.push(Line::styled("(no text)", dim));
-                }
-                for (k, l) in body.into_iter().enumerate() {
-                    let mut spans = Vec::new();
-                    if k == 0 {
-                        let label: String = left_label(r, from).chars().take(margin).collect();
-                        let style = if selected {
-                            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-                        } else if faded {
-                            dim
-                        } else {
-                            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
-                        };
-                        spans.push(Span::styled(format!("{label:<margin$}"), style));
-                        spans.push(Span::raw(" "));
-                    } else {
-                        spans.push(pad());
                     }
-                    spans.push(bar.clone());
-                    let used: usize = l.spans.iter().map(|x| x.width()).sum();
-                    spans.extend(l.spans.into_iter().map(|x| {
-                        if faded {
-                            Span::styled(x.content, x.style.patch(dim))
-                        } else {
-                            x
-                        }
-                    }));
-                    if k == 0 && right_w > 0 {
-                        let mut r = right.clone();
-                        if it.obsolete {
-                            r = if r.is_empty() {
-                                "obsolete".into()
-                            } else {
-                                format!("{r} · obsolete")
-                            };
-                        }
-                        let gap = body_width.saturating_sub(used + right_w).max(1);
-                        spans.push(Span::raw(" ".repeat(gap)));
-                        spans.push(Span::styled(r, dim.add_modifier(Modifier::BOLD)));
-                    }
-                    out.lines.push(Line::from(spans));
-                }
-                let after = named_all(&laid.after);
-                if !after.is_empty() {
-                    out.lines.push(Line::from(vec![
-                        pad(),
-                        bar.clone(),
-                        Span::styled(after.join(" · "), dim),
-                    ]));
-                }
-
-                out.items.push((r, start, out.lines.len() - 1));
-                out.lines.push(Line::default());
+                });
+                let one = One {
+                    r,
+                    laid: laid_of(it, from),
+                    label: left_label(r, from),
+                    held,
+                    markdown: v.doc.markdown,
+                };
+                lay_one(&mut out, &w, s, &one, margin, body_width);
             }
         }
     }

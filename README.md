@@ -23,7 +23,7 @@ change impact, logs and diffs, and never commits. It runs on Linux, macOS and Wi
   (`check`, `info`, `coverage`), [queries](#queries), the next free key for new items.
 - **Change impact and history** (with git): [`impact`, `log -p` and `diff`](#version-control),
   by field, link and word.
-- **A terminal UI:** [Browse, Document, Check, Review, Impact and Log](#terminal-ui) perspectives, an actions menu,
+- **A terminal UI:** [Browse, Document, Search, Check, Review, Impact and Log](#terminal-ui) perspectives, an actions menu,
   links that open in your browser, mouse and keyboard.
 - **Several projects:** [link into another tyr project](#several-projects), in the same
   repository or another one, with git worktrees and several agents at once.
@@ -850,13 +850,24 @@ like items; a file with only references is in the outline with their count,
   targets. `u` goes from a listed item to the document that holds it, and from any item to
   what it refers to, what refers to it and the lists whose query finds it. The item
   selected in the document is the focused item when you switch back.
-- **`3` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
+- **`3` Search:** items found by words or a query, several chosen and read together. The
+  search box on top reads words (each must occur in the title or key, matched as you type)
+  or a CEL query (run with `Enter`); its chip says Text or CEL and `Ctrl+T` switches it,
+  `↑` recalls earlier queries. Below are the matches, Key and Title and the columns `z c`
+  adds: `↑` `↓` move and focus the row's item, `m` chooses a row, `Shift+↑` `↓` (`J` `K`)
+  choose the rows on the way, `*` every match, `Enter` that row alone; a click chooses one,
+  with `Ctrl` one more, with `Shift` a range. Below a line that `+` `-` or a drag move, the
+  chosen items are laid out as Document lays them out, in the order of the matches. `b`
+  builds a query from the model's fields; `f` and `Tab` move between the box, the matches
+  and the items read, and `Esc` leaves the box (keys typed there go into it). A new search
+  keeps chosen what it still finds; the tree is hidden in Search (`t` shows it).
+- **`4` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
   item lacks), warnings. `↑` `↓` go from problem to problem with the item beside it, and
   `Enter` goes on to its links to fix it. `z c` shows the coverage of each rule instead, as
   `tyr coverage` does: covered/total, ✓ when every item has its link, and the items
   without it below; `z c` again shows the problems. With paths, Check and Review show only
   what the paths hold.
-- **`4` Review** (only with `review: true` on a link type, see
+- **`5` Review** (only with `review: true` on a link type, see
   [Reviewed links](#the-model-tyr-modelyaml)): the links to review, one decision at a time.
   The left pane groups the suspect links under the target that changed, the unreviewed ones
   last; top right is the item the selected link is written in; below it, what changed in
@@ -865,11 +876,11 @@ like items; a file with only references is in the outline with their count,
   --link TYPE` does, and moves to the next one. `Enter` goes to the item, `d` opens the
   target's log with the reviewed version marked, and the diff takes the Log's keys. `Space`
   opens the actions for the item, as everywhere.
-- **`5` Impact** (only with `vcs:` in the model): the items added, modified and removed since
+- **`6` Impact** (only with `vcs:` in the model): the items added, modified and removed since
   a version (`b` picks it from a list of commits, or lets you type one; by default the last
   commit), then the items affected downstream of them, as `tyr impact` lists them. `d` shows
   what changed in the selected item, in the Log.
-- **`6` Log** (only with `vcs:` in the model): the history and what changed, in
+- **`7` Log** (only with `vcs:` in the model): the history and what changed, in
   three panes:
 
   ```
@@ -958,7 +969,7 @@ window manager takes for itself.
 
 | Key | Action |
 |---|---|
-| `1` … `6` | perspective: Browse, Document, Check, Review (needs `review: true`), Impact and Log (the last two need `vcs:`) |
+| `1` … `7` | perspective: Browse, Document, Search, Check, Review (needs `review: true`), Impact and Log (the last two need `vcs:`) |
 | `space` | actions for the focused item, in every perspective |
 | `z` | view: the settings of the perspective, each with its key and `[x]` when on (below) |
 | `Esc` | back: closes a menu, removes a mark you set in the Log, else returns to the perspective you came from |
@@ -972,7 +983,7 @@ window manager takes for itself.
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
 | `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links |
 | `Backspace` / `Ctrl+O` / `Alt+←` | back to the previous item; `Alt+→` forward again |
-| `/` | fuzzy search over keys, titles and text, and documents by path (opened in Document); from the Log or Review the item found opens in Browse |
+| `/` | go to an item: fuzzy search over keys, titles and text, and documents by path (opened in Document); from the Log or Review the item found opens in Browse |
 | `Ctrl+F` | find in what is shown: the item's text (Browse) or the document (Document), its items, titles and the text between them, but not what `z i` hides; `Enter` or `↓` next match, `↑` previous, `Esc` closes |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
 | `e` / `u` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) / open a link of the focused item in your browser, or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
@@ -983,6 +994,7 @@ window manager takes for itself.
 | `z o` / `z m` / `z R` `z M` / `z c` / `z i` | show obsolete items / tree by trace or files / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Document: items only |
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
+| in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `f` the box, `b` build a query, `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns, `z a` read every chosen item |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected / mouse on or off |
 | `!` | with `--mcp`: what agents point you at (the header counts them), or back to the one you are going through: its message and places; `Enter` goes to a place, `n` to the next not seen, `d` done, `l` later, `Delete` dismisses, `Esc` closes |
@@ -1190,7 +1202,7 @@ same project opens the running server.
 | `1` – `8` | Browse, Document, Search, Check, Review, Impact, Log, Model |
 | ↑ ↓, `j` `k` | The previous or next item in the tree; in Search, the next match alone (`Shift`: more) |
 | `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box |
-| Space, Ctrl+A, `b` | In Search: add or take away the row, choose every match, build a query |
+| Space or `m`, Ctrl+A or `*`, `b` | In Search: add or take away the row, choose every match (`*` again: none), build a query |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `y`, `Y` | Copy the item's key, its id |
 | `a` | Activity: changes by you, agents and on disk, newest first |

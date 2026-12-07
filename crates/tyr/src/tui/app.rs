@@ -61,6 +61,8 @@ pub enum Perspective {
     Browse,
     /// One file read as a document, its items marked, with an outline.
     Document,
+    /// Items found by words or a query, several chosen and read together.
+    Search,
     /// What `tyr check` finds: errors, gaps in coverage, warnings.
     Check,
     /// The links to review, each beside what changed in its target since it was reviewed
@@ -298,6 +300,10 @@ pub enum Mode {
     /// Find in what the view shows (Ctrl+F): the item's text in Browse, the document in
     /// Document.
     Find(super::find::Find),
+    /// The query builder of Search (`b`).
+    Builder(Box<super::search::BuilderPopup>),
+    /// The columns of Search's grid, a checklist.
+    Columns(Picker),
     Help,
 }
 
@@ -340,6 +346,12 @@ pub struct Hits {
     pub commit: Option<(Rect, usize)>,
     /// The Log perspective's diff pane.
     pub diff: Option<Rect>,
+    /// Search's grid rows (and the first shown), the items read (and the first line
+    /// shown), their rows, and the divider between them.
+    pub search_grid: Option<(Rect, usize)>,
+    pub search_read: Option<(Rect, usize)>,
+    pub search_items: Vec<(ItemRef, usize, usize)>,
+    pub search_divider: Option<Rect>,
 }
 
 pub struct App {
@@ -426,6 +438,10 @@ pub struct App {
     pub to_review: usize,
     /// The perspectives left, newest last, for Esc to go back to.
     pub back: Vec<Perspective>,
+    /// The Search perspective; kept when another perspective is shown.
+    pub search: super::search::SearchView,
+    /// Whether the tree was shown before Search hid it.
+    pub tree_before_search: Option<bool>,
 }
 
 /// The neighbours of item `r` in one direction, also across projects, sorted by link
@@ -627,6 +643,8 @@ impl App {
             rev: None,
             to_review: 0,
             back: Vec::new(),
+            search: Default::default(),
+            tree_before_search: None,
         };
         app.tree.rebuild(&app.ws);
         app.recheck();
@@ -705,7 +723,7 @@ impl App {
     }
 
     /// Focus item `i` without moving the tree's selection (the tree itself asks).
-    fn focus_only(&mut self, i: ItemRef, record: bool) {
+    pub(super) fn focus_only(&mut self, i: ItemRef, record: bool) {
         if record && let Some(f) = self.focus {
             if f == i {
                 return;
@@ -802,7 +820,7 @@ impl App {
                 Perspective::Review => self.rev.is_none(),
                 Perspective::Impact => self.impact.as_ref().is_none_or(|r| r.error.is_some()),
                 Perspective::Check => self.check.coverage_error.is_some(),
-                Perspective::Browse | Perspective::Document => false,
+                Perspective::Browse | Perspective::Document | Perspective::Search => false,
             };
         if !failed {
             return None;
@@ -832,6 +850,7 @@ impl App {
     /// Rescan the project and keep the focus on the same item when it still exists.
     pub fn reload(&mut self) -> Result<()> {
         let keep = self.focused_id();
+        let chosen = self.search_ids();
         // A document's row stays selected (focusing the item again would reveal it).
         let doc_row = (self.tree_doc().is_some())
             .then(|| self.tree.selected().map(|r| r.key.clone()))
@@ -896,6 +915,7 @@ impl App {
         if pinned && let Some(d) = &mut self.doc {
             d.pinned = true;
         }
+        self.rerun_search(chosen);
         Ok(())
     }
 
@@ -912,6 +932,7 @@ impl App {
         self.left_perspective(before, depth);
         let a = self.follow(a);
         self.sync_doc();
+        self.sync_search();
         // The Log's diff shows the text as the item pane does, however it was opened.
         if let Some(h) = &mut self.hist {
             h.diff.rendered = self.rendered;
@@ -1055,6 +1076,32 @@ impl App {
                 Action::None
             }
             Mode::Find(f) => self.find_key(f, key),
+            Mode::Builder(b) => self.builder_key(b, key),
+            Mode::Columns(mut p) => {
+                match key.code {
+                    KeyCode::Esc => {}
+                    KeyCode::Enter => {
+                        let ticked = p.answer().unwrap_or_default();
+                        let s = &mut self.search;
+                        s.columns = ticked
+                            .split(',')
+                            .filter(|c| !c.is_empty())
+                            .map(str::to_string)
+                            .collect();
+                        s.rerun(&self.ws);
+                        self.status = if s.columns.is_empty() {
+                            "columns: Key and Title".into()
+                        } else {
+                            format!("columns: Key, Title, {}", s.columns.join(", "))
+                        };
+                    }
+                    _ => {
+                        picker_key(&mut p, key);
+                        self.mode = Mode::Columns(p);
+                    }
+                }
+                Action::None
+            }
             Mode::Wizard(mut w) => {
                 match key.code {
                     KeyCode::Esc => self.status = "cancelled".into(),
@@ -1086,6 +1133,17 @@ impl App {
 
     fn browse_key(&mut self, key: KeyEvent) -> Action {
         self.status.clear();
+        if self.perspective == Perspective::Search {
+            // The tree, shown with t, takes the keys until Tab goes back to Search.
+            let in_tree = self.pane == Pane::Tree && self.tree.visible;
+            if in_tree && key.code == KeyCode::Tab {
+                self.pane = Pane::Lists;
+                return Action::None;
+            }
+            if !in_tree && let Some(a) = self.search_key(key) {
+                return a;
+            }
+        }
         // The reading pane (item text, document, diff) scrolls from any pane: PgUp PgDn a
         // page, Ctrl+E Ctrl+Y (or Ctrl+↑ Ctrl+↓, which macOS may take) a line. Ctrl+D
         // Ctrl+U page the focused pane, as PgUp PgDn did there: they go on as those.
@@ -1128,6 +1186,7 @@ impl App {
                     None => false,
                 },
                 Perspective::Document => self.outline_key(key),
+                Perspective::Search => self.tree_key(key),
                 Perspective::Log | Perspective::Review => false,
             };
             if used {
@@ -1204,7 +1263,7 @@ impl App {
             KeyCode::Char('/') => {
                 // Items of external projects can be looked up too.
                 let external = self.external_items(|_| true);
-                let mut p = self.item_picker("Search", None, &external);
+                let mut p = self.item_picker("Go to", None, &external);
                 // Documents first, as in the web UI: there are fewer of them.
                 p.options.splice(0..0, self.doc_opts());
                 p.refilter();
@@ -1232,14 +1291,15 @@ impl App {
                 }
                 return a;
             }
-            KeyCode::Char('3') => return self.set_perspective(Perspective::Check),
-            KeyCode::Char('4') => {
+            KeyCode::Char('3') => return self.set_perspective(Perspective::Search),
+            KeyCode::Char('4') => return self.set_perspective(Perspective::Check),
+            KeyCode::Char('5') => {
                 if self.perspective != Perspective::Review {
                     return self.set_perspective(Perspective::Review);
                 }
             }
-            KeyCode::Char('5') => return self.set_perspective(Perspective::Impact),
-            KeyCode::Char('6') => {
+            KeyCode::Char('6') => return self.set_perspective(Perspective::Impact),
+            KeyCode::Char('7') => {
                 if self.perspective != Perspective::Log {
                     return self.set_perspective(Perspective::Log);
                 }
@@ -1311,6 +1371,10 @@ impl App {
     /// (in the Review, the target or its diff). `page`: by pages, else by lines.
     fn scroll_reading(&mut self, by: isize, page: bool) -> Action {
         match self.perspective {
+            Perspective::Search => {
+                let rows = self.search.read_size.get().1.saturating_sub(1).max(1) as isize;
+                self.scroll_search(if page { by * rows } else { by });
+            }
             Perspective::Document => {
                 let rows = self
                     .doc
@@ -1387,6 +1451,7 @@ impl App {
         let left = match self.perspective {
             Perspective::Browse => "the tree",
             Perspective::Document => "the outline",
+            Perspective::Search => "the tree",
             Perspective::Check => "the problems",
             Perspective::Impact => "the changes",
             Perspective::Review => "the list",
@@ -1431,9 +1496,26 @@ impl App {
                     .is_some_and(|h| h.log.subject == Subject::Project);
                 items.push(setting('a', "log of all items (else of this item)", all));
             }
+            Perspective::Search => {
+                items.push(MenuItem {
+                    key: 'c',
+                    label: "columns of the matches…".into(),
+                    blocked: None,
+                    on: None,
+                });
+                items.push(setting(
+                    'a',
+                    "read every chosen item (else the first 50)",
+                    self.search.show_all,
+                ));
+            }
             Perspective::Impact | Perspective::Review => {}
         }
-        if !matches!(self.perspective, Perspective::Log | Perspective::Review) {
+        // Search finds obsolete items only when its query names `obsolete`, as `tyr list`.
+        if !matches!(
+            self.perspective,
+            Perspective::Log | Perspective::Review | Perspective::Search
+        ) {
             items.push(setting('o', "show obsolete items", self.tree.show_obsolete));
         }
         items.push(setting(
@@ -1551,6 +1633,28 @@ impl App {
                 self.status = "the tree folded around the focused item (z R unfolds it)".into();
             }
             'o' => self.toggle_obsolete(),
+            'c' if self.perspective == Perspective::Search => {
+                let opts = super::search::columns_offered(&self.ws)
+                    .into_iter()
+                    .map(|c| Opt {
+                        label: c.clone(),
+                        search: c.clone(),
+                        value: c,
+                    })
+                    .collect();
+                // In the order shown: the ones added first, in their order.
+                let mut p = Picker::checklist("Columns (space ticks)", opts, &self.search.columns);
+                p.title = "Columns of the matches (space ticks, enter applies)".into();
+                self.mode = Mode::Columns(p);
+            }
+            'a' if self.perspective == Perspective::Search => {
+                self.search.show_all = !self.search.show_all;
+                self.status = if self.search.show_all {
+                    "every chosen item is read".into()
+                } else {
+                    "the first 50 chosen items are read".into()
+                };
+            }
             'c' => self.toggle_coverage(),
             'i' => {
                 if let Some(d) = &mut self.doc {
@@ -2332,6 +2436,13 @@ impl App {
 
     /// Show `p` in the left pane, and make it the active pane.
     pub fn set_perspective(&mut self, p: Perspective) -> Action {
+        if p == Perspective::Search {
+            self.enter_search();
+            return Action::None;
+        }
+        if self.perspective == Perspective::Search {
+            self.leave_search();
+        }
         if p == Perspective::Impact && self.impact.is_none() {
             self.status = NO_VCS.into();
             return Action::None;
@@ -2350,6 +2461,7 @@ impl App {
         self.tree.visible = true;
         self.pane = Pane::Tree;
         match p {
+            Perspective::Search => unreachable!("shown by enter_search"),
             Perspective::Document => {
                 // The document holding the focused item, scrolled to it.
                 self.pane = Pane::Doc;
@@ -2945,11 +3057,15 @@ impl App {
         self.left_perspective(before, depth);
         let a = self.follow(a);
         self.sync_doc();
+        self.sync_search();
         a
     }
 
     fn handle_mouse_inner(&mut self, ev: MouseEvent) -> Action {
         if !self.mouse || !matches!(self.mode, Mode::Browse) {
+            return Action::None;
+        }
+        if self.perspective == Perspective::Search && self.search_mouse(ev) {
             return Action::None;
         }
         let at = Position::new(ev.column, ev.row);
@@ -3412,7 +3528,7 @@ impl App {
     fn click_left(&mut self, row: usize) {
         self.pane = Pane::Tree;
         match self.perspective {
-            Perspective::Browse => {
+            Perspective::Browse | Perspective::Search => {
                 if row < self.tree.rows.len() {
                     self.tree.sel = row;
                     // A row "N more" shows the rows it stands for.
@@ -5968,7 +6084,7 @@ impl App {
     }
 }
 
-fn picker_key(p: &mut Picker, key: KeyEvent) {
+pub(super) fn picker_key(p: &mut Picker, key: KeyEvent) {
     match key.code {
         KeyCode::Char(' ') if p.checked.is_some() => {
             if let (Some(&i), Some(c)) = (p.filtered.get(p.selected), p.checked.as_mut()) {
@@ -6002,7 +6118,7 @@ fn picker_key(p: &mut Picker, key: KeyEvent) {
     }
 }
 
-fn input_key(value: &mut String, key: KeyEvent) {
+pub(super) fn input_key(value: &mut String, key: KeyEvent) {
     match key.code {
         KeyCode::Backspace => {
             value.pop();
@@ -6025,6 +6141,7 @@ fn perspective_of(name: &str) -> Option<Perspective> {
     match name {
         "browse" => Some(Perspective::Browse),
         "doc" => Some(Perspective::Document),
+        "search" => Some(Perspective::Search),
         "check" => Some(Perspective::Check),
         "review" => Some(Perspective::Review),
         "impact" => Some(Perspective::Impact),

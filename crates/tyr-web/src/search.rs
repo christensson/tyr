@@ -560,7 +560,24 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
             }
             true
         }
-        " " => {
+        "*" => {
+            if !on_grid() || st.results.with_untracked(|r| r.mode.is_none()) {
+                return false;
+            }
+            e.prevent_default();
+            if st
+                .results
+                .with_untracked(|r| r.complete() && !r.ids.is_empty())
+                && st.selected.with_untracked(|sel| sel.len())
+                    >= st.results.with_untracked(|r| r.total)
+            {
+                st.selected.set(HashSet::new());
+            } else {
+                select_all();
+            }
+            true
+        }
+        " " | "m" => {
             // Space on a button presses it.
             if !on_grid() {
                 return false;

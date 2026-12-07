@@ -57,6 +57,18 @@ fn draw_body(f: &mut Frame, app: &App, body: Rect) {
     };
     match app.split {
         _ if app.perspective == Perspective::Document => draw_document(f, app, body),
+        // Search, with the item pane at its right while there is room for both.
+        _ if app.perspective == Perspective::Search => {
+            if body.width >= 110 {
+                let [search, data] =
+                    Layout::horizontal([Constraint::Percentage(58), Constraint::Percentage(42)])
+                        .areas(body);
+                super::search::draw(f, app, search);
+                draw_data(f, app, data);
+            } else {
+                super::search::draw(f, app, body);
+            }
+        }
         Split::Horizontal => {
             let [nav, data] =
                 Layout::vertical([Constraint::Percentage(45), Constraint::Percentage(55)])
@@ -100,7 +112,8 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) | Mode::Requests(p) => {
             draw_picker(f, area, p)
         }
-        Mode::Search(p) => draw_picker(f, area, p),
+        Mode::Search(p) | Mode::Columns(p) => draw_picker(f, area, p),
+        Mode::Builder(b) => super::search::draw_builder(f, area, b),
         Mode::Request(v) => draw_request(f, app, area, v),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
@@ -148,12 +161,13 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let mut tabs = vec![
         (Perspective::Browse, "1 Browse".to_string()),
         (Perspective::Document, "2 Document".to_string()),
+        (Perspective::Search, "3 Search".to_string()),
         (
             Perspective::Check,
             if problems == 0 {
-                "3 Check".to_string()
+                "4 Check".to_string()
             } else {
-                format!("3 Check ({problems})")
+                format!("4 Check ({problems})")
             },
         ),
     ];
@@ -163,9 +177,9 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         tabs.push((
             Perspective::Review,
             if n == 0 {
-                "4 Review".to_string()
+                "5 Review".to_string()
             } else {
-                format!("4 Review ({n})")
+                format!("5 Review ({n})")
             },
         ));
     }
@@ -175,12 +189,29 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         tabs.push((
             Perspective::Impact,
             if n == 0 {
-                "5 Impact".to_string()
+                "6 Impact".to_string()
             } else {
-                format!("5 Impact ({n})")
+                format!("6 Impact ({n})")
             },
         ));
-        tabs.push((Perspective::Log, "6 Log".to_string()));
+        tabs.push((Perspective::Log, "7 Log".to_string()));
+    }
+    // Too narrow for every name: the other tabs keep their number (and count), so that
+    // no key is cut.
+    let wide: usize = 6 + tabs
+        .iter()
+        .map(|(_, l)| l.chars().count() + 2)
+        .sum::<usize>();
+    if wide > area.width as usize {
+        for (p, label) in &mut tabs {
+            if *p != app.perspective {
+                let n = label.split(' ').next().unwrap_or_default().to_string();
+                *label = match label.find('(') {
+                    Some(i) => format!("{n} {}", &label[i..]),
+                    None => n,
+                };
+            }
+        }
     }
     for (p, label) in tabs {
         let style = if app.perspective == p {
@@ -256,7 +287,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn block(title: impl Into<Line<'static>>, active: bool) -> Block<'static> {
+pub(super) fn block(title: impl Into<Line<'static>>, active: bool) -> Block<'static> {
     let b = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded);
@@ -764,7 +795,7 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
         Perspective::Document => return draw_outline(f, app, area),
         Perspective::Check => return draw_check(f, app, area),
         Perspective::Impact => return draw_impact(f, app, area),
-        Perspective::Browse | Perspective::Log | Perspective::Review => {}
+        Perspective::Browse | Perspective::Log | Perspective::Review | Perspective::Search => {}
     }
     let active = app.pane == Pane::Tree && matches!(app.mode, Mode::Browse);
     let mut title = vec![
@@ -2235,6 +2266,58 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             keys.push(("v", if app.rendered { "plain" } else { "rendered" }));
         }
         key_hints(&keys, width)
+    } else if app.perspective == Perspective::Search
+        && !(app.pane == Pane::Tree && app.tree.visible)
+    {
+        use super::search::Part;
+        let s = &app.search;
+        match s.part {
+            Part::Input => key_hints(
+                &[
+                    (
+                        "enter",
+                        if s.mode() == tyr_core::query::QueryMode::Cel {
+                            "run"
+                        } else {
+                            "to the matches"
+                        },
+                    ),
+                    ("ctrl+t", "words / query"),
+                    ("↑", "earlier"),
+                    ("tab", "matches"),
+                    ("esc", "leave the box"),
+                ],
+                width,
+            ),
+            Part::Grid => key_hints(
+                &[
+                    ("↑↓", "item"),
+                    ("m", "choose"),
+                    ("shift+↑↓", "choose more"),
+                    ("*", "all"),
+                    ("enter", "only this"),
+                    ("f", "search box"),
+                    ("b", "build"),
+                    ("tab", "read"),
+                    ("+-", "resize"),
+                    ("z", "view"),
+                    ("q", "quit"),
+                ],
+                width,
+            ),
+            Part::Read => key_hints(
+                &[
+                    ("↑↓", "item"),
+                    ("pgup pgdn", "scroll"),
+                    ("tab", "search box"),
+                    ("space", "actions"),
+                    ("2", "document"),
+                    ("z", "view"),
+                    ("q", "quit"),
+                ],
+                width,
+            ),
+        }
     } else if app.perspective == Perspective::Document && app.pane == Pane::Tree && app.tree.visible
     {
         key_hints(
@@ -2259,7 +2342,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("v", if app.rendered { "plain" } else { "rendered" }),
                 ("enter", "links"),
                 ("space", "actions"),
-                ("/", "search"),
+                ("/", "go to"),
                 ("z", "view"),
                 ("1", "browse"),
                 ("q", "quit"),
@@ -2299,7 +2382,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("↑↓", "move"),
                 ("←→", "fold"),
                 ("space", "actions"),
-                ("/", "search"),
+                ("/", "go to"),
                 ("f", "filter"),
                 ("z", "view"),
                 ("tab", "links"),
@@ -2313,12 +2396,12 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         if let Some(what) = u_hint(app) {
             keys.push(("u", what));
         }
-        keys.extend([("⌫", "back"), ("/", "search"), ("3", "check")]);
+        keys.extend([("⌫", "back"), ("/", "go to"), ("4", "check")]);
         if app.reviews_links() {
-            keys.push(("4", "review"));
+            keys.push(("5", "review"));
         }
         if vcs {
-            keys.extend([("5", "impact"), ("6", "log"), ("d", "diff")]);
+            keys.extend([("6", "impact"), ("7", "log"), ("d", "diff")]);
         }
         keys.extend([
             ("a", "link"),
@@ -2419,7 +2502,7 @@ fn key_hints(keys: &[(&str, &str)], width: usize) -> Line<'static> {
     Line::from(spans)
 }
 
-fn popup(area: Rect, w: u16, h: u16) -> Rect {
+pub(super) fn popup(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width.saturating_sub(2)).max(10);
     let h = h.min(area.height.saturating_sub(2)).max(3);
     Rect {
@@ -2430,7 +2513,7 @@ fn popup(area: Rect, w: u16, h: u16) -> Rect {
     }
 }
 
-fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
+pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
     let r = popup(
         area,
         (area.width * 4 / 5).max(40),
@@ -2627,7 +2710,7 @@ fn draw_request(f: &mut Frame, app: &App, area: Rect, v: &super::app::RequestVie
     f.render_widget(Paragraph::new(lines).block(b).scroll((scroll, 0)), rect);
 }
 
-fn draw_input(
+pub(super) fn draw_input(
     f: &mut Frame,
     area: Rect,
     title: &str,
@@ -2682,7 +2765,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
     (
         "Everywhere",
         concat!(
-            "  1 … 6         perspective: Browse, Document, Check, Review, Impact, Log\n",
+            "  1 … 7         perspective: Browse, Document, Search, Check, Review,\n",
+            "                Impact, Log\n",
             "  space         actions for the focused item\n",
             "  z             view: what this perspective shows and how ([x]: on)\n",
             "  /             fuzzy search all items and documents\n",
@@ -2748,29 +2832,57 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                items marked in the margin with the fields its layout names,\n",
             "                its own fields in the title; on a file row of the tree by files\n",
             "                (Browse), that document, also one without items\n",
-            "  3             Check: what tyr check finds, grouped: errors, gaps (links a\n",
+            "  3             Search: items found by words from their titles or keys, or\n",
+            "                by a query (CEL, as in tyr list) run with enter; choose several\n",
+            "                and read them together, laid out as Document lays them out\n",
+            "  4             Check: what tyr check finds, grouped: errors, gaps (links a\n",
             "                rule requires and an item lacks), warnings; ↑↓ goes from problem\n",
             "                to problem with the item beside it, enter goes to its links;\n",
             "                z c shows the coverage of each rule instead, as tyr coverage:\n",
             "                covered/total (✓ when every item has its link), the items\n",
             "                without it below, and z c again the problems\n",
-            "  4             Review (with review: true on a link type): the links to\n",
+            "  5             Review (with review: true on a link type): the links to\n",
             "                review, grouped by the target that changed, each beside the item\n",
             "                it is written in and what changed in the target since review\n",
-            "  5             Impact (with vcs: in the model): the items added, modified or\n",
+            "  6             Impact (with vcs: in the model): the items added, modified or\n",
             "                removed since a version (b picks it from a list of commits,\n",
             "                or lets you type one; default: the last commit), then the items\n",
             "                affected downstream of them; d shows what changed in the\n",
             "                selected item, in the Log\n",
-            "  6             Log (with vcs: in the model): the commits that changed the\n",
+            "  7             Log (with vcs: in the model): the commits that changed the\n",
             "                focused item, the one selected, and what changed\n",
             "\n",
             "  The focused item is the same in each perspective, and so are the keys;\n",
             "  the Review and the Log have panes of their own and a few keys more.\n",
-            "  3, 4 and 5 select the focused item's row when it has one; else the row\n",
-            "  selected there last stays, and its item is focused.\n",
+            "  Search, Check and Impact select the focused item's row when it has\n",
+            "  one; else the row selected there last stays, and its item is focused.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
             "  since Impact's base.",
+        ),
+    ),
+    (
+        "Search (3)",
+        concat!(
+            "  The search box on top, the matches below it, then the chosen items read\n",
+            "  as Document lays them out; the tree is hidden (t shows it).\n",
+            "  typing        words match titles and keys as you type, each word must\n",
+            "                occur; a query (type == \"…\", && …) runs with enter\n",
+            "  ctrl+t        read the box as words or as a query (the chip says which)\n",
+            "  ↑ ↓           in the box: earlier queries; ↓ or tab to the matches\n",
+            "  esc           leave the box for the matches (the keys typed there go\n",
+            "                into the box, ? too once something is typed)\n",
+            "  ↑ ↓ j k       the next match, its item focused; shift+↑↓ or J K choose\n",
+            "                the rows on the way\n",
+            "  m             choose the row or let it go; * every match, again none\n",
+            "  enter         choose only this row\n",
+            "  tab           the box, the matches, the items read in turn; f the box\n",
+            "  ↑ ↓ j k       in the items read: the next one, focused\n",
+            "  + -           more or less room for the matches (or drag the line)\n",
+            "  b             build a query: field, comparison, value; enter changes a\n",
+            "                cell, + adds a condition, d deletes one, tab all / any\n",
+            "  z c           the columns of the matches; z a reads every chosen item\n",
+            "  A new search keeps the chosen items that still match, once it runs or\n",
+            "  the box is left. A query finds obsolete items when it names obsolete.",
         ),
     ),
     (
@@ -2936,7 +3048,9 @@ pub fn help_text(first: &str) -> String {
 }
 
 fn draw_help(f: &mut Frame, app: &App, area: Rect) {
-    let first = if app.perspective == Perspective::Log {
+    let first = if app.perspective == Perspective::Search {
+        "Search"
+    } else if app.perspective == Perspective::Log {
         "Log"
     } else if app.perspective == Perspective::Review {
         "Review"
@@ -2947,7 +3061,21 @@ fn draw_help(f: &mut Frame, app: &App, area: Rect) {
     } else {
         "Browse"
     };
-    let text = help_text(first);
+    let mut text = help_text(first);
+    // In Search, the help on searching, from the model, after Search's keys.
+    if first == "Search"
+        && let Some(at) = text.find("\n\n")
+    {
+        let mut more = String::new();
+        for (term, means) in super::search::help_lines(app) {
+            if means.is_empty() {
+                more.push_str(&format!("\n{term}\n"));
+            } else {
+                more.push_str(&format!("  {term:<28} {means}\n"));
+            }
+        }
+        text.insert_str(at + 1, &more);
+    }
     let r = popup(area, 84, 60);
     f.render_widget(Clear, r);
     // Never scroll past the last line.

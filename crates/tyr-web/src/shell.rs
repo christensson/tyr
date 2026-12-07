@@ -1480,7 +1480,7 @@ pub const KEYS: &[(&str, &str)] = &[
         "filter the tree (text, or a query as in tyr list); in Search, the search box",
     ),
     (
-        "Search: ↑ ↓, Space, Ctrl+A, b",
+        "Search: ↑ ↓, Space or m, Ctrl+A or *, b",
         "the next row alone (Shift: more rows), add or take away a row, every match, build a query",
     ),
     (

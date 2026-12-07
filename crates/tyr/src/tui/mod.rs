@@ -11,6 +11,7 @@ pub mod log;
 pub mod markdown;
 pub mod mddiff;
 pub mod review;
+pub mod search;
 pub mod tree;
 pub mod ui;
 pub mod view;
@@ -590,7 +591,7 @@ mod tests {
         assert_eq!(app.tree.match_count(), Some(1));
         // The log of all items; committing the uncommitted change leaves the files as
         // they are.
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         view(&mut app, 'a');
         assert_eq!(app.perspective, Perspective::Log);
         assert_eq!(log_rows(&app), ["uncommitted 1", "Second 1", "First 8"]);
@@ -649,7 +650,7 @@ mod tests {
             return;
         };
         // The last link waiting for review, so that the selection has to move to it.
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('5'));
         if app.pending() {
             app.load();
         }
@@ -861,7 +862,7 @@ mod tests {
             );
         }
         let s = screen(&app, 140, 30);
-        assert!(s.contains("3 Check") && !s.contains("6 Log"), "{s}");
+        assert!(s.contains("4 Check") && !s.contains("7 Log"), "{s}");
         let Some((_d, mut app)) = with_history() else {
             return;
         };
@@ -870,11 +871,11 @@ mod tests {
         press(&mut app, KeyCode::Char('L'));
         assert_eq!(app.perspective, Perspective::Browse);
         // The focused item: uncommitted changes, then its commits, newest first.
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         assert_eq!(app.perspective, Perspective::Log);
         assert_eq!(log_rows(&app), ["uncommitted 0", "Second 0", "First 0"]);
         let s = screen(&app, 140, 36);
-        assert!(s.contains("5 Impact (1)") && s.contains("6 Log"), "{s}");
+        assert!(s.contains("6 Impact (1)") && s.contains("7 Log"), "{s}");
         assert!(
             s.contains("Log of SYS-BRK-1") && s.contains("z a: all items"),
             "{s}"
@@ -977,7 +978,7 @@ mod tests {
         assert_eq!(app.focused_id().as_deref(), Some(want.as_str()));
 
         // The log is kept as it was when the perspective is entered again.
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         assert_eq!(hist(&app).log.subject, Subject::Project);
         assert_eq!(hist(&app).log.selected, 2);
         press(&mut app, KeyCode::Esc);
@@ -987,7 +988,7 @@ mod tests {
         app.focus_key_for_test("SW-BRK-1");
         press(&mut app, KeyCode::Char('m'));
         app.hist = None;
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         assert_eq!(log_rows(&app), ["First 0"]);
         view(&mut app, 'a');
         view(&mut app, 'a');
@@ -1014,7 +1015,7 @@ mod tests {
             .unwrap();
         app.focus = None;
         app.hist = None;
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         assert_eq!(log_rows(&app).len(), 1);
         let s = screen(&app, 120, 30);
         assert!(s.contains("Log: requirements/software/"), "{s}");
@@ -1030,7 +1031,7 @@ mod tests {
         app.set_scope(&[]).unwrap();
         app.focus_key_for_test("CUS-BRK-1");
         app.hist = None;
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         assert_eq!(hist(&app).log.subject, Subject::Project);
         assert!(
             app.status.contains("tyr/brake-customer-reqs"),
@@ -1060,7 +1061,7 @@ mod tests {
         assert!(git(&p, &["commit", "-qm", "Notes"]));
         assert!(git(&p, &["commit", "-qam", "Third"]));
         app.reload().unwrap();
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         view(&mut app, 'a');
         // Pages of one commit, looking at one commit of the history each.
         let h = app.hist.as_mut().unwrap();
@@ -1514,7 +1515,7 @@ mod tests {
         let Some((_d, mut app)) = with_history() else {
             return;
         };
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         let log = &hist(&app).log;
         assert_eq!(log.rows.len(), 3);
         let second = log.rev(1).unwrap();
@@ -1641,7 +1642,7 @@ mod tests {
         assert_eq!(app.perspective, Perspective::Browse);
 
         // Impact's d: what changed in the item, in the Log.
-        press(&mut app, KeyCode::Char('5'));
+        press(&mut app, KeyCode::Char('6'));
         assert_eq!(app.perspective, Perspective::Impact);
         press(&mut app, KeyCode::Char('d'));
         assert_eq!(app.perspective, Perspective::Log);
@@ -1921,8 +1922,8 @@ mod tests {
         };
         app.pane = Pane::Lists;
         let foot = footer(&app, 140, 36);
-        assert!(foot.contains("6 log") && foot.contains("d diff"), "{foot}");
-        app.handle_key(key(KeyCode::Char('6')));
+        assert!(foot.contains("7 log") && foot.contains("d diff"), "{foot}");
+        app.handle_key(key(KeyCode::Char('7')));
         app.load();
         assert_eq!(app.perspective, super::app::Perspective::Log);
         assert_eq!(app.handle_key(key(KeyCode::Char('q'))), Action::Quit);
@@ -1945,7 +1946,7 @@ mod tests {
         let (_d, mut app) = example();
 
         // Esc: back through the perspectives left, newest first; q quits from any.
-        press(&mut app, KeyCode::Char('3'));
+        press(&mut app, KeyCode::Char('4'));
         press(&mut app, KeyCode::Char('2'));
         assert_eq!(app.perspective, Perspective::Document);
         assert!(footer(&app, 200, 30).contains("q quit"));
@@ -1959,7 +1960,7 @@ mod tests {
         assert_eq!(app.perspective, Perspective::Browse);
         assert!(app.status.contains("q quits"), "{}", app.status);
         // Each perspective is gone back to once: the way back ends.
-        for c in ['3', '1', '3', '1'] {
+        for c in ['4', '1', '4', '1'] {
             press(&mut app, KeyCode::Char(c));
         }
         press(&mut app, KeyCode::Esc);
@@ -1990,7 +1991,7 @@ mod tests {
             "Esc closed the menu only"
         );
         // In Check it offers the coverage, in Document items only.
-        press(&mut app, KeyCode::Char('3'));
+        press(&mut app, KeyCode::Char('4'));
         view(&mut app, 'c');
         assert!(app.check.options.coverage);
         press(&mut app, KeyCode::Char('2'));
@@ -2075,7 +2076,7 @@ mod tests {
         let Some((_d, mut app)) = with_history() else {
             return;
         };
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         assert_eq!(app.perspective, Perspective::Log);
         press(&mut app, KeyCode::Char(' '));
         assert!(
@@ -2801,7 +2802,7 @@ mod tests {
         std::fs::write(&f, text).unwrap();
         let s = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
         let mut app = App::new(s, Some("SYS-BRK-1")).unwrap();
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         assert!(
             app.status
                 .contains("(`tyr trace KEY --down` for 1cb97a70, SW-BRK-1)"),
@@ -2828,7 +2829,7 @@ mod tests {
         let (d, mut app) = broken();
         let head = screen(&app, 160, 30).lines().next().unwrap().to_string();
         assert!(
-            head.contains("1 Browse") && head.contains("3 Check (2)"),
+            head.contains("1 Browse") && head.contains("4 Check (2)"),
             "{head}"
         );
         assert!(head.contains("1 error") && head.contains("1 gap"), "{head}");
@@ -2845,7 +2846,7 @@ mod tests {
         assert!(!line(&s, "SYS-BRK-1 Brake on").contains('✗'), "{s}");
 
         // Check: headings with counts; the selection starts on the first problem.
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         assert_eq!(app.perspective, Perspective::Check);
         assert_eq!(app.pane, Pane::Tree);
         let rows = app.check.rows();
@@ -2882,20 +2883,20 @@ mod tests {
         // 3 selects the focused item's problem.
         app.handle_key(key(KeyCode::Char('1')));
         app.focus_key_for_test("SW-BRK-2");
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         assert_eq!(app.check_sel, 3);
         assert_eq!(focused_key(&app), "SW-BRK-2");
         // An item without a problem: the row selected last, its item focused.
         app.handle_key(key(KeyCode::Char('1')));
         app.focus_key_for_test("SYS-BRK-1");
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         assert_eq!(app.check_sel, 3);
         assert_eq!(focused_key(&app), "SW-BRK-2");
         // From Check's own lists, on to another item with a problem: 3 selects its row.
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.pane, Pane::Lists);
         app.focus_key_for_test("SYS-BRK-2");
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         assert_eq!(app.check_sel, 1);
         assert_eq!(focused_key(&app), "SYS-BRK-2");
 
@@ -2912,7 +2913,7 @@ mod tests {
                 .lines()
                 .next()
                 .unwrap()
-                .contains("3 Check (1)")
+                .contains("4 Check (1)")
         );
         app.handle_key(key(KeyCode::Char('1')));
         assert_eq!(app.perspective, Perspective::Browse);
@@ -2927,7 +2928,7 @@ mod tests {
                 .unwrap()
                 .contains("✓ no problems")
         );
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         assert!(app.status.contains("no problems"), "{}", app.status);
         assert!(screen(&app, 160, 30).contains("No problems."));
     }
@@ -2980,7 +2981,7 @@ mod tests {
         std::fs::write(&model, text.replace("review: true", "review: false")).unwrap();
         app.reload().unwrap();
         assert!(!screen(&app, 160, 30).contains("Review"));
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(app.perspective, Perspective::Browse);
         assert!(app.status.contains("review: true"), "{}", app.status);
         std::fs::write(&model, text).unwrap();
@@ -2989,8 +2990,8 @@ mod tests {
         // Without version control: nothing to review, then a changed target shown as it
         // is, with why.
         let s = screen(&app, 160, 30);
-        assert!(s.contains(" 4 Review ") && !s.contains("4 Review ("), "{s}");
-        press(&mut app, KeyCode::Char('4'));
+        assert!(s.contains(" 5 Review ") && !s.contains("5 Review ("), "{s}");
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(app.perspective, Perspective::Review);
         assert!(review_rows(&app).is_empty());
         assert!(screen(&app, 160, 30).contains("Nothing to review."));
@@ -3004,8 +3005,8 @@ mod tests {
         };
         edit(&sys, "when the driver presses", "once the driver presses");
         app.reload().unwrap();
-        assert!(screen(&app, 160, 30).contains("4 Review (2)"));
-        press(&mut app, KeyCode::Char('4'));
+        assert!(screen(&app, 160, 30).contains("5 Review (2)"));
+        press(&mut app, KeyCode::Char('5'));
         let s = screen(&app, 160, 40);
         assert!(s.contains(NO_VCS) && s.contains("Target: SYS-BRK-1"), "{s}");
         assert!(s.contains("once the driver presses"), "{s}");
@@ -3047,8 +3048,8 @@ mod tests {
         let Some((d, mut app)) = with_history() else {
             return;
         };
-        assert!(screen(&app, 160, 30).contains("4 Review (2)"));
-        press(&mut app, KeyCode::Char('4'));
+        assert!(screen(&app, 160, 30).contains("5 Review (2)"));
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(app.perspective, Perspective::Review);
         assert_eq!(
             review_rows(&app),
@@ -3129,13 +3130,13 @@ mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.perspective, Perspective::Browse);
         assert_eq!(app.focused_id(), Some(focused.clone()));
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(rev(&app).sel, 1);
         // From an item with a link to review, 4 opens at its link; back from the Log the
         // row stays.
         press(&mut app, KeyCode::Char('1'));
         app.focus_key_for_test("1cb97a70");
-        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('5'));
         assert_eq!(rev(&app).sel, 2);
         press(&mut app, KeyCode::Char('d'));
         press(&mut app, KeyCode::Esc);
@@ -3149,7 +3150,7 @@ mod tests {
         let before = std::fs::read_to_string(&sw).unwrap();
         let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
         let mut ro = App::new(ws, Some("1cb97a70")).unwrap();
-        press(&mut ro, KeyCode::Char('4'));
+        press(&mut ro, KeyCode::Char('5'));
         assert_eq!(rev(&ro).sel, 2);
         press(&mut ro, KeyCode::Char('R'));
         assert!(ro.status.contains("read-only"), "{}", ro.status);
@@ -3174,7 +3175,7 @@ mod tests {
             ]
         );
         assert_eq!(rev(&app).sel, 1);
-        assert!(screen(&app, 160, 30).contains("4 Review (1)"));
+        assert!(screen(&app, 160, 30).contains("5 Review (1)"));
         // R again: the fingerprint is written, nothing is left.
         press(&mut app, KeyCode::Char('R'));
         assert_eq!(
@@ -3191,7 +3192,7 @@ mod tests {
         assert_eq!(app.status, "nothing to review");
         let s = screen(&app, 160, 30);
         assert!(
-            s.contains(" 4 Review ") && s.contains("Nothing to review."),
+            s.contains(" 5 Review ") && s.contains("Nothing to review."),
             "{s}"
         );
         // The help opens at the Review keys.
@@ -3306,7 +3307,7 @@ mod tests {
         let s = screen(&app, 160, 30);
         assert!(!s.lines().next().unwrap().contains("Impact"), "{s}");
         assert!(!footer(&app, 200, 30).contains("5 impact"));
-        app.handle_key(key(KeyCode::Char('5')));
+        app.handle_key(key(KeyCode::Char('6')));
         assert_eq!(app.perspective, Perspective::Browse);
         assert!(
             app.status.contains("needs version control"),
@@ -3319,9 +3320,9 @@ mod tests {
             return;
         };
         let head = screen(&app, 160, 30).lines().next().unwrap().to_string();
-        assert!(head.contains("5 Impact (1)"), "{head}");
-        assert!(footer(&app, 200, 30).contains("5 impact"));
-        app.handle_key(key(KeyCode::Char('5')));
+        assert!(head.contains("6 Impact (1)"), "{head}");
+        assert!(footer(&app, 200, 30).contains("6 impact"));
+        app.handle_key(key(KeyCode::Char('6')));
         assert_eq!(app.perspective, Perspective::Impact);
         assert_eq!(focused_key(&app), "SYS-BRK-1");
         let s = screen(&app, 160, 30);
@@ -3353,21 +3354,21 @@ mod tests {
         // last stays and its item is focused.
         app.handle_key(key(KeyCode::Char('1')));
         app.focus_key_for_test("1cb97a70");
-        app.handle_key(key(KeyCode::Char('5')));
+        app.handle_key(key(KeyCode::Char('6')));
         let at = app.impact.as_ref().unwrap().selected;
         assert!(at > 1, "not the first item: {at}");
         assert_eq!(app.focused_id().unwrap()[..8].to_string(), "1cb97a70");
         app.handle_key(key(KeyCode::Char('1')));
         app.focus_key_for_test("SYS-BRK-2");
-        app.handle_key(key(KeyCode::Char('5')));
+        app.handle_key(key(KeyCode::Char('6')));
         assert_eq!(app.impact.as_ref().unwrap().selected, at);
         assert_eq!(app.focused_id().unwrap()[..8].to_string(), "1cb97a70");
         // Through a Log opened elsewhere: the focused item's row all the same.
         press(&mut app, KeyCode::Char('1'));
         app.focus_key_for_test("SW-BRK-1");
-        press(&mut app, KeyCode::Char('6'));
+        press(&mut app, KeyCode::Char('7'));
         assert_eq!(app.perspective, Perspective::Log);
-        press(&mut app, KeyCode::Char('5'));
+        press(&mut app, KeyCode::Char('6'));
         assert_eq!(app.perspective, Perspective::Impact);
         assert_ne!(app.impact.as_ref().unwrap().selected, at);
         assert_eq!(focused_key(&app), "SW-BRK-1");
@@ -3454,7 +3455,7 @@ mod tests {
         assert!(git(p, &["init", "-q"]));
         let ws = Workspace::open(p, tyr_core::api::Access::ReadWrite).unwrap();
         let mut app = App::new(ws, None).unwrap();
-        app.handle_key(key(KeyCode::Char('5')));
+        app.handle_key(key(KeyCode::Char('6')));
         assert!(screen(&app, 160, 30).contains("no commits yet"));
     }
 
@@ -3618,7 +3619,7 @@ mod tests {
         assert_ne!(focused_key(&app), "SYS-BRK-1");
         // A tab.
         screen(&app, 160, 30);
-        let tab = app.hits.borrow().tabs[2];
+        let tab = app.hits.borrow().tabs[3];
         assert_eq!(tab.1, Perspective::Check);
         app.handle_mouse(click(tab.0.x + 1, tab.0.y));
         assert_eq!(app.perspective, Perspective::Check);
@@ -3902,7 +3903,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.pane, Pane::Lists);
         let (_e, mut app) = broken();
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         let sel = app.check_sel;
         assert_eq!(focused_key(&app), "SYS-BRK-2");
         app.handle_key(key(KeyCode::Right));
@@ -4220,7 +4221,7 @@ mod tests {
         assert!(text.contains("select in the active pane"));
         // The help scrolls with the arrows and closes on any other key.
         assert!(!text.contains("scroll this help"));
-        for _ in 0..200 {
+        for _ in 0..400 {
             app.handle_key(key(KeyCode::Down));
         }
         assert!(matches!(app.mode, Mode::Help));
@@ -4550,7 +4551,7 @@ mod tests {
             .position(|r| r.document().map(|d| d.1) == Some("requirements/notes.md"))
             .unwrap();
         assert!(app.tree_doc().is_some());
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         app.pane = super::app::Pane::Tree;
         assert!(app.tree_doc().is_none());
         app.handle_key(key(KeyCode::Char('1')));
@@ -4835,12 +4836,12 @@ mod tests {
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         assert_eq!(app.tree.selected().and_then(|r| r.item()), app.focus);
         // Through Check and back.
-        press(&mut app, KeyCode::Char('3'));
+        press(&mut app, KeyCode::Char('4'));
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         press(&mut app, KeyCode::Char('2'));
         assert_eq!(focus_key(&app), "SYS-BRK-1");
         press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Char('3'));
+        press(&mut app, KeyCode::Char('4'));
         assert_eq!(focus_key(&app), "SYS-BRK-2");
 
         // An item in another file opens that file.
@@ -5029,7 +5030,7 @@ mod tests {
         let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
         let (_d, mut app) = example();
         // Check: not here.
-        press(&mut app, KeyCode::Char('3'));
+        press(&mut app, KeyCode::Char('4'));
         press_key(&mut app, ctrl('f'));
         assert!(matches!(app.mode, Mode::Browse));
         assert!(app.status.contains("Document"), "{}", app.status);
@@ -5711,7 +5712,7 @@ mod tests {
         assert!(app.tree.rows.iter().all(|r| r.project().is_none()));
         assert_eq!(app.tree.rows[0].depth, 0);
         // P only says so, and leaves the view as it is.
-        app.handle_key(key(KeyCode::Char('3')));
+        app.handle_key(key(KeyCode::Char('4')));
         app.handle_key(key(KeyCode::Char('P')));
         assert_eq!(app.perspective, super::app::Perspective::Check);
         assert!(
@@ -5758,5 +5759,198 @@ mod tests {
             }
             _ => panic!("not searching"),
         }
+    }
+
+    /// <tyr-item id="62cbccd0-eb16-40ff-8abd-bf3ca6d6fcff" type="unittest">
+    /// Search (3) hides the tree; words match as typed, a query runs on Enter; rows are
+    /// chosen with m and read below by their document's layout; a new query keeps chosen
+    /// only the items it still finds; Document then shows the focused item, and Browse
+    /// shows the tree again.
+    /// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
+    /// <tyr-link type="verifies" target="4f43a673-49b9-42bd-ae9c-c48a445f5465"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn search_perspective() {
+        use super::app::Perspective;
+        use super::search::Part;
+        let (_d, mut app) = example();
+        app.tree.visible = true;
+        press(&mut app, KeyCode::Char('3'));
+        assert_eq!(app.perspective, Perspective::Search);
+        assert!(!app.tree.visible);
+        assert_eq!(app.search.part, Part::Input);
+        typed(&mut app, "brake light");
+        // Words match as typed.
+        let found: Vec<String> = app
+            .search
+            .matches
+            .iter()
+            .map(|r| focused_key_of(&app, *r))
+            .collect();
+        assert!(found.contains(&"SYS-BRK-2".to_string()), "{found:?}");
+        assert!(!found.contains(&"SYS-BRK-1".to_string()), "{found:?}");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.search.part, Part::Grid);
+        // Choose SYS-BRK-2 and the first row.
+        app.search.cursor = (app.search.matches.iter())
+            .position(|r| focused_key_of(&app, *r) == "SYS-BRK-2")
+            .unwrap();
+        press(&mut app, KeyCode::Char('m'));
+        assert_eq!(focused_key(&app), "SYS-BRK-2");
+        press(&mut app, KeyCode::Char('g'));
+        press(&mut app, KeyCode::Char('m'));
+        assert_eq!(app.search.chosen.len(), 2);
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("2 chosen"), "{s}");
+        assert!(s.contains("SYS-BRK-2 ▌ Brake light"), "{s}");
+        // A query: checked as typed, run on Enter, keeping chosen what it still finds.
+        press(&mut app, KeyCode::Char('f'));
+        press_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+        );
+        typed(&mut app, "type == \"sys_req\"");
+        assert!(app.search.pending());
+        assert!(screen(&app, 160, 40).contains("Enter runs the query"));
+        assert_eq!(app.search.chosen.len(), 2, "typing keeps the chosen items");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.search.matches.len(), 2);
+        let chosen: Vec<String> = (app.search.reading().iter())
+            .map(|r| focused_key_of(&app, *r))
+            .collect();
+        assert_eq!(chosen, ["SYS-BRK-2"]);
+        // A query that does not compile says why and keeps the matches.
+        press(&mut app, KeyCode::Char('f'));
+        typed(&mut app, " &&");
+        assert!(app.search.error.is_some());
+        // Ctrl+T reads the box as words, and again as a query.
+        let ctrl_t = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+        press_key(&mut app, ctrl_t);
+        assert_eq!(app.search.mode(), tyr_core::query::QueryMode::Text);
+        press_key(&mut app, ctrl_t);
+        assert_eq!(app.search.mode(), tyr_core::query::QueryMode::Cel);
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Backspace);
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.search.matches.len(), 2);
+        assert_eq!(app.search.chosen.len(), 1);
+        // Another perspective shows the focused item; Browse the tree again.
+        app.search.cursor = 0;
+        app.search.part = Part::Read;
+        press(&mut app, KeyCode::Char('j'));
+        assert_eq!(focused_key(&app), "SYS-BRK-2");
+        press(&mut app, KeyCode::Char('2'));
+        assert_eq!(app.perspective, Perspective::Document);
+        assert_eq!(focused_key(&app), "SYS-BRK-2");
+        press(&mut app, KeyCode::Char('1'));
+        assert!(app.tree.visible);
+        // The keys are named in the footer, whole at 70 columns, and the tabs too.
+        press(&mut app, KeyCode::Char('3'));
+        let s = screen(&app, 70, 24);
+        let head = s.lines().next().unwrap();
+        assert!(
+            head.contains("3 Search") && head.contains("5 Review"),
+            "{head}"
+        );
+        assert!(s.lines().last().unwrap().ends_with("? help"), "{s}");
+    }
+
+    /// <tyr-item id="98f42a35-3c2e-4edf-8ce8-1aa4f2f3435e" type="unittest">
+    /// The builder (b) offers the model's fields and values and writes the query into the
+    /// search box, which then runs; a click chooses a row (with Ctrl, one more), and the
+    /// line between the matches and the items read moves with + and a drag. A query typed
+    /// but not run is run neither by adding a column nor by a rescan.
+    /// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn search_builder_and_mouse() {
+        use super::app::Mode;
+        use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+        let (_d, mut app) = example();
+        press(&mut app, KeyCode::Char('3'));
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('b'));
+        assert!(matches!(app.mode, Mode::Builder(_)));
+        // Field type, comparison is, value: chosen from the model's types.
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Enter);
+        typed(&mut app, "sys_req");
+        press(&mut app, KeyCode::Enter);
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("query: type == \"sys_req\""), "{s}");
+        // Apply.
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.search.text, "type == \"sys_req\"");
+        assert_eq!(app.search.matches.len(), 2);
+        // The builder opens on the query it wrote.
+        press(&mut app, KeyCode::Char('b'));
+        match &app.mode {
+            Mode::Builder(b) => {
+                assert!(!b.by_hand);
+                assert_eq!(b.b.conditions[0].values, ["sys_req"]);
+            }
+            _ => panic!("no builder"),
+        }
+        press(&mut app, KeyCode::Esc);
+        // Clicks on the rows.
+        let s = screen(&app, 160, 40);
+        let row = |k: &str| {
+            s.lines()
+                .position(|l| l.starts_with("[ ] ") && l.contains(k))
+                .unwrap() as u16
+        };
+        let ev = |kind, y, modifiers| MouseEvent {
+            kind,
+            column: 6,
+            row: y,
+            modifiers,
+        };
+        let down = MouseEventKind::Down(MouseButton::Left);
+        let (y1, y2) = (row("SYS-BRK-1"), row("SYS-BRK-2"));
+        app.handle_mouse(ev(down, y1, KeyModifiers::NONE));
+        assert_eq!(app.search.chosen.len(), 1);
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        app.handle_mouse(ev(down, y2, KeyModifiers::CONTROL));
+        assert_eq!(app.search.chosen.len(), 2);
+        // + moves the line down; dragging it too.
+        let before = app.search.share;
+        press(&mut app, KeyCode::Char('+'));
+        assert_eq!(app.search.share, before + 5);
+        let s = screen(&app, 160, 40);
+        let line = s.lines().position(|l| l.contains("+ − resize")).unwrap() as u16;
+        app.handle_mouse(ev(down, line, KeyModifiers::NONE));
+        app.handle_mouse(ev(
+            MouseEventKind::Drag(MouseButton::Left),
+            line + 8,
+            KeyModifiers::NONE,
+        ));
+        app.handle_mouse(ev(
+            MouseEventKind::Up(MouseButton::Left),
+            line + 8,
+            KeyModifiers::NONE,
+        ));
+        assert!(app.search.share > before + 5, "{}", app.search.share);
+        // A query typed but not run: neither a column added nor a rescan runs it, and the
+        // matches stay those of the search run last.
+        press(&mut app, KeyCode::Char('f'));
+        typed(&mut app, " &&");
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('z'));
+        press(&mut app, KeyCode::Char('c'));
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.search.columns.len(), 1);
+        screen(&app, 160, 40);
+        let runs = app.search.history.len();
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(app.search.history.len(), runs);
+        assert_eq!(app.search.matches.len(), 2);
+        assert_eq!(app.search.chosen.len(), 2);
+        screen(&app, 160, 40);
     }
 }
