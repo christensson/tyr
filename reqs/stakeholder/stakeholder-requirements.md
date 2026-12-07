@@ -477,7 +477,7 @@ As a requirements engineer whose project is changed by several programs at once 
 
 ### Review and edit in a browser, live
 
-As a reviewer and author of requirements, many of them written or changed by AI assistants, I need to browse, read as documents, review and edit a project's items and documents in a web browser, with the same words, views and checks as the terminal UI and the command line, and to see changes made by an assistant, the command line or an editor as they happen, so that I can follow and review an assistant's work without a terminal. An assistant must be able to reach the same project over the network while I work, only as far as I allow it, and nothing must be reachable by other users or web pages on my computer.
+As a reviewer and author of requirements, many of them written or changed by AI assistants, I need to browse, read as documents, review and edit a project's items and documents in a web browser, in a narrow window as in a wide one, with the same words, views and checks as the terminal UI and the command line, and to see changes made by an assistant, the command line or an editor as they happen, so that I can follow and review an assistant's work without a terminal. An assistant must be able to reach the same project over the network while I work, only as far as I allow it, and nothing must be reachable by other users or web pages on my computer.
 
 ```xml tyr
 <tyr-field name="key">STK-37</tyr-field>

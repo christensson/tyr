@@ -1133,6 +1133,7 @@ made them. A second `tyr webui` for the same project opens the running server.
 | `1` – `7` | Browse, Document, Check, Review, Impact, Log, Model |
 | ↑ ↓, `j` `k` | The previous or next item in the tree |
 | `f` | Filter the tree: text, or a query as in `tyr list` |
+| `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `y`, `Y` | Copy the item's key, its id |
 | `a` | Activity: changes by you, agents and on disk, newest first |
 | `e` | Edit the item's text as written (Browse, and in place in Document); Ctrl+Enter saves |
@@ -1191,7 +1192,17 @@ inspector's links, the check and the activity. Items are marked with an icon for
 a warning, or a change by an agent or on disk since you looked (the help lists them). Every
 view has its own address, so the browser's back and forward, bookmarks and shared links
 work. Drag the edge of the tree, the item pane or the Document outline to resize it (or
-focus the edge and press ← →; a double-click resets it); the browser keeps the widths.
+focus the edge and press ← →; a double-click resets it), and close or open it with its
+button, `t`, `i` or `o`; a closed pane is a narrow rail that opens it again. The browser
+keeps the widths and what you closed. Review starts with the tree closed. A window too
+narrow for the panes closes the item pane, then the tree, then the outline, on its own until it is wider
+again; opened from its rail, such a pane slides over the view (**Esc** or a click outside
+closes it). Below 760 pixels the panes are shown one above the other.
+
+**Review** (`4`) lists the links to review; beside the list, the chosen link's item and the
+linked item that changed are shown one above the other, as in the terminal UI: the item as
+Browse shows it, and the change since the link was reviewed, word by word, with **Mark
+reviewed** (`R`). The list and each card scroll on their own.
 
 - The browser app is built into tyr. A tyr built from source without it serves a page
   saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and

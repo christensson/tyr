@@ -226,3 +226,31 @@ Ctrl+F (or the palette's "Find in this item or document") shall open a find bar 
 <tyr-link type="refines" target="0d77b594-c5ba-4935-8d0d-80121334d26e"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="9e392d94-7d34-4330-a2ee-efde650d912e" type="sw-req" status="implemented">
+```
+
+### Close the panes
+
+The web UI shall let the user close and open the tree, the item pane and the Document perspective's outline with `t`, `i` and `o`, a button in the pane's header and the palette; a closed pane shall be a narrow rail with its name that opens it. The choice shall be kept for the next visit in that browser, the tree's in Review apart from the other perspectives', Review starting with the tree closed. A window too narrow to give the perspective room shall close panes on its own, the item pane first, then the tree, then the outline, without keeping that, and open them again when it widens; a pane opened from its rail then opens as a drawer over the perspective, closed by Esc or a click outside it. A window narrower than 760 px (a phone) shall show the panes one above the other.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-17</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="d826fd83-c647-4e0b-99dd-97a1f7065882" type="sw-req" status="implemented">
+```
+
+### Review a link with both items in view
+
+The web UI's Review perspective shall show, beside the list of links to review, the chosen link's item and its target one above the other, as the TUI does: a card with the item as Browse shows it (at most 40 % of the height), and a card with the target's word diff since the link was reviewed, naming the version reviewed and with **Mark reviewed (R)** at hand. The list and each card shall scroll on their own, so that the cards stay in view while the list scrolls.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-18</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

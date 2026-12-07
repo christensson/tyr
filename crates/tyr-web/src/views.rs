@@ -133,8 +133,6 @@ fn browse() -> AnyView {
             });
             let ((up, ext), down) = (up, down);
             let ext_none = ext.is_empty();
-            let html = markdown(&row.data, true);
-            let fields: Vec<(String, Value)> = row.fields.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             view! {
                 <div class="browse">
                     <section class="lane up" aria-label="Upstream">
@@ -144,19 +142,11 @@ fn browse() -> AnyView {
                         {(up.is_empty() && ext_none).then(|| view! { <p class="muted">"Nothing above it."</p> })}
                     </section>
                     <article class="item-page" class:obsolete=row.obsolete>
-                        <div class="item-meta">
-                            <span class="key">{row.name()}</span>
-                            <span class="type">{row.ty.clone()}</span>
-                            {row.fields.get("status").and_then(Value::as_str).map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st.to_string()}</span> } })}
-                            {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
-                            {fields.into_iter().filter(|(k, v)| k != "key" && !(k == "status" && v.is_string())).map(|(k, v)| view! { <span class="field"><span class="muted">{k}</span>{crate::edit::field_view(&v)}</span> }).collect_view()}
-                        </div>
+                        {item_body(&row)}
                         {{
                             let id = row.id.clone();
                             let draft = crate::edit::load_draft(&s.project(), &row.id).is_some();
                             view! {
-                                <h1 class="item-title">{row.title()}</h1>
-                                <div class="md" on:click=follow_refs inner_html=html></div>
                                 {crate::edit::writable().then(|| view! {
                                     <div class="form-actions">
                                         <button id="edit-text" class="sm" on:click=move |_| editing.set(Some(id.clone())) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
@@ -173,6 +163,29 @@ fn browse() -> AnyView {
                 </div>
             }.into_any()
         }}
+    }
+    .into_any()
+}
+
+/// An item as Browse shows it, and Review's card: its key, type, status and fields, its
+/// title and its text.
+fn item_body(row: &Row) -> AnyView {
+    let html = markdown(&row.data, true);
+    let fields: Vec<(String, Value)> = row
+        .fields
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    view! {
+        <div class="item-meta">
+            <span class="key">{row.name()}</span>
+            <span class="type">{row.ty.clone()}</span>
+            {row.fields.get("status").and_then(Value::as_str).map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st.to_string()}</span> } })}
+            {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
+            {fields.into_iter().filter(|(k, v)| k != "key" && !(k == "status" && v.is_string())).map(|(k, v)| view! { <span class="field"><span class="muted">{k}</span>{crate::edit::field_view(&v)}</span> }).collect_view()}
+        </div>
+        <h1 class="item-title">{row.title()}</h1>
+        <div class="md" on:click=follow_refs inner_html=html></div>
     }
     .into_any()
 }
@@ -368,7 +381,10 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
             </div>
             {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write at the end of {f}"), None, crate::build::Kind::Reference, move || referring.set(false))}</div> } })}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
-                <nav class="outline" id="outline" aria-label="Outline">
+                <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
+                    class:drawer=move || crate::panes::is_drawer(Pane::Outline)>
+                    {crate::panes::rail(Pane::Outline)}
+                    <div class="outline-head"><span>"Outline"</span>{crate::panes::close_button(Pane::Outline)}</div>
                     {outline.into_iter().map(|(h, t, line)| view! {
                         <a href=format!("#l{line}") class=format!("o{h}") title=t.clone()>{t.clone()}</a>
                     }).collect_view()}
@@ -743,7 +759,7 @@ fn review() -> AnyView {
         })
     });
     view! {
-        <div class="split">
+        <div class="split review-split">
             <div class="pad list-pane">
                 {move || match list.get() {
                     None => view! { <p class="muted">"Loading…"</p> }.into_any(),
@@ -784,21 +800,47 @@ fn review() -> AnyView {
                     }
                 }}
             </div>
-            <div class="pad diff-pane">
-                {move || chosen.get().map(|l| view! {
-                    <h3>{format!("What changed in {} since the link was reviewed", name_of(&l["target"]))}</h3>
-                    {l["reviewed_version"]["summary"].as_str().map(|c| view! { <p class="muted">{format!("Reviewed at: {c}")}</p> })}
+            // The item and its changed target, one card above the other as in the TUI, each
+            // scrolling on its own: the list scrolls without them.
+            <div class="review-cards">
+                {move || chosen.get().map(|l| {
+                    let row = l["item"]["id"].as_str().and_then(|i| s.index.with(|x| x.find(i).cloned()));
+                    view! {
+                        <section class="rcard item-card" aria-label="The item being reviewed">
+                            <div class="rcard-head">
+                                <span class="muted">"Reviewing"</span>
+                                {item_chip(name_of(&l["item"]), l["item"]["title"].as_str().unwrap_or("").to_string())}
+                                <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}</span>
+                                {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
+                            </div>
+                            <div class="rcard-body">
+                                {match row {
+                                    Some(r) => item_body(&r),
+                                    None => view! { <p class="muted">"The item is not loaded."</p> }.into_any(),
+                                }}
+                            </div>
+                        </section>
+                    }
                 })}
-                {move || chosen.get().filter(|_| crate::edit::writable()).map(|l| {
-                    let (i, t, ty) = (
-                        l["item"]["id"].as_str().unwrap_or("").to_string(),
-                        l["target"]["id"].as_str().unwrap_or("").to_string(),
-                        l["type"].as_str().unwrap_or("").to_string(),
-                    );
-                    view! { <div class="form-actions"><button class="primary" id="mark-reviewed" on:click=move |_| crate::edit::mark_reviewed(&i, &t, &ty)
-                        title="The link still holds: tyr review ITEM --to TARGET (R)">"Mark reviewed (R)"</button></div> }
-                })}
-                {diff_panel(args)}
+                <section class="rcard changed-card" aria-label="The linked item, changed since the review">
+                    {move || chosen.get().map(|l| {
+                        let writable = crate::edit::writable();
+                        let (i, t, ty) = (
+                            l["item"]["id"].as_str().unwrap_or("").to_string(),
+                            l["target"]["id"].as_str().unwrap_or("").to_string(),
+                            l["type"].as_str().unwrap_or("").to_string(),
+                        );
+                        view! {
+                            <div class="rcard-head">
+                                <h3 class="rcard-what">{format!("{} changed since the review", name_of(&l["target"]))}</h3>
+                                {l["reviewed_version"]["summary"].as_str().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
+                                {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" on:click=move |_| crate::edit::mark_reviewed(&i, &t, &ty)
+                                    title="The link still holds: tyr review ITEM --to TARGET (R)">"Mark reviewed (R)"</button> })}
+                            </div>
+                        }
+                    })}
+                    <div class="rcard-body">{diff_panel(args)}</div>
+                </section>
             </div>
         </div>
     }

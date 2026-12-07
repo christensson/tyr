@@ -1,11 +1,15 @@
-//! Pane widths: the tree, the inspector and the Document outline are resized by dragging
-//! their edge (or with ← → on it), and keep their width across visits.
+//! The panes beside the perspective: the tree, the item pane (inspector) and the Document
+//! outline. Each is resized by dragging its edge (or with ← → on it), and opened or closed
+//! (`t`, `i`, `o`, or its button); both are kept across visits. A window too narrow for a
+//! pane closes it to a rail on its own, without saving that, and its rail opens it as a
+//! drawer over the perspective.
 
 use leptos::prelude::*;
 
-use crate::state::{save, saved, store};
+use crate::icons::{Icon, icon};
+use crate::state::{Persp, save, saved, store};
 
-/// A pane with a width the user sets.
+/// A pane beside the perspective.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
     Nav,
@@ -38,11 +42,21 @@ impl Pane {
         }
     }
 
-    fn label(self) -> &'static str {
+    /// The pane's element.
+    pub fn id(self) -> &'static str {
         match self {
-            Pane::Nav => "Resize the tree",
-            Pane::Inspector => "Resize the item pane",
-            Pane::Outline => "Resize the outline",
+            Pane::Nav => "nav",
+            Pane::Inspector => "inspector",
+            Pane::Outline => "outline",
+        }
+    }
+
+    /// The pane as the user names it, and its key.
+    pub fn name(self) -> (&'static str, &'static str) {
+        match self {
+            Pane::Nav => ("tree", "t"),
+            Pane::Inspector => ("item pane", "i"),
+            Pane::Outline => ("outline", "o"),
         }
     }
 
@@ -53,8 +67,15 @@ impl Pane {
     }
 }
 
-/// The main area keeps at least this width beside the tree and the inspector.
+/// The main area keeps at least this width beside the panes.
 const MAIN_MIN: i32 = 360;
+
+/// A closed pane's width: its rail.
+pub const RAIL: i32 = 28;
+
+/// Below this window width the panes are stacked (the CSS does it), and none closes on
+/// its own.
+const STACKED: i32 = 760;
 
 /// `w` within `min`–`max`, and no wider than `room` (what leaves the main area its
 /// least width), though never under `min`.
@@ -62,28 +83,92 @@ pub fn clamp_width(w: i32, min: i32, max: i32, room: i32) -> i32 {
     w.min(max).min(room).max(min)
 }
 
-/// Below this window width the inspector is under the perspective, not beside it.
-const INSPECTOR_BELOW: i32 = 1100;
+/// What the user chose for each pane, `None` leaving it to the perspective: the tree,
+/// the item pane, the outline, and the tree in Review (which has its own).
+pub type Choices = [Option<bool>; 4];
 
-/// How wide `p` may be in a window `win` wide, the others as wide as `ws`.
-fn room_in(p: Pane, ws: [i32; 3], win: i32) -> i32 {
-    let insp = if win > INSPECTOR_BELOW { ws[1] } else { 0 };
-    match p {
-        Pane::Nav => win - insp - MAIN_MIN,
-        Pane::Inspector => win - ws[0] - MAIN_MIN,
-        // The outline shares the main area with the document.
-        Pane::Outline => win - ws[0] - insp - MAIN_MIN,
+fn choice_at(p: Pane, review: bool) -> usize {
+    if p == Pane::Nav && review {
+        3
+    } else {
+        p.index()
     }
 }
 
-/// `ws` made to fit a window `win` wide: the inspector gives way first, then the tree,
-/// then the outline.
-pub fn fit(mut ws: [i32; 3], win: i32) -> [i32; 3] {
+const CHOICE_KEYS: [&str; 4] = [
+    "tyr-open-nav",
+    "tyr-open-insp",
+    "tyr-open-outline",
+    "tyr-open-nav-review",
+];
+
+/// Whether the user wants `p` open: as chosen, else every pane but the tree in Review.
+pub fn wanted(c: &Choices, p: Pane, review: bool) -> bool {
+    c[choice_at(p, review)].unwrap_or(!(review && p == Pane::Nav))
+}
+
+/// The panes as laid out: which are open, and how wide each is when open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    pub open: [bool; 3],
+    pub widths: [i32; 3],
+}
+
+/// What a pane takes: its width when open, else its rail; the outline only in Document.
+fn taken(p: Pane, open: [bool; 3], ws: [i32; 3], doc: bool) -> i32 {
+    match (p, open[p.index()]) {
+        (Pane::Outline, _) if !doc => 0,
+        (_, true) => ws[p.index()],
+        (_, false) => RAIL,
+    }
+}
+
+/// How wide `p` may be in a window `win` wide, beside the others as they are.
+fn room_in(p: Pane, open: [bool; 3], ws: [i32; 3], win: i32, doc: bool) -> i32 {
+    let others: i32 = Pane::ALL
+        .into_iter()
+        .filter(|&o| o != p)
+        // The outline shares the main area with the document: the tree and the item
+        // pane leave room for both, not for the outline itself.
+        .filter(|&o| p == Pane::Outline || o != Pane::Outline)
+        .map(|o| taken(o, open, ws, doc))
+        .sum();
+    win - others - MAIN_MIN
+}
+
+/// The panes in a window `win` wide (in Document when `doc`): those `want`ed open, less
+/// those it has no room for (an open pane needs its width, at most its default, and the
+/// perspective `MAIN_MIN`), the item pane closing first, then the tree, then the outline;
+/// and the widths `ws` made to fit, in the same order.
+pub fn lay_out(want: [bool; 3], ws: [i32; 3], win: i32, doc: bool) -> Layout {
+    let mut open = want;
+    if win >= STACKED {
+        let modest = Pane::ALL.map(|p| ws[p.index()].min(p.spec().1));
+        for p in [Pane::Inspector, Pane::Nav, Pane::Outline] {
+            let need: i32 = Pane::ALL
+                .into_iter()
+                .map(|q| taken(q, open, modest, doc))
+                .sum::<i32>()
+                + MAIN_MIN;
+            if need <= win {
+                break;
+            }
+            if p != Pane::Outline || doc {
+                open[p.index()] = false;
+            }
+        }
+    }
+    let mut widths = ws;
     for p in [Pane::Inspector, Pane::Nav, Pane::Outline] {
         let (_, _, min, max) = p.spec();
-        ws[p.index()] = clamp_width(ws[p.index()], min, max, room_in(p, ws, win));
+        widths[p.index()] = clamp_width(
+            widths[p.index()],
+            min,
+            max,
+            room_in(p, open, widths, win, doc),
+        );
     }
-    ws
+    Layout { open, widths }
 }
 
 fn window_width() -> i32 {
@@ -93,47 +178,239 @@ fn window_width() -> i32 {
         .unwrap_or(1440.0) as i32
 }
 
-/// The widths saved by an earlier visit (else the defaults), fitted to the window, and
-/// fitted again whenever the window is resized (not saved: a wider window gets them back
-/// after a reload).
-pub fn load() -> [i32; 3] {
-    let ws = Pane::ALL.map(|p| {
-        let (key, def, _, _) = p.spec();
-        saved(key).and_then(|v| v.parse().ok()).unwrap_or(def)
+/// The panes' state: the widths and choices saved by an earlier visit (else the
+/// defaults), and the window's width, kept as the window is resized.
+#[derive(Clone, Copy)]
+pub struct Panes {
+    /// The widths the user set (fitted to the window only as laid out).
+    pub widths: RwSignal<[i32; 3]>,
+    pub choices: RwSignal<Choices>,
+    /// The pane open as a drawer over the perspective, when the window has no room for it.
+    pub drawer: RwSignal<Option<Pane>>,
+    pub win: RwSignal<i32>,
+}
+
+impl Panes {
+    pub fn load() -> Self {
+        let widths = Pane::ALL.map(|p| {
+            let (key, def, min, max) = p.spec();
+            saved(key)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(def)
+                .clamp(min, max)
+        });
+        let choices = CHOICE_KEYS.map(|k| saved(k).map(|v| v == "1"));
+        let win = RwSignal::new(window_width());
+        let drawer = RwSignal::new(None::<Pane>);
+        if let Some(w) = web_sys::window() {
+            let cb = wasm_bindgen::closure::Closure::<dyn Fn()>::new(move || {
+                win.set(window_width());
+            });
+            let _ = w.add_event_listener_with_callback(
+                "resize",
+                wasm_bindgen::JsCast::unchecked_ref(cb.as_ref()),
+            );
+            cb.forget();
+            // A click outside the drawer closes it.
+            let cb = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::Event)>::new(
+                move |ev: web_sys::Event| {
+                    let Some(p) = drawer.get_untracked() else {
+                        return;
+                    };
+                    let inside = ev
+                        .target()
+                        .and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok())
+                        .and_then(|e| e.closest(&format!("#{}", p.id())).ok().flatten())
+                        .is_some();
+                    if !inside {
+                        drawer.set(None);
+                    }
+                },
+            );
+            let _ = w.add_event_listener_with_callback(
+                "pointerdown",
+                wasm_bindgen::JsCast::unchecked_ref(cb.as_ref()),
+            );
+            cb.forget();
+        }
+        Panes {
+            widths: RwSignal::new(widths),
+            choices: RwSignal::new(choices),
+            drawer,
+            win,
+        }
+    }
+}
+
+/// The perspective shown: Review (the tree has its own choice) and Document (the outline).
+fn persp() -> (bool, bool) {
+    store()
+        .route
+        .with(|r| (r.persp == Persp::Review, r.persp == Persp::Document))
+}
+
+/// The panes as laid out now (tracked).
+pub fn layout() -> Layout {
+    let p = &store().panes;
+    let (review, doc) = persp();
+    let want = p.choices.with(|c| Pane::ALL.map(|q| wanted(c, q, review)));
+    lay_out(want, p.widths.get(), p.win.get(), doc)
+}
+
+/// Whether `p` is open in place (tracked).
+pub fn is_open(p: Pane) -> bool {
+    layout().open[p.index()]
+}
+
+/// Whether `p` is open as a drawer (tracked).
+pub fn is_drawer(p: Pane) -> bool {
+    store().panes.drawer.get() == Some(p) && !is_open(p)
+}
+
+/// The drawer goes when the perspective changes, or when the window has room for its pane
+/// again.
+pub fn close_stale_drawer() {
+    let s = store();
+    // Only the perspective: going to another item keeps the drawer.
+    let persp = Memo::new(move |_| s.route.with(|r| r.persp));
+    Effect::new(move |_| {
+        let _ = persp.get();
+        if s.panes.drawer.with_untracked(Option::is_some) {
+            s.panes.drawer.set(None);
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(p) = s.panes.drawer.get()
+            && is_open(p)
+        {
+            s.panes.drawer.set(None);
+        }
+    });
+}
+
+/// Focus what matches `sel` once the page shows it: the focus stays on the pane's control
+/// as the pane opens or closes.
+fn focus_later(sel: String) {
+    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+        if let Some(e) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.query_selector(&sel).ok().flatten())
+            .and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok())
+        {
+            let _ = e.focus();
+        }
     });
     if let Some(w) = web_sys::window() {
-        let cb = wasm_bindgen::closure::Closure::<dyn Fn()>::new(|| {
-            store().widths.update(|ws| *ws = fit(*ws, window_width()));
-        });
-        let _ = w.add_event_listener_with_callback(
-            "resize",
-            wasm_bindgen::JsCast::unchecked_ref(cb.as_ref()),
+        let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
+            wasm_bindgen::JsCast::unchecked_ref(&cb),
+            0,
         );
-        cb.forget();
     }
-    fit(ws, window_width())
 }
 
-/// The width of `p` now.
+/// Open or close `p`, as its key and buttons do. Open in place when the window has room
+/// (the choice is saved), else as a drawer over the perspective (nothing saved).
+pub fn toggle(p: Pane) {
+    let ps = &store().panes;
+    if untrack(|| is_drawer(p)) {
+        ps.drawer.set(None);
+        return;
+    }
+    let (review, doc) = untrack(persp);
+    if p == Pane::Outline && !doc {
+        store().toast("The outline is in the Document perspective", false);
+        return;
+    }
+    let mut want = ps
+        .choices
+        .with_untracked(|c| Pane::ALL.map(|q| wanted(c, q, review)));
+    let now = untrack(layout);
+    let open = !now.open[p.index()];
+    want[p.index()] = open;
+    if open
+        && !lay_out(want, ps.widths.get_untracked(), ps.win.get_untracked(), doc).open[p.index()]
+    {
+        ps.drawer.set(Some(p));
+        return;
+    }
+    ps.drawer.set(None);
+    let at = choice_at(p, review);
+    ps.choices.update(|c| c[at] = Some(open));
+    save(CHOICE_KEYS[at], if open { "1" } else { "0" });
+}
+
+/// The width of `p` when open, as laid out now.
 pub fn width(p: Pane) -> i32 {
-    store().widths.with(|w| w[p.index()])
+    layout().widths[p.index()]
 }
 
-/// The style that gives the panes' widths to the layout.
+/// The style that gives the panes' widths to the layout: a closed pane's column is its
+/// rail; a drawer is as wide as the pane would be, within the window.
 pub fn style(panes: &[Pane]) -> impl Fn() -> String + Copy + Send + Sync + 'static {
     let panes: [Option<Pane>; 3] = std::array::from_fn(|i| panes.get(i).copied());
     move || {
+        let l = layout();
+        let win = store().panes.win.get();
         panes
             .iter()
             .flatten()
-            .map(|p| format!("{}: {}px;", p.var(), width(*p)))
+            .map(|p| {
+                let w = l.widths[p.index()];
+                let col = if l.open[p.index()] { w } else { RAIL };
+                let drawer = store()
+                    .panes
+                    .widths
+                    .with(|ws| ws[p.index()])
+                    .min(win - 2 * RAIL - 48);
+                format!("{}: {col}px; {}-open: {drawer}px;", p.var(), p.var())
+            })
             .collect()
+    }
+}
+
+/// The rail of a closed pane: a button that opens it (`t`, `i` or `o`).
+pub fn rail(p: Pane) -> impl IntoView {
+    let (name, key) = p.name();
+    let label = match p {
+        Pane::Nav => "Tree",
+        Pane::Inspector => "Item",
+        Pane::Outline => "Outline",
+    };
+    let shape = if p == Pane::Inspector {
+        Icon::PanelRight
+    } else {
+        Icon::PanelLeft
+    };
+    view! {
+        <button class="rail" aria-expanded="false" aria-controls=p.id()
+            title=format!("Open the {name} ({key})") aria-label=format!("Open the {name}")
+            on:click=move |_| { toggle(p); focus_later(format!("#{} .pane-close", p.id())); }>
+            {icon(shape)}<span class="rail-label">{label}</span>
+        </button>
+    }
+}
+
+/// The button in an open pane's header that closes it (or its drawer).
+pub fn close_button(p: Pane) -> impl IntoView {
+    let (name, key) = p.name();
+    let shape = if p == Pane::Inspector {
+        Icon::ChevronRight
+    } else {
+        Icon::ChevronLeft
+    };
+    view! {
+        <button class="icon sm pane-close" aria-expanded="true" aria-controls=p.id()
+            title=format!("Close the {name} ({key})") aria-label=format!("Close the {name}")
+            on:click=move |_| { toggle(p); focus_later(format!("#{} > .rail", p.id())); }>{icon(shape)}</button>
     }
 }
 
 /// How wide `p` may be with the window as wide as it is.
 fn room(p: Pane) -> i32 {
-    room_in(p, store().widths.get_untracked(), window_width())
+    let ps = &store().panes;
+    let (_, doc) = untrack(persp);
+    let l = untrack(layout);
+    room_in(p, l.open, l.widths, ps.win.get_untracked(), doc)
 }
 
 /// The most `p` may be now, as the separator announces it.
@@ -145,11 +422,11 @@ fn most(p: Pane) -> i32 {
 fn set(p: Pane, w: i32) {
     let (_, _, min, max) = p.spec();
     let w = clamp_width(w, min, max, room(p));
-    store().widths.update(|ws| ws[p.index()] = w);
+    store().panes.widths.update(|ws| ws[p.index()] = w);
 }
 
 fn keep(p: Pane) {
-    save(p.spec().0, &width(p).to_string());
+    save(p.spec().0, &untrack(|| width(p)).to_string());
 }
 
 fn resizing(on: bool) {
@@ -181,19 +458,20 @@ pub fn Splitter(pane: Pane) -> impl IntoView {
             keep(pane);
         }
     };
-    let controls = match pane {
-        Pane::Nav => "nav",
-        Pane::Inspector => "inspector",
-        Pane::Outline => "outline",
-    };
+    let controls = pane.id();
     let class = match pane {
         Pane::Nav => "splitter nav-split",
         Pane::Inspector => "splitter insp-split",
         Pane::Outline => "splitter outline-split",
     };
-    view! {
+    let label = format!("Resize the {}", pane.name().0);
+    let title = format!("{label} (drag, or ← →; double-click resets)");
+    // Only an open pane has an edge; rebuilt when it opens or closes, not while dragging.
+    let open = Memo::new(move |_| is_open(pane));
+    move || {
+        open.get().then(|| { let (label, title) = (label.clone(), title.clone()); view! {
         <div class=class role="separator" aria-orientation="vertical" tabindex="0"
-            aria-label=pane.label() title=format!("{} (drag, or ← →; double-click resets)", pane.label())
+            aria-label=label title=title
             aria-controls=controls aria-valuemin=min.to_string() aria-valuemax=move || most(pane).to_string()
             aria-valuenow=move || width(pane).to_string() aria-valuetext=move || format!("{} pixels", width(pane))
             class:dragging=move || start.with(Option::is_some)
@@ -205,7 +483,7 @@ pub fn Splitter(pane: Pane) -> impl IntoView {
                 if let Some(t) = ev.current_target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok()) {
                     let _ = t.set_pointer_capture(ev.pointer_id());
                 }
-                start.set(Some((ev.client_x(), width(pane))));
+                start.set(Some((ev.client_x(), untrack(|| width(pane)))));
                 resizing(true);
             }
             on:pointermove=move |ev: web_sys::PointerEvent| {
@@ -227,10 +505,11 @@ pub fn Splitter(pane: Pane) -> impl IntoView {
                 };
                 ev.prevent_default();
                 ev.stop_propagation();
-                set(pane, width(pane) + sign * d);
+                set(pane, untrack(|| width(pane)) + sign * d);
                 keep(pane);
             }>
         </div>
+    } })
     }
 }
 
@@ -257,13 +536,53 @@ mod tests {
         }
         // Widths saved in a wide window leave the perspective room in a narrower one:
         // the inspector gives way first.
-        let ws = fit([600, 720, 480], 1280);
+        let ws = lay_out([true; 3], [600, 720, 480], 1280, false).widths;
         assert_eq!(ws[0] + ws[1] + MAIN_MIN, 1280, "{ws:?}");
         assert_eq!(ws, [600, 320, 120], "{ws:?}");
-        // Under 1100px the inspector is below: the tree may take what it leaves.
-        assert_eq!(fit([600, 720, 200], 1000)[0], 600);
         // The defaults fit a 1280px window as they are.
         let def = Pane::ALL.map(|p| p.spec().1);
-        assert_eq!(fit(def, 1280), def);
+        assert_eq!(lay_out([true; 3], def, 1280, true).widths, def);
+    }
+
+    /// <tyr-item id="5d91316c-f990-43fb-9b99-951495099ed3" type="unittest">
+    /// Each pane is open as the user chose, else as the perspective likes (the tree closed
+    /// in Review, which keeps its own choice); a window without room closes the item pane
+    /// first, then the tree, then the outline (only in Document), not under 760 px, and a
+    /// closed pane leaves its rail.
+    /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn panes_close_as_chosen_and_for_room() {
+        let none: Choices = [None; 4];
+        assert!(wanted(&none, Pane::Nav, false));
+        assert!(
+            !wanted(&none, Pane::Nav, true),
+            "Review starts without the tree"
+        );
+        assert!(wanted(&none, Pane::Inspector, true));
+        let chosen: Choices = [Some(false), None, None, Some(true)];
+        assert!(!wanted(&chosen, Pane::Nav, false));
+        assert!(
+            wanted(&chosen, Pane::Nav, true),
+            "Review keeps its own choice"
+        );
+        let def = Pane::ALL.map(|p| p.spec().1);
+        let open = |win, doc| lay_out([true; 3], def, win, doc).open;
+        assert_eq!(open(1440, true), [true; 3]);
+        // The outline counts only in Document.
+        assert_eq!(open(980, false), [true; 3]);
+        assert_eq!(open(979, false), [true, false, true]);
+        assert_eq!(open(900, true), [true, false, true]);
+        assert_eq!(open(800, true), [false, false, true]);
+        // Stacked: nothing closes on its own.
+        assert_eq!(open(700, true), [true; 3]);
+        // The tree closed to its rail, the item pane keeps all of its width.
+        let l = lay_out([false, true, true], [600, 720, 200], 1280, false);
+        assert_eq!(l.widths[1], 720);
+        // Narrow panes need less: a 200px tree stays open where the default would not.
+        assert_eq!(
+            lay_out([true; 3], [200, 260, 120], 820, false).open,
+            [true; 3]
+        );
     }
 }

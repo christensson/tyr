@@ -168,6 +168,24 @@ label.check input { margin: 0; accent-color: var(--accent); }
 .inspector { border-left: 1px solid var(--border); }
 .main { min-width: 0; min-height: 0; overflow: auto; container-type: inline-size; }
 
+/* Panes that close (panes.rs): a closed pane is a rail that opens it; when the window has
+   no room for it, it opens as a drawer over the perspective. */
+.rail { display: none; }
+.closed > .rail { display: flex; flex-direction: column; justify-content: flex-start; gap: var(--s2); width: 100%; height: 100%; min-height: 120px; padding: var(--s3) 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+.closed > .rail:hover { background: var(--hover); color: var(--text); }
+.rail-label { writing-mode: vertical-rl; font-size: var(--t-sm); font-weight: 500; }
+.closed:not(.drawer) { overflow: hidden; padding: 0; }
+.closed:not(.drawer) > :not(.rail) { display: none; }
+.drawer > .rail { display: none; }
+.drawer { position: relative; z-index: 20; box-shadow: var(--shadow); }
+.nav.drawer { width: var(--nav-w-open); }
+.inspector.drawer { width: var(--insp-w-open); justify-self: end; }
+.outline.drawer { width: var(--outline-w-open); background: var(--panel); border-right: 1px solid var(--border); }
+.nav-top { display: flex; gap: var(--s2); align-items: center; }
+.nav-head .nav-top .seg { flex: 1; width: auto; min-width: 0; }
+.inspector > .pane-close { position: sticky; top: var(--s2); float: right; margin: var(--s2) var(--s2) 0 0; z-index: 2; }
+.outline-head { display: flex; align-items: center; justify-content: space-between; padding-left: 6px; color: var(--muted); font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+
 /* Empty states */
 .empty { display: grid; justify-items: center; text-align: center; gap: 2px; padding: 48px var(--s5); color: var(--muted); }
 .empty > svg.i { width: 28px; height: 28px; stroke-width: 1.5; margin-bottom: var(--s2); opacity: .8; }
@@ -381,6 +399,19 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 /* Lists with a diff */
 .split { display: grid; grid-template-columns: minmax(300px, 40%) minmax(0, 1fr); min-height: 100%; }
 .list-pane { border-right: 1px solid var(--border); background: var(--panel); }
+/* Review: the list and the two cards scroll each on its own, the perspective not at all. */
+.review-split { height: 100%; min-height: 0; }
+.review-split > .list-pane { overflow: auto; min-height: 0; }
+.review-cards { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3); min-height: 0; overflow: hidden; }
+.rcard { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
+.rcard.item-card { flex: 0 0 auto; max-height: 40%; }
+.rcard.changed-card { flex: 0 1 auto; }
+.rcard-head { display: flex; gap: var(--s2); align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel-2); white-space: nowrap; font-size: var(--t-ui); min-width: 0; }
+.rcard-what { margin: 0; font-size: var(--t-ui); font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); }
+.rcard-at { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rcard-head #mark-reviewed { margin-left: auto; flex: none; }
+.rcard-body { overflow: auto; min-height: 0; padding: var(--s3) var(--s4); }
+.rcard-body .item-title { font-size: var(--t-xl); margin: var(--s2) 0; }
 .queue li { display: flex; gap: var(--s2); align-items: center; min-height: 32px; padding: 4px var(--s2); border-radius: var(--r); cursor: pointer; white-space: nowrap; font-size: var(--t-ui); }
 .queue li > .muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-sm); }
 .queue li:hover { background: var(--hover); }
@@ -487,16 +518,12 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .request.tour .form-actions { margin: 0 0 0 auto; }
 .filter-chip { gap: 4px; }
 
-/* Narrower windows: the inspector goes below, tab labels give way to their icons. */
+/* Narrower windows: tab labels give way to their icons (panes close: panes.rs). */
 @media (max-width: 1280px) {
   .chip-label, .search-label { display: none; }
   .search { min-width: 0; }
 }
 @media (max-width: 1100px) {
-  .body { grid-template-columns: var(--nav-w, 260px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .insp-split { display: none; }
-  .inspector { grid-column: 2; border-left: 0; border-top: 1px solid var(--border); max-height: 40vh; }
-  .nav { grid-row: 1 / span 2; }
   .tab-label, .search kbd { display: none; }
   .search { width: var(--h); padding: 0; justify-content: center; }
 }
@@ -510,6 +537,9 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .inspector { max-height: none; }
   .doc-grid, .split { grid-template-columns: 1fr; }
   .outline, .splitter { display: none; }
+  .closed > .rail { flex-direction: row; height: auto; min-height: 0; padding: 6px var(--s3); }
+  .rail-label { writing-mode: horizontal-tb; }
+  .review-split, .review-cards, .rcard, .review-split > .list-pane { height: auto; max-height: none; overflow: visible; }
   .doc { grid-template-columns: minmax(0, 1fr); }
   .prose, .doc-item { grid-column: 1; }
   .doc-item { grid-template-columns: minmax(0, 1fr); }
@@ -601,8 +631,3 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .skip:focus { top: var(--s2); }
 main.main:focus { outline: none; }
 
-/* A narrow perspective (wide panes beside it) gives the document all its width. */
-@container (max-width: 600px) {
-  .doc-grid { grid-template-columns: minmax(0, 1fr); }
-  .outline, .outline-split { display: none; }
-}

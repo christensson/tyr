@@ -554,8 +554,8 @@ pub struct Store {
     pub pick: RwSignal<Option<Pick>>,
     /// The find bar (Ctrl+F in Browse and Document).
     pub find: crate::find::FindState,
-    /// The widths of the panes the user resizes (`panes::Pane`).
-    pub widths: RwSignal<[i32; 3]>,
+    /// The panes beside the perspective: their widths, and whether they are open.
+    pub panes: crate::panes::Panes,
     seq: StoredValue<u64>,
     model_for: StoredValue<String>,
 }
@@ -651,7 +651,7 @@ impl Store {
             touring: RwSignal::new(None),
             pick: RwSignal::new(None),
             find: crate::find::FindState::new(),
-            widths: RwSignal::new(crate::panes::load()),
+            panes: crate::panes::Panes::load(),
             seq: StoredValue::new(0),
             model_for: StoredValue::new(String::new()),
         }

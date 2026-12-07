@@ -141,6 +141,7 @@ pub fn App() -> impl IntoView {
         p
     });
     keys();
+    crate::panes::close_stale_drawer();
     // The window's title names the view, for the tab, the history and screen readers.
     Effect::new(move |_| {
         let (persp, item, file) = s.route.with(|r| (r.persp, r.item.clone(), r.file.clone()));
@@ -249,6 +250,7 @@ fn keys() {
             s.palette.set(false);
             s.help.set(false);
             s.feed.set(false);
+            s.panes.drawer.set(None);
             return;
         }
         if typing || e.ctrl_key() || e.meta_key() || e.alt_key() {
@@ -310,6 +312,9 @@ fn keys() {
                 s.toast("Read the project again", false);
             }
             "a" => s.feed.update(|f| *f = !*f),
+            "t" => crate::panes::toggle(Pane::Nav),
+            "i" => crate::panes::toggle(Pane::Inspector),
+            "o" => crate::panes::toggle(Pane::Outline),
             "R" | "e" => {
                 let id = if k == "R" {
                     "mark-reviewed"
@@ -786,11 +791,16 @@ fn Navigator() -> impl IntoView {
         measure();
     });
     view! {
-        <aside class="nav" id="nav" aria-label="Items">
+        <aside class="nav" id="nav" aria-label="Items" class:closed=move || !crate::panes::is_open(Pane::Nav)
+            class:drawer=move || crate::panes::is_drawer(Pane::Nav)>
+            {crate::panes::rail(Pane::Nav)}
             <div class="nav-head">
+                <div class="nav-top">
                 <div class="seg" role="group" aria-label="Tree">
                     <button class:active=move || !s.nav_files.get() aria-pressed=move || (!s.nav_files.get()).to_string() on:click=move |_| { s.nav_files.set(false); crate::state::save("tyr-nav", "trace"); }>{icon(Icon::Trace)}"By trace"</button>
                     <button class:active=move || s.nav_files.get() aria-pressed=move || s.nav_files.get().to_string() on:click=move |_| { s.nav_files.set(true); crate::state::save("tyr-nav", "files"); }>{icon(Icon::Files)}"By files"</button>
+                </div>
+                {crate::panes::close_button(Pane::Nav)}
                 </div>
                 <label class="field-icon">
                     {icon(Icon::Filter)}
@@ -925,7 +935,10 @@ fn Inspector() -> impl IntoView {
         }
     });
     view! {
-        <aside class="inspector" id="inspector" aria-label="Item">
+        <aside class="inspector" id="inspector" aria-label="Item" class:closed=move || !crate::panes::is_open(Pane::Inspector)
+            class:drawer=move || crate::panes::is_drawer(Pane::Inspector)>
+            {crate::panes::rail(Pane::Inspector)}
+            {crate::panes::close_button(Pane::Inspector)}
             {move || match shown.get() {
                 None => view! { <p class="muted pad">"Loading…"</p> }.into_any(),
                 Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to search.").into_any(),
@@ -1238,7 +1251,7 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 13] = [
+    const COMMANDS: [(&str, &str); 16] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         ("check", "Check: problems and coverage (3)"),
@@ -1256,6 +1269,9 @@ fn Palette() -> impl IntoView {
             "Activity: changes by you, agents and on disk (a)",
         ),
         ("find", "Find in this item or document (Ctrl+F)"),
+        ("tree", "Open or close the tree (t)"),
+        ("item-pane", "Open or close the item pane (i)"),
+        ("outline", "Open or close the outline of the document (o)"),
         ("reload", "Read the project again (r)"),
         ("help", "Keys and help (?)"),
     ];
@@ -1305,6 +1321,9 @@ fn Palette() -> impl IntoView {
                     }
                 }
                 "help" => s.help.set(true),
+                "tree" => crate::panes::toggle(Pane::Nav),
+                "item-pane" => crate::panes::toggle(Pane::Inspector),
+                "outline" => crate::panes::toggle(Pane::Outline),
                 p => {
                     if let Some(p) = Persp::ALL.into_iter().find(|x| x.slug() == p) {
                         if views::available(p, s.served().as_ref()) {
@@ -1372,6 +1391,10 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     ("↑ ↓, j k", "the previous or next item in the tree"),
     ("f", "filter the tree (text, or a query as in tyr list)"),
+    (
+        "t, i, o",
+        "open or close the tree, the item pane, the outline (Document)",
+    ),
     ("y, Y", "copy the item's key, its id"),
     ("a", "activity: changes by you, agents and on disk"),
     (
@@ -1787,5 +1810,31 @@ mod tests {
         assert!(rule(".doc-item").contains("grid-template-columns: subgrid"));
         assert!(rule(".margin > *").contains("text-overflow: ellipsis"));
         assert!(!css.contains("124px"), "a fixed margin width is back");
+    }
+
+    /// <tyr-item id="9d6a63dd-4e66-4035-9bed-b9a1e997a15b" type="unittest">
+    /// Review lays out the list beside the item's card and the changed target's card, one
+    /// above the other, the item's at most 40 % high; the list and each card scroll on
+    /// their own, the perspective not at all.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_keeps_both_cards_in_view() {
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule(".review-split").contains("height: 100%"));
+        assert!(rule(".review-split > .list-pane").contains("overflow: auto"));
+        assert!(rule(".review-cards").contains("flex-direction: column"));
+        assert!(rule(".review-cards").contains("overflow: hidden"));
+        assert!(rule(".rcard.item-card").contains("max-height: 40%"));
+        assert!(rule(".rcard-body").contains("overflow: auto"));
+        let views = include_str!("views.rs");
+        let at = |s: &str| views.find(s).unwrap_or_else(|| panic!("no {s}"));
+        assert!(at("class=\"split review-split\"") < at("class=\"review-cards\""));
+        assert!(at("class=\"rcard item-card\"") < at("class=\"rcard changed-card\""));
     }
 }

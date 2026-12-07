@@ -13,6 +13,9 @@ pub enum Icon {
     ChevronRight,
     ChevronDown,
     ChevronUp,
+    ChevronLeft,
+    PanelLeft,
+    PanelRight,
     X,
     Search,
     Sun,
@@ -72,6 +75,9 @@ impl Icon {
         Icon::ChevronRight,
         Icon::ChevronDown,
         Icon::ChevronUp,
+        Icon::ChevronLeft,
+        Icon::PanelLeft,
+        Icon::PanelRight,
         Icon::X,
         Icon::Search,
         Icon::Sun,
@@ -133,6 +139,14 @@ impl Icon {
             // chevron-down
             Icon::ChevronDown => r#"<path d="m6 9 6 6 6-6"/>"#,
             Icon::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
+            Icon::ChevronLeft => r#"<path d="m15 18-6-6 6-6"/>"#,
+            // panel-left, panel-right: a pane to open
+            Icon::PanelLeft => {
+                r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>"#
+            }
+            Icon::PanelRight => {
+                r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>"#
+            }
             // x
             Icon::X => r#"<path d="M18 6 6 18"/> <path d="m6 6 12 12"/>"#,
             // search
