@@ -120,6 +120,12 @@ marked), framed blocks for `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty 
   unfolded on every focus move, layout, filter or obsolete change, and scrolled to the
   middle when out of view (`tree.rs`). Fold all keeps only that path, each group's other
   rows behind an "N more" row; Unfold all opens every group. Nothing is saved.
+- **The item pane follows the chosen row.** It shows the focused item, the one the
+  address names. Choosing a row about an item focuses it (Review: the link's source; Impact,
+  Check: the row's item); a row about no item (a commit, a file's problem) does not.
+  Entering Review or Impact chooses the focused item's row, else the first row, focusing
+  its item (`row_for`). A row chosen replaces the browser's history entry; a chip clicked adds
+  one. Chips and references carry the address they go to, for hovering and a new tab.
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.

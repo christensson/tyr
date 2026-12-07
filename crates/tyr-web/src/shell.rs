@@ -34,8 +34,17 @@ pub fn markdown(text: &str, skip_title: bool) -> String {
         .with_untracked(|i| md::render(text, &Names(i), skip_title))
 }
 
+/// A click that the browser should handle itself: Ctrl, Cmd or Shift opens the link's
+/// address in a new tab or window.
+pub fn opens_elsewhere(ev: &web_sys::MouseEvent) -> bool {
+    ev.ctrl_key() || ev.meta_key() || ev.shift_key() || ev.button() != 0
+}
+
 /// A click in rendered Markdown on a reference focuses its item.
 pub fn follow_refs(ev: web_sys::MouseEvent) {
+    if opens_elsewhere(&ev) {
+        return;
+    }
     let Some(t) = ev
         .target()
         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
@@ -123,8 +132,10 @@ pub fn persp_icon(p: Persp) -> Icon {
 pub fn item_chip(name: String, title: String) -> AnyView {
     let s = store();
     let n = name.clone();
+    // Its address, for hovering and opening in a new tab; a click focuses here.
+    let href = s.focus_route(&name).url();
     view! {
-        <a class="chip" href="#" title=title on:click=move |ev| { ev.prevent_default(); ev.stop_propagation(); s.focus(&n); }>{name}</a>
+        <a class="chip" href=href title=title on:click=move |ev| { ev.stop_propagation(); if opens_elsewhere(&ev) { return; } ev.prevent_default(); s.focus(&n); }>{name}</a>
     }
     .into_any()
 }

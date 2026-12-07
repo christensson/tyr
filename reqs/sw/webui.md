@@ -297,3 +297,17 @@ The web UI's tree shall start folded, as the TUI's does, and unfold the path to 
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="b92279e5-0e7c-40f3-87e4-993234475a0e" type="sw-req" status="implemented">
+```
+
+### The item pane follows the chosen row
+
+In every list perspective of the web UI the item pane shall show the focused item, the one the address names. Choosing a row about one item shall focus that item: in Review the item being reviewed (the link's source), in Impact the changed or affected item, in Check the problem's item; a row about no item (a commit in the Log, a problem of a file) shall leave the focus as it is. Entering Review or Impact, or moving the focus while in it, shall choose the focused item's row when it has one; otherwise a list with no row chosen shall choose its first row and focus its item. A row chosen shall replace the browser's history entry rather than add one. Links to items (chips, references in text) shall carry the address they go to.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-22</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

@@ -570,7 +570,7 @@ fn check() -> AnyView {
                                     <li class=format!("diag {}", x.severity) on:click=move |_| {
                                         if !selecting() { return; }
                                         match &target {
-                                            Some(n) => s.focus(n),
+                                            Some(n) => s.focus_row(n),
                                             None => { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(file.clone()); r.item = None; s.go(r); }
                                         }
                                     }>
@@ -703,6 +703,34 @@ fn diff_panel(args: Signal<Option<Value>>) -> AnyView {
     .into_any()
 }
 
+/// The row a list perspective chooses, given each row's item (`ids`), the row chosen
+/// (when still listed) and the focused item: the chosen row while it is the focused item's
+/// or the focused item has none; else the focused item's first row; else the first row,
+/// which then takes the focus (`true`). `None` for an empty list.
+pub fn row_for(ids: &[&str], chosen: Option<usize>, focus: Option<&str>) -> Option<(usize, bool)> {
+    if ids.is_empty() {
+        return None;
+    }
+    let chosen = chosen.filter(|&c| c < ids.len());
+    let here = focus.and_then(|f| ids.iter().position(|i| *i == f));
+    Some(match (chosen, here) {
+        (Some(c), Some(_)) if Some(ids[c]) == focus => (c, false),
+        (_, Some(k)) => (k, false),
+        (Some(c), None) => (c, false),
+        (None, None) => (0, true),
+    })
+}
+
+/// The focused item's id (the route names it by key, id or prefix).
+fn focused_id() -> Option<String> {
+    let s = store();
+    let item = s.route.with(|r| r.item.clone())?;
+    Some(
+        s.index
+            .with(|i| i.find(&item).map_or(item.clone(), |r| r.id.clone())),
+    )
+}
+
 fn review() -> AnyView {
     let s = store();
     let list = LocalResource::new(move || {
@@ -743,13 +771,41 @@ fn review() -> AnyView {
         });
         s.pick.set(None);
         match found {
-            Some(l) => chosen.set(Some(l)),
+            Some(l) => {
+                s.focus_row(l["item"]["id"].as_str().unwrap_or(""));
+                chosen.set(Some(l));
+            }
             None => s.toast(
                 format!("{item} {link_type} → {target} no longer waits for review"),
                 false,
             ),
         }
     });
+    // The row of the focused item, else the first, chosen (`row_for`).
+    Effect::new(move |_| {
+        let Some(Ok(v)) = list.get() else { return };
+        let links = v["links"].as_array().cloned().unwrap_or_default();
+        let ids: Vec<&str> = links
+            .iter()
+            .map(|l| l["item"]["id"].as_str().unwrap_or(""))
+            .collect();
+        let at =
+            chosen.with_untracked(|c| c.as_ref().and_then(|c| links.iter().position(|l| l == c)));
+        let focus = focused_id();
+        if let Some((k, take)) = row_for(&ids, at, focus.as_deref()) {
+            if at != Some(k) {
+                chosen.set(Some(links[k].clone()));
+            }
+            if take {
+                s.follow_row(ids[k]);
+            }
+        }
+    });
+    // Choosing a link focuses the item being reviewed: the item pane shows it.
+    let choose = move |l: Value| {
+        s.focus_row(l["item"]["id"].as_str().unwrap_or(""));
+        chosen.set(Some(l));
+    };
     let args = Signal::derive(move || {
         chosen.get().map(|l| {
             let mut a = json!({"item": l["target"]["id"].as_str().unwrap_or("")});
@@ -770,9 +826,6 @@ fn review() -> AnyView {
                         if links.is_empty() {
                             return empty_state(Icon::Ok, "No links to review", "A link shows here when the item it points to changes.").into_any();
                         }
-                        if chosen.with_untracked(|c| c.as_ref().is_none_or(|c| !links.contains(c))) {
-                            chosen.set(links.first().cloned());
-                        }
                         view! {
                             <h2>{if links.len() == 1 { "1 link to review".to_string() } else { format!("{} links to review", links.len()) }}</h2>
                             <p class="muted">"A link becomes suspect when its target changes. Read both items and the change, then mark it reviewed (R). Agents' changes to requirements show up here first."</p>
@@ -785,9 +838,9 @@ fn review() -> AnyView {
                                     move || chosen.with(|c| c.as_ref() == Some(&l))
                                 };
                                 view! {
-                                    <li class:active=active on:click=move |_| { chosen.set(Some(l2.clone())); }>
+                                    <li class:active=active on:click=move |_| choose(l2.clone())>
                                         // The keys focus their item and choose the link, as the row does.
-                                        <span class="keys" on:click=move |_| chosen.set(Some(l3.clone()))>
+                                        <span class="keys" on:click=move |_| choose(l3.clone())>
                                             {item_chip(name_of(&l["item"]), l["item"]["title"].as_str().unwrap_or("").to_string())}
                                             <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}</span>
                                             {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
@@ -873,7 +926,41 @@ fn impact() -> AnyView {
             let b = b.unwrap_or_default();
             typed.set(b.clone());
             base.set(b);
-            chosen.set(Some(item));
+            s.focus_row(&item);
+            // Rows are chosen by id.
+            let id = s
+                .index
+                .with_untracked(|i| i.find(&item).map_or(item.clone(), |r| r.id.clone()));
+            chosen.set(Some(id));
+        }
+    });
+    // The changed item focused, else the first, chosen (`row_for`).
+    Effect::new(move |_| {
+        let Some(Ok(v)) = res.get() else { return };
+        let changed = v["changed"].as_array().cloned().unwrap_or_default();
+        let ids: Vec<String> = changed
+            .iter()
+            .map(|c| {
+                let id = c["item"]["id"].as_str().unwrap_or("");
+                s.index
+                    .with_untracked(|i| i.find(id).map_or(id.to_string(), |r| r.id.clone()))
+            })
+            .collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let at =
+            chosen.with_untracked(|c| c.as_deref().and_then(|c| ids.iter().position(|i| *i == c)));
+        let focus = focused_id();
+        // An item an agent pointed at, focused, waits for its list (another base) to load.
+        if at.is_none() && focus.is_some() && chosen.with_untracked(|c| *c == focus) {
+            return;
+        }
+        if let Some((k, take)) = row_for(&ids, at, focus.as_deref()) {
+            if at != Some(k) {
+                chosen.set(Some(ids[k].to_string()));
+            }
+            if take {
+                s.follow_row(ids[k]);
+            }
         }
     });
     let args = Signal::derive(move || {
@@ -911,7 +998,7 @@ fn impact() -> AnyView {
                                     <ul class="queue">{list.into_iter().map(|c| {
                                         let id = c["item"]["id"].as_str().unwrap_or("").to_string();
                                         let id2 = id.clone();
-                                        view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| chosen.set(Some(id.clone()))>
+                                        view! { <li class:active=move || chosen.get().as_deref() == Some(id2.as_str()) on:click=move |_| { s.focus_row(&id); chosen.set(Some(id.clone())); }>
                                             {item_chip(name_of(&c["item"]), c["item"]["title"].as_str().unwrap_or("").to_string())}
                                             <span class="ltitle">{c["item"]["title"].as_str().unwrap_or("").to_string()}</span>
                                         </li> }
@@ -923,7 +1010,7 @@ fn impact() -> AnyView {
                                 <ul class="queue">{affected.into_iter().map(|a| {
                                     let via = format!("via {} ({})", a["via"].as_str().map_or_else(|| name_of(&a["via"]), str::to_string), a["link"].as_str().unwrap_or(""));
                                     let n = name_of(&a["item"]);
-                                    view! { <li on:click=move |_| if selecting() { s.focus(&n) }>{item_chip(name_of(&a["item"]), a["item"]["title"].as_str().unwrap_or("").to_string())}<span class="ltitle">{a["item"]["title"].as_str().unwrap_or("").to_string()}</span><span class="muted">{via}</span></li> }
+                                    view! { <li on:click=move |_| if selecting() { s.focus_row(&n) }>{item_chip(name_of(&a["item"]), a["item"]["title"].as_str().unwrap_or("").to_string())}<span class="ltitle">{a["item"]["title"].as_str().unwrap_or("").to_string()}</span><span class="muted">{via}</span></li> }
                                 }).collect_view()}</ul>
                             })}
                             {notes.into_iter().map(|n| view! { <p class="muted">{n.as_str().unwrap_or("").to_string()}</p> }).collect_view()}
@@ -1144,6 +1231,29 @@ fn log() -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="e8a51f3c-2d94-4b7a-a6c0-91f4b3d8e215" type="unittest">
+    /// A list perspective chooses the focused item's row (the one chosen while it is that
+    /// item's), keeps its row when the focused item has none, and otherwise chooses the
+    /// first row and focuses its item.
+    /// <tyr-link type="verifies" target="b92279e5-0e7c-40f3-87e4-993234475a0e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rows_follow_the_focus() {
+        let ids = ["a", "b", "b", "c"];
+        assert_eq!(row_for(&[], None, Some("a")), None);
+        // Entering: the focused item's row, else the first row, which takes the focus.
+        assert_eq!(row_for(&ids, None, Some("b")), Some((1, false)));
+        assert_eq!(row_for(&ids, None, Some("x")), Some((0, true)));
+        assert_eq!(row_for(&ids, None, None), Some((0, true)));
+        // A row chosen of the focused item stays (an item may have several rows).
+        assert_eq!(row_for(&ids, Some(2), Some("b")), Some((2, false)));
+        // The focus moved to an item with a row: that row; to one without: the row stays.
+        assert_eq!(row_for(&ids, Some(0), Some("c")), Some((3, false)));
+        assert_eq!(row_for(&ids, Some(3), Some("x")), Some((3, false)));
+        // A row no longer listed is not kept.
+        assert_eq!(row_for(&ids, Some(9), Some("x")), Some((0, true)));
+    }
 
     fn page(ids: &[&str], next: Option<&str>, read_to: &str) -> Value {
         json!({

@@ -1199,9 +1199,11 @@ only** hides). Every match is marked, **Enter** and **Shift+Enter** step through
 
 A click anywhere on a row or card of an item selects it: in the tree, the document, the
 inspector's links, the check and the activity. Items are marked with an icon for an error,
-a warning, or a change by an agent or on disk since you looked (the help lists them). Every
+a warning, or a change by an agent or on disk since you looked (the help lists them). The
+item pane always shows the focused item: choosing a row in Review, Impact or Check focuses
+its item, and Review and Impact open on the focused item's row, else on their first row. Every
 view has its own address, so the browser's back and forward, bookmarks and shared links
-work.
+work, and a link to an item shows where it goes.
 
 The tree starts folded: a group opens when you unfold it, when the focused item is in it
 (by the tree, a link, a search or a document) or when the filter matches in it, and

@@ -702,21 +702,60 @@ impl Store {
         self.route.set(r);
     }
 
+    /// Go somewhere in place of where the browser's history is: choosing rows one after
+    /// another leaves one entry, not one per row.
+    pub fn go_replace(&self, r: Route) {
+        if self.route.with_untracked(|cur| *cur == r) {
+            return;
+        }
+        if let Some(h) = web_sys::window().and_then(|w| w.history().ok()) {
+            let _ = h.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&r.url()));
+        }
+        self.route.set(r);
+    }
+
+    /// Where focusing `item` goes: this perspective (Document follows the item's file).
+    pub fn focus_route(&self, item: &str) -> Route {
+        let mut r = self.route.get_untracked();
+        let (key, file) = self.index.with_untracked(|i| {
+            i.find(item)
+                .map_or((None, None), |x| (x.key.clone(), Some(x.file.clone())))
+        });
+        // Named by key where it has one, as people read addresses.
+        r.item = Some(key.unwrap_or_else(|| item.to_string()));
+        if r.persp == Persp::Document
+            && let Some(f) = file
+        {
+            r.file = Some(f);
+        }
+        r
+    }
+
     /// Focus an item, staying in the perspective (Document follows the item's file).
     pub fn focus(&self, item: &str) {
-        let mut r = self.route.get_untracked();
-        r.item = Some(item.to_string());
-        if r.persp == Persp::Document
-            && let Some(row) = self.index.with_untracked(|i| i.find(item).cloned())
-        {
-            r.file = Some(row.file);
-        }
+        self.seen(item);
+        self.go(self.focus_route(item));
+    }
+
+    /// Focus the item of a row chosen in a list (Review, Impact, Check): in place of the
+    /// browser's history entry, so that going through rows leaves one entry.
+    pub fn focus_row(&self, item: &str) {
+        self.seen(item);
+        self.go_replace(self.focus_route(item));
+    }
+
+    /// Focus the item of a row a list chose on its own: its mark of a change stays, as
+    /// the user has not looked at it.
+    pub fn follow_row(&self, item: &str) {
+        self.go_replace(self.focus_route(item));
+    }
+
+    fn seen(&self, item: &str) {
         self.fresh.update(|f| {
             if let Some(row) = self.index.with_untracked(|i| i.find(item).cloned()) {
                 f.remove(&row.id);
             }
         });
-        self.go(r);
     }
 
     pub fn persp(&self, p: Persp) {

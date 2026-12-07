@@ -139,6 +139,14 @@ TUI shows, with the same words, rows and keys where a browser allows:
   Document, on what the view shows as shown, never on what it hides, "k of n", Enter /
   Shift+Enter (TUI also ↓ ↑), Esc closes. Review has the same layout in each: the list,
   and beside it the item over the changed target's diff.
+- **The item pane shows the focused item, the one the address names.** In a list
+  perspective, choosing a row about one item focuses it (Review: the item being reviewed;
+  Impact: the changed or affected item; Check: the problem's item); a row about no item (a
+  Log commit, a file's problem) leaves the focus. Entering Review or Impact chooses the
+  focused item's row, else the first row, which takes the focus (`views::row_for`). Rows chosen
+  replace the history entry (`focus_row`), a chip clicked adds one (`focus`). Every link
+  to an item carries its address (`href`). The TUI differs where it has no item pane:
+  its Review shows the two items itself, and its Log follows the focused item.
 - **Narrow windows.** Nothing is cut: the top bar gives way by measure (labels, then tab
   labels, then the project's name); panes close to rails on their own (item pane, then
   tree, then outline) and open as drawers; under 760 px they stack. Try 1440, 1150, 900

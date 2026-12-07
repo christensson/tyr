@@ -604,7 +604,9 @@ pub fn inline(s: &str, r: &dyn Resolve) -> String {
 
 fn item_link(key: &str, label: &str, title: Option<&str>) -> String {
     format!(
-        "<a class=\"ref\" href=\"#\" data-item=\"{}\"{}>{}</a>",
+        // The address of the item in this view, for hovering and a new tab.
+        "<a class=\"ref\" href=\"?item={}\" data-item=\"{}\"{}>{}</a>",
+        escape(&crate::state::encode(key)),
         escape(key),
         title
             .map(|t| format!(" title=\"{}\"", escape(t)))
