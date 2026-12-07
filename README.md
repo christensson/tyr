@@ -1203,6 +1203,7 @@ same project opens the running server.
 | ↑ ↓, `j` `k` | The previous or next item in the tree; in Search, the next match alone (`Shift`: more) |
 | `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box |
 | Space or `m`, Ctrl+A or `*`, `b` | In Search: add or take away the row, choose every match (`*` again: none), build a query |
+| `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `y`, `Y` | Copy the item's key, its id |
 | `a` | Activity: changes by you, agents and on disk, newest first |

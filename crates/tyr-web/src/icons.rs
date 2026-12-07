@@ -73,6 +73,7 @@ pub enum Icon {
     Build,
     Columns,
     Run,
+    SideBySide,
 }
 
 impl Icon {
@@ -141,6 +142,7 @@ impl Icon {
         Icon::Build,
         Icon::Columns,
         Icon::Run,
+        Icon::SideBySide,
     ];
 
     /// The SVG elements inside the 24×24 view box.
@@ -276,6 +278,10 @@ impl Icon {
                 r#"<path d="M10 5H3"/> <path d="M12 19H3"/> <path d="M14 3v4"/> <path d="M16 17v4"/> <path d="M21 12h-9"/> <path d="M21 19h-5"/> <path d="M21 5h-7"/> <path d="M8 10v4"/> <path d="M8 12H3"/>"#
             }
             // columns-3
+            // columns-2
+            Icon::SideBySide => {
+                r#"<rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M12 3v18"/>"#
+            }
             Icon::Columns => {
                 r#"<rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M9 3v18"/> <path d="M15 3v18"/>"#
             }

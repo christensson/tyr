@@ -478,6 +478,14 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .dl.delete { background: var(--del); }
 .dl.insert mark { background: var(--mark-ins); color: inherit; }
 .dl.delete mark { background: var(--mark-del); color: inherit; text-decoration: line-through; }
+/* Old beside new: rows of two cells, an unchanged line on both sides, a run removed
+   beside the run added after it. One scroll for both. */
+.diff-bar { display: flex; justify-content: flex-end; margin-bottom: var(--s2); }
+.diff-bar .seg button svg { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
+.hunk.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.hunk.side .dl:nth-child(odd) { border-right: 1px solid var(--border); }
+.hunk.side .dl.none { background: var(--panel-2); }
+@media (max-width: 760px) { .diff-bar { display: none; } }
 
 /* Overlays: one modal look. */
 .overlay { position: fixed; inset: 0; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; z-index: 20; }

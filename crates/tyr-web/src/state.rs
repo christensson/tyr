@@ -782,6 +782,10 @@ pub struct Store {
     pub find: crate::find::FindState,
     /// What Search searched for, its matches and the items chosen.
     pub search: crate::search::SearchState,
+    /// Diffs side by side (`Some(true)`), inline, or by width (`None`): kept.
+    pub diff_side: RwSignal<Option<bool>>,
+    /// The diff shown last was wide enough to show side by side.
+    pub diff_wide: RwSignal<bool>,
     /// The panes beside the perspective: their widths, and whether they are open.
     pub panes: crate::panes::Panes,
     /// Items' text and fields, by id, as `show` last gave them ([`Store::detail`]).
@@ -826,6 +830,9 @@ pub fn store() -> Store {
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
 }
+
+/// Where the choice of inline or side-by-side diffs is kept.
+pub const DIFF_SIDE_KEY: &str = "tyr-diff-side";
 
 pub fn saved(key: &str) -> Option<String> {
     storage()?.get_item(key).ok()?
@@ -976,6 +983,12 @@ impl Store {
             pick: RwSignal::new(None),
             find: crate::find::FindState::new(),
             search: crate::search::SearchState::new(),
+            diff_side: RwSignal::new(match saved(DIFF_SIDE_KEY).as_deref() {
+                Some("side") => Some(true),
+                Some("inline") => Some(false),
+                _ => None,
+            }),
+            diff_wide: RwSignal::new(false),
             panes: crate::panes::Panes::load(),
             details: RwSignal::new(HashMap::new()),
             asking: StoredValue::new(HashSet::new()),

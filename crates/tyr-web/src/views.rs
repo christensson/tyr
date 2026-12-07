@@ -891,8 +891,127 @@ fn coverage_view(v: Value) -> AnyView {
     .into_any()
 }
 
-/// A diff as `tyr diff` gives it: per item the change, fields, links and the text by words.
-pub fn diff_view(v: &Value) -> AnyView {
+/// The rows of a hunk side by side, by its lines' `op`: an unchanged line on both sides,
+/// a run of removed lines beside the run of added lines that follows it, row by row, the
+/// longer one's rest beside nothing. Each row: the line on the old side, on the new.
+pub fn pair_rows(ops: &[&str]) -> Vec<(Option<usize>, Option<usize>)> {
+    let mut rows = Vec::new();
+    let mut k = 0;
+    while k < ops.len() {
+        match ops[k] {
+            "delete" | "insert" => {
+                let start = k;
+                while k < ops.len() && ops[k] == "delete" {
+                    k += 1;
+                }
+                let dels: Vec<usize> = (start..k).collect();
+                let mid = k;
+                while k < ops.len() && ops[k] == "insert" {
+                    k += 1;
+                }
+                let ins: Vec<usize> = (mid..k).collect();
+                for r in 0..dels.len().max(ins.len()) {
+                    rows.push((dels.get(r).copied(), ins.get(r).copied()));
+                }
+            }
+            _ => {
+                rows.push((Some(k), Some(k)));
+                k += 1;
+            }
+        }
+    }
+    rows
+}
+
+/// A line of a diff's text: its words, the changed ones marked.
+fn diff_line(l: &Value) -> AnyView {
+    let op = l["op"].as_str().unwrap_or("equal");
+    match l["segments"].as_array() {
+        Some(segs) if op != "equal" => segs
+            .iter()
+            .map(|sg| {
+                let t = sg["text"].as_str().unwrap_or("").to_string();
+                if sg["changed"].as_bool().unwrap_or(false) {
+                    view! { <mark>{t}</mark> }.into_any()
+                } else {
+                    view! { <span>{t}</span> }.into_any()
+                }
+            })
+            .collect_view()
+            .into_any(),
+        _ => view! { <span>{l["text"].as_str().unwrap_or("").to_string()}</span> }.into_any(),
+    }
+}
+
+/// A hunk of a diff's text: inline, a line under the other, or old beside new.
+fn diff_hunk(h: &Value, side: bool) -> AnyView {
+    let lines = h["lines"].as_array().cloned().unwrap_or_default();
+    let sign = |op: &str| match op {
+        "insert" => "+",
+        "delete" => "−",
+        _ => " ",
+    };
+    if !side {
+        return view! {
+            <div class="hunk">{lines.into_iter().map(|l| {
+                let op = l["op"].as_str().unwrap_or("equal").to_string();
+                view! { <div class=format!("dl {op}")><span class="sign">{sign(&op)}</span>{diff_line(&l)}</div> }
+            }).collect_view()}</div>
+        }
+        .into_any();
+    }
+    let ops: Vec<&str> = lines
+        .iter()
+        .map(|l| l["op"].as_str().unwrap_or("equal"))
+        .collect();
+    let cell = |k: Option<usize>, old: bool| {
+        match k {
+        Some(k) => {
+            let op = ops[k];
+            // An unchanged line on both sides; a changed one on its own side.
+            let shown = if op == "equal" { "equal" } else { op };
+            view! { <div class=format!("dl {shown}")><span class="sign">{sign(op)}</span>{diff_line(&lines[k])}</div> }.into_any()
+        }
+        None => view! { <div class="dl none" aria-hidden="true" title=if old { "added" } else { "removed" }></div> }.into_any(),
+    }
+    };
+    view! {
+        <div class="hunk side">{pair_rows(&ops).into_iter().map(|(a, b)| view! { {cell(a, true)}{cell(b, false)} }).collect_view()}</div>
+    }
+    .into_any()
+}
+
+/// Whether diffs are shown side by side now: as chosen, else when the diff is wide; never
+/// in a narrow window.
+pub fn diff_side_now() -> bool {
+    let s = store();
+    !narrow_window()
+        && s.diff_side
+            .get_untracked()
+            .unwrap_or(s.diff_wide.get_untracked())
+}
+
+/// The window is narrower than the layout that stacks the panes.
+fn narrow_window() -> bool {
+    web_sys::window()
+        .and_then(|w| w.inner_width().ok())
+        .and_then(|w| w.as_f64())
+        .is_some_and(|w| w < 760.0)
+}
+
+/// Show diffs side by side or inline, and keep the choice.
+pub fn set_diff_side(side: bool) {
+    let s = store();
+    s.diff_side.set(Some(side));
+    crate::state::save(
+        crate::state::DIFF_SIDE_KEY,
+        if side { "side" } else { "inline" },
+    );
+}
+
+/// A diff as `tyr diff` gives it: per item the change, fields, links and the text by
+/// words, inline or side by side.
+pub fn diff_view(v: &Value, side: bool) -> AnyView {
     let items = v["items"].as_array().cloned().unwrap_or_default();
     if items.is_empty() {
         return view! { <p class="muted">"No changes to items."</p> }.into_any();
@@ -932,21 +1051,7 @@ pub fn diff_view(v: &Value) -> AnyView {
                         }).collect_view()}</ul>
                     })}
                     {(!hunks.is_empty()).then(|| view! {
-                        <div class="diff-text">{hunks.into_iter().map(|h| view! {
-                            <div class="hunk">{h["lines"].as_array().cloned().unwrap_or_default().into_iter().map(|l| {
-                                let op = l["op"].as_str().unwrap_or("equal").to_string();
-                                let sign = match op.as_str() { "insert" => "+", "delete" => "−", _ => " " };
-                                let segs = l["segments"].as_array().cloned();
-                                let body = match segs {
-                                    Some(segs) if op != "equal" => segs.into_iter().map(|sg| {
-                                        let t = sg["text"].as_str().unwrap_or("").to_string();
-                                        if sg["changed"].as_bool().unwrap_or(false) { view! { <mark>{t}</mark> }.into_any() } else { view! { <span>{t}</span> }.into_any() }
-                                    }).collect_view().into_any(),
-                                    _ => view! { <span>{l["text"].as_str().unwrap_or("").to_string()}</span> }.into_any(),
-                                };
-                                view! { <div class=format!("dl {op}")><span class="sign">{sign}</span>{body}</div> }
-                            }).collect_view()}</div>
-                        }).collect_view()}</div>
+                        <div class="diff-text">{hunks.iter().map(|h| diff_hunk(h, side)).collect_view()}</div>
                     })}
                 </div>
             }
@@ -986,14 +1091,48 @@ fn diff_panel_with(
             }
         }
     });
+    // Wide enough to show old beside new: measured as drawn and as the window changes.
+    let panel = NodeRef::<leptos::html::Div>::new();
+    let narrow = RwSignal::new(narrow_window());
+    let measure = move || {
+        let n = narrow_window();
+        if narrow.get_untracked() != n {
+            narrow.set(n);
+        }
+        if let Some(el) = panel.get_untracked() {
+            let wide = el.client_width() >= 900;
+            if s.diff_wide.get_untracked() != wide {
+                s.diff_wide.set(wide);
+            }
+        }
+    };
+    let h = window_event_listener(leptos::ev::resize, move |_| measure());
+    on_cleanup(move || h.remove());
+    Effect::new(move |_| {
+        if panel.get().is_some() {
+            measure();
+        }
+    });
+    let side = Memo::new(move |_| !narrow.get() && s.diff_side.get().unwrap_or(s.diff_wide.get()));
     view! {
-        <div class="diff">
+        <div class="diff" node_ref=panel>
             {move || match d.get() {
                 Some(Some(Ok((a, v)))) => {
                     let empty = no_change(&v);
+                    let text = !empty && v["items"].as_array().is_some_and(|i| i.iter().any(|d| d["text"]["hunks"].as_array().is_some_and(|h| !h.is_empty())));
+                    let bar = text.then(|| view! {
+                        <div class="diff-bar">
+                            <div class="seg" role="group" aria-label="How the text is compared">
+                                <button class:active=move || !side.get() aria-pressed=move || (!side.get()).to_string() title="Old and new text, a line under the other (s)"
+                                    on:click=move |_| set_diff_side(false)>"Inline"</button>
+                                <button class:active=move || side.get() aria-pressed=move || side.get().to_string() title="Old text beside the new (s)"
+                                    on:click=move |_| set_diff_side(true)>{icon(Icon::SideBySide)}"Side by side"</button>
+                            </div>
+                        </div>
+                    });
                     match (extra(&a, &v), empty) {
                         (Some(x), true) => x,
-                        (x, _) => view! { {diff_view(&v)}{x} }.into_any(),
+                        (x, _) => view! { {bar}{move || diff_view(&v, side.get())}{x} }.into_any(),
                     }
                 }
                 Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
@@ -1558,6 +1697,30 @@ fn log() -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="6168aeae-c294-4570-aeb2-55a20ff10511" type="unittest">
+    /// Side by side, an unchanged line stands on both sides and a run of removed lines
+    /// beside the run of added lines after it, the longer run's rest beside nothing.
+    /// <tyr-link type="verifies" target="ad2e29f1-5c63-4741-b20a-9c0929f9b23a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn diffs_pair_old_and_new_lines() {
+        let ops = [
+            "equal", "delete", "delete", "insert", "equal", "insert", "delete",
+        ];
+        assert_eq!(
+            pair_rows(&ops),
+            [
+                (Some(0), Some(0)),
+                (Some(1), Some(3)),
+                (Some(2), None),
+                (Some(4), Some(4)),
+                (None, Some(5)),
+                (Some(6), None),
+            ]
+        );
+        assert!(pair_rows(&[]).is_empty());
+    }
 
     /// <tyr-item id="c4e81f20-3b7a-4d59-a6c2-91f0e8d5b736" type="unittest">
     /// The Document view takes an item's values by place and name from `doc`'s `layout`

@@ -357,6 +357,13 @@ fn keys() {
                 s.toast("Read the project again", false);
             }
             "a" => s.feed.update(|f| *f = !*f),
+            // As the TUI's diffs: inline or side by side, where a diff is shown.
+            "s" if s.route.with_untracked(|r| {
+                matches!(r.persp, Persp::Log | Persp::Impact | Persp::Review)
+            }) =>
+            {
+                views::set_diff_side(!views::diff_side_now());
+            }
             "t" => crate::panes::toggle(Pane::Nav),
             "i" => crate::panes::toggle(Pane::Inspector),
             "o" => crate::panes::toggle(Pane::Outline),
@@ -1325,7 +1332,7 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 19] = [
+    const COMMANDS: [(&str, &str); 20] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         (
@@ -1353,6 +1360,7 @@ fn Palette() -> impl IntoView {
         ("item-pane", "Open or close the item pane (i)"),
         ("outline", "Open or close the outline of the document (o)"),
         ("reload", "Read the project again (r)"),
+        ("diff-side", "Diffs inline or side by side (s)"),
         ("help", "Keys and help (?)"),
     ];
     let results = Memo::new(move |_| {
@@ -1394,6 +1402,7 @@ fn Palette() -> impl IntoView {
                 "fold" => fold_whole_tree(true),
                 "activity" => s.feed.set(true),
                 "reload" => s.reload(),
+                "diff-side" => views::set_diff_side(!views::diff_side_now()),
                 "find" => {
                     if !crate::find::open() {
                         s.toast(
@@ -1483,6 +1492,7 @@ pub const KEYS: &[(&str, &str)] = &[
         "Search: ↑ ↓, Space or m, Ctrl+A or *, b",
         "the next row alone (Shift: more rows), add or take away a row, every match, build a query",
     ),
+    ("s", "a diff inline or side by side (Log, Impact, Review)"),
     (
         "t, i, o",
         "open or close the tree, the item pane, the outline (Document)",
