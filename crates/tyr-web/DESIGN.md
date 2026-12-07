@@ -97,8 +97,12 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   status, at most 240 px or 30 % of the document; longer ones are cut with their full
   text in a tooltip. An item's Edit sits in the margin; the prose's at its text's top right.
 - Review: the list on the left; on the right two cards one above the other, as in the TUI:
-  the item being reviewed (as Browse shows it, at most 40 % of the height) and the changed
-  target (its word diff, the version reviewed, **Mark reviewed (R)** in its header). The
+  the item being reviewed (as Browse shows it) and the changed target (its word diff, the
+  version reviewed, **Mark reviewed (R)** in its header). A separator between the cards
+  (`ShareSplitter`: drag, ↑ ↓, Shift for more, double-click or Home resets) gives the item
+  card 15–85 % of the height, 40 % at first, kept in `tyr-h-review`. A diff with no change
+  is replaced by the target as it is now under a note (not reviewed yet, or no change
+  since the review); with changes, the target as it is now is folded under the diff. The
   list and each card scroll on their own; the perspective does not scroll.
 - Under 760 px everything stacks and nothing resizes; a closed pane is then a one-line bar.
 

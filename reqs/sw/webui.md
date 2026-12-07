@@ -247,7 +247,7 @@ The web UI shall let the user close and open the tree, the item pane and the Doc
 
 ### Review a link with both items in view
 
-The web UI's Review perspective shall show, beside the list of links to review, the chosen link's item and its target one above the other, as the TUI does: a card with the item as Browse shows it (at most 40 % of the height), and a card with the target's word diff since the link was reviewed, naming the version reviewed and with **Mark reviewed (R)** at hand. The list and each card shall scroll on their own, so that the cards stay in view while the list scrolls.
+The web UI's Review perspective shall show, beside the list of links to review, the chosen link's item and its target one above the other, as the TUI does: a card with the item as Browse shows it, and a card with the target's word diff since the link was reviewed, naming the version reviewed and with **Mark reviewed (R)** at hand. The border between the cards shall be dragged (or moved with ↑ ↓) to share the height between them, the item's card from 15 % to 85 % (40 % at first), kept by the browser; a double-click sets it back. When the target's diff has no change (since the review, or, for a link never reviewed, uncommitted), its card shall show the target as it is now under a note saying which; with changes, the target as it is now shall be folded under the diff. The list and each card shall scroll on their own, so that the cards stay in view while the list scrolls.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-18</tyr-field>

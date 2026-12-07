@@ -1856,8 +1856,9 @@ mod tests {
 
     /// <tyr-item id="9d6a63dd-4e66-4035-9bed-b9a1e997a15b" type="unittest">
     /// Review lays out the list beside the item's card and the changed target's card, one
-    /// above the other, the item's at most 40 % high; the list and each card scroll on
-    /// their own, the perspective not at all.
+    /// above the other with a separator between them that shares the height (the item's
+    /// from 15 % to 85 %, 40 % at first); the list and each card scroll on their own, the
+    /// perspective not at all.
     /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1872,11 +1873,18 @@ mod tests {
         assert!(rule(".review-split > .list-pane").contains("overflow: auto"));
         assert!(rule(".review-cards").contains("flex-direction: column"));
         assert!(rule(".review-cards").contains("overflow: hidden"));
-        assert!(rule(".rcard.item-card").contains("max-height: 40%"));
+        assert!(rule(".rcard.item-card").contains("var(--share, 40%)"));
+        assert!(rule(".rcard.changed-card").contains("flex: 1 1 0"));
+        let p = crate::panes::REVIEW_SHARE;
+        assert_eq!((p.1, p.2, p.3), (40, 15, 85));
+        assert_eq!(crate::panes::clamp_share(5), 15);
+        assert_eq!(crate::panes::clamp_share(95), 85);
+        assert_eq!(crate::panes::clamp_share(60), 60);
         assert!(rule(".rcard-body").contains("overflow: auto"));
         let views = include_str!("views.rs");
         let at = |s: &str| views.find(s).unwrap_or_else(|| panic!("no {s}"));
         assert!(at("class=\"split review-split\"") < at("class=\"review-cards\""));
-        assert!(at("class=\"rcard item-card\"") < at("class=\"rcard changed-card\""));
+        assert!(at("class=\"rcard item-card\"") < at("<crate::panes::ShareSplitter/>"));
+        assert!(at("<crate::panes::ShareSplitter/>") < at("class=\"rcard changed-card\""));
     }
 }

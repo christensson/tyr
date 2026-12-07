@@ -1223,7 +1223,10 @@ closes it). Below 760 pixels the panes are shown one above the other.
 **Review** (`4`) lists the links to review; beside the list, the chosen link's item and the
 linked item that changed are shown one above the other, as in the terminal UI: the item as
 Browse shows it, and the change since the link was reviewed, word by word, with **Mark
-reviewed** (`R`). The list and each card scroll on their own.
+reviewed** (`R`). The list and each card scroll on their own; drag the border between the
+cards (or focus it and press ↑ ↓) to give either more room. A linked item with no change
+to show is shown as it is now, saying whether it was never reviewed or has not changed
+since; with changes, as it is now under the diff.
 
 - The browser app is built into tyr. A tyr built from source without it serves a page
   saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and

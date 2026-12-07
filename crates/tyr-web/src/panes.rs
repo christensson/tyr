@@ -188,6 +188,16 @@ pub struct Panes {
     /// The pane open as a drawer over the perspective, when the window has no room for it.
     pub drawer: RwSignal<Option<Pane>>,
     pub win: RwSignal<i32>,
+    /// The share of Review's height (percent) the item card takes over the changed target.
+    pub review_share: RwSignal<i32>,
+}
+
+/// Review's item card: where its share is saved, the default, the least and the most.
+pub const REVIEW_SHARE: (&str, i32, i32, i32) = ("tyr-h-review", 40, 15, 85);
+
+/// A share of Review's height kept within its bounds.
+pub fn clamp_share(p: i32) -> i32 {
+    p.clamp(REVIEW_SHARE.2, REVIEW_SHARE.3)
 }
 
 impl Panes {
@@ -233,11 +243,15 @@ impl Panes {
             );
             cb.forget();
         }
+        let share = saved(REVIEW_SHARE.0)
+            .and_then(|v| v.parse().ok())
+            .map_or(REVIEW_SHARE.1, clamp_share);
         Panes {
             widths: RwSignal::new(widths),
             choices: RwSignal::new(choices),
             drawer,
             win,
+            review_share: RwSignal::new(share),
         }
     }
 }
@@ -429,15 +443,19 @@ fn keep(p: Pane) {
     save(p.spec().0, &untrack(|| width(p)).to_string());
 }
 
-fn resizing(on: bool) {
+/// The whole page shows the resizing cursor while a separator is dragged: across for a
+/// pane's width, up and down for Review's cards (`rows`).
+fn resizing(on: bool, rows: bool) {
     if let Some(b) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.body())
     {
+        let c = b.class_list();
         let _ = if on {
-            b.class_list().add_1("resizing")
+            c.add_1("resizing")
+                .and_then(|()| if rows { c.add_1("rows") } else { Ok(()) })
         } else {
-            b.class_list().remove_1("resizing")
+            c.remove_2("resizing", "rows")
         };
     }
 }
@@ -454,7 +472,7 @@ pub fn Splitter(pane: Pane) -> impl IntoView {
     let end = move || {
         if start.get_untracked().is_some() {
             start.set(None);
-            resizing(false);
+            resizing(false, false);
             keep(pane);
         }
     };
@@ -484,7 +502,7 @@ pub fn Splitter(pane: Pane) -> impl IntoView {
                     let _ = t.set_pointer_capture(ev.pointer_id());
                 }
                 start.set(Some((ev.client_x(), untrack(|| width(pane)))));
-                resizing(true);
+                resizing(true, false);
             }
             on:pointermove=move |ev: web_sys::PointerEvent| {
                 if let Some((x, w)) = start.get_untracked() {
@@ -510,6 +528,86 @@ pub fn Splitter(pane: Pane) -> impl IntoView {
             }>
         </div>
     } })
+    }
+}
+
+/// The height of an element's content box: its client height less its padding.
+fn content_height(e: &web_sys::Element) -> f64 {
+    let pad = web_sys::window()
+        .and_then(|w| w.get_computed_style(e).ok().flatten())
+        .map_or(0.0, |st| {
+            ["padding-top", "padding-bottom"]
+                .iter()
+                .filter_map(|p| st.get_property_value(p).ok())
+                .filter_map(|v| v.trim_end_matches("px").parse::<f64>().ok())
+                .sum()
+        });
+    f64::from(e.client_height()) - pad
+}
+
+/// The edge between Review's two cards: a horizontal separator that sets the item card's
+/// share of the height, dragged or with ↑ ↓ (Shift: further); a double-click or Home sets
+/// the default again. Kept as the pane widths are.
+#[component]
+pub fn ShareSplitter() -> impl IntoView {
+    let share = store().panes.review_share;
+    let (key, def, min, max) = REVIEW_SHARE;
+    // Where a drag started: the pointer's y, the share then and the cards' height (the
+    // content box, which the share is of).
+    let start = RwSignal::new(None::<(i32, i32, f64)>);
+    let set = move |p: i32| share.set(clamp_share(p));
+    let keep = move || save(key, &share.get_untracked().to_string());
+    let end = move || {
+        if start.try_get_untracked().flatten().is_some() {
+            start.try_set(None);
+            resizing(false, true);
+            keep();
+        }
+    };
+    // Gone while dragged: the drag ends all the same.
+    on_cleanup(end);
+    view! {
+        <div class="hsplit" role="separator" aria-orientation="horizontal" tabindex="0"
+            aria-label="Resize the item and the changed target"
+            title="Resize the item and the changed target (drag, or ↑ ↓; double-click resets)"
+            aria-controls="review-item-card" aria-valuemin=min.to_string() aria-valuemax=max.to_string()
+            aria-valuenow=move || share.get().to_string() aria-valuetext=move || format!("{} percent", share.get())
+            class:dragging=move || start.with(Option::is_some)
+            on:pointerdown=move |ev: web_sys::PointerEvent| {
+                if ev.button() != 0 {
+                    return;
+                }
+                ev.prevent_default();
+                let el = ev.current_target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok());
+                let Some(el) = el else { return };
+                let _ = el.set_pointer_capture(ev.pointer_id());
+                let h = el.parent_element().map_or(0.0, |p| content_height(&p));
+                start.set(Some((ev.client_y(), share.get_untracked(), h.max(1.0))));
+                resizing(true, true);
+            }
+            on:pointermove=move |ev: web_sys::PointerEvent| {
+                if let Some((y, p, h)) = start.get_untracked() {
+                    set(p + (f64::from(ev.client_y() - y) * 100.0 / h).round() as i32);
+                }
+            }
+            on:pointerup=move |_| end()
+            on:pointercancel=move |_| end()
+            on:lostpointercapture=move |_| end()
+            on:dblclick=move |_| { set(def); keep(); }
+            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                let step = if ev.shift_key() { 15 } else { 5 };
+                let d = match ev.key().as_str() {
+                    "ArrowUp" => -step,
+                    "ArrowDown" => step,
+                    "Home" => { ev.prevent_default(); set(def); keep(); return; }
+                    _ => return,
+                };
+                ev.prevent_default();
+                ev.stop_propagation();
+                set(share.get_untracked() + d);
+                keep();
+            }>
+        </div>
     }
 }
 

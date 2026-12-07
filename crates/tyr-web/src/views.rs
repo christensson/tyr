@@ -801,8 +801,24 @@ pub fn diff_view(v: &Value) -> AnyView {
         .into_any()
 }
 
+/// Whether a diff shows no change: no item, or items marked unchanged.
+pub fn no_change(d: &Value) -> bool {
+    d["items"]
+        .as_array()
+        .is_none_or(|items| items.iter().all(|i| i["change"] == "unchanged"))
+}
+
 /// A diff loaded on demand: `args` for the `diff` operation, `None` shows nothing.
 fn diff_panel(args: Signal<Option<Value>>) -> AnyView {
+    diff_panel_with(args, |_, _| None)
+}
+
+/// A diff, with what `extra` adds for the arguments it was read with and its answer: in
+/// place of the diff when that has no change, after it otherwise.
+fn diff_panel_with(
+    args: Signal<Option<Value>>,
+    extra: impl Fn(&Value, &Value) -> Option<AnyView> + Copy + Send + Sync + 'static,
+) -> AnyView {
     let s = store();
     let d = LocalResource::new(move || {
         let p = s.route.with(|r| r.project.clone());
@@ -811,7 +827,7 @@ fn diff_panel(args: Signal<Option<Value>>) -> AnyView {
         let _ = (s.rev.get(), s.vcs_rev.get());
         async move {
             match a {
-                Some(a) => Some(api::read(&p, "diff", a).await),
+                Some(a) => Some(api::read(&p, "diff", a.clone()).await.map(|v| (a, v))),
                 None => None,
             }
         }
@@ -819,7 +835,13 @@ fn diff_panel(args: Signal<Option<Value>>) -> AnyView {
     view! {
         <div class="diff">
             {move || match d.get() {
-                Some(Some(Ok(v))) => diff_view(&v),
+                Some(Some(Ok((a, v)))) => {
+                    let empty = no_change(&v);
+                    match (extra(&a, &v), empty) {
+                        (Some(x), true) => x,
+                        (x, _) => view! { {diff_view(&v)}{x} }.into_any(),
+                    }
+                }
                 Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                 Some(None) => empty_state(Icon::Review, "No change chosen", "Choose one in the list to see what changed, word by word.").into_any(),
                 None => view! { <p class="muted">"Loading…"</p> }.into_any(),
@@ -932,6 +954,26 @@ fn review() -> AnyView {
         s.focus_row(l["item"]["id"].as_str().unwrap_or(""));
         chosen.set(Some(l));
     };
+    // The target as it is now: in place of a diff with no change, else folded under it.
+    // Taken from the arguments the diff was read with, so the two always match.
+    let target_shown = move |a: &Value, d: &Value| {
+        let row = (a["item"].as_str()).and_then(|i| s.index.with(|x| x.find(i).cloned()));
+        let body = match row {
+            Some(r) => item_body(&r),
+            None => view! { <p class="muted">"The item is not loaded."</p> }.into_any(),
+        };
+        if no_change(d) {
+            let note = if a.get("base").is_none() {
+                "Not reviewed yet: the item as it is now."
+            } else {
+                "No change since the review: the item as it is now."
+            };
+            Some(view! { <p class="muted">{note}</p>{body} }.into_any())
+        } else {
+            Some(view! { <details class="target-now"><summary>"The item as it is now"</summary>{body}</details> }.into_any())
+        }
+    };
+    let has_chosen = Memo::new(move |_| chosen.with(Option::is_some));
     let args = Signal::derive(move || {
         chosen.get().map(|l| {
             let mut a = json!({"item": l["target"]["id"].as_str().unwrap_or("")});
@@ -986,7 +1028,8 @@ fn review() -> AnyView {
                 {move || chosen.get().map(|l| {
                     let row = l["item"]["id"].as_str().and_then(|i| s.index.with(|x| x.find(i).cloned()));
                     view! {
-                        <section class="rcard item-card" aria-label="The item being reviewed">
+                        <section class="rcard item-card" id="review-item-card" aria-label="The item being reviewed"
+                            style=move || format!("--share: {}%", s.panes.review_share.get())>
                             <div class="rcard-head">
                                 <span class="muted">"Reviewing"</span>
                                 {item_chip(name_of(&l["item"]), l["item"]["title"].as_str().unwrap_or("").to_string())}
@@ -1002,7 +1045,10 @@ fn review() -> AnyView {
                         </section>
                     }
                 })}
-                <section class="rcard changed-card" aria-label="The linked item, changed since the review">
+                // Outside the cards' closure: a drag or the keyboard focus survives another
+                // row chosen or a rescan.
+                {move || has_chosen.get().then(|| view! { <crate::panes::ShareSplitter/> })}
+                <section class="rcard changed-card" aria-label="The linked item">
                     {move || chosen.get().map(|l| {
                         let writable = crate::edit::writable();
                         let (i, t, ty) = (
@@ -1012,14 +1058,18 @@ fn review() -> AnyView {
                         );
                         view! {
                             <div class="rcard-head">
-                                <h3 class="rcard-what">{format!("{} changed since the review", name_of(&l["target"]))}</h3>
+                                <h3 class="rcard-what">{if l["reviewed_version"].is_null() {
+                                    format!("{}, not reviewed yet", name_of(&l["target"]))
+                                } else {
+                                    format!("{} since the review", name_of(&l["target"]))
+                                }}</h3>
                                 {l["reviewed_version"]["summary"].as_str().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
                                 {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" on:click=move |_| crate::edit::mark_reviewed(&i, &t, &ty)
                                     title="The link still holds: tyr review ITEM --to TARGET (R)">"Mark reviewed (R)"</button> })}
                             </div>
                         }
                     })}
-                    <div class="rcard-body">{diff_panel(args)}</div>
+                    <div class="rcard-body">{diff_panel_with(args, target_shown)}</div>
                 </section>
             </div>
         </div>
@@ -1357,6 +1407,21 @@ fn log() -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="a3f9c2d8-6b1e-4c75-9e04-d8b2a7f1c364" type="unittest">
+    /// Review's target card shows the target as it is now when its diff has no change: no
+    /// item, or items marked unchanged.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_diff_without_change() {
+        assert!(no_change(&json!({"items": []})));
+        assert!(no_change(&json!({})));
+        assert!(no_change(&json!({"items": [{"change": "unchanged"}]})));
+        assert!(!no_change(
+            &json!({"items": [{"change": "unchanged"}, {"change": "modified"}]})
+        ));
+    }
 
     /// <tyr-item id="5d2b9e71-c3a8-4f06-8b4d-e1a7f6c90b23" type="unittest">
     /// A link goes to an item here, to one of another served project (named by an outgoing
