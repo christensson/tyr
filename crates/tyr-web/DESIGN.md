@@ -73,20 +73,34 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
 
 - Header 48 px: the brand (back to the overview), project, perspectives (icon, name,
   count), search, the check chip, Live / Offline with the count of unseen changes, theme,
-  help. Under 1280 px the search and chips lose their words; under 1100 px the tabs show
-  only their icons (named in their tooltip).
+  help. The bar measures what it needs (`topbar.rs`, a ResizeObserver) rather than using
+  fixed widths: short of room, the search and chips lose their words, then the tabs show
+  only their icons (named in their tooltip and accessible name), then the project select
+  narrows with an ellipsis. Words come back only when they fit with 24 px to spare, so
+  nothing flickers at the edge, and no label is ever clipped.
 - Body: navigator (280 px, 200–600) | perspective | inspector (340 px, 260–720); the
   Document outline 200 px (120–480). Each width is set by dragging the pane's edge, a
   `Splitter` (`panes.rs`): a separator with its value, ← → move it (Shift: further), Home or
   a double-click reset it (Home resets rather than going to the least width, as the
   ARIA window-splitter pattern would), saved in localStorage. The perspective keeps at
-  least 360 px: saved widths are fitted to the window, the inspector giving way first,
-  and a perspective under 600 px hides the outline (a container query).
+  least 360 px: saved widths are fitted to the window, the inspector giving way first.
+- Each of the three panes opens and closes (`t`, `i`, `o`, a chevron in its header, the
+  palette). A closed pane is a 28 px rail with a panel icon and its name written
+  vertically, the whole rail a button that opens it. The choice is saved per pane
+  (`tyr-open-*`), the tree's in Review on its own, and Review starts with the tree closed.
+  A window without room for a pane at its default width beside a 360 px perspective closes
+  it on its own (the inspector first, then the tree, then the outline), not saved; opened
+  from its rail, such a pane is a drawer over the perspective (shadow, Esc or a click
+  outside closes it). Focus moves to the rail when a pane closes, and to its close button
+  when it opens.
 - Document: the margin is a column every item shares (subgrid), as wide as the widest key or
   status, at most 240 px or 30 % of the document; longer ones are cut with their full
   text in a tooltip. An item's Edit sits in the margin; the prose's at its text's top right.
-- Under 1100 px the inspector moves below the perspective (and loses its edge); under 760 px
-  everything stacks and nothing resizes.
+- Review: the list on the left; on the right two cards one above the other, as in the TUI:
+  the item being reviewed (as Browse shows it, at most 40 % of the height) and the changed
+  target (its word diff, the version reviewed, **Mark reviewed (R)** in its header). The
+  list and each card scroll on their own; the perspective does not scroll.
+- Under 760 px everything stacks and nothing resizes; a closed pane is then a one-line bar.
 
 ## Components
 
@@ -105,6 +119,10 @@ marked), framed blocks for `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty 
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.
+- **Find marks, it does not change the page.** Ctrl+F in Browse and Document opens a bar
+  over the view's top right (`find.rs`); matches are painted with the CSS Custom
+  Highlight API (`::highlight(tyr-find)` in `--warn-soft`, the current one in the accent),
+  so the editors and views are untouched, and what the view hides is not searched.
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too.
 
 Text colours keep 4.5:1 against the backgrounds they are shown on, in both themes; the test

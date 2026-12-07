@@ -28,7 +28,7 @@ flowchart TB
   subgraph api["API (tyr_core::api)"]
     ws["Workspace + Snapshot\nAccess, refresh"]
     ops["Operations registry\nops.rs: name, kind, schemas, run"]
-    fns["Typed operations\ncheck, info, coverage, list, show, trace, doc,\nimpact, log, diff, review, create, set,\nlink, obsolete, delete, edit_model, init"]
+    fns["Typed operations\ncheck, info, coverage, list, show, trace, doc,\nimpact, log, diff, review, create, set, edit_doc,\nlink, unlink, ref, obsolete, delete, move,\nedit_model, init, …"]
     err["Error + ErrorKind"]
   end
   subgraph domain["Domain"]
@@ -69,7 +69,8 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 |---|---|
 | `crates/tyr-core/src/api/mod.rs` | `Workspace` (open with `Access`, `refresh`), `Snapshot` (immutable `Project` + `Graph`), `ItemSummary`, `API_VERSION`. |
 | `crates/tyr-core/src/api/ops.rs` | The operations registry: every operation with its kind and JSON Schemas, run on JSON arguments. |
-| `crates/tyr-core/src/api/{check,info,coverage,list,history,diff,review,document,create,set,link,reference,obsolete,delete,edit_model,init,projects}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`. `scope.rs` limits them to paths. |
+| `crates/tyr-core/src/api/{check,info,coverage,list,history,diff,review,document,create,set,link,reference,obsolete,delete,moving,edit_model,init,projects}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`, `moving.rs` `move`. `scope.rs` limits them to paths. |
+| `crates/tyr-core/src/api/{wire,delta,point}.rs` | What the web server and its clients share: the HTTP and event types (`wire`), the difference between two snapshots (`delta`), and the requests to point the user at places with the kinds of places, one list for every front end ([ADR 0023](adr/0023-point-requests.md)). |
 | `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
 | `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model. |
 | `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
@@ -88,8 +89,10 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
 | `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
 | `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |
-| `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, file polling and most tests (`mod.rs`), app state and keys (`app.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), one file per perspective (`document`, `check`, `review`, `impact`, `log`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), search (`fuzzy.rs`). |
-| `crates/tyr/src/mcp.rs` | MCP server (rmcp) built from the operations registry. |
+| `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, file polling and most tests (`mod.rs`), app state, keys and point requests (`app.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), one file per perspective (`document`, `check`, `review`, `impact`, `log`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), search (`fuzzy.rs`), find in what a view shows (`find.rs`, on the lines as drawn). |
+| `crates/tyr/src/mcp.rs`, `webui.rs` | MCP server (rmcp) built from the operations registry; `tyr webui`, `tyr mcp --port`, `tyr point` and the discovery file through which a command finds the running server. |
+| `crates/tyr-server/src/` | The web server ([ADR 0020](adr/0020-web-ui.md)): the hub of workspaces (`hub.rs`), routes and the Host, Origin, cookie and token checks (`lib.rs`), `auth.rs`, the watcher (`watch.rs`), point requests kept in memory, checked and aged (`point.rs`). |
+| `crates/tyr-web/src/` | The browser app (Leptos, built to wasm32 by `cargo xtask web`, its own workspace): the store and routes (`state.rs`), the frame, top bar, tree, item pane, palette and keys (`shell.rs`), the perspectives (`views.rs`), the panes' widths and whether they are open (`panes.rs`), find (`find.rs`), the top bar giving way (`topbar.rs`), forms and the editor (`edit.rs`, `build.rs`, `rich.rs`, `wysiwyg.rs`), an escaping Markdown renderer (`md.rs`). Its design rules are in `crates/tyr-web/DESIGN.md`. |
 
 ## Data flow: reading
 
@@ -264,7 +267,8 @@ The CLI rescans per command and the MCP server (stdio) per call: a fresh `Worksp
 state kept. The TUI is long-running: after 2 s without a key it compares file times from
 `scan::disk_state`, which shares its walk with `Project::scan`, and rescans fully when any
 file it reads changed. With `--mcp` it runs `tyr-server` (MCP only, no web app) on a thread
-and rescans on its `changed` events instead, once it is back in browsing. The web UI and MCP over HTTP run in one server, `tyr-server`
+and rescans on its `changed` events instead, once it is back in browsing; the agents'
+point requests reach it the same way (⚑ in its status line). The web UI and MCP over HTTP run in one server, `tyr-server`
 ([ADR 0020](adr/0020-web-ui.md)):
 
 - **Hub.** One `Workspace` per served project (the opened one and each external). Each

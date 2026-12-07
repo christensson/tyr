@@ -124,13 +124,39 @@ all of them at once, and do not count it as done until each one has it.
   first; under 120 columns the tree starts hidden, under 80 the panes stack. Try 160,
   100 and 70 columns.
 
+## The web UI is a fourth
+
+`tyr webui` (`crates/tyr-web`, design rules in `crates/tyr-web/DESIGN.md`) shows what the
+TUI shows, with the same words, rows and keys where a browser allows:
+
+- **Same perspectives and keys.** 1–7 (Model is 7), `j` `k` / ↑ ↓ through the tree, `f`
+  filter, `y` `Y`, `e` edit, `R` mark reviewed, `r`, `a` activity, `?`, Ctrl+K or `/` the
+  palette (items, documents, commands). `t` `i` `o` open or close the tree, the item pane
+  and the Document outline (`t` as in the TUI). Every key is in the help (`shell.rs`
+  `KEYS`), the README's web keys table and the palette where it is a command. No AltGr
+  characters and none of Ctrl+L/T/W/N/R (a test checks).
+- **A feature comes to both UIs.** Find (Ctrl+F) works the same in each: in Browse and
+  Document, on what the view shows as shown, never on what it hides, "k of n", Enter /
+  Shift+Enter (TUI also ↓ ↑), Esc closes. Review has the same layout in each: the list,
+  and beside it the item over the changed target's diff.
+- **Narrow windows.** Nothing is cut: the top bar gives way by measure (labels, then tab
+  labels, then the project's name); panes close to rails on their own (item pane, then
+  tree, then outline) and open as drawers; under 760 px they stack. Try 1440, 1150, 900
+  and 700 px.
+- **Agents point, people decide.** A `tyr point` request shows once (a card, or ⚑ in the
+  TUI's status line) and moves nothing until the user clicks or presses a key; every kind
+  of place comes from `tyr_core::api::point::KINDS` (ADR 0023).
+- **Theme only through tokens.** Colours are `var(--…)` from `tyr.css` (a test rejects
+  others); text keeps 4.5:1 contrast in both themes.
+
 ## Checklist for a change
 
 1. Its stakeholder requirement and sw requirement (see the repository's tyr items).
 2. The operation and its argument and result types in the core.
 3. The CLI flags, named and shaped as above, and the MCP tool, from the registry.
 4. The text renderer, the JSON, and the TUI if it shows the data or runs the operation:
-   words, rows, keys, footer, help, the README keys table and `reqs/sw/tui.md`.
+   words, rows, keys, footer, help, the README keys table and `reqs/sw/tui.md`; the web
+   UI likewise (help, palette, README web section, `reqs/sw/webui.md`).
 5. Tests: one through the CLI, one through MCP when the MCP shape differs (a batch, an
    object), and the argument-name test in `crates/tyr/src/main.rs` passes.
 6. README, tool description and help use the same words. `tyr check --strict` is clean.

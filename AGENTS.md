@@ -12,7 +12,12 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `api/<op>.rs` plus an entry in `api/ops.rs`; MCP tools and `tyr schema` come from the
   registry, CLI flags are written in `cli.rs` with the same names (test
   `arguments_have_the_same_names`), text output in `render.rs`. The TUI is a front end too:
-  same words, rows as `tyr list`/`tyr show`, writes through the core. Skill `tyr-ux`.
+  same words, rows as `tyr list`/`tyr show`, writes through the core, and so is the web
+  UI: a feature for reading comes to both UIs alike (find, Review's layout), keys the same
+  where a browser allows. Skill `tyr-ux`.
+- Agents point, people decide (0023): `tyr point` / `tyr_point` sends a message and places
+  to the open UIs and returns at once; nothing moves without the user, the agent asks
+  `--status` later. The kinds of places are one list in `api/point.rs`.
 - Typed errors with a kind; hints give the exact `tyr …` command in backticks (0002).
 - Sync core with snapshots (0005). MCP keeps no state: a fresh `Workspace` per call. The
   TUI polls file times after 2 s idle (`scan::disk_state`), no watcher;
@@ -34,14 +39,20 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
-  `auth.rs`, `watch.rs` (notify + 2 s poll). Wire types in `tyr-core/src/api/wire.rs`.
+  `auth.rs`, `watch.rs` (notify + 2 s poll), `point.rs` (point requests: kept in memory,
+  checked, aged; ADR 0023). Wire types in `tyr-core/src/api/wire.rs`, the place kinds in
+  `api/point.rs`.
 - `tyr-web` (own workspace): the Leptos app; `api.rs` (ops, events), `state.rs` (store,
-  routes, index), `shell.rs` (frame, navigator, inspector, palette), `views.rs`
-  (perspectives), `md.rs` (escaping Markdown renderer), `static/` (page, CSS, `DESIGN.md`
-  tokens). Its native tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
+  routes, index), `shell.rs` (frame, top bar, navigator, inspector, palette, help, keys,
+  request cards), `views.rs` (perspectives), `panes.rs` (pane widths, open/closed, rails,
+  drawers), `find.rs` (Ctrl+F), `topbar.rs` (the bar giving way by measure), `edit.rs`
+  `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text editor), `md.rs` (escaping Markdown
+  renderer), `static/` (page, CSS); `DESIGN.md` holds the tokens, layout and behaviour.
+  Its native tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, discovery file), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
-  (`app.rs` state and keys, `ui.rs` drawing and help, `mod.rs` loop and most TUI tests,
-  one file per view: tree, document, check, review, impact, log, diff).
+  (`app.rs` state, keys and point requests, `ui.rs` drawing and help, `mod.rs` loop and
+  most TUI tests, `find.rs` (Ctrl+F), `fuzzy.rs` (search), one file per view: tree,
+  document, check, review, impact, log, diff).
 - Tests: `#[cfg(test)]` at the end of each file; `crates/tyr/tests/{cli,mcp}.rs` with
   `tests/common` (`example()`, `tyr()`). `examples/`: brake (+ brake-customer-reqs),
   tractor (+ tractor-regulations), markdown.
@@ -125,5 +136,3 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Idea (trial finding 20): a status that a text change resets, opt-in on the status
   field: record the item's fingerprint when the status is set, and `check` warns
   `changed-since-status` when the text changed after.
-- Idea: an MCP mode for local files (answers give `file:start-end`, the agent edits with its
-  own tools, then `tyr_check`), with `tyr guide` describing the tag format completely.

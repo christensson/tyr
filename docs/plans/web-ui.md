@@ -1,5 +1,12 @@
 # tyr web UI (`tyr webui`), MCP over HTTP, agent navigation: architecture and plan
 
+> **Built; kept as the record of the plan.** Since then: `navigate` became `point`, with a
+> message and several places, answered without waiting ([ADR 0023](../adr/0023-point-requests.md));
+> the panes close to rails and open as drawers instead of the item pane moving below the
+> perspective at 1100 px (SW-WEB-17); the top bar gives way by measure (SW-WEB-19); Review
+> shows the item over the changed target (SW-WEB-18); icons are Lucide's. The current rules
+> are in `crates/tyr-web/DESIGN.md`, the README and `reqs/sw/webui.md`.
+
 ## Context
 
 tyr has three front ends today: CLI, MCP (stdio) and the TUI. The TUI has six perspectives: 1 Browse,

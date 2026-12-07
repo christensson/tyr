@@ -1130,6 +1130,7 @@ made them. A second `tyr webui` for the same project opens the running server.
 | Key | Does |
 |---|---|
 | Ctrl+K, `/` | Search items, documents (by path) and commands |
+| Ctrl+F | Find in the item (Browse) or the document (Document); `Enter` next, `Shift+Enter` previous, `Esc` closes |
 | `1` – `7` | Browse, Document, Check, Review, Impact, Log, Model |
 | ↑ ↓, `j` `k` | The previous or next item in the tree |
 | `f` | Filter the tree: text, or a query as in `tyr list` |
