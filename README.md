@@ -785,7 +785,9 @@ perspective the project cannot use leaves its number unused:
 
 - **`1` Browse:** the tree of every item, by trace (items without upstream links at the top,
   their downstream items below) or by files (`z m`). The rest of the screen follows the
-  tree's selection.
+  tree's selection. The tree starts folded, unfolded to the focused item; `z R` unfolds
+  all of it, `z M` folds it but the rows leading to the focused item, the others of each
+  group behind a row "N more" that `Enter`, `→` or a click shows.
 - **`2` Document:** the focused item's file read as a document: its headings and text, and
   each item marked with a bar in the margin, the fields of the document's
   [layout](#the-model-tyr-modelyaml) beside it, and no tyr tag. The left pane outlines the
@@ -930,7 +932,7 @@ window manager takes for itself.
 | `t` / `s` / `v` | show or hide the left pane / the layout: split horizontal or vertical, in Document the item beside or below, in a diff side by side or inline / text rendered or plain |
 | `f` `F` | filter the tree (quick filters or a query) / remove the filter |
 | `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`); in Impact the selected item, in Review the target |
-| `z o` / `z m` / `z c` / `z i` | show obsolete items / tree by trace or files / in Check: coverage of each rule or the problems / in Document: items only |
+| `z o` / `z m` / `z R` `z M` / `z c` / `z i` | show obsolete items / tree by trace or files / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Document: items only |
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |

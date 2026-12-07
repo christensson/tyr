@@ -856,7 +856,7 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
             let marker = match (r.expandable, r.expanded) {
                 (true, true) => "▾ ",
                 (true, false) => "▸ ",
-                (false, _) if r.depth == 0 => "  ",
+                (false, _) if r.depth == 0 || matches!(r.kind, RowKind::More { .. }) => "  ",
                 (false, _) => "─ ",
             };
             let mut spans = vec![
@@ -931,6 +931,8 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                     spans.push(Span::raw(name.to_string()));
                     spans.push(Span::styled(format!(" {items}"), guide));
                 }
+                // After "Fold all" (z M): Enter shows them.
+                RowKind::More { n, .. } => spans.push(Span::styled(format!("{n} more"), guide)),
             }
             ListItem::new(row(spans, right, width))
         })
@@ -2615,6 +2617,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  z t z s z v   the left pane, the layout, rendered text (as t s v)\n",
             "  z o           show / hide obsolete items (tree, lists, search, document)\n",
             "  z m           the tree by trace (top-level items first) or by files\n",
+            "  z R z M       unfold the whole tree / fold it around the focused item\n",
             "  z c           in Check: the coverage of each rule, or the problems\n",
             "  z i           in Document: items only, the text around them hidden\n",
             "  z a           in the Log: the log of this item or of all items\n",
@@ -2659,8 +2662,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
         concat!(
             "  ← →  h l      fold / unfold; on a folded row ← goes to the parent\n",
             "  enter         to the item's links (a folder row: fold or unfold)\n",
+            "  enter → click on a row N more: show the rows it stands for\n",
             "  g G           first / last row\n",
             "  z m           tree by trace (top-level items first) or by files\n",
+            "  z R z M       unfold all / fold all but the focused item's rows (N more)\n",
             "  z o           show / hide obsolete items (here, in the lists and in search)",
         ),
     ),

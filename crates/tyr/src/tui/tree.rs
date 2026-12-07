@@ -13,8 +13,12 @@
 //!
 //! Obsolete items are left out unless `show_obsolete` is on; an item whose only upstream
 //! items are obsolete then becomes a root.
+//!
+//! "Unfold all" unfolds every row; "Fold all" folds every row but those leading to the
+//! focused item, and there shows only the row on the way, the others of each group behind a
+//! row "N more" (`RowKind::More`) that shows them again.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tyr_core::api::Workspace;
 use tyr_core::graph::{ItemRef, Member};
@@ -64,6 +68,11 @@ pub enum RowKind {
         path: String,
         items: usize,
     },
+    /// After "Fold all": the rows of group `group` left out, `n` of them.
+    More {
+        group: String,
+        n: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -109,6 +118,10 @@ pub struct Tree {
     /// Rows the user folded while a filter is on (everything else then starts unfolded),
     /// and this project's row when folded.
     folded: HashSet<String>,
+    /// Groups (a parent row's key, or a top level) showing only the row kept by "Fold all".
+    trimmed: HashMap<String, String>,
+    /// What a row not unfolded or folded by the user is (see [`Fold`]).
+    fold: Fold,
     /// Show obsolete items (dimmed); off by default.
     pub show_obsolete: bool,
     /// Items left out: the obsolete ones unless `show_obsolete`. Computed on rebuild.
@@ -116,6 +129,20 @@ pub struct Tree {
     /// Row-key prefix of each project: empty without external projects.
     prefixes: Vec<String>,
 }
+
+/// How a row nobody unfolded or folded is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fold {
+    /// Folded; with a filter unfolded (to show the matches).
+    Usual,
+    /// Unfolded ("Unfold all").
+    Open,
+    /// Folded, also with a filter ("Fold all").
+    Closed,
+}
+
+/// The top level of the tree, as a group: the projects, or one project's roots.
+const TOP: &str = "";
 
 /// The items a filter shows.
 pub struct Filter {
@@ -164,6 +191,8 @@ impl Tree {
             roots: Vec::new(),
             filter: None,
             folded: HashSet::new(),
+            trimmed: HashMap::new(),
+            fold: Fold::Usual,
             show_obsolete: false,
             hidden: HashSet::new(),
             prefixes: Vec::new(),
@@ -187,7 +216,12 @@ impl Tree {
             f.keep = keep;
             f
         });
+        // A filter unfolds its matches, also where the user or "Fold all" folded.
         self.folded.clear();
+        self.trimmed.clear();
+        if self.fold == Fold::Closed {
+            self.fold = Fold::Usual;
+        }
         self.sel = 0;
         self.rebuild(ws);
         // Start on the first match rather than on context.
@@ -241,18 +275,58 @@ impl Tree {
     }
 
     /// Whether the row `key` is unfolded: by the user, or by a filter unless the user folded
-    /// it since. This project's row starts unfolded.
+    /// it since, or by "Unfold all". This project's row starts unfolded.
     fn is_expanded(&self, key: &str) -> bool {
-        if self.filter.is_some()
-            || self
-                .prefixes
-                .first()
-                .is_some_and(|p| !p.is_empty() && key == p.trim_end_matches('/'))
-        {
+        let open = match self.fold {
+            Fold::Open => true,
+            Fold::Closed => false,
+            Fold::Usual => {
+                self.filter.is_some()
+                    || self
+                        .prefixes
+                        .first()
+                        .is_some_and(|p| !p.is_empty() && key == p.trim_end_matches('/'))
+            }
+        };
+        if open {
             !self.folded.contains(key)
         } else {
             self.expanded.contains(key)
         }
+    }
+
+    /// The rows of group `group` shown, by key, with how many are left out: all of them,
+    /// unless "Fold all" kept one of them.
+    fn trim<T>(&self, group: &str, rows: Vec<T>, key: impl Fn(&T) -> String) -> (Vec<T>, usize) {
+        // A row kept that is gone shows the group whole.
+        let Some(k) = (self.trimmed.get(group)).filter(|k| rows.iter().any(|r| key(r) == **k))
+        else {
+            return (rows, 0);
+        };
+        let n = rows.len();
+        let kept: Vec<T> = rows.into_iter().filter(|r| key(r) == *k).collect();
+        let hidden = n - kept.len();
+        (kept, hidden)
+    }
+
+    /// The row "N more" ending a trimmed group.
+    fn push_more(&mut self, group: &str, n: usize, depth: usize, guides: &str) {
+        if n == 0 {
+            return;
+        }
+        let (own, _) = guide(depth, guides, true);
+        self.rows.push(Row {
+            key: format!("more:{group}"),
+            depth,
+            guides: own,
+            kind: RowKind::More {
+                group: group.to_string(),
+                n,
+            },
+            expandable: false,
+            expanded: false,
+            context: false,
+        });
     }
 
     pub fn selected(&self) -> Option<&Row> {
@@ -300,6 +374,8 @@ impl Tree {
             .flatten()
             .collect();
         let n = w.members.len();
+        // Projects left out by "Fold all".
+        let mut more = 0;
         for k in 0..n {
             let prefix = self.prefixes[k].clone();
             let mut depth = 0;
@@ -329,6 +405,16 @@ impl Tree {
                 // Under a filter, a project with nothing to show and nothing to say is left
                 // out, so that a filter that matches nothing says so.
                 if self.filter.is_some() && note.is_none() && items == 0 {
+                    continue;
+                }
+                // Left out by "Fold all", while the project kept is there.
+                if self.trimmed.get(TOP).is_some_and(|t| *t != key)
+                    && self
+                        .prefixes
+                        .iter()
+                        .any(|p| self.trimmed[TOP] == p.trim_end_matches('/'))
+                {
+                    more += 1;
                     continue;
                 }
                 let expandable = note.is_none() && self.has_rows(w.member(k), k);
@@ -361,9 +447,11 @@ impl Tree {
                         .copied()
                         .filter(|r| r.project == k && self.shows(*r))
                         .collect();
-                    let count = roots.len();
                     let mut path = Vec::new();
                     let start = format!("{prefix}t:");
+                    let (roots, hidden) =
+                        self.trim(&start, roots, |r| format!("{start}/{}", node_id(ws, *r)));
+                    let count = roots.len();
                     for (j, r) in roots.into_iter().enumerate() {
                         self.push_trace(
                             ws,
@@ -372,10 +460,11 @@ impl Tree {
                             &start,
                             depth,
                             &guides,
-                            j + 1 == count,
+                            j + 1 == count && hidden == 0,
                             &mut path,
                         );
                     }
+                    self.push_more(&start, hidden, depth, &guides);
                 }
                 TreeMode::Files => {
                     let mut files: BTreeMap<&str, Vec<ItemRef>> = BTreeMap::new();
@@ -390,6 +479,7 @@ impl Tree {
                 }
             }
         }
+        self.push_more(TOP, more, 0, "");
         self.sel = keep
             .and_then(|k| self.rows.iter().position(|r| r.key == k))
             .unwrap_or(self.sel)
@@ -437,6 +527,8 @@ impl Tree {
         });
         if expanded {
             path.push(r);
+            let (children, hidden) =
+                self.trim(&key, children, |c| format!("{key}/{}", node_id(ws, c.item)));
             let n = children.len();
             for (k, c) in children.into_iter().enumerate() {
                 self.push_trace(
@@ -446,10 +538,11 @@ impl Tree {
                     &key,
                     depth + 1,
                     &below,
-                    k + 1 == n,
+                    k + 1 == n && hidden == 0,
                     path,
                 );
             }
+            self.push_more(&key, hidden, depth + 1, &below);
             path.pop();
         }
     }
@@ -480,7 +573,20 @@ impl Tree {
                 None => here.push(f),
             }
         }
+        // "Fold all" may keep one of them.
+        let group = format!("{prefix}d:{dir}");
+        let all = subdirs.len() + here.len();
+        if let Some(t) = self.trimmed.get(&group).cloned() {
+            let is_dir = |d: &String| format!("{prefix}d:{d}") == t;
+            let is_file = |f: &&(&str, Vec<ItemRef>)| format!("{prefix}f:{}", f.0) == t;
+            if subdirs.iter().any(is_dir) || here.iter().any(is_file) {
+                subdirs.retain(is_dir);
+                here.retain(is_file);
+            }
+        }
         let n = subdirs.len() + here.len();
+        let hidden = all - n;
+        let n = n + usize::from(hidden > 0);
         let mut k = 0;
         for d in subdirs {
             k += 1;
@@ -523,9 +629,12 @@ impl Tree {
                 context: false,
             });
             if expanded {
+                let (items, hidden) = self.trim(&key, items.clone(), |r| {
+                    format!("{prefix}i:{path}#{}", node_id(ws, *r))
+                });
                 let m = items.len();
                 for (j, &r) in items.iter().enumerate() {
-                    let (own, _) = guide(depth + 1, &below, j + 1 == m);
+                    let (own, _) = guide(depth + 1, &below, j + 1 == m && hidden == 0);
                     self.rows.push(Row {
                         key: format!("{prefix}i:{path}#{}", node_id(ws, r)),
                         depth: depth + 1,
@@ -540,8 +649,10 @@ impl Tree {
                         context: false,
                     });
                 }
+                self.push_more(&key, hidden, depth + 1, &below);
             }
         }
+        self.push_more(&group, hidden, depth, guides);
     }
 
     pub fn up(&mut self, n: usize) {
@@ -564,8 +675,26 @@ impl Tree {
         if let Some(r) = self.selected() {
             let key = r.key.clone();
             self.unfold(&key, on);
+            self.trimmed.remove(&key);
             self.rebuild(ws);
         }
+    }
+
+    /// On a row "N more": show the rows it stands for. Returns whether it was one.
+    pub fn show_more(&mut self, ws: &Workspace) -> bool {
+        let Some(RowKind::More { group, .. }) = self.selected().map(|r| &r.kind) else {
+            return false;
+        };
+        // The first row shown again is selected: the user asked for those.
+        let (group, depth) = (group.clone(), self.selected().map_or(0, |r| r.depth));
+        let before: HashSet<String> = self.rows.iter().map(|r| r.key.clone()).collect();
+        let at = self.sel;
+        self.trimmed.remove(&group);
+        self.rebuild(ws);
+        self.sel = (self.rows.iter())
+            .position(|r| r.depth == depth && !before.contains(&r.key))
+            .unwrap_or(at.min(self.rows.len().saturating_sub(1)));
+        true
     }
 
     fn unfold(&mut self, key: &str, on: bool) {
@@ -580,6 +709,9 @@ impl Tree {
 
     /// `→`: unfold the selected row, or step to its first child when it is unfolded.
     pub fn right(&mut self, ws: &Workspace) {
+        if self.show_more(ws) {
+            return;
+        }
         let Some(r) = self.selected() else { return };
         if !r.expandable {
             return;
@@ -609,6 +741,9 @@ impl Tree {
 
     /// `Enter` / `Space`: fold or unfold.
     pub fn toggle(&mut self, ws: &Workspace) {
+        if self.show_more(ws) {
+            return;
+        }
         if let Some(r) = self.selected()
             && r.expandable
         {
@@ -640,69 +775,151 @@ impl Tree {
         }
     }
 
-    /// Unfold the rows leading to item `r` and select it, unfolding its project first. Does
-    /// nothing when the selected row already shows `r` (an item can appear under several
-    /// parents).
-    pub fn reveal(&mut self, ws: &Workspace, r: ItemRef) {
-        if self.selected().and_then(Row::item) == Some(r) || !self.shows(r) {
-            return;
-        }
+    /// Where item `r` is in the tree: each group from the top down (a parent row's key, or a
+    /// top level) with its row on the way, the item's row last. By trace along the first
+    /// upstream link at each step; `None` when that does not reach a root.
+    fn path(&self, ws: &Workspace, r: ItemRef) -> Option<Vec<(String, String)>> {
         let prefix = self.prefixes.get(r.project).cloned().unwrap_or_default();
+        let mut out = Vec::new();
         if !prefix.is_empty() {
-            self.unfold(prefix.trim_end_matches('/'), true);
+            out.push((TOP.to_string(), prefix.trim_end_matches('/').to_string()));
         }
-        let target = match self.mode {
+        let mut group;
+        match self.mode {
             TreeMode::Trace => {
-                // Walk up to a root along the first upstream link at each step.
                 let mut chain = vec![r];
                 let mut cur = r;
                 while !self.roots.contains(&cur) {
                     let next = project_neighbours(ws, cur, Direction::Up)
                         .into_iter()
                         .map(|e| e.item)
-                        .find(|u| !chain.contains(u) && self.shows(*u));
-                    match next {
-                        Some(u) => {
-                            chain.push(u);
-                            cur = u;
-                        }
-                        None => break,
-                    }
-                }
-                if !self.roots.contains(&cur) {
-                    // Not reachable from a root along first links: select it if it is shown.
-                    self.rebuild(ws);
-                    if let Some(p) = self.rows.iter().position(|x| x.item() == Some(r)) {
-                        self.sel = p;
-                    }
-                    return;
+                        .find(|u| !chain.contains(u) && self.shows(*u))?;
+                    chain.push(next);
+                    cur = next;
                 }
                 chain.reverse();
-                let mut key = format!("{prefix}t:");
-                for (k, &c) in chain.iter().enumerate() {
-                    key = format!("{key}/{}", node_id(ws, c));
-                    if k + 1 < chain.len() {
-                        self.unfold(&key, true);
-                    }
+                group = format!("{prefix}t:");
+                for c in chain {
+                    let key = format!("{group}/{}", node_id(ws, c));
+                    out.push((group, key.clone()));
+                    group = key;
                 }
-                key
             }
             TreeMode::Files => {
                 let file = ws.item_ref(r).file.clone();
+                group = format!("{prefix}d:");
                 let mut acc = String::new();
                 for part in file.split('/').collect::<Vec<_>>().split_last().unwrap().1 {
                     acc.push_str(part);
                     acc.push('/');
-                    self.unfold(&format!("{prefix}d:{acc}"), true);
+                    let key = format!("{prefix}d:{acc}");
+                    out.push((group, key.clone()));
+                    group = key;
                 }
-                self.unfold(&format!("{prefix}f:{file}"), true);
-                format!("{prefix}i:{file}#{}", node_id(ws, r))
+                let key = format!("{prefix}f:{file}");
+                out.push((group, key.clone()));
+                out.push((key, format!("{prefix}i:{file}#{}", node_id(ws, r))));
             }
+        }
+        Some(out)
+    }
+
+    /// The selected row's place, as [`Tree::path`] gives it, when it shows item `r`.
+    fn selected_path(&self, r: ItemRef) -> Option<Vec<(String, String)>> {
+        let row = self.selected().filter(|x| x.item() == Some(r))?;
+        // The rows above it, one per depth, from the top.
+        let mut rows = vec![row];
+        for x in self.rows[..self.sel].iter().rev() {
+            if x.depth < rows.last()?.depth {
+                rows.push(x);
+            }
+        }
+        rows.reverse();
+        let prefix = self.prefixes.get(r.project).cloned().unwrap_or_default();
+        let root = match self.mode {
+            TreeMode::Trace => format!("{prefix}t:"),
+            TreeMode::Files => format!("{prefix}d:"),
         };
+        let several = !prefix.is_empty();
+        let mut out = Vec::new();
+        for (k, x) in rows.iter().enumerate() {
+            let group = match (k, several) {
+                (0, true) => TOP.to_string(),
+                (0, false) | (1, true) => root.clone(),
+                _ => rows[k - 1].key.clone(),
+            };
+            out.push((group, x.key.clone()));
+        }
+        Some(out)
+    }
+
+    /// Unfold the rows leading to item `r` and select it, unfolding its project first and
+    /// showing whole a group "Fold all" left it out of. Does nothing when the selected row
+    /// already shows `r` (an item can appear under several parents).
+    pub fn reveal(&mut self, ws: &Workspace, r: ItemRef) {
+        if self.selected().and_then(Row::item) == Some(r) || !self.shows(r) {
+            return;
+        }
+        let Some(path) = self.path(ws, r) else {
+            // Not reachable from a root along first links: select it if it is shown, which
+            // a trim must not prevent.
+            self.trimmed.clear();
+            self.rebuild(ws);
+            if let Some(p) = self.rows.iter().position(|x| x.item() == Some(r)) {
+                self.sel = p;
+            }
+            return;
+        };
+        for (k, (group, row)) in path.iter().enumerate() {
+            if self.trimmed.get(group).is_some_and(|t| t != row) {
+                self.trimmed.remove(group);
+            }
+            if k + 1 < path.len() {
+                self.unfold(row, true);
+            }
+        }
+        self.select_key(ws, &path);
+    }
+
+    /// Rebuild and select the last row of `path`.
+    fn select_key(&mut self, ws: &Workspace, path: &[(String, String)]) {
         self.rebuild(ws);
-        if let Some(p) = self.rows.iter().position(|x| x.key == target) {
+        if let Some((_, target)) = path.last()
+            && let Some(p) = self.rows.iter().position(|x| x.key == *target)
+        {
             self.sel = p;
         }
+    }
+
+    /// "Unfold all": every row unfolded, until the user folds one.
+    pub fn unfold_all(&mut self, ws: &Workspace) {
+        self.fold = Fold::Open;
+        self.folded.clear();
+        self.trimmed.clear();
+        self.rebuild(ws);
+    }
+
+    /// "Fold all": every row folded but those leading to item `focus`, and there only the
+    /// row on the way shown, the others of each group behind a row "N more".
+    pub fn fold_all(&mut self, ws: &Workspace, focus: Option<ItemRef>) {
+        self.fold = Fold::Closed;
+        self.expanded.clear();
+        self.folded.clear();
+        self.trimmed.clear();
+        // Around the row of the focus selected (an item may be under several parents),
+        // else its first place.
+        let path = focus
+            .filter(|&r| self.shows(r))
+            .and_then(|r| self.selected_path(r).or_else(|| self.path(ws, r)))
+            .unwrap_or_default();
+        for (k, (group, row)) in path.iter().enumerate() {
+            self.trimmed.insert(group.clone(), row.clone());
+            if k + 1 < path.len() {
+                self.unfold(row, true);
+            }
+        }
+        self.sel = 0;
+        self.select_key(ws, &path);
     }
 }
 

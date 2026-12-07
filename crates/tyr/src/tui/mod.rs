@@ -4171,6 +4171,7 @@ mod tests {
                     super::tree::RowKind::Dir(d) => d.clone(),
                     super::tree::RowKind::File { path, .. } => path.clone(),
                     super::tree::RowKind::Project { name, .. } => format!("[{name}]"),
+                    super::tree::RowKind::More { n, .. } => format!("{n} more"),
                 };
                 format!("{}{}", "  ".repeat(r.depth), name)
             })
@@ -4256,6 +4257,80 @@ mod tests {
         // Walking with → in the lists moves the tree selection too.
         app.handle_key(key(KeyCode::Left));
         assert_eq!(app.tree.selected().unwrap().item(), app.focus);
+    }
+
+    /// <tyr-item id="5c0e2a7d-41b8-4f6e-9d3a-7e2b18c4f905" type="unittest">
+    /// "Fold all" (z M) folds the tree but the path to the focused item, with "N more" for
+    /// the rows left out, which Enter shows; a focus moved to a row so hidden shows its
+    /// group; "Unfold all" (z R) unfolds every row.
+    /// <tyr-link type="verifies" target="d72195a8-d16e-4ef7-bab2-9fb273c2708c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_folds_around_the_focus() {
+        let (_d, mut app) = example();
+        let find = |app: &mut App, k: &str| {
+            app.handle_key(key(KeyCode::Char('/')));
+            typed(app, k);
+            app.handle_key(key(KeyCode::Enter));
+        };
+        find(&mut app, "SW-BRK-2");
+        view(&mut app, 'M');
+        let labels = tree_labels(&app);
+        assert_eq!(
+            labels,
+            [
+                "[tyr/brake-example]",
+                "  SYS-BRK-2",
+                "    SW-BRK-2",
+                "    1 more",
+                "  2 more",
+                "1 more"
+            ]
+        );
+        assert_eq!(
+            focused_key_of(&app, app.tree.selected().unwrap().item().unwrap()),
+            "SW-BRK-2"
+        );
+        // The focus moved to a root left out: the top level shows whole again.
+        find(&mut app, "SYS-BRK-1");
+        let labels = tree_labels(&app);
+        assert!(labels.contains(&"  SYS-BRK-1".to_string()), "{labels:?}");
+        assert!(!labels.contains(&"  2 more".to_string()), "{labels:?}");
+        // Enter on "N more" shows the rows it stands for.
+        let more = app.tree.rows.iter().position(|r| r.key == "more:").unwrap();
+        app.pane = super::app::Pane::Tree;
+        app.tree.sel = more;
+        app.handle_key(key(KeyCode::Enter));
+        let labels = tree_labels(&app);
+        // The first row shown again is selected.
+        assert_eq!(
+            labels[app.tree.sel], "[tyr/brake-customer-reqs]",
+            "{labels:?}"
+        );
+        assert!(
+            !labels
+                .iter()
+                .any(|l| l.ends_with(" more") && !l.starts_with(' ')),
+            "{labels:?}"
+        );
+        // Unfold all: every row unfolded, the other project's too.
+        let before = app.tree.rows.len();
+        view(&mut app, 'R');
+        let labels = tree_labels(&app);
+        assert!(labels.len() > before, "{labels:?}");
+        assert!(!labels.iter().any(|l| l.ends_with(" more")), "{labels:?}");
+        assert!(
+            app.tree.rows.iter().all(|r| !r.expandable || r.expanded),
+            "{labels:?}"
+        );
+        // A filter after Fold all unfolds its matches.
+        view(&mut app, 'M');
+        app.apply_filter("type == \"sw_req\"").unwrap();
+        let labels = tree_labels(&app);
+        for k in ["SW-BRK-1", "SW-BRK-2"] {
+            assert!(labels.iter().any(|l| l.trim() == k), "{labels:?}");
+        }
+        assert!(!labels.iter().any(|l| l.ends_with(" more")), "{labels:?}");
     }
 
     /// <tyr-item id="3ed38030-5918-4a3a-a0c5-57a231d76201" type="unittest">

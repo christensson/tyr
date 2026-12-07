@@ -1378,6 +1378,18 @@ impl App {
                     "tree by files (else by trace)",
                     self.tree.mode == super::tree::TreeMode::Files,
                 ));
+                // Actions, as vim's z R and z M.
+                for (key, label) in [
+                    ('R', "unfold the whole tree"),
+                    ('M', "fold the tree around the focused item"),
+                ] {
+                    items.push(MenuItem {
+                        key,
+                        label: label.into(),
+                        blocked: None,
+                        on: None,
+                    });
+                }
             }
             Perspective::Check => {
                 items.push(setting(
@@ -1507,6 +1519,14 @@ impl App {
             'm' => {
                 self.tree.switch_mode(&self.ws, self.focus);
                 self.status = format!("tree by {}", self.tree.mode.label());
+            }
+            'R' => {
+                self.tree.unfold_all(&self.ws);
+                self.status = "the whole tree unfolded (z M folds it)".into();
+            }
+            'M' => {
+                self.tree.fold_all(&self.ws, self.focus);
+                self.status = "the tree folded around the focused item (z R unfolds it)".into();
             }
             'o' => self.toggle_obsolete(),
             'c' => self.toggle_coverage(),
@@ -3296,6 +3316,8 @@ impl App {
             Perspective::Browse => {
                 if row < self.tree.rows.len() {
                     self.tree.sel = row;
+                    // A row "N more" shows the rows it stands for.
+                    self.tree.show_more(&self.ws);
                     if let Some(i) = self.tree.selected().and_then(|r| r.item())
                         && self.focus != Some(i)
                     {
