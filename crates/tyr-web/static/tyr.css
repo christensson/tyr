@@ -584,7 +584,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .app, .main { max-width: 100vw; overflow-x: hidden; }
   .nav { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--border); }
   .inspector { max-height: none; }
-  .doc-grid, .split { grid-template-columns: 1fr; }
+  .doc-grid, .split { grid-template-columns: minmax(0, 1fr); }
   .outline, .splitter { display: none; }
   .closed > .rail { flex-direction: row; height: auto; min-height: 0; padding: 6px var(--s3); }
   .rail-label { writing-mode: horizontal-tb; }

@@ -233,7 +233,7 @@ Ctrl+F (or the palette's "Find in this item or document") shall open a find bar 
 
 ### Close the panes
 
-The web UI shall let the user close and open the tree, the item pane and the Document perspective's outline with `t`, `i` and `o`, a button in the pane's header and the palette; a closed pane shall be a narrow rail with its name that opens it. The choice shall be kept for the next visit in that browser, the tree's in Review apart from the other perspectives', Review starting with the tree closed. A window too narrow to give the perspective room shall close panes on its own, the item pane first, then the tree, then the outline, without keeping that, and open them again when it widens; a pane opened from its rail then opens as a drawer over the perspective, closed by Esc or a click outside it. A window narrower than 760 px (a phone) shall show the panes one above the other.
+The web UI shall let the user close and open the tree, the item pane and the Document perspective's outline with `t`, `i` and `o`, a button in the pane's header and the palette; a closed pane shall be a narrow rail with its name that opens it. The choice shall be kept for the next visit in that browser, the tree's in Review apart from the other perspectives', Review starting with the tree closed. A window too narrow to give the perspective room shall close panes on its own, the item pane first, then the tree, then the outline, without keeping that, and open them again when it widens; a pane opened from its rail then opens as a drawer over the perspective, closed by Esc or a click outside it. A window narrower than 760 px (a phone) shall show the panes one above the other, each no wider than the window.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-17</tyr-field>

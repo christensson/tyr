@@ -1897,6 +1897,23 @@ mod tests {
         assert!(matches!(all.last(), Some(Choice::Item(..))));
     }
 
+    /// <tyr-item id="7b62db94-b510-4cff-8dcf-d79dd33ded50" type="unittest">
+    /// Under 760 px the panes stack in one column that no row wider than the window (a
+    /// Log commit, say) can widen: the column is `minmax(0, 1fr)`, not `1fr`.
+    /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn stacked_panes_stay_inside_the_window() {
+        let css = include_str!("../static/tyr.css");
+        let narrow = css
+            .split("@media (max-width: 760px) {")
+            .skip(1)
+            .map(|b| b.split("\n}").next().unwrap_or(""))
+            .collect::<String>();
+        assert!(narrow.contains(".split { grid-template-columns: minmax(0, 1fr); }"));
+        assert!(!narrow.contains("grid-template-columns: 1fr;"));
+    }
+
     /// <tyr-item id="9c6f3712-af28-4f1c-bedd-32dd4034a190" type="unittest">
     /// The document's margin is a column the items share (a subgrid), as wide as its
     /// widest left value (the key) up to a limit, and what is in it is cut, not spilled.
