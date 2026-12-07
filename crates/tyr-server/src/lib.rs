@@ -612,12 +612,27 @@ const PLACEHOLDER: &str = concat!(
     "<p>The API and MCP endpoint work without it.</p></body></html>"
 );
 
+/// What the app's pages may load and do: its own files and the server's API only. No
+/// inline or foreign script runs, so text from a project that slipped through the
+/// app's escaping still cannot act; WebAssembly needs `wasm-unsafe-eval`; style
+/// attributes place the popups. No other site may frame the app, and links leave
+/// without telling where they came from.
+const CSP: &str = concat!(
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; ",
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; ",
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+);
+
 /// The browser app's files; any other path is the app itself, which routes it.
 async fn asset(req: Request<Body>) -> Response {
     let path = req.uri().path();
     if !has_web() {
         return (
-            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::CONTENT_SECURITY_POLICY, CSP),
+                (header::REFERRER_POLICY, "no-referrer"),
+            ],
             PLACEHOLDER,
         )
             .into_response();
@@ -641,6 +656,8 @@ async fn asset(req: Request<Body>) -> Response {
         (header::CACHE_CONTROL, "no-cache".to_string()),
         (header::ETAG, tag),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        (header::CONTENT_SECURITY_POLICY, CSP.to_string()),
+        (header::REFERRER_POLICY, "no-referrer".to_string()),
     ];
     if fresh {
         return (StatusCode::NOT_MODIFIED, headers).into_response();

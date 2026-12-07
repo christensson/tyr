@@ -324,6 +324,38 @@ async fn changes_become_events() {
     assert_eq!(projects.len(), 2, "{projects:?}");
 }
 
+/// <tyr-item id="f8887ad6-60b4-43eb-948d-6e07717c8cb5" type="unittest">
+/// Every page carries a Content-Security-Policy that runs no inline script and loads and
+/// connects only to the server itself, forbids framing, and sends no referrer; the
+/// app's page itself has no inline script.
+/// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn pages_carry_a_policy() {
+    let (_d, root) = example();
+    let (port, ..) = serve(&root).await;
+    let page = blocking(move || http(port, "GET", "/p/x/browse", &[], "")).await;
+    assert_eq!(page.status, 200, "{}", page.head);
+    let head = page.head.to_lowercase();
+    let csp = head
+        .lines()
+        .find_map(|l| l.strip_prefix("content-security-policy: "))
+        .unwrap_or_else(|| panic!("{head}"));
+    assert!(
+        csp.contains("script-src 'self' 'wasm-unsafe-eval';"),
+        "{csp}"
+    );
+    assert!(!csp.contains("script-src 'self' 'unsafe-inline'"), "{csp}");
+    assert!(csp.contains("connect-src 'self'"), "{csp}");
+    assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+    assert!(head.contains("referrer-policy: no-referrer"), "{head}");
+    let index = include_str!("../../tyr-web/static/index.html");
+    assert!(
+        !index.contains("<script>") && !index.contains("type=\"module\">"),
+        "{index}"
+    );
+}
+
 /// <tyr-item id="927e7e13-1c93-46e5-8af8-ff6fcab6d3df" type="unittest">
 /// The app's files are checked again on each use: they carry an ETag of their bytes and
 /// `no-cache`, and a request naming that ETag is answered 304 without the file.
