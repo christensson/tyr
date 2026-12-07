@@ -386,6 +386,20 @@ enum NavKind {
     File(String),
 }
 
+/// The height of a row of the tree in pixels (`.tree .row` in tyr.css), and the rows built
+/// beyond those in view on either side.
+const ROW_H: usize = 26;
+const OVERSCAN: usize = 30;
+
+/// The rows of `n` to build when the tree is scrolled to `top` and `height` pixels high:
+/// those in view and `OVERSCAN` on either side, a first and an end index.
+fn in_view(n: usize, top: usize, height: usize) -> (usize, usize) {
+    // Scrolled past the end (the filter left fewer rows): the last rows.
+    let first = (top / ROW_H).min(n.saturating_sub(1)).saturating_sub(OVERSCAN);
+    let last = (first + height.max(800) / ROW_H + 2 * OVERSCAN).min(n);
+    (first, last)
+}
+
 #[component]
 fn Navigator() -> impl IntoView {
     let s = store();
@@ -582,6 +596,36 @@ fn Navigator() -> impl IntoView {
             .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
     };
     let quick = move |q: &'static str| move |_| s.filter.set(q.to_string());
+    // The tree's scroll position and height, for the rows in view.
+    let tree: NodeRef<leptos::html::Div> = NodeRef::new();
+    let scroll = RwSignal::new((0usize, 0usize));
+    let measure = move || {
+        if let Some(t) = tree.get_untracked() {
+            scroll.set((
+                t.scroll_top().max(0) as usize,
+                t.client_height().max(0) as usize,
+            ));
+        }
+    };
+    let h = window_event_listener(leptos::ev::resize, move |_| measure());
+    std::mem::forget(h);
+    // A focused item outside the rows built (chosen by key or search) is scrolled to.
+    Effect::new(move |_| {
+        let Some(id) = focused() else { return };
+        let Some(t) = tree.get() else { return };
+        let pos = rows.with_untracked(|r| {
+            r.iter()
+                .position(|x| x.id == id && matches!(x.kind, NavKind::Item { .. }))
+        });
+        if let Some(pos) = pos {
+            let (y, h) = (pos * ROW_H, t.client_height().max(0) as usize);
+            let top = t.scroll_top().max(0) as usize;
+            if y < top || y + ROW_H > top + h {
+                t.set_scroll_top((y + ROW_H / 2).saturating_sub(h / 2) as i32);
+            }
+        }
+        measure();
+    });
     view! {
         <aside class="nav" aria-label="Items">
             <div class="nav-head">
@@ -608,11 +652,25 @@ fn Navigator() -> impl IntoView {
                 </div>
                 {move || query_error.get().map(|e| view! { <div class="filter-error">{e}</div> })}
             </div>
-            <div class="tree" role="tree">
+            <div class="tree" role="tree" node_ref=tree
+                on:scroll=move |ev| {
+                    if let Some(t) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+                        scroll.set((t.scroll_top().max(0) as usize, t.client_height().max(0) as usize));
+                    }
+                }>
                 {move || {
                     let f = focused();
                     let cur_file = s.route.with(|r| (r.persp == Persp::Document).then(|| r.file.clone()).flatten());
-                    rows.get().into_iter().map(|row| {
+                    // Only the rows in view (and some around them) are built: a project of
+                    // thousands of items would otherwise rebuild them all on every change.
+                    let (top, height) = scroll.get();
+                    let all = rows.get();
+                    let n = all.len();
+                    let (first, last) = in_view(n, top, height);
+                    let above = first * ROW_H;
+                    let below = (n - last) * ROW_H;
+                    let shown: Vec<(usize, NavRow)> = all.into_iter().enumerate().skip(first).take(last - first).collect();
+                    let body = shown.into_iter().map(|(pos, row)| {
                         let pad = format!("padding-left:{}px", 8 + row.depth * 14);
                         match row.kind {
                             NavKind::File(file) => {
@@ -621,7 +679,8 @@ fn Navigator() -> impl IntoView {
                                 let f2 = file.clone();
                                 let active = cur_file.as_deref() == Some(file.as_str());
                                 view! {
-                                    <div class="row file" class:focused=active role="treeitem" style=pad>
+                                    <div class="row file" class:focused=active role="treeitem" style=pad
+                                        aria-setsize=n.to_string() aria-posinset=(pos + 1).to_string()>
                                         <button class="twisty" aria-label="fold" on:click=move |_| closed.update(|c| { if !c.remove(&f1) { c.insert(f1.clone()); } })>{if open { "▾" } else { "▸" }}</button>
                                         <a href="#" on:click=move |ev| { ev.prevent_default(); let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(f2.clone()); s.go(r); }>{file}</a>
                                     </div>
@@ -635,6 +694,7 @@ fn Navigator() -> impl IntoView {
                                 let n2 = name.clone();
                                 view! {
                                     <div class="row" class:focused=is_focus class:dim=row.dim class:obsolete=r.obsolete role="treeitem" aria-selected=is_focus.to_string() style=pad
+                                        aria-setsize=n.to_string() aria-posinset=(pos + 1).to_string()
                                         on:click=move |_| s.focus(&n2)>
                                         {if has_children {
                                             let id = id.clone();
@@ -647,7 +707,12 @@ fn Navigator() -> impl IntoView {
                                 }.into_any()
                             }
                         }
-                    }).collect_view()
+                    }).collect_view();
+                    view! {
+                        <div aria-hidden="true" style=format!("height:{above}px")></div>
+                        {body}
+                        <div aria-hidden="true" style=format!("height:{below}px")></div>
+                    }
                 }}
                 {move || rows.with(Vec::is_empty).then(|| view! { <p class="muted pad">{move || if s.filter.with(|f| f.is_empty()) { "No items yet." } else { "Nothing matches the filter." }}</p> })}
             </div>
@@ -1102,5 +1167,26 @@ fn Toasts() -> impl IntoView {
                 <div class="toast" class:error=t.error>{t.text}</div>
             }).collect_view()}
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="ac04bc32-69a6-4adc-a721-f10135ec4f9c" type="unittest">
+    /// The tree builds only the rows in view and some on either side, never past the
+    /// ends: a few dozen of 6000 wherever it is scrolled.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_builds_the_rows_in_view() {
+        assert_eq!(in_view(6000, 0, 900), (0, 94));
+        let (first, last) = in_view(6000, 100 * ROW_H, 900);
+        assert_eq!(first, 100 - OVERSCAN);
+        assert!(last > 100 + 900 / ROW_H && last - first < 120);
+        assert_eq!(in_view(6000, 6000 * ROW_H, 900).1, 6000);
+        assert_eq!(in_view(10, 5000, 900), (0, 10));
+        assert_eq!(in_view(0, 0, 0), (0, 0));
     }
 }

@@ -568,6 +568,17 @@ each later milestone, check `git log` for new commits and re-sync this section.
 
 # Handoff: what the implementing session needs
 
+## Performance on a large project (measured 2026-12-07)
+
+6000 items in 100 Markdown files (1.8 MB), release build: `tyr info` loads it in 32 ms
+(scan 25 ms); over the server `list --full` takes 35 ms (2.3 MB), `check` 95 ms, `doc` of a
+file 2 ms. In Chrome the tree showed all 6000 rows 0.6–0.9 s after load, but every change
+(focus, a check result, a change on disk) built all rows again, a 1–1.3 s main-thread task
+each, so a change on disk showed after about 4 s. Now the tree builds only the rows in view
+(fixed row height, `in_view`), and the first connection of the event socket no longer loads
+everything a second time: a change on disk shows after 0.45 s, with one 0.2 s task. No
+per-file refresh cache is needed in the server.
+
 ## Next: M6 rest (M5 committed on `webui-m5`, 2026-12-07)
 
 `tui --mcp` and the TUI's request list, the model view and `edit_model` in the web, the

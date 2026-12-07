@@ -119,7 +119,10 @@ label.check { display: inline-flex; gap: 4px; align-items: center; color: var(--
 .row .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .row { min-width: 0; }
 .tree { overflow-x: hidden; }
-.row.file { font: 12px var(--mono); color: var(--muted); padding-top: 6px; }
+.row.file { font: 12px var(--mono); color: var(--muted); align-items: flex-end; padding-bottom: 3px; }
+/* Fixed: the tree builds only the rows in view and places them by this height (ROW_H). */
+.tree .row { height: 26px; box-sizing: border-box; align-items: center; padding-top: 0; padding-bottom: 0; }
+.tree .row.file { align-items: flex-end; padding-bottom: 3px; }
 .row.file a { color: var(--text); }
 .twisty { border: 0; background: none; width: 14px; padding: 0; color: var(--muted); flex: none; font-size: 11px; display: inline-block; }
 .mark { font-weight: 700; font-size: 12px; }
