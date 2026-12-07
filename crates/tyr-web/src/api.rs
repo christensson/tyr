@@ -63,12 +63,20 @@ pub async fn op(project: &str, name: &str, args: Value) -> Result<(Value, u64), 
         "/api/v1/projects/{}/ops/{name}",
         js_sys::encode_uri_component(project)
     );
+    let t0 = perf::now();
     let (status, text) = fetch("POST", &url, Some(args.to_string())).await?;
     if status == 401 {
         return Err(err("unauthorized", text));
     }
+    let t1 = perf::now();
     let a: OpAnswer = serde_json::from_str(&text)
         .map_err(|_| err("io", format!("unexpected answer ({status}): {text}")))?;
+    perf::log(&format!(
+        "{name}: {} kB, fetched in {:.0} ms, read in {:.0} ms",
+        text.len() / 1000,
+        t1 - t0,
+        perf::now() - t1
+    ));
     match (a.result, a.error) {
         (Some(r), None) => Ok((r, a.revision)),
         (_, Some(e)) => Err(ApiError {
@@ -76,6 +84,123 @@ pub async fn op(project: &str, name: &str, args: Value) -> Result<(Value, u64), 
             message: e.message,
         }),
         _ => Err(err("io", "empty answer")),
+    }
+}
+
+/// An answer whose result is read straight into `T`: no [`Value`] tree in between, which
+/// for the project's items is most of the time spent.
+#[derive(serde::Deserialize)]
+struct Answer<T> {
+    result: Option<T>,
+    error: Option<tyr_core::api::wire::ErrorBody>,
+    #[serde(default)]
+    revision: u64,
+}
+
+/// Run an operation, its result read as `T`; with the revision it was computed at.
+pub async fn op_as<T: serde::de::DeserializeOwned>(
+    project: &str,
+    name: &str,
+    args: Value,
+) -> Result<(T, u64), ApiError> {
+    let url = format!(
+        "/api/v1/projects/{}/ops/{name}",
+        js_sys::encode_uri_component(project)
+    );
+    let t0 = perf::now();
+    let (status, text) = fetch("POST", &url, Some(args.to_string())).await?;
+    if status == 401 {
+        return Err(err("unauthorized", text));
+    }
+    let t1 = perf::now();
+    let a: Answer<T> = serde_json::from_str(&text)
+        .map_err(|e| err("io", format!("unexpected answer ({status}): {e}")))?;
+    perf::log(&format!(
+        "{name}: {} kB, fetched in {:.0} ms, read in {:.0} ms",
+        text.len() / 1000,
+        t1 - t0,
+        perf::now() - t1
+    ));
+    match (a.result, a.error) {
+        (Some(r), None) => Ok((r, a.revision)),
+        (_, Some(e)) => Err(ApiError {
+            kind: e.kind,
+            message: e.message,
+        }),
+        _ => Err(err("io", "empty answer")),
+    }
+}
+
+/// Wait for two futures at once: both requests are on their way together.
+pub async fn join<A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> (A, B) {
+    let (mut a, mut b) = (std::pin::pin!(a), std::pin::pin!(b));
+    let (mut ra, mut rb) = (None, None);
+    std::future::poll_fn(move |cx| {
+        if ra.is_none()
+            && let std::task::Poll::Ready(v) = a.as_mut().poll(cx)
+        {
+            ra = Some(v);
+        }
+        if rb.is_none()
+            && let std::task::Poll::Ready(v) = b.as_mut().poll(cx)
+        {
+            rb = Some(v);
+        }
+        if ra.is_some() && rb.is_some() {
+            std::task::Poll::Ready((ra.take().unwrap(), rb.take().unwrap()))
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await
+}
+
+/// Timings in the console (`console.debug`), when the address has `?perf` or local
+/// storage `tyr-perf` is set: how long reading the project and building views take.
+pub mod perf {
+    thread_local! {
+        static ON: bool = web_sys::window().is_some_and(|w| {
+            w.location().search().unwrap_or_default().contains("perf")
+                || crate::state::saved("tyr-perf").is_some()
+        });
+    }
+
+    pub fn on() -> bool {
+        ON.with(|o| *o)
+    }
+
+    /// Milliseconds, for differences.
+    pub fn now() -> f64 {
+        js_sys::Date::now()
+    }
+
+    pub fn log(what: &str) {
+        if on() {
+            web_sys::console::debug_1(&format!("tyr perf: {what}").into());
+        }
+    }
+
+    /// Log how long since `t0` once the browser has drawn what was built meanwhile.
+    pub fn painted(what: &'static str, t0: f64) {
+        use wasm_bindgen::JsCast;
+        if !on() {
+            return;
+        }
+        let Some(w) = web_sys::window() else { return };
+        let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+            let later = wasm_bindgen::closure::Closure::once_into_js(move || since(what, t0));
+            if let Some(w) = web_sys::window() {
+                let _ = w.set_timeout_with_callback(later.unchecked_ref());
+            }
+        });
+        let _ = w.request_animation_frame(cb.unchecked_ref());
+    }
+
+    /// Log how long since `t0`.
+    pub fn since(what: &str, t0: f64) {
+        if on() {
+            log(&format!("{what} in {:.0} ms", now() - t0));
+        }
     }
 }
 

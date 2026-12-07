@@ -76,11 +76,7 @@ fn name_of(v: &Value) -> String {
 fn card(r: &Row, rel: Option<String>) -> AnyView {
     let s = store();
     let n = r.name();
-    let status = r
-        .fields
-        .get("status")
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    let status = r.status.clone();
     view! {
         <button class="card" on:click=move |_| s.focus(&n)>
             <div class="card-head">
@@ -180,7 +176,7 @@ fn browse() -> AnyView {
                     <div class="browse">
                         <article class="item-page">
                             <div class="item-meta"><span class="key">{row.name()}</span><span class="type">{row.ty.clone()}</span><span class="muted">"Editing the text as written"</span></div>
-                            {crate::edit::text_editor(&row, move || editing.set(None))}
+                            {crate::edit::text_editor_read(&row, move || editing.set(None))}
                         </article>
                     </div>
                 }.into_any();
@@ -193,7 +189,11 @@ fn browse() -> AnyView {
                     .filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone())))
                     .chain(idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone()))))
                     .collect();
-                let ext: Vec<(String, String)> = row.links.iter().filter(|l| idx.find(&l.target).is_none() && !idx.down_types.contains(&l.ty)).map(|l| (l.key.clone().unwrap_or_else(|| l.target[..8.min(l.target.len())].to_string()), l.ty.clone())).collect();
+                let ext: Vec<(String, String)> = row.links.iter().filter(|l| idx.find(&l.target).is_none() && !idx.down_types.contains(&l.ty)).map(|l| {
+                    // Named by project and short id until the item pane gives its key.
+                    let short = &l.target[..8.min(l.target.len())];
+                    (l.project.as_ref().map_or_else(|| short.to_string(), |p| format!("{p}:{short}")), l.ty.clone())
+                }).collect();
                 let down: Vec<(Row, String)> = idx.rows.iter().filter_map(|r| r.links.iter().find(|l| l.target == row.id && !idx.down_types.contains(&l.ty)).map(|l| (r.clone(), l.ty.clone())))
                     .chain(row.links.iter().filter(|l| idx.down_types.contains(&l.ty)).filter_map(|l| idx.find(&l.target).map(|r| (r.clone(), l.ty.clone()))))
                     .collect();
@@ -294,24 +294,29 @@ fn browse() -> AnyView {
 }
 
 /// An item as Browse shows it, and Review's card: its key, type, status and fields, its
-/// title and its text.
+/// title and its text. The fields and the text come once read ([`Store::detail`]).
 fn item_body(row: &Row) -> AnyView {
-    let html = markdown(&row.data, true);
-    let fields: Vec<(String, Value)> = row
-        .fields
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    let s = store();
+    let id = row.id.clone();
+    let detail = Memo::new(move |_| s.detail(&id));
     view! {
         <div class="item-meta">
             <span class="key">{row.name()}</span>
             <span class="type">{row.ty.clone()}</span>
-            {row.fields.get("status").and_then(Value::as_str).map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st.to_string()}</span> } })}
+            {row.status.clone().map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st}</span> } })}
             {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
-            {fields.into_iter().filter(|(k, v)| k != "key" && !(k == "status" && v.is_string())).map(|(k, v)| view! { <span class="field"><span class="muted">{k}</span>{crate::edit::field_view(&v)}</span> }).collect_view()}
+            {move || detail.with(|d| d.as_ref().map(|d| {
+                (d.fields.iter())
+                    .filter(|(k, v)| *k != "key" && !(*k == "status" && v.is_string()))
+                    .map(|(k, v)| view! { <span class="field"><span class="muted">{k.clone()}</span>{crate::edit::field_view(v)}</span> })
+                    .collect_view()
+            }))}
         </div>
         <h1 class="item-title">{row.title()}</h1>
-        <div class="md" on:click=follow_refs inner_html=html></div>
+        {move || match detail.with(|d| d.as_ref().map(|d| markdown(&d.data, true))) {
+            Some(html) => view! { <div class="md" on:click=follow_refs inner_html=html></div> }.into_any(),
+            None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+        }}
     }
     .into_any()
 }
@@ -373,16 +378,23 @@ fn document() -> AnyView {
         draft: RwSignal::new(String::new()),
         item: RwSignal::new(None),
     };
+    // The document shown: another item focused in it reads nothing again and keeps an
+    // editor open.
+    let place = Memo::new(move |_| s.route.with(|r| (r.project.clone(), r.file.clone())));
+    // Raised when a change concerns the document (its file, or items it lists): read
+    // again then, not on every change of the project.
+    let version = Memo::new(move |_| {
+        let (p, f) = place.get();
+        let key = crate::state::doc_key(&p, f.as_deref().unwrap_or(""));
+        s.doc_versions.with(|v| v.get(&key).copied().unwrap_or(0))
+    });
     // While the user edits prose or builds a reference, the document is not read again:
     // a redraw would take the editor away. Changes made meanwhile show when they finish;
     // a save based on stale text is refused (`expected`).
     let shown_rev = Memo::new(move |prev: Option<&u64>| match prev {
         Some(p) if ed.busy() => *p,
-        _ => s.rev.get(),
+        _ => version.get(),
     });
-    // The document shown: another item focused in it reads nothing again and keeps an
-    // editor open.
-    let place = Memo::new(move |_| s.route.with(|r| (r.project.clone(), r.file.clone())));
     // Another document, or another project: nothing stays open.
     Effect::new(move |_| {
         place.track();
@@ -390,14 +402,29 @@ fn document() -> AnyView {
         ed.item.set(None);
         ed.referring.set(false);
     });
+    // A document shown before and not changed since is not read again.
     let doc = LocalResource::new(move || {
         let (p, file) = place.get();
-        let _ = shown_rev.get();
+        let asked = shown_rev.get();
         async move {
-            match file {
-                Some(f) => Some(api::read(&p, "doc", json!({"file": f, "item_text": true})).await),
-                None => None,
+            let f = file?;
+            if let Some(v) = s.doc_cached(&p, &f) {
+                return Some(Ok(v));
             }
+            let r = api::op(&p, "doc", json!({"file": f, "item_text": true})).await;
+            // Kept unless a change came meanwhile (it is read again for that). One the
+            // read missed, followed before its answer came, is read again too.
+            if let Ok((v, rev)) = &r
+                && version.get_untracked() == asked
+            {
+                if *rev >= s.rev.get_untracked() {
+                    s.doc_keep(&p, &f, v.clone(), *rev);
+                } else {
+                    s.doc_versions
+                        .update(|d| *d.entry(crate::state::doc_key(&p, &f)).or_default() += 1);
+                }
+            }
+            Some(r.map(|(v, _)| v))
         }
     });
     // Scroll to the focused item when the document or the focus changes.
@@ -423,7 +450,12 @@ fn document() -> AnyView {
                     }.into_any()
                 }
                 Some(Some(Err(e))) => view! { <p class="pad error-text">{e.message}</p> }.into_any(),
-                Some(Some(Ok(v))) => doc_body(v, items_only, ed, shown_rev),
+                Some(Some(Ok(v))) => {
+                    let t0 = api::perf::now();
+                    let body = doc_body(v, items_only, ed, version, shown_rev);
+                    api::perf::painted("document built and drawn", t0);
+                    body
+                }
             }}
         </div>
     }
@@ -538,7 +570,13 @@ impl DocEdit {
     }
 }
 
-fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u64>) -> AnyView {
+fn doc_body(
+    v: Value,
+    items_only: RwSignal<bool>,
+    ed: DocEdit,
+    version: Memo<u64>,
+    shown_rev: Memo<u64>,
+) -> AnyView {
     let s = store();
     let file = v["file"].as_str().unwrap_or("").to_string();
     let parts = v["parts"].as_array().cloned().unwrap_or_default();
@@ -579,7 +617,7 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
             <div class="doc-bar">
                 <span class="path" title=file.clone()>{icon(Icon::File)}<bdi>{file.clone()}</bdi></span>
                 <label class="check"><input type="checkbox" prop:checked=move || items_only.get() on:change=move |ev| items_only.set(event_target_checked(&ev))/>"Items only"</label>
-                {move || (ed.busy() && s.rev.get() != shown_rev.get()).then(|| view! {
+                {move || (ed.busy() && version.get() != shown_rev.get()).then(|| view! {
                     <span class="notice" role="status">"Changed meanwhile: shown when you finish"</span>
                 })}
                 {(editable).then(|| view! {
@@ -674,7 +712,7 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                             {
                                 return view! {
                                     <div class="doc-item-body editing">
-                                        {crate::edit::text_editor(&r, move || item_edit.set(None))}
+                                        {crate::edit::text_editor_read(&r, move || item_edit.set(None))}
                                     </div>
                                 }.into_any();
                             }
@@ -989,11 +1027,8 @@ fn focused_id() -> Option<String> {
 
 fn review() -> AnyView {
     let s = store();
-    let list = LocalResource::new(move || {
-        let p = s.route.with(|r| r.project.clone());
-        let _ = s.rev.get();
-        async move { api::read(&p, "review", json!({"list": true})).await }
-    });
+    // Read with the project, also for the count in the top bar: not again here.
+    let list = s.review;
     let chosen = RwSignal::new(None::<Value>);
     // A link an agent pointed at: chosen once the list is read.
     Effect::new(move |_| {

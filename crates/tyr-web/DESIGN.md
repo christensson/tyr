@@ -147,6 +147,14 @@ marked), framed blocks for `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty 
   over the view's top right (`find.rs`); matches are painted with the CSS Custom
   Highlight API (`::highlight(tyr-find)` in `--warn-soft`, the current one in the accent),
   so the editors and views are untouched, and what the view hides is not searched.
+- **Read little, read again what changed.** The index (`state.rs`) holds what the tree,
+  lists and cards show, read with `list --select` (`INDEX_COLUMNS`); an item's text and
+  fields come with `show` when it is shown (`Store::detail`, kept by hash; the item pane's
+  answer fills it). A `changed` event that follows the index's revision reads again only
+  the files it names (`Index::apply`); a missed revision reads the whole project. Reads
+  queue, never overlap. A document read is kept (eight) and read again only when a change
+  concerns it (`concerns`). The tree's children and roots are computed once per index:
+  nothing walks every item per item. `?perf` (or local storage `tyr-perf`) logs timings.
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too.
 
 Text colours keep 4.5:1 against the backgrounds they are shown on, in both themes; the test

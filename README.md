@@ -1176,7 +1176,10 @@ requests to look at something wait under `!`, and `P` shows the address and the 
 one-time address it prints (`--no-open` only prints it). It shows the project as the
 [Terminal UI](#terminal-ui) does, with the same perspectives, words and checks, and changes
 made by an assistant, the command line or an editor appear as they happen, marked with who
-made them. A second `tyr webui` for the same project opens the running server.
+made them. The browser reads only what its tree and lists show, an item's text when it is
+shown, and after a change only the files it touched, so a large project opens at once;
+`?perf` in the address logs timings to the browser console. A second `tyr webui` for the
+same project opens the running server.
 
 | Key | Does |
 |---|---|

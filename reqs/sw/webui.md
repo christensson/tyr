@@ -353,3 +353,31 @@ The web UI's Document perspective shall show each item as the TUI's does, by the
 <tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="8633f4ef-283a-49ea-aa8e-af513237c834" type="sw-req" status="implemented">
+```
+
+### Read the project small, follow changes by what they touched
+
+The web UI shall read the project's items for its index with `list --select`, only what its tree, lists and cards show (id, key, type, title, file, lines, obsolete, hash, the links as `type ID`, and the status where the model has one), and an item's text and fields with `show` when it is shown, kept by the item's hash. On a `changed` event that follows the revision it holds, it shall read again only the items of the files the event names, drop the removed ones and read the list of documents; when a revision was missed (a reconnection), or such a read fails, it shall read the whole project. Reads shall not overlap: changes that come during a read are read together after it. On start it shall read the project once, the views at the revision the server's hello gave.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-26</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="3e4e7733-905e-47d0-85b7-97109207041d" type="sw-req" status="implemented">
+```
+
+### A document read once
+
+The web UI shall keep the documents it read lately (eight) and show one again, after another perspective or document, without reading it again. It shall read a document again only when a change concerns it: the change names its file (also for the document's own fields, id or layout), or the document lists or tabulates items and the change touched items; and, while prose is edited or a reference is built, only when that ends.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-27</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```

@@ -164,13 +164,17 @@ pub fn route_chip(name: String, title: String, to: crate::state::Route) -> AnyVi
 pub fn App() -> impl IntoView {
     let s = store();
     Effect::new(move |_| s.apply_theme());
-    // Load again when the project changes.
-    Effect::new(move |prev: Option<String>| {
-        let p = s.route.with(|r| r.project.clone());
-        if prev.as_ref() != Some(&p) && s.hello.with(Option::is_some) {
+    // Load when the server has said hello, and again when the project changes; once
+    // when both come together at start.
+    Effect::new(move |prev: Option<(String, bool)>| {
+        let now = (
+            s.route.with(|r| r.project.clone()),
+            s.hello.with(Option::is_some),
+        );
+        if now.1 && prev.as_ref() != Some(&now) {
             s.reload();
         }
-        p
+        now
     });
     keys();
     crate::panes::close_stale_drawer();
@@ -948,7 +952,10 @@ fn Inspector() -> impl IntoView {
     // such, so that Browse stops waiting for it.
     Effect::new(move |_| {
         let v = match shown.get() {
-            Some(Some(Ok(v))) => Some(v),
+            Some(Some(Ok(v))) => {
+                s.remember(&v);
+                Some(v)
+            }
             Some(Some(Err(e))) => s.route.with_untracked(|r| r.item.clone()).map(|i| {
                 let id = s
                     .index
@@ -1797,12 +1804,7 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn search_finds_documents_by_path() {
-        let row = |id: &str, key: &str, file: &str| -> Row {
-            serde_json::from_value(serde_json::json!({
-                "id": id, "key": key, "type": "req", "title": "Some title", "file": file, "line": 1
-            }))
-            .unwrap()
-        };
+        let row = |id: &str, key: &str, file: &str| Row::test(id, key, file, 1, &[]);
         let idx = Index::new(
             vec![
                 row("a1", "REQ-1", "reqs/area/0001-Requirements_Example_Area.md"),

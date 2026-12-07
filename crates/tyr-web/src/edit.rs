@@ -64,7 +64,7 @@ pub fn write(
             Ok(v) => {
                 let (t, warn) = told(name, v, done);
                 s.toast(t, warn);
-                s.reload();
+                s.written();
             }
             Err(e) => s.toast(e.message.clone(), true),
         }
@@ -563,24 +563,52 @@ pub fn drop_draft(project: &str, id: &str) {
     }
 }
 
+/// [`text_editor`] once the item's text is read (at once when it has been): built once,
+/// with "Loading…" until then.
+pub fn text_editor_read(row: &Row, close: impl Fn() + Copy + Send + Sync + 'static) -> AnyView {
+    let s = store();
+    let row = row.clone();
+    let id = row.id.clone();
+    // The text it starts from, kept once read: the editor is not built again.
+    let start = Memo::new(
+        move |prev: Option<&Option<crate::state::Detail>>| match prev {
+            Some(Some(d)) => Some(d.clone()),
+            _ => s.detail(&id),
+        },
+    );
+    let ready = Memo::new(move |_| start.with(Option::is_some));
+    (move || match ready.get() {
+        true => start
+            .get_untracked()
+            .map(|d| text_editor(&row, d, close))
+            .unwrap_or_else(|| ().into_any()),
+        false => view! { <p class="muted">"Loading…"</p> }.into_any(),
+    })
+    .into_any()
+}
+
 /// The plain-mode text editor of an item: its text as written (the data view: without
 /// comment markers), saved with `tyr set --text` and the hash it started from. When the
 /// item changes meanwhile, a banner offers to compare, keep mine or use theirs.
-pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
+pub fn text_editor(
+    row: &Row,
+    start: crate::state::Detail,
+    close: impl Fn() + Copy + 'static,
+) -> AnyView {
     let s = store();
     let project = s.project();
     let id = row.id.clone();
     let name = row.name();
     let (base, text, restored) = match load_draft(&project, &id) {
-        Some((b, t)) if t != row.data => (b, t, true),
-        _ => (row.hash.clone(), row.data.clone(), false),
+        Some((b, t)) if t != start.data => (b, t, true),
+        _ => (start.hash.clone(), start.data.clone(), false),
     };
     // The rich editor unless the user chose Markdown; text with CR is edited as written.
     let rich =
         RwSignal::new(saved("tyr-editor").as_deref() != Some("plain") && !text.contains('\r'));
     let referring = RwSignal::new(None::<crate::build::Kind>);
     // Where the draft started, for the three-way compare (unknown for a restored draft).
-    let started = RwSignal::new((!restored).then(|| row.data.clone()));
+    let started = RwSignal::new((!restored).then(|| start.data.clone()));
     let file = row.file.clone();
     let orig = RwSignal::new(text.clone());
     let base = RwSignal::new(base);
@@ -588,11 +616,16 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
     let compare = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let saved_err = RwSignal::new(None::<String>);
-    let i1 = id.clone();
-    // Theirs: the item as it is now, when it differs from where the draft started.
+    let (i0, i1) = (id.clone(), id.clone());
+    // Whether the item is still there, by its hash in the index.
+    let now = Memo::new(move |_| {
+        let i = i0.clone();
+        s.index.with(|x| x.find(&i).map(|r| r.hash.clone()))
+    });
+    // Theirs: the item's text as it is now, once read.
     let theirs = Memo::new(move |_| {
-        let i = i1.clone();
-        s.index.with(|x| x.find(&i).cloned())
+        now.get()?;
+        s.detail(&i1)
     });
     // Not edited yet: follow the item as it changes.
     Effect::new(move |_| {
@@ -614,9 +647,9 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
             store_draft(&p4, &i4, &b, &text.get_untracked());
         }
     });
-    let conflict = move || match theirs.get() {
-        None => Some(None),
-        Some(r) if r.hash != base.get() => Some(Some(r)),
+    let conflict = move || match (now.get(), theirs.get()) {
+        (None, _) => Some(None),
+        (_, Some(r)) if r.hash != base.get() => Some(Some(r)),
         _ => None,
     };
     let (p2, i2) = (project.clone(), id.clone());
@@ -658,6 +691,7 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
     let do_save = StoredValue::new_local(do_save);
     let pid = StoredValue::new((project.clone(), id.clone()));
     let n3 = StoredValue::new(name.clone());
+    let n4 = StoredValue::new(name.clone());
     let n2 = name.clone();
     view! {
         <div class="text-editor">
@@ -673,7 +707,7 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
                     let (r2, r3) = (r.clone(), r.clone());
                     view! {
                         <div class="banner">
-                            <strong>{format!("{} changed outside this window.", r.name())}</strong>
+                            <strong>{format!("{} changed outside this window.", n4.get_value())}</strong>
                             " Compare your text with theirs, then keep one."
                             <div class="form-actions">
                                 <button on:click=move |_| compare.update(|c| *c = !*c)>{move || if compare.get() { "Hide compare" } else { "Compare" }}</button>

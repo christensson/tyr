@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::state::{Index, Row, natural};
+use crate::state::{Index, Row};
 
 /// The tree's top level, as a group: the roots, or the files.
 pub const TOP: &str = "";
@@ -137,7 +137,7 @@ pub fn groups(idx: &Index, files: bool) -> Vec<String> {
         return idx.files();
     }
     let ch = idx.children();
-    (idx.rows.iter().zip(&ch))
+    (idx.rows.iter().zip(ch))
         .filter(|(_, c)| !c.is_empty())
         .map(|(r, _)| r.id.clone())
         .collect()
@@ -145,11 +145,12 @@ pub fn groups(idx: &Index, files: bool) -> Vec<String> {
 
 /// The trace tree's roots: items with nothing above them, in natural order of their names.
 fn roots(idx: &Index) -> Vec<usize> {
-    let mut roots: Vec<usize> = (0..idx.rows.len())
-        .filter(|&i| idx.up(&idx.rows[i]).is_empty())
+    let mut roots: Vec<(crate::state::NaturalKey, usize)> = (0..idx.rows.len())
+        .filter(|&i| idx.is_root(i))
+        .map(|i| (crate::state::natural_key(&idx.rows[i].name()), i))
         .collect();
-    roots.sort_by(|a, b| natural(&idx.rows[*a].name(), &idx.rows[*b].name()));
-    roots
+    roots.sort();
+    roots.into_iter().map(|(_, i)| i).collect()
 }
 
 /// Where item `id` is in a layout: each group from the top down with its row that leads
@@ -182,7 +183,7 @@ pub fn path_to(idx: &Index, files: bool, id: &str) -> Vec<(String, String)> {
     }
     let mut stack = Vec::new();
     for r in roots(idx) {
-        if find(r, target, &ch, &mut stack) {
+        if find(r, target, ch, &mut stack) {
             let ids: Vec<String> = stack.iter().map(|&i| idx.rows[i].id.clone()).collect();
             let groups = std::iter::once(TOP.to_string()).chain(ids.iter().cloned());
             return groups.zip(ids.iter().cloned()).collect();
@@ -323,7 +324,7 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
     let roots = roots(idx);
     let mut stack = Vec::new();
     for &r in &roots {
-        walk(r, idx, &children, &m, &mut keep, &mut stack);
+        walk(r, idx, children, &m, &mut keep, &mut stack);
     }
     struct Walk<'a> {
         idx: &'a Index,
@@ -360,7 +361,7 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
     }
     let w = Walk {
         idx,
-        ch: &children,
+        ch: children,
         keep: &keep,
         m: &m,
         folds,
@@ -387,11 +388,10 @@ mod tests {
     /// the STK and SYS items, b.md the SW items.
     fn index() -> Index {
         let row = |id: &str, file: &str, line: usize, up: Option<&str>| -> Row {
-            serde_json::from_value(serde_json::json!({
-                "id": id, "key": id, "type": "req", "title": "t", "file": file, "line": line,
-                "links": up.map(|t| vec![serde_json::json!({"type": "refines", "target": t})]).unwrap_or_default(),
-            }))
-            .unwrap()
+            let links: Vec<(&str, &str)> = up.map(|t| ("refines", t)).into_iter().collect();
+            let mut r = Row::test(id, id, file, line, &links);
+            r.title = Some("t".into());
+            r
         };
         Index::new(
             vec![

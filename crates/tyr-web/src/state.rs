@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tyr_core::api::delta::Delta;
 use tyr_core::api::point::{Answer, Place, PointRequest};
 use tyr_core::api::wire::{CheckCounts, Event, Hello, Source};
 
@@ -298,39 +299,166 @@ pub fn encode(s: &str) -> String {
     o
 }
 
-/// An item as `list --full` gives it.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+/// An item as the index keeps it: what the tree, the lists and the cards show, read with
+/// `list --select` ([`INDEX_COLUMNS`]). Its text and fields come with `show`, when an item
+/// is shown ([`Store::detail`]).
+#[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub id: String,
-    #[serde(default)]
     pub key: Option<String>,
-    #[serde(rename = "type")]
     pub ty: String,
-    #[serde(default)]
     pub title: Option<String>,
     pub file: String,
     pub line: usize,
-    #[serde(default)]
     pub end_line: Option<usize>,
-    #[serde(default)]
-    pub fields: serde_json::Map<String, Value>,
-    #[serde(default)]
-    pub data: String,
-    #[serde(default)]
+    /// The `status` field, where the model has one.
+    pub status: Option<String>,
     pub links: Vec<RowLink>,
-    #[serde(default)]
     pub hash: String,
-    #[serde(default)]
     pub obsolete: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+/// An outgoing link: its type and its target's id (`project` set for another project's).
+#[derive(Debug, Clone, PartialEq)]
 pub struct RowLink {
-    #[serde(rename = "type")]
     pub ty: String,
     pub target: String,
+    pub project: Option<String>,
+}
+
+/// What the index reads of each item, in this order; `status` too where the model has it.
+pub const INDEX_COLUMNS: [&str; 10] = [
+    "id", "key", "type", "title", "file", "line", "end_line", "obsolete", "hash", "link_ids",
+];
+
+/// The `select` the index is read with: [`INDEX_COLUMNS`], and `status` when a type of
+/// the model has that field (`select` refuses a field the model lacks).
+pub fn index_select(model: &Value) -> Vec<String> {
+    let mut c: Vec<String> = INDEX_COLUMNS.iter().map(|c| c.to_string()).collect();
+    let has_status = (model["items"].as_array().into_iter().flatten())
+        .flat_map(|t| t["fields"].as_array().into_iter().flatten())
+        .any(|f| f["name"] == "status");
+    if has_status {
+        c.push("status".into());
+    }
+    c
+}
+
+/// `list --select` as the index reads it.
+#[derive(Debug, Default, Deserialize)]
+pub struct Selected {
     #[serde(default)]
-    pub key: Option<String>,
+    pub columns: Vec<String>,
+    #[serde(default)]
+    pub rows: Vec<Vec<Value>>,
+}
+
+impl Selected {
+    /// The rows as items. `key` is the key, else the short id (no key then).
+    pub fn into_rows(self) -> Vec<Row> {
+        let at = |name: &str| self.columns.iter().position(|c| c == name);
+        let cols: Vec<Option<usize>> = (INDEX_COLUMNS.iter())
+            .chain(&["status"])
+            .map(|c| at(c))
+            .collect();
+        let text = |r: &[Value], c: usize| -> Option<String> {
+            cols[c]
+                .and_then(|i| r.get(i))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        };
+        let num = |r: &[Value], c: usize| -> Option<usize> {
+            cols[c]
+                .and_then(|i| r.get(i))
+                .and_then(Value::as_u64)
+                .map(|n| n as usize)
+        };
+        (self.rows.iter())
+            .map(|r| {
+                let id = text(r, 0).unwrap_or_default();
+                let key = text(r, 1).filter(|k| !(id.starts_with(k.as_str()) && k.len() >= 8));
+                let links = (cols[9].and_then(|i| r.get(i)).and_then(Value::as_array))
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|l| {
+                        let (ty, to) = l.as_str()?.split_once(' ')?;
+                        let (project, target) = match to.rsplit_once(':') {
+                            Some((p, t)) => (Some(p.to_string()), t.to_string()),
+                            None => (None, to.to_string()),
+                        };
+                        Some(RowLink {
+                            ty: ty.to_string(),
+                            target,
+                            project,
+                        })
+                    })
+                    .collect();
+                Row {
+                    key,
+                    ty: text(r, 2).unwrap_or_default(),
+                    title: text(r, 3).filter(|t| !t.is_empty()),
+                    file: text(r, 4).unwrap_or_default(),
+                    line: num(r, 5).unwrap_or(0),
+                    end_line: num(r, 6),
+                    obsolete: (cols[7].and_then(|i| r.get(i)))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    hash: text(r, 8).unwrap_or_default(),
+                    links,
+                    status: text(r, 10),
+                    id,
+                }
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+impl Row {
+    /// An item for tests: in `file` at `line`, with outgoing links `(type, target id)`.
+    pub fn test(id: &str, key: &str, file: &str, line: usize, links: &[(&str, &str)]) -> Row {
+        Row {
+            id: id.into(),
+            key: Some(key.into()),
+            ty: "req".into(),
+            title: Some("Some title".into()),
+            file: file.into(),
+            line,
+            end_line: None,
+            status: None,
+            links: (links.iter())
+                .map(|(t, to)| RowLink {
+                    ty: t.to_string(),
+                    target: to.to_string(),
+                    project: None,
+                })
+                .collect(),
+            hash: String::new(),
+            obsolete: false,
+        }
+    }
+}
+
+/// An item's text and fields at a hash, as `show` gave them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Detail {
+    pub hash: String,
+    pub data: String,
+    pub fields: serde_json::Map<String, Value>,
+}
+
+impl Detail {
+    /// The item's id and detail from a `show` answer.
+    pub fn of_show(v: &Value) -> Option<(String, Detail)> {
+        Some((
+            v["id"].as_str()?.to_string(),
+            Detail {
+                hash: v["hash"].as_str()?.to_string(),
+                data: v["data"].as_str().unwrap_or("").to_string(),
+                fields: v["fields"].as_object().cloned().unwrap_or_default(),
+            },
+        ))
+    }
 }
 
 impl Row {
@@ -418,10 +546,16 @@ pub struct Index {
     pub revision: u64,
     /// Every document's path, sorted: also those without items (`doc`).
     pub docs: Vec<String>,
+    /// Each item's downstream items, in natural order of their names ([`Index::children`]).
+    kids: Vec<Vec<usize>>,
+    /// Whether an item has an item above it.
+    has_up: Vec<bool>,
 }
 
 impl Index {
-    pub fn new(rows: Vec<Row>, down_types: HashSet<String>, revision: u64) -> Index {
+    pub fn new(mut rows: Vec<Row>, down_types: HashSet<String>, revision: u64) -> Index {
+        // In file order, as a refresh of some files leaves them too.
+        rows.sort_by(|a, b| (a.file.as_str(), a.line).cmp(&(b.file.as_str(), b.line)));
         let mut by_id = HashMap::new();
         let mut by_key = HashMap::new();
         for (i, r) in rows.iter().enumerate() {
@@ -430,14 +564,45 @@ impl Index {
                 by_key.insert(k.clone(), i);
             }
         }
-        Index {
+        let mut idx = Index {
             rows,
             by_id,
             by_key,
             down_types,
             revision,
             docs: Vec::new(),
+            kids: Vec::new(),
+            has_up: Vec::new(),
+        };
+        idx.kids = idx.compute_children();
+        idx.has_up = vec![false; idx.rows.len()];
+        for c in idx.kids.iter().flatten() {
+            idx.has_up[*c] = true;
         }
+        idx
+    }
+
+    /// The index after a change: the items `removed` and every item of `files` left out,
+    /// `rows` (the items of those files now) put in.
+    pub fn apply(
+        &self,
+        removed: &[String],
+        files: &[String],
+        rows: Vec<Row>,
+        revision: u64,
+    ) -> Index {
+        let removed: HashSet<&str> = removed.iter().map(String::as_str).collect();
+        let files: HashSet<&str> = files.iter().map(String::as_str).collect();
+        let kept = (self.rows.iter())
+            .filter(|r| !removed.contains(r.id.as_str()) && !files.contains(r.file.as_str()))
+            .cloned();
+        let mut idx = Index::new(
+            kept.chain(rows).collect(),
+            self.down_types.clone(),
+            revision,
+        );
+        idx.docs = self.docs.clone();
+        idx
     }
 
     /// Every document's path, sorted: the documents read with the index, and the files
@@ -466,6 +631,7 @@ impl Index {
     }
 
     /// The items one link above (upstream) `row`.
+    #[cfg(test)]
     pub fn up(&self, row: &Row) -> Vec<usize> {
         let mut v: Vec<usize> = row
             .links
@@ -486,7 +652,16 @@ impl Index {
     }
 
     /// Each item's downstream items, by index.
-    pub fn children(&self) -> Vec<Vec<usize>> {
+    pub fn children(&self) -> &[Vec<usize>] {
+        &self.kids
+    }
+
+    /// Whether item `i` has nothing above it: a root of the trace tree.
+    pub fn is_root(&self, i: usize) -> bool {
+        !self.has_up.get(i).copied().unwrap_or(false)
+    }
+
+    fn compute_children(&self) -> Vec<Vec<usize>> {
         let mut ch = vec![Vec::new(); self.rows.len()];
         for (i, r) in self.rows.iter().enumerate() {
             for l in &r.links {
@@ -500,16 +675,20 @@ impl Index {
                 }
             }
         }
+        let names: Vec<NaturalKey> = self.rows.iter().map(|r| natural_key(&r.name())).collect();
         for c in &mut ch {
-            c.sort_by(|a, b| natural(&self.rows[*a].name(), &self.rows[*b].name()));
+            c.sort_by(|a, b| names[*a].cmp(&names[*b]));
             c.dedup();
         }
         ch
     }
 }
 
-/// Compare names with numbers in order: SW-2 before SW-10.
-pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+/// A name as [`natural`] compares it.
+pub type NaturalKey = Vec<(String, u64)>;
+
+/// The key [`natural`] compares names by: computed once, for sorting many.
+pub fn natural_key(s: &str) -> NaturalKey {
     fn parts(s: &str) -> Vec<(String, u64)> {
         let mut out = Vec::new();
         let mut text = String::new();
@@ -528,7 +707,12 @@ pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
         out.push((text, num.parse().unwrap_or(0)));
         out
     }
-    parts(a).cmp(&parts(b))
+    parts(s)
+}
+
+/// Compare names with numbers in order: SW-2 before SW-10.
+pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    natural_key(a).cmp(&natural_key(b))
 }
 
 #[derive(Clone, Copy)]
@@ -573,6 +757,23 @@ pub struct Store {
     pub find: crate::find::FindState,
     /// The panes beside the perspective: their widths, and whether they are open.
     pub panes: crate::panes::Panes,
+    /// Items' text and fields, by id, as `show` last gave them ([`Store::detail`]).
+    pub details: RwSignal<HashMap<String, Detail>>,
+    /// The ids whose `show` is on its way.
+    asking: StoredValue<HashSet<String>>,
+    /// The links to review, as `review --list` last gave them (None: not read yet).
+    pub review: RwSignal<Option<Result<Value, api::ApiError>>>,
+    /// What is to be read again, and whether a read is on its way.
+    queue: StoredValue<Queue>,
+    /// The latest check asked for: an older answer coming later is dropped.
+    check_asked: StoredValue<u64>,
+    /// The project the index holds.
+    index_of: StoredValue<String>,
+    /// Documents read lately, newest last ([`Store::doc_cached`]).
+    docs: StoredValue<Vec<CachedDoc>, LocalStorage>,
+    /// Raised for a document (by [`doc_key`]) when a change concerns it: the Document
+    /// view reads it again then, not on every change.
+    pub doc_versions: RwSignal<HashMap<String, u64>>,
     seq: StoredValue<u64>,
     model_for: StoredValue<String>,
 }
@@ -633,6 +834,83 @@ pub fn now() -> String {
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
 
+/// What the store is to read again ([`Store::reload`], [`Store::changed`]).
+#[derive(Default)]
+struct Queue {
+    full: bool,
+    /// Each change's project and what it touched.
+    changes: Vec<(String, Change)>,
+    busy: bool,
+}
+
+/// A change as its event told it.
+#[derive(Clone)]
+pub struct Change {
+    pub revision: u64,
+    /// The items it touched, and the files whose items did.
+    pub delta: Delta,
+    /// Every file it wrote, prose alone too.
+    pub files: Vec<String>,
+}
+
+/// Whether `changes`, sorted, follow `base` one revision after another.
+pub fn consecutive(base: u64, changes: &[Change]) -> bool {
+    changes
+        .iter()
+        .enumerate()
+        .all(|(k, c)| c.revision == base + 1 + k as u64)
+}
+
+/// `doc` without a file: every document.
+#[derive(Debug, Default, Deserialize)]
+pub struct DocList {
+    #[serde(default)]
+    pub documents: Vec<DocEntry>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct DocEntry {
+    pub file: String,
+}
+
+impl DocList {
+    pub fn files(self) -> Vec<String> {
+        self.documents.into_iter().map(|d| d.file).collect()
+    }
+}
+
+/// A document as `doc` gave it, kept to be shown again without reading it again.
+struct CachedDoc {
+    project: String,
+    file: String,
+    value: Value,
+    revision: u64,
+}
+
+/// The key of a document in [`Store::doc_versions`].
+pub fn doc_key(project: &str, file: &str) -> String {
+    format!("{project}\u{0}{file}")
+}
+
+/// Whether a change touching `files` (any items at all when `items`) concerns a document
+/// read as `v` at `file`: its own file changed, or it lists or tabulates items (a query
+/// may find others now).
+pub fn concerns(v: &Value, file: &str, files: &[String], items: bool) -> bool {
+    files.iter().any(|f| f == file)
+        || (items
+            && (v["parts"].as_array().into_iter().flatten()).any(|p| {
+                p["listed"].as_bool().unwrap_or(false)
+                    || p.get("table").is_some_and(|t| !t.is_null())
+            }))
+}
+
+/// `check` as the store keeps it.
+#[derive(Debug, Default, Deserialize)]
+struct Checked {
+    #[serde(default)]
+    diagnostics: Vec<Diag>,
+}
+
 impl Store {
     pub fn new() -> Store {
         let theme = saved("tyr-theme").unwrap_or_else(|| "auto".into());
@@ -670,6 +948,14 @@ impl Store {
             pick: RwSignal::new(None),
             find: crate::find::FindState::new(),
             panes: crate::panes::Panes::load(),
+            details: RwSignal::new(HashMap::new()),
+            asking: StoredValue::new(HashSet::new()),
+            review: RwSignal::new(None),
+            queue: StoredValue::new(Queue::default()),
+            check_asked: StoredValue::new(0),
+            index_of: StoredValue::new(String::new()),
+            docs: StoredValue::new_local(Vec::new()),
+            doc_versions: RwSignal::new(HashMap::new()),
             seq: StoredValue::new(0),
             model_for: StoredValue::new(String::new()),
         }
@@ -800,88 +1086,356 @@ impl Store {
         self.go(r);
     }
 
+    /// The text and fields of item `id` (key, id or prefix) as the index has it now, at
+    /// its hash; None while they are read (with `show`, once). The focused item's come
+    /// with the item pane's answer ([`Store::remember`]), not read twice.
+    pub fn detail(&self, id: &str) -> Option<Detail> {
+        let (id, hash) = self
+            .index
+            .with(|i| i.find(id).map(|r| (r.id.clone(), r.hash.clone())))?;
+        let have = self
+            .details
+            .with(|d| d.get(&id).filter(|d| d.hash == hash).cloned());
+        if have.is_none() {
+            self.ask_detail(id);
+        }
+        have
+    }
+
+    fn ask_detail(&self, id: String) {
+        let focused = self.route.with_untracked(|r| r.item.clone()).and_then(|i| {
+            self.index
+                .with_untracked(|x| x.find(&i).map(|r| r.id.clone()))
+        });
+        if focused.as_deref() == Some(id.as_str()) || self.asking.with_value(|a| a.contains(&id)) {
+            return;
+        }
+        self.asking.update_value(|a| {
+            a.insert(id.clone());
+        });
+        let (s, project) = (*self, self.project());
+        spawn_local(async move {
+            if let Ok(v) = api::read(&project, "show", json!({"item": id})).await
+                && s.project() == project
+            {
+                s.remember(&v);
+            }
+            s.asking.update_value(|a| {
+                a.remove(&id);
+            });
+        });
+    }
+
+    /// Keep what `show` gave for an item, for [`Store::detail`].
+    pub fn remember(&self, v: &Value) {
+        if let Some((id, d)) = Detail::of_show(v) {
+            self.details.update(|m| {
+                // A bound: those shown long ago are read again if shown again.
+                if m.len() >= 500 {
+                    m.clear();
+                }
+                m.insert(id, d);
+            });
+        }
+    }
+
     /// The model file was written here: read the model again with the project.
     pub fn model_changed(&self) {
         self.model_for.set_value(String::new());
         self.reload();
     }
 
-    /// Load what every view uses: the items, the model, the check. Called on start, on a
-    /// change and on switching projects.
+    /// Read again what every view uses: the items, the documents, the model, the check.
+    /// Called on start, on switching projects and when a change cannot be followed by
+    /// its delta. Requests coalesce: one read at a time, then one for all that came.
     pub fn reload(&self) {
+        self.queue.update_value(|q| q.full = true);
+        self.pump();
+    }
+
+    /// A change of the current project at `revision`: the items and files it touched
+    /// are read again, else the whole project ([`Store::reload`]).
+    pub fn changed(&self, change: Change) {
+        let p = self.project();
+        self.queue.update_value(|q| q.changes.push((p, change)));
+        self.pump();
+    }
+
+    /// A write of this window succeeded: its change comes as an event, read by its
+    /// delta; without the event stream, read the project again.
+    pub fn written(&self) {
+        if !self.live.get_untracked() {
+            self.reload();
+        }
+    }
+
+    fn pump(&self) {
+        if self.queue.with_value(|q| q.busy) {
+            return;
+        }
+        self.queue.update_value(|q| q.busy = true);
         let s = *self;
-        let project = self.project();
         spawn_local(async move {
-            if s.model_for.get_value() != project
-                && let Ok(m) = api::read(&project, "model", json!({})).await
-            {
-                s.model.set(m);
-                s.model_for.set_value(project.clone());
-            }
-            let down: HashSet<String> = s.model.with_untracked(|m| {
-                m["links"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter(|l| l["direction"] == "down")
-                            .filter_map(|l| l["name"].as_str().map(str::to_string))
-                            .collect()
+            loop {
+                let (full, changes) = s
+                    .queue
+                    .try_update_value(|q| {
+                        (std::mem::take(&mut q.full), std::mem::take(&mut q.changes))
                     })
-                    .unwrap_or_default()
-            });
-            match api::op(&project, "list", json!({"full": true, "obsolete": true})).await {
-                // An answer for another project (switched meanwhile), or older than the
-                // one shown (reloads overlap when changes come in a burst), is dropped.
-                Ok((_, rev))
-                    if s.project() != project || rev < s.index.with_untracked(|i| i.revision) =>
+                    .unwrap_or_default();
+                if !full && changes.is_empty() {
+                    break;
+                }
+                let project = s.project();
+                if full {
+                    s.read_all(&project).await;
+                    // What came before the revision read is in it.
+                    let rev = s.index.with_untracked(|i| i.revision);
+                    s.queue.update_value(|q| {
+                        q.changes.extend(
+                            (changes.into_iter())
+                                .filter(|(p, c)| *p == project && c.revision > rev),
+                        )
+                    });
+                } else if !s
+                    .read_changes(
+                        &project,
+                        (changes.into_iter())
+                            .filter(|(p, _)| *p == project)
+                            .map(|(_, c)| c)
+                            .collect(),
+                    )
+                    .await
                 {
-                    return;
+                    s.queue.update_value(|q| q.full = true);
                 }
-                Ok((v, rev)) => {
-                    let rows: Vec<Row> =
-                        serde_json::from_value(v["items"].clone()).unwrap_or_default();
-                    let mut idx = Index::new(rows, down, rev);
-                    // Every document, also one without items (the tree by files lists
-                    // it), read at the same revision; else for now only the items' files
-                    // (a newer reload is on its way).
-                    idx.docs = match api::op(&project, "doc", json!({})).await {
-                        Ok((d, r)) if r == rev => (d["documents"].as_array())
-                            .map(|a| {
-                                (a.iter())
-                                    .filter_map(|d| d["file"].as_str().map(str::to_string))
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                        _ => Vec::new(),
-                    };
-                    // Switched to another project, or overtaken, meanwhile.
-                    if s.project() != project || rev < s.index.with_untracked(|i| i.revision) {
-                        return;
-                    }
-                    s.index.set(idx);
-                    s.rev.set(rev);
-                }
-                Err(e) => s.toast(e.message, true),
             }
-            if let Ok(c) = api::read(&project, "check", json!({})).await
-                && s.project() == project
-            {
-                let d: Vec<Diag> =
-                    serde_json::from_value(c["diagnostics"].clone()).unwrap_or_default();
-                let errors = d.iter().filter(|x| x.severity == "error").count();
-                s.counts.set(CheckCounts {
-                    errors,
-                    warnings: d.len() - errors,
-                });
-                s.diags.set(d);
+            s.queue.update_value(|q| q.busy = false);
+        });
+    }
+
+    /// The model, if not read for this project yet, and the link types going down.
+    async fn model_for(&self, project: &str) -> HashSet<String> {
+        if self.model_for.get_value() != project
+            && let Ok(m) = api::read(project, "model", json!({})).await
+        {
+            self.model.set(m);
+            self.model_for.set_value(project.to_string());
+        }
+        self.model.with_untracked(|m| {
+            (m["links"].as_array().into_iter().flatten())
+                .filter(|l| l["direction"] == "down")
+                .filter_map(|l| l["name"].as_str().map(str::to_string))
+                .collect()
+        })
+    }
+
+    /// Read the whole project.
+    async fn read_all(&self, project: &str) {
+        let s = *self;
+        let t0 = api::perf::now();
+        let down = s.model_for(project).await;
+        let select = s.model.with_untracked(index_select);
+        let (list, docs) = api::join(
+            api::op_as::<Selected>(project, "list", json!({"select": select, "obsolete": true})),
+            api::op_as::<DocList>(project, "doc", json!({})),
+        )
+        .await;
+        let (rows, rev) = match list {
+            Ok(l) => l,
+            Err(e) => {
+                // The model may have changed unseen (a field asked for gone): read it again.
+                s.model_for.set_value(String::new());
+                s.toast(e.message, true);
+                return;
             }
-            if s.served().is_some_and(|p| p.review)
-                && let Ok(r) = api::read(&project, "review", json!({"list": true})).await
-            {
-                s.review_count
-                    .set(r["links"].as_array().map_or(0, Vec::len));
+        };
+        // Switched to another project meanwhile, or overtaken (revisions count per
+        // project).
+        let same = s.index_of.get_value() == project;
+        if s.project() != project || (same && rev < s.index.with_untracked(|i| i.revision)) {
+            return;
+        }
+        let t1 = api::perf::now();
+        let mut idx = Index::new(rows.into_rows(), down, rev);
+        // Every document, also one without items (the tree by files lists it), read at
+        // the same revision; else for now only the items' files (a change is on its way).
+        idx.docs = match docs {
+            Ok((d, r)) if r == rev => d.files(),
+            _ => Vec::new(),
+        };
+        s.index.set(idx);
+        s.index_of.set_value(project.to_string());
+        // Documents read before this revision may have changed unseen.
+        s.docs_forget(project, |c| c.revision >= rev);
+        // Views keyed on it read again only when it moved.
+        if s.rev.get_untracked() != rev {
+            s.rev.set(rev);
+        }
+        api::perf::since("index built", t1);
+        api::perf::painted("items read and shown", t0);
+        s.read_check(project);
+    }
+
+    /// Follow `changes` (each with its revision) by their deltas: false when they cannot
+    /// be (a revision missed), and the whole project is to be read.
+    async fn read_changes(&self, project: &str, mut changes: Vec<Change>) -> bool {
+        let s = *self;
+        let t0 = api::perf::now();
+        let base = s.index.with_untracked(|i| i.revision);
+        changes.sort_by_key(|c| c.revision);
+        changes.retain(|c| c.revision > base);
+        let Some(last) = changes.last().map(|c| c.revision) else {
+            return true;
+        };
+        if base == 0 || s.index_of.get_value() != project || !consecutive(base, &changes) {
+            return false;
+        }
+        let mut files: Vec<String> = (changes.iter())
+            .flat_map(|c| c.delta.files.clone())
+            .collect();
+        files.sort();
+        files.dedup();
+        // Documents also change by their prose alone, which moves no item.
+        let mut written: Vec<String> = changes.iter().flat_map(|c| c.files.clone()).collect();
+        written.extend(files.iter().cloned());
+        written.sort();
+        written.dedup();
+        let removed: Vec<String> = (changes.iter())
+            .flat_map(|c| c.delta.removed.clone())
+            .collect();
+        if !files.is_empty() || !removed.is_empty() {
+            let select = s.model.with_untracked(index_select);
+            let query = format!(
+                "file in {}",
+                serde_json::to_string(&files).unwrap_or_default()
+            );
+            let (list, docs) = api::join(
+                api::op_as::<Selected>(
+                    project,
+                    "list",
+                    json!({"select": select, "obsolete": true, "query": query}),
+                ),
+                api::op_as::<DocList>(project, "doc", json!({})),
+            )
+            .await;
+            let Ok((rows, _)) = list else { return false };
+            if s.project() != project {
+                return true;
+            }
+            let mut idx = s
+                .index
+                .with_untracked(|i| i.apply(&removed, &files, rows.into_rows(), last));
+            if let Ok((d, _)) = docs {
+                idx.docs = d.files();
+            }
+            s.index.set(idx);
+        } else {
+            s.index.update(|i| i.revision = last);
+        }
+        let items = changes.iter().any(|c| {
+            let d = &c.delta;
+            !(d.added.is_empty() && d.changed.is_empty() && d.removed.is_empty())
+        });
+        s.docs_forget(project, |c| {
+            c.revision >= last || !concerns(&c.value, &c.file, &written, items)
+        });
+        // The open document read again also when it is not kept (its read failed, or
+        // it was being read when the change came).
+        if let Some(f) = s.route.with_untracked(|r| r.file.clone())
+            && written.contains(&f)
+        {
+            s.doc_versions
+                .update(|v| *v.entry(doc_key(project, &f)).or_default() += 1);
+        }
+        s.rev.set(last);
+        api::perf::painted("change read and shown", t0);
+        s.read_check(project);
+        true
+    }
+
+    /// A document read before and not changed since.
+    pub fn doc_cached(&self, project: &str, file: &str) -> Option<Value> {
+        self.docs.with_value(|d| {
+            (d.iter())
+                .find(|c| c.project == project && c.file == file)
+                .map(|c| c.value.clone())
+        })
+    }
+
+    /// Keep a document read at `revision`, for [`Store::doc_cached`]; the eight read last.
+    pub fn doc_keep(&self, project: &str, file: &str, value: Value, revision: u64) {
+        self.docs.update_value(|d| {
+            d.retain(|c| !(c.project == project && c.file == file));
+            d.push(CachedDoc {
+                project: project.to_string(),
+                file: file.to_string(),
+                value,
+                revision,
+            });
+            if d.len() > 8 {
+                d.remove(0);
             }
         });
+    }
+
+    /// Forget the documents of `project` that `keep` refuses, and raise their versions.
+    fn docs_forget(&self, project: &str, keep: impl Fn(&CachedDoc) -> bool) {
+        let mut gone = Vec::new();
+        self.docs.update_value(|d| {
+            d.retain(|c| {
+                let k = c.project != project || keep(c);
+                if !k {
+                    gone.push(doc_key(&c.project, &c.file));
+                }
+                k
+            })
+        });
+        if !gone.is_empty() {
+            self.doc_versions.update(|v| {
+                for g in gone {
+                    *v.entry(g).or_default() += 1;
+                }
+            });
+        }
+    }
+
+    /// Read the check (and the links to review) again, the latest answer kept.
+    fn read_check(&self, project: &str) {
+        let s = *self;
+        let n = s.next();
+        s.check_asked.set_value(n);
+        let p = project.to_string();
+        spawn_local(async move {
+            if let Ok((c, _)) = api::op_as::<Checked>(&p, "check", json!({})).await
+                && s.project() == p
+                && s.check_asked.get_value() == n
+            {
+                let errors = c
+                    .diagnostics
+                    .iter()
+                    .filter(|x| x.severity == "error")
+                    .count();
+                s.counts.set(CheckCounts {
+                    errors,
+                    warnings: c.diagnostics.len() - errors,
+                });
+                s.diags.set(c.diagnostics);
+            }
+        });
+        if s.served().is_some_and(|p| p.review) {
+            let p = project.to_string();
+            spawn_local(async move {
+                let r = api::read(&p, "review", json!({"list": true})).await;
+                if s.project() == p && s.check_asked.get_value() == n {
+                    if let Ok(v) = &r {
+                        s.review_count
+                            .set(v["links"].as_array().map_or(0, Vec::len));
+                    }
+                    s.review.set(Some(r));
+                }
+            });
+        }
     }
 
     pub fn on_event(&self, e: Event) {
@@ -892,9 +1446,15 @@ impl Store {
                     .with_untracked(|o| o.as_ref().is_some_and(|o| o.instance != h.instance));
                 let mut requests = h.requests.clone();
                 requests.sort_by_key(|r| std::cmp::Reverse(r.asked));
+                // A revision missed while the stream was away is read whole.
+                let p = self.project();
+                let missed = self.index_of.get_value() == p
+                    && h.projects.iter().any(|x| {
+                        x.id == p && x.revision != self.index.with_untracked(|i| i.revision)
+                    });
                 self.requests.set(requests);
                 self.hello.set(Some(h));
-                if new_instance {
+                if new_instance || missed {
                     self.reload();
                 }
             }
@@ -957,8 +1517,15 @@ impl Store {
                         self.toast(format!("{who}: {summary}"), false);
                     }
                     self.counts.set(check);
-                    if revision > self.rev.get_untracked() {
-                        self.reload();
+                    if files.iter().any(|f| f == "tyr-model.yaml") {
+                        // Its types and fields decide what the index asks for.
+                        self.model_changed();
+                    } else {
+                        self.changed(Change {
+                            revision,
+                            delta: items,
+                            files: files.clone(),
+                        });
                     }
                 }
                 self.hello.update(|h| {
@@ -1068,27 +1635,10 @@ mod tests {
     use super::*;
 
     fn row(id: &str, key: &str, links: &[(&str, &str)]) -> Row {
-        Row {
-            id: id.into(),
-            key: Some(key.into()),
-            ty: "t".into(),
-            title: None,
-            file: "a.md".into(),
-            line: 1,
-            end_line: None,
-            fields: Default::default(),
-            data: String::new(),
-            links: links
-                .iter()
-                .map(|(t, to)| RowLink {
-                    ty: t.to_string(),
-                    target: to.to_string(),
-                    key: None,
-                })
-                .collect(),
-            hash: String::new(),
-            obsolete: false,
-        }
+        let mut r = Row::test(id, key, "a.md", 1, links);
+        r.ty = "t".into();
+        r.title = None;
+        r
     }
 
     /// <tyr-item id="0df23686-dfb6-478c-ae19-81bebe6f4944" type="unittest">
@@ -1250,7 +1800,112 @@ mod tests {
         assert_eq!(names(&ch[3]), ["SW-2"]);
         assert_eq!(names(&idx.up(&idx.rows[2])), ["SYS-1", "NOTE-1"]);
         assert!(idx.up(&idx.rows[0]).is_empty());
+        // The roots, kept with the index, are the items with nothing above them.
+        for i in 0..idx.rows.len() {
+            assert_eq!(idx.is_root(i), idx.up(&idx.rows[i]).is_empty(), "{i}");
+        }
         assert_eq!(idx.find("SW-10").map(Row::name).as_deref(), Some("SW-10"));
+    }
+
+    /// <tyr-item id="55364596-8e24-4ce5-b5e8-7490c4e668e0" type="unittest">
+    /// The index reads `list --select` rows (a key that is the short id is no key, links
+    /// as `type ID` with another project's before `:`), asks for `status` only where the
+    /// model has it, and follows a change: the removed items and every item of the files
+    /// named left out, those files' items now put in, the roots found again; a change that
+    /// skips a revision is not followed.
+    /// <tyr-link type="verifies" target="8633f4ef-283a-49ea-aa8e-af513237c834"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn index_reads_rows_and_follows_changes() {
+        let sel: Selected = serde_json::from_value(json!({
+            "columns": ["id", "key", "type", "title", "file", "line", "end_line", "obsolete", "hash", "link_ids", "status"],
+            "rows": [
+                ["aaaaaaaa-1111", "SYS-1", "sys", "Top", "a.md", 3, 5, false, "h1", [], "approved"],
+                ["bbbbbbbb-2222", "bbbbbbbb", "sw", "", "b.md", 1, 2, true, "h2",
+                    ["refines aaaaaaaa-1111", "complies_with regs/lib:cccccccc-3333"], null],
+            ],
+        }))
+        .unwrap();
+        let rows = sel.into_rows();
+        assert_eq!(rows[0].key.as_deref(), Some("SYS-1"));
+        assert_eq!(rows[0].status.as_deref(), Some("approved"));
+        assert_eq!((rows[0].line, rows[0].end_line), (3, Some(5)));
+        assert_eq!(rows[1].key, None);
+        assert_eq!(rows[1].title, None);
+        assert!(rows[1].obsolete);
+        assert_eq!(rows[1].hash, "h2");
+        assert_eq!(
+            rows[1].links,
+            [
+                RowLink {
+                    ty: "refines".into(),
+                    target: "aaaaaaaa-1111".into(),
+                    project: None
+                },
+                RowLink {
+                    ty: "complies_with".into(),
+                    target: "cccccccc-3333".into(),
+                    project: Some("regs/lib".into())
+                },
+            ]
+        );
+        let without = json!({"items": [{"name": "sw", "fields": [{"name": "asil"}]}]});
+        assert!(!index_select(&without).contains(&"status".to_string()));
+        let with = json!({"items": [{"name": "sw", "fields": [{"name": "status"}]}]});
+        assert_eq!(
+            index_select(&with).last().map(String::as_str),
+            Some("status")
+        );
+
+        let mut idx = Index::new(rows, Default::default(), 4);
+        idx.docs = vec!["a.md".into(), "b.md".into()];
+        assert!(!idx.is_root(1) && idx.is_root(0));
+        // b.md now holds a new item, without the link; SYS-1 was removed.
+        let new = Row::test(
+            "dddddddd-4444",
+            "SW-2",
+            "b.md",
+            7,
+            &[("refines", "aaaaaaaa-1111")],
+        );
+        let next = idx.apply(&["aaaaaaaa-1111".into()], &["b.md".into()], vec![new], 5);
+        let names: Vec<String> = next.rows.iter().map(Row::name).collect();
+        assert_eq!(names, ["SW-2"]);
+        assert_eq!(next.revision, 5);
+        assert_eq!(next.docs, idx.docs);
+        assert!(next.is_root(0), "its target is gone");
+        let d = Delta::default();
+        let c = |revision| Change {
+            revision,
+            delta: d.clone(),
+            files: Vec::new(),
+        };
+        assert!(consecutive(4, &[c(5), c(6)]));
+        assert!(!consecutive(4, &[c(6)]));
+        assert!(!consecutive(4, &[c(5), c(7)]));
+    }
+
+    /// <tyr-item id="072f5a20-c698-4376-9653-32d52d11c9d8" type="unittest">
+    /// A document is read again when a change names its file, or touches items while it
+    /// lists or tabulates some; a document of its own items only stays as read when other
+    /// files change.
+    /// <tyr-link type="verifies" target="3e4e7733-905e-47d0-85b7-97109207041d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn documents_are_read_again_when_a_change_concerns_them() {
+        let own =
+            json!({"parts": [{"line": 1, "text": "# A"}, {"line": 3, "item": {"item": "SW-1"}}]});
+        let lists = json!({"parts": [{"line": 3, "item": {"item": "SW-9"}, "listed": true}]});
+        let table = json!({"parts": [{"line": 3, "table": {"columns": ["key"], "rows": []}}]});
+        let other = ["b.md".to_string()];
+        assert!(concerns(&own, "a.md", &["a.md".to_string()], false));
+        assert!(!concerns(&own, "a.md", &other, true));
+        assert!(concerns(&lists, "a.md", &other, true));
+        assert!(
+            !concerns(&lists, "a.md", &other, false),
+            "only a document changed"
+        );
+        assert!(concerns(&table, "a.md", &other, true));
     }
 
     /// <tyr-item id="5c2e8f14-7a3b-4d96-b0e2-1f9a6c4d8e02" type="unittest">

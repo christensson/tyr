@@ -47,12 +47,9 @@ fn label(target: &str) -> String {
 
 /// The id of an item of this project with this key.
 fn key_id(key: &str) -> Option<String> {
-    store().index.with_untracked(|i| {
-        i.rows
-            .iter()
-            .find(|r| r.fields.get("key").and_then(|v| v.as_str()) == Some(key))
-            .map(|r| r.id.clone())
-    })
+    store()
+        .index
+        .with_untracked(|i| i.by_key.get(key).map(|&n| i.rows[n].id.clone()))
 }
 
 /// Text as HTML, a key of an item written as plain text underlined.
@@ -636,13 +633,7 @@ pub fn rich_editor(
     let query = RwSignal::new(String::new());
     let chosen = RwSignal::new(0usize);
     let plain_key = RwSignal::new(None::<(String, f64, f64)>);
-    let is_key = move |w: &str| {
-        s.index.with_untracked(|i| {
-            i.rows
-                .iter()
-                .any(|r| r.fields.get("key").and_then(|v| v.as_str()) == Some(w))
-        })
-    };
+    let is_key = move |w: &str| s.index.with_untracked(|i| i.by_key.contains_key(w));
     let render = move |md: &str| {
         let Some(r) = root.get_untracked() else {
             return;

@@ -81,9 +81,17 @@ fn start(s: Store) {
     spawn_local(async move {
         match api::hello().await {
             Ok(h) => {
+                // The revision the project is at: views read once, not again when the
+                // items come at that revision (the app loads them, `shell::App`).
+                let rev = h.projects.iter().find(|p| p.home).map_or(0, |p| p.revision);
                 s.hello.set(Some(h));
                 route_from_location(s);
-                s.reload();
+                let project = s.project();
+                let rev = s.hello.with_untracked(|h| {
+                    (h.as_ref().and_then(|h| h.projects.iter().find(|p| p.id == project)))
+                        .map_or(rev, |p| p.revision)
+                });
+                s.rev.set(rev);
             }
             Err(e) if e.kind == "unauthorized" => s.fatal.set(Some(
                 "This window is not signed in. Open the address `tyr webui` printed, or run `tyr webui` again for a new one."
