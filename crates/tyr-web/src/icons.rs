@@ -69,6 +69,10 @@ pub enum Icon {
     Undo,
     UnfoldAll,
     FoldAll,
+    SearchView,
+    Build,
+    Columns,
+    Run,
 }
 
 impl Icon {
@@ -133,6 +137,10 @@ impl Icon {
         Icon::Undo,
         Icon::UnfoldAll,
         Icon::FoldAll,
+        Icon::SearchView,
+        Icon::Build,
+        Icon::Columns,
+        Icon::Run,
     ];
 
     /// The SVG elements inside the 24×24 view box.
@@ -259,6 +267,22 @@ impl Icon {
             }
             // list-filter
             Icon::Filter => r#"<path d="M2 5h20"/> <path d="M6 12h12"/> <path d="M9 19h6"/>"#,
+            // text-search
+            Icon::SearchView => {
+                r#"<path d="M21 5H3"/> <path d="M10 12H3"/> <path d="M10 19H3"/> <circle cx="17" cy="15" r="3"/> <path d="m21 19-1.9-1.9"/>"#
+            }
+            // sliders-horizontal
+            Icon::Build => {
+                r#"<path d="M10 5H3"/> <path d="M12 19H3"/> <path d="M14 3v4"/> <path d="M16 17v4"/> <path d="M21 12h-9"/> <path d="M21 19h-5"/> <path d="M21 5h-7"/> <path d="M8 10v4"/> <path d="M8 12H3"/>"#
+            }
+            // columns-3
+            Icon::Columns => {
+                r#"<rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M9 3v18"/> <path d="M15 3v18"/>"#
+            }
+            // play
+            Icon::Run => {
+                r#"<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>"#
+            }
             // compass
             Icon::Browse => {
                 r#"<circle cx="12" cy="12" r="10"/> <path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/>"#

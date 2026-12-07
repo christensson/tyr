@@ -120,6 +120,7 @@ pub fn persp_icon(p: Persp) -> Icon {
     match p {
         Persp::Browse => Icon::Browse,
         Persp::Document => Icon::Document,
+        Persp::Search => Icon::SearchView,
         Persp::Check => Icon::Check,
         Persp::Review => Icon::Review,
         Persp::Impact => Icon::Impact,
@@ -147,6 +148,7 @@ pub fn other_route(project: &str, name: &str) -> crate::state::Route {
         persp: Persp::Browse,
         item: Some(name.to_string()),
         file: None,
+        q: None,
     }
 }
 
@@ -287,6 +289,13 @@ fn keys() {
             s.help.set(false);
             s.feed.set(false);
             s.panes.drawer.set(None);
+            s.search.builder.set(false);
+            s.search.help.set(false);
+            s.search.columns_menu.set(false);
+            return;
+        }
+        if !typing && s.route.with_untracked(|r| r.persp == Persp::Search) && crate::search::key(&e)
+        {
             return;
         }
         if typing || e.ctrl_key() || e.meta_key() || e.alt_key() {
@@ -299,7 +308,7 @@ fn keys() {
                 s.palette.set(true);
             }
             "?" => s.help.update(|h| *h = !*h),
-            "1" | "2" | "3" | "4" | "5" | "6" | "7" => {
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" => {
                 let p = Persp::ALL[k.parse::<usize>().unwrap_or(1) - 1];
                 if views::available(p, served.as_ref()) {
                     s.persp(p);
@@ -469,12 +478,12 @@ fn TopBar() -> impl IntoView {
             <a class="brand" href="/" title="tyr: Type Your Requirements" on:click=move |ev| {
                 ev.prevent_default();
                 let project = s.route.with_untracked(|r| r.project.clone());
-                s.go(crate::state::Route { project, persp: Persp::Browse, item: None, file: None });
+                s.go(crate::state::Route { project, persp: Persp::Browse, item: None, file: None, q: None });
             }>"tyr"</a>
             <span class="select-wrap">
             <select class="project" aria-label="Project" on:change=move |ev| {
                 let id = event_target_value(&ev);
-                s.go(crate::state::Route { project: id, persp: Persp::Browse, item: None, file: None });
+                s.go(crate::state::Route { project: id, persp: Persp::Browse, item: None, file: None, q: None });
             }>
                 {move || {
                     let cur = s.route.with(|r| r.project.clone());
@@ -1316,16 +1325,20 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 18] = [
+    const COMMANDS: [(&str, &str); 19] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
-        ("check", "Check: problems and coverage (3)"),
-        ("review", "Review: links to review (4)"),
-        ("impact", "Impact: what changed and what it affects (5)"),
-        ("log", "Log: commits and their changes (6)"),
+        (
+            "search",
+            "Search: items by words or a query, several read together (3)",
+        ),
+        ("check", "Check: problems and coverage (4)"),
+        ("review", "Review: links to review (5)"),
+        ("impact", "Impact: what changed and what it affects (6)"),
+        ("log", "Log: commits and their changes (7)"),
         (
             "model",
-            "Model: item and link types, and tyr-model.yaml (7)",
+            "Model: item and link types, and tyr-model.yaml (8)",
         ),
         ("theme", "Theme: light, dark or as the system"),
         ("files", "Tree by files (else by trace)"),
@@ -1455,11 +1468,21 @@ pub const KEYS: &[(&str, &str)] = &[
         "find in the item or document shown: Enter next, Shift+Enter previous, Esc closes",
     ),
     (
-        "1 – 7",
-        "Browse, Document, Check, Review, Impact, Log, Model",
+        "1 – 8",
+        "Browse, Document, Search, Check, Review, Impact, Log, Model",
     ),
-    ("↑ ↓, j k", "the previous or next item in the tree"),
-    ("f", "filter the tree (text, or a query as in tyr list)"),
+    (
+        "↑ ↓, j k",
+        "the previous or next item in the tree (in Search, the row)",
+    ),
+    (
+        "f",
+        "filter the tree (text, or a query as in tyr list); in Search, the search box",
+    ),
+    (
+        "Search: ↑ ↓, Space, Ctrl+A, b",
+        "the next row alone (Shift: more rows), add or take away a row, every match, build a query",
+    ),
     (
         "t, i, o",
         "open or close the tree, the item pane, the outline (Document)",
@@ -1899,9 +1922,9 @@ mod tests {
         assert!(rule(".rcard.changed-card").contains("flex: 1 1 0"));
         let p = crate::panes::REVIEW_SHARE;
         assert_eq!((p.1, p.2, p.3), (40, 15, 85));
-        assert_eq!(crate::panes::clamp_share(5), 15);
-        assert_eq!(crate::panes::clamp_share(95), 85);
-        assert_eq!(crate::panes::clamp_share(60), 60);
+        assert_eq!(crate::panes::Share::Review.clamp(5), 15);
+        assert_eq!(crate::panes::Share::Review.clamp(95), 85);
+        assert_eq!(crate::panes::Share::Review.clamp(60), 60);
         assert!(rule(".rcard-body").contains("overflow: auto"));
         let views = include_str!("views.rs");
         let at = |s: &str| views.find(s).unwrap_or_else(|| panic!("no {s}"));

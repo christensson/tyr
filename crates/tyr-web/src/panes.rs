@@ -84,27 +84,49 @@ pub fn clamp_width(w: i32, min: i32, max: i32, room: i32) -> i32 {
 }
 
 /// What the user chose for each pane, `None` leaving it to the perspective: the tree,
-/// the item pane, the outline, and the tree in Review (which has its own).
-pub type Choices = [Option<bool>; 4];
+/// the item pane, the outline, the tree in Review and the tree in Search (which have
+/// their own).
+pub type Choices = [Option<bool>; 5];
 
-fn choice_at(p: Pane, review: bool) -> usize {
-    if p == Pane::Nav && review {
-        3
-    } else {
-        p.index()
+/// The perspectives that keep their own choice of the tree, closed at first: they need
+/// the width for their two parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnTree {
+    No,
+    Review,
+    Search,
+}
+
+impl OwnTree {
+    pub fn of(p: Persp) -> OwnTree {
+        match p {
+            Persp::Review => OwnTree::Review,
+            Persp::Search => OwnTree::Search,
+            _ => OwnTree::No,
+        }
     }
 }
 
-const CHOICE_KEYS: [&str; 4] = [
+fn choice_at(p: Pane, own: OwnTree) -> usize {
+    match (p, own) {
+        (Pane::Nav, OwnTree::Review) => 3,
+        (Pane::Nav, OwnTree::Search) => 4,
+        _ => p.index(),
+    }
+}
+
+const CHOICE_KEYS: [&str; 5] = [
     "tyr-open-nav",
     "tyr-open-insp",
     "tyr-open-outline",
     "tyr-open-nav-review",
+    "tyr-open-nav-search",
 ];
 
-/// Whether the user wants `p` open: as chosen, else every pane but the tree in Review.
-pub fn wanted(c: &Choices, p: Pane, review: bool) -> bool {
-    c[choice_at(p, review)].unwrap_or(!(review && p == Pane::Nav))
+/// Whether the user wants `p` open: as chosen, else every pane but the tree in Review and
+/// Search.
+pub fn wanted(c: &Choices, p: Pane, own: OwnTree) -> bool {
+    c[choice_at(p, own)].unwrap_or(!(own != OwnTree::No && p == Pane::Nav))
 }
 
 /// The panes as laid out: which are open, and how wide each is when open.
@@ -190,14 +212,53 @@ pub struct Panes {
     pub win: RwSignal<i32>,
     /// The share of Review's height (percent) the item card takes over the changed target.
     pub review_share: RwSignal<i32>,
+    /// The share of Search's height (percent) the list of matches takes over the items
+    /// read.
+    pub search_share: RwSignal<i32>,
 }
 
 /// Review's item card: where its share is saved, the default, the least and the most.
 pub const REVIEW_SHARE: (&str, i32, i32, i32) = ("tyr-h-review", 40, 15, 85);
 
-/// A share of Review's height kept within its bounds.
-pub fn clamp_share(p: i32) -> i32 {
-    p.clamp(REVIEW_SHARE.2, REVIEW_SHARE.3)
+/// Search's list of matches, likewise.
+pub const SEARCH_SHARE: (&str, i32, i32, i32) = ("tyr-h-search", 35, 15, 85);
+
+/// A height shared by two parts of a perspective, divided by a [`ShareSplitter`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Share {
+    /// Review's item card over the changed target.
+    Review,
+    /// Search's list of matches over the items read.
+    Search,
+}
+
+impl Share {
+    pub fn spec(self) -> (&'static str, i32, i32, i32) {
+        match self {
+            Share::Review => REVIEW_SHARE,
+            Share::Search => SEARCH_SHARE,
+        }
+    }
+
+    pub fn signal(self) -> RwSignal<i32> {
+        match self {
+            Share::Review => store().panes.review_share,
+            Share::Search => store().panes.search_share,
+        }
+    }
+
+    pub fn clamp(self, p: i32) -> i32 {
+        let (_, _, min, max) = self.spec();
+        p.clamp(min, max)
+    }
+
+    /// What the separator is named, and the element it resizes.
+    fn label(self) -> (&'static str, &'static str) {
+        match self {
+            Share::Review => ("Resize the item and the changed target", "review-item-card"),
+            Share::Search => ("Resize the matches and the items read", "search-results"),
+        }
+    }
 }
 
 impl Panes {
@@ -243,24 +304,28 @@ impl Panes {
             );
             cb.forget();
         }
-        let share = saved(REVIEW_SHARE.0)
-            .and_then(|v| v.parse().ok())
-            .map_or(REVIEW_SHARE.1, clamp_share);
+        let share_of = |s: Share| {
+            saved(s.spec().0)
+                .and_then(|v| v.parse().ok())
+                .map_or(s.spec().1, |v| s.clamp(v))
+        };
         Panes {
             widths: RwSignal::new(widths),
             choices: RwSignal::new(choices),
             drawer,
             win,
-            review_share: RwSignal::new(share),
+            review_share: RwSignal::new(share_of(Share::Review)),
+            search_share: RwSignal::new(share_of(Share::Search)),
         }
     }
 }
 
-/// The perspective shown: Review (the tree has its own choice) and Document (the outline).
-fn persp() -> (bool, bool) {
+/// The perspective shown: whether its tree has its own choice (Review, Search), and
+/// whether it is Document (the outline).
+fn persp() -> (OwnTree, bool) {
     store()
         .route
-        .with(|r| (r.persp == Persp::Review, r.persp == Persp::Document))
+        .with(|r| (OwnTree::of(r.persp), r.persp == Persp::Document))
 }
 
 /// The panes as laid out now (tracked).
@@ -545,17 +610,20 @@ fn content_height(e: &web_sys::Element) -> f64 {
     f64::from(e.client_height()) - pad
 }
 
-/// The edge between Review's two cards: a horizontal separator that sets the item card's
-/// share of the height, dragged or with ↑ ↓ (Shift: further); a double-click or Home sets
-/// the default again. Kept as the pane widths are.
+/// The edge between two parts stacked in a perspective (Review's cards, Search's matches
+/// and items): a horizontal separator that sets the upper part's share of the height,
+/// dragged or with ↑ ↓ (Shift: further); a double-click or Home sets the default again.
+/// Kept as the pane widths are.
 #[component]
-pub fn ShareSplitter() -> impl IntoView {
-    let share = store().panes.review_share;
-    let (key, def, min, max) = REVIEW_SHARE;
+pub fn ShareSplitter(#[prop(default = Share::Review)] which: Share) -> impl IntoView {
+    let share = which.signal();
+    let (key, def, min, max) = which.spec();
+    let (label, controls) = which.label();
+    let title = format!("{label} (drag, or ↑ ↓; double-click resets)");
     // Where a drag started: the pointer's y, the share then and the cards' height (the
     // content box, which the share is of).
     let start = RwSignal::new(None::<(i32, i32, f64)>);
-    let set = move |p: i32| share.set(clamp_share(p));
+    let set = move |p: i32| share.set(which.clamp(p));
     let keep = move || save(key, &share.get_untracked().to_string());
     let end = move || {
         if start.try_get_untracked().flatten().is_some() {
@@ -568,9 +636,9 @@ pub fn ShareSplitter() -> impl IntoView {
     on_cleanup(end);
     view! {
         <div class="hsplit" role="separator" aria-orientation="horizontal" tabindex="0"
-            aria-label="Resize the item and the changed target"
-            title="Resize the item and the changed target (drag, or ↑ ↓; double-click resets)"
-            aria-controls="review-item-card" aria-valuemin=min.to_string() aria-valuemax=max.to_string()
+            aria-label=label
+            title=title
+            aria-controls=controls aria-valuemin=min.to_string() aria-valuemax=max.to_string()
             aria-valuenow=move || share.get().to_string() aria-valuetext=move || format!("{} percent", share.get())
             class:dragging=move || start.with(Option::is_some)
             on:pointerdown=move |ev: web_sys::PointerEvent| {
@@ -651,18 +719,27 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn panes_close_as_chosen_and_for_room() {
-        let none: Choices = [None; 4];
-        assert!(wanted(&none, Pane::Nav, false));
+        let none: Choices = [None; 5];
+        assert!(wanted(&none, Pane::Nav, OwnTree::No));
         assert!(
-            !wanted(&none, Pane::Nav, true),
+            !wanted(&none, Pane::Nav, OwnTree::Review),
             "Review starts without the tree"
         );
-        assert!(wanted(&none, Pane::Inspector, true));
-        let chosen: Choices = [Some(false), None, None, Some(true)];
-        assert!(!wanted(&chosen, Pane::Nav, false));
         assert!(
-            wanted(&chosen, Pane::Nav, true),
+            !wanted(&none, Pane::Nav, OwnTree::Search),
+            "Search starts without the tree"
+        );
+        assert!(wanted(&none, Pane::Inspector, OwnTree::Review));
+        assert!(wanted(&none, Pane::Inspector, OwnTree::Search));
+        let chosen: Choices = [Some(false), None, None, Some(true), Some(true)];
+        assert!(!wanted(&chosen, Pane::Nav, OwnTree::No));
+        assert!(
+            wanted(&chosen, Pane::Nav, OwnTree::Review),
             "Review keeps its own choice"
+        );
+        assert!(
+            wanted(&chosen, Pane::Nav, OwnTree::Search),
+            "Search keeps its own choice"
         );
         let def = Pane::ALL.map(|p| p.spec().1);
         let open = |win, doc| lay_out([true; 3], def, win, doc).open;

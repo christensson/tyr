@@ -22,7 +22,7 @@ The browser front end (`tyr webui`, `crates/tyr-web`, ADR 0020).
 
 ### Read the project in the browser
 
-The web UI shall show the served project as the TUI does, from the same operations: a navigator with the tree by trace or by files, a filter that takes text or a query as in `tyr list`, and the marks ✗ (an error) and ! (a warning); an inspector with what `tyr show` gives (fields, ← Upstream and Downstream → with (suspect) and (unreviewed), references); and the perspectives Browse, Document, Check (with Coverage), Review, Impact and Log, the last three with the word diff of the change, Review only with a `review: true` link type and Impact and Log only with `vcs:`, saying why when absent. Every view shall have its own address, so that the browser's back and forward and bookmarks work; Ctrl+K or / shall search all items, the documents by their path, and the commands, and 1–7, ↑ ↓, y, Y, f, a, r and ? work as in the TUI. A project of thousands of items shall stay responsive: the tree shall build only the rows in view, so that a change on disk shows within a second for 6000 items.
+The web UI shall show the served project as the TUI does, from the same operations: a navigator with the tree by trace or by files, a filter that takes text or a query as in `tyr list`, and the marks ✗ (an error) and ! (a warning); an inspector with what `tyr show` gives (fields, ← Upstream and Downstream → with (suspect) and (unreviewed), references); and the perspectives Browse, Document, Search, Check (with Coverage), Review, Impact and Log, the last three with the word diff of the change, Review only with a `review: true` link type and Impact and Log only with `vcs:`, saying why when absent. Every view shall have its own address, so that the browser's back and forward and bookmarks work; Ctrl+K or / shall search all items, the documents by their path, and the commands, and 1–8 (Browse, Document, Search, Check, Review, Impact, Log, Model), ↑ ↓, y, Y, f, a, r and ? work as in the TUI (in Search, ↑ ↓ move through the matches and f goes to the search box). A project of thousands of items shall stay responsive: the tree shall build only the rows in view, so that a change on disk shows within a second for 6000 items.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-2</tyr-field>
@@ -379,5 +379,35 @@ The web UI shall keep the documents it read lately (eight) and show one again, a
 ```xml tyr
 <tyr-field name="key">SW-WEB-27</tyr-field>
 <tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd" type="sw-req" status="implemented">
+```
+
+### The Search perspective
+
+The web UI shall have a Search perspective, third after Browse and Document (key 3, Lucide `text-search`), with the tree closed at first and its own choice of it kept. At the top a search box: words, matched as typed against the titles and keys in the index the app holds (no request), or a CEL query, told apart as `tyr_core::query::classify` does and run on Enter or Run, checked as it is typed; a chip says Text or CEL and switches it. Below, the matches as a list of Key and Title and the columns added from the model's fields and `type`, `status`, `file`, `line`, `links`, `linked_from` and `obsolete` (kept per project); a query's matches are read 200 at a time (`list` with `offset` and `limit`) as the list nears its end, the list draws only the rows in view and reads the added columns only for those. Rows are chosen as in a file manager: a click one alone, Ctrl (Cmd) or the box adds or takes away, Shift a range, ↑ ↓ (j k) the next row alone, Shift+↑ ↓ more, Space adds or takes away, Ctrl+A or the header's box every match. Below, taking most of the height (the border dragged or moved with ↑ ↓, 15 % to 85 %, kept), the chosen items in the order of the matches, each as Document shows it by its own document's layout (one `list` reads the text and the placed values of all), the first 50 and the rest on asking. A click on one focuses it: the item pane shows it, and another perspective opens on it. A new search keeps chosen the items it still finds and no others; a change to the project searches again. The address keeps what is searched (`q=`).
+
+```xml tyr
+<tyr-field name="key">SW-WEB-28</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="4c7b272e-8e63-428a-b8c7-128e7b2c13c8" type="sw-req" status="implemented">
+```
+
+### Build a query, and help on searching
+
+Search shall offer a builder of queries (Build, or b): rows of field, comparison and value chosen from the model as `tyr_core::query_builder` offers them, joined by all or any, a value chosen from the field's values or typed (an item's key from the index for reaches), the query shown as it is built and written into the box on Apply. Opened on a query it wrote, it shows its conditions; on one written by hand it says so and starts over. A help (?) shall show what `query_builder::help` gives for the model, its examples searched for on a click.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-29</tyr-field>
+<tyr-link type="refines" target="674845e2-4c38-4bb7-931f-958517e1ea45"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```

@@ -1103,7 +1103,7 @@ pub struct PointCli {
     /// The line of --file to show.
     #[arg(long, value_name = "N", requires = "file")]
     pub line: Option<usize>,
-    /// The perspective: browse, doc, check, review, impact, log or model.
+    /// The perspective: browse, doc, search, check, review, impact, log or model.
     #[arg(long, value_name = "NAME")]
     pub perspective: Option<String>,
     /// Several places, or places of any kind, each with a note: a JSON list (`-` reads it

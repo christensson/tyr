@@ -114,6 +114,23 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   is replaced by the target as it is now under a note (not reviewed yet, or no change
   since the review); with changes, the target as it is now is folded under the diff. The
   list and each card scroll on their own; the perspective does not scroll.
+- Search: the search box over the matches over the chosen items, as Review the
+  perspective does not scroll, each part does. The box (mono, a Lucide `search` inside, the
+  Text / CEL chip at its right end that switches how it is read) is followed by Run (a
+  query only), Build and the help; a line under it says how many match and how many are
+  chosen, or the query's error, or "Press Enter to run the query". Build and the help open
+  as panels floating over the parts below (`.search-panel`), not pushing them down; Esc
+  closes them. The matches are a grid (`.sgrid`): a column of boxes (the header's box
+  chooses every match, mixed when some are), Key (130 px, mono), Title (serif, the rest),
+  then the added columns (150 px each, × in the header removes one) and a Lucide
+  `columns-3` button listing what can be added. Rows are 30 px and only those in view
+  (and 20 beyond) are drawn; a chosen row has the accent's soft background, the focused
+  item a 3 px accent edge, the keyboard's row a dashed outline. A `ShareSplitter` gives
+  the grid 15–85 % of the height, 35 % at first (`tyr-h-search`). The chosen items below
+  are Document's items (`.doc-item`, the margin, `laid_body`), by each item's own
+  document's layout, in the order of the matches; the focused one is marked as in
+  Document and scrolled to. The tree is closed at first, its choice kept apart
+  (`tyr-open-nav-search`).
 - Under 760 px everything stacks and nothing resizes; a closed pane is then a one-line bar.
 
 ## Components
@@ -155,6 +172,15 @@ marked), framed blocks for `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty 
   queue, never overlap. A document read is kept (eight) and read again only when a change
   concerns it (`concerns`). The tree's children and roots are computed once per index:
   nothing walks every item per item. `?perf` (or local storage `tyr-perf`) logs timings.
+- **Search reads only what it shows.** Words are matched in the index as typed (a few ms
+  for 5000 items: no request); a query runs on Enter, as `list` with `select: ["id"]`,
+  200 at a time, the next page read as the rows in view near the end. The added columns
+  are read for the rows in view, after they stop moving (100 ms), cached by hash; the
+  chosen items' text and placed values in one `list` (`select: [id, hash, laid, text]`),
+  not a `show` each. An answer to an older search is dropped (a sequence number). The
+  chosen items no longer matched are let go only when typing rests (700 ms), so that
+  typing a query word by word does not lose them; under 760 px the parts stack in 85vh,
+  the matches keeping their share.
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too.
 
 Text colours keep 4.5:1 against the backgrounds they are shown on, in both themes; the test

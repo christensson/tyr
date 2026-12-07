@@ -1,5 +1,5 @@
-//! The perspectives but Model (`model.rs`), each a view of one operation's result: Browse (`show` and the
-//! links), Document (`doc`), Check (`check`, `coverage`), Review (`review --list`, `diff`),
+//! The perspectives but Model (`model.rs`) and Search (`search.rs`), each a view of one
+//! operation's result: Browse (`show` and the links), Document (`doc`), Check (`check`, `coverage`), Review (`review --list`, `diff`),
 //! Impact (`impact`, `diff`) and Log (`log`, `diff`).
 
 use std::cell::RefCell;
@@ -53,6 +53,7 @@ pub fn perspective() -> AnyView {
             match p {
                 Persp::Browse => browse(),
                 Persp::Document => document(),
+                Persp::Search => crate::search::search(),
                 Persp::Check => check(),
                 Persp::Review => review(),
                 Persp::Impact => impact(),
@@ -465,11 +466,11 @@ fn document() -> AnyView {
 /// An item's values where the document's layout places them (`doc`'s `placed`), each with
 /// its name.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Laid {
-    left: Vec<(String, Value)>,
-    right: Vec<(String, Value)>,
-    before: Vec<(String, Value)>,
-    after: Vec<(String, Value)>,
+pub(crate) struct Laid {
+    pub left: Vec<(String, Value)>,
+    pub right: Vec<(String, Value)>,
+    pub before: Vec<(String, Value)>,
+    pub after: Vec<(String, Value)>,
 }
 
 impl From<&Value> for Laid {
@@ -511,7 +512,7 @@ fn laid_value(name: &str, v: &Value) -> AnyView {
 
 /// A line of values by name before or after an item's text: `asil D · latency_ms 10`.
 /// `place` is its class: `before` or `after`.
-fn laid_line(values: &[(String, Value)], place: &'static str) -> Option<AnyView> {
+pub(crate) fn laid_line(values: &[(String, Value)], place: &'static str) -> Option<AnyView> {
     (!values.is_empty()).then(|| {
         view! {
             <div class=format!("laid-line {place}")>
@@ -522,6 +523,31 @@ fn laid_line(values: &[(String, Value)], place: &'static str) -> Option<AnyView>
         }
         .into_any()
     })
+}
+
+/// An item's body in a document (and in Search): the values placed at its right edge, its
+/// text and the line of values after it.
+pub(crate) fn laid_body(html: String, laid: &Laid, obsolete: bool) -> AnyView {
+    let right = (!laid.right.is_empty() || obsolete).then(|| {
+        view! {
+            <div class="laid-right">
+                {laid.right.iter().map(|(n, v)| laid_value(n, v)).collect_view()}
+                {obsolete.then(|| view! { <span class="laid-value">"obsolete"</span> })}
+            </div>
+        }
+    });
+    view! {
+        <div class="doc-item-body">
+            {right}
+            {if html.trim().is_empty() {
+                view! { <p class="muted">"(no text)"</p> }.into_any()
+            } else {
+                view! { <div class="md" inner_html=html></div> }.into_any()
+            }}
+            {laid_line(&laid.after, "after")}
+        </div>
+    }
+    .into_any()
 }
 
 /// The document's own id, layout and fields, below its bar: the fields editable as an
@@ -716,25 +742,7 @@ fn doc_body(
                                     </div>
                                 }.into_any();
                             }
-                            let html = html.clone();
-                            let laid = laid.clone();
-                            let right = (!laid.right.is_empty() || obsolete).then(|| view! {
-                                <div class="laid-right">
-                                    {laid.right.iter().map(|(n, v)| laid_value(n, v)).collect_view()}
-                                    {obsolete.then(|| view! { <span class="laid-value">"obsolete"</span> })}
-                                </div>
-                            });
-                            view! {
-                                <div class="doc-item-body">
-                                    {right}
-                                    {if html.trim().is_empty() {
-                                        view! { <p class="muted">"(no text)"</p> }.into_any()
-                                    } else {
-                                        view! { <div class="md" inner_html=html></div> }.into_any()
-                                    }}
-                                    {laid_line(&laid.after, "after")}
-                                </div>
-                            }.into_any()
+                            laid_body(html.clone(), &laid, obsolete)
                         };
                         // Anywhere on the item selects it; references in its text follow
                         // their target instead (`follow_refs` above).

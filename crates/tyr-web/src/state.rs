@@ -13,11 +13,13 @@ use tyr_core::api::wire::{CheckCounts, Event, Hello, Source};
 
 use crate::api;
 
-/// The perspectives, in the order of the header and keys 1–6.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// The perspectives, in the order of the header and keys 1–8.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Persp {
+    #[default]
     Browse,
     Document,
+    Search,
     Check,
     Review,
     Impact,
@@ -26,9 +28,10 @@ pub enum Persp {
 }
 
 impl Persp {
-    pub const ALL: [Persp; 7] = [
+    pub const ALL: [Persp; 8] = [
         Persp::Browse,
         Persp::Document,
+        Persp::Search,
         Persp::Check,
         Persp::Review,
         Persp::Impact,
@@ -39,6 +42,7 @@ impl Persp {
         match self {
             Persp::Browse => "Browse",
             Persp::Document => "Document",
+            Persp::Search => "Search",
             Persp::Check => "Check",
             Persp::Review => "Review",
             Persp::Impact => "Impact",
@@ -50,6 +54,7 @@ impl Persp {
         match self {
             Persp::Browse => "browse",
             Persp::Document => "doc",
+            Persp::Search => "search",
             Persp::Check => "check",
             Persp::Review => "review",
             Persp::Impact => "impact",
@@ -95,6 +100,7 @@ pub fn place_route(
         persp: Persp::Browse,
         item: None,
         file: None,
+        q: None,
     };
     let name = |i: &str| index.find(i).map_or_else(|| i.to_string(), Row::name);
     let in_doc = |r: &mut Route, item: &str| {
@@ -201,13 +207,16 @@ pub fn place_route(
 }
 
 /// Where the app is: `/p/{project}/{perspective}[/{file}]?item=KEY`, or
-/// `/p/{project}/item/{KEY}` (Browse, focused), as `tyr webui ITEM` opens it.
-#[derive(Debug, Clone, PartialEq)]
+/// `/p/{project}/item/{KEY}` (Browse, focused), as `tyr webui ITEM` opens it; Search
+/// adds what was searched, `&q=…`.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Route {
     pub project: String,
     pub persp: Persp,
     pub item: Option<String>,
     pub file: Option<String>,
+    /// What Search searches for (only in Search).
+    pub q: Option<String>,
 }
 
 impl Route {
@@ -218,9 +227,17 @@ impl Route {
             u.push('/');
             u.push_str(&path(f));
         }
+        let mut sep = '?';
         if let Some(i) = &self.item {
-            u.push_str("?item=");
+            u.push(sep);
+            u.push_str("item=");
             u.push_str(&encode(i));
+            sep = '&';
+        }
+        if let Some(q) = self.q.as_ref().filter(|_| self.persp == Persp::Search) {
+            u.push(sep);
+            u.push_str("q=");
+            u.push_str(&encode(q));
         }
         u
     }
@@ -232,13 +249,18 @@ impl Route {
             persp: Persp::Browse,
             item: None,
             file: None,
+            q: None,
         };
-        r.item = search
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|kv| kv.strip_prefix("item="))
-            .map(decode)
-            .filter(|i| !i.is_empty());
+        let param = |name: &str| {
+            search
+                .trim_start_matches('?')
+                .split('&')
+                .find_map(|kv| kv.strip_prefix(name))
+                .map(decode)
+                .filter(|i| !i.is_empty())
+        };
+        r.item = param("item=");
+        r.q = param("q=");
         let Some(rest) = path.strip_prefix("/p/") else {
             return r;
         };
@@ -258,6 +280,9 @@ impl Route {
             r.item = Some(more.to_string());
         } else if let Some(p) = Persp::from_slug(head) {
             r.persp = p;
+            if p != Persp::Search {
+                r.q = None;
+            }
             if !more.is_empty() {
                 r.file = Some(more.to_string());
             }
@@ -755,6 +780,8 @@ pub struct Store {
     pub pick: RwSignal<Option<Pick>>,
     /// The find bar (Ctrl+F in Browse and Document).
     pub find: crate::find::FindState,
+    /// What Search searched for, its matches and the items chosen.
+    pub search: crate::search::SearchState,
     /// The panes beside the perspective: their widths, and whether they are open.
     pub panes: crate::panes::Panes,
     /// Items' text and fields, by id, as `show` last gave them ([`Store::detail`]).
@@ -922,6 +949,7 @@ impl Store {
                 persp: Persp::Browse,
                 item: None,
                 file: None,
+                q: None,
             }),
             rev: RwSignal::new(0),
             vcs_rev: RwSignal::new(0),
@@ -947,6 +975,7 @@ impl Store {
             touring: RwSignal::new(None),
             pick: RwSignal::new(None),
             find: crate::find::FindState::new(),
+            search: crate::search::SearchState::new(),
             panes: crate::panes::Panes::load(),
             details: RwSignal::new(HashMap::new()),
             asking: StoredValue::new(HashSet::new()),
@@ -1083,6 +1112,11 @@ impl Store {
         if p != Persp::Document {
             r.file = None;
         }
+        r.q = if p == Persp::Search {
+            crate::search::current_query()
+        } else {
+            None
+        };
         self.go(r);
     }
 

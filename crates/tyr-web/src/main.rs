@@ -11,6 +11,7 @@ mod md;
 mod model;
 mod panes;
 mod rich;
+mod search;
 mod shell;
 mod state;
 mod topbar;

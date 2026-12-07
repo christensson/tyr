@@ -1187,9 +1187,10 @@ same project opens the running server.
 |---|---|
 | Ctrl+K, `/` | Search items, documents (by path) and commands |
 | Ctrl+F | Find in the item (Browse) or the document (Document); `Enter` next, `Shift+Enter` previous, `Esc` closes |
-| `1` – `7` | Browse, Document, Check, Review, Impact, Log, Model |
-| ↑ ↓, `j` `k` | The previous or next item in the tree |
-| `f` | Filter the tree: text, or a query as in `tyr list` |
+| `1` – `8` | Browse, Document, Search, Check, Review, Impact, Log, Model |
+| ↑ ↓, `j` `k` | The previous or next item in the tree; in Search, the next match alone (`Shift`: more) |
+| `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box |
+| Space, Ctrl+A, `b` | In Search: add or take away the row, choose every match, build a query |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `y`, `Y` | Copy the item's key, its id |
 | `a` | Activity: changes by you, agents and on disk, newest first |
@@ -1197,6 +1198,15 @@ same project opens the running server.
 | `R` | Mark the link reviewed (Review) |
 | `r` | Read the project again |
 | `?` | Keys and help |
+
+**Search** (`3`) finds items by words from their titles or keys, matched as you type, or
+by a query as in `tyr list -q`, run with Enter; a chip says which it took and switches it.
+**Build** puts a query together from conditions on fields and links, and `?` beside it
+explains the query language with examples from your model. The matches are listed with
+the columns you add; choose several (a click one alone, Ctrl or Space adds, Shift a range,
+Ctrl+A all) and read them below as their documents show them. A click on one shows it in
+the item pane, and the other perspectives open on it. A new search keeps chosen the items
+it still finds. The address keeps the search, so it can be bookmarked or shared.
 
 Unless started with `--readonly`, it edits as the command line does: fields and title
 (**Edit** beside Fields), the text as written (**Edit text**), links (**Add link**, and ×,

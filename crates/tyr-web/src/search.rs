@@ -1,0 +1,1732 @@
+//! The Search perspective: a search box (words for titles and keys, or a CEL query, told
+//! apart by `tyr_core::query::classify`), the matches in a list with columns of one's
+//! choice and several chosen at once, and below it the chosen items, read as Document
+//! shows them. Words are matched here, in the index the app already holds, as they are
+//! typed; a query is run by the server on Enter, a page at a time (`list` with `offset`
+//! and `limit`). The list draws only the rows in view. Only what is shown is read: the
+//! added columns for the rows in view, the text and the placed values for the items read.
+
+use std::collections::{HashMap, HashSet};
+
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use serde_json::{Value, json};
+use tyr_core::query::{QueryMode, classify, search_words, words_match};
+use tyr_core::query_builder::{self as qb, Builder, Catalog, Condition, Op, Shape, Takes};
+use wasm_bindgen::JsCast;
+
+use crate::api;
+use crate::icons::{Icon, icon};
+use crate::shell::{empty_state, follow_refs, markdown, marks, selecting};
+use crate::state::{Persp, Row, save, saved, store};
+use crate::views::{Laid, laid_body, laid_line};
+
+/// A row's height in the list, in pixels (the CSS gives it too: `.sgrid-row`).
+pub const ROW_H: f64 = 30.0;
+/// How many matches of a query are read at a time.
+pub const PAGE: usize = 200;
+/// How many chosen items are read at first; the rest on asking.
+pub const READ_MAX: usize = 50;
+/// Rows drawn beyond those in view, above and below.
+const OVERSCAN: usize = 20;
+/// How long typing rests before the chosen items no longer matched are dropped (ms).
+const PRUNE_MS: i32 = 700;
+/// The next page is read when the rows in view come this near the end of those read.
+const NEAR_END: usize = 50;
+/// The columns the index has: shown without reading anything.
+const LOCAL_COLUMNS: [&str; 5] = ["type", "status", "file", "line", "obsolete"];
+/// The properties offered as columns besides the model's fields.
+const BUILT_IN_COLUMNS: [&str; 7] = [
+    "type",
+    "status",
+    "file",
+    "line",
+    "links",
+    "linked_from",
+    "obsolete",
+];
+
+/// An item's hash and the values of the added columns read at it.
+pub type Values = (String, HashMap<String, Value>);
+
+/// An item as Search reads it, at its hash: one `list` gives them for all the items read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Read {
+    pub hash: String,
+    pub laid: Value,
+    pub text: String,
+}
+
+/// The matches of what was searched last.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Results {
+    /// How it was read: words or a query; `None` before anything is searched.
+    pub mode: Option<QueryMode>,
+    /// What was searched.
+    pub query: String,
+    /// The matches read so far, in project order.
+    pub ids: Vec<String>,
+    /// How many match in all.
+    pub total: usize,
+    pub error: Option<String>,
+    /// A read is on its way.
+    pub loading: bool,
+}
+
+impl Results {
+    pub fn complete(&self) -> bool {
+        self.ids.len() >= self.total
+    }
+}
+
+/// Search's state, kept while the app is open: going to another perspective and back
+/// finds the search, the matches and the items chosen as they were.
+#[derive(Clone, Copy)]
+pub struct SearchState {
+    /// What is typed.
+    pub text: RwSignal<String>,
+    /// Words or a query, as the user chose against `classify` (until the box is
+    /// emptied).
+    pub forced: RwSignal<Option<QueryMode>>,
+    pub results: RwSignal<Results>,
+    /// The items chosen, by id.
+    pub selected: RwSignal<HashSet<String>>,
+    /// The row the keys move from, and the one Shift extends from.
+    pub cursor: RwSignal<Option<usize>>,
+    pub anchor: RwSignal<Option<usize>>,
+    /// The columns added after Key and Title.
+    pub columns: RwSignal<Vec<String>>,
+    /// The added columns' values, by id, at the item's hash.
+    pub values: RwSignal<HashMap<String, Values>>,
+    /// The items read: the values their layouts place and their text, by id, at the
+    /// item's hash.
+    pub laid: RwSignal<HashMap<String, Read>>,
+    /// Every chosen item is read, not only the first [`READ_MAX`].
+    pub show_all: RwSignal<bool>,
+    pub builder: RwSignal<bool>,
+    pub help: RwSignal<bool>,
+    pub columns_menu: RwSignal<bool>,
+    /// The rows in view: the first and the last but one.
+    pub view: RwSignal<(usize, usize)>,
+    /// Each search is numbered: an answer to an older one is dropped.
+    seq: StoredValue<u64>,
+    /// The index revision the matches were found at.
+    ran_at: StoredValue<u64>,
+    /// What is being read (`v:` values, `l:` placed values, by id).
+    asking: StoredValue<HashSet<String>>,
+    /// Pruning the chosen items waits for typing to rest.
+    pruning: StoredValue<u64>,
+    /// Bumped when items were read, so that one changed meanwhile is read again.
+    read_again: RwSignal<u64>,
+}
+
+impl SearchState {
+    pub fn new() -> SearchState {
+        SearchState {
+            text: RwSignal::new(String::new()),
+            forced: RwSignal::new(None),
+            results: RwSignal::new(Results::default()),
+            selected: RwSignal::new(HashSet::new()),
+            cursor: RwSignal::new(None),
+            anchor: RwSignal::new(None),
+            columns: RwSignal::new(Vec::new()),
+            values: RwSignal::new(HashMap::new()),
+            laid: RwSignal::new(HashMap::new()),
+            pruning: StoredValue::new(0),
+            read_again: RwSignal::new(0),
+            show_all: RwSignal::new(false),
+            builder: RwSignal::new(false),
+            help: RwSignal::new(false),
+            columns_menu: RwSignal::new(false),
+            view: RwSignal::new((0, 0)),
+            seq: StoredValue::new(0),
+            ran_at: StoredValue::new(0),
+            asking: StoredValue::new(HashSet::new()),
+        }
+    }
+}
+
+/// How `text` is read, the user's choice winning over [`classify`].
+pub fn mode_of(text: &str, forced: Option<QueryMode>) -> QueryMode {
+    match classify(text) {
+        QueryMode::Empty => QueryMode::Empty,
+        m => forced.unwrap_or(m),
+    }
+}
+
+/// The items of `rows` (not obsolete) whose title or key holds every word of `text`, in
+/// the index's order.
+pub fn word_matches(rows: &[Row], text: &str) -> Vec<String> {
+    let words = search_words(text);
+    rows.iter()
+        .filter(|r| !r.obsolete && words_match(&words, r.key.as_deref(), &r.title()))
+        .map(|r| r.id.clone())
+        .collect()
+}
+
+/// A query matching only these items.
+pub fn id_query(ids: &[String]) -> String {
+    let list: Vec<String> = ids.iter().map(|i| format!("{i:?}")).collect();
+    format!("id in [{}]", list.join(", "))
+}
+
+/// The selection after a click on row `i` of `ids`: alone; with Ctrl (or Cmd) added or
+/// taken away; with Shift the rows from the anchor to it. Gives the selection and the
+/// anchor.
+pub fn click(
+    selected: &HashSet<String>,
+    ids: &[String],
+    i: usize,
+    anchor: Option<usize>,
+    toggle: bool,
+    range: bool,
+) -> (HashSet<String>, Option<usize>) {
+    let Some(id) = ids.get(i) else {
+        return (selected.clone(), anchor);
+    };
+    if range && let Some(a) = anchor.filter(|&a| a < ids.len()) {
+        let (lo, hi) = if a <= i { (a, i) } else { (i, a) };
+        let mut sel: HashSet<String> = if toggle {
+            selected.clone()
+        } else {
+            HashSet::new()
+        };
+        sel.extend(ids[lo..=hi].iter().cloned());
+        return (sel, Some(a));
+    }
+    if toggle {
+        let mut sel = selected.clone();
+        if !sel.remove(id) {
+            sel.insert(id.clone());
+        }
+        return (sel, Some(i));
+    }
+    (HashSet::from([id.clone()]), Some(i))
+}
+
+/// The chosen items in the order of the matches; chosen items not among the matches read
+/// so far come after, in the index's order.
+pub fn reading_order(
+    ids: &[String],
+    selected: &HashSet<String>,
+    index_order: &HashMap<String, usize>,
+) -> Vec<String> {
+    let mut out: Vec<String> = ids
+        .iter()
+        .filter(|i| selected.contains(*i))
+        .cloned()
+        .collect();
+    let shown: HashSet<&String> = out.iter().collect();
+    let mut rest: Vec<&String> = selected.iter().filter(|i| !shown.contains(i)).collect();
+    rest.sort_by_key(|i| index_order.get(*i).copied().unwrap_or(usize::MAX));
+    let rest: Vec<String> = rest.into_iter().cloned().collect();
+    out.extend(rest);
+    out
+}
+
+/// The rows to draw of `n`, for a list scrolled to `top` showing `height` pixels.
+pub fn visible(top: f64, height: f64, n: usize) -> (usize, usize) {
+    let first = (top / ROW_H).floor().max(0.0) as usize;
+    let last = ((top + height) / ROW_H).ceil().max(0.0) as usize + 1;
+    (
+        first.saturating_sub(OVERSCAN).min(n),
+        (last + OVERSCAN).min(n),
+    )
+}
+
+/// The value a column shows for an item: from the index, else as read.
+fn column_value(row: &Row, col: &str, read: Option<&HashMap<String, Value>>) -> Option<Value> {
+    match col {
+        "type" => Some(Value::from(row.ty.clone())),
+        "status" => row.status.clone().map(Value::from),
+        "file" => Some(Value::from(row.file.clone())),
+        "line" => Some(Value::from(row.line)),
+        "obsolete" => Some(Value::from(row.obsolete)),
+        c => read.and_then(|m| m.get(c)).cloned(),
+    }
+}
+
+fn state() -> SearchState {
+    store().search
+}
+
+/// The query now, for the address.
+pub fn current_query() -> Option<String> {
+    let t = state().text.get_untracked();
+    (!t.trim().is_empty()).then_some(t)
+}
+
+const RECENT_KEY: &str = "tyr-search-recent";
+const COLUMNS_KEY: &str = "tyr-search-cols";
+
+fn recent() -> Vec<String> {
+    saved(RECENT_KEY)
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default()
+}
+
+fn remember_search(q: &str) {
+    let mut r = recent();
+    r.retain(|x| x != q);
+    r.insert(0, q.to_string());
+    r.truncate(10);
+    save(RECENT_KEY, &serde_json::to_string(&r).unwrap_or_default());
+}
+
+fn columns_key() -> String {
+    format!("{COLUMNS_KEY}:{}", store().project())
+}
+
+/// Search what is typed: words at once, here; a query by the server (`full` also when it
+/// is the same query again).
+pub fn run() {
+    let s = store();
+    let st = state();
+    let text = st.text.get_untracked();
+    let mode = mode_of(&text, st.forced.get_untracked());
+    st.ran_at.set_value(s.index.with_untracked(|i| i.revision));
+    st.seq.update_value(|n| *n += 1);
+    let seq = st.seq.get_value();
+    // The address keeps what was searched, so that reloading or going back finds it.
+    if s.route.with_untracked(|r| r.persp == Persp::Search) {
+        let mut r = s.route.get_untracked();
+        r.q = (!text.trim().is_empty()).then(|| text.clone());
+        s.go_replace(r);
+    }
+    match mode {
+        QueryMode::Empty => {
+            st.results.set(Results::default());
+            later(PRUNE_MS, st.pruning, || {
+                if state().text.with_untracked(|t| t.trim().is_empty()) {
+                    prune(&HashSet::new());
+                }
+            });
+        }
+        QueryMode::Text => {
+            let t0 = api::perf::now();
+            let ids = s.index.with_untracked(|i| word_matches(&i.rows, &text));
+            api::perf::since("search words matched", t0);
+            let set: HashSet<String> = ids.iter().cloned().collect();
+            let text_now = text.clone();
+            st.results.set(Results {
+                mode: Some(QueryMode::Text),
+                query: text,
+                total: ids.len(),
+                ids,
+                error: None,
+                loading: false,
+            });
+            // Kept chosen while typing: dropped only when the words rest.
+            later(PRUNE_MS, st.pruning, move || {
+                // Not when the box has become a query meanwhile.
+                let st = state();
+                if st.text.with_untracked(|t| *t == text_now)
+                    && mode_of(&text_now, st.forced.get_untracked()) == QueryMode::Text
+                {
+                    prune(&set);
+                }
+            });
+            api::perf::painted("search words drawn", t0);
+        }
+        QueryMode::Cel => {
+            // Checked here first: a query that does not compile is not sent.
+            if let Err(e) = tyr_core::query::Query::compile(&text) {
+                st.results.update(|r| {
+                    r.error = Some(e.to_string());
+                    r.loading = false;
+                });
+                return;
+            }
+            remember_search(&text);
+            let loaded = st.results.with_untracked(|r| {
+                (r.mode == Some(QueryMode::Cel) && r.query == text).then_some(r.ids.len())
+            });
+            st.results.update(|r| {
+                r.loading = true;
+                r.error = None;
+            });
+            let project = s.project();
+            let t0 = api::perf::now();
+            // The same query again (after a change): as many rows as were read.
+            let limit = loaded.unwrap_or(0).max(PAGE);
+            spawn_local(async move {
+                let a = json!({"query": text, "select": ["id"], "limit": limit});
+                let answer = api::read(&project, "list", a).await;
+                if st.seq.get_value() != seq {
+                    return;
+                }
+                api::perf::since("search query answered", t0);
+                match answer {
+                    Ok(v) => {
+                        let ids = ids_of(&v);
+                        let total = v["count"].as_u64().map_or(ids.len(), |n| n as usize);
+                        let complete = ids.len() >= total;
+                        st.results.set(Results {
+                            mode: Some(QueryMode::Cel),
+                            query: text.clone(),
+                            ids: ids.clone(),
+                            total,
+                            error: None,
+                            loading: false,
+                        });
+                        api::perf::painted("search query drawn", t0);
+                        if complete {
+                            prune(&ids.into_iter().collect());
+                        } else {
+                            prune_by_query(&project, &text, seq).await;
+                        }
+                    }
+                    Err(e) => st.results.update(|r| {
+                        r.error = Some(e.message);
+                        r.loading = false;
+                    }),
+                }
+            });
+        }
+    }
+}
+
+fn ids_of(v: &Value) -> Vec<String> {
+    (v["rows"].as_array().into_iter().flatten())
+        .filter_map(|r| r[0].as_str().map(str::to_string))
+        .collect()
+}
+
+/// Keep only the chosen items that still match a query not read whole: asked of the
+/// server.
+async fn prune_by_query(project: &str, query: &str, seq: u64) {
+    let st = state();
+    let chosen: Vec<String> = st.selected.with_untracked(|s| s.iter().cloned().collect());
+    if chosen.is_empty() {
+        return;
+    }
+    let q = format!("({query}) && {}", id_query(&chosen));
+    let a = json!({"query": q, "select": ["id"]});
+    if let Ok(v) = api::read(project, "list", a).await
+        && st.seq.get_value() == seq
+    {
+        prune(&ids_of(&v).into_iter().collect());
+    }
+}
+
+/// The chosen items that match are kept chosen, the others are not; the focus moves to
+/// the first item still chosen when its own is no longer.
+fn prune(matching: &HashSet<String>) {
+    let s = store();
+    let st = state();
+    let before: HashSet<String> = st.selected.get_untracked();
+    let after: HashSet<String> = before.intersection(matching).cloned().collect();
+    if after.len() != before.len() {
+        st.selected.set(after.clone());
+    }
+    let focus = s
+        .route
+        .with_untracked(|r| r.item.clone())
+        .and_then(|i| s.index.with_untracked(|x| x.find(&i).map(|r| r.id.clone())));
+    let ids = st.results.with_untracked(|r| r.ids.clone());
+    st.cursor
+        .set(focus.as_ref().and_then(|f| ids.iter().position(|i| i == f)));
+    if let Some(f) = focus
+        && before.contains(&f)
+        && !after.contains(&f)
+        && let Some(first) = s
+            .index
+            .with_untracked(|i| reading_order(&ids, &after, &i.by_id))
+            .first()
+        && s.route.with_untracked(|r| r.persp == Persp::Search)
+    {
+        s.follow_row(first);
+    }
+}
+
+/// Read the next page of a query's matches.
+fn more() {
+    let s = store();
+    let st = state();
+    let (query, offset, go) = st.results.with_untracked(|r| {
+        (
+            r.query.clone(),
+            r.ids.len(),
+            r.mode == Some(QueryMode::Cel) && !r.loading && !r.complete(),
+        )
+    });
+    if !go {
+        return;
+    }
+    st.results.update(|r| r.loading = true);
+    let seq = st.seq.get_value();
+    let project = s.project();
+    spawn_local(async move {
+        let a = json!({"query": query, "select": ["id"], "offset": offset, "limit": PAGE});
+        let answer = api::read(&project, "list", a).await;
+        if st.seq.get_value() != seq {
+            return;
+        }
+        st.results.update(|r| {
+            r.loading = false;
+            match answer {
+                Ok(v) => {
+                    let have: HashSet<String> = r.ids.iter().cloned().collect();
+                    r.ids
+                        .extend(ids_of(&v).into_iter().filter(|i| !have.contains(i)));
+                    if let Some(n) = v["count"].as_u64() {
+                        r.total = n as usize;
+                    }
+                }
+                Err(e) => r.error = Some(e.message),
+            }
+        });
+    });
+}
+
+/// Choose every match: a query not read whole asks the server for all of its ids.
+fn select_all() {
+    let s = store();
+    let st = state();
+    let (ids, query, complete) = st
+        .results
+        .with_untracked(|r| (r.ids.clone(), r.query.clone(), r.complete()));
+    if complete {
+        st.selected.set(ids.into_iter().collect());
+        return;
+    }
+    let project = s.project();
+    let seq = st.seq.get_value();
+    spawn_local(async move {
+        let a = json!({"query": query, "select": ["id"]});
+        if let Ok(v) = api::read(&project, "list", a).await
+            && st.seq.get_value() == seq
+        {
+            st.selected.set(ids_of(&v).into_iter().collect());
+        }
+    });
+}
+
+/// Choose row `i` as a click with these keys does, focusing its item when it is chosen.
+fn choose(i: usize, toggle: bool, range: bool) {
+    let s = store();
+    let st = state();
+    let ids = st.results.with_untracked(|r| r.ids.clone());
+    let Some(id) = ids.get(i).cloned() else {
+        return;
+    };
+    let (sel, anchor) = st
+        .selected
+        .with_untracked(|sel| click(sel, &ids, i, st.anchor.get_untracked(), toggle, range));
+    let chosen = sel.contains(&id);
+    st.selected.set(sel);
+    st.anchor.set(anchor);
+    st.cursor.set(Some(i));
+    if chosen {
+        s.focus_row(&id);
+    }
+}
+
+/// Search's keys, when nothing is typed into: ↑ ↓ (j k) the next row alone, Shift
+/// extends, Space adds or takes away, Ctrl+A all, f the search box, b the builder.
+/// Whether the key was Search's.
+pub fn key(e: &web_sys::KeyboardEvent) -> bool {
+    let st = state();
+    let k = e.key();
+    if (e.ctrl_key() || e.meta_key()) && k.eq_ignore_ascii_case("a") {
+        // Elsewhere (the reading view, the item pane) the browser selects text.
+        if !on_grid() || st.results.with_untracked(|r| r.mode.is_none()) {
+            return false;
+        }
+        e.prevent_default();
+        select_all();
+        return true;
+    }
+    if e.ctrl_key() || e.meta_key() || e.alt_key() {
+        return false;
+    }
+    let n = st.results.with_untracked(|r| r.ids.len());
+    match k.as_str() {
+        "j" | "k" | "ArrowDown" | "ArrowUp" => {
+            if n == 0 {
+                return false;
+            }
+            e.prevent_default();
+            let down = k == "j" || k == "ArrowDown";
+            let next = match st.cursor.get_untracked() {
+                Some(c) if down => (c + 1).min(n - 1),
+                Some(c) => c.saturating_sub(1),
+                None => 0,
+            };
+            choose(next, false, e.shift_key());
+            reveal(next);
+            if next + NEAR_END >= n {
+                more();
+            }
+            true
+        }
+        " " => {
+            // Space on a button presses it.
+            if !on_grid() {
+                return false;
+            }
+            let Some(c) = st.cursor.get_untracked() else {
+                return false;
+            };
+            e.prevent_default();
+            choose(c, true, false);
+            true
+        }
+        "f" => {
+            e.prevent_default();
+            focus_box();
+            true
+        }
+        "b" => {
+            st.help.set(false);
+            st.builder.update(|b| *b = !*b);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Whether the keys go to the rows: nothing has the focus, or the rows have it.
+fn on_grid() -> bool {
+    let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+    else {
+        return true;
+    };
+    el.tag_name().eq_ignore_ascii_case("body")
+        || el.closest("#search-results").ok().flatten().is_some()
+}
+
+fn focus_box() {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("search-input"))
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = el.focus();
+    }
+}
+
+/// Scroll the list so that row `i` is in view.
+fn reveal(i: usize) {
+    let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("search-results"))
+    else {
+        return;
+    };
+    // Below the list's header row.
+    let head = ROW_H;
+    let top = f64::from(el.scroll_top());
+    let h = f64::from(el.client_height()) - head;
+    let y = i as f64 * ROW_H;
+    if y < top {
+        el.set_scroll_top(y as i32);
+    } else if y + ROW_H > top + h {
+        el.set_scroll_top((y + ROW_H - h) as i32);
+    }
+}
+
+/// Run `f` after `ms` milliseconds unless `token` changed meanwhile.
+fn later(ms: i32, token: StoredValue<u64>, f: impl FnOnce() + 'static) {
+    token.update_value(|t| *t += 1);
+    let mine = token.get_value();
+    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+        if token.try_get_value() == Some(mine) {
+            f();
+        }
+    });
+    if let Some(w) = web_sys::window() {
+        let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), ms);
+    }
+}
+
+/// The perspective.
+pub fn search() -> AnyView {
+    let s = store();
+    let st = state();
+    // The columns kept for this project.
+    st.columns.set(
+        saved(&columns_key())
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default(),
+    );
+    // What the address searches for, when it differs (a reload, going back).
+    let from_address = s.route.with_untracked(|r| r.q.clone()).unwrap_or_default();
+    if from_address != st.text.get_untracked() {
+        st.text.set(from_address);
+        st.forced.set(None);
+        run();
+    } else if st.ran_at.get_value() != s.index.with_untracked(|i| i.revision)
+        && st.results.with_untracked(|r| r.mode.is_some())
+    {
+        run();
+    }
+    // A change of the project finds the matches again.
+    Effect::new(move |prev: Option<u64>| {
+        let rev = s.index.with(|i| i.revision);
+        if prev.is_some_and(|p| p != rev)
+            && st.results.with_untracked(|r| r.mode.is_some())
+            && st.ran_at.get_value() != rev
+        {
+            run();
+        }
+        rev
+    });
+    // The address searching for something else (back and forward).
+    // Only a change of the address's query counts: choosing a row rewrites the address
+    // with the query last run, which must not undo what is being typed.
+    let address_q = Memo::new(move |_| s.route.with(|r| r.q.clone()));
+    Effect::new(move |prev: Option<Option<String>>| {
+        let q = address_q.get();
+        let wanted = q.clone().unwrap_or_default();
+        if prev.is_some_and(|p| p != q)
+            && s.route.with_untracked(|r| r.persp == Persp::Search)
+            && wanted != st.text.get_untracked()
+        {
+            st.text.set(wanted);
+            st.forced.set(None);
+            run();
+        }
+        q
+    });
+    // The reading view follows the focused item.
+    let focused = Memo::new(move |_| s.route.with(|r| r.item.clone()));
+    Effect::new(move |_| {
+        let Some(item) = focused.get() else {
+            return;
+        };
+        let id = s
+            .index
+            .with_untracked(|i| i.find(&item).map(|r| r.id.clone()));
+        if let Some(id) = id
+            && st.selected.with_untracked(|sel| sel.contains(&id))
+        {
+            let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+                if let Some(el) = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.get_element_by_id(&format!("read-{id}")))
+                {
+                    let o = web_sys::ScrollIntoViewOptions::new();
+                    o.set_block(web_sys::ScrollLogicalPosition::Nearest);
+                    el.scroll_into_view_with_scroll_into_view_options(&o);
+                }
+            });
+            if let Some(w) = web_sys::window() {
+                let _ = w.request_animation_frame(cb.unchecked_ref());
+            }
+        }
+    });
+    fill_values();
+    fill_laid();
+    view! {
+        <div class="search-view">
+            <div class="search-top">
+                {search_bar()}
+                {move || st.builder.get().then(builder)}
+                {move || st.help.get().then(help_panel)}
+            </div>
+            <div class="search-split">
+                {grid()}
+                <crate::panes::ShareSplitter which=crate::panes::Share::Search/>
+                {reading()}
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+/// The search box, how it is read, the count, the builder, the help.
+fn search_bar() -> AnyView {
+    let st = state();
+    let typed = StoredValue::new(0u64);
+    let mode = Memo::new(move |_| st.text.with(|t| mode_of(t, st.forced.get())));
+    // A query that does not compile, said while typing.
+    let syntax = Memo::new(move |_| {
+        if mode.get() != QueryMode::Cel {
+            return None;
+        }
+        st.text.with(|t| {
+            tyr_core::query::Query::compile(t)
+                .err()
+                .map(|e| e.to_string())
+        })
+    });
+    // The query typed is not the one shown.
+    let pending = Memo::new(move |_| {
+        mode.get() == QueryMode::Cel
+            && st
+                .results
+                .with(|r| r.query != st.text.get() || r.mode != Some(QueryMode::Cel))
+    });
+    let on_input = move |ev: web_sys::Event| {
+        let v = event_target_value(&ev);
+        if v.trim().is_empty() {
+            st.forced.set(None);
+        }
+        st.text.set(v);
+        // Words are matched as typed; a query waits for Enter.
+        if mode.get_untracked() != QueryMode::Cel {
+            later(80, typed, run);
+        }
+    };
+    let on_key = move |ev: web_sys::KeyboardEvent| match ev.key().as_str() {
+        "Enter" => {
+            ev.prevent_default();
+            run();
+            let t = st.text.get_untracked();
+            if mode.get_untracked() == QueryMode::Text && !t.trim().is_empty() {
+                remember_search(&t);
+            }
+        }
+        "ArrowDown" => {
+            ev.prevent_default();
+            if st.results.with_untracked(|r| !r.ids.is_empty()) {
+                let c = st.cursor.get_untracked().unwrap_or(0);
+                choose(c, false, false);
+                if let Some(el) = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.get_element_by_id("search-results"))
+                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+                {
+                    let _ = el.focus();
+                }
+            }
+        }
+        "Escape" => {
+            if let Some(el) = ev
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
+            {
+                let _ = el.blur();
+            }
+        }
+        _ => {}
+    };
+    let flip = move |_| {
+        let m = mode.get_untracked();
+        st.forced.set(Some(if m == QueryMode::Cel {
+            QueryMode::Text
+        } else {
+            QueryMode::Cel
+        }));
+        if mode.get_untracked() == QueryMode::Text {
+            run();
+        }
+    };
+    view! {
+        <div class="search-bar">
+            <div class="search-box">
+                {icon(Icon::Search)}
+                <input id="search-input" type="search" autocomplete="off" spellcheck="false"
+                    list="search-recent"
+                    placeholder="Words from titles or keys, or a query: type == \"…\" (Enter runs it)"
+                    aria-label="Search: words or a query"
+                    aria-describedby="search-said"
+                    prop:value=move || st.text.get()
+                    on:input=on_input on:keydown=on_key/>
+                <datalist id="search-recent">
+                    {move || { let _ = st.results.with(|r| r.query.clone()); recent() }.into_iter().map(|q| view! { <option value=q></option> }).collect_view()}
+                </datalist>
+                <button class="mode-chip" class:cel=move || mode.get() == QueryMode::Cel on:click=flip
+                    disabled=move || mode.get() == QueryMode::Empty
+                    title="Read as words or as a query: click to switch">
+                    {move || match mode.get() {
+                        QueryMode::Cel => "CEL",
+                        _ => "Text",
+                    }}
+                </button>
+            </div>
+            {move || (mode.get() == QueryMode::Cel).then(|| view! {
+                <button class="primary sm" on:click=move |_| run() disabled=move || syntax.with(Option::is_some)
+                    title="Run the query (Enter)">{icon(Icon::Run)}"Run"</button>
+            })}
+            <button class="sm" on:click=move |_| { st.help.set(false); st.builder.update(|b| *b = !*b); }
+                aria-expanded=move || st.builder.get().to_string()
+                title="Build a query from conditions (b)">{icon(Icon::Build)}"Build"</button>
+            <button class="icon sm" on:click=move |_| { st.builder.set(false); st.help.update(|h| *h = !*h); }
+                aria-expanded=move || st.help.get().to_string()
+                aria-label="Help on searching" title="Help on words and queries">{icon(Icon::Help)}</button>
+            <span class="search-said" id="search-said" role="status">
+                {move || {
+                    if let Some(e) = syntax.get() {
+                        return view! { <span class="error-text">{e}</span> }.into_any();
+                    }
+                    let r = st.results.get();
+                    if let Some(e) = r.error {
+                        return view! { <span class="error-text">{e}</span> }.into_any();
+                    }
+                    if pending.get() {
+                        return view! { <span class="muted">"Press Enter to run the query"</span> }.into_any();
+                    }
+                    match r.mode {
+                        None => view! { <span class="muted">""</span> }.into_any(),
+                        Some(_) => {
+                            let n = r.total;
+                            let chosen = st.selected.with(HashSet::len);
+                            let what = if n == 1 { "1 item".to_string() } else { format!("{n} items") };
+                            let chosen = (chosen > 0).then(|| format!(" · {chosen} chosen"));
+                            view! { <span class="muted">{what}{chosen}{r.loading.then_some(" · reading…")}</span> }.into_any()
+                        }
+                    }
+                }}
+            </span>
+        </div>
+    }
+    .into_any()
+}
+
+/// The matches: a header with the columns, and the rows in view.
+fn grid() -> AnyView {
+    let s = store();
+    let st = state();
+    let top = RwSignal::new(0.0f64);
+    let height = RwSignal::new(400.0f64);
+    let scroller: NodeRef<leptos::html::Div> = NodeRef::new();
+    let measure = move || {
+        if let Some(el) = scroller.get_untracked() {
+            top.set(f64::from(el.scroll_top()));
+            height.set(f64::from(el.client_height()));
+        }
+    };
+    // Measured again when the window, the share or the matches change.
+    Effect::new(move |_| {
+        let _ = (
+            s.panes.win.get(),
+            s.panes.search_share.get(),
+            st.results.with(|r| r.ids.len()),
+        );
+        let cb = wasm_bindgen::closure::Closure::once_into_js(measure);
+        if let Some(w) = web_sys::window() {
+            let _ = w.request_animation_frame(cb.unchecked_ref());
+        }
+    });
+    let range = Memo::new(move |_| {
+        let n = st.results.with(|r| r.ids.len());
+        visible(top.get(), height.get() - ROW_H, n)
+    });
+    Effect::new(move |_| {
+        let (a, b) = range.get();
+        st.view.set((a, b));
+        let n = st.results.with_untracked(|r| r.ids.len());
+        if n > 0 && b + NEAR_END >= n {
+            more();
+        }
+    });
+    let template = move || {
+        let extra = st.columns.with(Vec::len);
+        format!(
+            "--cols: 36px 130px minmax(160px, 1fr){}",
+            " 150px".repeat(extra)
+        )
+    };
+    let all_state = move || {
+        let (n, total) = st.results.with(|r| (r.ids.len(), r.total));
+        let chosen = st.selected.with(HashSet::len);
+        let _ = n;
+        (chosen > 0 && chosen >= total, chosen > 0 && chosen < total)
+    };
+    // Redrawn only when the rows' shape changes, not each time a page arrives.
+    let shape = Memo::new(move |_| {
+        st.results
+            .with(|r| (r.mode.is_none(), r.ids.is_empty() && !r.loading))
+    });
+    view! {
+        <div class="sgrid" id="search-results" tabindex="0" node_ref=scroller role="group"
+            aria-label="Matches"
+            aria-activedescendant=move || st.cursor.get().map(|c| format!("srow-{c}"))
+            style=move || format!("--share: {}%; {}", s.panes.search_share.get(), template())
+            on:scroll=move |_| measure()>
+            <div class="sgrid-head" role="presentation">
+                <span class="sgrid-check">
+                    <input type="checkbox" aria-label="Choose every match"
+                        title="Choose every match (Ctrl+A); again: none"
+                        prop:checked=move || all_state().0 prop:indeterminate=move || all_state().1
+                        on:click=move |ev| {
+                            ev.stop_propagation();
+                            if all_state().0 { st.selected.set(HashSet::new()) } else { select_all() }
+                        }/>
+                </span>
+                <span>"Key"</span>
+                <span>"Title"</span>
+                {move || st.columns.get().into_iter().map(|c| {
+                    let c2 = c.clone();
+                    view! {
+                        <span class="sgrid-col">
+                            <span class="sgrid-col-name" title=c.clone()>{c.clone()}</span>
+                            <button class="icon xs ghost" aria-label=format!("Remove the column {c}") title=format!("Remove the column {c}")
+                                on:click=move |_| {
+                                    st.columns.update(|cs| cs.retain(|x| *x != c2));
+                                    save(&columns_key(), &serde_json::to_string(&st.columns.get_untracked()).unwrap_or_default());
+                                }>{icon(Icon::X)}</button>
+                        </span>
+                    }
+                }).collect_view()}
+                <span class="sgrid-add">
+                    <button class="icon xs ghost" aria-label="Add a column" title="Add a column"
+                        aria-expanded=move || st.columns_menu.get().to_string()
+                        on:click=move |_| st.columns_menu.update(|m| *m = !*m)>{icon(Icon::Columns)}</button>
+                    {move || st.columns_menu.get().then(columns_menu)}
+                </span>
+            </div>
+            {move || {
+                let (none, empty) = shape.get();
+                if none {
+                    return empty_state(Icon::SearchView, "Search for items", "Type words from titles or keys, or a query such as type == \"…\" and press Enter. b builds a query.").into_any();
+                }
+                if empty {
+                    return empty_state(Icon::SearchView, "No items match", "Try fewer words, or another query.").into_any();
+                }
+                view! {
+                    <div class="sgrid-rows" role="listbox" aria-multiselectable="true"
+                        aria-label="Matches"
+                        style=move || format!("height: {}px", st.results.with(|r| r.ids.len()) as f64 * ROW_H)>
+                        {move || {
+                            let (a, b) = range.get();
+                            let ids = st.results.with(|r| r.ids[a.min(r.ids.len())..b.min(r.ids.len())].to_vec());
+                            ids.into_iter().enumerate().map(|(k, id)| grid_row(a + k, id)).collect_view()
+                        }}
+                    </div>
+                }.into_any()
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+/// One row of the matches.
+fn grid_row(i: usize, id: String) -> AnyView {
+    let s = store();
+    let st = state();
+    let Some(row) = s.index.with_untracked(|x| x.find(&id).cloned()) else {
+        return view! { <div class="sgrid-row" style=format!("top: {}px", i as f64 * ROW_H)><span></span><span class="muted">"…"</span></div> }.into_any();
+    };
+    let (id2, id3, id4) = (id.clone(), id.clone(), id.clone());
+    let chosen = Memo::new(move |_| st.selected.with(|sel| sel.contains(&id2)));
+    let focused = move || {
+        s.route
+            .with(|r| r.item.clone())
+            .is_some_and(|f| f == id3 || row_name_is(&f, &id3))
+    };
+    let name = row.name();
+    let title = row.title();
+    let cols = {
+        let row = row.clone();
+        move || {
+            let read = st.values.with(|v| v.get(&id4).map(|(_, m)| m.clone()));
+            st.columns
+                .get()
+                .into_iter()
+                .map(|c| {
+                    let v = column_value(&row, &c, read.as_ref());
+                    let text = v.as_ref().map(crate::edit::value_text).unwrap_or_default();
+                    view! { <span class="sgrid-cell" title=text.clone()>{text.clone()}</span> }
+                })
+                .collect_view()
+        }
+    };
+    let label = format!("Choose {name}");
+    view! {
+        <div class="sgrid-row" role="option" id=format!("srow-{i}")
+            aria-selected=move || chosen.get().to_string()
+            aria-setsize=move || st.results.with(|r| r.total).to_string()
+            aria-posinset=(i + 1).to_string()
+            class:chosen=move || chosen.get() class:focused=focused
+            class:cursor=move || st.cursor.get() == Some(i)
+            class:obsolete=row.obsolete
+            style=format!("top: {}px", i as f64 * ROW_H)
+            // Shift chooses a range: not a text selection.
+            on:mousedown=move |ev: web_sys::MouseEvent| if ev.shift_key() { ev.prevent_default() }
+            on:click=move |ev: web_sys::MouseEvent| {
+                if selecting() {
+                    choose(i, ev.ctrl_key() || ev.meta_key(), ev.shift_key());
+                }
+            }>
+            <span class="sgrid-check">
+                <input type="checkbox" aria-label=label tabindex="-1" aria-hidden="true"
+                    prop:checked=move || chosen.get()
+                    on:click=move |ev: web_sys::MouseEvent| { ev.stop_propagation(); choose(i, true, ev.shift_key()); }/>
+            </span>
+            <span class="key" title=name.clone()>{name.clone()}{marks(&id)}</span>
+            <span class="sgrid-title" title=title.clone()>{title.clone()}</span>
+            {cols}
+        </div>
+    }
+    .into_any()
+}
+
+/// Whether the route's item `name` (key, id or prefix) is the item `id`.
+fn row_name_is(name: &str, id: &str) -> bool {
+    store()
+        .index
+        .with_untracked(|i| i.find(name).is_some_and(|r| r.id == id))
+}
+
+/// The columns one may add: the properties, then the model's fields.
+fn columns_offered() -> Vec<String> {
+    let s = store();
+    let mut out: Vec<String> = BUILT_IN_COLUMNS.iter().map(|c| c.to_string()).collect();
+    let has_status = s.model.with_untracked(|m| {
+        (m["items"].as_array().into_iter().flatten())
+            .flat_map(|t| t["fields"].as_array().into_iter().flatten())
+            .any(|f| f["name"] == "status")
+    });
+    if !has_status {
+        out.retain(|c| c != "status");
+    }
+    let fields = s.model.with_untracked(|m| {
+        (m["items"].as_array().into_iter().flatten())
+            .flat_map(|t| t["fields"].as_array().into_iter().flatten())
+            .filter_map(|f| f["name"].as_str().map(str::to_string))
+            .collect::<Vec<_>>()
+    });
+    for f in fields {
+        if f != "key" && !out.contains(&f) {
+            out.push(f);
+        }
+    }
+    out
+}
+
+fn columns_menu() -> AnyView {
+    let st = state();
+    view! {
+        <div class="menu sgrid-menu" role="menu" on:click=|ev| ev.stop_propagation()>
+            {columns_offered().into_iter().map(|c| {
+                let (c2, c3) = (c.clone(), c.clone());
+                view! {
+                    <label class="check" role="menuitemcheckbox">
+                        <input type="checkbox" prop:checked=move || st.columns.with(|cs| cs.contains(&c2))
+                            on:change=move |ev| {
+                                let on = event_target_checked(&ev);
+                                st.columns.update(|cs| {
+                                    cs.retain(|x| *x != c3);
+                                    if on { cs.push(c3.clone()); }
+                                });
+                                save(&columns_key(), &serde_json::to_string(&st.columns.get_untracked()).unwrap_or_default());
+                            }/>
+                        {c}
+                    </label>
+                }
+            }).collect_view()}
+        </div>
+    }
+    .into_any()
+}
+
+/// Read the added columns' values for the rows in view that lack them, a moment after
+/// the list stops moving.
+fn fill_values() {
+    let s = store();
+    let st = state();
+    let token = StoredValue::new(0u64);
+    Effect::new(move |_| {
+        let (a, b) = st.view.get();
+        let cols: Vec<String> = st
+            .columns
+            .get()
+            .into_iter()
+            .filter(|c| !LOCAL_COLUMNS.contains(&c.as_str()))
+            .collect();
+        if cols.is_empty() {
+            return;
+        }
+        let ids: Vec<String> = st
+            .results
+            .with(|r| r.ids[a.min(r.ids.len())..b.min(r.ids.len())].to_vec());
+        let hashes: HashMap<String, String> = s.index.with(|i| {
+            ids.iter()
+                .filter_map(|id| i.find(id).map(|r| (id.clone(), r.hash.clone())))
+                .collect()
+        });
+        let missing: Vec<String> = st.values.with_untracked(|v| {
+            ids.iter()
+                .filter(|id| {
+                    !st.asking.with_value(|a| a.contains(&format!("v:{id}")))
+                        && v.get(*id).is_none_or(|(h, m)| {
+                            Some(h) != hashes.get(*id) || cols.iter().any(|c| !m.contains_key(c))
+                        })
+                })
+                .cloned()
+                .collect()
+        });
+        if missing.is_empty() {
+            return;
+        }
+        later(100, token, move || {
+            let project = s.project();
+            st.asking.update_value(|a| {
+                a.extend(missing.iter().map(|i| format!("v:{i}")));
+            });
+            spawn_local(async move {
+                let mut select = vec!["id".to_string(), "hash".to_string()];
+                select.extend(cols.iter().cloned());
+                let a = json!({"query": id_query(&missing), "select": select, "obsolete": true});
+                let answer = api::read(&project, "list", a).await;
+                st.asking.update_value(|a| {
+                    for i in &missing {
+                        a.remove(&format!("v:{i}"));
+                    }
+                });
+                if let Ok(v) = answer {
+                    let names: Vec<String> = (v["columns"].as_array().into_iter().flatten())
+                        .filter_map(|c| c.as_str().map(str::to_string))
+                        .collect();
+                    st.values.update(|vals| {
+                        if vals.len() > 5000 {
+                            vals.clear();
+                        }
+                        for r in v["rows"].as_array().into_iter().flatten() {
+                            let Some(id) = r[0].as_str() else { continue };
+                            let hash = r[1].as_str().unwrap_or("").to_string();
+                            let m: HashMap<String, Value> =
+                                (names.iter().zip(r.as_array().into_iter().flatten()))
+                                    .skip(2)
+                                    .map(|(n, x)| (n.clone(), x.clone()))
+                                    .collect();
+                            vals.insert(id.to_string(), (hash, m));
+                        }
+                    });
+                }
+            });
+        });
+    });
+}
+
+/// The chosen items to read, in the order of the matches.
+fn to_read() -> Memo<Vec<String>> {
+    let st = state();
+    Memo::new(move |_| {
+        let sel = st.selected.get();
+        store()
+            .index
+            .with(|i| st.results.with(|r| reading_order(&r.ids, &sel, &i.by_id)))
+    })
+}
+
+/// Read the placed values of the items read that lack them.
+fn fill_laid() {
+    let s = store();
+    let st = state();
+    let read = to_read();
+    Effect::new(move |_| {
+        st.read_again.track();
+        let all = st.show_all.get();
+        let ids: Vec<String> = read
+            .get()
+            .into_iter()
+            .take(if all { usize::MAX } else { READ_MAX })
+            .collect();
+        let missing: Vec<String> = s.index.with(|i| {
+            st.laid.with_untracked(|l| {
+                ids.iter()
+                    .filter(|id| {
+                        let hash = i.find(id).map(|r| r.hash.clone());
+                        !st.asking.with_value(|a| a.contains(&format!("l:{id}")))
+                            && l.get(*id).map(|r| r.hash.clone()) != hash
+                    })
+                    .cloned()
+                    .collect()
+            })
+        });
+        if missing.is_empty() {
+            return;
+        }
+        let project = s.project();
+        st.asking.update_value(|a| {
+            a.extend(missing.iter().map(|i| format!("l:{i}")));
+        });
+        spawn_local(async move {
+            let a = json!({"query": id_query(&missing), "select": ["id", "hash", "laid", "text"], "obsolete": true});
+            let answer = api::read(&project, "list", a).await;
+            st.asking.update_value(|a| {
+                for i in &missing {
+                    a.remove(&format!("l:{i}"));
+                }
+            });
+            if let Ok(v) = answer {
+                st.read_again.update(|n| *n += 1);
+                st.laid.update(|l| {
+                    if l.len() > 2000 {
+                        l.clear();
+                    }
+                    for r in v["rows"].as_array().into_iter().flatten() {
+                        if let Some(id) = r[0].as_str() {
+                            l.insert(
+                                id.to_string(),
+                                Read {
+                                    hash: r[1].as_str().unwrap_or("").to_string(),
+                                    laid: r[2].clone(),
+                                    text: r[3].as_str().unwrap_or("").to_string(),
+                                },
+                            );
+                        }
+                    }
+                });
+            }
+        });
+    });
+}
+
+/// The chosen items, read as Document shows them.
+fn reading() -> AnyView {
+    let s = store();
+    let st = state();
+    let read = to_read();
+    let focus = Memo::new(move |_| {
+        s.route
+            .with(|r| r.item.clone())
+            .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
+    });
+    view! {
+        <section class="search-read" aria-label="The chosen items">
+            {move || {
+                let ids = read.get();
+                if ids.is_empty() {
+                    return empty_state(Icon::SearchView, "Nothing chosen", "Choose rows above to read them here: a click one alone, Ctrl or Space adds, Shift a range.").into_any();
+                }
+                let n = ids.len();
+                let shown: Vec<String> = ids.into_iter().take(if st.show_all.get() { usize::MAX } else { READ_MAX }).collect();
+                let rest = n - shown.len();
+                view! {
+                    <div class="doc search-doc" on:click=follow_refs>
+                        {shown.into_iter().map(|id| read_item(id, focus)).collect_view()}
+                    </div>
+                    {(rest > 0).then(|| view! {
+                        <div class="pad"><button class="sm" on:click=move |_| st.show_all.set(true)>{format!("Show all {n} (the first {READ_MAX} are shown)")}</button></div>
+                    })}
+                }.into_any()
+            }}
+        </section>
+    }
+    .into_any()
+}
+
+/// An item read in Search: its key, marks and placed values in the margin and around its
+/// text, as in Document; a click focuses it.
+fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
+    let s = store();
+    let st = state();
+    let Some(row) = s.index.with_untracked(|i| i.find(&id).cloned()) else {
+        return ().into_any();
+    };
+    let (id3, id4) = (id.clone(), id.clone());
+    // Read with the others (`fill_laid`), not one `show` each.
+    let read = Memo::new(move |_| {
+        let hash = s.index.with(|i| i.find(&id3).map(|r| r.hash.clone()));
+        st.laid.with(|l| {
+            l.get(&id3)
+                .filter(|r| Some(&r.hash) == hash.as_ref())
+                .cloned()
+        })
+    });
+    let laid = Memo::new(move |_| read.with(|r| r.as_ref().map(|r| r.laid.clone())));
+    let name = row.name();
+    let tip = format!("{name} · {} · {}:{}", row.ty, row.file, row.line);
+    let obsolete = row.obsolete;
+    let n2 = name.clone();
+    view! {
+        <div class="doc-item" id=format!("read-{id}") class:focused=move || focus.get().as_deref() == Some(id4.as_str())
+            class:obsolete=obsolete
+            on:click=move |ev| {
+                let on_link = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    .is_some_and(|e| e.closest("a, button, [data-item]").ok().flatten().is_some());
+                if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
+            }>
+            {move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, "before"))}
+            <div class="margin">
+                <span class="key" title=tip>{move || match laid.get() {
+                    Some(v) => {
+                        let l = Laid::from(&v);
+                        let label = l.left.iter().map(|(_, v)| crate::edit::value_text(v)).collect::<Vec<_>>().join(" · ");
+                        if label.is_empty() { name.clone() } else { label }
+                    }
+                    None => name.clone(),
+                }}</span>
+                {marks(&id)}
+            </div>
+            {move || match read.get() {
+                Some(r) => laid_body(markdown(&r.text, false), &Laid::from(&r.laid), obsolete),
+                None => view! { <div class="doc-item-body"><p class="muted">"Loading…"</p></div> }.into_any(),
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+/// The builder: conditions chosen from lists, written as the query in the box.
+fn builder() -> AnyView {
+    let s = store();
+    let st = state();
+    let catalog = StoredValue::new(s.model.with_untracked(Catalog::from_model_json));
+    let text = st.text.get_untracked();
+    let start = catalog.with_value(|c| qb::from_cel(c, &text));
+    let by_hand = start.is_none();
+    let mut b = start.unwrap_or_default();
+    if b.conditions.is_empty() {
+        b.conditions
+            .push(new_condition(&catalog.get_value(), "type"));
+    }
+    let b = RwSignal::new(b);
+    let cel = Memo::new(move |_| catalog.with_value(|c| b.with(|b| qb::to_cel(c, b))));
+    let apply = move || {
+        st.text.set(cel.get_untracked());
+        st.forced.set(None);
+        st.builder.set(false);
+        run();
+    };
+    let keys: Vec<String> = s.index.with_untracked(|i| {
+        i.rows
+            .iter()
+            .filter_map(|r| r.key.clone())
+            .take(2000)
+            .collect()
+    });
+    view! {
+        <div class="search-panel builder" role="dialog" aria-label="Build a query"
+            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                if ev.key() == "Escape" { ev.stop_propagation(); st.builder.set(false); }
+            }>
+            <div class="panel-head">
+                <h3>"Build a query"</h3>
+                <div class="seg" role="group" aria-label="Match">
+                    <button class:active=move || b.with(|b| b.all) aria-pressed=move || b.with(|b| b.all).to_string()
+                        on:click=move |_| b.update(|b| b.all = true)>"All conditions"</button>
+                    <button class:active=move || b.with(|b| !b.all) aria-pressed=move || b.with(|b| !b.all).to_string()
+                        on:click=move |_| b.update(|b| b.all = false)>"Any condition"</button>
+                </div>
+                <button class="icon sm ghost" aria-label="Close" title="Close (Esc)" on:click=move |_| st.builder.set(false)>{icon(Icon::X)}</button>
+            </div>
+            {by_hand.then(|| view! { <p class="muted">"The query in the box was written by hand: the builder starts over, and replaces it only when applied."</p> })}
+            <datalist id="builder-keys">{keys.into_iter().map(|k| view! { <option value=k></option> }).collect_view()}</datalist>
+            <div class="conditions">
+                {move || (0..b.with(|b| b.conditions.len())).map(|k| condition_row(catalog, b, k)).collect_view()}
+            </div>
+            <div class="panel-foot">
+                <button class="sm" on:click=move |_| b.update(|b| { let c = catalog.with_value(|c| new_condition(c, "title")); b.conditions.push(c); })>
+                    {icon(Icon::Plus)}"Condition"</button>
+                <code class="cel-preview" title="The query the conditions make">{move || { let c = cel.get(); if c.is_empty() { "(no whole condition yet)".to_string() } else { c } }}</code>
+                <button class="sm" on:click=move |_| st.builder.set(false)>"Cancel"</button>
+                <button class="primary sm" disabled=move || cel.with(String::is_empty) on:click=move |_| apply()>{icon(Icon::Run)}"Apply"</button>
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+fn new_condition(c: &Catalog, field: &str) -> Condition {
+    let f = c.field(field).or_else(|| c.fields.first());
+    let op = f.map(|f| qb::ops_for(f)[0]).unwrap_or(Op::Is);
+    Condition {
+        field: f.map(|f| f.name.clone()).unwrap_or_default(),
+        op,
+        values: Vec::new(),
+        link: None,
+    }
+}
+
+/// One condition of the builder: field, comparison, value.
+fn condition_row(catalog: StoredValue<Catalog>, b: RwSignal<Builder>, k: usize) -> AnyView {
+    let Some(c) = b.with_untracked(|b| b.conditions.get(k).cloned()) else {
+        return ().into_any();
+    };
+    let cat = catalog.get_value();
+    let Some(field) = cat.field(&c.field).cloned() else {
+        return ().into_any();
+    };
+    let ops = qb::ops_for(&field);
+    let values: Vec<String> = qb::values_for(&cat, &field, c.op).to_vec();
+    let set = move |f: Box<dyn FnOnce(&mut Condition)>| {
+        b.update(|b| {
+            if let Some(c) = b.conditions.get_mut(k) {
+                f(c);
+            }
+        })
+    };
+    let field_select = view! {
+        <select aria-label="Field" on:change=move |ev| {
+            let name = event_target_value(&ev);
+            let c = catalog.with_value(|cat| new_condition(cat, &name));
+            set(Box::new(move |x| *x = c));
+        }>
+            {cat.fields.iter().map(|f| { let sel = f.name == c.field; view! { <option value=f.name.clone() selected=sel>{f.name.clone()}</option> } }).collect_view()}
+        </select>
+    };
+    let op_select = view! {
+        <select aria-label="Comparison" on:change=move |ev| {
+            let label = event_target_value(&ev);
+            if let Some(op) = ops_all().into_iter().find(|o| o.label() == label) {
+                set(Box::new(move |x| { x.op = op; x.values.clear(); x.link = None; }));
+            }
+        }>
+            {ops.iter().map(|o| { let sel = *o == c.op; view! { <option value=o.label() selected=sel>{o.label()}</option> } }).collect_view()}
+        </select>
+    };
+    let value = match c.op.takes() {
+        Takes::Nothing => ().into_any(),
+        Takes::Several => view! {
+            <span class="choices">
+                {values.iter().map(|v| {
+                    let (v2, on) = (v.clone(), c.values.contains(v));
+                    view! { <label class="check"><input type="checkbox" prop:checked=on on:change=move |ev| {
+                        let on = event_target_checked(&ev);
+                        let v3 = v2.clone();
+                        set(Box::new(move |x| { x.values.retain(|y| *y != v3); if on { x.values.push(v3); } }));
+                    }/>{v.clone()}</label> }
+                }).collect_view()}
+            </span>
+        }.into_any(),
+        Takes::One if !values.is_empty() => {
+            let cur = c.values.first().cloned().unwrap_or_default();
+            view! {
+                <select aria-label="Value" on:change=move |ev| { let v = event_target_value(&ev); set(Box::new(move |x| x.values = vec![v])); }>
+                    <option value="" selected=cur.is_empty() disabled=true>"choose…"</option>
+                    {values.iter().map(|v| { let sel = *v == cur; view! { <option value=v.clone() selected=sel>{v.clone()}</option> } }).collect_view()}
+                </select>
+            }.into_any()
+        }
+        Takes::One => {
+            let item = matches!(c.op, Op::Reaches | Op::ReachedBy);
+            let cur = c.values.first().cloned().unwrap_or_default();
+            let placeholder = if item { "item key" } else if field.shape == Shape::Number { "number" } else { "text" };
+            view! {
+                <input type="text" aria-label="Value" placeholder=placeholder prop:value=cur
+                    list=item.then_some("builder-keys")
+                    on:input=move |ev| { let v = event_target_value(&ev); set(Box::new(move |x| x.values = vec![v])); }/>
+            }.into_any()
+        }
+    };
+    let link = matches!(c.op, Op::Reaches | Op::ReachedBy).then(|| {
+        let cur = c.link.clone().unwrap_or_default();
+        view! {
+            <select aria-label="Along links of type" on:change=move |ev| {
+                let v = event_target_value(&ev);
+                set(Box::new(move |x| x.link = (!v.is_empty()).then_some(v)));
+            }>
+                <option value="" selected=cur.is_empty()>"along any link"</option>
+                {cat.link_types.iter().map(|t| { let sel = *t == cur; view! { <option value=t.clone() selected=sel>{format!("along {t}")}</option> } }).collect_view()}
+            </select>
+        }
+    });
+    view! {
+        <div class="condition">
+            {field_select}{op_select}{value}{link}
+            <button class="icon xs ghost" aria-label="Remove this condition" title="Remove this condition"
+                on:click=move |_| b.update(|b| { if k < b.conditions.len() { b.conditions.remove(k); } })>{icon(Icon::X)}</button>
+        </div>
+    }
+    .into_any()
+}
+
+fn ops_all() -> Vec<Op> {
+    vec![
+        Op::Is,
+        Op::IsNot,
+        Op::AnyOf,
+        Op::Contains,
+        Op::StartsWith,
+        Op::Matches,
+        Op::Greater,
+        Op::Less,
+        Op::Includes,
+        Op::IsEmpty,
+        Op::IsTrue,
+        Op::IsFalse,
+        Op::IsSet,
+        Op::NotSet,
+        Op::LinksTo,
+        Op::LinkedFrom,
+        Op::Reaches,
+        Op::ReachedBy,
+    ]
+}
+
+/// The help on words and queries, its examples put into the box on a click.
+fn help_panel() -> AnyView {
+    let s = store();
+    let st = state();
+    let sections = qb::help(&s.model.with_untracked(Catalog::from_model_json));
+    view! {
+        <div class="search-panel search-help" role="dialog" aria-label="Help on searching"
+            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                if ev.key() == "Escape" { ev.stop_propagation(); st.help.set(false); }
+            }>
+            <div class="panel-head">
+                <h3>"Searching"</h3>
+                <button class="icon sm ghost" aria-label="Close" title="Close (Esc)" on:click=move |_| st.help.set(false)>{icon(Icon::X)}</button>
+            </div>
+            <div class="help-sections">
+                {sections.into_iter().map(|sec| {
+                    let examples = sec.title == "Examples" || sec.title == "Words or a query";
+                    view! {
+                        <section>
+                            <h4>{sec.title}</h4>
+                            <dl class="keys">
+                                {sec.lines.into_iter().map(|(t, m)| {
+                                    let t2 = t.clone();
+                                    let term = if examples && !t.contains('…') {
+                                        view! { <button class="link mono" title="Search for this" on:click=move |_| {
+                                            st.text.set(t2.clone()); st.forced.set(None); run();
+                                        }>{t.clone()}</button> }.into_any()
+                                    } else {
+                                        view! { <code>{t.clone()}</code> }.into_any()
+                                    };
+                                    view! { <dt>{term}</dt><dd>{m}</dd> }
+                                }).collect_view()}
+                            </dl>
+                        </section>
+                    }
+                }).collect_view()}
+            </div>
+            <p class="muted">"Keys: f the search box, ↑ ↓ (j k) the next row alone, Shift+↑ ↓ more rows, Space adds or takes a row away, Ctrl+A every match, b the builder."</p>
+        </div>
+    }
+    .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows() -> Vec<Row> {
+        let mut a = Row::test("aaaaaaaa-1", "SW-1", "a.md", 1, &[]);
+        a.title = Some("Brake latency".into());
+        let mut b = Row::test("bbbbbbbb-2", "SW-2", "a.md", 9, &[]);
+        b.title = Some("Brake light".into());
+        let mut c = Row::test("cccccccc-3", "SYS-1", "b.md", 1, &[]);
+        c.title = Some("Pedal".into());
+        let mut d = Row::test("dddddddd-4", "SW-3", "b.md", 5, &[]);
+        d.title = Some("Brake old".into());
+        d.obsolete = true;
+        vec![a, b, c, d]
+    }
+
+    /// <tyr-item id="3c1e7a9b-58d2-4f60-9b14-6e2a0c8d5f31" type="unittest">
+    /// Search reads words as it is typed and a query on Enter; words match titles and keys
+    /// in the index, every word, obsolete items left out; the matches the list draws are
+    /// those in view, with some beyond.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn words_match_in_the_index() {
+        let r = rows();
+        assert_eq!(word_matches(&r, "brake"), ["aaaaaaaa-1", "bbbbbbbb-2"]);
+        assert_eq!(word_matches(&r, "BRAKE lat"), ["aaaaaaaa-1"]);
+        assert_eq!(word_matches(&r, "sys-1"), ["cccccccc-3"]);
+        assert_eq!(word_matches(&r, "old"), Vec::<String>::new());
+        assert_eq!(mode_of("brake", None), QueryMode::Text);
+        assert_eq!(mode_of("type == \"x\"", None), QueryMode::Cel);
+        assert_eq!(mode_of("brake", Some(QueryMode::Cel)), QueryMode::Cel);
+        assert_eq!(mode_of("  ", Some(QueryMode::Cel)), QueryMode::Empty);
+        assert_eq!(visible(0.0, 300.0, 1000), (0, 31));
+        assert_eq!(visible(3000.0, 300.0, 1000), (80, 131));
+        assert_eq!(visible(0.0, 300.0, 5), (0, 5));
+        assert_eq!(id_query(&["a".into(), "b".into()]), r#"id in ["a", "b"]"#);
+    }
+
+    /// <tyr-item id="7a4d2e9c-1b68-4f35-a0c7-5d9e3b2f8a14" type="unittest">
+    /// A click chooses a row alone, Ctrl adds or takes it away, Shift chooses the range
+    /// from the anchor; the chosen items are read in the order of the matches, those not
+    /// among them after, in the index's order.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rows_are_chosen_as_in_a_file_manager() {
+        let ids: Vec<String> = ["a", "b", "c", "d", "e"].map(String::from).to_vec();
+        let none = HashSet::new();
+        let (s1, a1) = click(&none, &ids, 1, None, false, false);
+        assert_eq!(s1, HashSet::from(["b".to_string()]));
+        assert_eq!(a1, Some(1));
+        let (s2, a2) = click(&s1, &ids, 3, a1, true, false);
+        assert_eq!(s2.len(), 2);
+        assert_eq!(a2, Some(3));
+        let (s3, _) = click(&s2, &ids, 3, a2, true, false);
+        assert_eq!(s3, HashSet::from(["b".to_string()]));
+        let (s4, a4) = click(&s1, &ids, 4, a1, false, true);
+        assert_eq!(s4.len(), 4, "b to e");
+        assert_eq!(a4, Some(1));
+        let (s5, _) = click(&s4, &ids, 0, Some(1), false, false);
+        assert_eq!(s5, HashSet::from(["a".to_string()]));
+        let order: HashMap<String, usize> = [("x", 0), ("e", 5), ("y", 1)]
+            .map(|(k, v)| (k.to_string(), v))
+            .into_iter()
+            .collect();
+        let sel: HashSet<String> = ["e", "b", "y", "x"].map(String::from).into_iter().collect();
+        assert_eq!(reading_order(&ids, &sel, &order), ["b", "e", "x", "y"]);
+    }
+
+    /// <tyr-item id="e2b7c4d1-9a35-4f86-b0e2-4c7d1f8a6e93" type="unittest">
+    /// The builder offers, for every field of a model, comparisons it can tell apart by
+    /// their labels, and the help it shows names the model's fields; its panels float over
+    /// the matches rather than squeezing them.
+    /// <tyr-link type="verifies" target="4c7b272e-8e63-428a-b8c7-128e7b2c13c8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_builder_offers_what_the_model_has() {
+        let model = json!({"items": [{"name": "req", "fields": [
+            {"name": "key", "type": "pattern", "required": true},
+            {"name": "asil", "type": "enum", "values": ["A", "B"]},
+            {"name": "tags", "type": "enum", "values": ["x"], "multiple": true},
+        ]}], "links": [{"name": "refines"}]});
+        let cat = Catalog::from_model_json(&model);
+        let labels: Vec<&str> = ops_all().iter().map(|o| o.label()).collect();
+        let mut unique = labels.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(
+            unique.len(),
+            labels.len(),
+            "labels tell the comparisons apart"
+        );
+        for f in &cat.fields {
+            for op in qb::ops_for(f) {
+                assert!(ops_all().contains(&op), "{op:?}");
+            }
+        }
+        let help = qb::help(&cat);
+        assert!(
+            help.iter()
+                .any(|s| s.lines.iter().any(|(t, _)| t == "asil"))
+        );
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule(".search-panel").contains("position: absolute"));
+        assert!(rule(".sgrid").contains("var(--share, 35%)"));
+        assert!(rule(".search-read").contains("overflow: auto"));
+    }
+
+    /// <tyr-item id="a6d3f8e2-47b1-4c95-8e0a-2f9c6b1d7e54" type="unittest">
+    /// Search's address keeps what is searched beside the focused item, read back as
+    /// written; other perspectives leave it out.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_address_keeps_the_search() {
+        use crate::state::Route;
+        let ids = vec!["tyr/brake".to_string()];
+        let r = Route::parse(
+            "/p/tyr/brake/search",
+            "?item=SW-1&q=type%20%3D%3D%20%22a%22",
+            &ids,
+            "x",
+        );
+        assert_eq!(r.persp, Persp::Search);
+        assert_eq!(r.q.as_deref(), Some("type == \"a\""));
+        assert_eq!(r.item.as_deref(), Some("SW-1"));
+        let url = r.url();
+        let (path, query) = url.split_at(url.find('?').unwrap());
+        assert_eq!(Route::parse(path, query, &ids, "x"), r);
+        let other = Route {
+            persp: Persp::Check,
+            ..r.clone()
+        };
+        assert!(!other.url().contains("q="), "{}", other.url());
+        let no_q = Route::parse("/p/tyr/brake/check", "?q=x", &ids, "x");
+        assert_eq!(no_q.q, None);
+    }
+}

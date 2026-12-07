@@ -102,7 +102,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         name: "perspective",
-        about: "a perspective: browse, doc, check, review, impact, log or model",
+        about: "a perspective: browse, doc, search, check, review, impact, log or model",
         fields: &[("perspective", "string", true, "The perspective's name.")],
     },
     Kind {
@@ -143,7 +143,9 @@ pub const KINDS: &[Kind] = &[
 ];
 
 /// The perspectives a place may name.
-pub const PERSPECTIVES: [&str; 7] = ["browse", "doc", "check", "review", "impact", "log", "model"];
+pub const PERSPECTIVES: [&str; 8] = [
+    "browse", "doc", "search", "check", "review", "impact", "log", "model",
+];
 
 impl Place {
     /// The kind's name, as `kind` writes it.
