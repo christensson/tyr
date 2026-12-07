@@ -259,6 +259,8 @@ ul.links > .link.inert:hover { background: none; }
 .proj svg.i { width: 13px; height: 13px; }
 .chip { font: var(--t-sm)/20px var(--mono); background: var(--accent-soft); color: var(--accent); border-radius: var(--r-sm); padding: 0 6px; white-space: nowrap; flex: none; }
 .chip:hover { text-decoration: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.chip.inert { background: var(--hover); color: var(--muted); }
+.chip.inert:hover { box-shadow: none; }
 .state { font: var(--t-xs)/18px var(--sans); border-radius: 9px; padding: 0 7px; flex: none; }
 .state.suspect { color: var(--warn); background: var(--warn-soft); font-weight: 600; }
 .state.unreviewed { color: var(--muted); background: var(--hover); }
@@ -314,8 +316,10 @@ ul.links > .link.inert:hover { background: none; }
 .lane p { grid-column: 1 / -1; margin: 0; font-size: var(--t-ui); }
 .card { display: block; height: auto; width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); padding: var(--s2) 10px; font-weight: 400; white-space: normal; }
 .card:hover { border-color: var(--accent); background: var(--panel); box-shadow: var(--shadow-sm); }
-.card.ext { opacity: .75; cursor: default; }
-.card.ext:hover { border-color: var(--border); box-shadow: none; }
+/* An item of another project: marked, and a link like any card; one that cannot be
+   reached (not available, missing) is dimmed and inert. */
+.card.ext.inert { opacity: .75; cursor: default; }
+.card.ext.inert:hover { border-color: var(--border); box-shadow: none; }
 .card-head { display: flex; gap: 6px; align-items: center; white-space: nowrap; min-width: 0; }
 .card-head .key { font-size: var(--t-sm); font-weight: 600; color: var(--accent); }
 .card-head .ltype { margin-left: auto; }

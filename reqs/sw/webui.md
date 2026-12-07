@@ -311,3 +311,17 @@ In every list perspective of the web UI the item pane shall show the focused ite
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4c47dec7-15d8-4789-8108-12d9561ce6c3" type="sw-req" status="implemented">
+```
+
+### Go to a linked item of another project
+
+A link to an item of another project shall go there in the web UI, in Browse's lanes as in the item pane: when that project is served, its card and its row shall be marked as in that project and open the item in Browse of that project; when the project is not available the card shall say "in PROJECT, not available", and for a target that does not exist "missing", and neither shall go anywhere. Browse shall take these links from what the item pane read, without asking the server again.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-23</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

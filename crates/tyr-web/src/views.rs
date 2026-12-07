@@ -95,6 +95,74 @@ fn card(r: &Row, rel: Option<String>) -> AnyView {
     .into_any()
 }
 
+/// Where a link of `show` goes: an item here (`home`), one of another project served here,
+/// one of a project not available, or nowhere. An outgoing link names the other project,
+/// an incoming one has it in its item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    Here,
+    Served(String),
+    Unavailable(String),
+    Missing,
+}
+
+pub fn link_place(l: &Value, served: &[String], home: &str) -> Place {
+    let found = l["item"]["id"].is_string();
+    let project = (l["project"].as_str())
+        .or(l["item"]["project"].as_str())
+        .filter(|p| *p != home);
+    match project {
+        None if found => Place::Here,
+        None => Place::Missing,
+        Some(p) if found && served.iter().any(|s| s == p) => Place::Served(p.to_string()),
+        Some(p) => Place::Unavailable(p.to_string()),
+    }
+}
+
+/// A Browse card of a linked item that is not in this project.
+fn other_card(l: &Value, served: &[String]) -> AnyView {
+    let s = store();
+    let name = name_of(&l["item"]);
+    let name = if name == "?" {
+        l["target"]
+            .as_str()
+            .unwrap_or("?")
+            .chars()
+            .take(8)
+            .collect()
+    } else {
+        name
+    };
+    let ty = l["type"].as_str().unwrap_or("").to_string();
+    match link_place(l, served, &s.project()) {
+        Place::Served(p) => {
+            let title = l["item"]["title"].as_str().unwrap_or("").to_string();
+            let to = crate::shell::other_route(&p, &name);
+            view! {
+                <button class="card ext" title=format!("In project {p}") on:click=move |_| s.go(to.clone())>
+                    <div class="card-head"><span class="key">{name}</span><span class="ltype">{ty}</span>{icon(Icon::External)}</div>
+                    <div class="card-title">{title}</div>
+                </button>
+            }
+            .into_any()
+        }
+        place => {
+            let why = match place {
+                Place::Unavailable(p) => format!("in {p}, not available"),
+                _ => "missing".to_string(),
+            };
+            let tip = why.clone();
+            view! {
+                <div class="card ext inert" title=tip>
+                    <div class="card-head"><span class="key">{name}</span><span class="ltype">{ty}</span>{icon(Icon::External)}</div>
+                    <div class="card-title muted">{why}</div>
+                </div>
+            }
+            .into_any()
+        }
+    }
+}
+
 fn browse() -> AnyView {
     let s = store();
     let editing = RwSignal::new(None::<String>);
@@ -132,14 +200,64 @@ fn browse() -> AnyView {
                 ((up, ext), down)
             });
             let ((up, ext), down) = (up, down);
-            let ext_none = ext.is_empty();
+            // Links to items not in this project, as the item pane read them (`show`
+            // names their project); until it has, as the links are written. Read in their
+            // own closures: the answer redraws the lanes' cards, not the item.
+            let id = row.id.clone();
+            // None: waiting; Some(None): the item pane could not read it.
+            let others = Memo::new(move |_| {
+                let served = s.hello.with(|h| h.as_ref().map(|h| h.projects.iter().map(|p| p.id.clone()).collect::<Vec<_>>()).unwrap_or_default());
+                let home = s.project();
+                s.shown.with(|v| {
+                    v.as_ref().filter(|v| v["id"] == id.as_str()).map(|v| {
+                        if v.get("error").is_some() {
+                            return None;
+                        }
+                        let all: Vec<Value> = (v["links_out"].as_array().into_iter())
+                            .chain(v["links_in"].as_array())
+                            .flatten()
+                            .filter(|l| link_place(l, &served, &home) != Place::Here)
+                            .cloned()
+                            .collect();
+                        Some(all.into_iter().partition::<Vec<Value>, _>(|l| l["direction"] == "up"))
+                    })
+                })
+            });
+            let failed = move || others.with(|o| matches!(o, Some(None)));
+            let lane = move |up: bool| {
+                move || others.with(|o| o.clone().flatten().map(|(u, d)| if up { u } else { d }))
+            };
+            let (n_up, n_down) = (up.len(), down.len());
+            let (up_none, down_none) = (up.is_empty(), down.is_empty());
+            let (ext_up, ext_down) = (lane(true), lane(false));
+            let (ext_up2, ext_down2) = (lane(true), lane(false));
+            let n_ext = ext.len();
             view! {
                 <div class="browse">
                     <section class="lane up" aria-label="Upstream">
-                        <h3>{icon(Icon::Up)}"Upstream"<span class="count">{up.len() + ext.len()}</span></h3>
+                        <h3>{icon(Icon::Up)}"Upstream"<span class="count">{move || n_up + ext_up2().map_or(n_ext, |e| e.len())}</span></h3>
                         {up.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
-                        {ext.into_iter().map(|(k, l)| view! { <div class="card ext" title="Not in this project: in another one, or missing"><div class="card-head"><span class="key">{k}</span><span class="ltype">{l}</span>{icon(Icon::External)}</div><div class="card-title muted">"In another project, or missing"</div></div> }).collect_view()}
-                        {(up.is_empty() && ext_none).then(|| view! { <p class="muted">"Nothing above it."</p> })}
+                        {move || match ext_up() {
+                            Some(e) => {
+                                let served = s.served_ids();
+                                let none = up_none && e.is_empty();
+                                view! {
+                                    {e.iter().map(|l| other_card(l, &served)).collect_view()}
+                                    {none.then(|| view! { <p class="muted">"Nothing above it."</p> })}
+                                }.into_any()
+                            }
+                            None => {
+                                let none = up_none && ext.is_empty();
+                                view! {
+                                    {ext.iter().map(|(k, l)| {
+                                        // Where it is comes with the item pane's answer.
+                                        let what = if failed() { "In another project, or missing" } else { "Loading…" };
+                                        view! { <div class="card ext inert" title=what><div class="card-head"><span class="key">{k.clone()}</span><span class="ltype">{l.clone()}</span>{icon(Icon::External)}</div><div class="card-title muted">{what}</div></div> }
+                                    }).collect_view()}
+                                    {none.then(|| view! { <p class="muted">"Nothing above it."</p> })}
+                                }.into_any()
+                            }
+                        }}
                     </section>
                     <article class="item-page" class:obsolete=row.obsolete>
                         {item_body(&row)}
@@ -156,9 +274,17 @@ fn browse() -> AnyView {
                         }}
                     </article>
                     <section class="lane down" aria-label="Downstream">
-                        <h3>{icon(Icon::Down)}"Downstream"<span class="count">{down.len()}</span></h3>
+                        <h3>{icon(Icon::Down)}"Downstream"<span class="count">{move || n_down + ext_down2().map_or(0, |e| e.len())}</span></h3>
                         {down.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
-                        {down.is_empty().then(|| view! { <p class="muted">"Nothing below it."</p> })}
+                        {move || {
+                            let e = ext_down().unwrap_or_default();
+                            let served = s.served_ids();
+                            let none = down_none && e.is_empty();
+                            view! {
+                                {e.iter().map(|l| other_card(l, &served)).collect_view()}
+                                {none.then(|| view! { <p class="muted">"Nothing below it."</p> })}
+                            }
+                        }}
                     </section>
                 </div>
             }.into_any()
@@ -1231,6 +1357,54 @@ fn log() -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="5d2b9e71-c3a8-4f06-8b4d-e1a7f6c90b23" type="unittest">
+    /// A link goes to an item here, to one of another served project (named by an outgoing
+    /// link, or in an incoming link's item), or nowhere: a project not available, or a
+    /// target missing.
+    /// <tyr-link type="verifies" target="4c47dec7-15d8-4789-8108-12d9561ce6c3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn links_go_to_other_projects() {
+        let served = ["home".to_string(), "lib".to_string()];
+        let item = json!({"id": "1234", "key": "X-1"});
+        assert_eq!(
+            link_place(&json!({"item": item}), &served, "home"),
+            Place::Here
+        );
+        assert_eq!(
+            link_place(&json!({"target": "1234"}), &served, "home"),
+            Place::Missing
+        );
+        assert_eq!(
+            link_place(&json!({"item": item, "project": "lib"}), &served, "home"),
+            Place::Served("lib".into())
+        );
+        assert_eq!(
+            link_place(&json!({"item": item, "project": "far"}), &served, "home"),
+            Place::Unavailable("far".into())
+        );
+        // An incoming link has the other project in its item; one naming this project is
+        // a link here.
+        let from_lib = json!({"id": "1234", "key": "X-1", "project": "lib"});
+        assert_eq!(
+            link_place(&json!({"item": from_lib}), &served, "home"),
+            Place::Served("lib".into())
+        );
+        assert_eq!(
+            link_place(&json!({"item": item, "project": "home"}), &served, "home"),
+            Place::Here
+        );
+        // Not found in a served project: not available there either.
+        assert_eq!(
+            link_place(
+                &json!({"target": "1234", "project": "lib"}),
+                &served,
+                "home"
+            ),
+            Place::Unavailable("lib".into())
+        );
+    }
 
     /// <tyr-item id="e8a51f3c-2d94-4b7a-a6c0-91f4b3d8e215" type="unittest">
     /// A list perspective chooses the focused item's row (the one chosen while it is that

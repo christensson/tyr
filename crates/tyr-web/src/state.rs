@@ -526,6 +526,9 @@ pub struct Store {
     pub rev: RwSignal<u64>,
     /// Bumped when the version control's state changes.
     pub vcs_rev: RwSignal<u64>,
+    /// What `show` gave for the focused item, as the item pane read it: Browse takes
+    /// the links to other projects from it, without reading it again.
+    pub shown: RwSignal<Option<Value>>,
     pub index: RwSignal<Index>,
     pub model: RwSignal<Value>,
     pub diags: RwSignal<Vec<Diag>>,
@@ -630,6 +633,7 @@ impl Store {
             }),
             rev: RwSignal::new(0),
             vcs_rev: RwSignal::new(0),
+            shown: RwSignal::new(None),
             index: RwSignal::new(Index::default()),
             model: RwSignal::new(Value::Null),
             diags: RwSignal::new(Vec::new()),
@@ -700,6 +704,15 @@ impl Store {
             let _ = h.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&r.url()));
         }
         self.route.set(r);
+    }
+
+    /// The ids of the projects served, which a link may go to.
+    pub fn served_ids(&self) -> Vec<String> {
+        self.hello.with_untracked(|h| {
+            h.as_ref()
+                .map(|h| h.projects.iter().map(|p| p.id.clone()).collect())
+                .unwrap_or_default()
+        })
     }
 
     /// Go somewhere in place of where the browser's history is: choosing rows one after

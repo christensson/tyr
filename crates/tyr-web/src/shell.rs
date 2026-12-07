@@ -140,6 +140,26 @@ pub fn item_chip(name: String, title: String) -> AnyView {
     .into_any()
 }
 
+/// Browse at item `name` of the served project `project`.
+pub fn other_route(project: &str, name: &str) -> crate::state::Route {
+    crate::state::Route {
+        project: project.to_string(),
+        persp: Persp::Browse,
+        item: Some(name.to_string()),
+        file: None,
+    }
+}
+
+/// A chip going to a place of its own, such as an item of another project.
+pub fn route_chip(name: String, title: String, to: crate::state::Route) -> AnyView {
+    let s = store();
+    let href = to.url();
+    view! {
+        <a class="chip" href=href title=title on:click=move |ev| { ev.stop_propagation(); if opens_elsewhere(&ev) { return; } ev.prevent_default(); s.go(to.clone()); }>{name}</a>
+    }
+    .into_any()
+}
+
 #[component]
 pub fn App() -> impl IntoView {
     let s = store();
@@ -922,6 +942,21 @@ fn Inspector() -> impl IntoView {
             }
         }
     });
+    // Shared with Browse (its links to other projects); an answer that failed is kept as
+    // such, so that Browse stops waiting for it.
+    Effect::new(move |_| {
+        let v = match shown.get() {
+            Some(Some(Ok(v))) => Some(v),
+            Some(Some(Err(e))) => s.route.with_untracked(|r| r.item.clone()).map(|i| {
+                let id = s
+                    .index
+                    .with_untracked(|x| x.find(&i).map_or(i, |r| r.id.clone()));
+                json!({"id": id, "error": e.message})
+            }),
+            _ => None,
+        };
+        s.shown.set(v);
+    });
     view! {
         <aside class="inspector" id="inspector" aria-label="Item" class:closed=move || !crate::panes::is_open(Pane::Inspector)
             class:drawer=move || crate::panes::is_drawer(Pane::Inspector)>
@@ -966,14 +1001,29 @@ fn link_row(this: &Value, l: &Value) -> AnyView {
     let n = name.clone();
     let s = store();
     let ext = project.is_some();
-    // Only an item of this project can be shown; another project's or a missing one not.
-    let here = !ext && item.is_object() && !item["id"].is_null();
+    // An item of this project, or of another one served here, can be shown; one of a
+    // project not available, or a missing one, not.
+    let place = views::link_place(l, &s.served_ids(), &s.project());
+    let to = match &place {
+        views::Place::Served(p) => Some(other_route(p, &name)),
+        _ => None,
+    };
+    let here = place == views::Place::Here;
+    let goes = here || to.is_some();
     let tip = title.clone();
+    let chip = match to.clone() {
+        Some(r) => route_chip(name, title.clone(), r),
+        None if here => item_chip(name, title.clone()),
+        // Nowhere to go: named, not a link.
+        None => view! { <span class="chip inert" title=title.clone()>{name}</span> }.into_any(),
+    };
     // The whole row goes to the linked item; its controls do their own thing.
     view! {
-        <li class="link" class:ext=ext class:inert=!here on:click=move |_| if here && selecting() { s.focus(&n) }>
+        <li class="link" class:ext=ext class:inert=!goes on:click=move |_| if selecting() {
+            match &to { Some(r) => s.go(r.clone()), None if here => s.focus(&n), None => {} }
+        }>
             <span class="ltype">{ty}</span>
-            {item_chip(name, title.clone())}
+            {chip}
             <span class="ltitle" title=tip>
                 {project.map(|p| view! { <span class="proj" title=format!("In project {p}")>{icon(Icon::External)}</span> })}
                 {title}

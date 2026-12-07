@@ -1203,7 +1203,9 @@ a warning, or a change by an agent or on disk since you looked (the help lists t
 item pane always shows the focused item: choosing a row in Review, Impact or Check focuses
 its item, and Review and Impact open on the focused item's row, else on their first row. Every
 view has its own address, so the browser's back and forward, bookmarks and shared links
-work, and a link to an item shows where it goes.
+work, and a link to an item shows where it goes. A link to an item of an external project
+opens it in that project (served beside this one), from Browse and from the item pane; one
+whose project is not available says so.
 
 The tree starts folded: a group opens when you unfold it, when the focused item is in it
 (by the tree, a link, a search or a document) or when the filter matches in it, and
