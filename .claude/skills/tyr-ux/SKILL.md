@@ -109,8 +109,8 @@ all of them at once, and do not count it as done until each one has it.
   there, not in the TUI.
 - **Opened from the CLI.** A command with a view takes `--tui` (`show`, `doc`, `diff`,
   `log`; `tyr tui ITEM`) with the same arguments and defaults.
-- **Keys stay put.** Perspective numbers 1–6 are fixed; one the project cannot use leaves
-  a gap. A key means the same in every perspective (SW-TUI-33): space actions, `z` view
+- **Keys stay put.** Perspective numbers are fixed (TUI 1–7: Browse, Document, Search,
+  Check, Review, Impact, Log); one the project cannot use leaves a gap. A key means the same in every perspective (SW-TUI-33): space actions, `z` view
   menu (settings, with `[x]`), Esc back (menu, Log mark, then the perspective left last),
   q quit, `g` `G` first/last, Ctrl+D/U page the active pane, PgUp/PgDn scroll the reading
   pane from any pane. A new setting goes in the `z` menu, not on a key of its own. Only
@@ -131,7 +131,7 @@ all of them at once, and do not count it as done until each one has it.
 `tyr webui` (`crates/tyr-web`, design rules in `crates/tyr-web/DESIGN.md`) shows what the
 TUI shows, with the same words, rows and keys where a browser allows:
 
-- **Same perspectives and keys.** 1–7 (Model is 7), `j` `k` / ↑ ↓ through the tree, `f`
+- **Same perspectives and keys.** 1–8 (the TUI's seven, then Model 8), `j` `k` / ↑ ↓ through the tree, `f`
   filter, `y` `Y`, `e` edit, `R` mark reviewed, `r`, `a` activity, `?`, Ctrl+K or `/` the
   palette (items, documents, commands). `t` `i` `o` open or close the tree, the item pane
   and the Document outline (`t` as in the TUI). Every key is in the help (`shell.rs`

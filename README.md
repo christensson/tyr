@@ -1187,7 +1187,8 @@ requests to look at something wait under `!`, and `P` shows the address and the 
 ## Web UI
 
 `tyr webui` serves the project on `127.0.0.1` and opens your browser on it, logged in by a
-one-time address it prints (`--no-open` only prints it). It shows the project as the
+one-time address it prints (`--no-open` only prints it; opened again in a browser still
+logged in, it goes straight to the page). It shows the project as the
 [Terminal UI](#terminal-ui) does, with the same perspectives, words and checks, and changes
 made by an assistant, the command line or an editor appear as they happen, marked with who
 made them. The browser reads only what its tree and lists show, an item's text when it is
@@ -1223,8 +1224,10 @@ it still finds. The address keeps the search, so it can be bookmarked or shared.
 
 Unless started with `--readonly`, it edits as the command line does: fields and title
 (**Edit** beside Fields), the text as written (**Edit text**), links (**Add link**, and ×,
-which asks first), new items after or downstream of an item, obsolete, delete, review, and
-**Fix what tyr can** (`tyr check --fix`). Each write sends the item's hash as read, so a change an agent made meanwhile is
+which asks first), new items after or downstream of an item (asking for the fields its type
+requires, the key offered as the next free number), obsolete, delete, review, and
+**Fix what tyr can** (`tyr check --fix`). A notice names what each write did, as a warning
+when the check now finds something about the item. Each write sends the item's hash as read, so a change an agent made meanwhile is
 never overwritten: the editor shows who changed the item, with **Compare**, **Keep mine**
 and **Use theirs**. Text not yet saved is kept in the browser and comes back when the item
 is opened again.

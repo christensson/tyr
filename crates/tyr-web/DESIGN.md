@@ -158,7 +158,8 @@ Side by side segment or `s` and kept in `tyr-diff-side`, always inline under 760
   address names. Choosing a row about an item focuses it (Review: the link's source; Impact,
   Check: the row's item); a row about no item (a commit, a file's problem) does not.
   Entering Review or Impact chooses the focused item's row, else the first row, focusing
-  its item (`row_for`). A row chosen replaces the browser's history entry; a chip clicked adds
+  its item (`row_for`); the Log chooses its first row (the uncommitted changes, else the
+  last commit). A row chosen replaces the browser's history entry; a chip clicked adds
   one. Chips and references carry the address they go to, for hovering and a new tab.
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
@@ -184,7 +185,15 @@ Side by side segment or `s` and kept in `tyr-diff-side`, always inline under 760
   chosen items no longer matched are let go only when typing rests (700 ms), so that
   typing a query word by word does not lose them; under 760 px the parts stack in 85vh,
   the matches keeping their share.
-- **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too.
+- **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too. A deleted
+  item gives the focus to the item before it in its file (`Index::beside`), never to an
+  address that names nothing; a new item is focused by the key the answer gives.
+- **A write tells what it did.** A notice names the item (or the link reviewed) by key; when
+  the check finds something about it, the notice is a warning (`--warn-soft`, the warning
+  icon), not an error: the write went through. Errors stay for writes refused.
+- **Stacked means one column no wider than the window.** Under 760 px a stacked grid is
+  `minmax(0, 1fr)`: a `1fr` column grows to its widest nowrap row and pushes past the
+  edge.
 
 Text colours keep 4.5:1 against the backgrounds they are shown on, in both themes; the test
 `colours_have_contrast` (`src/shell.rs`) checks it.

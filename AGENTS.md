@@ -34,7 +34,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `model/` (yaml, schema, validation, starter), `formats/` (Markdown, comment lexer),
   `scan.rs` `parse.rs` (files → items; `scan::Document`, the built-in `tyr-doc` items,
   ADR 0024), `graph.rs` (links, up/down), `check.rs`
-  `diagnostic.rs`, `query.rs` (CEL), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`,
+  `diagnostic.rs`, `query.rs` (CEL; `classify` words or a query, `words_match`),
+  `query_builder.rs` (the Search builder: fields, CEL out and back, help; ADR 0025), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`,
   `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
   end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `edit.rs` `template.rs`, `review.rs`
   (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
@@ -45,7 +46,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `api/point.rs`.
 - `tyr-web` (own workspace): the Leptos app; `api.rs` (ops, events), `state.rs` (store,
   routes, index), `shell.rs` (frame, top bar, navigator, inspector, palette, help, keys,
-  request cards), `views.rs` (perspectives), `panes.rs` (pane widths, open/closed, rails,
+  request cards), `views.rs` (perspectives, diffs inline or side by side), `search.rs`
+  (the Search perspective: paged grid, choosing, reading view, builder), `panes.rs` (pane widths, open/closed, rails,
   drawers), `tree.rs` (the navigator's rows and folds), `find.rs` (Ctrl+F), `topbar.rs` (the
   bar giving way by measure), `edit.rs` `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text
   editor), `md.rs` (escaping Markdown renderer), `static/` (page, CSS); `DESIGN.md` holds
@@ -54,8 +56,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, discovery file), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
   (`app.rs` state, keys and point requests, `ui.rs` drawing and help, `mod.rs` loop and
-  most TUI tests, `find.rs` (Ctrl+F), `fuzzy.rs` (search), one file per view: tree,
-  document, check, review, impact, log, diff).
+  most TUI tests, `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), one file per view: tree,
+  document (`lay_one` draws an item, also for Search), search, check, review, impact, log,
+  diff). Keys: TUI 1–7 Browse, Document, Search, Check, Review, Impact, Log; web 1–8, Model 8.
 - Tests: `#[cfg(test)]` at the end of each file; `crates/tyr/tests/{cli,mcp}.rs` with
   `tests/common` (`example()`, `tyr()`). `examples/`: brake (+ brake-customer-reqs),
   tractor (+ tractor-regulations), markdown.
@@ -112,6 +115,12 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   code under scripted patches. Multi-line strings (help, test expectations) use `concat!`:
   a `\` continuation drops the next line's leading spaces, such as a comment's indent.
 - `--no-default-features` builds overwrite `target/debug/tyr`; rebuild before tmux checks.
+- Web checks: a restarted `tyr webui` invalidates the cookie: open its new `auth?code=` address
+  first. tmux joins Esc and a following key into Alt+key: send them apart. A one-column
+  grid under 760 px is `minmax(0, 1fr)`, never `1fr` (a nowrap row widens it). An item
+  just created is not in the web index yet: focus it by the result's `key`.
+- Splitting one file's changes over two commits: stage an intermediate version with
+  `git hash-object -w` + `git update-index --cacheinfo` rather than stash juggling.
 - `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`.
 - Web: `cargo xtask web` builds `crates/tyr-web` (wasm32 target + `wasm-bindgen-cli` of the
   version in its `Cargo.lock`) into `crates/tyr-server/assets/` (git-ignored), embedded by
@@ -139,6 +148,11 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   does not render Markdown.
 - `info`/`coverage` limited to paths show rules on external types as 0/0 (100%).
 - Ideas not started: trace matrix report, baselines, ReqIF/CSV, JUnit import.
+- Found in UI testing (2026-12), not fixed: the web text editor reflows an edited
+  paragraph's line breaks and escapes a typed `- ` (`\-`) instead of starting a list; the
+  web item pane's header does not say obsolete; a `float` field's placeholder looks like a
+  value; TUI Search has no item pane under 110 columns and lays out its reading view on
+  every draw; the TUI does not page Search's matches (in-process, judged fast enough).
 - Idea (trial finding 20): a status that a text change resets, opt-in on the status
   field: record the item's fingerprint when the status is set, and `check` warns
   `changed-since-status` when the text changed after.
