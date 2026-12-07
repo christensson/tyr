@@ -863,7 +863,8 @@ required link an item lacks is named in the pane where it would be.
 review, or a CEL query you write (the query language of `tyr list`). The TUI notices files
 changed on disk (by your editor, a pull, an agent) and rescans within a few seconds: any
 file a scan would read, new or changed, with items or not yet, in this project and in the
-external projects it links into.
+external projects it links into. With version control it notices a commit, checkout or pull
+too, and reads the Log, Impact and Review again.
 
 **`space`** opens the actions for the focused item: set a field (from its allowed values,
 ticked in a checklist for a multiple field),

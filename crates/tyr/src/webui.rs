@@ -491,7 +491,7 @@ pub fn tui_server(
                     let incoming = match events.recv().await {
                         Ok(Event::Changed { .. } | Event::Hello(_)) => Incoming::Changed,
                         Ok(Event::Point(r)) => Incoming::Point(r),
-                        Ok(Event::Vcs { .. }) => continue,
+                        Ok(Event::Vcs { .. }) => Incoming::History,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                             Incoming::Changed
                         }

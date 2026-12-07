@@ -28,6 +28,9 @@ use tyr_core::api::Workspace;
 pub enum Incoming {
     /// The project changed (an agent wrote, or a file changed on disk): read it again now.
     Changed,
+    /// The history changed (a commit, checkout or pull): read the Log, Impact and Review
+    /// again now.
+    History,
     /// An agent points the user at places (`tyr point`), or such a request changed:
     /// answered, a place seen, or marked by a change.
     Point(tyr_core::api::point::PointRequest),
@@ -185,12 +188,14 @@ fn set_mouse(on: bool) {
 }
 
 /// Take what the MCP server sent, and send it the answers given since. `due`: files
-/// changed that are not rescanned yet; a dialog open waits for browsing again.
+/// changed (or the history) that are not read again yet; a dialog open waits for browsing
+/// again, and then the times on disk tell which of the two it was.
 fn exchange(app: &mut App, link: Option<&Link>, due: &mut bool) {
     let Some(link) = link else { return };
     while let Ok(m) = link.rx.try_recv() {
         match m {
             Incoming::Changed => *due = true,
+            Incoming::History if !matches!(app.mode, app::Mode::Browse) => *due = true,
             other => app.incoming(other),
         }
     }
@@ -550,6 +555,86 @@ mod tests {
         assert!(app.status.contains("rescanned"), "{}", app.status);
     }
 
+    /// <tyr-item id="7376385d-e0c7-4879-a52f-ff0aedaa5470" type="unittest">
+    /// A commit that changes no file on disk is noticed by the idle tick, once: the Log lists
+    /// it, the quick filter of changed items is filtered again and the status line says so;
+    /// without version control nothing is watched. With `--mcp` the server's word that the
+    /// history changed reads the Log again, once, or waits while a dialog is open.
+    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
+    /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_commit_is_noticed() {
+        use super::app::Perspective;
+        let (_d, mut app) = example();
+        assert!(!app.files_changed());
+        app.incoming(Incoming::History);
+        assert!(!app.status.contains("history"), "{}", app.status);
+
+        let Some((d, mut app)) = with_history() else {
+            return;
+        };
+        let p = d.path().to_path_buf();
+        // What git writes on a commit dates from earlier, so that the commit moves each
+        // time stamp, also on coarse file systems.
+        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(10);
+        for f in ["index", "logs/HEAD"] {
+            let f = std::fs::File::options()
+                .write(true)
+                .open(p.join(".git").join(f))
+                .unwrap();
+            f.set_modified(before).unwrap();
+        }
+        app.reload().unwrap();
+        pick_quick(&mut app, "Changed");
+        assert_eq!(app.tree.match_count(), Some(1));
+        // The log of all items; committing the uncommitted change leaves the files as
+        // they are.
+        press(&mut app, KeyCode::Char('6'));
+        view(&mut app, 'a');
+        assert_eq!(app.perspective, Perspective::Log);
+        assert_eq!(log_rows(&app), ["uncommitted 1", "Second 1", "First 8"]);
+        assert!(!app.files_changed(), "nothing changed");
+        assert!(git(&p, &["commit", "-qam", "Third"]));
+        assert!(app.files_changed());
+        assert!(app.status.contains("history changed"), "{}", app.status);
+        app.load();
+        assert_eq!(log_rows(&app), ["Third 1", "Second 1", "First 8"]);
+        assert_eq!(
+            app.tree.match_count(),
+            Some(0),
+            "nothing changed since Third"
+        );
+        assert!(!app.files_changed(), "once");
+
+        // From the MCP server, as `tyr tui --mcp` gets it.
+        let (to_ui, rx) = std::sync::mpsc::channel();
+        let (answers, _from_ui) = std::sync::mpsc::channel();
+        let link = Link {
+            rx,
+            answers,
+            about: String::new(),
+        };
+        // An empty commit, from the MCP server's watch.
+        assert!(git(&p, &["commit", "-q", "--allow-empty", "-m", "Fourth"]));
+        app.handle_key(key(KeyCode::Char('?')));
+        to_ui.send(Incoming::History).unwrap();
+        let mut due = false;
+        exchange(&mut app, Some(&link), &mut due);
+        assert!(due, "kept for later");
+        assert!(!app.pending());
+        app.handle_key(key(KeyCode::Esc));
+        exchange(&mut app, Some(&link), &mut due);
+        assert!(!due);
+        assert!(app.pending(), "the log is read again");
+        app.load();
+        assert!(app.status.contains("history changed"), "{}", app.status);
+        // The server's word again, for another project it serves: nothing changed here.
+        to_ui.send(Incoming::History).unwrap();
+        exchange(&mut app, Some(&link), &mut due);
+        assert!(!app.pending());
+    }
+
     /// <tyr-item id="ac867317-0c17-458c-a263-fabd7dec8ce0" type="unittest">
     /// A request with two places, a suspect link and a change: the dialog lists both;
     /// enter goes to Review with that link selected (once the list is read), `n` to the
@@ -695,6 +780,14 @@ mod tests {
 
     fn diff_of(app: &App) -> &super::diff::DiffView {
         &hist(app).diff
+    }
+
+    /// Choose the quick filter whose label starts with `text`.
+    fn pick_quick(app: &mut App, text: &str) {
+        app.handle_key(key(KeyCode::Char('f')));
+        assert!(matches!(app.mode, Mode::QuickFilter(_)));
+        typed(app, text);
+        app.handle_key(key(KeyCode::Enter));
     }
 
     /// The log's rows: the commit's summary, or `uncommitted`, and how many items each

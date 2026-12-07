@@ -400,6 +400,12 @@ pub struct App {
     /// The files the project was read from, with when they last changed (see
     /// [`App::files_changed`]).
     disk: Vec<(PathBuf, Option<std::time::SystemTime>)>,
+    /// The files version control changes on a commit, checkout or pull, for this project
+    /// and each external one with `vcs:` ([`tyr_core::vcs::watch_paths_of`]); found at
+    /// each scan, since finding them runs the version control program.
+    vcs_paths: Vec<PathBuf>,
+    /// When each of `vcs_paths` last changed (see [`App::files_changed`]).
+    vcs_disk: Vec<(PathBuf, Option<std::time::SystemTime>)>,
     /// How far the text pane can scroll, as last drawn.
     pub text_max: std::cell::Cell<u16>,
     /// The layout for the terminal's width has been chosen (see [`App::fit`]).
@@ -609,6 +615,8 @@ impl App {
             impact: None,
             quick: None,
             disk: Vec::new(),
+            vcs_paths: Vec::new(),
+            vcs_disk: Vec::new(),
             text_max: std::cell::Cell::new(0),
             fitted: false,
             help_scroll: 0,
@@ -627,6 +635,7 @@ impl App {
             app.impact = Some(Impact::compute(&app.ws, None, &[]));
         }
         app.disk = app.disk_state();
+        app.watch_history();
         if let Some(f) = focus {
             app.set_focus_ref(f, false);
         }
@@ -819,6 +828,8 @@ impl App {
         let keep = self.focused_id();
         self.ws.refresh()?;
         self.focus = None;
+        // Before the filter: the quick filter of changed items reads Impact.
+        self.recompute_impact();
         // Item indices changed: run the filter again.
         if let Err(e) = self.refilter() {
             self.filter = None;
@@ -828,22 +839,6 @@ impl App {
         self.tree.rebuild(&self.ws);
         self.recheck();
         self.to_review = self.count_to_review();
-        // The model may have gained or lost its version control since the last scan.
-        self.impact = self.has_vcs().then(|| {
-            let old = self.impact.as_ref();
-            let base = old.and_then(|r| r.base.clone());
-            let mut r = Impact::compute(&self.ws, base, &self.scope_paths);
-            // Keep the selection where it was, when that is still an item.
-            if let Some(sel) = old.map(|o| o.selected)
-                && matches!(r.rows.get(sel), Some(super::impact::Row::Item { .. }))
-            {
-                r.selected = sel;
-            }
-            r
-        });
-        if self.impact.is_none() && self.perspective == Perspective::Impact {
-            self.perspective = Perspective::Browse;
-        }
         // The log and the diff are read again; without version control there are none.
         if !self.has_vcs() {
             self.hist = None;
@@ -864,6 +859,7 @@ impl App {
             r.loading = true;
         }
         self.disk = self.disk_state();
+        self.watch_history();
         let rows = self.check.rows();
         self.check_sel = Self::problem_row(&rows, self.check_sel, false).unwrap_or(0);
         if let Some(d) = &mut self.doc
@@ -2607,6 +2603,66 @@ impl App {
             .collect()
     }
 
+    /// Find the files version control changes on a commit, and note when each last
+    /// changed. The model may have gained or lost its version control since the last scan.
+    fn watch_history(&mut self) {
+        let snap = self.ws.snapshot();
+        let mut paths: Vec<PathBuf> = snap
+            .world()
+            .members
+            .iter()
+            .flatten()
+            .flat_map(|m| tyr_core::vcs::watch_paths_of(&m.project.model))
+            .collect();
+        paths.sort();
+        paths.dedup();
+        self.vcs_disk = tyr_core::vcs::watch_state(&paths);
+        self.vcs_paths = paths;
+    }
+
+    /// Compute Impact again (its base is HEAD unless one was chosen); without version
+    /// control there is none.
+    fn recompute_impact(&mut self) {
+        self.impact = self.has_vcs().then(|| {
+            let old = self.impact.as_ref();
+            let base = old.and_then(|r| r.base.clone());
+            let mut r = Impact::compute(&self.ws, base, &self.scope_paths);
+            // Keep the selection where it was, when that is still an item.
+            if let Some(sel) = old.map(|o| o.selected)
+                && matches!(r.rows.get(sel), Some(super::impact::Row::Item { .. }))
+            {
+                r.selected = sel;
+            }
+            r
+        });
+        if self.impact.is_none() && self.perspective == Perspective::Impact {
+            self.perspective = Perspective::Browse;
+        }
+    }
+
+    /// The history changed (a commit, checkout or pull) while no item file did: Impact,
+    /// the Log, its diff and the links to review are read again. Unless a dialog is open
+    /// or nothing has version control; true when it read them.
+    pub fn history_changed(&mut self) -> bool {
+        if !matches!(self.mode, Mode::Browse) || self.vcs_paths.is_empty() {
+            return false;
+        }
+        self.vcs_disk = tyr_core::vcs::watch_state(&self.vcs_paths);
+        self.recompute_impact();
+        if matches!(self.quick, Some(Quick::Changed)) {
+            let _ = self.refilter();
+        }
+        if let Some(h) = &mut self.hist {
+            h.log.loading = true;
+            h.diff.loading = true;
+        }
+        if let Some(r) = &mut self.rev {
+            r.loading = true;
+        }
+        self.status = "history changed: read again".into();
+        true
+    }
+
     /// Take the project's write lock for a write (ADR 0022), and rescan first when another
     /// program changed files since the last scan, so the write sees them.
     fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
@@ -2618,11 +2674,16 @@ impl App {
         Ok(lock)
     }
 
-    /// Rescan when files changed on disk since the last scan, unless a dialog is open.
-    /// True when it rescanned.
+    /// Rescan when files changed on disk since the last scan, unless a dialog is open;
+    /// when only the history changed (a commit), read what depends on it again
+    /// ([`App::history_changed`]). True when it did either.
     pub fn files_changed(&mut self) -> bool {
-        if !matches!(self.mode, Mode::Browse) || self.disk_state() == self.disk {
+        if !matches!(self.mode, Mode::Browse) {
             return false;
+        }
+        if self.disk_state() == self.disk {
+            return tyr_core::vcs::watch_state(&self.vcs_paths) != self.vcs_disk
+                && self.history_changed();
         }
         match self.reload() {
             Ok(()) => self.status = "files changed on disk: rescanned".into(),
@@ -4582,6 +4643,12 @@ impl App {
             }
             crate::tui::Incoming::Changed => {
                 self.files_changed();
+            }
+            // The server watches each project it serves; read again only once.
+            crate::tui::Incoming::History => {
+                if tyr_core::vcs::watch_state(&self.vcs_paths) != self.vcs_disk {
+                    self.history_changed();
+                }
             }
         }
     }

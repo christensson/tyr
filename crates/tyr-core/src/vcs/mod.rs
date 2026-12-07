@@ -198,6 +198,31 @@ pub fn open(model: &Model, root: &Path) -> Result<Box<dyn Vcs>> {
     }
 }
 
+/// What a long-running front end watches to notice that the history of the project of
+/// `model` changed ([`Vcs::watch_paths`]); nothing without version control.
+pub fn watch_paths_of(model: &Model) -> Vec<std::path::PathBuf> {
+    if model.vcs.is_none() {
+        return Vec::new();
+    }
+    open(model, &model.root)
+        .map(|v| v.watch_paths())
+        .unwrap_or_default()
+}
+
+/// When each of `paths` last changed (`None`: it does not exist): compared with an earlier
+/// reading, a difference means the history changed.
+pub fn watch_state(
+    paths: &[std::path::PathBuf],
+) -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>)> {
+    paths
+        .iter()
+        .map(|p| {
+            let t = std::fs::metadata(p).and_then(|m| m.modified()).ok();
+            (p.clone(), t)
+        })
+        .collect()
+}
+
 /// The VCS of an external project: its model's, else (no `vcs:` there) that of the project
 /// that opened it, `own`; `None` in that case when the external project is not in such a
 /// repository (it has no history). Fails as [`open`] does otherwise.

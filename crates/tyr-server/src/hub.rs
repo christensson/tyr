@@ -108,21 +108,8 @@ fn disk_state(ws: &Workspace) -> DiskState {
 }
 
 fn vcs_state(ws: &Workspace) -> DiskState {
-    let model = &ws.project().model;
-    if model.vcs.is_none() {
-        return Vec::new();
-    }
-    let Ok(vcs) = tyr_core::vcs::open(model, &model.root) else {
-        return Vec::new();
-    };
-    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    vcs.watch_paths()
-        .into_iter()
-        .map(|p| {
-            let t = time(&p);
-            (p, t)
-        })
-        .collect()
+    let paths = tyr_core::vcs::watch_paths_of(&ws.project().model);
+    tyr_core::vcs::watch_state(&paths)
 }
 
 fn check_counts(ws: &Workspace) -> CheckCounts {
