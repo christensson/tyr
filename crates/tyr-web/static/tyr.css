@@ -524,6 +524,8 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .toasts { position: fixed; bottom: var(--s4); left: 50%; transform: translateX(-50%); display: grid; gap: 6px; z-index: 30; }
 .toast { display: flex; gap: var(--s2); align-items: center; background: var(--text); color: var(--bg); padding: var(--s2) var(--s4); border-radius: var(--r); box-shadow: var(--shadow); max-width: 70vw; font-size: var(--t-ui); }
 .toast.error { background: var(--err); color: var(--panel); }
+.toast.warn { background: var(--warn-soft); color: var(--text); border: 1px solid var(--warn); }
+.toast.warn svg { color: var(--warn); }
 
 /* Find in the view (Ctrl+F) */
 .find-anchor { position: sticky; top: 0; height: 0; z-index: 6; }
@@ -599,7 +601,8 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 
 /* Editing */
 .edit-form { display: grid; gap: var(--s2); margin: 6px 0 10px; padding: var(--s3); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); }
-.edit-form.inline { grid-template-columns: auto 1fr; }
+.edit-form.inline { grid-template-columns: auto minmax(0, 1fr); }
+.edit-form.inline input { min-width: 0; width: 100%; }
 .edit-form.inline button { width: max-content; }
 .edit-form label { display: grid; gap: 2px; font-size: var(--t-sm); color: var(--muted); }
 .edit-form h4 { margin: 0; font-size: var(--t-ui); }

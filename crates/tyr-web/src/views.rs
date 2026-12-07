@@ -445,7 +445,14 @@ fn document() -> AnyView {
                             <h2>"Documents"</h2>
                             <ul class="files">{files.into_iter().map(|f| {
                                 let f2 = f.clone();
-                                view! { <li><a href="#" on:click=move |ev| { ev.prevent_default(); let mut r = s.route.get_untracked(); r.file = Some(f2.clone()); s.go(r); }>{icon(Icon::File)}<span>{f}</span></a></li> }
+                                let mut r = s.route.get_untracked();
+                                r.file = Some(f2);
+                                let href = r.url();
+                                view! { <li><a href=href on:click=move |ev| {
+                                    if ev.ctrl_key() || ev.meta_key() || ev.shift_key() { return; }
+                                    ev.prevent_default();
+                                    s.go(r.clone());
+                                }>{icon(Icon::File)}<span>{f}</span></a></li> }
                             }).collect_view()}</ul>
                         </div>
                     }.into_any()
@@ -1632,6 +1639,24 @@ fn log() -> AnyView {
             && chosen.get_untracked() == Some(None)
         {
             chosen.set(None);
+        }
+    });
+    // Nothing chosen: the first row is, as in the TUI (the uncommitted changes when there
+    // are any, else the last commit), once both reads are in.
+    Effect::new(move |_| {
+        let Some(Ok(w)) = wt.get() else { return };
+        let first = pages.with(|p| {
+            p.commits
+                .first()
+                .map(|c| c["id"].as_str().unwrap_or("").to_string())
+        });
+        if chosen.get_untracked().is_some() || res.with(|r| !matches!(r, Some(Ok(_)))) {
+            return;
+        }
+        if w["working_tree"].as_array().is_some_and(|a| !a.is_empty()) {
+            chosen.set(Some(None));
+        } else if let Some(id) = first.filter(|i| !i.is_empty()) {
+            chosen.set(Some(Some(id)));
         }
     });
     let args = Signal::derive(move || {

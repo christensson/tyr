@@ -1133,13 +1133,21 @@ fn inspector_body(v: Value) -> AnyView {
                     {marks(&id)}
                 </div>
                 <h2 class="insp-title">{title}</h2>
-                <a class="where" href="#" title="Show it in its document" on:click=move |ev| {
-                    ev.prevent_default();
-                    let mut r = s.route.get_untracked();
-                    r.persp = Persp::Document;
-                    r.file = Some(file2.clone());
-                    s.go(r);
-                }>{where_}</a>
+                {
+                    // Its document, with an address of its own (opens in a new tab too).
+                    let to = move || {
+                        let mut r = s.route.get();
+                        r.persp = Persp::Document;
+                        r.file = Some(file2.clone());
+                        r
+                    };
+                    let to2 = to.clone();
+                    view! { <a class="where" href=move || to().url() title="Show it in its document" on:click=move |ev| {
+                        if ev.ctrl_key() || ev.meta_key() || ev.shift_key() { return; }
+                        ev.prevent_default();
+                        s.go(to2());
+                    }>{where_}</a> }
+                }
                 {doc_about(&v)}
             </div>
             <div class="actions">
@@ -1696,7 +1704,7 @@ fn Toasts() -> impl IntoView {
     view! {
         <div class="toasts" role="status" aria-live="polite">
             {move || s.toasts.get().into_iter().map(|t| view! {
-                <div class="toast" class:error=t.error>{icon(if t.error { Icon::Error } else { Icon::Tick })}<span>{t.text}</span></div>
+                <div class="toast" class:error=t.error class:warn=t.warn>{icon(if t.error { Icon::Error } else if t.warn { Icon::Warning } else { Icon::Tick })}<span>{t.text}</span></div>
             }).collect_view()}
         </div>
     }

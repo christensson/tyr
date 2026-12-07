@@ -26,6 +26,23 @@ fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
         .or(v["item"]["short_id"].as_str())
         .or(v["from"]["key"].as_str())
         .unwrap_or("");
+    // `review`: the link marked, as `tyr review` names it.
+    let link = v["links"].as_array().filter(|l| l.len() == 1).map(|l| {
+        let n = |x: &Value| {
+            x["key"]
+                .as_str()
+                .or(x["short_id"].as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        format!(
+            "{} {} {}",
+            n(&l[0]["item"]),
+            l[0]["type"].as_str().unwrap_or(""),
+            n(&l[0]["target"])
+        )
+    });
+    let item = link.as_deref().unwrap_or(item);
     let findings: Vec<String> = v["findings"]
         .as_array()
         .map(|a| {
@@ -36,7 +53,10 @@ fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
         .unwrap_or_default();
     let mut t = if item.is_empty() {
         match (v["file"].as_str(), v["line"].as_u64()) {
-            (Some(f), Some(l)) => format!("{done} at {f}:{l}"),
+            (Some(f), Some(l)) => match v["key"].as_str() {
+                Some(k) => format!("{done} {k} at {f}:{l}"),
+                None => format!("{done} at {f}:{l}"),
+            },
             _ => done.to_string(),
         }
     } else {
@@ -63,7 +83,11 @@ pub fn write(
         match &r {
             Ok(v) => {
                 let (t, warn) = told(name, v, done);
-                s.toast(t, warn);
+                if warn {
+                    s.toast_warn(t);
+                } else {
+                    s.toast(t, false);
+                }
                 s.written();
             }
             Err(e) => s.toast(e.message.clone(), true),
@@ -105,6 +129,35 @@ pub fn type_fields(ty: &str) -> Vec<(String, String, Vec<String>, bool)> {
             })
             .unwrap_or_default()
     })
+}
+
+/// The fields a new item of type `ty` must be given (the title aside): name, the values
+/// to choose from (empty: typed), and what is typed (a pattern, a kind).
+pub fn required_fields_in(m: &Value, ty: &str) -> Vec<(String, Vec<String>, String)> {
+    (m["items"].as_array().into_iter().flatten())
+        .find(|t| t["name"] == ty)
+        .and_then(|t| t["fields"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|f| f["required"].as_bool().unwrap_or(false))
+        .map(|f| {
+            let values = (f["values"].as_array().into_iter().flatten())
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect();
+            let hint = f["regex"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| f["type"].as_str().unwrap_or("").to_string());
+            (f["name"].as_str().unwrap_or("").to_string(), values, hint)
+        })
+        .collect()
+}
+
+/// A key for the next item after one keyed `like`: its prefix and `#`, which `create`
+/// turns into the next free number (`SW-BRK-2` gives `SW-BRK-#`).
+pub fn next_key_like(like: &str) -> Option<String> {
+    let prefix = like.trim_end_matches(|c: char| c.is_ascii_digit());
+    (prefix.len() < like.len() && !prefix.is_empty()).then(|| format!("{prefix}#"))
 }
 
 /// Link types an item of type `from` may have, with the types they reach (`[]`: any).
@@ -431,7 +484,16 @@ pub fn item_actions(v: &Value) -> AnyView {
                 view! {
                     <span class="confirm">"Delete it from its file?"
                         <button class="sm danger" on:click=move |_| {
-                            write("delete", json!({"items": [id], "expected": [h]}), "Deleted", |_| {});
+                            // The focus goes beside the item, not to an address that names nothing.
+                            let next = s.index.with_untracked(|i| i.beside(&id));
+                            write("delete", json!({"items": [id], "expected": [h]}), "Deleted", move |r| {
+                                if r.is_ok() {
+                                    match &next {
+                                        Some(k) => store().focus_row(k),
+                                        None => store().clear_focus(),
+                                    }
+                                }
+                            });
                             confirm.set(false);
                         }>"Delete"</button>
                         <button class="sm" on:click=move |_| confirm.set(false)>"Keep"</button>
@@ -482,6 +544,38 @@ fn new_item_form(
     }
     let pick = RwSignal::new(0usize);
     let title = RwSignal::new(String::new());
+    // The required fields of the type chosen, and what is typed for them: the key as the
+    // next free number after an item of that type (this one, for an item after it).
+    let values = RwSignal::new(std::collections::HashMap::<String, String>::new());
+    let own_key = s
+        .index
+        .with_untracked(|i| i.find(id).and_then(|r| r.key.clone()));
+    let required = move |t: &str| s.model.with_untracked(|m| required_fields_in(m, t));
+    let prefill = move |t: String| {
+        let like = if !down {
+            own_key.clone()
+        } else {
+            s.index.with_untracked(|i| {
+                i.rows
+                    .iter()
+                    .filter(|r| r.ty == t)
+                    .find_map(|r| r.key.clone())
+            })
+        };
+        let key_field = s.model.with_untracked(|m| {
+            (m["items"].as_array().into_iter().flatten())
+                .find(|x| x["name"] == t.as_str())
+                .and_then(|x| x["fields"].as_array())
+                .and_then(|f| f.iter().find(|f| f["unique"].as_bool().unwrap_or(false)))
+                .and_then(|f| f["name"].as_str().map(str::to_string))
+        });
+        let mut v = std::collections::HashMap::new();
+        if let (Some(k), Some(like)) = (key_field, like.as_deref().and_then(next_key_like)) {
+            v.insert(k, like);
+        }
+        values.set(v);
+    };
+    prefill(choices[0].0.clone());
     let file_for = move |t: &str| -> String {
         s.index.with_untracked(|i| {
             i.rows
@@ -497,12 +591,19 @@ fn new_item_form(
         file.to_string()
     });
     let choices2 = choices.clone();
+    let choices3 = choices.clone();
     let (id, name) = (id.to_string(), name.to_string());
     view! {
         <form class="edit-form" on:submit=move |ev| {
             ev.prevent_default();
             let (t, link) = choices2[pick.get_untracked()].clone();
-            let mut args = json!({"type": t, "title": title.get_untracked()});
+            let fields: serde_json::Map<String, Value> = values
+                .get_untracked()
+                .into_iter()
+                .filter(|(_, v)| !v.trim().is_empty())
+                .map(|(k, v)| (k, Value::from(v.trim())))
+                .collect();
+            let mut args = json!({"type": t, "title": title.get_untracked(), "fields": fields});
             if down {
                 args["link"] = json!([format!("{link}={id}")]);
                 args["file"] = json!(target_file.get_untracked());
@@ -512,7 +613,9 @@ fn new_item_form(
             write("create", args, "Created", move |r| {
                 if let Ok(v) = r {
                     open.set(None);
-                    if let Some(k) = v["id"].as_str().or(v["items"][0]["id"].as_str()) {
+                    // By key where it has one: the index may not hold the new item yet.
+                    let one = if v["id"].is_string() { &v } else { &v["items"][0] };
+                    if let Some(k) = one["key"].as_str().or(one["id"].as_str()) {
                         store().focus(k);
                     }
                 }
@@ -524,10 +627,27 @@ fn new_item_form(
                     let k: usize = event_target_value(&ev).parse().unwrap_or(0);
                     pick.set(k);
                     target_file.set(file_for(&choices[k].0));
+                    prefill(choices[k].0.clone());
                 }>{choices.iter().enumerate().map(|(k, (t, l))| view! { <option value=k.to_string()>{format!("{t} ({l} {name})")}</option> }).collect_view()}</select></label>
                 <label>"file"<input type="text" placeholder="reqs/new.md" prop:value=move || target_file.get() on:input=move |ev| target_file.set(event_target_value(&ev))/></label>
             })}
             <label>"title"<input type="text" required placeholder="What it requires, in a few words" prop:value=move || title.get() on:input=move |ev| title.set(event_target_value(&ev))/></label>
+            {move || {
+                let t = choices3[pick.get()].0.clone();
+                required(&t).into_iter().map(|(name, options, hint)| {
+                    let (n1, n2) = (name.clone(), name.clone());
+                    let current = move || values.with(|v| v.get(&n1).cloned().unwrap_or_default());
+                    let set = move |v: String| values.update(|m| { m.insert(n2.clone(), v); });
+                    if options.is_empty() {
+                        view! { <label>{name.clone()}<input type="text" required placeholder=hint prop:value=current on:input=move |ev| set(event_target_value(&ev))/></label> }.into_any()
+                    } else {
+                        view! { <label>{name.clone()}<select required prop:value=current on:change=move |ev| set(event_target_value(&ev))>
+                            <option value="">"choose…"</option>
+                            {options.into_iter().map(|o| view! { <option value=o.clone()>{o.clone()}</option> }).collect_view()}
+                        </select></label> }.into_any()
+                    }
+                }).collect_view()
+            }}
             <div class="form-actions">
                 <button type="submit" class="primary">"Create"</button>
                 <button type="button" on:click=move |_| open.set(None)>"Cancel"</button>
@@ -833,11 +953,44 @@ mod tests {
             told("set", &set, "Saved"),
             ("Saved: SW-1 — check: SW-1 lacks a link".to_string(), true)
         );
+        let reviewed = json!({"links": [{"item": {"short_id": "1cb97a70"}, "type": "verifies",
+            "target": {"key": "SW-1", "short_id": "8b8e"}}], "reviewed": true});
+        assert_eq!(
+            told("review", &reviewed, "Marked reviewed"),
+            ("Marked reviewed: 1cb97a70 verifies SW-1".to_string(), false)
+        );
         let created = json!({"id": "7bb0", "file": "src/lib.rs", "line": 12});
         assert_eq!(
             told("create", &created, "Created"),
             ("Created at src/lib.rs:12".to_string(), false)
         );
+        let keyed = json!({"id": "7bb0", "key": "SW-3", "file": "a.md", "line": 4});
+        assert_eq!(
+            told("create", &keyed, "Created"),
+            ("Created SW-3 at a.md:4".to_string(), false)
+        );
+    }
+
+    /// <tyr-item id="1e1b3423-dcab-42cd-ba0d-167e3b84bedd" type="unittest">
+    /// A new item is asked for the fields its type requires, with their values or the
+    /// pattern to type, and its key is offered as the next free number after a sibling's.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_new_item_is_asked_what_its_type_requires() {
+        let m = json!({"items": [{"name": "sw_req", "fields": [
+            {"name": "key", "type": "pattern", "regex": "SW-[A-Z]+-\\d+", "required": true, "unique": true},
+            {"name": "asil", "type": "enum", "values": ["QM", "A"], "required": true},
+            {"name": "status", "type": "enum", "values": ["draft"]}
+        ]}]});
+        let req = required_fields_in(&m, "sw_req");
+        assert_eq!(req.len(), 2);
+        assert_eq!(req[0].2, "SW-[A-Z]+-\\d+");
+        assert_eq!(req[1].1, ["QM", "A"]);
+        assert!(required_fields_in(&m, "other").is_empty());
+        assert_eq!(next_key_like("SW-BRK-12").as_deref(), Some("SW-BRK-#"));
+        assert_eq!(next_key_like("ABC"), None);
+        assert_eq!(next_key_like("42"), None);
     }
 
     /// <tyr-item id="78f36e1b-cb02-4dd8-8486-f0610f2990ca" type="unittest">

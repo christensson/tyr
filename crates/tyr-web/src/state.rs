@@ -558,6 +558,8 @@ pub struct Toast {
     pub n: u64,
     pub text: String,
     pub error: bool,
+    /// Done, with something to look at (what the check now finds).
+    pub warn: bool,
 }
 
 /// The project's items, indexed.
@@ -639,6 +641,22 @@ impl Index {
         f.sort();
         f.dedup();
         f
+    }
+
+    /// The item to show once `id` is gone: the one before it in its file, else the one
+    /// after, named by key where it has one.
+    pub fn beside(&self, id: &str) -> Option<String> {
+        let at = *self.by_id.get(id)?;
+        let file = &self.rows[at].file;
+        let same = |r: &&Row| &r.file == file && !r.obsolete;
+        let before = self.rows[..at].iter().rev().find(same);
+        let r = before.or_else(|| self.rows[at + 1..].iter().find(same))?;
+        Some(
+            r.key
+                .clone()
+                .filter(|k| !k.is_empty())
+                .unwrap_or_else(|| r.id.clone()),
+        )
     }
 
     /// An item by key, id or unique id prefix (≥ 8).
@@ -1022,9 +1040,24 @@ impl Store {
     }
 
     pub fn toast(&self, text: impl Into<String>, error: bool) {
+        self.notice(text.into(), error, false);
+    }
+
+    /// A write done, with what the check now finds about it: a warning, not an error.
+    pub fn toast_warn(&self, text: impl Into<String>) {
+        self.notice(text.into(), false, true);
+    }
+
+    fn notice(&self, text: String, error: bool, warn: bool) {
         let n = self.next();
-        let text = text.into();
-        self.toasts.update(|t| t.push(Toast { n, text, error }));
+        self.toasts.update(|t| {
+            t.push(Toast {
+                n,
+                text,
+                error,
+                warn,
+            })
+        });
         let toasts = self.toasts;
         let close = wasm_bindgen::closure::Closure::once_into_js(move || {
             toasts.update(|t| t.retain(|x| x.n != n));
@@ -1032,7 +1065,7 @@ impl Store {
         if let Some(w) = web_sys::window() {
             let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
                 close.unchecked_ref(),
-                if error { 9000 } else { 5000 },
+                if error || warn { 9000 } else { 5000 },
             );
         }
     }
@@ -1090,6 +1123,13 @@ impl Store {
     pub fn focus(&self, item: &str) {
         self.seen(item);
         self.go(self.focus_route(item));
+    }
+
+    /// Focus no item (the one focused is gone).
+    pub fn clear_focus(&self) {
+        let mut r = self.route.get_untracked();
+        r.item = None;
+        self.go_replace(r);
     }
 
     /// Focus the item of a row chosen in a list (Review, Impact, Check): in place of the
@@ -1313,6 +1353,19 @@ impl Store {
         };
         s.index.set(idx);
         s.index_of.set_value(project.to_string());
+        // An item named by id before the index was in (a row chosen on entering a list):
+        // by key, as people read addresses.
+        let named = s.route.with_untracked(|r| r.item.clone());
+        if let Some(k) = named.and_then(|n| {
+            s.index.with_untracked(|i| {
+                let r = &i.rows[*i.by_id.get(&n)?];
+                r.key.clone().filter(|k| *k != n)
+            })
+        }) {
+            let mut r = s.route.get_untracked();
+            r.item = Some(k);
+            s.go_replace(r);
+        }
         // Documents read before this revision may have changed unseen.
         s.docs_forget(project, |c| c.revision >= rev);
         // Views keyed on it read again only when it moved.
@@ -1686,6 +1739,32 @@ mod tests {
         r.ty = "t".into();
         r.title = None;
         r
+    }
+
+    /// <tyr-item id="37861156-42c8-4098-a703-1c6ac87438c2" type="unittest">
+    /// An item deleted in the web UI gives the focus to the item before it in its file,
+    /// else the one after, else to none.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_deleted_item_leaves_the_focus_beside_it() {
+        let mut b = row("bbbbbbbb-2222", "SW-2", &[]);
+        b.file = "b.md".into();
+        let idx = Index::new(
+            vec![
+                row("aaaaaaaa-1111", "SW-1", &[]),
+                b,
+                row("cccccccc-3333", "", &[]),
+            ],
+            Default::default(),
+            1,
+        );
+        assert_eq!(idx.beside("cccccccc-3333").as_deref(), Some("SW-1"));
+        assert_eq!(
+            idx.beside("aaaaaaaa-1111").as_deref(),
+            Some("cccccccc-3333")
+        );
+        assert_eq!(idx.beside("bbbbbbbb-2222"), None);
     }
 
     /// <tyr-item id="0df23686-dfb6-478c-ae19-81bebe6f4944" type="unittest">
