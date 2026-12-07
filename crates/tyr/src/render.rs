@@ -1650,7 +1650,7 @@ impl Text for LogResult {
             next: self.next.clone(),
         };
         if nothing {
-            out.push_str(&log_empty_text(for_item, end.next.is_some(), s));
+            out.push_str(&log_empty_text(for_item, &end, s));
         }
         out.push_str(&log_end_text(&end, s));
         out
@@ -1659,7 +1659,12 @@ impl Text for LogResult {
 
 /// What a log prints when it has no commit and nothing uncommitted; `partly` when it
 /// did not read all of the history.
-pub fn log_empty_text(for_item: bool, partly: bool, s: &Styles) -> String {
+pub fn log_empty_text(for_item: bool, end: &LogEnd, s: &Styles) -> String {
+    let partly = end.next.is_some();
+    // A depth of 0 read no history: the last line says so.
+    if partly && end.looked_at == 0 {
+        return String::new();
+    }
     match (for_item, partly) {
         (true, false) => format!("  {}\n", s.dim("(no commits)")),
         (true, true) => format!("  {}\n", s.dim("(no commits in the history read)")),
@@ -1680,6 +1685,14 @@ pub fn log_end_text(end: &LogEnd, s: &Styles) -> String {
         .map(|d| format!(" back to {}", &d[..d.len().min(10)]))
         .unwrap_or_default();
     let n = end.looked_at;
+    if n == 0 {
+        return format!(
+            "{}\n",
+            s.dim(&s.cmd(&format!(
+                "No commit looked at (a depth of 0). The history: the same command with `--next {next}` instead of `--depth 0`."
+            )))
+        );
+    }
     format!(
         "{}\n",
         s.dim(&s.cmd(&format!(

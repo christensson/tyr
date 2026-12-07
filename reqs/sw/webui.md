@@ -275,7 +275,7 @@ The web UI's top bar shall never cut a label: when what it holds is wider than t
 
 ### Read the log a page at a time
 
-The web UI's Log shall read the history a page at a time, each page looking at a limited number of commits, as the TUI does. Under the list, a button "Show older history" shall add the next page, and a note beside it say how far back the history was read and how many items the commits listed changed ("History read back to DATE · N changed items"), or "The beginning of the history." when it was read to its start. While a page is read the button shall say "Reading older history…". The pages read shall stay when the project's files or history change but the history starts with the same commits; an answer that arrives after the view was left, or after the pages were read again, shall be dropped.
+The web UI's Log shall read the history a page at a time, each page looking at a limited number of commits, as the TUI does. Under the list, a button "Show older history" shall add the next page, and a note beside it say how far back the history was read and how many items the commits listed changed ("History read back to DATE · N changed items"), or "The beginning of the history." when it was read to its start. While a page is read the button shall say "Reading older history…". A change of files shall read only the uncommitted changes (a log of depth 0), and the history shall be read again only when it changes (a commit, a checkout). The pages read shall stay when the project's files or history change but the history starts with the same commits; an answer that arrives after the view was left, or after the pages were read again, shall be dropped.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-20</tyr-field>

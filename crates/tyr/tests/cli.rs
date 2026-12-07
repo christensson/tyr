@@ -9128,8 +9128,9 @@ fn no_fingerprint_on_a_link_to_an_obsolete_item() {
 /// answers read one after another with `--next` list what one long answer lists, for the
 /// project (an external project's commits in the same repository interleaved) and for an
 /// item, with a filter too, also when a commit is made in between and when the item's
-/// file moved since; the last answer gives no `next`; a `next` tyr did not give, one for
-/// another log, or one of another repository, is refused.
+/// file moved since; a depth of 0 gives no commit and a `next` from the newest; the last
+/// answer gives no `next`; a `next` tyr did not give, one for another log, or one of
+/// another repository, is refused.
 /// <tyr-link type="verifies" target="7812c71b-bf8a-4ef0-aa2d-f39ada53e196"></tyr-link>
 /// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
 /// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
@@ -9271,6 +9272,27 @@ fn log_goes_on_where_it_stopped() {
         r.stdout
     );
     assert!(!tyr(p, &["log", "--depth", "all"]).stdout.contains("--next"));
+    // A depth of 0 looks at no commit; its `next` starts at the newest.
+    let j = tyr(p, &["log", "--depth", "0", "--format", "json"]).json();
+    assert_eq!(
+        (j["looked_at"].as_u64(), ids(&j).len()),
+        (Some(0), 0),
+        "{j}"
+    );
+    let zero = j["next"].as_str().unwrap().to_string();
+    let j = tyr(p, &["log", "-n", "1", "--next", &zero, "--format", "json"]).json();
+    assert_eq!(ids(&j)[..], full[..1], "{j}");
+    let r = tyr(p, &["log", "--depth", "0"]);
+    assert!(
+        r.stdout.contains("No commit looked at (a depth of 0).")
+            && !r.stdout.contains("No commit changed"),
+        "{}",
+        r.stdout
+    );
+    // With a depth of 0, `next` would not read on: refused.
+    let r = tyr(p, &["log", "--depth", "0", "--next", &zero]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(r.stderr.contains("leave the depth out"), "{}", r.stderr);
 
     // A commit made between two answers changes nothing in the second.
     let j = tyr(p, &["log", "--depth", "4", "--format", "json"]).json();
@@ -9347,7 +9369,7 @@ fn log_goes_on_where_it_stopped() {
         r.stderr
     );
 
-    // Refused: a next tyr did not give, one for another log, a depth of 0.
+    // Refused: a next tyr did not give, one for another log.
     let r = tyr(p, &["log", "--next", "nonsense"]);
     assert_eq!(r.code, 2);
     assert!(
@@ -9358,5 +9380,4 @@ fn log_goes_on_where_it_stopped() {
     let r = tyr(p, &["log", "SYS-BRK-1", "--next", &next]);
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("is for another log"), "{}", r.stderr);
-    assert_eq!(tyr(p, &["log", "--depth", "0"]).code, 2);
 }

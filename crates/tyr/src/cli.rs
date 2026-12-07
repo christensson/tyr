@@ -764,8 +764,8 @@ pub struct LogCli {
     pub limit: usize,
     /// How far back to look: at most N commits of the history, whether they changed
     /// items or not (for an item, of the commits that changed its lines) [default: 1000],
-    /// or `all`. A log that stops before the beginning of
-    /// the history ends with how to go on.
+    /// or `all`; 0 shows only the uncommitted changes. A log that stops before the
+    /// beginning of the history ends with how to go on.
     #[arg(long, value_name = "N|all")]
     pub depth: Option<tyr_core::api::history::Depth>,
     /// Go on where an earlier log stopped: the `--next` it ended with, with the same

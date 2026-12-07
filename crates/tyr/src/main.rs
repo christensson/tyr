@@ -1710,11 +1710,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 out_more(&piece)
             })?;
             if !any {
-                out(&crate::render::log_empty_text(
-                    for_item,
-                    end.next.is_some(),
-                    &s,
-                ))?;
+                out(&crate::render::log_empty_text(for_item, &end, &s))?;
             }
             out(&crate::render::log_end_text(&end, &s))?;
         }

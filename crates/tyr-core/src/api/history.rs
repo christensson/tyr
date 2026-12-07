@@ -649,8 +649,8 @@ pub struct LogArgs {
     pub limit: Option<usize>,
     /// How far back to look: at most this many commits of the history, whether they
     /// changed items or not (for an item, of the commits that changed its lines), or
-    /// `"all"` for all of it. Default: 1000. An answer that
-    /// stops before the beginning of the history gives `next`.
+    /// `"all"` for all of it; 0 gives only the uncommitted changes. Default: 1000. An
+    /// answer that stops before the beginning of the history gives `next`.
     #[serde(default)]
     pub depth: Option<Depth>,
     /// Go on where an earlier answer stopped: its `next`. The other arguments must be
@@ -704,10 +704,8 @@ impl std::str::FromStr for Depth {
             return Ok(Depth::All(AllWord::All));
         }
         match s.parse::<usize>() {
-            Ok(n) if n > 0 => Ok(Depth::Commits(n)),
-            _ => Err(format!(
-                "'{s}' is not a number of commits above 0, nor `all`"
-            )),
+            Ok(n) => Ok(Depth::Commits(n)),
+            _ => Err(format!("'{s}' is not a number of commits, nor `all`")),
         }
     }
 }
@@ -906,10 +904,11 @@ pub fn log_each(
     on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
     check_fields(&ws.project().model, &args.fields)?;
-    if matches!(args.depth, Some(Depth::Commits(0))) {
+    // It would give the same `next` back: no step further.
+    if matches!(args.depth, Some(Depth::Commits(0))) && args.next.is_some() {
         bail!(
             InvalidInput,
-            "a depth of 0 looks at no commit; give a number above 0, or `all`"
+            "a depth of 0 looks at no commit, so `next` cannot read on with it: leave the depth out (`tyr log --next NEXT`), or give one above 0"
         );
     }
     match &args.item {

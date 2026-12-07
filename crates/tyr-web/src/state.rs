@@ -885,11 +885,9 @@ impl Store {
                     }
                 });
             }
-            Event::Vcs { project } => {
-                if project == self.project() {
-                    self.vcs_rev.update(|v| *v += 1);
-                }
-            }
+            // Another project's history may be in this one's log (an external project of
+            // this one, in its own repository): any history read again.
+            Event::Vcs { .. } => self.vcs_rev.update(|v| *v += 1),
             Event::Point(r) => {
                 if !r.answer.waiting()
                     && self

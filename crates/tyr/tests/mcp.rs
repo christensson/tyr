@@ -1393,7 +1393,7 @@ fn the_projects_text_is_not_renamed() {
 /// <tyr-item id="c4e2a7d1-5b3f-4e8a-9c61-2f7d0b8e4a35" type="integrationtest">
 /// A log over MCP goes on where it stopped: an answer cut by `limit` carries `next`, and a
 /// call with the same arguments and that `next` lists the older commits, until the
-/// history's beginning gives none.
+/// history's beginning gives none; `depth: 0` gives only the uncommitted changes.
 /// <tyr-link type="verifies" target="7812c71b-bf8a-4ef0-aa2d-f39ada53e196"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1454,15 +1454,28 @@ fn log_goes_on_over_mcp() {
         }
     }
     assert_eq!(summaries, ["Change 2", "Change 1", "Change 0", "First"]);
-    // All of the history at once; a depth of 0 is refused.
+    // All of the history at once; a depth of 0 gives the uncommitted changes only, and
+    // its `next` the history from the newest commit.
     let r = c.call("tyr_log", json!({"depth": "all", "limit": 10}));
     let s = &r["structuredContent"];
     assert!(
         s["next"].is_null() && s["commits"].as_array().unwrap().len() == 4,
         "{r}"
     );
+    std::fs::write(p.join(file), read(p, file).replacen(" (2).", " (3).", 1)).unwrap();
     let r = c.call("tyr_log", json!({"depth": 0}));
-    assert_eq!(r["isError"], true, "{r}");
+    let s = &r["structuredContent"];
+    assert_eq!(s["commits"].as_array().unwrap().len(), 0, "{r}");
+    assert_eq!(s["looked_at"], 0, "{r}");
+    assert_eq!(s["working_tree"][0]["item"]["key"], "SYS-BRK-1", "{r}");
+    let next = s["next"].as_str().unwrap();
+    let r = c.call("tyr_log", json!({"limit": 1, "next": next}));
+    let s = &r["structuredContent"];
+    assert_eq!(s["commits"][0]["summary"], "Change 2", "{r}");
+    assert!(
+        s["working_tree"].as_array().is_none_or(|w| w.is_empty()),
+        "{r}"
+    );
     // A `next` given with other arguments is refused.
     let r = c.call("tyr_log", json!({"limit": 2}));
     let next = r["structuredContent"]["next"].as_str().unwrap().to_string();

@@ -681,7 +681,8 @@ fn diff_panel(args: Signal<Option<Value>>) -> AnyView {
     let d = LocalResource::new(move || {
         let p = s.route.with(|r| r.project.clone());
         let a = args.get();
-        let _ = s.rev.get();
+        // A commit changes what "uncommitted" or HEAD shows.
+        let _ = (s.rev.get(), s.vcs_rev.get());
         async move {
             match a {
                 Some(a) => Some(api::read(&p, "diff", a).await),
@@ -1015,11 +1016,17 @@ impl LogPages {
 
 fn log() -> AnyView {
     let s = store();
-    // The first page, read again as files or the history change; the pages read stay
-    // while it starts with the same commit.
-    let res = LocalResource::new(move || {
+    // The uncommitted changes, read again as files change (depth 0: no commit read).
+    let wt = LocalResource::new(move || {
         let p = s.route.with(|r| r.project.clone());
         let _ = (s.rev.get(), s.vcs_rev.get());
+        async move { api::read(&p, "log", json!({"depth": 0})).await }
+    });
+    // The history's first page, read again only as the history changes (a commit, a
+    // checkout); the pages read stay while it starts with the same commit.
+    let res = LocalResource::new(move || {
+        let p = s.route.with(|r| r.project.clone());
+        let _ = s.vcs_rev.get();
         async move { api::read(&p, "log", json!({"limit": LOG_PAGE, "depth": LOG_DEPTH})).await }
     });
     let pages = RwSignal::new(LogPages::default());
@@ -1065,6 +1072,15 @@ fn log() -> AnyView {
     };
     // None: nothing chosen; Some(None): uncommitted changes; Some(Some(id)): a commit.
     let chosen = RwSignal::new(None::<Option<String>>);
+    // The uncommitted changes chosen, then committed: nothing chosen.
+    Effect::new(move |_| {
+        if let Some(Ok(v)) = wt.get()
+            && v["working_tree"].as_array().is_none_or(Vec::is_empty)
+            && chosen.get_untracked() == Some(None)
+        {
+            chosen.set(None);
+        }
+    });
     let args = Signal::derive(move || {
         chosen.get().map(|c| match c {
             Some(id) => json!({"commit": id}),
@@ -1077,17 +1093,22 @@ fn log() -> AnyView {
                 {move || match res.get() {
                     None => view! { <p class="muted">"Loading…"</p> }.into_any(),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
-                    Some(Ok(v)) => {
-                        let wt = v["working_tree"].as_array().map_or(0, Vec::len);
+                    Some(Ok(_)) => {
                         let commits = pages.with(|p| p.commits.clone());
                         view! {
                             <h2>"Log"</h2>
                             <ul class="queue commits">
-                                {(wt > 0).then(|| view! {
-                                    <li class:active=move || chosen.get() == Some(None) on:click=move |_| chosen.set(Some(None))>
-                                        <span class="commit-id">{icon(Icon::Changed)}</span><span class="ltitle">{format!("Uncommitted changes ({wt} items)")}</span>
-                                    </li>
-                                })}
+                                // On its own: a save redraws this row only.
+                                {move || {
+                                    let wt = wt.get().and_then(Result::ok).map_or(0, |v| {
+                                        v["working_tree"].as_array().map_or(0, Vec::len)
+                                    });
+                                    (wt > 0).then(|| view! {
+                                        <li class:active=move || chosen.get() == Some(None) on:click=move |_| chosen.set(Some(None))>
+                                            <span class="commit-id">{icon(Icon::Changed)}</span><span class="ltitle">{format!("Uncommitted changes ({wt} items)")}</span>
+                                        </li>
+                                    })
+                                }}
                                 {commits.into_iter().map(|c| {
                                     let id = c["id"].as_str().unwrap_or("").to_string();
                                     let id2 = id.clone();

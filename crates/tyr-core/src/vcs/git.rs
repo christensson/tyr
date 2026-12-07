@@ -270,6 +270,9 @@ impl Vcs for Git {
                     dir.join("index"),
                     dir.join("refs/heads"),
                     dir.join("packed-refs"),
+                    // Written on every commit, checkout or reset, also of a branch in a
+                    // directory of refs/heads (feature/x), whose time refs/heads keeps.
+                    dir.join("logs/HEAD"),
                 ]
             }
             Err(_) => Vec::new(),
