@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use tyr_core::api::wire::ServedProject;
 
 use crate::api;
-use crate::shell::{follow_refs, item_chip, markdown, marks};
+use crate::icons::{Icon, icon};
+use crate::shell::{empty_state, follow_refs, item_chip, markdown, marks, selecting};
 use crate::state::{Persp, Row, store};
 
 thread_local! {
@@ -132,21 +133,22 @@ fn browse() -> AnyView {
             let ((up, ext), down) = (up, down);
             let ext_none = ext.is_empty();
             let html = markdown(&row.data, true);
-            let fields: Vec<(String, String)> = row.fields.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect();
+            let fields: Vec<(String, Value)> = row.fields.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             view! {
                 <div class="browse">
                     <section class="lane up" aria-label="Upstream">
-                        <h3>{format!("← Upstream ({})", up.len() + ext.len())}</h3>
+                        <h3>{icon(Icon::Up)}"Upstream"<span class="count">{up.len() + ext.len()}</span></h3>
                         {up.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
-                        {ext.into_iter().map(|(k, l)| view! { <div class="card ext"><div class="card-head"><span class="key">{k}</span><span class="ltype">{l}</span></div><div class="card-title muted">"not in this project (another project, or missing)"</div></div> }).collect_view()}
+                        {ext.into_iter().map(|(k, l)| view! { <div class="card ext" title="Not in this project: in another one, or missing"><div class="card-head"><span class="key">{k}</span><span class="ltype">{l}</span>{icon(Icon::External)}</div><div class="card-title muted">"In another project, or missing"</div></div> }).collect_view()}
                         {(up.is_empty() && ext_none).then(|| view! { <p class="muted">"Nothing above it."</p> })}
                     </section>
                     <article class="item-page" class:obsolete=row.obsolete>
                         <div class="item-meta">
                             <span class="key">{row.name()}</span>
                             <span class="type">{row.ty.clone()}</span>
+                            {row.fields.get("status").and_then(Value::as_str).map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st.to_string()}</span> } })}
                             {row.obsolete.then(|| view! { <span class="status s-obsolete">"obsolete"</span> })}
-                            {fields.into_iter().filter(|(k, _)| k != "key").map(|(k, v)| view! { <span class="field"><span class="muted">{k}": "</span>{v}</span> }).collect_view()}
+                            {fields.into_iter().filter(|(k, v)| k != "key" && !(k == "status" && v.is_string())).map(|(k, v)| view! { <span class="field"><span class="muted">{k}</span>{crate::edit::field_view(&v)}</span> }).collect_view()}
                         </div>
                         {{
                             let id = row.id.clone();
@@ -156,14 +158,14 @@ fn browse() -> AnyView {
                                 <div class="md" on:click=follow_refs inner_html=html></div>
                                 {crate::edit::writable().then(|| view! {
                                     <div class="form-actions">
-                                        <button id="edit-text" on:click=move |_| editing.set(Some(id.clone())) title="Edit the item's text as written (e)">{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
+                                        <button id="edit-text" class="sm" on:click=move |_| editing.set(Some(id.clone())) title="Edit the item's text as written (e)">{icon(Icon::Pencil)}{if draft { "Edit text (unsaved draft)" } else { "Edit text" }}</button>
                                     </div>
                                 })}
                             }.into_any()
                         }}
                     </article>
                     <section class="lane down" aria-label="Downstream">
-                        <h3>{format!("Downstream ({}) →", down.len())}</h3>
+                        <h3>{icon(Icon::Down)}"Downstream"<span class="count">{down.len()}</span></h3>
                         {down.iter().map(|(r, l)| card(r, Some(l.clone()))).collect_view()}
                         {down.is_empty().then(|| view! { <p class="muted">"Nothing below it."</p> })}
                     </section>
@@ -184,13 +186,35 @@ fn overview() -> AnyView {
     view! {
         <div class="pad overview">
             <h1>{move || s.served().map(|p| p.name).unwrap_or_default()}</h1>
-            <p class="muted">"Choose an item in the tree, or search with Ctrl+K. Changes by agents (MCP), on disk or here show up live; ● marks what changed since you looked."</p>
+            <p class="muted lead">"Choose an item in the tree, or search with Ctrl K. Changes by agents (MCP), on disk or here show up live, and the items changed since you looked are marked."</p>
             {move || info.get().and_then(Result::ok).map(|v| {
-                let types = v["types"].as_array().cloned().unwrap_or_default();
+                let n = |k: &str| v[k].as_u64().unwrap_or(0);
+                let types: Vec<(String, u64)> = v["items_by_type"].as_object()
+                    .map(|o| o.iter().map(|(k, n)| (k.clone(), n.as_u64().unwrap_or(0))).collect())
+                    .unwrap_or_default();
+                let totals = [
+                    (n("items"), "items"),
+                    (n("links"), "links"),
+                    (v["documents"]["with_items"].as_u64().unwrap_or(0), "documents with items"),
+                ];
                 view! {
+                    <h3>"Project"</h3>
                     <div class="stats">
-                        {types.into_iter().map(|t| view! {
-                            <div class="stat"><div class="n">{t["items"].as_u64().or(t["count"].as_u64()).unwrap_or(0)}</div><div class="muted">{t["name"].as_str().or(t["type"].as_str()).unwrap_or("").to_string()}</div></div>
+                        {totals.into_iter().map(|(n, what)| view! {
+                            <div class="stat"><div class="n">{n}</div><div class="muted">{what}</div></div>
+                        }).collect_view()}
+                    </div>
+                    <h3>"Items by type"</h3>
+                    // A type's tile filters the tree to it.
+                    <div class="stats">
+                        {types.into_iter().map(|(t, n)| {
+                            let q = format!("type == \"{t}\"");
+                            let tip = format!("Show only {t} in the tree");
+                            view! {
+                                <button class="stat" title=tip on:click=move |_| s.filter.set(q.clone())>
+                                    <span class="n">{n}</span><span class="muted mono">{t}</span>
+                                </button>
+                            }
                         }).collect_view()}
                     </div>
                 }
@@ -254,7 +278,7 @@ fn document() -> AnyView {
                             <h2>"Documents"</h2>
                             <ul class="files">{files.into_iter().map(|f| {
                                 let f2 = f.clone();
-                                view! { <li><a href="#" on:click=move |ev| { ev.prevent_default(); let mut r = s.route.get_untracked(); r.file = Some(f2.clone()); s.go(r); }>{f}</a></li> }
+                                view! { <li><a href="#" on:click=move |ev| { ev.prevent_default(); let mut r = s.route.get_untracked(); r.file = Some(f2.clone()); s.go(r); }>{icon(Icon::File)}<span>{f}</span></a></li> }
                             }).collect_view()}</ul>
                         </div>
                     }.into_any()
@@ -322,21 +346,21 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
     view! {
         <div class="doc-wrap">
             <div class="doc-bar">
-                <span class="path">{file.clone()}</span>
-                <label class="check"><input type="checkbox" prop:checked=move || items_only.get() on:change=move |ev| items_only.set(event_target_checked(&ev))/>"items only"</label>
+                <span class="path" title=file.clone()>{icon(Icon::File)}<bdi>{file.clone()}</bdi></span>
+                <label class="check"><input type="checkbox" prop:checked=move || items_only.get() on:change=move |ev| items_only.set(event_target_checked(&ev))/>"Items only"</label>
                 {move || (ed.busy() && s.rev.get() != shown_rev.get()).then(|| view! {
                     <span class="notice" role="status">"Changed meanwhile: shown when you finish"</span>
                 })}
                 {(editable).then(|| view! {
-                    <button class="mini" on:click=move |_| referring.update(|o| *o = !*o) aria-expanded=move || referring.get().to_string()
-                        title="Write a reference, a list kept by a query, or a table at the end of the document (tyr ref FILE)">"Insert reference…"</button>
+                    <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) aria-expanded=move || referring.get().to_string()
+                        title="Write a reference, a list kept by a query, or a table at the end of the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
             </div>
             {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write at the end of {f}"), None, crate::build::Kind::Reference, move || referring.set(false))}</div> } })}
             <div class="doc-grid">
                 <nav class="outline" aria-label="Outline">
                     {outline.into_iter().map(|(h, t, line)| view! {
-                        <a href=format!("#l{line}") class=format!("o{h}")>{t}</a>
+                        <a href=format!("#l{line}") class=format!("o{h}") title=t.clone()>{t.clone()}</a>
                     }).collect_view()}
                 </nav>
                 <div class="doc" on:click=follow_refs>
@@ -355,8 +379,8 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                                     } else {
                                         let (html, t) = (html.clone(), t.clone());
                                         view! {
-                                            <button class="mini edit-prose" title="Edit this text (tyr doc FILE --replace)"
-                                                on:click=move |_| { draft.set(t.clone()); editing.set(Some(line)); }>"Edit"</button>
+                                            <button class="sm ghost edit-prose" title="Edit this text (tyr doc FILE --replace)"
+                                                on:click=move |_| { draft.set(t.clone()); editing.set(Some(line)); }>{icon(Icon::Pencil)}"Edit"</button>
                                             <div class="md" inner_html=html></div>
                                         }.into_any()
                                     }}
@@ -374,10 +398,17 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                         let status = row.as_ref().and_then(|r| r.fields.get("status")).and_then(Value::as_str).map(str::to_string);
                         let id2 = id.clone();
                         let n2 = name.clone();
+                        // Anywhere on the item selects it; references in its text follow
+                        // their target instead (`follow_refs` above).
                         view! {
                             <div class="doc-item" class:focused=move || focus().as_deref() == Some(id2.as_str()) class:listed=listed id=format!("l{line}")
-                                class:obsolete=it["obsolete"].as_bool().unwrap_or(false)>
-                                <div class="margin" on:click=move |_| s.focus(&n2)>
+                                class:obsolete=it["obsolete"].as_bool().unwrap_or(false)
+                                on:click=move |ev| {
+                                    let on_link = ev.target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok())
+                                        .is_some_and(|e| e.closest("a, button, [data-item]").ok().flatten().is_some());
+                                    if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
+                                }>
+                                <div class="margin">
                                     <span class="key">{name.clone()}</span>
                                     {status.map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st}</span> } })}
                                     {(!id.is_empty()).then(|| marks(&id))}
@@ -414,13 +445,13 @@ fn check() -> AnyView {
     view! {
         <div class="pad check-view">
             <div class="toolbar">
-                <div class="seg" role="tablist">
-                    <button class:active=move || !tab.get() on:click=move |_| tab.set(false)>"Problems"</button>
-                    <button class:active=move || tab.get() on:click=move |_| tab.set(true)>"Coverage"</button>
+                <div class="seg" role="group" aria-label="Check">
+                    <button class:active=move || !tab.get() aria-pressed=move || (!tab.get()).to_string() on:click=move |_| tab.set(false)>{icon(Icon::Warning)}"Problems"</button>
+                    <button class:active=move || tab.get() aria-pressed=move || tab.get().to_string() on:click=move |_| tab.set(true)>{icon(Icon::Table)}"Coverage"</button>
                 </div>
                 {crate::edit::writable().then(|| view! {
                     <button on:click=move |_| crate::edit::write("assign_ids", json!({}), "Fixed what tyr can fix", |_| {})
-                        title="Write the text tyr keeps (references, lists, queries, tables): tyr check --fix">"Fix (tyr check --fix)"</button>
+                        title="Write the text tyr keeps (references, lists, queries, tables): tyr check --fix">{icon(Icon::Tick)}"Fix what tyr can"</button>
                 })}
             </div>
             {move || if tab.get() {
@@ -432,22 +463,31 @@ fn check() -> AnyView {
             } else {
                 let d = s.diags.get();
                 if d.is_empty() {
-                    return view! { <p class="ok big">"✓ No problems."</p> }.into_any();
+                    return empty_state(Icon::Ok, "No problems", "The check finds nothing to fix.").into_any();
                 }
                 let groups = [("error", "Errors"), ("warning", "Warnings")];
                 groups.into_iter().map(|(sev, label)| {
                     let list: Vec<_> = d.iter().filter(|x| (x.severity == "error") == (sev == "error")).cloned().collect();
                     (!list.is_empty()).then(|| view! {
                         <section>
-                            <h2>{format!("{label} ({})", list.len())}</h2>
+                            <h2>{label}<span class="count">{list.len()}</span></h2>
                             <ul class="diags">{list.into_iter().map(|x| {
                                 let item = x.item_id().and_then(|id| s.index.with_untracked(|i| i.find(&id).cloned()));
+                                let target = item.as_ref().map(|r| r.name());
+                                let file = x.file.clone();
+                                let at = format!("{}:{}", x.file, x.line);
+                                // The row goes to its item, else to its file.
                                 view! {
-                                    <li class=format!("diag {}", x.severity)>
-                                        <span class="sev">{if x.severity == "error" { "✗" } else { "!" }}</span>
-                                        {item.map(|r| item_chip(r.name(), r.title()))}
-                                        <span class="msg">{x.message.clone()}</span>
-                                        <span class="where muted">{format!("{}:{} [{}]", x.file, x.line, x.code)}</span>
+                                    <li class=format!("diag {}", x.severity) on:click=move |_| {
+                                        if !selecting() { return; }
+                                        match &target {
+                                            Some(n) => s.focus(n),
+                                            None => { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(file.clone()); r.item = None; s.go(r); }
+                                        }
+                                    }>
+                                        <span class="sev">{icon(if x.severity == "error" { Icon::Error } else { Icon::Warning })}</span>
+                                        <span class="msg">{item.map(|r| item_chip(r.name(), r.title()))}{x.message.clone()}</span>
+                                        <span class="where" title=format!("{at} [{}]", x.code)><bdi>{at.clone()}</bdi><span class="code">{x.code.clone()}</span></span>
                                     </li>
                                 }
                             }).collect_view()}</ul>
@@ -507,8 +547,11 @@ pub fn diff_view(v: &Value) -> AnyView {
                     </div>
                     {(!fields.is_empty()).then(|| view! {
                         <table class="diff-fields">{fields.into_iter().map(|f| {
-                            let old = f["old"].as_str().map(str::to_string).or_else(|| f["removed"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
-                            let new = f["new"].as_str().map(str::to_string).or_else(|| f["added"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
+                            // A value of any type (a web link too), or the values a list lost and gained.
+                            let side = |v: &Value, list: &Value| (!v.is_null()).then(|| crate::edit::value_text(v))
+                                .or_else(|| list.as_array().map(|a| a.iter().map(crate::edit::value_text).collect::<Vec<_>>().join(", ")));
+                            let old = side(&f["old"], &f["removed"]);
+                            let new = side(&f["new"], &f["added"]);
                             view! { <tr><td class="muted">{f["name"].as_str().unwrap_or("").to_string()}</td><td><del>{old}</del></td><td>"→"</td><td><ins>{new}</ins></td></tr> }
                         }).collect_view()}</table>
                     })}
@@ -562,7 +605,7 @@ fn diff_panel(args: Signal<Option<Value>>) -> AnyView {
             {move || match d.get() {
                 Some(Some(Ok(v))) => diff_view(&v),
                 Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
-                Some(None) => view! { <p class="muted">"Choose a change to see its diff."</p> }.into_any(),
+                Some(None) => empty_state(Icon::Review, "No change chosen", "Choose one in the list to see what changed, word by word.").into_any(),
                 None => view! { <p class="muted">"Loading…"</p> }.into_any(),
             }}
         </div>
@@ -596,7 +639,7 @@ fn review() -> AnyView {
                     Some(Ok(v)) => {
                         let links = v["links"].as_array().cloned().unwrap_or_default();
                         if links.is_empty() {
-                            return view! { <p class="ok big">"✓ No links to review."</p> }.into_any();
+                            return empty_state(Icon::Ok, "No links to review", "A link shows here when the item it points to changes.").into_any();
                         }
                         if chosen.with_untracked(|c| c.as_ref().is_none_or(|c| !links.contains(c))) {
                             chosen.set(links.first().cloned());
@@ -606,6 +649,7 @@ fn review() -> AnyView {
                             <p class="muted">"A link becomes suspect when its target changes. Read both items and the change, then mark it reviewed (R). Agents' changes to requirements show up here first."</p>
                             <ul class="queue">{links.into_iter().map(|l| {
                                 let l2 = l.clone();
+                                let l3 = l.clone();
                                 let state = l["state"].as_str().unwrap_or("").to_string();
                                 let active = {
                                     let l = l.clone();
@@ -613,10 +657,14 @@ fn review() -> AnyView {
                                 };
                                 view! {
                                     <li class:active=active on:click=move |_| { chosen.set(Some(l2.clone())); }>
-                                        {item_chip(name_of(&l["item"]), l["item"]["title"].as_str().unwrap_or("").to_string())}
-                                        <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}" →"</span>
-                                        {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
-                                        <span class=format!("state {state}")>{format!("({state})")}</span>
+                                        // The keys focus their item and choose the link, as the row does.
+                                        <span class="keys" on:click=move |_| chosen.set(Some(l3.clone()))>
+                                            {item_chip(name_of(&l["item"]), l["item"]["title"].as_str().unwrap_or("").to_string())}
+                                            <span class="ltype">{l["type"].as_str().unwrap_or("").to_string()}</span>
+                                            {item_chip(name_of(&l["target"]), l["target"]["title"].as_str().unwrap_or("").to_string())}
+                                        </span>
+                                        <span class="ltitle" title=l["target"]["title"].as_str().unwrap_or("").to_string()>{l["target"]["title"].as_str().unwrap_or("").to_string()}</span>
+                                        <span class=format!("state {state}")>{state.clone()}</span>
                                     </li>
                                 }
                             }).collect_view()}</ul>
@@ -678,7 +726,7 @@ fn impact() -> AnyView {
             <div class="pad list-pane">
                 <form class="base" on:submit=move |ev| { ev.prevent_default(); base.set(typed.get_untracked().trim().to_string()); }>
                     <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
-                    <button type="submit">"Compare"</button>
+                    <button type="submit" class="sm">"Compare"</button>
                 </form>
                 {move || match res.get() {
                     None => view! { <p class="muted">"Loading…"</p> }.into_any(),
@@ -709,7 +757,8 @@ fn impact() -> AnyView {
                                 <h3>{format!("Affected downstream ({})", affected.len())}</h3>
                                 <ul class="queue">{affected.into_iter().map(|a| {
                                     let via = format!("via {} ({})", a["via"].as_str().map_or_else(|| name_of(&a["via"]), str::to_string), a["link"].as_str().unwrap_or(""));
-                                    view! { <li>{item_chip(name_of(&a["item"]), a["item"]["title"].as_str().unwrap_or("").to_string())}<span class="ltitle">{a["item"]["title"].as_str().unwrap_or("").to_string()}</span><span class="muted">{via}</span></li> }
+                                    let n = name_of(&a["item"]);
+                                    view! { <li on:click=move |_| if selecting() { s.focus(&n) }>{item_chip(name_of(&a["item"]), a["item"]["title"].as_str().unwrap_or("").to_string())}<span class="ltitle">{a["item"]["title"].as_str().unwrap_or("").to_string()}</span><span class="muted">{via}</span></li> }
                                 }).collect_view()}</ul>
                             })}
                             {notes.into_iter().map(|n| view! { <p class="muted">{n.as_str().unwrap_or("").to_string()}</p> }).collect_view()}
@@ -752,7 +801,7 @@ fn log() -> AnyView {
                             <ul class="queue commits">
                                 {(wt > 0).then(|| view! {
                                     <li class:active=move || chosen.get() == Some(None) on:click=move |_| chosen.set(Some(None))>
-                                        <span class="commit-id">"●"</span><span class="ltitle">{format!("Uncommitted changes ({wt} items)")}</span>
+                                        <span class="commit-id">{icon(Icon::Changed)}</span><span class="ltitle">{format!("Uncommitted changes ({wt} items)")}</span>
                                     </li>
                                 })}
                                 {commits.into_iter().map(|c| {

@@ -1140,9 +1140,9 @@ made them. A second `tyr webui` for the same project opens the running server.
 | `?` | Keys and help |
 
 Unless started with `--readonly`, it edits as the command line does: fields and title
-(**Edit** beside Fields), the text as written (**Edit text**), links (**+ Add link**, ×),
-new items after or downstream of an item, obsolete, delete, review, and **Fix (tyr check
---fix)**. Each write sends the item's hash as read, so a change an agent made meanwhile is
+(**Edit** beside Fields), the text as written (**Edit text**), links (**Add link**, and ×,
+which asks first), new items after or downstream of an item, obsolete, delete, review, and
+**Fix what tyr can** (`tyr check --fix`). Each write sends the item's hash as read, so a change an agent made meanwhile is
 never overwritten: the editor shows who changed the item, with **Compare**, **Keep mine**
 and **Use theirs**. Text not yet saved is kept in the browser and comes back when the item
 is opened again.
@@ -1172,9 +1172,11 @@ word by word what it changed and what you changed from the text you both started
 
 An assistant can point you at something with `tyr_navigate` (or `tyr navigate` on the
 command line): every open window offers it with the assistant's note, and you choose
-**Go there**, **Later** (kept behind the ⚑ count in the header) or **Dismiss**.
+**Go there**, **Later** (kept behind the flag and count in the header) or **Dismiss**.
 
-Marks: ✗ an error, ! a warning, ● changed by an agent or on disk since you looked. Every
+A click anywhere on a row or card of an item selects it: in the tree, the document, the
+inspector's links, the check and the activity. Items are marked with an icon for an error,
+a warning, or a change by an agent or on disk since you looked (the help lists them). Every
 view has its own address, so the browser's back and forward, bookmarks and shared links
 work.
 
@@ -1188,6 +1190,8 @@ work.
 - `--port N`, or `webui.port` in [tyr-config.yml](#your-configuration-tyr-configyml), fixes
   the port; `webui.browser` names the browser.
 - `--readonly` changes no file; `--write-externals` lets it change the external projects.
+- The app ships its fonts, IBM Plex Sans and Mono and Source Serif 4 (SIL Open Font
+  License), and Lucide's icons (ISC licence): their licences are in `crates/tyr-web/static/`.
 
 ## Your configuration: `tyr-config.yml`
 

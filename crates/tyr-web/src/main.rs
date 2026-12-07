@@ -5,6 +5,7 @@
 mod api;
 mod build;
 mod edit;
+mod icons;
 mod md;
 mod model;
 mod rich;

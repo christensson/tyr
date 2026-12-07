@@ -170,3 +170,17 @@ Every control of the web UI shall have an accessible name, and the keys of the h
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="7d348254-1b51-4055-bcef-460d2086f97b" type="sw-req" status="implemented">
+```
+
+### Look and work as one consistent app
+
+The web UI shall use one icon set (Lucide, shipped with tyr) beside or instead of text, every icon-only control named by an aria-label and a tooltip, and the fonts of its design (IBM Plex Sans and Mono, Source Serif 4) served by tyr itself. A row or card that stands for an item (in the tree, the document, the inspector's links, the check, coverage, impact and the activity) shall select it when clicked anywhere, except on its own controls and after selecting text; a file row opens its document. Rows meant as one line shall stay one line and cut long text with an ellipsis, the full text in a tooltip. A web link field shall show as its title, opening its address. Removing a link shall ask first.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-13</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

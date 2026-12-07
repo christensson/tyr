@@ -10,6 +10,7 @@ use tyr_core::api::wire::Source;
 use wasm_bindgen::JsCast;
 
 use crate::api;
+use crate::icons::{Icon, icon};
 use crate::md;
 use crate::state::{Index, Persp, Row, natural, store};
 use crate::views;
@@ -71,15 +72,47 @@ pub fn marks(id: &str) -> AnyView {
                 (e, w)
             });
             view! {
-                {e.then(|| view! { <span class="mark err" title="has an error">"✗"</span> })}
-                {(!e && w).then(|| view! { <span class="mark warn" title="has a warning">"!"</span> })}
+                {e.then(|| view! { <span class="mark err" title="Has an error" role="img" aria-label="has an error">{icon(Icon::Error)}</span> })}
+                {(!e && w).then(|| view! { <span class="mark warn" title="Has a warning" role="img" aria-label="has a warning">{icon(Icon::Warning)}</span> })}
             }
         }}
         {move || s.fresh.with(|f| f.contains(&id2)).then(|| view! {
-            <span class="mark fresh" title="changed outside this window since you looked">"●"</span>
+            <span class="mark fresh" title="Changed outside this window since you looked" role="img" aria-label="changed since you looked">{icon(Icon::Changed)}</span>
         })}
     }
     .into_any()
+}
+
+/// A click that should select: not the end of a text selection (people select text to
+/// copy it).
+pub fn selecting() -> bool {
+    web_sys::window()
+        .and_then(|w| w.get_selection().ok().flatten())
+        .is_none_or(|sel| sel.is_collapsed())
+}
+
+/// What a pane shows when it has nothing: an icon, a line and what to do.
+pub fn empty_state(i: Icon, what: &'static str, hint: &'static str) -> impl IntoView {
+    view! {
+        <div class="empty">
+            {icon(i)}
+            <p class="empty-what">{what}</p>
+            <p class="muted">{hint}</p>
+        </div>
+    }
+}
+
+/// The icon of a perspective, on its tab and in the palette.
+pub fn persp_icon(p: Persp) -> Icon {
+    match p {
+        Persp::Browse => Icon::Browse,
+        Persp::Document => Icon::Document,
+        Persp::Check => Icon::Check,
+        Persp::Review => Icon::Review,
+        Persp::Impact => Icon::Impact,
+        Persp::Log => Icon::Log,
+        Persp::Model => Icon::Model,
+    }
 }
 
 /// A key chip that focuses its item.
@@ -87,7 +120,7 @@ pub fn item_chip(name: String, title: String) -> AnyView {
     let s = store();
     let n = name.clone();
     view! {
-        <a class="chip" href="#" title=title on:click=move |ev| { ev.prevent_default(); s.focus(&n); }>{name}</a>
+        <a class="chip" href="#" title=title on:click=move |ev| { ev.prevent_default(); ev.stop_propagation(); s.focus(&n); }>{name}</a>
     }
     .into_any()
 }
@@ -164,8 +197,12 @@ pub fn App() -> impl IntoView {
                     </div>
                     <Palette/>
                     <Help/>
-                    <Feed/>
-                    <Requests/>
+                    // The activity and the agents' requests share the right edge, one above the
+                    // other, so that neither covers the other.
+                    <div class="side-stack">
+                        <Requests/>
+                        <Feed/>
+                    </div>
                     <Toasts/>
                 </div>
             }.into_any(),
@@ -285,8 +322,22 @@ fn keys() {
     std::mem::forget(h);
 }
 
+thread_local! {
+    /// The next scroll to the focus is skipped: the item was clicked where it is.
+    static CLICKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Focus an item clicked in place (a document item): the view does not jump to it.
+pub fn focus_in_place(name: &str) {
+    CLICKED.with(|c| c.set(true));
+    store().focus(name);
+}
+
 /// Scroll the focused rows into view after the next render.
 pub fn scroll_to_focus() {
+    if CLICKED.with(|c| c.replace(false)) {
+        return;
+    }
     let cb = wasm_bindgen::closure::Closure::once_into_js(|| {
         if let Some(d) = web_sys::window().and_then(|w| w.document())
             && let Ok(list) = d.query_selector_all(".focused")
@@ -326,31 +377,39 @@ fn TopBar() -> impl IntoView {
                 let count = move || match p {
                     Persp::Check => {
                         let c = s.counts.get();
-                        (c.errors + c.warnings > 0).then(|| format!(" ({})", c.errors + c.warnings))
+                        (c.errors + c.warnings > 0).then(|| c.errors + c.warnings)
                     }
                     Persp::Review => {
                         let n = s.review_count.get();
-                        (n > 0).then(|| format!(" ({n})"))
+                        (n > 0).then_some(n)
                     }
                     _ => None,
                 };
                 view! {
-                    <button class="tab" class:active=cur == p aria-current=move || (cur == p).then_some("page")
+                    <button class="tab" class:active=cur == p aria-current=move || (cur == p).then_some("page") aria-label=p.name()
                         on:click=move |_| s.persp(p) title=format!("{} ({})", p.name(), n + 1)>
-                        <span class="tab-key">{n + 1}</span>{p.name()}{count}
+                        {icon(persp_icon(p))}
+                        <span class="tab-label">{p.name()}</span>
+                        {move || count().map(|c| view! { <span class="count">{c}</span> })}
                     </button>
                 }
             })
             .collect_view()
     };
-    let theme_label = move || match s.theme.get().as_str() {
-        "light" => "Light",
-        "dark" => "Dark",
-        _ => "Auto",
+    // The theme button shows the theme in use and says what a click turns it to.
+    let theme = move || match s.theme.get().as_str() {
+        "light" => (Icon::Sun, "Theme: light. Switch to dark"),
+        "dark" => (Icon::Moon, "Theme: dark. Switch to the system's"),
+        _ => (Icon::SunMoon, "Theme: as the system. Switch to light"),
     };
     view! {
         <header class="top">
-            <a class="brand" href="/" title="tyr: Type Your Requirements">"tyr"</a>
+            <a class="brand" href="/" title="tyr: Type Your Requirements" on:click=move |ev| {
+                ev.prevent_default();
+                let project = s.route.with_untracked(|r| r.project.clone());
+                s.go(crate::state::Route { project, persp: Persp::Browse, item: None, file: None });
+            }>"tyr"</a>
+            <span class="select-wrap">
             <select class="project" aria-label="Project" on:change=move |ev| {
                 let id = event_target_value(&ev);
                 s.go(crate::state::Route { project: id, persp: Persp::Browse, item: None, file: None });
@@ -369,23 +428,30 @@ fn TopBar() -> impl IntoView {
                     }).collect_view()
                 }}
             </select>
+            {icon(Icon::ChevronDown)}
+            </span>
             <nav class="tabs" aria-label="Perspectives">{tabs}</nav>
             <div class="spacer"></div>
-            <button class="search" on:click=move |_| s.palette.set(true) title="Search items and commands (Ctrl+K or /)">
-                <span>"Search…"</span><kbd>"Ctrl K"</kbd>
+            <button class="search" on:click=move |_| s.palette.set(true) title="Search items and commands (Ctrl+K or /)" aria-label="Search">
+                {icon(Icon::Search)}<span class="search-label">"Search…"</span><kbd>"Ctrl K"</kbd>
             </button>
-            <button class="check-chip" on:click=move |_| s.persp(Persp::Check) title="The check's result: errors and warnings">
+            <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
+                title=move || {
+                    let c = s.counts.get();
+                    format!("The check: {} errors, {} warnings", c.errors, c.warnings)
+                }
+                aria-label=move || {
+                    let c = s.counts.get();
+                    format!("The check: {} errors, {} warnings", c.errors, c.warnings)
+                }>
                 {move || {
                     let c = s.counts.get();
                     if c.errors + c.warnings == 0 {
-                        view! { <span class="ok">"✓ check"</span> }.into_any()
+                        view! { <span class="ok">{icon(Icon::Ok)}<span class="chip-label">"Checked"</span></span> }.into_any()
                     } else {
                         view! {
-                            <span>
-                                {(c.errors > 0).then(|| view! { <span class="err">{format!("✗ {}", c.errors)}</span> })}
-                                " "
-                                {(c.warnings > 0).then(|| view! { <span class="warn">{format!("! {}", c.warnings)}</span> })}
-                            </span>
+                            {(c.errors > 0).then(|| view! { <span class="err">{icon(Icon::Error)}{c.errors}</span> })}
+                            {(c.warnings > 0).then(|| view! { <span class="warn">{icon(Icon::Warning)}{c.warnings}</span> })}
                         }.into_any()
                     }
                 }}
@@ -393,23 +459,29 @@ fn TopBar() -> impl IntoView {
             {move || {
                 let n = s.requests.with(Vec::len);
                 (n > 0).then(|| view! {
-                    <button class="req-btn" on:click=move |_| s.requests_open.update(|o| *o = !*o) title="Requests from agents to show you something">
-                        {format!("⚑ {n}")}
+                    <button class="chip-btn req-btn" on:click=move |_| s.requests_open.update(|o| *o = !*o)
+                        title="Requests from agents to show you something" aria-label=format!("{n} requests from agents")>
+                        {icon(Icon::Flag)}{n}
                     </button>
                 })
             }}
-            <button class="feed-btn" on:click=move |_| s.feed.update(|f| *f = !*f) title="Activity: changes by you, agents and on disk (a)">
-                <span class=move || if s.live.get() { "dot live" } else { "dot" }></span>
-                {move || if s.live.get() { "Live" } else { "Offline" }}
+            <button class="chip-btn feed-btn" class:offline=move || !s.live.get() on:click=move |_| s.feed.update(|f| *f = !*f)
+                title=move || if s.live.get() {
+                    "Live: changes by agents, on disk and here show at once. Activity (a)"
+                } else {
+                    "Offline: trying to reconnect. Activity (a)"
+                }>
+                {move || if s.live.get() { icon(Icon::Live).into_any() } else { icon(Icon::Offline).into_any() }}
+                <span class="chip-label">{move || if s.live.get() { "Live" } else { "Offline" }}</span>
                 {move || {
                     let n = s.fresh.with(HashSet::len);
-                    (n > 0).then(|| view! { <span class="badge">{n}</span> })
+                    (n > 0).then(|| view! { <span class="badge" title=format!("{n} items changed since you looked")>{n}</span> })
                 }}
             </button>
-            <button class="theme" title="Theme: light, dark or as the system (Auto)" on:click=move |_| {
+            <button class="icon" title=move || theme().1 aria-label=move || theme().1 on:click=move |_| {
                 s.theme.update(|t| *t = match t.as_str() { "auto" => "light".into(), "light" => "dark".into(), _ => "auto".into() });
-            }>{theme_label}</button>
-            <button class="icon" title="Keys and help (?)" on:click=move |_| s.help.update(|h| *h = !*h)>"?"</button>
+            }>{move || icon(theme().0)}</button>
+            <button class="icon" title="Keys and help (?)" aria-label="Keys and help" on:click=move |_| s.help.update(|h| *h = !*h)>{icon(Icon::Help)}</button>
         </header>
     }
 }
@@ -695,13 +767,16 @@ fn Navigator() -> impl IntoView {
         <aside class="nav" aria-label="Items">
             <div class="nav-head">
                 <div class="seg" role="group" aria-label="Tree">
-                    <button class:active=move || !s.nav_files.get() on:click=move |_| { s.nav_files.set(false); crate::state::save("tyr-nav", "trace"); }>"By trace"</button>
-                    <button class:active=move || s.nav_files.get() on:click=move |_| { s.nav_files.set(true); crate::state::save("tyr-nav", "files"); }>"By files"</button>
+                    <button class:active=move || !s.nav_files.get() aria-pressed=move || (!s.nav_files.get()).to_string() on:click=move |_| { s.nav_files.set(false); crate::state::save("tyr-nav", "trace"); }>{icon(Icon::Trace)}"By trace"</button>
+                    <button class:active=move || s.nav_files.get() aria-pressed=move || s.nav_files.get().to_string() on:click=move |_| { s.nav_files.set(true); crate::state::save("tyr-nav", "files"); }>{icon(Icon::Files)}"By files"</button>
                 </div>
-                <input id="filter" class="filter" type="search" placeholder="Filter: text or a query (f)"
-                    aria-label="Filter the tree: text, or a query as in tyr list"
-                    prop:value=move || s.filter.get()
-                    on:input=move |ev| s.filter.set(event_target_value(&ev))/>
+                <label class="field-icon">
+                    {icon(Icon::Filter)}
+                    <input id="filter" class="filter" type="search" placeholder="Filter: text or a query (f)"
+                        aria-label="Filter the tree: text, or a query as in tyr list"
+                        prop:value=move || s.filter.get()
+                        on:input=move |ev| s.filter.set(event_target_value(&ev))/>
+                </label>
                 <div class="quick">
                     <button on:click=quick("") title="Remove the filter">"All"</button>
                     <button on:click=move |_| {
@@ -713,7 +788,12 @@ fn Navigator() -> impl IntoView {
                         let names: Vec<String> = s.fresh.with_untracked(|f| f.iter().map(|id| format!("\"{id}\"")).collect());
                         if names.is_empty() { s.toast("Nothing changed outside this window since you looked", false); } else { s.filter.set(format!("id in [{}]", names.join(", "))); }
                     } title="Items changed by agents or on disk since you looked">"Changed"</button>
-                    <label class="check"><input type="checkbox" prop:checked=move || s.show_obsolete.get() on:change=move |ev| s.show_obsolete.set(event_target_checked(&ev))/>"obsolete"</label>
+                    <span class="spacer"></span>
+                    <button class="icon sm toggle" class:active=move || s.show_obsolete.get()
+                        aria-pressed=move || s.show_obsolete.get().to_string()
+                        title=move || if s.show_obsolete.get() { "Obsolete items are shown: hide them" } else { "Show obsolete items" }
+                        aria-label="Show obsolete items"
+                        on:click=move |_| s.show_obsolete.update(|o| *o = !*o)>{icon(Icon::Archive)}</button>
                 </div>
                 {move || query_error.get().map(|e| view! { <div class="filter-error">{e}</div> })}
             </div>
@@ -742,12 +822,17 @@ fn Navigator() -> impl IntoView {
                                 let open = !closed.with_untracked(|c| c.contains(&file));
                                 let f1 = file.clone();
                                 let f2 = file.clone();
+                                let f3 = file.clone();
                                 let active = cur_file.as_deref() == Some(file.as_str());
+                                // The whole row opens the file in the Document perspective.
                                 view! {
-                                    <div class="row file" class:focused=active role="treeitem" style=pad
-                                        attr:aria-level=(row.depth + 1).to_string() aria-expanded=open.to_string()>
-                                        <button class="twisty" aria-label="fold" on:click=move |_| closed.update(|c| { if !c.remove(&f1) { c.insert(f1.clone()); } })>{if open { "▾" } else { "▸" }}</button>
-                                        <a href="#" on:click=move |ev| { ev.prevent_default(); let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(f2.clone()); s.go(r); }>{file}</a>
+                                    <div class="row file" class:focused=active role="treeitem" style={pad}
+                                        {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())} aria-expanded=open.to_string()
+                                        title=format!("Open {} as a document", f2)
+                                        on:click=move |_| { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(f3.clone()); s.go(r); }>
+                                        <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); closed.update(|c| { if !c.remove(&f1) { c.insert(f1.clone()); } }) }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button>
+                                        {icon(Icon::File)}
+                                        <a class="title" href="#" on:click=|ev| ev.prevent_default()>{file}</a>
                                     </div>
                                 }.into_any()
                             }
@@ -758,17 +843,17 @@ fn Navigator() -> impl IntoView {
                                 let name = r.name();
                                 let n2 = name.clone();
                                 view! {
-                                    <div class="row" class:focused=is_focus class:dim=row.dim class:obsolete=r.obsolete role="treeitem" aria-selected=is_focus.to_string() style=pad
-                                        attr:aria-level=(row.depth + 1).to_string()
+                                    <div class="row" class:focused=is_focus class:dim=row.dim class:obsolete=r.obsolete role="treeitem" aria-selected=is_focus.to_string() style={pad}
+                                        {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
                                         aria-expanded=has_children.then(|| open.to_string())
                                         tabindex=if is_focus { "0" } else { "-1" }
                                         on:click=move |_| s.focus(&n2)>
                                         {if has_children {
                                             let id = id.clone();
-                                            view! { <button class="twisty" aria-label="fold" on:click=move |ev| { ev.stop_propagation(); closed.update(|c| { if !c.remove(&id) { c.insert(id.clone()); } }); }>{if open { "▾" } else { "▸" }}</button> }.into_any()
+                                            view! { <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); closed.update(|c| { if !c.remove(&id) { c.insert(id.clone()); } }); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()
                                         } else { view! { <span class="twisty"></span> }.into_any() }}
                                         <span class="key">{name}</span>
-                                        <span class="title">{r.title()}</span>
+                                        <span class="title" title=r.title()>{r.title()}</span>
                                         {marks(&r.id)}
                                     </div>
                                 }.into_any()
@@ -821,7 +906,7 @@ fn Inspector() -> impl IntoView {
         <aside class="inspector" aria-label="Item">
             {move || match shown.get() {
                 None => view! { <p class="muted pad">"Loading…"</p> }.into_any(),
-                Some(None) => view! { <div class="pad muted"><p>"Choose an item in the tree, or search with Ctrl+K."</p></div> }.into_any(),
+                Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to search.").into_any(),
                 Some(Some(Err(e))) => view! { <div class="pad"><p class="error-text">{e.message}</p></div> }.into_any(),
                 Some(Some(Ok(v))) => inspector_body(v),
             }}
@@ -831,21 +916,46 @@ fn Inspector() -> impl IntoView {
 
 fn link_row(this: &Value, l: &Value) -> AnyView {
     let item = &l["item"];
+    // A target that is not loaded (another project not available, or missing) is named
+    // by the start of its id.
     let name = item["key"]
         .as_str()
+        .or(item["short_id"].as_str())
         .map(str::to_string)
-        .unwrap_or_else(|| item["short_id"].as_str().unwrap_or("?").to_string());
-    let title = item["title"].as_str().unwrap_or("").to_string();
+        .unwrap_or_else(|| {
+            l["target"]
+                .as_str()
+                .unwrap_or("?")
+                .chars()
+                .take(8)
+                .collect()
+        });
+    let project = l["project"].as_str().map(str::to_string);
+    let title = item["title"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| match &project {
+            Some(p) => format!("in {p}, not available"),
+            None => "missing".into(),
+        });
     let ty = l["type"].as_str().unwrap_or("").to_string();
     let review = l["review"].as_str().map(str::to_string);
-    let project = l["project"].as_str().map(|p| format!("[{p}] "));
+    let n = name.clone();
+    let s = store();
+    let ext = project.is_some();
+    // Only an item of this project can be shown; another project's or a missing one not.
+    let here = !ext && item.is_object() && !item["id"].is_null();
+    let tip = title.clone();
+    // The whole row goes to the linked item; its controls do their own thing.
     view! {
-        <li class="link">
+        <li class="link" class:ext=ext class:inert=!here on:click=move |_| if here && selecting() { s.focus(&n) }>
             <span class="ltype">{ty}</span>
-            {project.map(|p| view! { <span class="muted">{p}</span> })}
             {item_chip(name, title.clone())}
-            <span class="ltitle">{title}</span>
-            {review.map(|r| view! { <span class=format!("state {r}")>{format!("({r})")}</span> })}
+            <span class="ltitle" title=tip>
+                {project.map(|p| view! { <span class="proj" title=format!("In project {p}")>{icon(Icon::External)}</span> })}
+                {title}
+            </span>
+            {review.map(|r| view! { <span class=format!("state {r}")>{r.clone()}</span> })}
             {crate::edit::unlink_button(this, l)}
         </li>
     }
@@ -914,24 +1024,28 @@ fn inspector_body(v: Value) -> AnyView {
                 }>{where_}</a>
             </div>
             <div class="actions">
-                <button on:click=move |_| copy(&n1, "key") title="Copy the key (y)">"Copy key"</button>
-                <button on:click=move |_| copy(&id1, "id") title="Copy the id (Y)">"Copy id"</button>
+                <button class="sm ghost" on:click=move |_| copy(&n1, "key") title="Copy the key (y)">{icon(Icon::Copy)}"Key"</button>
+                <button class="sm ghost" on:click=move |_| copy(&id1, "id") title="Copy the id (Y)">{icon(Icon::Copy)}"Id"</button>
             </div>
             {move || { let diags = diags(); (!diags.is_empty()).then(|| view! {
                 <section><h3>"Problems"</h3><ul class="diags">
                     {diags.into_iter().map(|d| view! {
-                        <li class=format!("diag {}", d.severity)><span class="sev">{if d.severity == "error" { "✗" } else { "!" }}</span>" "{d.message}<span class="code">{format!(" [{}]", d.code)}</span></li>
+                        <li class=format!("diag {}", d.severity)>
+                            <span class="sev">{icon(if d.severity == "error" { Icon::Error } else { Icon::Warning })}</span>
+                            <span class="msg">{d.message}</span>
+                            <span class="code">{d.code}</span>
+                        </li>
                     }).collect_view()}
                 </ul></section>
             })}}
             {crate::edit::fields_editor(&v)}
             <section>
-                <h3>{format!("← Upstream ({})", up.len())}</h3>
+                <h3>{icon(Icon::Up)}"Upstream"<span class="count">{up.len()}</span></h3>
                 <ul class="links">{up.iter().map(|l| link_row(&v, l)).collect_view()}</ul>
                 {crate::edit::add_link(&v)}
             </section>
             <section>
-                <h3>{format!("Downstream ({}) →", down.len())}</h3>
+                <h3>{icon(Icon::Down)}"Downstream"<span class="count">{down.len()}</span></h3>
                 <ul class="links">{down.iter().map(|l| link_row(&v, l)).collect_view()}</ul>
             </section>
             <section><h3>"Actions"</h3>{crate::edit::item_actions(&v)}</section>
@@ -942,18 +1056,21 @@ fn inspector_body(v: Value) -> AnyView {
                         {refs.iter().map(|r| {
                             let n = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).unwrap_or("?").to_string();
                             let t = r["item"]["title"].as_str().unwrap_or("").to_string();
-                            view! { <li class="link"><span class="ltype">"ref →"</span>{item_chip(n, t.clone())}<span class="ltitle">{t}</span></li> }
+                            let n2 = n.clone();
+                            view! { <li class="link" on:click=move |_| if selecting() { s.focus(&n2) }><span class="ltype">"refers to"</span>{item_chip(n, t.clone())}<span class="ltitle" title=t.clone()>{t.clone()}</span></li> }
                         }).collect_view()}
                         {by.iter().map(|r| {
                             let at = format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]);
                             let item = r["item"]["key"].as_str().or(r["item"]["short_id"].as_str()).map(str::to_string);
                             let t = r["item"]["title"].as_str().unwrap_or("").to_string();
-                            view! { <li class="link"><span class="ltype">"ref ←"</span>{item.map(|n| item_chip(n, t))}<span class="ltitle muted">{at}</span></li> }
+                            let n2 = item.clone();
+                            view! { <li class="link" class:inert=n2.is_none() on:click=move |_| if let Some(n) = &n2 && selecting() { s.focus(n) }><span class="ltype">"referred by"</span>{item.map(|n| item_chip(n, t))}<span class="ltitle muted" title=at.clone()>{at.clone()}</span></li> }
                         }).collect_view()}
                         {listed.iter().map(|r| {
                             let at = format!("{}:{}", r["file"].as_str().unwrap_or(""), r["line"]);
-                            let q = r["q"].as_str().map(|q| format!(" {q}")).unwrap_or_default();
-                            view! { <li class="link"><span class="ltype">{if q.is_empty() { "list ←" } else { "query ←" }}</span><span class="ltitle muted">{at}<code>{q}</code></span></li> }
+                            let q = r["q"].as_str().unwrap_or_default().to_string();
+                            let tip = format!("{at} {q}");
+                            view! { <li class="link inert"><span class="ltype">{if q.is_empty() { "listed in" } else { "queried in" }}</span><span class="ltitle muted" title=tip>{at}" "<code>{q}</code></span></li> }
                         }).collect_view()}
                     </ul>
                 </section>
@@ -1119,7 +1236,10 @@ fn Palette() -> impl IntoView {
                             let c2 = c.clone();
                             let body = match c {
                                 Choice::Item(n, t, ty) => view! { <span class="key">{n}</span><span class="title">{t}</span><span class="type">{ty}</span> }.into_any(),
-                                Choice::Command(_, l) => view! { <span class="cmd">"›"</span><span class="title">{l}</span> }.into_any(),
+                                Choice::Command(slug, l) => {
+                                    let i = Persp::ALL.into_iter().find(|p| p.slug() == slug).map_or(Icon::Command, persp_icon);
+                                    view! { <span class="cmd">{icon(i)}</span><span class="title">{l}</span><span class="type">"command"</span> }.into_any()
+                                }
                             };
                             view! { <li role="option" id=format!("palette-{i}") class:active=active aria-selected=active.to_string() on:mousemove=move |_| sel.set(i) on:click=move |_| run(c2.clone())>{body}</li> }
                         }).collect_view()}
@@ -1145,7 +1265,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("R", "mark the link reviewed (Review)"),
     ("r", "read the project again"),
     ("Alt+← →", "back and forward (the browser's)"),
-    ("esc", "close"),
+    ("Esc", "close"),
     ("?", "this help"),
 ];
 
@@ -1165,7 +1285,13 @@ fn Help() -> impl IntoView {
                 <div class="dialog" role="dialog" aria-modal="true" aria-label="Keys" tabindex="-1" node_ref=help_box on:click=|ev| ev.stop_propagation()>
                     <h2>"Keys"</h2>
                     <dl class="keys">{KEYS.iter().chain(crate::wysiwyg::EDITOR_KEYS).map(|(k, d)| view! { <dt><kbd>{*k}</kbd></dt><dd>{*d}</dd> }).collect_view()}</dl>
-                    <p class="muted">"Marks: ✗ an error, ! a warning or gap, ● changed by an agent or on disk since you looked. Every view has its own address: copy it to share or bookmark it."</p>
+                    <h3>"Marks"</h3>
+                    <ul class="legend">
+                        <li><span class="mark err">{icon(Icon::Error)}</span>"an error"</li>
+                        <li><span class="mark warn">{icon(Icon::Warning)}</span>"a warning or a missing link"</li>
+                        <li><span class="mark fresh">{icon(Icon::Changed)}</span>"changed by an agent or on disk since you looked"</li>
+                    </ul>
+                    <p class="muted">"Every view has its own address: copy it to share or bookmark it."</p>
                 </div>
             </div>
         </Show>
@@ -1180,20 +1306,23 @@ fn Feed() -> impl IntoView {
             <div class="feed" role="dialog" aria-label="Activity">
                 <div class="feed-head">
                     <h2>"Activity"</h2>
-                    <button on:click=move |_| s.fresh.set(HashSet::new()) title="Clear the ● marks">"Mark all seen"</button>
-                    <button class="icon" on:click=move |_| s.feed.set(false) aria-label="Close">"×"</button>
+                    <button class="sm ghost" on:click=move |_| s.fresh.set(HashSet::new()) title="Clear the marks of items changed since you looked">{icon(Icon::Eye)}"Mark all seen"</button>
+                    <button class="icon sm" on:click=move |_| s.feed.set(false) aria-label="Close" title="Close (Esc)">{icon(Icon::X)}</button>
                 </div>
                 {move || if s.activity.with(Vec::is_empty) {
-                    view! { <p class="muted pad">"No changes since this window opened. Changes by agents (MCP), on disk and here are listed as they happen."</p> }.into_any()
+                    empty_state(Icon::Activity, "Nothing yet", "Changes by agents (MCP), on disk and here are listed as they happen.").into_any()
                 } else {
                     view! { <ul class="activity">{s.activity.get().into_iter().map(|a| {
-                        let src = match a.source { Source::Mcp => "agent", Source::Disk => "disk", Source::Web => "you" };
+                        let (src, i) = match a.source { Source::Mcp => ("agent", Icon::Bot), Source::Disk => ("disk", Icon::Disk), Source::Web => ("you", Icon::User) };
                         let first = a.items.first().cloned();
+                        let first2 = first.clone();
+                        let time = a.time.clone();
+                        // The whole row goes to the (first) item it changed.
                         view! {
-                            <li>
-                                <span class=format!("src {src}")>{src}</span>
-                                <span class="time">{a.time.clone()}</span>
-                                <a href="#" on:click=move |ev| { ev.prevent_default(); if let Some(i) = &first { s.focus(i); } }>{move || s.index.with(|i| a.summary(i))}</a>
+                            <li class:inert=first.is_none() on:click=move |_| if let Some(i) = &first2 && selecting() { s.focus(i); }>
+                                <span class=format!("src {src}") title=format!("Changed by {src}")>{icon(i)}{src}</span>
+                                <a class="summary" href="#" on:click=|ev| ev.prevent_default()>{move || s.index.with(|i| a.summary(i))}</a>
+                                <span class="time">{time}</span>
                             </li>
                         }
                     }).collect_view()}</ul> }.into_any()
@@ -1218,13 +1347,13 @@ fn Requests() -> impl IntoView {
                     let (r1, r2, r3) = (r.clone(), r.clone(), r.clone());
                     view! {
                         <div class="request">
-                            <div class="req-from">{format!("{} asks you to look at", r.from)}</div>
+                            <div class="req-from">{icon(Icon::Flag)}{format!("{} asks you to look at", r.from)}</div>
                             <div class="req-what"><span class="key">{what}</span>" "{title}</div>
                             {r.message.clone().map(|m| view! { <p class="req-msg">{m}</p> })}
                             <div class="form-actions">
-                                <button class="primary" on:click=move |_| s.answer(&r1, "go")>"Go there"</button>
-                                <button on:click=move |_| s.answer(&r2, "later")>"Later"</button>
-                                <button on:click=move |_| s.answer(&r3, "dismissed")>"Dismiss"</button>
+                                <button class="sm primary" on:click=move |_| s.answer(&r1, "go")>"Go there"</button>
+                                <button class="sm" on:click=move |_| s.answer(&r2, "later")>"Later"</button>
+                                <button class="sm ghost" on:click=move |_| s.answer(&r3, "dismissed")>"Dismiss"</button>
                             </div>
                         </div>
                     }
@@ -1240,7 +1369,7 @@ fn Toasts() -> impl IntoView {
     view! {
         <div class="toasts" role="status" aria-live="polite">
             {move || s.toasts.get().into_iter().map(|t| view! {
-                <div class="toast" class:error=t.error>{t.text}</div>
+                <div class="toast" class:error=t.error>{icon(if t.error { Icon::Error } else { Icon::Tick })}<span>{t.text}</span></div>
             }).collect_view()}
         </div>
     }
@@ -1338,5 +1467,38 @@ mod tests {
                 assert!(r >= 3.0, "{theme} control on {bg}: {r:.2}");
             }
         }
+    }
+
+    /// <tyr-item id="a1e11922-e074-44d4-9751-8cb8bb00b8f3" type="unittest">
+    /// The style sheet takes its colours from the theme (no colour written outside the
+    /// theme blocks), and every font file the font sheet names is shipped with the app.
+    /// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn styles_use_the_theme_and_shipped_fonts() {
+        let css = include_str!("../static/tyr.css");
+        let themes_end = css.find("/* Base */").unwrap();
+        for (n, line) in css[themes_end..].lines().enumerate() {
+            let hex = line.match_indices('#').any(|(i, _)| {
+                let rest = &line[i + 1..];
+                rest.len() >= 3
+                    && rest[..3].chars().all(|c| c.is_ascii_hexdigit())
+                    && !line[..i].ends_with('[')
+            });
+            assert!(
+                !hex && !line.contains("rgb"),
+                "a colour outside the theme, line {}: {line}",
+                n + 1
+            );
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("static/fonts");
+        let fonts = std::fs::read_to_string(dir.join("fonts.css")).unwrap();
+        let mut n = 0;
+        for part in fonts.split("url(\"").skip(1) {
+            let file = &part[..part.find('"').unwrap()];
+            assert!(dir.join(file).is_file(), "{file}");
+            n += 1;
+        }
+        assert!(n >= 20, "{n} fonts");
     }
 }

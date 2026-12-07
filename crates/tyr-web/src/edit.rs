@@ -7,7 +7,10 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 
+use tyr_core::model::WebLink;
+
 use crate::api::{self, ApiError};
+use crate::icons::{Icon, icon};
 use crate::state::{Row, save, saved, store};
 
 /// Whether the current project can be written.
@@ -134,7 +137,11 @@ pub fn link_types_in(m: &Value, from: &str) -> Vec<(String, Vec<String>)> {
         .unwrap_or_default()
 }
 
-fn value_text(v: &Value) -> String {
+/// A field's value as `tyr set` takes it: a web link as `title <address>`.
+pub fn value_text(v: &Value) -> String {
+    if let Some(l) = WebLink::from_json(v) {
+        return l.text();
+    }
     match v {
         Value::String(s) => s.clone(),
         Value::Array(a) => a
@@ -151,6 +158,20 @@ fn value_text(v: &Value) -> String {
     }
 }
 
+/// A field's value to read: a web link as its title, opening the address in a new tab;
+/// a list as its values; anything else as text.
+pub fn field_view(v: &Value) -> AnyView {
+    if let Some(l) = WebLink::from_json(v).filter(|l| WebLink::is_web_address(&l.url)) {
+        return view! {
+            <a class="weblink" href=l.url.clone() target="_blank" rel="noopener noreferrer" title=l.url.clone()>
+                <span>{l.title.clone()}</span>{icon(Icon::External)}
+            </a>
+        }
+        .into_any();
+    }
+    view! { <span>{value_text(v)}</span> }.into_any()
+}
+
 /// The inspector's fields, with an editor: a widget per field from the model.
 pub fn fields_editor(v: &Value) -> AnyView {
     let item = v["id"].as_str().unwrap_or("").to_string();
@@ -160,10 +181,10 @@ pub fn fields_editor(v: &Value) -> AnyView {
     let current = v["fields"].as_object().cloned().unwrap_or_default();
     let editing = RwSignal::new(false);
     let busy = RwSignal::new(false);
-    let shown: Vec<(String, String)> = current
+    let shown: Vec<(String, Value)> = current
         .iter()
         .filter(|(k, _)| k.as_str() != "key")
-        .map(|(k, v)| (k.clone(), value_text(v)))
+        .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let model = type_fields(&ty);
     let values: Vec<(String, String, Vec<String>, RwSignal<String>)> = model
@@ -209,7 +230,7 @@ pub fn fields_editor(v: &Value) -> AnyView {
         <section>
             <h3>"Fields"
                 {move || (writable() && !editing.get()).then(|| view! {
-                    <button class="mini" on:click=move |_| editing.set(true) title="Set a field or the title (tyr set)">"Edit"</button>
+                    <button class="sm ghost head-action" on:click=move |_| editing.set(true) title="Set a field or the title (tyr set)">{icon(Icon::Pencil)}"Edit"</button>
                 })}
             </h3>
             {move || if editing.get() {
@@ -240,7 +261,7 @@ pub fn fields_editor(v: &Value) -> AnyView {
             } else if shown.is_empty() {
                 view! { <p class="muted">"No fields."</p> }.into_any()
             } else {
-                view! { <dl class="fields">{shown.iter().map(|(k, v)| view! { <dt>{k.clone()}</dt><dd>{v.clone()}</dd> }).collect_view()}</dl> }.into_any()
+                view! { <dl class="fields">{shown.iter().map(|(k, v)| view! { <dt>{k.clone()}</dt><dd>{field_view(v)}</dd> }).collect_view()}</dl> }.into_any()
             }}
         </section>
     }
@@ -268,10 +289,27 @@ pub fn unlink_button(this: &Value, l: &Value) -> AnyView {
         (other, this_id)
     };
     let ty = l["type"].as_str().unwrap_or("").to_string();
+    // Asked once, in place: a link removed by a stray click is hard to notice.
+    let asking = RwSignal::new(false);
     view! {
-        <button class="x" title=format!("Remove the link (tyr unlink {ty})") on:click=move |_| {
-            write("unlink", json!({"from": from, "to": to, "link_type": ty}), "Removed the link", |_| {});
-        }>"×"</button>
+        {move || if asking.get() {
+            let (from, to, ty) = (from.clone(), to.clone(), ty.clone());
+            view! {
+                <span class="confirm" on:click=|ev| ev.stop_propagation()
+                    on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" { ev.stop_propagation(); asking.set(false); }>
+                    "Unlink?"
+                    <button class="sm danger" on:click=move |_| {
+                        write("unlink", json!({"from": from, "to": to, "link_type": ty}), "Removed the link", move |_| asking.set(false));
+                    }>"Yes"</button>
+                    <button class="sm" on:click=move |_| asking.set(false)>"No"</button>
+                </span>
+            }.into_any()
+        } else {
+            view! {
+                <button class="icon sm x" title=format!("Remove the link (tyr unlink {})", ty) aria-label="Remove the link"
+                    on:click=move |ev| { ev.stop_propagation(); asking.set(true); }>{icon(Icon::X)}</button>
+            }.into_any()
+        }}
     }
     .into_any()
 }
@@ -336,7 +374,7 @@ pub fn add_link(v: &Value) -> AnyView {
                 </form>
             }.into_any()
         } else {
-            view! { <button class="mini" on:click=move |_| open.set(true) title="Add a link (tyr link)">"+ Add link"</button> }.into_any()
+            view! { <button class="sm ghost" on:click=move |_| open.set(true) title="Add a link (tyr link)">{icon(Icon::Plus)}"Add link"</button> }.into_any()
         }}
     }
     .into_any()
@@ -367,25 +405,25 @@ pub fn item_actions(v: &Value) -> AnyView {
     let (h3, n3) = (hash.clone(), name.clone());
     view! {
         <div class="actions">
-            <button on:click=move |_| creating.set(Some(false)) title="New item after this one, of its type, in its file (tyr create --after)">"New after"</button>
-            <button on:click=move |_| creating.set(Some(true)) title="New item downstream, linked to this one (tyr create --link)">"New downstream"</button>
-            <button on:click=move |_| referring.update(|o| *o = !*o) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">"Insert reference…"</button>
+            <button class="sm" on:click=move |_| creating.set(Some(false)) title="New item after this one, of its type, in its file (tyr create --after)">{icon(Icon::Plus)}"New after"</button>
+            <button class="sm" on:click=move |_| creating.set(Some(true)) title="New item downstream, linked to this one (tyr create --link)">{icon(Icon::Down)}"New downstream"</button>
+            <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) title="Write a reference, a list kept by a query, or a table into its text (tyr ref)">{icon(Icon::Reference)}"Insert reference…"</button>
             <button on:click=move |_| {
                 write("obsolete", json!({"item": id1, "undo": obsolete, "expected": h1}), if obsolete { "Brought back" } else { "Marked obsolete" }, |_| {});
-            } title="tyr obsolete">{if obsolete { "Bring back" } else { "Mark obsolete" }}</button>
+            } class="sm" title="tyr obsolete">{icon(if obsolete { Icon::Undo } else { Icon::Archive })}{if obsolete { "Bring back" } else { "Mark obsolete" }}</button>
             {move || if confirm.get() {
                 let (id, h) = (id2.clone(), h2.clone());
                 view! {
                     <span class="confirm">"Delete it from its file?"
-                        <button class="danger" on:click=move |_| {
+                        <button class="sm danger" on:click=move |_| {
                             write("delete", json!({"items": [id], "expected": [h]}), "Deleted", |_| {});
                             confirm.set(false);
                         }>"Delete"</button>
-                        <button on:click=move |_| confirm.set(false)>"Keep"</button>
+                        <button class="sm" on:click=move |_| confirm.set(false)>"Keep"</button>
                     </span>
                 }.into_any()
             } else {
-                view! { <button on:click=move |_| confirm.set(true) title="tyr delete: only an item nothing links to">"Delete…"</button> }.into_any()
+                view! { <button class="sm danger-ghost" on:click=move |_| confirm.set(true) title="tyr delete: only an item nothing links to">{icon(Icon::Trash)}"Delete…"</button> }.into_any()
             }}
         </div>
         {move || creating.get().map(|down| new_item_form(down, &id, &name, &ty, &file, creating))}
@@ -650,8 +688,8 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
                     </div>
                 }
             }))}
-            <div class="mode" role="group" aria-label="Editor">
-                <button type="button" aria-pressed=move || rich.get().to_string() class:on=move || rich.get()
+            <div class="seg mode" role="group" aria-label="Editor">
+                <button type="button" aria-pressed=move || rich.get().to_string() class:active=move || rich.get()
                     on:click=move |_| { rich.set(true); save("tyr-editor", "rich"); }
                     disabled=move || orig.with(|t| t.contains('\r'))
                     title=move || if orig.with(|t| t.contains('\r')) {
@@ -659,7 +697,7 @@ pub fn text_editor(row: &Row, close: impl Fn() + Copy + 'static) -> AnyView {
                     } else {
                         "Edit as rendered text; blocks it cannot keep are edited as Markdown"
                     }>"Rich text"</button>
-                <button type="button" aria-pressed=move || (!rich.get()).to_string() class:on=move || !rich.get()
+                <button type="button" aria-pressed=move || (!rich.get()).to_string() class:active=move || !rich.get()
                     on:click=move |_| { rich.set(false); save("tyr-editor", "plain"); }
                     title="Edit the Markdown as written in the file">"Markdown"</button>
             </div>
@@ -751,5 +789,19 @@ mod tests {
             told("create", &created, "Created"),
             ("Created at src/lib.rs:12".to_string(), false)
         );
+    }
+
+    /// <tyr-item id="78f36e1b-cb02-4dd8-8486-f0610f2990ca" type="unittest">
+    /// A web link field is edited as `title <address>`, the form `tyr set` takes, and a
+    /// list as its values joined by commas; never as JSON.
+    /// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn values_are_written_as_tyr_set_takes_them() {
+        let link = json!({"title": "ISO 26262", "url": "https://example.org/iso"});
+        assert_eq!(value_text(&link), "ISO 26262 <https://example.org/iso>");
+        assert_eq!(value_text(&json!(["a", "b"])), "a,b");
+        assert_eq!(value_text(&Value::Null), "");
+        assert_eq!(value_text(&json!("D")), "D");
     }
 }

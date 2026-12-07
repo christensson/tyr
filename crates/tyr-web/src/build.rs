@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::api;
 use crate::edit::write;
+use crate::icons::{Icon, icon};
 use crate::state::store;
 
 /// What the builder writes.
@@ -249,7 +250,7 @@ pub fn refer_form(
     let tab = move |k: Kind, label: &'static str, hint: &'static str| {
         view! {
             <button type="button" title=hint aria-pressed=move || (kind.get() == k).to_string()
-                class:on=move || kind.get() == k on:click=move |_| {
+                class:active=move || kind.get() == k on:click=move |_| {
                     kind.set(k);
                     if k == Kind::Reference { spec.update(|sp| sp.to.truncate(1)); }
                 }>{label}</button>
@@ -286,7 +287,7 @@ pub fn refer_form(
             }
         }>
             <h4>{place}</h4>
-            <div class="segmented" role="group" aria-label="What to write">
+            <div class="seg" role="group" aria-label="What to write">
                 {tab(Kind::Reference, "Reference", "Turn a mention in the text into a <tyr-ref>")}
                 {tab(Kind::List, "List", "Add items to a <tyr-list>, or keep it filled by a query")}
                 {tab(Kind::Table, "Table", "Add items to a <tyr-table> with columns")}
@@ -295,7 +296,7 @@ pub fn refer_form(
                 {move || spec.with(|sp| sp.to.clone()).into_iter().map(|t| {
                     let t2 = t.clone();
                     let label = format!("Remove {t}");
-                    view! { <span class="chip">{t}<button type="button" aria-label=label on:click=move |_| spec.update(|sp| sp.to.retain(|x| *x != t2))>"×"</button></span> }
+                    view! { <span class="chip">{t}<button type="button" aria-label=label.clone() title=label on:click=move |_| spec.update(|sp| sp.to.retain(|x| *x != t2))>{icon(Icon::X)}</button></span> }
                 }).collect_view()}
                 <input type="text" list="ref-targets" aria-label="Item"
                     placeholder=move || if kind.get() == Kind::Reference { "Key of the item to refer to" } else { "Add an item by key (Enter)" }

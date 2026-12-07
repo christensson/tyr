@@ -7,6 +7,7 @@ use leptos::task::spawn_local;
 use serde_json::{Value, json};
 
 use crate::api;
+use crate::icons::{Icon, icon};
 use crate::state::store;
 
 /// An item type as the Model perspective lists it.
@@ -284,10 +285,10 @@ pub fn model() -> AnyView {
                         _ => "tyr-model.yaml".to_string(),
                     }}</h3>
                     {move || (crate::edit::writable() && !editing.get()).then(|| view! {
-                        <button on:click=move |_| start() title="Edit the model as written (tyr model --replace / tyr_edit_model)">"Edit"</button>
+                        <button class="sm ghost" on:click=move |_| start() title="Edit the model as written (tyr model --replace / tyr_edit_model)">{icon(Icon::Pencil)}"Edit"</button>
                     })}
                     {move || (!editing.get()).then(|| view! {
-                        <button on:click=move |_| again.update(|n| *n += 1) title="Read tyr-model.yaml again">"Read again"</button>
+                        <button class="sm ghost" on:click=move |_| again.update(|n| *n += 1) title="Read tyr-model.yaml again">{icon(Icon::Reload)}"Read again"</button>
                     })}
                 </div>
                 {move || if editing.get() {

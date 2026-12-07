@@ -14,6 +14,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement, Node};
 
+use crate::icons::{Icon, icon};
 use crate::md::escape;
 use crate::rich::{self, Edited, Inline, Kind, ReadBack};
 use crate::state::store;
@@ -1041,7 +1042,7 @@ pub fn rich_editor(
             emit();
         }
     };
-    let tool = move |cmd: &'static str, label: &'static str, title: &'static str| {
+    let tool = move |cmd: &'static str, i: Icon, label: &'static str, title: &'static str| {
         view! {
             <button type="button" class="tool" title=title aria-label=title
                 on:mousedown=move |ev| ev.prevent_default()
@@ -1062,22 +1063,24 @@ pub fn rich_editor(
                         c => exec(c, ""),
                     }
                     emit();
-                }>{label}</button>
+                }>{icon(i)}{(!label.is_empty()).then_some(label)}</button>
         }
     };
     view! {
         <div class="rich-wrap">
             <div class="toolbar rich-tools" role="toolbar" aria-label="Format">
-                {tool("bold", "B", "Bold (Ctrl+B)")}
-                {tool("italic", "I", "Italic (Ctrl+I)")}
-                {tool("code", "‹›", "Code")}
-                {tool("p", "¶", "Paragraph")}
-                {tool("h2", "H", "Heading")}
-                {tool("insertUnorderedList", "•", "Bulleted list")}
-                {tool("insertOrderedList", "1.", "Numbered list")}
-                {tool("quote", "❝", "Quote")}
-                {tool("ref", "↗ Reference", "Insert a reference to an item (Ctrl+K)")}
-                <span class="muted small">"/ on an empty line: more"</span>
+                {tool("bold", Icon::Bold, "", "Bold (Ctrl+B)")}
+                {tool("italic", Icon::Italic, "", "Italic (Ctrl+I)")}
+                {tool("code", Icon::Code, "", "Code")}
+                <span class="sep" aria-hidden="true"></span>
+                {tool("p", Icon::Paragraph, "", "Paragraph")}
+                {tool("h2", Icon::Heading, "", "Heading")}
+                {tool("insertUnorderedList", Icon::List, "", "Bulleted list")}
+                {tool("insertOrderedList", Icon::ListOrdered, "", "Numbered list")}
+                {tool("quote", Icon::Quote, "", "Quote")}
+                <span class="sep" aria-hidden="true"></span>
+                {tool("ref", Icon::Reference, "Reference", "Insert a reference to an item (Ctrl+K)")}
+                <span class="muted small hint">"Type / on an empty line for more"</span>
             </div>
             <div class="rich md" node_ref=root contenteditable="true" role="textbox" aria-multiline="true"
                 aria-label=label_text spellcheck="true"
