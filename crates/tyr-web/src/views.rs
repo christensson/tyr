@@ -12,7 +12,7 @@ use crate::api;
 use crate::icons::{Icon, icon};
 use crate::panes::{Pane, Splitter};
 use crate::shell::{empty_state, follow_refs, item_chip, markdown, marks, selecting};
-use crate::state::{Persp, Row, store};
+use crate::state::{Persp, Pick, Row, store};
 
 thread_local! {
     /// The items in the navigator's order, for ↑ ↓.
@@ -478,6 +478,15 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
 fn check() -> AnyView {
     let s = store();
     let tab = RwSignal::new(false);
+    // Only the problems in an item (by id) or a file, as an agent pointed at them.
+    let only = RwSignal::new(None::<(Option<String>, Option<String>, String)>);
+    Effect::new(move |_| {
+        if let Some(Pick::Problems { item, file, label }) = s.pick.get() {
+            s.pick.set(None);
+            tab.set(false);
+            only.set(Some((item, file, label)));
+        }
+    });
     let coverage = LocalResource::new(move || {
         let p = s.route.with(|r| r.project.clone());
         let _ = s.rev.get();
@@ -502,6 +511,11 @@ fn check() -> AnyView {
                         title="Write the text tyr keeps (references, lists, queries, tables): tyr check --fix">{icon(Icon::Tick)}"Fix what tyr can"</button>
                 })}
             </div>
+            {move || only.get().filter(|_| !tab.get()).map(|(_, _, label)| view! {
+                <div class="toolbar"><button class="chip-btn filter-chip" on:click=move |_| only.set(None)
+                    title="Show every problem" aria-label=format!("Only the problems in {label}: show every problem")>
+                    {format!("In {label}")}{icon(Icon::X)}</button></div>
+            })}
             {move || if tab.get() {
                 match coverage.get() {
                     Some(Some(Ok(v))) => coverage_view(v),
@@ -509,7 +523,18 @@ fn check() -> AnyView {
                     _ => view! { <p class="muted">"Loading…"</p> }.into_any(),
                 }
             } else {
-                let d = s.diags.get();
+                let mut d = s.diags.get();
+                if let Some((item, file, label)) = only.get() {
+                    d.retain(|x| match (&item, &file) {
+                        // By id, or by key for a project whose index is not at hand.
+                        (Some(i), _) => x.item_id().as_deref() == Some(i.as_str()) || x.item.as_ref().is_some_and(|o| o["key"] == i.as_str()),
+                        (None, Some(f)) => x.file == *f,
+                        (None, None) => true,
+                    });
+                    if d.is_empty() {
+                        return empty_state(Icon::Ok, "No problems there now", format!("The check finds nothing in {label}.")).into_any();
+                    }
+                }
                 if d.is_empty() {
                     return empty_state(Icon::Ok, "No problems", "The check finds nothing to fix.").into_any();
                 }
@@ -669,6 +694,45 @@ fn review() -> AnyView {
         async move { api::read(&p, "review", json!({"list": true})).await }
     });
     let chosen = RwSignal::new(None::<Value>);
+    // A link an agent pointed at: chosen once the list is read.
+    Effect::new(move |_| {
+        let Some(Pick::Link {
+            item,
+            link_type,
+            target,
+        }) = s.pick.get()
+        else {
+            return;
+        };
+        let v = match list.get() {
+            Some(Ok(v)) => v,
+            // Not to be chosen the next time Review opens.
+            Some(Err(_)) => return s.pick.set(None),
+            None => return,
+        };
+        let id = |n: &str| {
+            s.index
+                .with_untracked(|i| i.find(n).map_or_else(|| n.to_string(), |r| r.id.clone()))
+        };
+        let (from, to) = (id(&item), id(&target));
+        let found = v["links"].as_array().and_then(|ls| {
+            ls.iter()
+                .find(|l| {
+                    l["item"]["id"] == from.as_str()
+                        && l["type"] == link_type.as_str()
+                        && l["target"]["id"] == to.as_str()
+                })
+                .cloned()
+        });
+        s.pick.set(None);
+        match found {
+            Some(l) => chosen.set(Some(l)),
+            None => s.toast(
+                format!("{item} {link_type} → {target} no longer waits for review"),
+                false,
+            ),
+        }
+    });
     let args = Signal::derive(move || {
         chosen.get().map(|l| {
             let mut a = json!({"item": l["target"]["id"].as_str().unwrap_or("")});
@@ -759,6 +823,16 @@ fn impact() -> AnyView {
         }
     });
     let chosen = RwSignal::new(None::<String>);
+    // An item's changes an agent pointed at: that item, since that base.
+    Effect::new(move |_| {
+        if let Some(Pick::Change { item, base: b }) = s.pick.get() {
+            s.pick.set(None);
+            let b = b.unwrap_or_default();
+            typed.set(b.clone());
+            base.set(b);
+            chosen.set(Some(item));
+        }
+    });
     let args = Signal::derive(move || {
         chosen.get().map(|id| {
             let b = base.get();

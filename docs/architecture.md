@@ -278,7 +278,9 @@ and rescans on its `changed` events instead, once it is back in browsing. The we
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
   (table above). `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source, actor,
-  items added, changed and removed, check counts), `vcs`, `navigate`. Every response and
+  items added, changed and removed, check counts), `vcs`, `point` (a request to point the
+  user at places, sent again whenever its answer or marks change;
+  [ADR 0023](adr/0023-point-requests.md)). Every response and
   event carries the revision.
 - **Security.** Loopback by default, an exact `Host`, a same-origin `Origin` and a JSON
   content type on every non-GET request, a one-time code exchanged for a session cookie

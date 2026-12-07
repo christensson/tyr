@@ -55,6 +55,9 @@ pub struct ReviewView {
     pub loading: bool,
     /// The item to select once the list is read: the focused item when Review was entered.
     pub want: Option<String>,
+    /// The link to select once the list is read (an agent pointed at it): item, type,
+    /// target, by id.
+    pub want_link: Option<(String, String, String)>,
 }
 
 impl Default for ReviewView {
@@ -77,6 +80,7 @@ impl ReviewView {
             target_max: Cell::new(0),
             loading: true,
             want: None,
+            want_link: None,
         }
     }
 
@@ -123,6 +127,9 @@ impl ReviewView {
         if let Some(id) = self.want.take() {
             self.select_item(&id);
         }
+        if let Some((a, t, b)) = self.want_link.take() {
+            self.select_link(&a, &t, &b);
+        }
         Ok(())
     }
 
@@ -142,6 +149,24 @@ impl ReviewView {
                 .position(|r| matches!(r, Row::Link(i) if of(&self.links[*i])))
         };
         let Some(r) = find(&|l| l.item.id == id).or_else(|| find(&|l| l.target.id == id)) else {
+            return false;
+        };
+        if r != self.sel {
+            self.sel = r;
+            self.follow();
+        }
+        true
+    }
+
+    /// Select the link of type `ty` written in item `id` to `target`; false when it does
+    /// not wait for review (any more), and the selection stays.
+    pub fn select_link(&mut self, id: &str, ty: &str, target: &str) -> bool {
+        let Some(r) = self.rows.iter().position(|r| {
+            matches!(r, Row::Link(i) if {
+                let l = &self.links[*i];
+                l.item.id == id && l.link_type == ty && l.target.id == target
+            })
+        }) else {
             return false;
         };
         if r != self.sel {

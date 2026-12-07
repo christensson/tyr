@@ -139,15 +139,16 @@ impl TyrServer {
             })
             .collect();
         #[cfg(feature = "webui")]
-        tools.push(navigate_tool());
+        tools.push(point_tool());
         tools
     }
 
     /// Run one tool: (structured result, text). `Err` is a tool error shown to the model.
     pub fn call(&self, name: &str, mut args: Value) -> tyr_core::Result<(Value, String)> {
         #[cfg(feature = "webui")]
-        if name == NAVIGATE {
-            return crate::webui::navigate(&self.dir, args, "the agent (MCP)");
+        if name == POINT {
+            return crate::webui::point(&self.dir, args, "the agent (MCP)")
+                .map(|(v, text)| (v, for_tools(&text)));
         }
         let op = name
             .strip_prefix(PREFIX)
@@ -504,32 +505,43 @@ impl ServerHandler for TyrServer {
 }
 
 #[cfg(feature = "webui")]
-const NAVIGATE: &str = "tyr_navigate";
+const POINT: &str = "tyr_point";
 
-/// `tyr_navigate`: not an operation of the core (it needs the running web UI), so its
-/// schema is written here, with the names `tyr navigate` has.
+/// `tyr_point`: not an operation of the core (it needs the running UI), so its schema is
+/// written here, with the names `tyr point` has; the kinds of places come from the core.
 #[cfg(feature = "webui")]
-fn navigate_tool() -> Tool {
+fn point_tool() -> Tool {
     let schema = json!({
         "type": "object",
         "properties": {
-            "item": {"type": "string", "description": "The item to show (id, unique id prefix, or unique field value)."},
-            "file": {"type": "string", "description": "A file to show as a document, relative to the project root."},
-            "perspective": {"type": "string", "enum": ["browse", "doc", "check", "review", "impact", "log", "model"], "description": "The perspective to show it in."},
-            "message": {"type": "string", "description": "Why the user should look: plain text, at most 300 characters."},
-            "project": {"type": "string", "description": "The project to show it in (an external's id), else the opened one."}
+            "item": {"type": "string", "description": "One item to point at (id, unique id prefix, or unique field value)."},
+            "file": {"type": "string", "description": "A file to point at as a document, relative to the project root."},
+            "line": {"type": "integer", "minimum": 1, "description": "The line of `file` to show."},
+            "perspective": {"type": "string", "enum": tyr_core::api::point::PERSPECTIVES, "description": "The perspective to show it in (alone: that perspective)."},
+            "targets": tyr_core::api::point::targets_schema(),
+            "message": {"type": "string", "description": "What you did and why the user should look: Markdown, at most 2000 characters."},
+            "project": {"type": "string", "description": "The project the places are in (an external's id), else the opened one."},
+            "status": {"type": "string", "description": "A request's id: what the user did with it (open, later, dismissed, done, withdrawn or stale, and the places seen). Never waits."},
+            "withdraw": {"type": "string", "description": "A request's id: take your open request back; it leaves every window."}
         }
     });
     let Value::Object(schema) = schema else {
         unreachable!()
     };
     Tool::new(
-        NAVIGATE,
-        "Ask the user's open web UI (`tyr webui`) or terminal UI (`tyr tui --mcp`) to show an item, a file or a perspective, with a message saying why: for pointing the user at what you changed or want reviewed. The user chooses to go there, keep it for later or dismiss it; the answer says which UI was asked and how many windows are open.",
+        POINT,
+        concat!(
+            "Point the user, in their open web UI (`tyr webui`) or terminal UI (`tyr tui --mcp`), at the places to look at after your work, with a message saying what you did: ",
+            "items, documents, a suspect link to review, an item's changes, the problems in a file. ",
+            "Give several places in `targets`, in the order to visit them, each with a note. ",
+            "The user goes through them, keeps them for later or dismisses them; nothing moves without them. ",
+            "Point once, at the end of a piece of work. The answer has the request's id: `status` with it tells later what the user did. ",
+            "Do not wait for the user, poll or ask again: carry on, and mention it in your reply."
+        ),
         Arc::new(schema),
     )
     .annotate(
-        ToolAnnotations::with_title("Show the user an item in the web UI")
+        ToolAnnotations::with_title("Point the user at places in the UI")
             .read_only(true)
             .destructive(false)
             .idempotent(false)
@@ -651,6 +663,10 @@ mod tests {
         assert_eq!(
             crate::render::for_tools("start it: `tyr --project regs init`"),
             "start it: `tyr_init (project: regs)`"
+        );
+        assert_eq!(
+            crate::render::for_tools("`tyr point --status 3f9a1c2e` says"),
+            "`tyr_point (status: 3f9a1c2e)` says"
         );
         assert_eq!(
             crate::render::for_tools("`tyr nope` and `x`"),

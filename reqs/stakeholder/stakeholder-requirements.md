@@ -488,9 +488,9 @@ As a reviewer and author of requirements, many of them written or changed by AI 
 <tyr-item id="df1875e7-2c9c-4833-bf15-49a1c3ba35a0" type="stakeholder-req" priority="should">
 ```
 
-### Be shown what an assistant points at
+### Be shown what an assistant did and points at
 
-As a reviewer working beside an AI assistant, I need the assistant to be able to point me at an item, a document or a view in the web UI or the terminal UI I have open, with a short note saying why ("I changed SW-12, please check the budget"), so that I review what it changed without searching for it. I decide whether to go there, keep it for later or dismiss it: nothing in my window moves on its own.
+As a reviewer working beside an AI assistant, I need the assistant to be able to point me at what it did, in the web UI or the terminal UI I have open: several places in the order to look at them (items, a document, a link to review, the changes to an item, the problems in a file), each with a note, and a message saying what it did and why ("I reworded SW-12 and linked it to SYS-3; please review the link"). I go through the places, keep them for later or dismiss them: nothing in my window moves on its own, and the assistant does not wait for me. The assistant can ask later what I did with it, and tell a request I never saw from one I have not answered.
 
 ```xml tyr
 <tyr-field name="key">STK-38</tyr-field>

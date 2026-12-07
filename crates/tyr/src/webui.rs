@@ -70,10 +70,11 @@ fn post_json(port: u16, path: &str, token: &str, body: &str) -> Option<(u16, Str
 }
 
 #[cfg(feature = "webui")]
-/// Ask the running web UI of the project at `dir` to show something (`tyr navigate`, the
-/// tool `tyr_navigate`): `args` as the tool takes them, `from` who asks. The structured
+/// Point the user at places in the running UI of the project at `dir` (`tyr point`, the
+/// tool `tyr_point`; ADR 0023): `args` as the tool takes them, `from` who asks. With
+/// `status` say what became of a request, with `withdraw` take one back. The structured
 /// answer and its text.
-pub fn navigate(
+pub fn point(
     dir: &Path,
     mut args: serde_json::Value,
     from: &str,
@@ -82,7 +83,7 @@ pub fn navigate(
     let none = || {
         tyr_core::err!(
             NotFound,
-            "no web UI is running for this project; ask the user to start it with `tyr webui` (or the terminal UI with `tyr tui --mcp`)"
+            "no UI is running for this project; ask the user to start it with `tyr webui` (or the terminal UI with `tyr tui --mcp`)"
         )
     };
     let discovery =
@@ -92,12 +93,17 @@ pub fn navigate(
     let (Some(port), Some(token)) = (v["port"].as_u64(), v["token"].as_str()) else {
         return Err(none());
     };
+    // The places are checked here first: the same refusals without a running UI.
+    let asking = args["status"].is_null() && args["withdraw"].is_null();
+    if asking {
+        tyr_core::api::point::targets_of(&args)?;
+    }
     if let Some(m) = args.as_object_mut() {
         m.retain(|_, v| !v.is_null());
         m.insert("from".into(), serde_json::json!(from));
     }
     let (status, body) =
-        post_json(port as u16, "/api/v1/navigate", token, &args.to_string()).ok_or_else(none)?;
+        post_json(port as u16, "/api/v1/point", token, &args.to_string()).ok_or_else(none)?;
     let answer: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
     if status != 200 {
         let message = answer["message"].as_str().unwrap_or(&body).to_string();
@@ -108,28 +114,50 @@ pub fn navigate(
         };
         return Err(tyr_core::Error::new(kind, message));
     }
+    if !args["status"].is_null() {
+        let text = answer["text"].as_str().unwrap_or_default().to_string();
+        return Ok((answer["status"].clone(), text));
+    }
+    if let Some(id) = args["withdraw"].as_str() {
+        let text = match answer["answer"].as_str() {
+            Some("withdrawn") => format!("Withdrew {id}: it left every window."),
+            Some(a) => format!("{id} was answered already ({a}): nothing to withdraw."),
+            None => String::new(),
+        };
+        return Ok((answer, text));
+    }
     let windows = answer["windows"].as_u64().unwrap_or(0);
+    let id = answer["request"].as_str().unwrap_or_default();
     let tui = v["ui"] == "tui";
-    let what = args["item"]
-        .as_str()
-        .or(args["file"].as_str())
-        .or(args["perspective"].as_str())
-        .unwrap_or("it");
+    let (targets, _) = tyr_core::api::point::targets_of(&args)?;
+    let what = match targets.as_slice() {
+        [t] => t.place.label(),
+        ts => format!("{} places", ts.len()),
+    };
+    let replaced = if answer["replaced"] == true {
+        " It replaces your open request with the same places."
+    } else {
+        ""
+    };
+    let after = format!(
+        "{replaced} Request {id}: `tyr point --status {id}` says later what the user did; do not wait for it."
+    );
     let text = if tui {
-        format!("Asked the terminal UI to show {what}; the user decides whether to go there.")
+        format!("Pointed the terminal UI at {what}; the user decides whether to go there.{after}")
     } else if windows == 0 {
         format!(
-            "No window of the web UI is open; the request for {what} is not shown. Ask the user to open it (`tyr webui` prints its address)."
+            "No window of the web UI is open: the user will see it when they open one (`tyr webui` prints its address).{after}"
         )
     } else {
         format!(
-            "Asked the web UI ({windows} window{}) to show {what}; the user decides whether to go there.",
+            "Pointed the web UI ({windows} window{}) at {what}; the user decides whether to go there.{after}",
             if windows == 1 { "" } else { "s" }
         )
     };
     let result = serde_json::json!({
         "request": answer["request"],
         "windows": windows,
+        "replaced": answer["replaced"],
     });
     Ok((result, text))
 }
@@ -374,8 +402,8 @@ pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
 
 /// `tyr tui --mcp`: MCP over HTTP for this project on a thread of its own while the
 /// terminal UI runs. The UI cannot print, so the address goes into the discovery file (for
-/// `tyr navigate`) and into what [`crate::tui::Link`] says; writes through MCP and on disk
-/// reach the UI at once, and so do navigation requests, which it answers.
+/// `tyr point`) and into what [`crate::tui::Link`] says; writes through MCP and on disk
+/// reach the UI at once, and so do requests to point the user at places, which it answers.
 #[cfg(all(feature = "tui", feature = "mcp-http"))]
 pub fn tui_server(
     dir: &Path,
@@ -389,7 +417,7 @@ pub fn tui_server(
     let model = Model::discover(dir)?;
     let root = model.root.clone();
     let (to_ui, rx) = std::sync::mpsc::channel::<Incoming>();
-    let (answers, from_ui) = std::sync::mpsc::channel::<(String, String)>();
+    let (answers, from_ui) = std::sync::mpsc::channel::<serde_json::Value>();
     let (ready, started) = std::sync::mpsc::channel::<Result<String>>();
     std::thread::spawn(move || {
         let rt = match tokio::runtime::Builder::new_multi_thread()
@@ -409,7 +437,7 @@ pub fn tui_server(
                 opts.write_externals = write_externals;
                 opts.locations = crate::config::locations();
                 opts.web = false;
-                opts.navigate = true;
+                opts.point = true;
                 opts.port = port.unwrap_or(0);
                 let (router, token) =
                     mcp_mount_with(&root, readonly, write_externals, files, None)?;
@@ -421,7 +449,7 @@ pub fn tui_server(
                 }
                 let port = server.addr.port();
                 let discovery = runtime_file(&root, "webui", "json")?;
-                // A web UI already open keeps the requests (`tyr navigate`).
+                // A web UI already open keeps the requests (`tyr point`).
                 let taken = other_ui(&discovery);
                 if !taken {
                     write_private(
@@ -440,7 +468,7 @@ pub fn tui_server(
                     "MCP{} at http://127.0.0.1:{port}/mcp, token {token}{}",
                     if readonly { " (read-only)" } else { "" },
                     if taken {
-                        "; `tyr navigate` goes to the web UI open for this project"
+                        "; `tyr point` goes to the web UI open for this project"
                     } else {
                         ""
                     }
@@ -455,15 +483,14 @@ pub fn tui_server(
                 }
             };
             let _ = ready.send(Ok(about));
-            // Changes and navigation requests to the UI; its answers to the windows' list.
+            // Changes and requests to point at places to the UI; its answers to the server.
             let mut events = server.hub.events.subscribe();
             let hub = server.hub.clone();
             tokio::spawn(async move {
                 loop {
                     let incoming = match events.recv().await {
                         Ok(Event::Changed { .. } | Event::Hello(_)) => Incoming::Changed,
-                        Ok(Event::Navigate(r)) => Incoming::Navigate(r),
-                        Ok(Event::Answered { request, .. }) => Incoming::Answered(request),
+                        Ok(Event::Point(r)) => Incoming::Point(r),
                         Ok(Event::Vcs { .. }) => continue,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                             Incoming::Changed
@@ -476,8 +503,10 @@ pub fn tui_server(
                 }
             });
             tokio::task::spawn_blocking(move || {
-                while let Ok((request, answer)) = from_ui.recv() {
-                    let _ = hub.events.send(Event::Answered { request, answer });
+                // The terminal UI is a window: requests reach it.
+                hub.window(true);
+                while let Ok(a) = from_ui.recv() {
+                    let _ = tyr_server::point::answer_to(&hub, &a);
                 }
             });
             let _ = server.run().await;
@@ -570,7 +599,7 @@ mod tests {
 
     /// <tyr-item id="a902b4c0-2f9a-4530-9600-d4541bcb5d81" type="unittest">
     /// `tyr tui --mcp` serves MCP with its own token beside the terminal UI, registers
-    /// itself so that `tyr navigate` reaches it and says it asked the terminal UI, passes
+    /// itself so that `tyr point` reaches it and says it asked the terminal UI, passes
     /// the request on to the UI, and tells the UI at once of a change on disk. A UI of
     /// another process still open keeps the requests, and its file is left in place.
     /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
@@ -605,30 +634,32 @@ mod tests {
         assert_eq!(post(port, "/mcp", "wrong", init).0, 401);
         // No browser app is served, and the MCP token opens nothing else.
         assert_ne!(post(port, "/api/v1/codes", &token, "").0, 200);
-        // `tyr navigate` finds it.
-        let (_, text) = navigate(
+        // `tyr point` finds it.
+        let (_, text) = point(
             &dir,
             serde_json::json!({"item": "SW-BRK-1", "message": "look"}),
             "the command line",
         )
         .unwrap();
         assert!(
-            text.starts_with("Asked the terminal UI to show SW-BRK-1"),
+            text.starts_with("Pointed the terminal UI at SW-BRK-1"),
             "{text}"
         );
         let wait = std::time::Duration::from_secs(10);
         let r = loop {
             match link.rx.recv_timeout(wait).unwrap() {
-                crate::tui::Incoming::Navigate(r) => break r,
+                crate::tui::Incoming::Point(r) => break r,
                 _ => continue,
             }
         };
         assert_eq!(
-            (r.item.as_deref(), r.message.as_deref()),
-            (Some("SW-BRK-1"), Some("look"))
+            (r.targets[0].place.label(), r.message.as_deref()),
+            ("SW-BRK-1".to_string(), Some("look"))
         );
         // An answer goes to the others; a change on disk reaches the UI.
-        link.answers.send((r.request.clone(), "go".into())).unwrap();
+        link.answers
+            .send(serde_json::json!({"request": r.request, "seen": 0, "answer": "done"}))
+            .unwrap();
         let f = dir.join("requirements/software/brake-sw.md");
         let t = std::fs::read_to_string(&f).unwrap();
         std::fs::write(&f, t.replacen("brake light", "brake lamp", 1)).unwrap();
@@ -636,7 +667,9 @@ mod tests {
         let until = std::time::Instant::now() + wait;
         while !(seen.0 && seen.1) && std::time::Instant::now() < until {
             match link.rx.recv_timeout(wait) {
-                Ok(crate::tui::Incoming::Answered(id)) if id == r.request => seen.0 = true,
+                Ok(crate::tui::Incoming::Point(a)) if a.request == r.request => {
+                    seen.0 = a.answer == tyr_core::api::point::Answer::Done && a.marks[0].seen
+                }
                 Ok(crate::tui::Incoming::Changed) => seen.1 = true,
                 _ => {}
             }

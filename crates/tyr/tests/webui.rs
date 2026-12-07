@@ -428,14 +428,17 @@ fn web_model_edits_are_checked() {
 }
 
 /// <tyr-item id="a6f2c8d4-1b39-4e70-9c5a-3d8e7b2f1c07" type="integrationtest">
-/// `tyr navigate` finds the running web UI by its discovery file and asks it to show an
-/// item, saying how many windows are open; an unknown item, an unknown perspective and a
-/// request naming nothing are refused; with the server stopped it says to start one
-/// with `tyr webui`.
+/// `tyr point` finds the running web UI by its discovery file and points it at places,
+/// saying how many windows are open and the request's id; `--status` says what the user
+/// did (open, never shown while no window was open; then withdrawn after `--withdraw`);
+/// the same places from the same sender replace the open request. Refused: an unknown
+/// item, perspective or kind of place, a link the item does not have, a change without
+/// version control, more than 20 places and a request naming nothing; with the server
+/// stopped it says to start one with `tyr webui`.
 /// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
 /// </tyr-item>
 #[test]
-fn navigate_asks_the_running_web_ui() {
+fn point_asks_the_running_web_ui() {
     let d = example();
     let runtime = tempfile::tempdir().unwrap();
     let rt = runtime.path().join("tyr");
@@ -449,7 +452,7 @@ fn navigate_asks_the_running_web_ui() {
     );
     let r = tyr_env(
         d.path(),
-        &["navigate", "SW-BRK-1", "-m", "Look at the budget"],
+        &["point", "SW-BRK-1", "-m", "Look at the budget"],
         &env,
     );
     assert_eq!(r.code, 0, "{}", r.stderr);
@@ -458,19 +461,104 @@ fn navigate_asks_the_running_web_ui() {
         "{}",
         r.stdout
     );
-    let r = tyr_env(d.path(), &["navigate", "NOPE-1"], &env);
-    assert_ne!(r.code, 0);
-    assert!(r.stderr.contains("NOPE-1"), "{}", r.stderr);
-    let r = tyr_env(d.path(), &["navigate", "--perspective", "nowhere"], &env);
-    assert!(r.stderr.contains("unknown perspective"), "{}", r.stderr);
-    let r = tyr_env(d.path(), &["navigate"], &env);
-    assert!(
-        r.stderr.contains("give an item, a file or a perspective"),
-        "{}",
-        r.stderr
+    assert!(r.stdout.contains("do not wait"), "{}", r.stdout);
+    // Two places, as JSON: the answer has the id.
+    let targets = r#"[{"kind":"item","item":"SW-BRK-1","note":"the budget"},
+        {"kind":"problems","file":"requirements/overview.md"}]"#;
+    let r = tyr_env(
+        d.path(),
+        &[
+            "--format",
+            "json",
+            "point",
+            "--targets",
+            targets,
+            "-m",
+            "**Two** places",
+        ],
+        &env,
     );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    let id = v["request"].as_str().expect("an id").to_string();
+    assert_eq!(v["windows"], 0);
+    assert_eq!(v["replaced"], false);
+    // The same places again replace it.
+    let r = tyr_env(
+        d.path(),
+        &["--format", "json", "point", "--targets", targets],
+        &env,
+    );
+    let again: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(again["replaced"], true, "{}", r.stdout);
+    let id = again["request"].as_str().unwrap_or(&id).to_string();
+    // Its status: open, never shown.
+    let r = tyr_env(d.path(), &["point", "--status", &id], &env);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("Not seen"), "{}", r.stdout);
+    assert!(r.stdout.contains("no UI was open"), "{}", r.stdout);
+    let r = tyr_env(
+        d.path(),
+        &["--format", "json", "point", "--status", &id],
+        &env,
+    );
+    let st: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(st["answer"], "open", "{}", r.stdout);
+    assert_eq!(st["windows_shown"], 0);
+    assert_eq!(st["places"].as_array().map(Vec::len), Some(2));
+    // Withdrawn: then its status says so.
+    let r = tyr_env(d.path(), &["point", "--withdraw", &id], &env);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("Withdrew"), "{}", r.stdout);
+    let r = tyr_env(
+        d.path(),
+        &["--format", "json", "point", "--status", &id],
+        &env,
+    );
+    let st: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(st["answer"], "withdrawn", "{}", r.stdout);
+    let r = tyr_env(d.path(), &["point", "--status", "0000000000"], &env);
+    assert_ne!(r.code, 0);
+    assert!(r.stderr.contains("may not have seen it"), "{}", r.stderr);
+    // Refusals.
+    let refused = |args: &[&str], says: &str| {
+        let r = tyr_env(d.path(), args, &env);
+        assert_ne!(r.code, 0, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+    };
+    refused(&["point", "NOPE-1"], "NOPE-1");
+    refused(
+        &["point", "--perspective", "nowhere"],
+        "unknown perspective",
+    );
+    refused(&["point"], "give a place to show");
+    refused(
+        &["point", "--targets", r#"[{"kind":"teleport"}]"#],
+        "unknown kind 'teleport'",
+    );
+    refused(
+        &[
+            "point",
+            "--targets",
+            r#"[{"kind":"link","item":"SW-BRK-1","link_type":"refines","target":"SW-BRK-2"}]"#,
+        ],
+        "no refines link to",
+    );
+    refused(
+        &[
+            "point",
+            "--targets",
+            r#"[{"kind":"change","item":"SW-BRK-1"}]"#,
+        ],
+        "vcs",
+    );
+    let many = format!(
+        "[{}]",
+        vec![r#"{"kind":"item","item":"SW-BRK-1"}"#; 21].join(",")
+    );
+    refused(&["point", "--targets", &many], "at most 20");
     drop(s);
-    let r = tyr_env(d.path(), &["navigate", "SW-BRK-1"], &env);
+    let r = tyr_env(d.path(), &["point", "SW-BRK-1"], &env);
     assert_ne!(r.code, 0);
     assert!(r.stderr.contains("`tyr webui`"), "{}", r.stderr);
 }

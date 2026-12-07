@@ -454,9 +454,28 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .request { background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--r); box-shadow: var(--shadow); padding: 10px var(--s3); }
 .req-from { font-size: var(--t-sm); color: var(--muted); display: flex; gap: 6px; align-items: center; }
 .req-from svg.i { color: var(--accent); width: 14px; height: 14px; }
-.req-what { font-weight: 600; margin: 2px 0; }
-.req-what .key { color: var(--accent); }
-.req-msg { margin: 4px 0; white-space: pre-wrap; font-size: var(--t-ui); }
+.request { max-height: 60vh; overflow: auto; }
+.req-state { margin-left: auto; font-size: var(--t-sm); color: var(--warn); }
+.req-msg { margin: 4px 0; font-size: var(--t-ui); }
+.req-msg > :first-child { margin-top: 0; }
+.req-msg > :last-child { margin-bottom: 0; }
+.req-places { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 2px; }
+.req-places li { display: flex; gap: var(--s2); align-items: flex-start; padding: 4px 6px; border-radius: var(--r); cursor: pointer; }
+.req-places li:hover { background: var(--hover); }
+.req-places li.next { box-shadow: inset 2px 0 0 var(--accent); }
+.req-places li.settled { opacity: .65; }
+.req-tick { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border); display: inline-grid; place-items: center; font-size: var(--t-sm); color: var(--muted); }
+.req-places li.seen .req-tick { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.req-tick svg.i { width: 12px; height: 12px; }
+.req-place { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; min-width: 0; }
+.req-kind { color: var(--muted); align-self: center; display: inline-flex; }
+.req-kind svg.i { width: 14px; height: 14px; }
+.req-label { font-weight: 600; overflow-wrap: anywhere; }
+.req-since { font-size: var(--t-sm); color: var(--warn); background: var(--warn-soft); padding: 0 4px; border-radius: 3px; }
+.req-note { flex-basis: 100%; font-size: var(--t-sm); color: var(--muted); }
+.request.tour { display: flex; align-items: center; gap: var(--s2); padding: 6px var(--s3); }
+.request.tour .form-actions { margin: 0 0 0 auto; }
+.filter-chip { gap: 4px; }
 
 /* Narrower windows: the inspector goes below, tab labels give way to their icons. */
 @media (max-width: 1280px) {

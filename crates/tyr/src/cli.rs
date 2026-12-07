@@ -41,7 +41,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Start", &["init", "config", "completions", "help"]),
     (
         "Find and read",
-        &["list", "show", "doc", "trace", "tui", "webui", "navigate"],
+        &["list", "show", "doc", "trace", "tui", "webui", "point"],
     ),
     ("Check", &["check", "coverage"]),
     (
@@ -484,13 +484,15 @@ pub enum Command {
     /// serves MCP over HTTP at /mcp, for an assistant working beside you.
     Webui(WebuiCli),
 
-    /// Ask the open web or terminal UI to show an item or a file.
+    /// Point the user at places to look at, in the open UI.
     ///
-    /// For an assistant (or a script) to point you at something: the web UI of this
-    /// project (`tyr webui`), or its terminal UI started with `tyr tui --mcp`, offers it
-    /// with the message, and you choose to go there, keep it for later or dismiss it.
-    /// Nothing moves without you.
-    Navigate(NavigateCli),
+    /// For an assistant (or a script) to show what it did: the web UI of this project
+    /// (`tyr webui`), or its terminal UI started with `tyr tui --mcp`, offers the places
+    /// with the message, and the user chooses to go through them, keep them for later or
+    /// dismiss them. Nothing moves without the user, and nothing waits for them:
+    /// `--status` tells later what they did.
+    #[command(after_help = point_help())]
+    Point(PointCli),
 
     /// Print the guide for AI assistants working with tyr.
     ///
@@ -1079,22 +1081,36 @@ pub struct McpCli {
 }
 
 #[derive(Args, Debug)]
-pub struct NavigateCli {
-    /// The item to show (id, unique id prefix, or unique field value).
+pub struct PointCli {
+    /// One item to point at (id, unique id prefix, or unique field value).
     #[arg(value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub item: Option<String>,
-    /// A file to show as a document, relative to the project root.
-    #[arg(long, value_name = "PATH")]
+    /// A file to point at as a document, relative to the project root.
+    #[arg(long, value_name = "PATH", conflicts_with = "item")]
     pub file: Option<String>,
+    /// The line of --file to show.
+    #[arg(long, value_name = "N", requires = "file")]
+    pub line: Option<usize>,
     /// The perspective: browse, doc, check, review, impact, log or model.
     #[arg(long, value_name = "NAME")]
     pub perspective: Option<String>,
-    /// Why: shown with the request (plain text, at most 300 characters).
+    /// Several places, or places of any kind, each with a note: a JSON list (`-` reads it
+    /// from standard input). See the kinds below.
+    #[arg(long, value_name = "JSON")]
+    pub targets: Option<String>,
+    /// What was done and why to look: Markdown, at most 2000 characters (`-` reads it
+    /// from standard input).
     #[arg(long, short, value_name = "TEXT")]
     pub message: Option<String>,
-    /// The project to show it in (an external's id), else the opened one.
+    /// The project the places are in (an external's id), else the opened one.
     #[arg(long, value_name = "ID")]
     pub project: Option<String>,
+    /// What the user did with an earlier request: never waits.
+    #[arg(long, value_name = "REQUEST", conflicts_with_all = ["item", "file", "perspective", "targets", "message", "withdraw"])]
+    pub status: Option<String>,
+    /// Take back an open request of yours: it leaves every window.
+    #[arg(long, value_name = "REQUEST", conflicts_with_all = ["item", "file", "perspective", "targets", "message"])]
+    pub withdraw: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -1191,6 +1207,26 @@ Without FILE and --after, the item is printed instead of written, for pasting.
 Several at once: tyr create stk_req reqs/stk.md --from items.json, where items.json is
 [{\"title\": \"Start in the cold\", \"fields\": {\"priority\": \"must\"}}, {\"title\": …}]
 Templates use MiniJinja (Jinja2) syntax with id, type, title, fields, file and text.";
+
+/// `tyr point --help` after the flags: the kinds of places, from the one list of them.
+fn point_help() -> String {
+    format!(
+        concat!(
+            "The kinds of places in --targets (each may have a \"note\", at most 300 characters):\n",
+            "{}\n",
+            "Examples:\n",
+            "  tyr point SW-12 -m \"Reworded the latency\"\n",
+            "  tyr point --file reqs/sw.md --line 40\n",
+            "  tyr point -m - --targets '[{{\"kind\":\"change\",\"item\":\"SW-12\"}},\n",
+            "    {{\"kind\":\"link\",\"item\":\"SW-12\",\"link_type\":\"refines\",\"target\":\"SYS-3\"}}]' < summary.md\n",
+            "  tyr point --status 3f9a1c2e      what the user did with it\n",
+            "\n",
+            "Point once, at the end of a piece of work. The user may answer much later or never:\n",
+            "do not wait or ask again; --status at most when coming back to the work."
+        ),
+        tyr_core::api::point::kinds_help()
+    )
+}
 
 const IMPACT_HELP: &str = "\
 An item changed when a changed line is inside it, it moved to another file, or it is new or

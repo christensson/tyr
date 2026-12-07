@@ -86,6 +86,10 @@ pub struct Hub {
     pub projects: Vec<Arc<Project>>,
     pub events: broadcast::Sender<Event>,
     locations: Locations,
+    /// The requests from assistants to point the user at places (`tyr point`).
+    pub points: crate::point::Points,
+    /// The windows open on the events (and a terminal UI's link): who a request reaches.
+    windows: std::sync::atomic::AtomicUsize,
     /// One write or rescan at a time, so snapshots are published in the order they were
     /// made.
     gate: tokio::sync::Mutex<()>,
@@ -208,8 +212,25 @@ impl Hub {
             projects,
             events,
             locations,
+            points: Default::default(),
+            windows: Default::default(),
             gate: tokio::sync::Mutex::new(()),
         })
+    }
+
+    /// How many windows a request reaches now.
+    pub fn windows(&self) -> usize {
+        self.windows.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// A window opened (`true`) or closed.
+    pub fn window(&self, open: bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if open {
+            self.windows.fetch_add(1, Relaxed);
+        } else {
+            self.windows.fetch_sub(1, Relaxed);
+        }
     }
 
     pub fn project(&self, id: &str) -> tyr_core::Result<Arc<Project>> {

@@ -101,6 +101,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
             draw_picker(f, area, p)
         }
         Mode::Search(p) => draw_picker(f, area, p),
+        Mode::Request(v) => draw_request(f, app, area, v),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
             Prompt::Input(i) => draw_input(f, area, &i.title, &i.hint, &i.value, None),
@@ -217,6 +218,14 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     }
     if !app.mouse {
         spans.push(Span::styled("mouse off  ", faint));
+    }
+    // What agents point at and the user has not answered: `!` shows it.
+    let waiting = app.waiting_requests();
+    if waiting > 0 {
+        spans.push(Span::styled(
+            format!("⚑ {waiting}  "),
+            Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+        ));
     }
     // The state of the project: errors and gaps, or that there are none.
     let errors = app.check.count(check::Kind::Error);
@@ -2380,6 +2389,96 @@ fn draw_actions(f: &mut Frame, area: Rect, m: &super::app::ActionsMenu) {
     f.render_stateful_widget(list, r, &mut state);
 }
 
+/// A request from an agent: its message and its places, the selected one to go to.
+fn draw_request(f: &mut Frame, app: &App, area: Rect, v: &super::app::RequestView) {
+    let Some(r) = app.requests.iter().find(|r| r.request == v.id) else {
+        return;
+    };
+    let faint = Style::new().fg(Color::DarkGray);
+    let width = (area.width * 4 / 5).clamp(40, 100);
+    let inner = width.saturating_sub(4) as usize;
+    let mut lines: Vec<Line> = Vec::new();
+    if let Some(m) = &r.message {
+        for l in super::markdown::render(m, inner) {
+            lines.push(l);
+        }
+        lines.push(Line::raw(""));
+    }
+    let n = r.targets.len();
+    lines.push(Line::styled(
+        if n == 1 {
+            "The place:".to_string()
+        } else {
+            format!("The places ({n}), in order:")
+        },
+        Style::new().add_modifier(Modifier::BOLD),
+    ));
+    let first_place = lines.len();
+    for (k, t) in r.targets.iter().enumerate() {
+        let mark = r.marks.get(k);
+        let seen = mark.is_some_and(|m| m.seen);
+        let tick = if seen {
+            Span::styled(" ✓ ", Style::new().fg(Color::Green))
+        } else if mark.is_some_and(|m| m.settled) {
+            Span::styled(" – ", faint)
+        } else {
+            Span::styled(" · ", faint)
+        };
+        let style = if k == v.sel {
+            Style::new()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new()
+        };
+        let mut spans = vec![tick, Span::styled(t.place.label(), style)];
+        if let Some(since) = mark.and_then(|m| m.since.as_ref()) {
+            spans.push(Span::styled(
+                format!("  ({since})"),
+                Style::new().fg(Color::Yellow),
+            ));
+        }
+        lines.push(Line::from(spans));
+        if let Some(note) = &t.note {
+            lines.push(Line::styled(format!("   {note}"), faint));
+        }
+    }
+    if !r.answer.waiting() {
+        lines.push(Line::raw(""));
+        lines.push(Line::styled(
+            format!("Answered: {}", r.answer.name()),
+            faint,
+        ));
+    }
+    let height = (lines.len() as u16 + 2).min(area.height.saturating_sub(2));
+    let rect = popup(area, width, height);
+    f.render_widget(Clear, rect);
+    // Keep the selected place in view below the message.
+    let visible = rect.height.saturating_sub(2) as usize;
+    let sel_line = first_place
+        + v.sel
+        + r.targets[..v.sel.min(n)]
+            .iter()
+            .filter(|t| t.note.is_some())
+            .count();
+    let auto = (sel_line + 1).saturating_sub(visible) as u16;
+    let most = lines.len().saturating_sub(visible) as u16;
+    let scroll = v.scroll.min(most).max(auto);
+    let title = format!(
+        " ⚑ {} · {} ",
+        r.from,
+        tyr_core::api::point::ago(r.asked, super::app::tyr_server_now())
+    );
+    let b = block(title, true).title_bottom(
+        Line::styled(
+            " enter go · n next · d done · l later · del dismiss · esc back ",
+            faint,
+        )
+        .right_aligned(),
+    );
+    f.render_widget(Paragraph::new(lines).block(b).scroll((scroll, 0)), rect);
+}
+
 fn draw_input(
     f: &mut Frame,
     area: Rect,
@@ -2466,8 +2565,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  r             rescan files\n",
             "  P             the projects in the tree, the focused item's project selected;\n",
             "                with --mcp, also the MCP address and token\n",
-            "  !             what agents asked you to look at (tyr tui --mcp): enter goes\n",
-            "                there, delete dismisses, esc keeps them for later\n",
+            "  !             what agents point you at (tyr tui --mcp), or back to the one you\n",
+            "                are going through: its message and places; enter goes to a\n",
+            "                place, n to the next not seen, d done, l later, delete dismisses\n",
             "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
             "                while it is on, hold Shift (Option on macOS) to select text\n",
             "\n",

@@ -593,7 +593,7 @@ entry starts with the command's summary from the help.
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete] [--tui]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. `--tui` opens the terminal UI on the item, the upstream or downstream list selected with `--up` or `--down` (not with `--depth` or `--link`). |
 | `tyr tui [ITEM \| PATH…] [-q QUERY] [--id ITEM] [--readonly] [--no-mouse] [--mcp [--mcp-readonly\|--mcp-files] [--port N]]` | Browse and edit items in a terminal UI. With an item: started on it. With paths: the tree limited to them (`--id ITEM` names an item together with paths). `-q` filters the tree; `--readonly` changes no file; `--no-mouse` leaves the mouse to the terminal. `--mcp` also serves MCP over HTTP for an agent (`P` shows its address and token). See [Terminal UI](#terminal-ui). |
 | `tyr webui [ITEM] [--port N] [--host ADDR] [--allowed-host HOST]… [--no-open] [--readonly] [--write-externals] [--mcp [--mcp-readonly\|--mcp-files]]` | Open the web UI: browse, review and edit in your browser. Serves the project on 127.0.0.1 and opens the browser logged in, on ITEM when given; `--no-open` prints the address instead. `--mcp` also serves MCP over HTTP at `/mcp` with its own token. See [Web UI](#web-ui). |
-| `tyr navigate [ITEM] [--file PATH] [--perspective NAME] [--message TEXT] [--project ID]` | Ask the open web or terminal UI to show an item or a file (or a perspective), with a message: for an assistant pointing you at what it changed. You choose to go there, keep it for later or dismiss it. The terminal UI takes requests when started as `tyr tui --mcp`. The MCP tool is `tyr_navigate`. |
+| `tyr point [ITEM] [--file PATH [--line N]] [--perspective NAME] [--targets JSON] [--message TEXT] [--project ID] [--status REQUEST] [--withdraw REQUEST]` | Point the user at places to look at, in the open UI (the web UI, or the terminal UI started as `tyr tui --mcp`), with a message in Markdown: for an assistant showing what it did. `--targets` lists several places in order, of the kinds item, document, perspective, link (one to review), change (an item's diff) and problems (`tyr point --help` lists them). The user goes through them, keeps them for later or dismisses them; nothing moves without them. `--status` tells later what the user did with a request, `--withdraw` takes it back. The MCP tool is `tyr_point`. |
 
 **Check**
 
@@ -932,7 +932,7 @@ window manager takes for itself.
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected / mouse on or off |
-| `!` | with `--mcp`: what agents asked you to look at; `Enter` goes there, `Delete` dismisses, `Esc` keeps them |
+| `!` | with `--mcp`: what agents point you at (the header counts them), or back to the one you are going through: its message and places; `Enter` goes to a place, `n` to the next not seen, `d` done, `l` later, `Delete` dismisses, `Esc` closes |
 
 In a list of choices (search, pickers, the base of Impact) type to filter; `↑` `↓` or
 `Ctrl+P` `Ctrl+N` select, `Enter` takes it, `Esc` cancels, `Ctrl+W` deletes a word and
@@ -1171,9 +1171,14 @@ as it is, as a block whose Markdown you edit with **Edit source**, and a block y
 alone keeps its bytes. When an agent changed the item while you edited, **Compare** shows
 word by word what it changed and what you changed from the text you both started from.
 
-An assistant can point you at something with `tyr_navigate` (or `tyr navigate` on the
-command line): every open window offers it with the assistant's note, and you choose
-**Go there**, **Later** (kept behind the flag and count in the header) or **Dismiss**.
+An assistant can point you at what it did with `tyr_point` (or `tyr point` on the command
+line): every open window shows a card with its message and the places, in order (an item,
+a document, a link to review, an item's changes, the problems in a file). **Start** and
+**Next** take you to each place in turn and tick it, in every window; **Later** keeps the
+request behind the flag and count in the header, **Dismiss** drops it and **Done** closes
+it. A place that changed since, or a link someone already reviewed, says so. Nothing moves
+without your click, and the assistant does not wait for you: it can ask later what you
+did.
 
 A click anywhere on a row or card of an item selects it: in the tree, the document, the
 inspector's links, the check and the activity. Items are marked with an icon for an error,

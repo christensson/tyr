@@ -21,6 +21,7 @@ use super::review::ReviewView;
 use super::tree::Tree;
 use tyr_core::api::create::CreateArgs;
 use tyr_core::api::link::LinkArgs;
+use tyr_core::api::point::{Answer, Place, PointRequest};
 use tyr_core::api::scope::Scope;
 use tyr_core::api::{Workspace, create, link, obsolete, set};
 use tyr_core::graph::{ItemRef, item_key};
@@ -289,9 +290,11 @@ pub enum Mode {
     BasePicker(Picker),
     /// The focused item's links, to open one.
     LinkPicker(Picker),
-    /// What agents asked the user to look at (`tyr tui --mcp`): enter goes there, delete
-    /// dismisses one, esc keeps them for later.
+    /// What agents pointed the user at (`tyr point`, with `tyr tui --mcp`): enter opens
+    /// one.
     Requests(Picker),
+    /// One request: its message and places; enter goes to a place, `n` to the next one.
+    Request(RequestView),
     Help,
 }
 
@@ -353,10 +356,13 @@ pub struct App {
     pub status: String,
     /// With `tyr tui --mcp`: where its MCP endpoint is, for `P`.
     pub mcp: Option<String>,
-    /// Navigation requests from agents not answered yet, oldest first.
-    pub requests: Vec<tyr_core::api::wire::NavigateRequest>,
-    /// Answers given since the event loop last sent them: request id and answer.
-    pub answers: Vec<(String, String)>,
+    /// What agents pointed the user at (`tyr point`), oldest first; those answered stay
+    /// listed after the others.
+    pub requests: Vec<PointRequest>,
+    /// Answers given since the event loop last sent them: `{request, seen?, answer?}`.
+    pub answers: Vec<serde_json::Value>,
+    /// The request whose places the user is going through: `!` comes back to it.
+    pub touring: Option<String>,
     pub scroll: u16,
     pub tree: Tree,
     pub pane: Pane,
@@ -578,6 +584,7 @@ impl App {
             status: String::new(),
             mcp: None,
             requests: Vec::new(),
+            touring: None,
             answers: Vec::new(),
             scroll: 0,
             tree: Tree::new(),
@@ -935,18 +942,10 @@ impl App {
             Mode::Actions(m) => self.actions_key(m, key),
             Mode::View(m) => self.view_key(m, key),
             Mode::Requests(mut p) => match key.code {
-                KeyCode::Esc => {
-                    self.status = format!(
-                        "{} request{} kept: ! shows them",
-                        self.requests.len(),
-                        if self.requests.len() == 1 { "" } else { "s" }
-                    );
-                    Action::None
-                }
-                KeyCode::Enter | KeyCode::Delete => {
-                    let go = key.code == KeyCode::Enter;
+                KeyCode::Esc => Action::None,
+                KeyCode::Enter => {
                     if let Some(id) = p.current().map(|o| o.value.clone()) {
-                        self.answer_request(&id, go);
+                        self.open_request(&id);
                     }
                     Action::None
                 }
@@ -956,6 +955,7 @@ impl App {
                     Action::None
                 }
             },
+            Mode::Request(v) => self.request_key(v, key),
             Mode::LinkPicker(mut p) => match key.code {
                 KeyCode::Esc => Action::None,
                 KeyCode::Enter => match p.current() {
@@ -4379,27 +4379,58 @@ impl App {
     /// A message from the MCP server this UI runs (`tyr tui --mcp`).
     pub fn incoming(&mut self, m: crate::tui::Incoming) {
         match m {
-            crate::tui::Incoming::Navigate(r) => {
+            crate::tui::Incoming::Point(r) => {
+                if let Some(k) = self.requests.iter().position(|x| x.request == r.request) {
+                    // An answer, a place seen or marked: no new line in the status. Asked
+                    // again (the agent pointed at the same places): said once more.
+                    let again = r.asked != self.requests[k].asked && r.answer.waiting();
+                    self.requests[k] = r;
+                    if !again {
+                        return;
+                    }
+                    let r = &self.requests[k];
+                    self.status = format!(
+                        "⚑ {} points you again at {}{} — ! to look",
+                        r.from,
+                        r.what(),
+                        r.headline().map(|m| format!(": {m}")).unwrap_or_default()
+                    );
+                    return;
+                }
+                if !r.answer.waiting() {
+                    return;
+                }
                 self.status = format!(
-                    "⚑ {} asks you to look at {}{} — ! to answer",
+                    "⚑ {} points you at {}{} — ! to look",
                     r.from,
-                    request_target(&r),
-                    r.message
-                        .as_deref()
-                        .map(|m| format!(": {m}"))
-                        .unwrap_or_default()
+                    r.what(),
+                    r.headline().map(|m| format!(": {m}")).unwrap_or_default()
                 );
                 self.requests.push(r);
             }
-            crate::tui::Incoming::Answered(id) => self.requests.retain(|r| r.request != id),
             crate::tui::Incoming::Changed => {
                 self.files_changed();
             }
         }
     }
 
-    /// `!`: the agents' requests to answer.
+    /// The requests still waiting for the user (the ⚑ count).
+    pub fn waiting_requests(&self) -> usize {
+        self.requests.iter().filter(|r| r.answer.waiting()).count()
+    }
+
+    /// `!`: back to the request being gone through, else the requests to choose from
+    /// (one waiting: that one).
     fn show_requests(&mut self) {
+        if let Some(id) = self.touring.clone()
+            && self
+                .requests
+                .iter()
+                .any(|r| r.request == id && r.answer.waiting())
+        {
+            self.open_request(&id);
+            return;
+        }
         if self.requests.is_empty() {
             self.status = match &self.mcp {
                 // The address only: `P` shows the token.
@@ -4411,18 +4442,34 @@ impl App {
             };
             return;
         }
-        let options = self
+        let waiting: Vec<&PointRequest> = self
             .requests
             .iter()
+            .filter(|r| r.answer.waiting())
+            .collect();
+        if let [one] = waiting.as_slice() {
+            let id = one.request.clone();
+            self.open_request(&id);
+            return;
+        }
+        let now = tyr_server_now();
+        // Newest first among the waiting, then the answered.
+        let mut list: Vec<&PointRequest> = self.requests.iter().collect();
+        list.sort_by_key(|r| (!r.answer.waiting(), std::cmp::Reverse(r.asked)));
+        let options = list
+            .into_iter()
             .map(|r| {
+                let state = if r.answer.waiting() {
+                    String::new()
+                } else {
+                    format!(" ({})", r.answer.name())
+                };
                 let label = format!(
-                    "{} — {}{}",
-                    request_target(r),
+                    "{} — {}, {}{state}{}",
+                    r.what(),
                     r.from,
-                    r.message
-                        .as_deref()
-                        .map(|m| format!(": {m}"))
-                        .unwrap_or_default()
+                    tyr_core::api::point::ago(r.asked, now),
+                    r.headline().map(|m| format!(": {m}")).unwrap_or_default()
                 );
                 Opt {
                     search: label.clone(),
@@ -4432,67 +4479,262 @@ impl App {
             })
             .collect();
         self.mode = Mode::Requests(Picker::new(
-            "Requests from agents: enter goes there, delete dismisses, esc keeps",
+            "Pointed out by agents: enter opens one, esc closes",
             options,
         ));
     }
 
-    /// Answer a request: go there (its item, file and perspective), or dismiss it.
-    pub fn answer_request(&mut self, id: &str, go: bool) {
-        let Some(k) = self.requests.iter().position(|r| r.request == id) else {
+    /// Show request `id`: its message and places, the next place to see selected.
+    pub fn open_request(&mut self, id: &str) {
+        let Some(r) = self.requests.iter().find(|r| r.request == id) else {
             return;
         };
-        let r = self.requests.remove(k);
-        self.answers.push((
-            r.request.clone(),
-            if go { "go" } else { "dismissed" }.into(),
-        ));
-        if !go {
-            self.status = format!("dismissed: {}", request_target(&r));
-            return;
-        }
-        let mut notes = Vec::new();
-        if let Some(item) = &r.item {
-            match self.ws.resolve_any(item) {
-                Ok(f) => self.set_focus_ref(f, true),
-                Err(e) => notes.push(e.message),
-            }
-        }
-        let persp = match r.perspective.as_deref() {
-            Some("browse") => Some(Perspective::Browse),
-            Some("doc") => Some(Perspective::Document),
-            Some("check") => Some(Perspective::Check),
-            Some("review") => Some(Perspective::Review),
-            Some("impact") => Some(Perspective::Impact),
-            Some("log") => Some(Perspective::Log),
-            Some(other) => {
-                notes.push(format!("the terminal UI has no {other} perspective"));
-                None
-            }
-            None => r.file.as_ref().map(|_| Perspective::Document),
+        let sel = r.next().unwrap_or(0);
+        self.mode = Mode::Request(RequestView {
+            id: id.to_string(),
+            sel,
+            scroll: 0,
+        });
+    }
+
+    fn request_key(&mut self, mut v: RequestView, key: KeyEvent) -> Action {
+        let Some(r) = self.requests.iter().find(|r| r.request == v.id).cloned() else {
+            return Action::None;
         };
-        // The perspective first: Document opens the focused item's file, which the file
-        // asked for then replaces.
-        if let Some(p) = persp {
-            let _ = self.set_perspective(p);
-        }
-        if let Some(file) = &r.file {
-            // The server names the opened project by its model's id, else `_`.
-            let home = self.ws.project().model.id.as_deref().unwrap_or("_");
-            if r.project != home && r.project != "_" {
-                notes.push(format!(
-                    "{file} is in project {}: open it with `tyr tui` there",
-                    r.project
-                ));
-            } else if !self.open_doc(0, file) {
-                notes.push(std::mem::take(&mut self.status));
+        let n = r.targets.len();
+        // Ctrl+D/U page and Ctrl+P/N select, as everywhere: never an answer.
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('d') => v.scroll = v.scroll.saturating_add(5),
+                KeyCode::Char('u') => v.scroll = v.scroll.saturating_sub(5),
+                KeyCode::Char('p') => v.sel = v.sel.saturating_sub(1),
+                KeyCode::Char('n') => v.sel = (v.sel + 1).min(n.saturating_sub(1)),
+                _ => {}
             }
+            self.mode = Mode::Request(v);
+            return Action::None;
+        }
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => return Action::None,
+            KeyCode::Up | KeyCode::Char('k') => v.sel = v.sel.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => v.sel = (v.sel + 1).min(n.saturating_sub(1)),
+            KeyCode::PageDown => v.scroll = v.scroll.saturating_add(5),
+            KeyCode::PageUp => v.scroll = v.scroll.saturating_sub(5),
+            KeyCode::Enter => return self.go_place(&r, v.sel),
+            KeyCode::Char('n') => match r.next() {
+                Some(k) => return self.go_place(&r, k),
+                None => self.status = "every place is seen: d marks it done".into(),
+            },
+            KeyCode::Char('d') => {
+                self.answer_point(&r, "done");
+                return Action::None;
+            }
+            KeyCode::Char('l') => {
+                self.answer_point(&r, "later");
+                return Action::None;
+            }
+            KeyCode::Delete => {
+                self.answer_point(&r, "dismissed");
+                return Action::None;
+            }
+            _ => {}
+        }
+        self.mode = Mode::Request(v);
+        Action::None
+    }
+
+    /// Answer a request `later`, `dismissed` or `done`.
+    fn answer_point(&mut self, r: &PointRequest, answer: &str) {
+        self.answers
+            .push(serde_json::json!({"request": r.request, "answer": answer}));
+        if let Some(x) = self.requests.iter_mut().find(|x| x.request == r.request) {
+            x.answer = match answer {
+                "later" => Answer::Later,
+                "done" => Answer::Done,
+                _ => Answer::Dismissed,
+            };
+        }
+        if answer != "later" {
+            self.touring = None;
+        }
+        self.status = match answer {
+            "later" => "kept for later: ! shows it".into(),
+            "done" => format!("done: {}", r.what()),
+            _ => format!("dismissed: {}", r.what()),
+        };
+    }
+
+    /// Go to place `k` of request `r`, marking it seen; what could not be shown is said
+    /// in the status line, with the place's note.
+    fn go_place(&mut self, r: &PointRequest, k: usize) -> Action {
+        let Some(t) = r.targets.get(k) else {
+            return Action::None;
+        };
+        self.answers
+            .push(serde_json::json!({"request": r.request, "seen": k}));
+        if let Some(m) = self
+            .requests
+            .iter_mut()
+            .find(|x| x.request == r.request)
+            .and_then(|x| x.marks.get_mut(k))
+        {
+            m.seen = true;
+        }
+        self.touring = Some(r.request.clone());
+        let home = self.ws.project().model.id.as_deref().unwrap_or("_");
+        let elsewhere = r.project != home && r.project != "_";
+        let mut notes: Vec<String> = Vec::new();
+        let mut action = Action::None;
+        let focus =
+            |app: &mut App, item: &str, notes: &mut Vec<String>| match app.ws.resolve_any(item) {
+                Ok(f) => {
+                    app.set_focus_ref(f, true);
+                    true
+                }
+                Err(e) => {
+                    notes.push(e.message);
+                    false
+                }
+            };
+        match &t.place {
+            Place::Item { item, perspective } => {
+                if focus(self, item, &mut notes) {
+                    let p = if perspective.as_deref() == Some("doc") {
+                        Perspective::Document
+                    } else {
+                        Perspective::Browse
+                    };
+                    action = self.set_perspective(p);
+                }
+            }
+            Place::Document { file, line } => {
+                if elsewhere {
+                    notes.push(format!(
+                        "{file} is in project {}: open it with `tyr tui` there",
+                        r.project
+                    ));
+                } else {
+                    // The item at the line (or the first after it), so that the document
+                    // opens there.
+                    let at = self
+                        .ws
+                        .project()
+                        .items
+                        .iter()
+                        .filter(|i| i.file == *file)
+                        .filter(|i| line.is_none_or(|l| i.line <= l))
+                        .max_by_key(|i| i.line)
+                        .or_else(|| {
+                            self.ws
+                                .project()
+                                .items
+                                .iter()
+                                .filter(|i| i.file == *file)
+                                .min_by_key(|i| i.line)
+                        })
+                        .map(|i| i.id.clone());
+                    if let Some(id) = at {
+                        self.focus_id(&id, true);
+                    }
+                    action = self.set_perspective(Perspective::Document);
+                    if self.doc.as_ref().is_none_or(|d| d.doc.file != *file)
+                        && !self.open_doc(0, file)
+                    {
+                        notes.push(std::mem::take(&mut self.status));
+                    }
+                }
+            }
+            Place::Perspective { perspective } => match perspective_of(perspective) {
+                Some(p) => action = self.set_perspective(p),
+                None => notes.push(format!("the terminal UI has no {perspective} perspective")),
+            },
+            Place::Link {
+                item,
+                link_type,
+                target,
+            } => {
+                if focus(self, item, &mut notes) {
+                    if self.reviews_links() {
+                        action = self.set_perspective(Perspective::Review);
+                        let ids = (self.ws.resolve_any(item), self.ws.resolve_any(target));
+                        if let (Ok(a), Ok(b)) = ids {
+                            let (a, b) = (
+                                self.ws.item_ref(a).id.clone(),
+                                self.ws.item_ref(b).id.clone(),
+                            );
+                            if let Some(rv) = &mut self.rev
+                                && rv.loading
+                            {
+                                rv.want_link = Some((a, link_type.clone(), b));
+                            } else if let Some(rv) = &mut self.rev
+                                && !rv.select_link(&a, link_type, &b)
+                            {
+                                notes.push(format!(
+                                    "{} no longer waits for review",
+                                    t.place.label()
+                                ));
+                            }
+                        }
+                    } else {
+                        notes.push(format!(
+                            "{}: this project reviews no links (no link type has `review: true`)",
+                            t.place.label()
+                        ));
+                    }
+                }
+            }
+            Place::Change { item, base } => {
+                if focus(self, item, &mut notes) {
+                    if self.has_vcs() {
+                        self.open_impact(base.clone());
+                    } else {
+                        notes.push(NO_VCS.into());
+                    }
+                }
+            }
+            Place::Problems { item, file } => {
+                if let Some(i) = item {
+                    focus(self, i, &mut notes);
+                }
+                action = self.set_perspective(Perspective::Check);
+                if item.is_none()
+                    && let Some(f) = file
+                {
+                    let rows = self.check.rows();
+                    let at = rows.iter().position(|row| {
+                        matches!(row, super::check::Row::Problem(p) if self.check.problems[*p].diagnostic.file == *f)
+                    });
+                    match at {
+                        Some(k) => self.check_sel = k,
+                        None => notes.push(format!("no problems in {f} now")),
+                    }
+                }
+            }
+            Place::Unknown => notes.push("a place this version of tyr cannot show".into()),
+        }
+        let n = r.targets.len();
+        let lead = if n > 1 {
+            format!("⚑ {}/{n} ", k + 1)
+        } else {
+            "⚑ ".into()
+        };
+        let mut line = format!("{lead}{}", t.place.label());
+        if let Some(note) = &t.note {
+            line.push_str(&format!(": {note}"));
+        }
+        if let Some(since) = r.marks.get(k).and_then(|m| m.since.as_ref()) {
+            line.push_str(&format!(" ({since})"));
         }
         if !notes.is_empty() {
-            self.status = notes.join("; ");
-        } else if let Some(m) = &r.message {
-            self.status = format!("{}: {m}", r.from);
+            line.push_str(&format!(" — {}", notes.join("; ")));
         }
+        line.push_str(if n > 1 {
+            " — ! back to the request"
+        } else {
+            " — ! to answer"
+        });
+        self.status = line;
+        action
     }
 
     /// One line about this project and its external ones.
@@ -5429,11 +5671,30 @@ fn input_key(value: &mut String, key: KeyEvent) {
     }
 }
 
-/// What a navigation request points at, for the status line and the list.
-fn request_target(r: &tyr_core::api::wire::NavigateRequest) -> String {
-    r.item
-        .clone()
-        .or_else(|| r.file.clone())
-        .or_else(|| r.perspective.clone())
-        .unwrap_or_else(|| "the project".into())
+/// A perspective by the name `tyr point` gives it; Model is not in the terminal UI.
+fn perspective_of(name: &str) -> Option<Perspective> {
+    match name {
+        "browse" => Some(Perspective::Browse),
+        "doc" => Some(Perspective::Document),
+        "check" => Some(Perspective::Check),
+        "review" => Some(Perspective::Review),
+        "impact" => Some(Perspective::Impact),
+        "log" => Some(Perspective::Log),
+        _ => None,
+    }
+}
+
+/// Now, in seconds since 1970, for how long ago a request was made.
+pub fn tyr_server_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// The request open in its dialog, and the place selected.
+#[derive(Debug, Clone)]
+pub struct RequestView {
+    pub id: String,
+    pub sel: usize,
+    pub scroll: u16,
 }

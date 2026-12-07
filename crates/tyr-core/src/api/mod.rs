@@ -23,6 +23,7 @@ pub mod list;
 pub mod moving;
 pub mod obsolete;
 pub mod ops;
+pub mod point;
 pub mod projects;
 pub mod reference;
 pub mod review;

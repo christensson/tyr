@@ -267,18 +267,36 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(feature = "webui")]
-        Command::Navigate(a) => {
+        Command::Point(a) => {
             let from = "the command line";
+            let stdin = |what: &str| -> Result<String> {
+                let mut t = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
+                    .with_context(|| format!("cannot read {what} from standard input"))?;
+                Ok(t)
+            };
+            if a.message.as_deref() == Some("-") && a.targets.as_deref() == Some("-") {
+                bail!("only one of --message and --targets can read standard input");
+            }
+            let message = match a.message.as_deref() {
+                Some("-") => Some(stdin("the message")?),
+                _ => a.message.clone(),
+            };
+            let targets = match a.targets.as_deref() {
+                Some("-") => Some(stdin("the places")?),
+                _ => a.targets.clone(),
+            };
             let args = serde_json::json!({
-                "item": a.item, "file": a.file, "perspective": a.perspective,
-                "message": a.message, "project": a.project,
+                "item": a.item, "file": a.file, "line": a.line, "perspective": a.perspective,
+                "targets": targets, "message": message, "project": a.project,
+                "status": a.status, "withdraw": a.withdraw,
             });
-            let (_, text) = crate::webui::navigate(&dir, args, from)?;
-            println!("{text}");
+            let (value, text) = crate::webui::point(&dir, args, from)?;
+            emit(cli.format, &value, |_| format!("{text}\n"))?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(feature = "webui"))]
-        Command::Navigate(_) => {
+        Command::Point(_) => {
             bail!("this tyr was built without the web UI (feature 'webui')")
         }
         #[cfg(not(feature = "webui"))]
@@ -1779,7 +1797,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         | Command::Config(ConfigCli { .. })
         | Command::Mcp(McpCli { .. })
         | Command::Webui(_)
-        | Command::Navigate(_)
+        | Command::Point(_)
         | Command::Guide
         | Command::Model(ModelCli { .. })
         | Command::Schema(SchemaCli { .. })

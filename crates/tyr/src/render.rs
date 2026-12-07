@@ -1819,7 +1819,10 @@ fn as_tool(cmd: &str) -> Option<String> {
     if name == "assign_ids" {
         words.retain(|w| *w != "--fix");
     }
-    tyr_core::api::ops::find(name).ok()?;
+    // `point` is a tool of its own, not an operation of the core.
+    if name != "point" {
+        tyr_core::api::ops::find(name).ok()?;
+    }
     let mut args: Vec<String> = Vec::new();
     let mut rest = words[1..].iter().peekable();
     while let Some(w) = rest.next() {

@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
+use tyr_core::api::point::{Answer, PointRequest};
 use tyr_core::api::wire::Source;
 use wasm_bindgen::JsCast;
 
@@ -93,7 +94,8 @@ pub fn selecting() -> bool {
 }
 
 /// What a pane shows when it has nothing: an icon, a line and what to do.
-pub fn empty_state(i: Icon, what: &'static str, hint: &'static str) -> impl IntoView {
+pub fn empty_state(i: Icon, what: &'static str, hint: impl Into<String>) -> impl IntoView {
+    let hint: String = hint.into();
     view! {
         <div class="empty">
             {icon(i)}
@@ -460,11 +462,14 @@ fn TopBar() -> impl IntoView {
                 }}
             </button>
             {move || {
-                let n = s.requests.with(Vec::len);
-                (n > 0).then(|| view! {
-                    <button class="chip-btn req-btn" on:click=move |_| s.requests_open.update(|o| *o = !*o)
-                        title="Requests from agents to show you something" aria-label=format!("{n} requests from agents")>
-                        {icon(Icon::Flag)}{n}
+                // Shown while any request is kept: answered ones stay listed behind it.
+                let n = s.requests.with(|v| v.iter().filter(|r| r.answer.waiting()).count());
+                let any = s.requests.with(|v| !v.is_empty());
+                any.then(|| view! {
+                    <button class="chip-btn req-btn" on:click=move |_| { s.requests_open.update(|o| *o = !*o); s.touring.set(None); }
+                        title="Pointed out by agents: what they ask you to look at" aria-label=format!("{n} requests from agents")
+                        aria-pressed=move || s.requests_open.get().to_string()>
+                        {icon(Icon::Flag)}{(n > 0).then_some(n)}
                     </button>
                 })
             }}
@@ -1416,33 +1421,119 @@ fn Feed() -> impl IntoView {
     }
 }
 
-/// Requests from agents (`tyr navigate`) to show the user something: offered, never
-/// followed on their own.
+/// Requests from agents (`tyr point`) to look at places: offered, never followed on their
+/// own. A card per request waiting (those put off only while the ⚑ list is open); the one
+/// being gone through folds to a bar.
 #[component]
 fn Requests() -> impl IntoView {
     let s = store();
     view! {
-        <div class="requests" role="region" aria-label="Requests to show you something" aria-live="polite">
+        <div class="requests" role="region" aria-label="Pointed out by agents" aria-live="polite">
             {move || {
                 let open = s.requests_open.get();
-                s.requests.get().into_iter().filter(|(_, later)| open || !later).map(|(r, _)| {
-                    let what = r.item.clone().or_else(|| r.file.clone()).or_else(|| r.perspective.clone()).unwrap_or_default();
-                    let title = r.item.as_ref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(Row::title)));
-                    let (r1, r2, r3) = (r.clone(), r.clone(), r.clone());
-                    view! {
-                        <div class="request">
-                            <div class="req-from">{icon(Icon::Flag)}{format!("{} asks you to look at", r.from)}</div>
-                            <div class="req-what"><span class="key">{what}</span>" "{title}</div>
-                            {r.message.clone().map(|m| view! { <p class="req-msg">{m}</p> })}
-                            <div class="form-actions">
-                                <button class="sm primary" on:click=move |_| s.answer(&r1, "go")>"Go there"</button>
-                                <button class="sm" on:click=move |_| s.answer(&r2, "later")>"Later"</button>
-                                <button class="sm ghost" on:click=move |_| s.answer(&r3, "dismissed")>"Dismiss"</button>
-                            </div>
-                        </div>
-                    }
-                }).collect_view()
+                let touring = s.touring.get();
+                let now = (js_sys::Date::now() / 1000.0) as u64;
+                s.requests.get().into_iter()
+                    .filter(|r| open || (r.answer.waiting() && (r.answer == Answer::Open || touring.as_deref() == Some(&r.request))))
+                    .map(|r| if touring.as_deref() == Some(&r.request) && !open {
+                        tour_bar(r).into_any()
+                    } else {
+                        request_card(r, now).into_any()
+                    })
+                    .collect_view()
             }}
+        </div>
+    }
+}
+
+/// The icon of a kind of place: the perspective it opens.
+fn place_icon(p: &tyr_core::api::point::Place) -> Icon {
+    use tyr_core::api::point::Place;
+    match p {
+        Place::Item { .. } => Icon::Browse,
+        Place::Document { .. } => Icon::Document,
+        Place::Perspective { .. } => Icon::Eye,
+        Place::Link { .. } => Icon::Review,
+        Place::Change { .. } => Icon::Impact,
+        Place::Problems { .. } => Icon::Check,
+        Place::Unknown => Icon::Help,
+    }
+}
+
+/// The places' order and state: how many seen, the next to see.
+fn progress(r: &PointRequest) -> (usize, usize, Option<usize>) {
+    let seen = r.marks.iter().filter(|m| m.seen || m.settled).count();
+    (seen, r.targets.len(), r.next())
+}
+
+fn request_card(r: PointRequest, now: u64) -> impl IntoView {
+    let s = store();
+    let (seen, n, next) = progress(&r);
+    let id = r.request.clone();
+    let html = r.message.as_deref().map(|m| markdown(m, false));
+    let places = r.targets.iter().enumerate().map(|(k, t)| {
+        let m = r.marks.get(k).cloned().unwrap_or_default();
+        let r2 = r.clone();
+        let tick = if m.seen { icon(Icon::Tick).into_any() } else { view! { <span>{k + 1}</span> }.into_any() };
+        view! {
+            <li class:seen=m.seen class:settled=m.settled class:next=next == Some(k)
+                on:click=move |_| if selecting() { s.go_place(&r2, k) }
+                title="Go there">
+                <span class="req-tick" aria-label=if m.seen { "seen" } else { "not seen" }>{tick}</span>
+                <span class="req-place">
+                    <span class="req-kind" title=t.place.kind()>{icon(place_icon(&t.place))}</span>
+                    <span class="req-label">{t.place.label()}</span>
+                    {m.since.clone().map(|x| view! { <span class="req-since">{x}</span> })}
+                    {t.note.clone().map(|x| view! { <span class="req-note">{x}</span> })}
+                </span>
+            </li>
+        }
+    }).collect_view();
+    let (r1, id1, id2, id3) = (r.clone(), id.clone(), id.clone(), id);
+    let go_label = match (n, seen) {
+        (1, _) => "Go there",
+        (_, 0) => "Start",
+        _ => "Next",
+    };
+    view! {
+        <div class="request">
+            <div class="req-from">{icon(Icon::Flag)}{format!("{} · {}", r.from, tyr_core::api::point::ago(r.asked, now))}
+                {(r.answer != Answer::Open).then(|| view! { <span class="req-state">{r.answer.name()}</span> })}
+            </div>
+            {html.map(|h| view! { <div class="md req-msg" on:click=follow_refs inner_html=h></div> })}
+            <ol class="req-places" aria-label=format!("{n} places, {seen} seen")>{places}</ol>
+            {r.answer.waiting().then(|| view! { <div class="form-actions">
+                {match next {
+                    Some(k) => view! {
+                        <button class="sm primary" on:click=move |_| s.go_place(&r1, k)>{go_label}</button>
+                        <button class="sm" on:click=move |_| s.answer(&id1, "done")>"Done"</button>
+                    }.into_any(),
+                    None => view! {
+                        <button class="sm primary" on:click=move |_| s.answer(&id1, "done")>"Done"</button>
+                    }.into_any(),
+                }}
+                {(r.answer != Answer::Later).then(|| view! {
+                    <button class="sm" on:click=move |_| s.answer(&id2, "later") title="Keep it behind the ⚑ in the header">"Later"</button>
+                })}
+                <button class="sm ghost" on:click=move |_| s.answer(&id3, "dismissed")>"Dismiss"</button>
+            </div> })}
+        </div>
+    }
+}
+
+/// The request being gone through, folded: where one is, Next and Done.
+fn tour_bar(r: PointRequest) -> impl IntoView {
+    let s = store();
+    let (seen, n, next) = progress(&r);
+    let (r1, id1) = (r.clone(), r.request.clone());
+    view! {
+        <div class="request tour" aria-label="The request you are going through">
+            <div class="req-from">{icon(Icon::Flag)}{format!("{seen} of {n} seen · {}", r.from)}</div>
+            <div class="form-actions">
+                {next.map(|k| view! { <button class="sm primary" on:click=move |_| s.go_place(&r1, k)>"Next"</button> })}
+                <button class="sm" class:primary=next.is_none() on:click=move |_| s.answer(&id1, "done")>"Done"</button>
+                <button class="sm ghost" on:click=move |_| s.touring.set(None) title="Show the message and the places">"Show"</button>
+            </div>
         </div>
     }
 }

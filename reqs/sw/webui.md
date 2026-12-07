@@ -91,9 +91,9 @@ Every write of an item from the web UI shall carry the item's hash as read (`exp
 <tyr-item id="0e77bf56-2dee-4c6f-9e77-08018d1bb815" type="sw-req" status="implemented">
 ```
 
-### Show what an assistant points at
+### Point the user at places
 
-`tyr navigate [ITEM] [--file PATH] [--perspective NAME] [--message TEXT] [--project ID]` and the MCP tool `tyr_navigate` with the same arguments shall ask the running web UI of the project (found by its discovery file) to show an item, a file or a perspective, refusing an unknown item, an unknown perspective or a request naming nothing, and saying, when no web UI runs, that the user should start it with `tyr webui`. Each open window shall offer the request with who asks and the message (at most 300 characters) and Go there, Later and Dismiss; it shall not move on its own. A request put off stays behind the header's ⚑ count; one answered in a window leaves the others. The answer shall say how many windows are open.
+`tyr point [ITEM] [--file PATH [--line N]] [--perspective NAME] [--targets JSON] [--message TEXT] [--project ID] [--status REQUEST] [--withdraw REQUEST]` and the MCP tool `tyr_point` with the same arguments shall ask the running web UI of the project (or the terminal UI started with `tyr tui --mcp`), found by its discovery file, to point the user at up to 20 places in order, each with a note of at most 300 characters, with a Markdown message of at most 2000. The places are of the kinds item, document (a file and line), perspective, link (written in an item, to review), change (an item's diff since a base) and problems (in an item or a file), listed once in the core, from which come the MCP schema, `tyr point --help` and the label every UI shows; ITEM, `--file` and `--perspective` make one place before the listed ones. It shall refuse arguments that contradict each other (an item and a file, a line without a file, `--status` or `--withdraw` with places), an unknown kind (listing the kinds), an unknown item, perspective or file, a link the item does not have, a change without `vcs:`, more than 20 places and a request naming nothing, and say, when no UI runs, that the user should start it with `tyr webui`. The answer shall give the request's id and how many windows are open, and say not to wait. The same places from the same sender replace its open request. `--status` shall say, without waiting, whether the request is open, kept for later, dismissed, done, withdrawn or stale, in how many windows it was shown (none: the user cannot have seen it), when it was answered and which places were seen or changed since; `--withdraw` takes an open request back from every window. The server keeps the last 50 requests in memory and sends the open ones to a window that opens later; a place whose item changed since is marked so, a link reviewed elsewhere or removed is settled, and a request whose places are all settled before the user saw any becomes stale (and open again should one come back).
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-7</tyr-field>
@@ -149,7 +149,7 @@ Unless served read-only, the web UI's text editor shall offer the item's text as
 
 ### Show and edit the model
 
-The web UI shall show the model in a perspective of its own (Model, key 7): each item type with the files and paths its items are written in and its fields with their values or pattern and whether they are required, unique or several, each link type with its source and target types and the rules it carries (coverage, review), and tyr-model.yaml as written. Unless served read-only, it shall edit the file as text with `edit_model`: **Check** validates without writing and shows the error with its line, **Save** writes only a valid model and is refused when the file changed since it was opened, offering **Keep mine** and **Use theirs**. Edit shall start from the file as it is on disk, and a model left invalid on disk shall be shown as written and be repairable there. `tyr navigate --perspective model` shall open it.
+The web UI shall show the model in a perspective of its own (Model, key 7): each item type with the files and paths its items are written in and its fields with their values or pattern and whether they are required, unique or several, each link type with its source and target types and the rules it carries (coverage, review), and tyr-model.yaml as written. Unless served read-only, it shall edit the file as text with `edit_model`: **Check** validates without writing and shows the error with its line, **Save** writes only a valid model and is refused when the file changed since it was opened, offering **Keep mine** and **Use theirs**. Edit shall start from the file as it is on disk, and a model left invalid on disk shall be shown as written and be repairable there. `tyr point --perspective model` shall open it.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-11</tyr-field>
@@ -196,5 +196,19 @@ The web UI shall let the user set the width of the tree, the item pane and the D
 ```xml tyr
 <tyr-field name="key">SW-WEB-14</tyr-field>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="1272fa10-0145-45ed-927c-01ffd8ca78a4" type="sw-req" status="implemented">
+```
+
+### Go through an agent's request
+
+Each open window of the web UI shall show a request to point the user at places as a card: who asks and when, the message rendered as Markdown, and the places in order, each with its kind, its label, its note, what happened to it since ("changed since", "already reviewed", "no longer there") and a tick once seen. A click on a place goes there; **Start**, **Next** (the first place not seen) or **Go there** (a single place), **Done**, **Later** (kept behind the header's ⚑ count; a click on it lists every request kept, answered and stale ones too) and **Dismiss** answer it. While the user goes through a request its card folds to a bar with how many places are seen, **Next**, **Done** and **Show**. A place seen and each answer shall go to the server and to every other window. Going to a place shows: an item in Browse or Document, a file at its line in Document, a perspective, a link chosen in Review with its diff and **Mark reviewed** at hand, an item's changes chosen in Impact since the given base, and the problems of an item or file in Check behind a filter chip that removes the filter; without a reviewed link type or without `vcs:` it shows the item in Browse and says why. Nothing moves without the user's click.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-15</tyr-field>
+<tyr-link type="refines" target="df1875e7-2c9c-4833-bf15-49a1c3ba35a0"/>
 </tyr-item>
 ```

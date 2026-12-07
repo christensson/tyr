@@ -1,0 +1,59 @@
+# ADR 0023: Requests to point the user at places
+
+Status: accepted (2026-12). Replaces `tyr navigate` / `tyr_navigate`.
+
+## Context
+
+An assistant working beside a person in the web UI or the terminal UI could point them at
+**one** item, file or perspective, with a plain note, and learned nothing afterwards. After
+a piece of work it has more to show: the items it changed, the link it made that should be
+reviewed, what a change reaches, the problems left in a file, and a message saying what it
+did and why. The person may look at once, much later or never; the assistant must not be
+held up by that, and should not be left guessing whether the person saw the request.
+
+## Decision
+
+- **One name, `point`.** `tyr point`, MCP `tyr_point`, `POST /api/v1/point`, the wire's
+  `PointRequest` and `Event::Point`. "Navigate" named the mechanics and suggested that the
+  UI moves on its own, which it never does. The old name is dropped, not kept as an alias.
+- **A request is a message and places.** A Markdown message (at most 2000 characters) and
+  1–20 places in the order to visit them, each with a note (at most 300). The shorthands
+  `item`, `file` + `line` and `perspective` make one place, as before.
+- **The kinds of places are one list in the core** (`tyr_core::api::point::KINDS` and the
+  `Place` enum): item, document, perspective, link, change, problems. From it come the
+  MCP schema (`oneOf` per kind), `tyr point --help`, the server's checks and the label
+  every UI shows. **Adding a kind** means: a variant and a `KINDS` entry (additive, never a
+  changed meaning), the server's check of it, its label, and a `match` arm in each UI,
+  which the compiler demands. A window older than the kind reads it as `Unknown` (serde's
+  `other`) and says it cannot show that place, instead of dropping the request.
+- **The server checks before anyone sees it.** Items exist and are written back by key, a
+  link exists on its item, a file exists, a change needs `vcs:`. The command line checks
+  the shape first, so that the refusals are the same without a running UI.
+- **Nothing waits, nothing is pushed to the agent.** The answer comes at once, with the
+  request's id. The agent asks `status` when it comes back to the work; there is no
+  callback and no blocking call, because the person may never answer and an agent cannot
+  sit in a tool call for hours. The status tells "never shown" (`windows_shown` 0: no UI
+  was open) from "not answered", and its text says not to wait or ask again.
+- **The server keeps requests, in memory.** The last 50, the answered ones dropped first.
+  A window that opens later gets the open ones in `Hello` and counts as one that showed
+  them. Requests are not written to disk: they are about the work at hand, and one surviving
+  a restart would be noise. A status for a request no longer known says why it may be gone.
+- **Requests age honestly.** The server records each place's items with their hashes when
+  asked. When the project changes, a place whose item changed is marked "changed since";
+  a link no longer waiting for review is settled as "already reviewed" (or "no longer
+  there" when it is gone). A request whose every place is settled becomes `stale`: it
+  leaves the ⚑ count but stays listed.
+- **The person's answers are shared.** A place seen and an answer (`later`, `dismissed`,
+  `done`) go to the server, which sends the request to every window again, so that another
+  window ticks the same place. The same places from the same sender replace its open
+  request; `withdraw` takes one back.
+- **No nagging.** A request shows once (a card, or a line in the TUI's status line), then
+  only in the ⚑ count and list. Nothing moves without the person's click or key.
+
+## Consequences
+
+- Scripts and agents calling `tyr navigate` or `tyr_navigate` must use `point`.
+- Each UI handles every kind: a new kind is a compile error until each does, with a
+  fallback (another perspective and a note) where a project cannot show it, such as a
+  change without version control or a link in a project that reviews none.
+- Requests are lost when the UI server stops; the status says so instead of guessing.

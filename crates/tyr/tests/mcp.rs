@@ -87,11 +87,11 @@ impl Client {
     }
 }
 
-/// The tools that come from the operations: `tyr_navigate` (the web UI's, with the
+/// The tools that come from the operations: `tyr_point` (the UI's, with the
 /// `webui` feature) last, checked and left out.
 fn operation_tools(mut tools: Vec<String>) -> Vec<String> {
     if cfg!(feature = "webui") {
-        assert_eq!(tools.pop().as_deref(), Some("tyr_navigate"));
+        assert_eq!(tools.pop().as_deref(), Some("tyr_point"));
     }
     tools
 }

@@ -324,6 +324,209 @@ async fn changes_become_events() {
     assert_eq!(projects.len(), 2, "{projects:?}");
 }
 
+/// <tyr-item id="e90baa8f-a4cb-4ac0-8044-04bef6dc571d" type="unittest">
+/// A request to point the user at places is kept by the server: its status counts the
+/// windows it was shown in (none before a window opens, then the one that opens later
+/// and gets it with the others), a place whose item changes after it is marked "changed
+/// since", and a request whose only place is a link that gets reviewed is settled as
+/// "already reviewed" and goes stale, unless the user went there (then it waits for their
+/// answer); each change is sent to the windows again. The same places pointed at again
+/// replace the request, its marks reset. An answer for a place it does not have, and a
+/// status asked with places, are refused.
+/// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_are_kept_and_marked() {
+    let (_d, root) = example();
+    // SYS-BRK-1 changed: the links to it wait for review.
+    let sys = root.join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&sys).unwrap();
+    assert!(text.contains("when the driver presses"));
+    std::fs::write(
+        &sys,
+        text.replacen("when the driver presses", "once the driver presses", 1),
+    )
+    .unwrap();
+    let (port, token, _, hub) = serve(&root).await;
+    let bearer = format!("Bearer {token}");
+    let post = move |path: &'static str, body: String| {
+        let b = bearer.clone();
+        blocking(move || {
+            let a = http(
+                port,
+                "POST",
+                path,
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                &body,
+            );
+            (
+                a.status,
+                serde_json::from_str::<serde_json::Value>(&a.body).unwrap_or_default(),
+            )
+        })
+    };
+    let (_, v) = post("/api/v1/projects/_/ops/review", r#"{"list":true}"#.into()).await;
+    let ends = |l: &serde_json::Value| {
+        (
+            l["item"]["id"].as_str().unwrap().to_string(),
+            l["type"].as_str().unwrap().to_string(),
+            l["target"]["id"].as_str().unwrap().to_string(),
+        )
+    };
+    let links: Vec<_> = v["result"]["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["state"] == "suspect")
+        .map(ends)
+        .collect();
+    assert!(links.len() >= 2, "{v}");
+    let (from, ty, to) = links[0].clone();
+    let (from2, ty2, to2) = links[1].clone();
+    let mut rx = hub.events.subscribe();
+    let ask = |targets: serde_json::Value| {
+        serde_json::json!({"from": "a test", "message": "Look", "targets": targets}).to_string()
+    };
+    let (status, a) = post(
+        "/api/v1/point",
+        ask(serde_json::json!([{"kind": "link", "item": from, "link_type": ty, "target": to}])),
+    )
+    .await;
+    assert_eq!(status, 200, "{a}");
+    assert_eq!(a["windows"], 0);
+    let link_req = a["request"].as_str().unwrap().to_string();
+    let (_, a) = post(
+        "/api/v1/point",
+        ask(serde_json::json!([{"kind": "item", "item": "SW-BRK-2", "note": "the second"}])),
+    )
+    .await;
+    let item_req = a["request"].as_str().unwrap().to_string();
+    // The user goes to this one, then reviews it: it stays theirs to answer.
+    let (_, a) = post(
+        "/api/v1/point",
+        ask(serde_json::json!([{"kind": "link", "item": from2, "link_type": ty2, "target": to2}])),
+    )
+    .await;
+    let seen_req = a["request"].as_str().unwrap().to_string();
+    let (s, _) = post(
+        "/api/v1/point/answer",
+        serde_json::json!({"request": seen_req, "seen": 0}).to_string(),
+    )
+    .await;
+    assert_eq!(s, 200);
+    let status = |id: &str| {
+        let id = id.to_string();
+        let post = post.clone();
+        async move {
+            post(
+                "/api/v1/point",
+                serde_json::json!({"status": id}).to_string(),
+            )
+            .await
+            .1
+        }
+    };
+    let st = status(&link_req).await;
+    assert_eq!(st["status"]["answer"], "open", "{st}");
+    assert_eq!(st["status"]["windows_shown"], 0);
+    assert!(
+        st["text"].as_str().unwrap().contains("no UI was open"),
+        "{st}"
+    );
+    // A window opens: it gets both, and they count it.
+    assert_eq!(hub.points.for_new_window().len(), 3);
+    assert_eq!(status(&link_req).await["status"]["windows_shown"], 1);
+    // A place it does not have is refused.
+    let (s, _) = post(
+        "/api/v1/point/answer",
+        serde_json::json!({"request": item_req, "seen": 5}).to_string(),
+    )
+    .await;
+    assert_eq!(s, 400);
+    // Read the requests sent again until `id` comes with `f` true.
+    async fn sent(
+        rx: &mut tokio::sync::broadcast::Receiver<Event>,
+        id: &str,
+        f: impl Fn(&tyr_core::api::point::PointRequest) -> bool,
+    ) -> tyr_core::api::point::PointRequest {
+        let wait = async {
+            loop {
+                if let Ok(Event::Point(r)) = rx.recv().await
+                    && r.request == id
+                    && f(&r)
+                {
+                    return r;
+                }
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), wait)
+            .await
+            .expect("the request sent again")
+    }
+    // The item changes: "changed since".
+    let home = hub.home().id.clone();
+    let (out, _) = hub
+        .run(
+            &home,
+            "set",
+            serde_json::json!({"item": "SW-BRK-2", "title": "Brake later"}),
+            Source::Web,
+            "you",
+        )
+        .await;
+    out.unwrap();
+    let r = sent(&mut rx, &item_req, |r| r.marks[0].since.is_some()).await;
+    assert_eq!(r.marks[0].since.as_deref(), Some("changed since"));
+    assert_eq!(r.answer, tyr_core::api::point::Answer::Open);
+    // Pointed at again: replaced, and compared with the item as it is now.
+    let (_, a) = post(
+        "/api/v1/point",
+        ask(serde_json::json!([{"kind": "item", "item": "SW-BRK-2", "note": "the second"}])),
+    )
+    .await;
+    assert_eq!(
+        (a["replaced"].as_bool(), a["request"].as_str()),
+        (Some(true), Some(item_req.as_str()))
+    );
+    let st = status(&item_req).await;
+    assert!(st["status"]["places"][0].get("since").is_none(), "{st}");
+    // The link is reviewed: settled, and the request goes stale.
+    let (out, _) = hub
+        .run(
+            &home,
+            "review",
+            serde_json::json!({"items": [from], "to": to}),
+            Source::Web,
+            "you",
+        )
+        .await;
+    out.unwrap();
+    let r = sent(&mut rx, &link_req, |r| r.marks[0].settled).await;
+    assert_eq!(r.marks[0].since.as_deref(), Some("already reviewed"));
+    assert_eq!(r.answer, tyr_core::api::point::Answer::Stale);
+    let st = status(&link_req).await;
+    assert_eq!(st["status"]["answer"], "stale", "{st}");
+    let (out, _) = hub
+        .run(
+            &home,
+            "review",
+            serde_json::json!({"items": [from2], "to": to2}),
+            Source::Web,
+            "you",
+        )
+        .await;
+    out.unwrap();
+    let r = sent(&mut rx, &seen_req, |r| r.marks[0].settled).await;
+    assert_eq!(r.answer, tyr_core::api::point::Answer::Open);
+    // Status and withdraw take no places.
+    let (s, _) = post(
+        "/api/v1/point",
+        serde_json::json!({"status": seen_req, "item": "SW-BRK-1"}).to_string(),
+    )
+    .await;
+    assert_eq!(s, 400);
+}
+
 /// <tyr-item id="f8887ad6-60b4-43eb-948d-6e07717c8cb5" type="unittest">
 /// Every page carries a Content-Security-Policy that runs no inline script and loads and
 /// connects only to the server itself (its fonts too), forbids framing, and sends no

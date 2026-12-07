@@ -20,7 +20,6 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
 use tyr_core::api::Workspace;
-use tyr_core::api::wire::NavigateRequest;
 
 /// What reaches the terminal UI from the MCP server it runs (`tyr tui --mcp`).
 #[derive(Debug, Clone)]
@@ -28,18 +27,17 @@ use tyr_core::api::wire::NavigateRequest;
 pub enum Incoming {
     /// The project changed (an agent wrote, or a file changed on disk): read it again now.
     Changed,
-    /// An agent asks the user to look at something.
-    Navigate(NavigateRequest),
-    /// A request was answered elsewhere.
-    Answered(String),
+    /// An agent points the user at places (`tyr point`), or such a request changed:
+    /// answered, a place seen, or marked by a change.
+    Point(tyr_core::api::point::PointRequest),
 }
 
 /// The terminal UI's line to the MCP server it runs.
 pub struct Link {
     pub rx: std::sync::mpsc::Receiver<Incoming>,
-    /// The answers to navigation requests: the request's id and `go` or `dismissed`, the
-    /// words of the web UI (a request kept for later is not answered).
-    pub answers: std::sync::mpsc::Sender<(String, String)>,
+    /// The answers to requests (`tyr point`): `{request, seen?, answer?}`, as the web UI
+    /// sends them.
+    pub answers: std::sync::mpsc::Sender<serde_json::Value>,
     /// Where the MCP endpoint is and its token, for `P`.
     pub about: String,
 }
@@ -303,6 +301,7 @@ mod tests {
     use super::*;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use std::path::Path;
+    use tyr_core::api::point::{Answer, Mark, Place, PointRequest, Target};
 
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
@@ -350,25 +349,41 @@ mod tests {
         (d, app)
     }
 
-    fn request(id: &str, item: Option<&str>, persp: Option<&str>) -> NavigateRequest {
-        NavigateRequest {
+    /// A request from an agent for `places`, asked at `asked`.
+    fn request(id: &str, asked: u64, places: Vec<Place>) -> PointRequest {
+        PointRequest {
             request: id.into(),
             project: "_".into(),
-            item: item.map(Into::into),
-            file: None,
-            perspective: persp.map(Into::into),
-            message: Some("I changed it".into()),
             from: "the agent (MCP)".into(),
+            asked,
+            message: Some("I **changed** it".into()),
+            marks: vec![Mark::default(); places.len()],
+            targets: places
+                .into_iter()
+                .map(|place| Target { place, note: None })
+                .collect(),
+            answer: Answer::Open,
+        }
+    }
+
+    fn item(item: &str, perspective: Option<&str>) -> Place {
+        Place::Item {
+            item: item.into(),
+            perspective: perspective.map(Into::into),
         }
     }
 
     /// <tyr-item id="2ffa34b1-4283-4b51-aa48-fd370e486c86" type="unittest">
-    /// With `--mcp`, an agent's navigation request shows in the status line and waits
-    /// under `!`: enter goes to its item, file and perspective and answers `go`, delete
-    /// answers `dismissed`, esc keeps it; a request answered elsewhere leaves the list,
-    /// a perspective the terminal UI lacks is named, `P` shows the MCP address and `!`
-    /// without requests the address but not the token. A change the server reports
-    /// while a dialog is open is read once the dialog closes.
+    /// With `--mcp`, an agent's request shows in the status line with its message's first
+    /// line and waits under `!` and in the header's ⚑ count: `!` lists the waiting ones
+    /// newest first (one alone opens at once), enter opens its dialog with the message and
+    /// places, enter goes to a place (item, file, perspective) and marks it seen, `!` comes
+    /// back to it, `d` answers done, delete dismissed; a request answered elsewhere leaves
+    /// the count, one pointed at again is said again, Ctrl+D pages instead of answering,
+    /// a perspective the terminal UI lacks and a file of another project are
+    /// named, `P` shows the MCP address and `!` without requests the address but not the
+    /// token. A change the server reports while a dialog is open is read once the dialog
+    /// closes.
     /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -386,67 +401,126 @@ mod tests {
             "{}",
             app.status
         );
-        app.incoming(Incoming::Navigate(request(
+        app.incoming(Incoming::Point(request(
             "r1",
-            Some("SW-BRK-1"),
-            Some("check"),
+            100,
+            vec![item("SW-BRK-1", None)],
         )));
-        app.incoming(Incoming::Navigate(request("r2", Some("SW-BRK-2"), None)));
-        app.incoming(Incoming::Navigate(request("r3", None, Some("model"))));
-        assert!(
-            app.status
-                .starts_with("⚑ the agent (MCP) asks you to look at model")
+        app.incoming(Incoming::Point(request(
+            "r2",
+            200,
+            vec![item("SW-BRK-2", Some("doc"))],
+        )));
+        app.incoming(Incoming::Point(request(
+            "r3",
+            300,
+            vec![Place::Perspective {
+                perspective: "model".into(),
+            }],
+        )));
+        assert_eq!(
+            app.status,
+            "⚑ the agent (MCP) points you at the model perspective: I changed it — ! to look"
         );
+        assert_eq!(app.waiting_requests(), 3);
+        assert!(screen(&app, 160, 30).contains("⚑ 3"));
+        // Answered in another window: out of the count, still listed.
+        let mut done = request("r3", 300, vec![]);
+        done.answer = Answer::Done;
+        app.incoming(Incoming::Point(done));
+        assert_eq!(app.waiting_requests(), 2);
         assert_eq!(app.requests.len(), 3);
-        // Answered in another window: off the list.
-        app.incoming(Incoming::Answered("r3".into()));
-        assert_eq!(app.requests.len(), 2);
         // Esc keeps them.
         app.handle_key(key(KeyCode::Char('!')));
         assert!(matches!(app.mode, Mode::Requests(_)));
         app.handle_key(key(KeyCode::Esc));
         assert!(matches!(app.mode, Mode::Browse));
-        assert_eq!(app.requests.len(), 2);
-        // Enter goes to the first.
+        // Enter opens the newest; its dialog shows the message and the place.
         app.handle_key(key(KeyCode::Char('!')));
         app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.focus, Some(app.ws.resolve_any("SW-BRK-1").unwrap()));
-        assert_eq!(app.perspective, app::Perspective::Check);
-        // Delete dismisses the other.
+        assert!(matches!(&app.mode, Mode::Request(v) if v.id == "r2"));
+        // Ctrl+D pages, as everywhere: it does not answer.
+        app.handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+        assert!(matches!(&app.mode, Mode::Request(v) if v.id == "r2"));
+        assert_eq!(app.waiting_requests(), 2);
+        let s = screen(&app, 140, 30);
+        assert!(
+            s.contains("⚑ the agent (MCP)") && s.contains("I changed it"),
+            "{s}"
+        );
+        assert!(s.contains("SW-BRK-2") && s.contains("enter go"), "{s}");
+        // Enter goes there and marks it seen; `!` comes back to it, `d` answers it.
+        app.handle_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.focus, Some(app.ws.resolve_any("SW-BRK-2").unwrap()));
+        assert_eq!(app.perspective, app::Perspective::Document);
+        assert!(app.status.starts_with("⚑ SW-BRK-2"), "{}", app.status);
         app.handle_key(key(KeyCode::Char('!')));
+        assert!(matches!(&app.mode, Mode::Request(v) if v.id == "r2"));
+        assert!(screen(&app, 140, 30).contains("✓"));
+        app.handle_key(key(KeyCode::Char('d')));
+        // Pointed at again: said once more.
+        app.incoming(Incoming::Point(request(
+            "r1",
+            150,
+            vec![item("SW-BRK-1", None)],
+        )));
+        assert!(
+            app.status.contains("points you again at SW-BRK-1"),
+            "{}",
+            app.status
+        );
+        // One left: `!` opens it at once; delete dismisses it.
+        app.handle_key(key(KeyCode::Char('!')));
+        assert!(matches!(&app.mode, Mode::Request(v) if v.id == "r1"));
         app.handle_key(key(KeyCode::Delete));
-        assert!(app.requests.is_empty());
+        assert_eq!(app.waiting_requests(), 0);
         assert_eq!(
             app.answers,
             [
-                ("r1".to_string(), "go".to_string()),
-                ("r2".into(), "dismissed".into())
+                serde_json::json!({"request": "r2", "seen": 0}),
+                serde_json::json!({"request": "r2", "answer": "done"}),
+                serde_json::json!({"request": "r1", "answer": "dismissed"}),
             ]
         );
         // A perspective the terminal UI does not have is named.
-        app.incoming(Incoming::Navigate(request("r4", None, Some("model"))));
-        app.answer_request("r4", true);
+        app.incoming(Incoming::Point(request(
+            "r4",
+            400,
+            vec![Place::Perspective {
+                perspective: "model".into(),
+            }],
+        )));
+        app.open_request("r4");
+        app.handle_key(key(KeyCode::Enter));
         assert!(
             app.status.contains("no model perspective"),
             "{}",
             app.status
         );
         // A file, while an item of another file is focused: that file opens.
-        let mut r = request("r5", None, None);
-        r.file = Some("requirements/system/brake.md".into());
-        app.incoming(Incoming::Navigate(r));
-        app.answer_request("r5", true);
+        let file = |f: &str| Place::Document {
+            file: f.into(),
+            line: None,
+        };
+        app.incoming(Incoming::Point(request(
+            "r5",
+            500,
+            vec![file("requirements/system/brake.md")],
+        )));
+        app.open_request("r5");
+        app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.perspective, app::Perspective::Document);
         assert_eq!(
             app.doc.as_ref().map(|d| d.doc.file.as_str()),
             Some("requirements/system/brake.md")
         );
         // A file of another project is named, not opened as one of this project.
-        let mut r = request("r6", None, None);
+        let mut r = request("r6", 600, vec![file("requirements/overview.md")]);
         r.project = "elsewhere".into();
-        r.file = Some("requirements/overview.md".into());
-        app.incoming(Incoming::Navigate(r));
-        app.answer_request("r6", true);
+        app.incoming(Incoming::Point(r));
+        app.open_request("r6");
+        app.handle_key(key(KeyCode::Enter));
         assert!(app.status.contains("project elsewhere"), "{}", app.status);
 
         // A change while a dialog is open waits for it to close.
@@ -473,6 +547,95 @@ mod tests {
         exchange(&mut app, Some(&link), &mut due);
         assert!(!due);
         assert!(app.status.contains("rescanned"), "{}", app.status);
+    }
+
+    /// <tyr-item id="ac867317-0c17-458c-a263-fabd7dec8ce0" type="unittest">
+    /// A request with two places, a suspect link and a change: the dialog lists both;
+    /// enter goes to Review with that link selected (once the list is read), `n` to the
+    /// next place not seen, Impact on the changed item; both are then marked seen, and the
+    /// status line says which place of how many and that `!` leads back.
+    /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn agents_tour_goes_to_a_link_and_a_change() {
+        use super::app::Perspective;
+        let Some((_d, mut app)) = with_history() else {
+            return;
+        };
+        // The last link waiting for review, so that the selection has to move to it.
+        press(&mut app, KeyCode::Char('4'));
+        if app.pending() {
+            app.load();
+        }
+        let l = app
+            .rev
+            .as_ref()
+            .and_then(|r| r.links.iter().rfind(|l| l.state == "suspect"))
+            .expect("a suspect link")
+            .clone();
+        let (from, ty, to) = (l.item.id.clone(), l.link_type.clone(), l.target.id.clone());
+        press(&mut app, KeyCode::Char('1'));
+        app.rev = None;
+        app.incoming(Incoming::Point(request(
+            "t1",
+            100,
+            vec![
+                Place::Link {
+                    item: from.clone(),
+                    link_type: ty.clone(),
+                    target: to.clone(),
+                },
+                Place::Change {
+                    item: "SYS-BRK-1".into(),
+                    base: None,
+                },
+            ],
+        )));
+        press(&mut app, KeyCode::Char('!'));
+        let s = screen(&app, 140, 30);
+        assert!(
+            s.contains("The places (2)") && s.contains("changes in SYS-BRK-1"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.perspective, Perspective::Review);
+        if app.pending() {
+            app.load();
+        }
+        let cur = app.rev.as_ref().and_then(|r| r.current()).expect("a link");
+        assert_eq!(
+            (
+                cur.item.id.as_str(),
+                cur.link_type.as_str(),
+                cur.target.id.as_str()
+            ),
+            (from.as_str(), ty.as_str(), to.as_str())
+        );
+        assert!(app.status.starts_with("⚑ 1/2 "), "{}", app.status);
+        assert!(
+            app.status.ends_with("! back to the request"),
+            "{}",
+            app.status
+        );
+        press(&mut app, KeyCode::Char('!'));
+        press(&mut app, KeyCode::Char('n'));
+        assert_eq!(app.perspective, Perspective::Impact, "{}", app.status);
+        assert_eq!(app.focus, Some(app.ws.resolve_any("SYS-BRK-1").unwrap()));
+        assert!(
+            app.status.starts_with("⚑ 2/2 changes in SYS-BRK-1"),
+            "{}",
+            app.status
+        );
+        let r = &app.requests[0];
+        assert!(r.marks.iter().all(|m| m.seen));
+        assert_eq!(r.next(), None);
+        assert_eq!(
+            app.answers,
+            [
+                serde_json::json!({"request": "t1", "seen": 0}),
+                serde_json::json!({"request": "t1", "seen": 1}),
+            ]
+        );
     }
 
     fn copy_dir(from: &Path, to: &Path) {

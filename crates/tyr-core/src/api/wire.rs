@@ -63,6 +63,10 @@ pub struct Hello {
     /// The server also serves MCP (`--mcp`), for showing its address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp: Option<String>,
+    /// The requests from assistants it keeps (`tyr point`), so that a window opened later
+    /// offers them too.
+    #[serde(default)]
+    pub requests: Vec<PointRequest>,
 }
 
 /// Where a change came from.
@@ -84,24 +88,7 @@ pub struct CheckCounts {
     pub warnings: usize,
 }
 
-/// A request from an agent to show the user something (`navigate`); the user decides.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NavigateRequest {
-    /// Its id, for answering it.
-    pub request: String,
-    pub project: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub item: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub file: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub perspective: Option<String>,
-    /// Plain text, at most 300 characters.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    /// Who asks: "the agent (MCP)", "the command line".
-    pub from: String,
-}
+pub use super::point::PointRequest;
 
 /// An event on `GET /api/v1/events` (a WebSocket), tagged by `type`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,10 +112,7 @@ pub enum Event {
     Vcs {
         project: String,
     },
-    Navigate(NavigateRequest),
-    /// A navigation request was answered (in this or another window).
-    Answered {
-        request: String,
-        answer: String,
-    },
+    /// A request to point the user at places (`tyr point`), new or changed: answered,
+    /// a place seen, or marked by a change. A window shows it by its id.
+    Point(PointRequest),
 }

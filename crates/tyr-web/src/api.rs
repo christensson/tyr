@@ -84,10 +84,9 @@ pub async fn read(project: &str, name: &str, args: Value) -> Result<Value, ApiEr
     op(project, name, args).await.map(|(v, _)| v)
 }
 
-/// Tell the server how a navigation request was answered.
-pub async fn answer(request: &str, answer: &str) {
-    let body = serde_json::json!({"request": request, "answer": answer}).to_string();
-    let _ = fetch("POST", "/api/v1/navigate/answer", Some(body)).await;
+/// Tell the server what the user did with a request: `{request, seen?, answer?}`.
+pub async fn answer(body: serde_json::Value) {
+    let _ = fetch("POST", "/api/v1/point/answer", Some(body.to_string())).await;
 }
 
 pub async fn hello() -> Result<Hello, ApiError> {

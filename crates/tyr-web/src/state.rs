@@ -7,7 +7,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tyr_core::api::wire::{CheckCounts, Event, Hello, NavigateRequest, Source};
+use tyr_core::api::point::{Answer, Place, PointRequest};
+use tyr_core::api::wire::{CheckCounts, Event, Hello, Source};
 
 use crate::api;
 
@@ -57,6 +58,144 @@ impl Persp {
     }
     pub fn from_slug(s: &str) -> Option<Persp> {
         Persp::ALL.into_iter().find(|p| p.slug() == s)
+    }
+}
+
+/// What a view chooses once it has loaded, for a place an agent pointed at.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pick {
+    /// Review: this link, as written in `item`.
+    Link {
+        item: String,
+        link_type: String,
+        target: String,
+    },
+    /// Impact: this item's changes since `base`.
+    Change { item: String, base: Option<String> },
+    /// Check: only the problems in this item (by id) or file.
+    Problems {
+        item: Option<String>,
+        file: Option<String>,
+        label: String,
+    },
+}
+
+/// Where a place is shown, what the view then picks, and why it is shown elsewhere when
+/// this project cannot show it (no version control, no reviewed links).
+pub fn place_route(
+    place: &Place,
+    project: &str,
+    index: &Index,
+    vcs: bool,
+    review: bool,
+) -> (Route, Option<Pick>, Option<String>) {
+    let mut r = Route {
+        project: project.to_string(),
+        persp: Persp::Browse,
+        item: None,
+        file: None,
+    };
+    let name = |i: &str| index.find(i).map_or_else(|| i.to_string(), Row::name);
+    let in_doc = |r: &mut Route, item: &str| {
+        r.persp = Persp::Document;
+        r.file = index.find(item).map(|row| row.file.clone());
+    };
+    match place {
+        Place::Item { item, perspective } => {
+            r.item = Some(name(item));
+            match perspective.as_deref().and_then(Persp::from_slug) {
+                Some(Persp::Document) => in_doc(&mut r, item),
+                Some(p) => r.persp = p,
+                None => {}
+            }
+            (r, None, None)
+        }
+        Place::Document { file, line } => {
+            r.persp = Persp::Document;
+            r.file = Some(file.clone());
+            // The item at the line, else the last before it: the document opens there.
+            r.item = line.and_then(|l| {
+                index
+                    .rows
+                    .iter()
+                    .filter(|x| x.file == *file && x.line <= l)
+                    .max_by_key(|x| x.line)
+                    .map(Row::name)
+            });
+            (r, None, None)
+        }
+        Place::Perspective { perspective } => {
+            r.persp = Persp::from_slug(perspective).unwrap_or(Persp::Browse);
+            (r, None, None)
+        }
+        Place::Link {
+            item,
+            link_type,
+            target,
+        } => {
+            r.item = Some(name(item));
+            if !review {
+                let why = format!(
+                    "{}: this project reviews no links (no link type has `review: true`)",
+                    place.label()
+                );
+                return (r, None, Some(why));
+            }
+            r.persp = Persp::Review;
+            let pick = Pick::Link {
+                item: item.clone(),
+                link_type: link_type.clone(),
+                target: target.clone(),
+            };
+            (r, Some(pick), None)
+        }
+        Place::Change { item, base } => {
+            r.item = Some(name(item));
+            if !vcs {
+                let why = format!(
+                    "{}: Impact needs version control (`vcs: git` in tyr-model.yaml)",
+                    place.label()
+                );
+                return (r, None, Some(why));
+            }
+            r.persp = Persp::Impact;
+            let id = index
+                .find(item)
+                .map_or_else(|| item.clone(), |x| x.id.clone());
+            (
+                r,
+                Some(Pick::Change {
+                    item: id,
+                    base: base.clone(),
+                }),
+                None,
+            )
+        }
+        Place::Problems { item, file } => {
+            r.persp = Persp::Check;
+            r.item = item.as_deref().map(name);
+            let id = item.as_deref().map(|i| {
+                index
+                    .find(i)
+                    .map_or_else(|| i.to_string(), |x| x.id.clone())
+            });
+            let label = match (&r.item, file) {
+                (Some(n), _) => n.clone(),
+                (None, Some(f)) => f.clone(),
+                (None, None) => String::new(),
+            };
+            let pick = (id.is_some() || file.is_some()).then(|| Pick::Problems {
+                item: id,
+                file: file.clone(),
+                label,
+            });
+            (r, pick, None)
+        }
+        Place::Unknown => (
+            r,
+            None,
+            Some("a place this version of tyr cannot show".into()),
+        ),
     }
 }
 
@@ -404,9 +543,15 @@ pub struct Store {
     pub nav_files: RwSignal<bool>,
     pub filter: RwSignal<String>,
     pub show_obsolete: RwSignal<bool>,
-    /// Requests from agents to show something, newest first; `true` once put off (Later).
-    pub requests: RwSignal<Vec<(NavigateRequest, bool)>>,
+    /// Requests from agents to point the user at places, newest first, as the server
+    /// last sent them (answered ones too).
+    pub requests: RwSignal<Vec<PointRequest>>,
+    /// The ⚑ list is open: the requests put off show too.
     pub requests_open: RwSignal<bool>,
+    /// The request being gone through: its card is folded to a bar.
+    pub touring: RwSignal<Option<String>>,
+    /// What the view should choose once it has loaded, for a place gone to.
+    pub pick: RwSignal<Option<Pick>>,
     /// The widths of the panes the user resizes (`panes::Pane`).
     pub widths: RwSignal<[i32; 3]>,
     seq: StoredValue<u64>,
@@ -501,6 +646,8 @@ impl Store {
             show_obsolete: RwSignal::new(false),
             requests: RwSignal::new(Vec::new()),
             requests_open: RwSignal::new(false),
+            touring: RwSignal::new(None),
+            pick: RwSignal::new(None),
             widths: RwSignal::new(crate::panes::load()),
             seq: StoredValue::new(0),
             model_for: StoredValue::new(String::new()),
@@ -656,6 +803,9 @@ impl Store {
                 let new_instance = self
                     .hello
                     .with_untracked(|o| o.as_ref().is_some_and(|o| o.instance != h.instance));
+                let mut requests = h.requests.clone();
+                requests.sort_by_key(|r| std::cmp::Reverse(r.asked));
+                self.requests.set(requests);
                 self.hello.set(Some(h));
                 if new_instance {
                     self.reload();
@@ -737,58 +887,81 @@ impl Store {
                     self.vcs_rev.update(|v| *v += 1);
                 }
             }
-            Event::Navigate(r) => {
-                self.requests.update(|v| v.insert(0, (r, false)));
-            }
-            Event::Answered { request, .. } => {
+            Event::Point(r) => {
+                if !r.answer.waiting()
+                    && self
+                        .touring
+                        .with_untracked(|t| t.as_deref() == Some(&r.request))
+                {
+                    self.touring.set(None);
+                }
                 self.requests
-                    .update(|v| v.retain(|(r, _)| r.request != request));
+                    .update(|v| match v.iter_mut().find(|x| x.request == r.request) {
+                        Some(x) => *x = r,
+                        None => v.insert(0, r),
+                    });
             }
         }
     }
 
-    /// Answer a navigation request: `go` shows what it asks for.
-    pub fn answer(&self, r: &NavigateRequest, answer: &'static str) {
-        if answer == "go" {
-            let persp = r
-                .perspective
-                .as_deref()
-                .and_then(Persp::from_slug)
-                .unwrap_or(if r.file.is_some() && r.item.is_none() {
-                    Persp::Document
-                } else {
-                    Persp::Browse
-                });
-            let file = r.file.clone().or_else(|| {
-                (persp == Persp::Document)
-                    .then(|| {
-                        r.item.as_ref().and_then(|i| {
-                            self.index
-                                .with_untracked(|x| x.find(i).map(|row| row.file.clone()))
-                        })
-                    })
-                    .flatten()
-            });
-            self.go(Route {
-                project: r.project.clone(),
-                persp,
-                item: r.item.clone(),
-                file,
-            });
+    /// Answer request `id`: `later`, `dismissed` or `done`.
+    pub fn answer(&self, id: &str, answer: &'static str) {
+        self.requests.update(|v| {
+            if let Some(x) = v.iter_mut().find(|x| x.request == id) {
+                x.answer = match answer {
+                    "later" => Answer::Later,
+                    "done" => Answer::Done,
+                    _ => Answer::Dismissed,
+                };
+            }
+        });
+        if self.touring.with_untracked(|t| t.as_deref() == Some(id)) {
+            self.touring.set(None);
         }
-        if answer == "later" {
-            self.requests.update(|v| {
-                for (x, later) in v.iter_mut() {
-                    if x.request == r.request {
-                        *later = true;
-                    }
-                }
-            });
+        let body = serde_json::json!({"request": id, "answer": answer});
+        spawn_local(async move { api::answer(body).await });
+    }
+
+    /// Go to place `k` of request `r`: there, the view picks what it names; the place is
+    /// marked seen, here and in every window.
+    pub fn go_place(&self, r: &PointRequest, k: usize) {
+        let Some(t) = r.targets.get(k) else {
             return;
+        };
+        let served = self.hello.with_untracked(|h| {
+            h.as_ref()
+                .and_then(|h| h.projects.iter().find(|p| p.id == r.project).cloned())
+        });
+        let (vcs, review) = served
+            .as_ref()
+            .map_or((false, false), |p| (p.vcs, p.review));
+        // The index is the shown project's: another project's places are named as given.
+        let here = self.project() == r.project;
+        let (route, pick, note) = self.index.with_untracked(|i| {
+            if here {
+                place_route(&t.place, &r.project, i, vcs, review)
+            } else {
+                place_route(&t.place, &r.project, &Index::default(), vcs, review)
+            }
+        });
+        self.requests.update(|v| {
+            if let Some(m) = v
+                .iter_mut()
+                .find(|x| x.request == r.request)
+                .and_then(|x| x.marks.get_mut(k))
+            {
+                m.seen = true;
+            }
+        });
+        self.touring.set(Some(r.request.clone()));
+        self.pick.set(pick);
+        if let Some(n) = note {
+            self.toast(n, false);
         }
-        let id = r.request.clone();
-        self.requests.update(|v| v.retain(|(x, _)| x.request != id));
-        spawn_local(async move { api::answer(&id, answer).await });
+        self.go(route);
+        crate::shell::scroll_to_focus();
+        let body = serde_json::json!({"request": r.request, "seen": k});
+        spawn_local(async move { api::answer(body).await });
     }
 
     pub fn apply_theme(&self) {
@@ -831,6 +1004,109 @@ mod tests {
             hash: String::new(),
             obsolete: false,
         }
+    }
+
+    /// <tyr-item id="0df23686-dfb6-478c-ae19-81bebe6f4944" type="unittest">
+    /// Going to a place of an agent's request: an item in Browse (or Document, in its
+    /// file), a file at the item holding its line, a link chosen in Review, an item's
+    /// changes in Impact, the problems of a file in Check; a link without a reviewed link
+    /// type and a change without version control show the item in Browse and say why.
+    /// <tyr-link type="verifies" target="1272fa10-0145-45ed-927c-01ffd8ca78a4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn places_go_to_their_views() {
+        let mut b = row("bbbbbbbb-2222", "SW-2", &[("refines", "aaaaaaaa-1111")]);
+        b.file = "b.md".into();
+        b.line = 10;
+        let mut c = row("cccccccc-3333", "SW-3", &[]);
+        c.file = "b.md".into();
+        c.line = 30;
+        let idx = Index::new(
+            vec![row("aaaaaaaa-1111", "SYS-1", &[]), b, c],
+            Default::default(),
+            1,
+        );
+        let go = |p: Place, vcs, review| place_route(&p, "_", &idx, vcs, review);
+        let (r, pick, note) = go(
+            Place::Item {
+                item: "bbbbbbbb".into(),
+                perspective: Some("doc".into()),
+            },
+            true,
+            true,
+        );
+        assert_eq!(
+            (r.persp, r.item.as_deref(), r.file.as_deref()),
+            (Persp::Document, Some("SW-2"), Some("b.md"))
+        );
+        assert!(pick.is_none() && note.is_none());
+        let (r, _, _) = go(
+            Place::Document {
+                file: "b.md".into(),
+                line: Some(31),
+            },
+            true,
+            true,
+        );
+        assert_eq!(
+            (r.persp, r.item.as_deref()),
+            (Persp::Document, Some("SW-3"))
+        );
+        let (r, _, _) = go(
+            Place::Document {
+                file: "b.md".into(),
+                line: Some(20),
+            },
+            true,
+            true,
+        );
+        assert_eq!(r.item.as_deref(), Some("SW-2"));
+        let link = Place::Link {
+            item: "SW-2".into(),
+            link_type: "refines".into(),
+            target: "SYS-1".into(),
+        };
+        let (r, pick, _) = go(link.clone(), true, true);
+        assert_eq!(r.persp, Persp::Review);
+        assert!(matches!(pick, Some(Pick::Link { .. })));
+        let (r, pick, note) = go(link, true, false);
+        assert_eq!((r.persp, r.item.as_deref()), (Persp::Browse, Some("SW-2")));
+        assert!(pick.is_none() && note.unwrap().contains("review: true"));
+        let change = Place::Change {
+            item: "SW-3".into(),
+            base: Some("main".into()),
+        };
+        let (r, pick, _) = go(change.clone(), true, true);
+        assert_eq!(r.persp, Persp::Impact);
+        assert_eq!(
+            pick,
+            Some(Pick::Change {
+                item: "cccccccc-3333".into(),
+                base: Some("main".into())
+            })
+        );
+        let (r, _, note) = go(change, false, true);
+        assert_eq!(r.persp, Persp::Browse);
+        assert!(note.unwrap().contains("vcs: git"));
+        let (r, pick, _) = go(
+            Place::Problems {
+                item: None,
+                file: Some("b.md".into()),
+            },
+            true,
+            true,
+        );
+        assert_eq!(r.persp, Persp::Check);
+        assert_eq!(
+            pick,
+            Some(Pick::Problems {
+                item: None,
+                file: Some("b.md".into()),
+                label: "b.md".into()
+            })
+        );
+        let (_, _, note) = go(Place::Unknown, true, true);
+        assert!(note.is_some());
     }
 
     /// <tyr-item id="0b6f3a51-9d2e-4c47-8e15-6a3c2f7d9e01" type="unittest">

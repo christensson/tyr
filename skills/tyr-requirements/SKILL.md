@@ -127,10 +127,15 @@ importing from another tool, create a link it marks as needing a review with
 check in the project that links to it, which counts the library's changes too.
 
 When the user follows your work in the web UI (`tyr webui`) or the terminal UI
-(`tyr tui --mcp`), point them at what needs their eyes with `tyr_navigate {item,
-message}` (or `file`, `perspective: "review"`): their window offers it with your note,
-and they decide whether to look. Say what changed and why in the note; do not call it
-for every write.
+(`tyr tui --mcp`), point them once, at the end of a piece of work, at what needs their eyes:
+`tyr_point {message, targets}`. The message (Markdown) says what you did and why to look;
+`targets` lists the places in the order to visit them, each with a `note`:
+`{kind: "item", item}`, `{kind: "document", file, line}`, `{kind: "link", item, link_type,
+target}` (a suspect link to review), `{kind: "change", item}` (its diff),
+`{kind: "problems", file}` or `{kind: "perspective", perspective}`. One place alone:
+`{item, message}`. The user decides whether and when to look; do not wait for it, poll or
+point again. When you come back to the work, `tyr_point {status: id}` says what they did;
+`{withdraw: id}` takes back a request that no longer holds.
 
 ## Documents
 
