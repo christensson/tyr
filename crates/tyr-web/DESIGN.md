@@ -11,13 +11,14 @@ quick to scan. Text is the content; colour only carries state.
 | `--panel` | #ffffff | #161a20 | navigator, inspector, cards |
 | `--panel-2` | #fbfbfc | #13161b | code, table heads, hover |
 | `--border` | #dfe3e8 | #2a2f37 | lines between panes and around cards |
+| `--control` | #848c96 | #687180 | edges of inputs and buttons (3:1 against every background, WCAG 1.4.11) |
 | `--text` | #1b1f24 | #e6e8eb | body text |
 | `--muted` | #57606a | #9aa3ae | labels, link types, secondary text |
 | `--accent` | #1d4ed8 | #7cacf8 | keys, links, focus, the ● mark |
 | `--accent-soft` | #e8efff | #1d2a40 | focused rows, active tabs, chips |
 | `--err` / `--err-soft` | #a40e26 / #fde2e1 | #ff8a8a / #3a1d20 | ✗ errors, removed |
-| `--warn` / `--warn-soft` | #9a6700 / #fff1d6 | #f0b429 / #362a10 | ! warnings, suspect, draft |
-| `--ok` / `--ok-soft` | #1a7f37 / #dcf5e3 | #3fb950 / #15301d | passing check, approved, added |
+| `--warn` / `--warn-soft` | #875a00 / #fff1d6 | #f0b429 / #362a10 | ! warnings, suspect, draft |
+| `--ok` / `--ok-soft` | #166b2e / #dcf5e3 | #3fb950 / #15301d | passing check, approved, added |
 | `--ins` `--del`, `--mark-ins` `--mark-del` | | | diff lines and changed words |
 
 The semantic colours are the TUI's: ✗ red, ! amber, the accent for keys. The theme follows
@@ -53,3 +54,6 @@ No fonts are embedded yet: the stacks name the fonts and fall back to the system
 Rows (tree), cards (Browse lanes), chips (keys that focus their item), status pills
 (`s-approved`, `s-draft`, `s-review`), segment buttons, diffs (lines with the changed words
 marked), framed blocks for `<tyr-list>`, `<tyr-query>` and `<tyr-table>`.
+
+Text colours keep 4.5:1 against the backgrounds they are shown on, in both themes; the test
+`colours_have_contrast` (`src/shell.rs`) checks it.

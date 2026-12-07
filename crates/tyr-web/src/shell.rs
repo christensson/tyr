@@ -105,6 +105,43 @@ pub fn App() -> impl IntoView {
         p
     });
     keys();
+    // The window's title names the view, for the tab, the history and screen readers.
+    Effect::new(move |_| {
+        let (persp, item, file) = s.route.with(|r| (r.persp, r.item.clone(), r.file.clone()));
+        let project = s.served().map(|p| p.name).unwrap_or_default();
+        let what = item.or(file.filter(|_| persp == Persp::Document));
+        let title = match what {
+            Some(w) => format!("{w} · {} · {project} — tyr", persp.name()),
+            None => format!("{} · {project} — tyr", persp.name()),
+        };
+        if let Some(d) = web_sys::window().and_then(|w| w.document()) {
+            d.set_title(&title);
+        }
+    });
+    // A dialog that closes gives the focus back to where it was.
+    let before = StoredValue::new_local(None::<web_sys::HtmlElement>);
+    Effect::new(move |was: Option<bool>| {
+        let open = s.palette.get() || s.help.get() || s.feed.get();
+        let doc = web_sys::window().and_then(|w| w.document());
+        if open && was != Some(true) {
+            before.set_value(
+                doc.and_then(|d| d.active_element())
+                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()),
+            );
+        } else if !open && was == Some(true) {
+            // The element may be gone (a view that was replaced): then the perspective.
+            let back = before.get_value().filter(|e| e.is_connected()).or_else(|| {
+                web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.get_element_by_id("main"))
+                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+            });
+            if let Some(e) = back {
+                let _ = e.focus();
+            }
+        }
+        open
+    });
     // Only whether the app can start, not every change of hello (revisions), rebuilds it.
     let state = Memo::new(move |_| (s.fatal.get(), s.hello.with(Option::is_some)));
     view! {
@@ -113,10 +150,16 @@ pub fn App() -> impl IntoView {
             (None, false) => view! { <div class="fatal"><p class="muted">"Loading…"</p></div> }.into_any(),
             (None, true) => view! {
                 <div class="app">
+                    <a class="skip" href="#main" on:click=|ev| {
+                        ev.prevent_default();
+                        if let Some(m) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("main")).and_then(|m| m.dyn_into::<web_sys::HtmlElement>().ok()) {
+                            let _ = m.focus();
+                        }
+                    }>"Skip to the perspective"</a>
                     <TopBar/>
                     <div class="body">
                         <Navigator/>
-                        <main class="main" id="main">{views::perspective}</main>
+                        <main class="main" id="main" tabindex="-1">{views::perspective}</main>
                         <Inspector/>
                     </div>
                     <Palette/>
@@ -390,12 +433,16 @@ enum NavKind {
 /// beyond those in view on either side.
 const ROW_H: usize = 26;
 const OVERSCAN: usize = 30;
+/// `.tree`'s top padding in pixels.
+const TREE_PAD: usize = 4;
 
 /// The rows of `n` to build when the tree is scrolled to `top` and `height` pixels high:
 /// those in view and `OVERSCAN` on either side, a first and an end index.
 fn in_view(n: usize, top: usize, height: usize) -> (usize, usize) {
     // Scrolled past the end (the filter left fewer rows): the last rows.
-    let first = (top / ROW_H).min(n.saturating_sub(1)).saturating_sub(OVERSCAN);
+    let first = (top / ROW_H)
+        .min(n.saturating_sub(1))
+        .saturating_sub(OVERSCAN);
     let last = (first + height.max(800) / ROW_H + 2 * OVERSCAN).min(n);
     (first, last)
 }
@@ -609,16 +656,34 @@ fn Navigator() -> impl IntoView {
     };
     let h = window_event_listener(leptos::ev::resize, move |_| measure());
     std::mem::forget(h);
-    // A focused item outside the rows built (chosen by key or search) is scrolled to.
+    // The tree's height: measured when it is built and whenever it changes size.
     Effect::new(move |_| {
-        let Some(id) = focused() else { return };
         let Some(t) = tree.get() else { return };
+        measure();
+        if let Ok(cb) = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(measure)
+            .into_js_value()
+            .dyn_into::<js_sys::Function>()
+            && let Ok(o) = web_sys::ResizeObserver::new(&cb)
+        {
+            o.observe(&t);
+            std::mem::forget(o);
+        }
+    });
+    // A newly focused item outside the rows built (chosen by key or search) is scrolled
+    // to; not again when the project changes around it, nor when the user scrolls away.
+    let focus_id = Memo::new(move |_| focused());
+    Effect::new(move |_| {
+        let Some(id) = focus_id.get() else { return };
+        let Some(t) = tree.get_untracked() else {
+            return;
+        };
         let pos = rows.with_untracked(|r| {
             r.iter()
                 .position(|x| x.id == id && matches!(x.kind, NavKind::Item { .. }))
         });
         if let Some(pos) = pos {
-            let (y, h) = (pos * ROW_H, t.client_height().max(0) as usize);
+            // The tree's top padding lies above the first row.
+            let (y, h) = (TREE_PAD + pos * ROW_H, t.client_height().max(0) as usize);
             let top = t.scroll_top().max(0) as usize;
             if y < top || y + ROW_H > top + h {
                 t.set_scroll_top((y + ROW_H / 2).saturating_sub(h / 2) as i32);
@@ -670,7 +735,7 @@ fn Navigator() -> impl IntoView {
                     let above = first * ROW_H;
                     let below = (n - last) * ROW_H;
                     let shown: Vec<(usize, NavRow)> = all.into_iter().enumerate().skip(first).take(last - first).collect();
-                    let body = shown.into_iter().map(|(pos, row)| {
+                    let body = shown.into_iter().map(|(_, row)| {
                         let pad = format!("padding-left:{}px", 8 + row.depth * 14);
                         match row.kind {
                             NavKind::File(file) => {
@@ -680,7 +745,7 @@ fn Navigator() -> impl IntoView {
                                 let active = cur_file.as_deref() == Some(file.as_str());
                                 view! {
                                     <div class="row file" class:focused=active role="treeitem" style=pad
-                                        aria-setsize=n.to_string() aria-posinset=(pos + 1).to_string()>
+                                        attr:aria-level=(row.depth + 1).to_string() aria-expanded=open.to_string()>
                                         <button class="twisty" aria-label="fold" on:click=move |_| closed.update(|c| { if !c.remove(&f1) { c.insert(f1.clone()); } })>{if open { "▾" } else { "▸" }}</button>
                                         <a href="#" on:click=move |ev| { ev.prevent_default(); let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(f2.clone()); s.go(r); }>{file}</a>
                                     </div>
@@ -694,7 +759,9 @@ fn Navigator() -> impl IntoView {
                                 let n2 = name.clone();
                                 view! {
                                     <div class="row" class:focused=is_focus class:dim=row.dim class:obsolete=r.obsolete role="treeitem" aria-selected=is_focus.to_string() style=pad
-                                        aria-setsize=n.to_string() aria-posinset=(pos + 1).to_string()
+                                        attr:aria-level=(row.depth + 1).to_string()
+                                        aria-expanded=has_children.then(|| open.to_string())
+                                        tabindex=if is_focus { "0" } else { "-1" }
                                         on:click=move |_| s.focus(&n2)>
                                         {if has_children {
                                             let id = id.clone();
@@ -1031,8 +1098,10 @@ fn Palette() -> impl IntoView {
     view! {
         <Show when=move || s.palette.get()>
             <div class="overlay" on:click=move |_| s.palette.set(false)>
-                <div class="palette" role="dialog" aria-label="Search" on:click=|ev| ev.stop_propagation()>
+                <div class="palette" role="dialog" aria-modal="true" aria-label="Search" on:click=|ev| ev.stop_propagation()>
                     <input node_ref=input type="text" placeholder="Search all items, or a command…" aria-label="Search"
+                        role="combobox" aria-expanded="true" aria-controls="palette-results" aria-autocomplete="list"
+                        aria-activedescendant=move || (!results.with(Vec::is_empty)).then(|| format!("palette-{}", sel.get()))
                         prop:value=move || q.get()
                         on:input=move |ev| { q.set(event_target_value(&ev)); sel.set(0); }
                         on:keydown=move |ev: web_sys::KeyboardEvent| {
@@ -1044,7 +1113,7 @@ fn Palette() -> impl IntoView {
                                 _ => {}
                             }
                         }/>
-                    <ul class="results" role="listbox">
+                    <ul class="results" id="palette-results" role="listbox" aria-label="Items and commands">
                         {move || results.get().into_iter().enumerate().map(|(i, c)| {
                             let active = sel.get() == i;
                             let c2 = c.clone();
@@ -1052,7 +1121,7 @@ fn Palette() -> impl IntoView {
                                 Choice::Item(n, t, ty) => view! { <span class="key">{n}</span><span class="title">{t}</span><span class="type">{ty}</span> }.into_any(),
                                 Choice::Command(_, l) => view! { <span class="cmd">"›"</span><span class="title">{l}</span> }.into_any(),
                             };
-                            view! { <li role="option" class:active=active aria-selected=active.to_string() on:mousemove=move |_| sel.set(i) on:click=move |_| run(c2.clone())>{body}</li> }
+                            view! { <li role="option" id=format!("palette-{i}") class:active=active aria-selected=active.to_string() on:mousemove=move |_| sel.set(i) on:click=move |_| run(c2.clone())>{body}</li> }
                         }).collect_view()}
                     </ul>
                 </div>
@@ -1083,10 +1152,17 @@ pub const KEYS: &[(&str, &str)] = &[
 #[component]
 fn Help() -> impl IntoView {
     let s = store();
+    // The dialog takes the focus, so that the keys and screen readers are in it.
+    let help_box: NodeRef<leptos::html::Div> = NodeRef::new();
+    Effect::new(move |_| {
+        if let Some(d) = help_box.get() {
+            let _ = d.focus();
+        }
+    });
     view! {
         <Show when=move || s.help.get()>
             <div class="overlay" on:click=move |_| s.help.set(false)>
-                <div class="dialog" role="dialog" aria-label="Keys" on:click=|ev| ev.stop_propagation()>
+                <div class="dialog" role="dialog" aria-modal="true" aria-label="Keys" tabindex="-1" node_ref=help_box on:click=|ev| ev.stop_propagation()>
                     <h2>"Keys"</h2>
                     <dl class="keys">{KEYS.iter().chain(crate::wysiwyg::EDITOR_KEYS).map(|(k, d)| view! { <dt><kbd>{*k}</kbd></dt><dd>{*d}</dd> }).collect_view()}</dl>
                     <p class="muted">"Marks: ✗ an error, ! a warning or gap, ● changed by an agent or on disk since you looked. Every view has its own address: copy it to share or bookmark it."</p>
@@ -1188,5 +1264,79 @@ mod tests {
         assert_eq!(in_view(6000, 6000 * ROW_H, 900).1, 6000);
         assert_eq!(in_view(10, 5000, 900), (0, 10));
         assert_eq!(in_view(0, 0, 0), (0, 0));
+    }
+
+    /// The colours of a theme in tyr.css: `--name: #rrggbb` in the block from `start`.
+    fn colours(css: &str, start: &str) -> std::collections::HashMap<String, String> {
+        let at = css.find(start).unwrap();
+        let block = &css[at..at + css[at..].find('}').unwrap()];
+        block
+            .split(['{', ';', '\n'])
+            .filter_map(|d| {
+                let (k, v) = d.trim().strip_prefix("--")?.split_once(':')?;
+                let v = v.trim();
+                (v.len() == 7 && v.starts_with('#')).then(|| (k.trim().to_string(), v.to_string()))
+            })
+            .collect()
+    }
+
+    fn contrast(a: &str, b: &str) -> f64 {
+        let lum = |h: &str| {
+            let c = |i: usize| {
+                let x = f64::from(u8::from_str_radix(&h[i..i + 2], 16).unwrap()) / 255.0;
+                if x <= 0.03928 {
+                    x / 12.92
+                } else {
+                    ((x + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * c(1) + 0.7152 * c(3) + 0.0722 * c(5)
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// <tyr-item id="0125346a-0c48-4cdd-9e68-32f6cad9e297" type="unittest">
+    /// In the light and the dark theme, text, muted text and the colours of links, errors,
+    /// warnings and success have a contrast of at least 4.5:1 against the backgrounds they
+    /// are shown on, and the edges of inputs and buttons at least 3:1.
+    /// <tyr-link type="verifies" target="302f5a0b-5b3f-476b-9fb2-e40b9172b5b5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn colours_have_contrast() {
+        let css = include_str!("../static/tyr.css");
+        // The dark theme is written twice (chosen, and as the system's): the same both times.
+        assert_eq!(
+            colours(css, ":root[data-theme=\"auto\"] {"),
+            colours(css, ":root[data-theme=\"dark\"] {")
+        );
+        for theme in [":root {", ":root[data-theme=\"dark\"] {"] {
+            let c = colours(css, theme);
+            let text = [
+                ("text", "bg"),
+                ("text", "panel"),
+                ("muted", "bg"),
+                ("muted", "panel"),
+                ("muted", "panel-2"),
+                ("accent", "panel"),
+                ("accent", "accent-soft"),
+                ("err", "panel"),
+                ("err", "err-soft"),
+                ("warn", "panel"),
+                ("warn", "warn-soft"),
+                ("ok", "panel"),
+                ("ok", "ok-soft"),
+                ("text", "mark-ins"),
+                ("text", "mark-del"),
+            ];
+            for (fg, bg) in text {
+                let r = contrast(&c[fg], &c[bg]);
+                assert!(r >= 4.5, "{theme} {fg} on {bg}: {r:.2}");
+            }
+            for bg in ["bg", "panel", "panel-2"] {
+                let r = contrast(&c["control"], &c[bg]);
+                assert!(r >= 3.0, "{theme} control on {bg}: {r:.2}");
+            }
+        }
     }
 }

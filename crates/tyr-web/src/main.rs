@@ -88,12 +88,22 @@ fn start(s: Store) {
         }
         // Connected before: a connection that comes up again may have missed changes.
         let ever = std::cell::Cell::new(false);
+        // A first connection that failed: the one that comes up later may have missed
+        // changes too.
+        let failed = std::cell::Cell::new(false);
         api::connect(
             Rc::new(move |e| s.on_event(e)),
             Rc::new(move |up| {
                 let was = s.live.get_untracked();
                 s.live.set(up);
-                if up && !was && ever.replace(true) && s.hello.with_untracked(Option::is_some) {
+                if !up {
+                    failed.set(true);
+                }
+                if up
+                    && !was
+                    && (ever.replace(true) || failed.get())
+                    && s.hello.with_untracked(Option::is_some)
+                {
                     s.reload();
                 }
             }),
