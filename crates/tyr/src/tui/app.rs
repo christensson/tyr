@@ -1790,16 +1790,38 @@ impl App {
         };
         if h.log.loading {
             let first = h.log.rows.is_empty();
+            let older = h.log.older;
             match h.log.load(&self.ws, &self.scope_paths) {
                 Ok(()) => {
                     if self.status == "reading history…" {
                         self.status.clear();
+                    }
+                    // A page that found nothing still moved the date back: say so, and
+                    // that the same key reads on.
+                    if older && h.log.added == Some(0) {
+                        let back = (h.log.read_to.as_deref())
+                            .map(|d| format!(" back to {}", &d[..d.len().min(10)]))
+                            .unwrap_or_default();
+                        self.status = if h.log.more() {
+                            format!("no older commit changed an item{back}: ↓ reads on")
+                        } else {
+                            format!(
+                                "no older commit changed an item{back}: the beginning of the history"
+                            )
+                        };
                     }
                     if first {
                         h.settle();
                     } else {
                         h.follow();
                     }
+                }
+                // An older page that cannot be read: the pages read stay.
+                Err(e) if older => {
+                    h.log.loading = false;
+                    h.log.older = false;
+                    h.log.selected = h.log.rows.len().saturating_sub(1);
+                    self.status = format!("cannot read older history: {}", e.message);
                 }
                 Err(e) => {
                     self.status = e.message;

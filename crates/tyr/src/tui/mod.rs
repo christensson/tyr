@@ -748,7 +748,7 @@ mod tests {
     /// commits with a row for uncommitted changes, the selected commit over what it
     /// changed; switching to all items, with the items each commit changed stacked in the
     /// diff and listed in the commit pane, which scrolls the diff to one and goes to it;
-    /// reading older commits past the last row; the log of the tree's scope; the log of
+    /// the log of the tree's scope; the log of
     /// all items for an external item; kept as it was when the perspective is left and
     /// entered again; the panes as drawn, the log hidden with t.
     /// <tyr-link type="verifies" target="0edd2537-b09a-4ef1-a304-ecf0f67f3f43"></tyr-link>
@@ -911,17 +911,9 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.perspective, Perspective::Browse);
 
-        // Older commits are read when moving past the last one read.
+        // All items: nothing to switch to.
         let mut v = LogView::new(Subject::Project, None);
-        v.limit = 1;
         v.load(&app.ws, &[]).unwrap();
-        assert!(v.more);
-        assert_eq!(v.rows.len(), 2);
-        v.selected = 1;
-        assert!(v.step(1) && v.loading);
-        v.load(&app.ws, &[]).unwrap();
-        assert_eq!((v.rows.len(), v.selected, v.more), (3, 2, false));
-        assert!(!v.step(1));
         assert!(!v.switch(), "no item to switch to");
 
         // The log is limited to the tree's scope.
@@ -952,6 +944,104 @@ mod tests {
             "{}",
             app.status
         );
+    }
+
+    /// <tyr-item id="5d8a2c47-93e1-4b6f-a0d5-7c1e9b3f6a28" type="unittest">
+    /// The Log reads the history a page at a time: moving past the last row adds the next
+    /// page, which that row names with how far back it read; a page that found no commit
+    /// says so and the same key reads on; the beginning of the history ends it; a rescan
+    /// keeps the pages read and the selection on its commit, a mark on uncommitted
+    /// changes that are gone goes, and a new commit reads the first page again, the
+    /// marked commit kept as the version compared with.
+    /// <tyr-link type="verifies" target="0edd2537-b09a-4ef1-a304-ecf0f67f3f43"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn log_reads_older_history_a_page_at_a_time() {
+        let Some((d, mut app)) = with_history() else {
+            return;
+        };
+        let p = d.path().to_path_buf();
+        // Second, then a commit that changed no item, then Third (the uncommitted edit).
+        std::fs::write(p.join("notes.txt"), "1\n").unwrap();
+        assert!(git(&p, &["add", "notes.txt"]));
+        assert!(git(&p, &["commit", "-qm", "Notes"]));
+        assert!(git(&p, &["commit", "-qam", "Third"]));
+        app.reload().unwrap();
+        press(&mut app, KeyCode::Char('6'));
+        view(&mut app, 'a');
+        // Pages of one commit, looking at one commit of the history each.
+        let h = app.hist.as_mut().unwrap();
+        h.log.page = (1, 1);
+        h.log.rows.clear();
+        h.log.added = None;
+        h.log.loading = true;
+        app.load();
+        assert_eq!(log_rows(&app), ["Third 1"]);
+        assert!(hist(&app).log.more());
+        let s = screen(&app, 140, 30);
+        assert!(s.contains("↓ older history (read back to 20"), "{s}");
+        // Notes changed no item: the page adds nothing, and says so.
+        press(&mut app, KeyCode::Down);
+        assert_eq!(log_rows(&app), ["Third 1"]);
+        assert!(
+            app.status
+                .contains("no older commit changed an item back to 20")
+                && app.status.contains("↓ reads on"),
+            "{}",
+            app.status
+        );
+        press(&mut app, KeyCode::Down);
+        assert_eq!(log_rows(&app), ["Third 1", "Second 1"]);
+        assert_eq!(hist(&app).log.selected, 1);
+        press(&mut app, KeyCode::Down);
+        let rows = log_rows(&app);
+        assert!(rows.len() == 3 && rows[2].starts_with("First "), "{rows:?}");
+        assert!(!hist(&app).log.more());
+        let s = screen(&app, 140, 30);
+        assert!(!s.contains("older history"), "{s}");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(hist(&app).log.selected, 2);
+        // A rescan: the pages stay, the uncommitted changes come first, First stays
+        // selected.
+        let file = p.join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(
+            &file,
+            text.replacen("once the driver presses", "when the driver presses", 1),
+        )
+        .unwrap();
+        app.reload().unwrap();
+        app.load();
+        let rows = log_rows(&app);
+        assert_eq!(rows[..3], ["uncommitted 1", "Third 1", "Second 1"]);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(hist(&app).log.selected, 3);
+        // The uncommitted changes undone: their row goes, and a mark on it with it.
+        app.hist.as_mut().unwrap().log.mark = Some(0);
+        assert!(git(
+            &p,
+            &["checkout", "-q", "--", "requirements/system/brake.md"]
+        ));
+        app.reload().unwrap();
+        app.load();
+        assert_eq!(log_rows(&app).len(), 3);
+        assert_eq!((hist(&app).log.selected, hist(&app).log.mark), (2, None));
+        // A new commit: the first page again; the marked commit, no longer read, stays
+        // the version compared with.
+        let second = hist(&app).log.rev(1).unwrap();
+        app.hist.as_mut().unwrap().log.mark = Some(1);
+        std::fs::write(
+            &file,
+            text.replacen("once the driver presses", "when the driver presses", 1),
+        )
+        .unwrap();
+        assert!(git(&p, &["commit", "-qam", "Fourth"]));
+        app.reload().unwrap();
+        app.load();
+        assert_eq!(log_rows(&app), ["Fourth 1"]);
+        assert!(hist(&app).log.more());
+        assert_eq!(hist(&app).log.mark, None);
+        assert_eq!(hist(&app).log.pinned.as_deref(), Some(second.as_str()));
     }
 
     /// <tyr-item id="e4be3c11-ca66-49b5-9ace-75576d55e635" type="unittest">

@@ -11,8 +11,13 @@ use tyr_core::vcs::Commit;
 
 use super::diff::{DiffView, Versions};
 
-/// Commits read at a time.
+/// Commits listed at a time.
 pub const PAGE: usize = 50;
+
+/// Commits of the history looked at a time: a page stops there even when it found
+/// fewer than [`PAGE`], so that a long stretch without changes is crossed a step at a
+/// time.
+pub const DEPTH: usize = 300;
 
 /// Whose history the view shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,12 +50,18 @@ pub struct LogView {
     pub rows: Vec<Row>,
     /// The selected row: the newer version compared, or the commit shown.
     pub selected: usize,
-    /// How many commits to read.
-    pub limit: usize,
-    /// Whether there may be older commits than those read.
-    pub more: bool,
+    /// Commits listed, and looked at, a page at most ([`PAGE`], [`DEPTH`]).
+    pub page: (usize, usize),
+    /// Where the history read goes on, while it does.
+    pub next: Option<String>,
+    /// The date of the oldest commit looked at.
+    pub read_to: Option<String>,
     /// The history is still to be read (see `App::load`).
     pub loading: bool,
+    /// What is to be read: the next page (`true`), else the first again.
+    pub older: bool,
+    /// How many commits the last page read added, `None` before one was.
+    pub added: Option<usize>,
     /// A row marked as the other version to compare with the selected one.
     pub mark: Option<usize>,
     /// A version to compare with that is not one of the rows (Impact's base, or
@@ -66,57 +77,117 @@ impl LogView {
             heading: String::new(),
             rows: Vec::new(),
             selected: 0,
-            limit: PAGE,
-            more: false,
+            page: (PAGE, DEPTH),
+            next: None,
+            read_to: None,
             loading: true,
+            older: false,
+            added: None,
             mark: None,
             pinned: None,
         }
     }
 
-    /// Read the history; `paths` limit the project log.
+    /// Whether the history goes on past the rows read.
+    pub fn more(&self) -> bool {
+        self.next.is_some()
+    }
+
+    /// Read the history: its next page, or its first again; `paths` limit the project
+    /// log. The pages read stay when the first one starts with the same commit (a rescan
+    /// that changed files but not the history): only the uncommitted changes are new.
     pub fn load(&mut self, ws: &Workspace, paths: &[String]) -> tyr_core::Result<()> {
-        let args = match &self.subject {
-            Subject::Item(id) => LogArgs {
-                item: Some(id.clone()),
-                limit: Some(self.limit),
-                ..LogArgs::default()
+        let older = self.older && self.next.is_some();
+        let args = LogArgs {
+            item: match &self.subject {
+                Subject::Item(id) => Some(id.clone()),
+                Subject::Project => None,
             },
-            Subject::Project => LogArgs {
-                paths: paths.to_vec(),
-                limit: Some(self.limit),
-                ..LogArgs::default()
+            paths: match &self.subject {
+                Subject::Item(_) => Vec::new(),
+                Subject::Project => paths.to_vec(),
             },
+            limit: Some(self.page.0),
+            depth: Some(history::Depth::Commits(self.page.1)),
+            next: if older { self.next.clone() } else { None },
+            ..LogArgs::default()
         };
         let r = history::log(ws, &args)?;
+        self.loading = false;
+        self.older = false;
+        let rows = r.commits.into_iter().map(|c| Row {
+            commit: Some(c.commit),
+            changed: c.changed,
+            model: !c.model.is_empty(),
+            project: c.project,
+        });
+        if older {
+            let before = self.rows.len();
+            self.rows.extend(rows);
+            self.added = Some(self.rows.len() - before);
+            self.next = r.next;
+            if r.read_to.is_some() {
+                self.read_to = r.read_to;
+            }
+            let last = self.rows.len().saturating_sub(1);
+            self.selected = self.selected.min(last);
+            return Ok(());
+        }
         self.heading = match &r.item {
             Some(it) => it.key.clone().unwrap_or_else(|| it.title.clone()),
             None if r.scope.is_empty() => "all items".to_string(),
             None => r.scope.join(" "),
         };
-        self.more = r.commits.len() >= self.limit;
-        self.rows.clear();
-        if r.uncommitted == Some(true)
+        let uncommitted = (r.uncommitted == Some(true)
             || !r.working_tree.is_empty()
-            || !r.working_tree_model.is_empty()
-        {
-            self.rows.push(Row {
-                commit: None,
-                changed: r.working_tree,
-                model: !r.working_tree_model.is_empty(),
-                project: None,
-            });
+            || !r.working_tree_model.is_empty())
+        .then_some(Row {
+            commit: None,
+            changed: r.working_tree,
+            model: !r.working_tree_model.is_empty(),
+            project: None,
+        });
+        let rows: Vec<Row> = rows.collect();
+        let ids = |rows: &[Row]| -> Vec<String> {
+            (rows.iter())
+                .filter_map(|r| r.commit.as_ref().map(|c| c.id.clone()))
+                .collect()
+        };
+        // The rows selected and marked, by their versions, to find them again.
+        let at = |i: usize| {
+            self.rows
+                .get(i)
+                .map(|r| r.commit.as_ref().map(|c| c.id.clone()))
+        };
+        let (selected, mark) = (at(self.selected), self.mark.and_then(at));
+        let (new, old) = (ids(&rows), ids(&self.rows));
+        if self.added.is_some() && old.starts_with(&new) {
+            // The same history: keep the pages; only the uncommitted changes are new.
+            if self.rows.first().is_some_and(|r| r.commit.is_none()) {
+                self.rows.remove(0);
+            }
+            if let Some(u) = uncommitted {
+                self.rows.insert(0, u);
+            }
+        } else {
+            self.rows.clear();
+            self.rows.extend(uncommitted);
+            self.rows.extend(rows);
+            self.next = r.next;
+            self.read_to = r.read_to;
+            self.added = Some(self.rows.len());
         }
-        self.rows.extend(r.commits.into_iter().map(|c| Row {
-            commit: Some(c.commit),
-            changed: c.changed,
-            model: !c.model.is_empty(),
-            project: c.project,
-        }));
-        let last = self.rows.len().saturating_sub(1);
-        self.selected = self.selected.min(last);
-        self.mark = self.mark.map(|m| m.min(last));
-        self.loading = false;
+        let row = |v: &Option<Option<String>>| v.as_ref().and_then(|v| self.row_of(v.as_deref()));
+        let (sel, marked) = (row(&selected), row(&mark));
+        self.selected = sel.unwrap_or(0);
+        // A marked commit no longer read stays the version compared with; a mark on
+        // uncommitted changes that are gone goes.
+        if marked.is_none()
+            && let Some(Some(id)) = mark
+        {
+            self.pinned = Some(id);
+        }
+        self.mark = marked;
         Ok(())
     }
 
@@ -203,11 +274,21 @@ impl LogView {
         true
     }
 
-    /// Move the selection by `by` rows. True when older commits must be read first.
+    /// Move the selection by `by` rows. True when the next page of the history must be
+    /// read first: moving down from the last row while it goes on.
     pub fn step(&mut self, by: isize) -> bool {
         let last = self.rows.len().saturating_sub(1);
-        if by > 0 && self.selected == last && self.more {
-            self.limit += PAGE;
+        // A page asked for and not read yet: down waits for it, up gives it up.
+        if self.loading && self.older {
+            if by > 0 {
+                return false;
+            }
+            self.loading = false;
+            self.older = false;
+            self.selected = last;
+        }
+        if by > 0 && self.selected == last && self.more() {
+            self.older = true;
             self.loading = true;
             self.selected += 1;
             return true;

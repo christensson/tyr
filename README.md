@@ -836,7 +836,9 @@ like items; a file with only references is in the outline with their count,
   ```
 
   The log on the left lists the commits that changed the focused item (`z a`: all items, each
-  with how many it changed). Top right, the selected commit; below it, what that commit
+  with how many it changed). It reads the history a page at a time: moving past the last
+  row, "↓ older history (read back to DATE)", reads the next page, also when the page
+  before found no commit. Top right, the selected commit; below it, what that commit
   changed. `m` marks a version (`●`): the diff then compares the marked and the
   selected versions, the older as the old one, as you move either (`↑` `↓` the selection,
   `J` `K` or `Shift+↑` `Shift+↓` the mark). `<` `>` step to an older or newer version from

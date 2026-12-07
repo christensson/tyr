@@ -1774,8 +1774,16 @@ fn draw_log_rows(f: &mut Frame, app: &App, h: &History, area: Rect) {
             ListItem::new(row(left, vec![Span::styled(right, dim)], width))
         })
         .collect();
-    if v.more {
-        rows.push(ListItem::new(Line::styled("  ↓ older commits", dim)));
+    if v.more() {
+        let text = if v.loading && v.older {
+            "  reading older history…".to_string()
+        } else {
+            match &v.read_to {
+                Some(d) => format!("  ↓ older history (read back to {})", &d[..d.len().min(10)]),
+                None => "  ↓ older history".to_string(),
+            }
+        };
+        rows.push(ListItem::new(Line::styled(text, dim)));
     }
     let l = List::new(rows)
         .highlight_style(highlight())
@@ -2737,7 +2745,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                changed below it\n",
             "  d             the focused item's uncommitted changes, else the last commit\n",
             "                that changed it, in the Log\n",
-            "  ↑ ↓  k j      in the log: the version shown; what that commit changed\n",
+            "  ↑ ↓  k j      in the log: the version shown; what that commit changed;\n",
+            "                past the last row, older history a page at a time\n",
             "  m             mark the selected version (●); the diff then compares the\n",
             "                marked and the selected ones, the older as the old version\n",
             "  J K           move the mark (also shift+↓ shift+↑)\n",
