@@ -296,6 +296,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             targets,
             readonly,
             no_mouse,
+            mcp,
+            mcp_readonly,
+            mcp_files,
+            port,
         }) => {
             let ws = open(access(readonly))?;
             // One argument that is not a path names the item to start on.
@@ -306,7 +310,36 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 (Some(t), None) => (Some(t), Vec::new()),
                 (None, id) => (id, targets),
             };
-            start_tui(ws, item.as_deref(), query.as_deref(), &paths, no_mouse)
+            if !mcp {
+                return start_tui(ws, item.as_deref(), query.as_deref(), &paths, no_mouse);
+            }
+            #[cfg(feature = "mcp-http")]
+            {
+                let root = ws.project().model.root.clone();
+                let link = crate::webui::tui_server(
+                    &root,
+                    mcp_readonly || readonly,
+                    false,
+                    mcp_files,
+                    port,
+                )?;
+                let r = start_tui_linked(
+                    ws,
+                    item.as_deref(),
+                    query.as_deref(),
+                    &paths,
+                    crate::tui::Start::Browse,
+                    no_mouse,
+                    Some(link),
+                );
+                crate::webui::tui_server_stopped(&root);
+                r
+            }
+            #[cfg(not(feature = "mcp-http"))]
+            {
+                let _ = (mcp_readonly, mcp_files, port);
+                bail!("this tyr was built without MCP over HTTP (feature 'mcp-http')")
+            }
         }
         #[cfg(feature = "tui")]
         Command::Show(ShowCli {
@@ -1013,6 +1046,7 @@ fn log_tui(
             explain,
         },
         tui_mouse(false),
+        None,
     )?;
     Ok(ExitCode::SUCCESS)
 }
@@ -1066,6 +1100,20 @@ fn start_tui_in(
     view: crate::tui::Start,
     no_mouse: bool,
 ) -> Result<ExitCode> {
+    start_tui_linked(ws, item, query, paths, view, no_mouse, None)
+}
+
+/// [`start_tui_in`], with the MCP server it runs (`tyr tui --mcp`).
+#[cfg(feature = "tui")]
+fn start_tui_linked(
+    ws: Workspace,
+    item: Option<&str>,
+    query: Option<&str>,
+    paths: &[String],
+    view: crate::tui::Start,
+    no_mouse: bool,
+    link: Option<crate::tui::Link>,
+) -> Result<ExitCode> {
     if let Some(t) = item
         && let Err(e) = ws.resolve_any(t)
     {
@@ -1078,7 +1126,7 @@ fn start_tui_in(
         .into());
     }
     query_hint(&ws, paths)?;
-    crate::tui::run(ws, item, query, paths, view, tui_mouse(no_mouse))?;
+    crate::tui::run(ws, item, query, paths, view, tui_mouse(no_mouse), link)?;
     Ok(ExitCode::SUCCESS)
 }
 

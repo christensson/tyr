@@ -20,6 +20,29 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
 use tyr_core::api::Workspace;
+use tyr_core::api::wire::NavigateRequest;
+
+/// What reaches the terminal UI from the MCP server it runs (`tyr tui --mcp`).
+#[derive(Debug, Clone)]
+#[cfg_attr(not(feature = "mcp-http"), allow(dead_code))]
+pub enum Incoming {
+    /// The project changed (an agent wrote, or a file changed on disk): read it again now.
+    Changed,
+    /// An agent asks the user to look at something.
+    Navigate(NavigateRequest),
+    /// A request was answered elsewhere.
+    Answered(String),
+}
+
+/// The terminal UI's line to the MCP server it runs.
+pub struct Link {
+    pub rx: std::sync::mpsc::Receiver<Incoming>,
+    /// The answers to navigation requests: the request's id and `go` or `dismissed`, the
+    /// words of the web UI (a request kept for later is not answered).
+    pub answers: std::sync::mpsc::Sender<(String, String)>,
+    /// Where the MCP endpoint is and its token, for `P`.
+    pub about: String,
+}
 
 /// The view the TUI opens in.
 pub enum Start {
@@ -119,9 +142,11 @@ pub fn run(
     paths: &[String],
     view: Start,
     mouse: bool,
+    link: Option<Link>,
 ) -> Result<()> {
     let mut app = App::new(ws, start)?;
     app.mouse = mouse;
+    app.mcp = link.as_ref().map(|l| l.about.clone());
     app.set_scope(paths)?;
     if let Some(q) = query {
         app.apply_filter(q).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -142,7 +167,7 @@ pub fn run(
         restore(info);
     }));
     set_mouse(app.mouse);
-    let result = event_loop(&mut terminal, &mut app);
+    let result = event_loop(&mut terminal, &mut app, link.as_ref());
     set_mouse(false);
     ratatui::restore();
     result
@@ -160,9 +185,37 @@ fn set_mouse(on: bool) {
     };
 }
 
-fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
+/// Take what the MCP server sent, and send it the answers given since. `due`: files
+/// changed that are not rescanned yet; a dialog open waits for browsing again.
+fn exchange(app: &mut App, link: Option<&Link>, due: &mut bool) {
+    let Some(link) = link else { return };
+    while let Ok(m) = link.rx.try_recv() {
+        match m {
+            Incoming::Changed => *due = true,
+            other => app.incoming(other),
+        }
+    }
+    if *due && matches!(app.mode, app::Mode::Browse) {
+        *due = false;
+        app.files_changed();
+    }
+    for a in app.answers.drain(..) {
+        let _ = link.answers.send(a);
+    }
+}
+
+fn event_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    app: &mut App,
+    link: Option<&Link>,
+) -> Result<()> {
     app.fit(terminal.size()?.width);
+    // With an MCP server, what it sends is taken often; else the files are looked at now
+    // and then.
+    let idle = std::time::Duration::from_millis(if link.is_some() { 250 } else { 2000 });
+    let mut due = false;
     loop {
+        exchange(app, link, &mut due);
         terminal.draw(|f| ui::draw(f, app))?;
         if app.pending() {
             // Read what the view waits for once the keys stop: holding ↓ in the log does
@@ -171,10 +224,12 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
                 app.load();
                 continue;
             }
-        } else if !event::poll(std::time::Duration::from_secs(2))? {
+        } else if !event::poll(idle)? {
             // Wake now and then to notice files changed on disk (an editor, a pull, an
             // agent).
-            app.files_changed();
+            if link.is_none() {
+                app.files_changed();
+            }
             continue;
         }
         let action = match event::read()? {
@@ -293,6 +348,131 @@ mod tests {
         let s = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
         let app = App::new(s, Some("SYS-BRK-1")).unwrap();
         (d, app)
+    }
+
+    fn request(id: &str, item: Option<&str>, persp: Option<&str>) -> NavigateRequest {
+        NavigateRequest {
+            request: id.into(),
+            project: "_".into(),
+            item: item.map(Into::into),
+            file: None,
+            perspective: persp.map(Into::into),
+            message: Some("I changed it".into()),
+            from: "the agent (MCP)".into(),
+        }
+    }
+
+    /// <tyr-item id="2ffa34b1-4283-4b51-aa48-fd370e486c86" type="unittest">
+    /// With `--mcp`, an agent's navigation request shows in the status line and waits
+    /// under `!`: enter goes to its item, file and perspective and answers `go`, delete
+    /// answers `dismissed`, esc keeps it; a request answered elsewhere leaves the list,
+    /// a perspective the terminal UI lacks is named, `P` shows the MCP address and `!`
+    /// without requests the address but not the token. A change the server reports
+    /// while a dialog is open is read once the dialog closes.
+    /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn agents_requests_are_answered() {
+        let (_d, mut app) = example();
+        app.handle_key(key(KeyCode::Char('!')));
+        assert!(app.status.contains("tyr tui --mcp"), "{}", app.status);
+        app.mcp = Some("MCP at http://127.0.0.1:1/mcp, token secret".into());
+        app.handle_key(key(KeyCode::Char('!')));
+        assert!(app.status.contains("127.0.0.1:1/mcp"), "{}", app.status);
+        assert!(!app.status.contains("secret"), "{}", app.status);
+        app.handle_key(key(KeyCode::Char('P')));
+        assert!(
+            app.status.contains("MCP at http://127.0.0.1:1/mcp"),
+            "{}",
+            app.status
+        );
+        app.incoming(Incoming::Navigate(request(
+            "r1",
+            Some("SW-BRK-1"),
+            Some("check"),
+        )));
+        app.incoming(Incoming::Navigate(request("r2", Some("SW-BRK-2"), None)));
+        app.incoming(Incoming::Navigate(request("r3", None, Some("model"))));
+        assert!(
+            app.status
+                .starts_with("⚑ the agent (MCP) asks you to look at model")
+        );
+        assert_eq!(app.requests.len(), 3);
+        // Answered in another window: off the list.
+        app.incoming(Incoming::Answered("r3".into()));
+        assert_eq!(app.requests.len(), 2);
+        // Esc keeps them.
+        app.handle_key(key(KeyCode::Char('!')));
+        assert!(matches!(app.mode, Mode::Requests(_)));
+        app.handle_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.requests.len(), 2);
+        // Enter goes to the first.
+        app.handle_key(key(KeyCode::Char('!')));
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.focus, Some(app.ws.resolve_any("SW-BRK-1").unwrap()));
+        assert_eq!(app.perspective, app::Perspective::Check);
+        // Delete dismisses the other.
+        app.handle_key(key(KeyCode::Char('!')));
+        app.handle_key(key(KeyCode::Delete));
+        assert!(app.requests.is_empty());
+        assert_eq!(
+            app.answers,
+            [
+                ("r1".to_string(), "go".to_string()),
+                ("r2".into(), "dismissed".into())
+            ]
+        );
+        // A perspective the terminal UI does not have is named.
+        app.incoming(Incoming::Navigate(request("r4", None, Some("model"))));
+        app.answer_request("r4", true);
+        assert!(
+            app.status.contains("no model perspective"),
+            "{}",
+            app.status
+        );
+        // A file, while an item of another file is focused: that file opens.
+        let mut r = request("r5", None, None);
+        r.file = Some("requirements/system/brake.md".into());
+        app.incoming(Incoming::Navigate(r));
+        app.answer_request("r5", true);
+        assert_eq!(app.perspective, app::Perspective::Document);
+        assert_eq!(
+            app.doc.as_ref().map(|d| d.doc.file.as_str()),
+            Some("requirements/system/brake.md")
+        );
+        // A file of another project is named, not opened as one of this project.
+        let mut r = request("r6", None, None);
+        r.project = "elsewhere".into();
+        r.file = Some("requirements/overview.md".into());
+        app.incoming(Incoming::Navigate(r));
+        app.answer_request("r6", true);
+        assert!(app.status.contains("project elsewhere"), "{}", app.status);
+
+        // A change while a dialog is open waits for it to close.
+        let (to_ui, rx) = std::sync::mpsc::channel();
+        let (answers, _from_ui) = std::sync::mpsc::channel();
+        let link = Link {
+            rx,
+            answers,
+            about: String::new(),
+        };
+        app.set_perspective(app::Perspective::Browse);
+        app.handle_key(key(KeyCode::Char('?')));
+        assert!(!matches!(app.mode, Mode::Browse));
+        let file = app.ws.project().model.root.join("requirements/overview.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&file, format!("{text}\nMore prose.\n")).unwrap();
+        to_ui.send(Incoming::Changed).unwrap();
+        let mut due = false;
+        exchange(&mut app, Some(&link), &mut due);
+        assert!(due, "kept for later");
+        app.handle_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Browse));
+        exchange(&mut app, Some(&link), &mut due);
+        assert!(!due);
+        assert!(app.status.contains("rescanned"), "{}", app.status);
     }
 
     fn copy_dir(from: &Path, to: &Path) {

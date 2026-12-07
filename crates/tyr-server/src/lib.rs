@@ -60,6 +60,9 @@ pub struct Options {
     pub allowed_hosts: Vec<String>,
     /// Serve the browser app and its API; off for `tyr mcp --port`.
     pub web: bool,
+    /// Without the browser app, still take navigation requests (`tyr navigate`) and
+    /// their answers: for `tyr tui --mcp`, which shows them itself.
+    pub navigate: bool,
 }
 
 impl Options {
@@ -73,6 +76,7 @@ impl Options {
             port: 0,
             allowed_hosts: Vec::new(),
             web: true,
+            navigate: false,
         }
     }
 }
@@ -157,6 +161,10 @@ impl Server {
                 .route("/api/v1/navigate", post(navigate))
                 .route("/api/v1/navigate/answer", post(answer_navigate))
                 .fallback(get(asset));
+        } else if opts.navigate {
+            router = router
+                .route("/api/v1/navigate", post(navigate))
+                .route("/api/v1/navigate/answer", post(answer_navigate));
         }
         if let Some((mcp, token)) = mcp {
             let token = Arc::new(token);

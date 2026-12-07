@@ -497,3 +497,17 @@ The actions menu's `m` shall move the focused item next to another item of the p
 <tyr-link type="refines" target="19551f03-399d-4247-a5e6-be23e42b53fc"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="02f90230-7a31-4594-8b0a-5e6da7cee4ac" type="sw-req" status="implemented">
+```
+
+### Serve MCP beside the terminal UI
+
+`tyr tui --mcp` (with `--mcp-readonly`, `--mcp-files` and `--port` as `tyr webui` takes them) shall serve MCP over HTTP at `/mcp` with its own token while the terminal UI runs, without the browser app. It shall write its address to the discovery file, unless a UI of another process open for the project has it (which then keeps the requests, and whose file stays when the terminal UI quits), so that `tyr navigate` and `tyr_navigate` reach it and say they asked the terminal UI; `P` shall show the MCP address and token; `!` without requests shows the address only. A write through MCP or on disk shall show at once, without the 2 s wait, or when a dialog open at the time closes. `--readonly` shall make the MCP endpoint read-only too. A navigation request shall be shown in the status line (⚑, who asks, what, the note) and kept in a list under `!`: enter goes there (the item, the file as a document, the perspective; the terminal UI has no Model view and says so), delete dismisses it, esc keeps it; each answer is sent to the other windows, and a request answered elsewhere leaves the list.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-35</tyr-field>
+<tyr-link type="refines" target="df1875e7-2c9c-4833-bf15-49a1c3ba35a0"/>
+</tyr-item>
+```

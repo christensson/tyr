@@ -287,6 +287,9 @@ pub enum Mode {
     BasePicker(Picker),
     /// The focused item's links, to open one.
     LinkPicker(Picker),
+    /// What agents asked the user to look at (`tyr tui --mcp`): enter goes there, delete
+    /// dismisses one, esc keeps them for later.
+    Requests(Picker),
     Help,
 }
 
@@ -346,6 +349,12 @@ pub struct App {
     pub split: Split,
     pub mode: Mode,
     pub status: String,
+    /// With `tyr tui --mcp`: where its MCP endpoint is, for `P`.
+    pub mcp: Option<String>,
+    /// Navigation requests from agents not answered yet, oldest first.
+    pub requests: Vec<tyr_core::api::wire::NavigateRequest>,
+    /// Answers given since the event loop last sent them: request id and answer.
+    pub answers: Vec<(String, String)>,
     pub scroll: u16,
     pub tree: Tree,
     pub pane: Pane,
@@ -565,6 +574,9 @@ impl App {
             split: Split::Horizontal,
             mode: Mode::Browse,
             status: String::new(),
+            mcp: None,
+            requests: Vec::new(),
+            answers: Vec::new(),
             scroll: 0,
             tree: Tree::new(),
             pane: Pane::Lists,
@@ -920,6 +932,28 @@ impl App {
             }
             Mode::Actions(m) => self.actions_key(m, key),
             Mode::View(m) => self.view_key(m, key),
+            Mode::Requests(mut p) => match key.code {
+                KeyCode::Esc => {
+                    self.status = format!(
+                        "{} request{} kept: ! shows them",
+                        self.requests.len(),
+                        if self.requests.len() == 1 { "" } else { "s" }
+                    );
+                    Action::None
+                }
+                KeyCode::Enter | KeyCode::Delete => {
+                    let go = key.code == KeyCode::Enter;
+                    if let Some(id) = p.current().map(|o| o.value.clone()) {
+                        self.answer_request(&id, go);
+                    }
+                    Action::None
+                }
+                _ => {
+                    picker_key(&mut p, key);
+                    self.mode = Mode::Requests(p);
+                    Action::None
+                }
+            },
             Mode::LinkPicker(mut p) => match key.code {
                 KeyCode::Esc => Action::None,
                 KeyCode::Enter => match p.current() {
@@ -1145,6 +1179,7 @@ impl App {
                 self.mode = Mode::Search(self.item_picker("Search", None, &external))
             }
             KeyCode::Char('P') => self.show_projects(),
+            KeyCode::Char('!') => self.show_requests(),
             KeyCode::Char('u') => return self.open_link(),
             KeyCode::Char('M') => {
                 self.mouse = !self.mouse;
@@ -4278,8 +4313,137 @@ impl App {
         self.status = self.projects_status();
     }
 
-    /// One line about this project and its external ones, for the status line.
+    /// One line about this project and its external ones, for the status line; with
+    /// `--mcp`, where its MCP endpoint is.
     fn projects_status(&self) -> String {
+        let line = self.projects_line();
+        match &self.mcp {
+            Some(m) => format!("{line}; {m}"),
+            None => line,
+        }
+    }
+
+    /// A message from the MCP server this UI runs (`tyr tui --mcp`).
+    pub fn incoming(&mut self, m: crate::tui::Incoming) {
+        match m {
+            crate::tui::Incoming::Navigate(r) => {
+                self.status = format!(
+                    "⚑ {} asks you to look at {}{} — ! to answer",
+                    r.from,
+                    request_target(&r),
+                    r.message
+                        .as_deref()
+                        .map(|m| format!(": {m}"))
+                        .unwrap_or_default()
+                );
+                self.requests.push(r);
+            }
+            crate::tui::Incoming::Answered(id) => self.requests.retain(|r| r.request != id),
+            crate::tui::Incoming::Changed => {
+                self.files_changed();
+            }
+        }
+    }
+
+    /// `!`: the agents' requests to answer.
+    fn show_requests(&mut self) {
+        if self.requests.is_empty() {
+            self.status = match &self.mcp {
+                // The address only: `P` shows the token.
+                Some(m) => format!(
+                    "no requests from agents; {}",
+                    m.split(", token").next().unwrap_or(m)
+                ),
+                None => "no requests: agents reach this UI with `tyr tui --mcp`".into(),
+            };
+            return;
+        }
+        let options = self
+            .requests
+            .iter()
+            .map(|r| {
+                let label = format!(
+                    "{} — {}{}",
+                    request_target(r),
+                    r.from,
+                    r.message
+                        .as_deref()
+                        .map(|m| format!(": {m}"))
+                        .unwrap_or_default()
+                );
+                Opt {
+                    search: label.clone(),
+                    label,
+                    value: r.request.clone(),
+                }
+            })
+            .collect();
+        self.mode = Mode::Requests(Picker::new(
+            "Requests from agents: enter goes there, delete dismisses, esc keeps",
+            options,
+        ));
+    }
+
+    /// Answer a request: go there (its item, file and perspective), or dismiss it.
+    pub fn answer_request(&mut self, id: &str, go: bool) {
+        let Some(k) = self.requests.iter().position(|r| r.request == id) else {
+            return;
+        };
+        let r = self.requests.remove(k);
+        self.answers.push((
+            r.request.clone(),
+            if go { "go" } else { "dismissed" }.into(),
+        ));
+        if !go {
+            self.status = format!("dismissed: {}", request_target(&r));
+            return;
+        }
+        let mut notes = Vec::new();
+        if let Some(item) = &r.item {
+            match self.ws.resolve_any(item) {
+                Ok(f) => self.set_focus_ref(f, true),
+                Err(e) => notes.push(e.message),
+            }
+        }
+        let persp = match r.perspective.as_deref() {
+            Some("browse") => Some(Perspective::Browse),
+            Some("doc") => Some(Perspective::Document),
+            Some("check") => Some(Perspective::Check),
+            Some("review") => Some(Perspective::Review),
+            Some("impact") => Some(Perspective::Impact),
+            Some("log") => Some(Perspective::Log),
+            Some(other) => {
+                notes.push(format!("the terminal UI has no {other} perspective"));
+                None
+            }
+            None => r.file.as_ref().map(|_| Perspective::Document),
+        };
+        // The perspective first: Document opens the focused item's file, which the file
+        // asked for then replaces.
+        if let Some(p) = persp {
+            let _ = self.set_perspective(p);
+        }
+        if let Some(file) = &r.file {
+            // The server names the opened project by its model's id, else `_`.
+            let home = self.ws.project().model.id.as_deref().unwrap_or("_");
+            if r.project != home && r.project != "_" {
+                notes.push(format!(
+                    "{file} is in project {}: open it with `tyr tui` there",
+                    r.project
+                ));
+            } else if !self.open_doc(0, file) {
+                notes.push(std::mem::take(&mut self.status));
+            }
+        }
+        if !notes.is_empty() {
+            self.status = notes.join("; ");
+        } else if let Some(m) = &r.message {
+            self.status = format!("{}: {m}", r.from);
+        }
+    }
+
+    /// One line about this project and its external ones.
+    fn projects_line(&self) -> String {
         let snap = self.ws.snapshot();
         if snap.externals.is_empty() {
             return match &snap.project.model.id {
@@ -5210,4 +5374,13 @@ fn input_key(value: &mut String, key: KeyEvent) {
         KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => value.push(c),
         _ => {}
     }
+}
+
+/// What a navigation request points at, for the status line and the list.
+fn request_target(r: &tyr_core::api::wire::NavigateRequest) -> String {
+    r.item
+        .clone()
+        .or_else(|| r.file.clone())
+        .or_else(|| r.perspective.clone())
+        .unwrap_or_else(|| "the project".into())
 }

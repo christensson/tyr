@@ -490,7 +490,7 @@ As a reviewer and author of requirements, many of them written or changed by AI 
 
 ### Be shown what an assistant points at
 
-As a reviewer working beside an AI assistant, I need the assistant to be able to point me at an item, a document or a view in the web UI I have open, with a short note saying why ("I changed SW-12, please check the budget"), so that I review what it changed without searching for it. I decide whether to go there, keep it for later or dismiss it: nothing in my window moves on its own.
+As a reviewer working beside an AI assistant, I need the assistant to be able to point me at an item, a document or a view in the web UI or the terminal UI I have open, with a short note saying why ("I changed SW-12, please check the budget"), so that I review what it changed without searching for it. I decide whether to go there, keep it for later or dismiss it: nothing in my window moves on its own.
 
 ```xml tyr
 <tyr-field name="key">STK-38</tyr-field>

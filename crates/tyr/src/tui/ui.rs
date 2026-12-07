@@ -97,7 +97,9 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Help => draw_help(f, app, area),
         Mode::Actions(m) => draw_actions(f, area, m),
         Mode::View(m) => draw_actions(f, area, m),
-        Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) => draw_picker(f, area, p),
+        Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) | Mode::Requests(p) => {
+            draw_picker(f, area, p)
+        }
         Mode::Search(p) => draw_picker(f, area, p),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
@@ -2462,7 +2464,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  d             what changed: the focused item in the Log; in Impact the\n",
             "                selected item, in Review the target\n",
             "  r             rescan files\n",
-            "  P             the projects in the tree, the focused item's project selected\n",
+            "  P             the projects in the tree, the focused item's project selected;\n",
+            "                with --mcp, also the MCP address and token\n",
+            "  !             what agents asked you to look at (tyr tui --mcp): enter goes\n",
+            "                there, delete dismisses, esc keeps them for later\n",
             "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
             "                while it is on, hold Shift (Option on macOS) to select text\n",
             "\n",

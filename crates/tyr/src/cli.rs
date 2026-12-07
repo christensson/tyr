@@ -484,11 +484,12 @@ pub enum Command {
     /// serves MCP over HTTP at /mcp, for an assistant working beside you.
     Webui(WebuiCli),
 
-    /// Ask the open web UI to show an item, a file or a perspective.
+    /// Ask the open web or terminal UI to show an item or a file.
     ///
     /// For an assistant (or a script) to point you at something: the web UI of this
-    /// project, started with `tyr webui`, offers it with the message, and you choose to go
-    /// there, keep it for later or dismiss it. Nothing moves without you.
+    /// project (`tyr webui`), or its terminal UI started with `tyr tui --mcp`, offers it
+    /// with the message, and you choose to go there, keep it for later or dismiss it.
+    /// Nothing moves without you.
     Navigate(NavigateCli),
 
     /// Print the guide for AI assistants working with tyr.
@@ -1016,13 +1017,27 @@ pub struct TuiCli {
     /// Start with the tree filtered by this CEL query (see `tyr list --help`).
     #[arg(short = 'q', long, value_name = "QUERY")]
     pub query: Option<String>,
-    /// Browse without changing any file.
+    /// Browse without changing any file (with --mcp, the agent only reads too).
     #[arg(long)]
     pub readonly: bool,
     /// Start without the mouse, so that the terminal selects text as usual (M turns
     /// it on; see `tui: mouse` in tyr-config.yml).
     #[arg(long)]
     pub no_mouse: bool,
+    /// Also serve MCP over HTTP at /mcp for an agent, with a token of its own: its
+    /// writes show at once, and its requests to look at something are listed under `!`.
+    /// `P` shows the address and the token.
+    #[arg(long)]
+    pub mcp: bool,
+    /// The MCP endpoint offers only the read tools, while you edit in the terminal UI.
+    #[arg(long, requires = "mcp")]
+    pub mcp_readonly: bool,
+    /// The MCP endpoint in file mode (see `tyr mcp --files`).
+    #[arg(long, requires = "mcp", conflicts_with_all = ["mcp_readonly", "readonly"])]
+    pub mcp_files: bool,
+    /// The port to serve MCP on (default: a free one).
+    #[arg(long, value_name = "N", requires = "mcp")]
+    pub port: Option<u16>,
     /// An item to start on (id, unique id prefix, or unique field value), or files and
     /// directories to limit the tree to (relative to the current directory; globs
     /// allowed). One argument that is not an existing path is taken as an item.

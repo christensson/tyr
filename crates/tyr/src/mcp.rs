@@ -525,7 +525,7 @@ fn navigate_tool() -> Tool {
     };
     Tool::new(
         NAVIGATE,
-        "Ask the user's open web UI (`tyr webui`) to show an item, a file or a perspective, with a message saying why: for pointing the user at what you changed or want reviewed. The user chooses to go there, keep it for later or dismiss it; the answer says how many windows are open.",
+        "Ask the user's open web UI (`tyr webui`) or terminal UI (`tyr tui --mcp`) to show an item, a file or a perspective, with a message saying why: for pointing the user at what you changed or want reviewed. The user chooses to go there, keep it for later or dismiss it; the answer says which UI was asked and how many windows are open.",
         Arc::new(schema),
     )
     .annotate(

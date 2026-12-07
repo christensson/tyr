@@ -82,7 +82,7 @@ pub fn navigate(
     let none = || {
         tyr_core::err!(
             NotFound,
-            "no web UI is running for this project; ask the user to start it with `tyr webui`"
+            "no web UI is running for this project; ask the user to start it with `tyr webui` (or the terminal UI with `tyr tui --mcp`)"
         )
     };
     let discovery =
@@ -109,12 +109,15 @@ pub fn navigate(
         return Err(tyr_core::Error::new(kind, message));
     }
     let windows = answer["windows"].as_u64().unwrap_or(0);
+    let tui = v["ui"] == "tui";
     let what = args["item"]
         .as_str()
         .or(args["file"].as_str())
         .or(args["perspective"].as_str())
         .unwrap_or("it");
-    let text = if windows == 0 {
+    let text = if tui {
+        format!("Asked the terminal UI to show {what}; the user decides whether to go there.")
+    } else if windows == 0 {
         format!(
             "No window of the web UI is open; the request for {what} is not shown. Ask the user to open it (`tyr webui` prints its address)."
         )
@@ -254,7 +257,7 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         }
         open_or_print(&url, a.no_open, config.webui.browser.as_deref());
         let r = server.run().await.map_err(anyhow::Error::msg);
-        let _ = std::fs::remove_file(&discovery);
+        remove_own(&discovery);
         r
     })
 }
@@ -367,4 +370,299 @@ pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
         );
         server.run().await.map_err(anyhow::Error::msg)
     })
+}
+
+/// `tyr tui --mcp`: MCP over HTTP for this project on a thread of its own while the
+/// terminal UI runs. The UI cannot print, so the address goes into the discovery file (for
+/// `tyr navigate`) and into what [`crate::tui::Link`] says; writes through MCP and on disk
+/// reach the UI at once, and so do navigation requests, which it answers.
+#[cfg(all(feature = "tui", feature = "mcp-http"))]
+pub fn tui_server(
+    dir: &Path,
+    readonly: bool,
+    write_externals: bool,
+    files: bool,
+    port: Option<u16>,
+) -> Result<crate::tui::Link> {
+    use crate::tui::Incoming;
+    use tyr_core::api::wire::Event;
+    let model = Model::discover(dir)?;
+    let root = model.root.clone();
+    let (to_ui, rx) = std::sync::mpsc::channel::<Incoming>();
+    let (answers, from_ui) = std::sync::mpsc::channel::<(String, String)>();
+    let (ready, started) = std::sync::mpsc::channel::<Result<String>>();
+    std::thread::spawn(move || {
+        let rt = match tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(rt) => rt,
+            Err(e) => {
+                let _ = ready.send(Err(anyhow::anyhow!("cannot start the async runtime: {e}")));
+                return;
+            }
+        };
+        rt.block_on(async move {
+            let bound = async {
+                let mut opts = tyr_server::Options::new(root.clone());
+                opts.readonly = readonly;
+                opts.write_externals = write_externals;
+                opts.locations = crate::config::locations();
+                opts.web = false;
+                opts.navigate = true;
+                opts.port = port.unwrap_or(0);
+                let (router, token) =
+                    mcp_mount_with(&root, readonly, write_externals, files, None)?;
+                let server = tyr_server::Server::bind(opts, Some((router, token.clone())))
+                    .await
+                    .map_err(anyhow::Error::msg)?;
+                if let Some(n) = NOTIFY.get() {
+                    let _ = n.set(server.notifier());
+                }
+                let port = server.addr.port();
+                let discovery = runtime_file(&root, "webui", "json")?;
+                // A web UI already open keeps the requests (`tyr navigate`).
+                let taken = other_ui(&discovery);
+                if !taken {
+                    write_private(
+                        &discovery,
+                        &serde_json::json!({
+                            "port": port,
+                            "token": server.auth.token,
+                            "pid": std::process::id(),
+                            "root": root,
+                            "ui": "tui",
+                        })
+                        .to_string(),
+                    )?;
+                }
+                let about = format!(
+                    "MCP{} at http://127.0.0.1:{port}/mcp, token {token}{}",
+                    if readonly { " (read-only)" } else { "" },
+                    if taken {
+                        "; `tyr navigate` goes to the web UI open for this project"
+                    } else {
+                        ""
+                    }
+                );
+                anyhow::Ok((server, about))
+            };
+            let (server, about) = match bound.await {
+                Ok(b) => b,
+                Err(e) => {
+                    let _ = ready.send(Err(e));
+                    return;
+                }
+            };
+            let _ = ready.send(Ok(about));
+            // Changes and navigation requests to the UI; its answers to the windows' list.
+            let mut events = server.hub.events.subscribe();
+            let hub = server.hub.clone();
+            tokio::spawn(async move {
+                loop {
+                    let incoming = match events.recv().await {
+                        Ok(Event::Changed { .. } | Event::Hello(_)) => Incoming::Changed,
+                        Ok(Event::Navigate(r)) => Incoming::Navigate(r),
+                        Ok(Event::Answered { request, .. }) => Incoming::Answered(request),
+                        Ok(Event::Vcs { .. }) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            Incoming::Changed
+                        }
+                        Err(_) => return,
+                    };
+                    if to_ui.send(incoming).is_err() {
+                        return;
+                    }
+                }
+            });
+            tokio::task::spawn_blocking(move || {
+                while let Ok((request, answer)) = from_ui.recv() {
+                    let _ = hub.events.send(Event::Answered { request, answer });
+                }
+            });
+            let _ = server.run().await;
+        });
+    });
+    let about = started
+        .recv()
+        .map_err(|_| anyhow::anyhow!("the MCP server stopped before it started"))??;
+    Ok(crate::tui::Link { rx, answers, about })
+}
+
+/// Remove the discovery file the terminal UI wrote, unless another UI took it over since.
+#[cfg(all(feature = "tui", feature = "mcp-http"))]
+pub fn tui_server_stopped(dir: &Path) {
+    let Ok(model) = Model::discover(dir) else {
+        return;
+    };
+    if let Ok(f) = runtime_file(&model.root, "webui", "json") {
+        remove_own(&f);
+    }
+}
+
+/// The discovery file names a UI of another process that still answers.
+#[cfg(all(feature = "tui", feature = "mcp-http"))]
+fn other_ui(discovery: &Path) -> bool {
+    let Ok(t) = std::fs::read_to_string(discovery) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else {
+        return false;
+    };
+    v["pid"].as_u64() != Some(u64::from(std::process::id()))
+        && v["port"].as_u64().is_some_and(|p| {
+            std::net::TcpStream::connect_timeout(
+                &std::net::SocketAddr::from(([127, 0, 0, 1], p as u16)),
+                std::time::Duration::from_millis(300),
+            )
+            .is_ok()
+        })
+}
+
+/// Remove the discovery file if this process wrote it: another UI may have taken it over.
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
+fn remove_own(discovery: &Path) {
+    if let Ok(t) = std::fs::read_to_string(discovery)
+        && let Ok(v) = serde_json::from_str::<serde_json::Value>(&t)
+        && v["pid"].as_u64() == Some(u64::from(std::process::id()))
+    {
+        let _ = std::fs::remove_file(discovery);
+    }
+}
+
+#[cfg(all(test, feature = "tui", feature = "mcp-http", feature = "webui"))]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let t = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy_dir(&e.path(), &t);
+            } else {
+                std::fs::copy(e.path(), t).unwrap();
+            }
+        }
+    }
+
+    fn post(port: u16, path: &str, token: &str, body: &str) -> (u16, String) {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let req = format!(
+            concat!(
+                "POST {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n",
+                "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+                "Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n\r\n{}"
+            ),
+            path,
+            port,
+            token,
+            body.len(),
+            body
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        (out[9..12].parse().unwrap(), out)
+    }
+
+    /// <tyr-item id="a902b4c0-2f9a-4530-9600-d4541bcb5d81" type="unittest">
+    /// `tyr tui --mcp` serves MCP with its own token beside the terminal UI, registers
+    /// itself so that `tyr navigate` reaches it and says it asked the terminal UI, passes
+    /// the request on to the UI, and tells the UI at once of a change on disk. A UI of
+    /// another process still open keeps the requests, and its file is left in place.
+    /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn terminal_ui_serves_mcp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("brake");
+        copy_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake"),
+            &dir,
+        );
+        let model = dir.join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        std::fs::write(&model, text.replace("\nvcs: git\n", "\n")).unwrap();
+        let link = tui_server(&dir, false, false, false, None).unwrap();
+        assert!(
+            link.about.starts_with("MCP at http://127.0.0.1:"),
+            "{}",
+            link.about
+        );
+        let token = link.about.rsplit("token ").next().unwrap().to_string();
+        let port: u16 = link.about["MCP at http://127.0.0.1:".len()..]
+            .split('/')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        // The MCP endpoint answers with its token, and only with it.
+        let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
+        assert_eq!(post(port, "/mcp", &token, init).0, 200);
+        assert_eq!(post(port, "/mcp", "wrong", init).0, 401);
+        // No browser app is served, and the MCP token opens nothing else.
+        assert_ne!(post(port, "/api/v1/codes", &token, "").0, 200);
+        // `tyr navigate` finds it.
+        let (_, text) = navigate(
+            &dir,
+            serde_json::json!({"item": "SW-BRK-1", "message": "look"}),
+            "the command line",
+        )
+        .unwrap();
+        assert!(
+            text.starts_with("Asked the terminal UI to show SW-BRK-1"),
+            "{text}"
+        );
+        let wait = std::time::Duration::from_secs(10);
+        let r = loop {
+            match link.rx.recv_timeout(wait).unwrap() {
+                crate::tui::Incoming::Navigate(r) => break r,
+                _ => continue,
+            }
+        };
+        assert_eq!(
+            (r.item.as_deref(), r.message.as_deref()),
+            (Some("SW-BRK-1"), Some("look"))
+        );
+        // An answer goes to the others; a change on disk reaches the UI.
+        link.answers.send((r.request.clone(), "go".into())).unwrap();
+        let f = dir.join("requirements/software/brake-sw.md");
+        let t = std::fs::read_to_string(&f).unwrap();
+        std::fs::write(&f, t.replacen("brake light", "brake lamp", 1)).unwrap();
+        let mut seen = (false, false);
+        let until = std::time::Instant::now() + wait;
+        while !(seen.0 && seen.1) && std::time::Instant::now() < until {
+            match link.rx.recv_timeout(wait) {
+                Ok(crate::tui::Incoming::Answered(id)) if id == r.request => seen.0 = true,
+                Ok(crate::tui::Incoming::Changed) => seen.1 = true,
+                _ => {}
+            }
+        }
+        assert_eq!(seen, (true, true));
+        let discovery =
+            runtime_file(&Model::discover(&dir).unwrap().root, "webui", "json").unwrap();
+        // Another process's UI that answers keeps the requests.
+        let other = format!(r#"{{"port":{port},"token":"t","pid":1}}"#);
+        std::fs::write(&discovery, &other).unwrap();
+        let second = tui_server(&dir, true, false, false, None).unwrap();
+        assert!(
+            second.about.starts_with("MCP (read-only) at")
+                && second
+                    .about
+                    .ends_with("goes to the web UI open for this project"),
+            "{}",
+            second.about
+        );
+        tui_server_stopped(&dir);
+        assert_eq!(std::fs::read_to_string(&discovery).unwrap(), other);
+        // Its own file is removed when the terminal UI quits.
+        std::fs::remove_file(&discovery).unwrap();
+        let _third = tui_server(&dir, false, false, false, None).unwrap();
+        assert!(discovery.exists());
+        tui_server_stopped(&dir);
+        assert!(!discovery.exists());
+    }
 }

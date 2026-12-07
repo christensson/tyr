@@ -263,7 +263,8 @@ ones, and `resolve_own` refuses those for commands that change items.
 The CLI rescans per command and the MCP server (stdio) per call: a fresh `Workspace`, no
 state kept. The TUI is long-running: after 2 s without a key it compares file times from
 `scan::disk_state`, which shares its walk with `Project::scan`, and rescans fully when any
-file it reads changed. The web UI and MCP over HTTP run in one server, `tyr-server`
+file it reads changed. With `--mcp` it runs `tyr-server` (MCP only, no web app) on a thread
+and rescans on its `changed` events instead, once it is back in browsing. The web UI and MCP over HTTP run in one server, `tyr-server`
 ([ADR 0020](adr/0020-web-ui.md)):
 
 - **Hub.** One `Workspace` per served project (the opened one and each external). Each

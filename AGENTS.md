@@ -15,7 +15,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   same words, rows as `tyr list`/`tyr show`, writes through the core. Skill `tyr-ux`.
 - Typed errors with a kind; hints give the exact `tyr …` command in backticks (0002).
 - Sync core with snapshots (0005). MCP keeps no state: a fresh `Workspace` per call. The
-  TUI polls file times after 2 s idle (`scan::disk_state`), no watcher.
+  TUI polls file times after 2 s idle (`scan::disk_state`), no watcher;
+  `tyr tui --mcp` takes the server's events instead.
 - Version control is optional (`vcs: git|none`); only through `tyr_core::vcs` (0007).
 - Features are opt-in per project and absent when off, e.g. `review: true` (0006).
 - Few, widely used dependencies: own Markdown renderer, the `git` program, no git library.
