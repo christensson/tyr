@@ -336,18 +336,26 @@ struct CodeQuery {
 }
 
 /// `/auth?code=…`: a one-time code for a session cookie, then on to the page.
-async fn auth_code(State(app): State<App>, Query(q): Query<CodeQuery>) -> Response {
-    let Some(session) = app.auth.redeem(&q.code) else {
-        return plain(
-            StatusCode::UNAUTHORIZED,
-            "this login address was used already or is unknown: run `tyr webui` again for a new one",
-        );
-    };
+async fn auth_code(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(q): Query<CodeQuery>,
+) -> Response {
     // Only a path of this server: never send the browser elsewhere.
     let next = q
         .next
         .filter(|n| n.starts_with('/') && !n.starts_with("//"))
         .unwrap_or_else(|| "/".into());
+    let Some(session) = app.auth.redeem(&q.code) else {
+        // The address opened again in a browser already logged in: on to the page.
+        if app.auth.by_cookie(&headers).is_some() {
+            return Redirect::to(&next).into_response();
+        }
+        return plain(
+            StatusCode::UNAUTHORIZED,
+            "this login address was used already or is unknown: run `tyr webui` again for a new one",
+        );
+    };
     let mut r = Redirect::to(&next).into_response();
     let cookie = format!(
         "{}={session}; HttpOnly; SameSite=Strict; Path=/",

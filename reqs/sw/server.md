@@ -23,7 +23,7 @@ The server shall run any registry operation at `POST /api/v1/projects/{project}/
 
 ### Local security
 
-The server shall listen on loopback unless told another address together with the host names clients use, refuse a request whose `Host` is not one of them, let a browser in only with a one-time code exchanged for an HttpOnly, SameSite=Strict session cookie named per port, accept API clients with a bearer token, and refuse a browser's write, or a WebSocket, whose `Origin` is not the server's own (or that has neither `Origin` nor `Sec-Fetch-Site: same-origin`), and an operation sent without a JSON content type.
+The server shall listen on loopback unless told another address together with the host names clients use, refuse a request whose `Host` is not one of them, let a browser in only with a one-time code exchanged for an HttpOnly, SameSite=Strict session cookie named per port (a used code opened in a browser that already has a session goes on to the page, without a new cookie), accept API clients with a bearer token, and refuse a browser's write, or a WebSocket, whose `Origin` is not the server's own (or that has neither `Origin` nor `Sec-Fetch-Site: same-origin`), and an operation sent without a JSON content type.
 
 ```xml tyr
 <tyr-field name="key">SW-SRV-2</tyr-field>
