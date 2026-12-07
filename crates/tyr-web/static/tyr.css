@@ -75,6 +75,7 @@ kbd { font: 500 var(--t-xs)/1.6 var(--mono); border: 1px solid var(--border); bo
 .muted { color: var(--muted); }
 .pad { padding: var(--s4) var(--s5); }
 .hidden { display: none !important; }
+.invisible { visibility: hidden; }
 .error-text { color: var(--err); }
 .ok { color: var(--ok); }
 .err { color: var(--err); }
@@ -161,11 +162,11 @@ label.check input { margin: 0; accent-color: var(--accent); }
 .feed-btn.offline .i { color: var(--muted); }
 .badge { background: var(--accent); color: var(--on-accent); border-radius: 9px; font: 600 var(--t-xs)/18px var(--sans); min-width: 18px; padding: 0 5px; text-align: center; }
 
-.body { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) minmax(300px, 360px); min-height: 0; }
+.body { display: grid; grid-template-columns: var(--nav-w, 280px) minmax(0, 1fr) var(--insp-w, 340px); min-height: 0; position: relative; }
 .nav, .inspector { background: var(--panel); min-height: 0; overflow: auto; }
 .nav { border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
 .inspector { border-left: 1px solid var(--border); }
-.main { min-width: 0; min-height: 0; overflow: auto; }
+.main { min-width: 0; min-height: 0; overflow: auto; container-type: inline-size; }
 
 /* Empty states */
 .empty { display: grid; justify-items: center; text-align: center; gap: 2px; padding: 48px var(--s5); color: var(--muted); }
@@ -327,21 +328,38 @@ button.stat:hover { border-color: var(--accent); background: var(--panel); }
 /* A long path is cut at its start: the file name stays. */
 .doc-bar .path { font: var(--t-sm) var(--mono); flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .doc-bar .path bdi { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; color: var(--text); }
-.doc-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); }
+.doc-grid { display: grid; grid-template-columns: var(--outline-w, 200px) minmax(0, 1fr); position: relative; }
+
+/* Pane edges to drag (panes.rs): a hit area from the pane's border away from the
+   scrollbar beside it, its line drawn in the accent on hover and while dragging. */
+.splitter { position: absolute; top: 0; bottom: 0; width: 8px; margin-left: -1px; z-index: 3; cursor: col-resize; touch-action: none; }
+.splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: transparent; transition: background-color .12s; }
+.splitter:hover::after, .splitter.dragging::after, .splitter:focus-visible::after { background: var(--accent); width: 2px; }
+.splitter:focus-visible { outline: none; }
+.nav-split { left: var(--nav-w, 280px); }
+.insp-split { left: calc(100% - var(--insp-w, 340px)); }
+.outline-split { left: var(--outline-w, 200px); }
+.outline-split::after { background: var(--border); }
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing * { cursor: col-resize !important; }
 .outline { position: sticky; top: 44px; align-self: start; padding: var(--s4) var(--s2) var(--s4) var(--s5); display: grid; gap: 2px; font-size: var(--t-sm); max-height: calc(100vh - 100px); overflow: auto; }
 .outline a { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 6px; border-radius: var(--r-sm); }
 .outline a:hover { color: var(--text); background: var(--hover); text-decoration: none; }
 .outline .o2 { padding-left: 16px; }
 .outline .o3 { padding-left: 26px; }
-.doc { padding: var(--s2) 32px 64px var(--s2); max-width: 980px; }
+.doc { padding: var(--s2) 32px 64px var(--s2); max-width: 1040px; display: grid; grid-template-columns: fit-content(min(240px, 30%)) minmax(0, 1fr); column-gap: var(--s4); align-content: start; }
 .doc .md { font: 16px/1.6 var(--serif); }
-.prose { padding-left: 140px; }
-.doc-item { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: var(--s4); padding: var(--s2) var(--s2) var(--s2) 0; margin: 2px 0; border-radius: var(--r); scroll-margin-top: 60px; cursor: pointer; transition: background-color .12s; }
+/* The margin column is as wide as the document's widest key or status (at most 240px
+   or 30% of the document),
+   the same for every item: the items share the document's columns (subgrid). */
+.prose { grid-column: 2; }
+.doc-item { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding: var(--s2) var(--s2) var(--s2) var(--s3); margin: 2px 0; border-radius: var(--r); scroll-margin-top: 60px; cursor: pointer; transition: background-color .12s; }
 .doc-item:hover { background: var(--hover); }
 .doc-item.focused { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
 .doc-item.listed { opacity: .8; }
 .doc-item.obsolete { opacity: .6; }
-.margin { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 3px; }
+.margin { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 3px; min-width: 0; max-width: 240px; }
+.margin > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .margin .key { font-size: var(--t-sm); font-weight: 600; color: var(--accent); }
 .doc-item-title { font: 600 18px/1.35 var(--serif); display: flex; gap: var(--s2); align-items: baseline; }
 .doc-item-title .type { font-family: var(--mono); font-weight: 400; }
@@ -402,6 +420,7 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .results .key { font-size: var(--t-sm); color: var(--accent); flex: none; }
 .results .title { flex: 1; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .results .cmd { color: var(--muted); display: inline-grid; }
+.results .dir { color: var(--muted); }
 .dialog { padding: var(--s5) var(--s6); max-height: 80vh; overflow: auto; }
 .dialog:focus { outline: none; }
 .dialog h3 { margin-top: var(--s4); }
@@ -445,7 +464,8 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .search { min-width: 0; }
 }
 @media (max-width: 1100px) {
-  .body { grid-template-columns: minmax(220px, 260px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .body { grid-template-columns: var(--nav-w, 260px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .insp-split { display: none; }
   .inspector { grid-column: 2; border-left: 0; border-top: 1px solid var(--border); max-height: 40vh; }
   .nav { grid-row: 1 / span 2; }
   .tab-label, .search kbd { display: none; }
@@ -460,10 +480,10 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .nav { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--border); }
   .inspector { max-height: none; }
   .doc-grid, .split { grid-template-columns: 1fr; }
-  .outline { display: none; }
-  .prose { padding-left: 0; }
-  .prose.editable .edit-prose { left: auto; right: 0; background: var(--panel); }
-  .doc-item { grid-template-columns: 1fr; }
+  .outline, .splitter { display: none; }
+  .doc { grid-template-columns: minmax(0, 1fr); }
+  .prose, .doc-item { grid-column: 1; }
+  .doc-item { grid-template-columns: minmax(0, 1fr); }
   .margin { flex-direction: row; justify-content: flex-start; }
 }
 
@@ -493,10 +513,15 @@ textarea.plain { width: 100%; min-height: 320px; font: 13px/1.55 var(--mono); pa
 .preview { margin: -4px 0 0; }
 .cmd code { font: var(--t-sm) var(--mono); color: var(--muted); word-break: break-all; }
 .prose.editable { position: relative; }
-.prose.editable .edit-prose { position: absolute; left: 60px; top: 6px; opacity: 0; }
+.prose.editable .edit-prose { position: absolute; right: 0; top: 6px; opacity: 0; background: var(--panel); }
 .prose.editable:hover .edit-prose, .prose.editable .edit-prose:focus-visible { opacity: 1; }
 .prose-edit textarea { width: 100%; font: 13px/1.55 var(--mono); padding: var(--s2) 10px; resize: vertical; }
-@media (hover: none) { .prose.editable .edit-prose { opacity: 1; } }
+@media (hover: none) { .prose.editable .edit-prose, .margin .edit-item { opacity: 1; } }
+/* An item's text edited in place in the document; its Edit shows on hover and focus. */
+.margin .edit-item { opacity: 0; margin-top: 2px; }
+.doc-item:hover .edit-item, .doc-item.focused .edit-item, .margin .edit-item:focus-visible { opacity: 1; }
+.doc-item-body.editing { cursor: auto; min-width: 0; }
+.doc-item-body.editing .text-editor { margin-top: 0; }
 .prose-edit pre.theirs { white-space: pre-wrap; font: var(--t-sm)/1.5 var(--mono); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); padding: 6px var(--s2); margin: 6px 0; max-height: 200px; overflow: auto; }
 
 /* The rich editor */
@@ -546,3 +571,9 @@ pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .skip { position: absolute; left: var(--s2); top: -40px; z-index: 50; background: var(--panel); border: 1px solid var(--control); border-radius: var(--r); padding: 4px 10px; }
 .skip:focus { top: var(--s2); }
 main.main:focus { outline: none; }
+
+/* A narrow perspective (wide panes beside it) gives the document all its width. */
+@container (max-width: 600px) {
+  .doc-grid { grid-template-columns: minmax(0, 1fr); }
+  .outline, .outline-split { display: none; }
+}

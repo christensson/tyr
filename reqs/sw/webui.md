@@ -22,7 +22,7 @@ The browser front end (`tyr webui`, `crates/tyr-web`, ADR 0020).
 
 ### Read the project in the browser
 
-The web UI shall show the served project as the TUI does, from the same operations: a navigator with the tree by trace or by files, a filter that takes text or a query as in `tyr list`, and the marks ✗ (an error) and ! (a warning); an inspector with what `tyr show` gives (fields, ← Upstream and Downstream → with (suspect) and (unreviewed), references); and the perspectives Browse, Document, Check (with Coverage), Review, Impact and Log, the last three with the word diff of the change, Review only with a `review: true` link type and Impact and Log only with `vcs:`, saying why when absent. Every view shall have its own address, so that the browser's back and forward and bookmarks work; Ctrl+K or / shall search all items and commands, and 1–7, ↑ ↓, y, Y, f, a, r and ? work as in the TUI. A project of thousands of items shall stay responsive: the tree shall build only the rows in view, so that a change on disk shows within a second for 6000 items.
+The web UI shall show the served project as the TUI does, from the same operations: a navigator with the tree by trace or by files, a filter that takes text or a query as in `tyr list`, and the marks ✗ (an error) and ! (a warning); an inspector with what `tyr show` gives (fields, ← Upstream and Downstream → with (suspect) and (unreviewed), references); and the perspectives Browse, Document, Check (with Coverage), Review, Impact and Log, the last three with the word diff of the change, Review only with a `review: true` link type and Impact and Log only with `vcs:`, saying why when absent. Every view shall have its own address, so that the browser's back and forward and bookmarks work; Ctrl+K or / shall search all items, the documents by their path, and the commands, and 1–7, ↑ ↓, y, Y, f, a, r and ? work as in the TUI. A project of thousands of items shall stay responsive: the tree shall build only the rows in view, so that a change on disk shows within a second for 6000 items.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-2</tyr-field>
@@ -64,7 +64,7 @@ The web UI shall render items and documents from Markdown (headings, paragraphs,
 
 ### Edit items in the browser
 
-Unless served read-only, the web UI shall edit items through the operations the CLI has: the fields and the title with a widget per field from the model (`set`), the text as written in the file (`set --text`, Ctrl+Enter saves), links of the types the model allows from the item's type with the target by key (`link`, `unlink`), a new item after the item or downstream of it, linked (`create`), marking it obsolete or bringing it back (`obsolete`), deleting it after a confirmation (`delete`), marking a suspect link reviewed (`review`, R) and `check --fix`. Each write shall be followed by a notice naming the item and what the check now finds about it (`findings`).
+Unless served read-only, the web UI shall edit items through the operations the CLI has: the fields and the title with a widget per field from the model (`set`), the text as written in the file (`set --text`, Ctrl+Enter saves), in Browse and in place in the Document perspective, links of the types the model allows from the item's type with the target by key (`link`, `unlink`), a new item after the item or downstream of it, linked (`create`), marking it obsolete or bringing it back (`obsolete`), deleting it after a confirmation (`delete`), marking a suspect link reviewed (`review`, R) and `check --fix`. Each write shall be followed by a notice naming the item and what the check now finds about it (`findings`).
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-5</tyr-field>
@@ -177,10 +177,24 @@ Every control of the web UI shall have an accessible name, and the keys of the h
 
 ### Look and work as one consistent app
 
-The web UI shall use one icon set (Lucide, shipped with tyr) beside or instead of text, every icon-only control named by an aria-label and a tooltip, and the fonts of its design (IBM Plex Sans and Mono, Source Serif 4) served by tyr itself. A row or card that stands for an item (in the tree, the document, the inspector's links, the check, coverage, impact and the activity) shall select it when clicked anywhere, except on its own controls and after selecting text; a file row opens its document. Rows meant as one line shall stay one line and cut long text with an ellipsis, the full text in a tooltip. A web link field shall show as its title, opening its address. Removing a link shall ask first.
+The web UI shall use one icon set (Lucide, shipped with tyr) beside or instead of text, every icon-only control named by an aria-label and a tooltip, and the fonts of its design (IBM Plex Sans and Mono, Source Serif 4) served by tyr itself. A row or card that stands for an item (in the tree, the document, the inspector's links, the check, coverage, impact and the activity) shall select it when clicked anywhere, except on its own controls and after selecting text; a file row opens its document. Rows meant as one line shall stay one line and cut long text with an ellipsis, the full text in a tooltip. A web link field shall show as its title, opening its address. Removing a link shall ask first. In the Document perspective the margin shall be as wide as the document's widest key or status (within a limit, cutting longer ones), the same for every item, so that nothing in it overlaps the item.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-13</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="11e7a6f3-13a7-4b65-bba1-164bbacd179c" type="sw-req" status="implemented">
+```
+
+### Resize the panes
+
+The web UI shall let the user set the width of the tree, the item pane and the Document perspective's outline by dragging the pane's edge, or with ← and → on it (a separator with its value, as screen readers know it), a double-click or Home giving the default width back. Each width shall stay within its bounds and leave the perspective room, and shall be kept for the next visit in that browser.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-14</tyr-field>
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```

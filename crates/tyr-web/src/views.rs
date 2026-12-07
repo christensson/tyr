@@ -10,6 +10,7 @@ use tyr_core::api::wire::ServedProject;
 
 use crate::api;
 use crate::icons::{Icon, icon};
+use crate::panes::{Pane, Splitter};
 use crate::shell::{empty_state, follow_refs, item_chip, markdown, marks, selecting};
 use crate::state::{Persp, Row, store};
 
@@ -231,6 +232,7 @@ fn document() -> AnyView {
         editing: RwSignal::new(None),
         referring: RwSignal::new(false),
         draft: RwSignal::new(String::new()),
+        item: RwSignal::new(None),
     };
     // While the user edits prose or builds a reference, the document is not read again:
     // a redraw would take the editor away. Changes made meanwhile show when they finish;
@@ -239,15 +241,18 @@ fn document() -> AnyView {
         Some(p) if ed.busy() => *p,
         _ => s.rev.get(),
     });
+    // The document shown: another item focused in it reads nothing again and keeps an
+    // editor open.
+    let place = Memo::new(move |_| s.route.with(|r| (r.project.clone(), r.file.clone())));
     // Another document, or another project: nothing stays open.
     Effect::new(move |_| {
-        s.route.with(|r| (r.project.clone(), r.file.clone()));
+        place.track();
         ed.editing.set(None);
+        ed.item.set(None);
         ed.referring.set(false);
     });
     let doc = LocalResource::new(move || {
-        let p = s.route.with(|r| r.project.clone());
-        let file = s.route.with(|r| r.file.clone());
+        let (p, file) = place.get();
         let _ = shown_rev.get();
         async move {
             match file {
@@ -300,11 +305,15 @@ struct DocEdit {
     referring: RwSignal<bool>,
     /// What is typed in the prose editor.
     draft: RwSignal<String>,
+    /// The item whose text is being edited in place, by id.
+    item: RwSignal<Option<String>>,
 }
 
 impl DocEdit {
     fn busy(&self) -> bool {
-        self.editing.with(Option::is_some) || self.referring.get()
+        self.editing.with(Option::is_some)
+            || self.referring.get()
+            || self.item.with(Option::is_some)
     }
 }
 
@@ -341,6 +350,7 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
         editing,
         referring,
         draft,
+        item: _,
     } = ed;
     let file2 = file.clone();
     view! {
@@ -357,12 +367,13 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                 })}
             </div>
             {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write at the end of {f}"), None, crate::build::Kind::Reference, move || referring.set(false))}</div> } })}
-            <div class="doc-grid">
-                <nav class="outline" aria-label="Outline">
+            <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
+                <nav class="outline" id="outline" aria-label="Outline">
                     {outline.into_iter().map(|(h, t, line)| view! {
                         <a href=format!("#l{line}") class=format!("o{h}") title=t.clone()>{t.clone()}</a>
                     }).collect_view()}
                 </nav>
+                <Splitter pane=Pane::Outline/>
                 <div class="doc" on:click=follow_refs>
                     {parts.into_iter().map(|p| {
                         let line = p["line"].as_u64().unwrap_or(0);
@@ -398,6 +409,45 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                         let status = row.as_ref().and_then(|r| r.fields.get("status")).and_then(Value::as_str).map(str::to_string);
                         let id2 = id.clone();
                         let n2 = name.clone();
+                        let (id3, id4, id5) = (id.clone(), id.clone(), id.clone());
+                        let item_edit = ed.item;
+                        // Whether this item is the one edited: only its own body is built
+                        // again when an editor opens or closes.
+                        let this = Memo::new(move |_| item_edit.with(|e| e.as_deref() == Some(id5.as_str())));
+                        // The text is edited in place, as in Browse (`text_editor`); the
+                        // fields and links beside it, in the inspector. An item listed here
+                        // (also written elsewhere) is edited where it is written.
+                        let writable = crate::edit::writable() && row.is_some() && !listed;
+                        let edit_button = writable.then(|| {
+                            let (n3, id6) = (name.clone(), id.clone());
+                            let focused = move || focus().as_deref() == Some(id6.as_str());
+                            view! {
+                                <button class="sm ghost edit-item" id=move || (focused() && !this.get()).then_some("edit-text")
+                                    class:invisible=move || this.get()
+                                    title="Edit the item's text as written (e)"
+                                    on:click=move |ev| { ev.stop_propagation(); crate::shell::focus_in_place(&n3); item_edit.set(Some(id3.clone())); }>
+                                    {icon(Icon::Pencil)}"Edit"
+                                </button>
+                            }
+                        });
+                        let body = move || {
+                            if this.get()
+                                && let Some(r) = s.index.with_untracked(|i| i.find(&id4).cloned())
+                            {
+                                return view! {
+                                    <div class="doc-item-body editing">
+                                        {crate::edit::text_editor(&r, move || item_edit.set(None))}
+                                    </div>
+                                }.into_any();
+                            }
+                            let (ty, title, html) = (ty.clone(), title.clone(), html.clone());
+                            view! {
+                                <div class="doc-item-body">
+                                    <div class="doc-item-title"><span class="type">{ty}</span>" "{title}</div>
+                                    <div class="md" inner_html=html></div>
+                                </div>
+                            }.into_any()
+                        };
                         // Anywhere on the item selects it; references in its text follow
                         // their target instead (`follow_refs` above).
                         view! {
@@ -405,18 +455,16 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                                 class:obsolete=it["obsolete"].as_bool().unwrap_or(false)
                                 on:click=move |ev| {
                                     let on_link = ev.target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok())
-                                        .is_some_and(|e| e.closest("a, button, [data-item]").ok().flatten().is_some());
+                                        .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                                     if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
                                 }>
                                 <div class="margin">
-                                    <span class="key">{name.clone()}</span>
-                                    {status.map(|st| { let c = format!("status s-{st}"); view! { <span class=c>{st}</span> } })}
+                                    <span class="key" title=name.clone()>{name.clone()}</span>
+                                    {status.map(|st| { let c = format!("status s-{st}"); let t = st.clone(); view! { <span class=c title=t>{st}</span> } })}
                                     {(!id.is_empty()).then(|| marks(&id))}
+                                    {edit_button}
                                 </div>
-                                <div class="doc-item-body">
-                                    <div class="doc-item-title"><span class="type">{ty}</span>" "{title}</div>
-                                    <div class="md" inner_html=html></div>
-                                </div>
+                                {body}
                             </div>
                         }.into_any()
                     }).collect_view()}

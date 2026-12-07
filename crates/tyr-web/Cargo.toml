@@ -19,7 +19,7 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "Location", "History", "Storage", "WebSocket", "MessageEvent", "CloseEvent", "Event", "KeyboardEvent", "MouseEvent", "Request", "RequestInit", "RequestCredentials", "Response", "Headers", "Navigator", "Clipboard", "MediaQueryList", "HtmlTextAreaElement", "HtmlInputElement", "HtmlSelectElement", "Selection", "Range", "InputEvent", "DataTransfer", "DragEvent", "UrlSearchParams", "Url", "PopStateEvent", "NodeList", "Node", "Text", "HtmlDocument", "DomTokenList", "ClipboardEvent", "DomRect", "ScrollIntoViewOptions", "ScrollLogicalPosition", "ScrollBehavior", "ResizeObserver", "console"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "Location", "History", "Storage", "WebSocket", "MessageEvent", "CloseEvent", "Event", "KeyboardEvent", "MouseEvent", "PointerEvent", "Request", "RequestInit", "RequestCredentials", "Response", "Headers", "Navigator", "Clipboard", "MediaQueryList", "HtmlTextAreaElement", "HtmlInputElement", "HtmlSelectElement", "Selection", "Range", "InputEvent", "DataTransfer", "DragEvent", "UrlSearchParams", "Url", "PopStateEvent", "NodeList", "Node", "Text", "HtmlDocument", "DomTokenList", "ClipboardEvent", "DomRect", "ScrollIntoViewOptions", "ScrollLogicalPosition", "ScrollBehavior", "ResizeObserver", "console"] }
 
 [profile.release]
 opt-level = "z"

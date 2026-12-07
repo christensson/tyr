@@ -12,6 +12,7 @@ use wasm_bindgen::JsCast;
 use crate::api;
 use crate::icons::{Icon, icon};
 use crate::md;
+use crate::panes::{Pane, Splitter};
 use crate::state::{Index, Persp, Row, natural, store};
 use crate::views;
 
@@ -190,9 +191,11 @@ pub fn App() -> impl IntoView {
                         }
                     }>"Skip to the perspective"</a>
                     <TopBar/>
-                    <div class="body">
+                    <div class="body" style=crate::panes::style(&[Pane::Nav, Pane::Inspector])>
                         <Navigator/>
+                        <Splitter pane=Pane::Nav/>
                         <main class="main" id="main" tabindex="-1">{views::perspective}</main>
+                        <Splitter pane=Pane::Inspector/>
                         <Inspector/>
                     </div>
                     <Palette/>
@@ -764,7 +767,7 @@ fn Navigator() -> impl IntoView {
         measure();
     });
     view! {
-        <aside class="nav" aria-label="Items">
+        <aside class="nav" id="nav" aria-label="Items">
             <div class="nav-head">
                 <div class="seg" role="group" aria-label="Tree">
                     <button class:active=move || !s.nav_files.get() aria-pressed=move || (!s.nav_files.get()).to_string() on:click=move |_| { s.nav_files.set(false); crate::state::save("tyr-nav", "trace"); }>{icon(Icon::Trace)}"By trace"</button>
@@ -903,7 +906,7 @@ fn Inspector() -> impl IntoView {
         }
     });
     view! {
-        <aside class="inspector" aria-label="Item">
+        <aside class="inspector" id="inspector" aria-label="Item">
             {move || match shown.get() {
                 None => view! { <p class="muted pad">"Loading…"</p> }.into_any(),
                 Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to search.").into_any(),
@@ -1108,10 +1111,97 @@ pub fn fuzzy(needle: &str, hay: &str) -> Option<i32> {
     Some(score - (h.len() as i32 / 20))
 }
 
-#[derive(Clone, PartialEq)]
-enum Choice {
+#[derive(Clone, PartialEq, Debug)]
+pub enum Choice {
+    /// An item: its name, title and type.
     Item(String, String, String),
+    /// A document: a file that holds items.
+    File(String),
     Command(&'static str, &'static str),
+}
+
+/// What the search offers for `needle`, best first: items by key and title, documents
+/// by path (a match in the file name counts most), and commands. With nothing typed:
+/// the commands, the documents (fewer than the items), then the items.
+pub fn choices(
+    index: &Index,
+    commands: &[(&'static str, &'static str)],
+    needle: &str,
+) -> Vec<Choice> {
+    let needle = needle.trim().to_lowercase();
+    let mut out: Vec<(i32, Choice)> = Vec::new();
+    for r in &index.rows {
+        let hay = format!("{} {}", r.name(), r.title()).to_lowercase();
+        if let Some(sc) = fuzzy(&needle, &hay) {
+            out.push((
+                sc + if r.obsolete { -10 } else { 0 },
+                Choice::Item(r.name(), r.title(), r.ty.clone()),
+            ));
+        }
+    }
+    // The text typed, read as a path is: "brake.md" and "system/brake" find a document.
+    let words: String = needle
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '_' | '-' | '.') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let mut files: Vec<&str> = index.rows.iter().map(|r| r.file.as_str()).collect();
+    files.sort_unstable();
+    files.dedup();
+    for f in files {
+        // `/`, `_`, `-` and `.` in a path read as spaces: "long name" finds
+        // Long_Name.md, "system brake" system/brake.md.
+        let lower = f.to_lowercase();
+        let path: String = lower
+            .chars()
+            .map(|c| {
+                if matches!(c, '/' | '_' | '-' | '.') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let base = &path[lower.rfind('/').map_or(0, |i| i + 1)..];
+        // A file name that holds the whole text typed is what was looked for.
+        let named = !words.is_empty() && base.contains(words.as_str());
+        let sc = fuzzy(&words, &path)
+            .max(fuzzy(&words, base).map(|b| b + 10))
+            .map(|b| b + if named { 30 } else { 0 });
+        if let Some(sc) = sc {
+            out.push((sc, Choice::File(f.to_string())));
+        }
+    }
+    for &(c, label) in commands {
+        if let Some(sc) = fuzzy(&needle, &label.to_lowercase()) {
+            out.push((sc - 2, Choice::Command(c, label)));
+        }
+    }
+    if needle.is_empty() {
+        let rank = |c: &Choice| match c {
+            Choice::Command(..) => 0,
+            Choice::File(..) => 1,
+            Choice::Item(..) => 2,
+        };
+        out.sort_by(|a, b| {
+            rank(&a.1)
+                .cmp(&rank(&b.1))
+                .then_with(|| match (&a.1, &b.1) {
+                    (Choice::Item(x, ..), Choice::Item(y, ..)) => natural(x, y),
+                    (Choice::File(x), Choice::File(y)) => natural(x, y),
+                    _ => std::cmp::Ordering::Equal,
+                })
+        });
+    } else {
+        out.sort_by_key(|a| std::cmp::Reverse(a.0));
+    }
+    out.truncate(60);
+    out.into_iter().map(|(_, c)| c).collect()
 }
 
 #[component]
@@ -1150,36 +1240,8 @@ fn Palette() -> impl IntoView {
         ("help", "Keys and help (?)"),
     ];
     let results = Memo::new(move |_| {
-        let needle = q.get().to_lowercase();
-        let mut out: Vec<(i32, Choice)> = Vec::new();
-        s.index.with(|i| {
-            for r in &i.rows {
-                let hay = format!("{} {}", r.name(), r.title()).to_lowercase();
-                if let Some(sc) = fuzzy(needle.trim(), &hay) {
-                    out.push((
-                        sc + if r.obsolete { -10 } else { 0 },
-                        Choice::Item(r.name(), r.title(), r.ty.clone()),
-                    ));
-                }
-            }
-        });
-        for (c, label) in COMMANDS {
-            if let Some(sc) = fuzzy(needle.trim(), &label.to_lowercase()) {
-                out.push((sc - 2, Choice::Command(c, label)));
-            }
-        }
-        if needle.trim().is_empty() {
-            out.sort_by(|a, b| match (&a.1, &b.1) {
-                (Choice::Command(..), Choice::Item(..)) => std::cmp::Ordering::Less,
-                (Choice::Item(..), Choice::Command(..)) => std::cmp::Ordering::Greater,
-                (Choice::Item(x, ..), Choice::Item(y, ..)) => natural(x, y),
-                _ => std::cmp::Ordering::Equal,
-            });
-        } else {
-            out.sort_by_key(|a| std::cmp::Reverse(a.0));
-        }
-        out.truncate(60);
-        out.into_iter().map(|(_, c)| c).collect::<Vec<_>>()
+        let needle = q.get();
+        s.index.with(|i| choices(i, &COMMANDS, &needle))
     });
     let run = move |c: Choice| {
         s.palette.set(false);
@@ -1187,6 +1249,21 @@ fn Palette() -> impl IntoView {
             Choice::Item(n, ..) => {
                 s.focus(&n);
                 scroll_to_focus();
+            }
+            Choice::File(f) => {
+                // Its first item focused, as the TUI does.
+                let first = s.index.with_untracked(|i| {
+                    i.rows
+                        .iter()
+                        .filter(|r| r.file == f)
+                        .min_by_key(|r| r.line)
+                        .map(Row::name)
+                });
+                let mut r = s.route.get_untracked();
+                r.persp = Persp::Document;
+                r.file = Some(f);
+                r.item = first.or(r.item);
+                s.go(r);
             }
             Choice::Command(c, _) => match c {
                 "theme" => s.theme.update(|t| {
@@ -1216,7 +1293,7 @@ fn Palette() -> impl IntoView {
         <Show when=move || s.palette.get()>
             <div class="overlay" on:click=move |_| s.palette.set(false)>
                 <div class="palette" role="dialog" aria-modal="true" aria-label="Search" on:click=|ev| ev.stop_propagation()>
-                    <input node_ref=input type="text" placeholder="Search all items, or a command…" aria-label="Search"
+                    <input node_ref=input type="text" placeholder="Search items, documents or commands…" aria-label="Search"
                         role="combobox" aria-expanded="true" aria-controls="palette-results" aria-autocomplete="list"
                         aria-activedescendant=move || (!results.with(Vec::is_empty)).then(|| format!("palette-{}", sel.get()))
                         prop:value=move || q.get()
@@ -1230,12 +1307,16 @@ fn Palette() -> impl IntoView {
                                 _ => {}
                             }
                         }/>
-                    <ul class="results" id="palette-results" role="listbox" aria-label="Items and commands">
+                    <ul class="results" id="palette-results" role="listbox" aria-label="Items, documents and commands">
                         {move || results.get().into_iter().enumerate().map(|(i, c)| {
                             let active = sel.get() == i;
                             let c2 = c.clone();
                             let body = match c {
                                 Choice::Item(n, t, ty) => view! { <span class="key">{n}</span><span class="title">{t}</span><span class="type">{ty}</span> }.into_any(),
+                                Choice::File(f) => {
+                                    let (dir, base) = f.rsplit_once('/').map_or((String::new(), f.clone()), |(d, b)| (format!("{d}/"), b.to_string()));
+                                    view! { <span class="cmd">{icon(Icon::File)}</span><span class="title" title=f><span class="dir">{dir}</span>{base}</span><span class="type">"doc"</span> }.into_any()
+                                }
                                 Choice::Command(slug, l) => {
                                     let i = Persp::ALL.into_iter().find(|p| p.slug() == slug).map_or(Icon::Command, persp_icon);
                                     view! { <span class="cmd">{icon(i)}</span><span class="title">{l}</span><span class="type">"command"</span> }.into_any()
@@ -1252,7 +1333,7 @@ fn Palette() -> impl IntoView {
 
 /// The app's keys, as the help lists them.
 pub const KEYS: &[(&str, &str)] = &[
-    ("Ctrl+K, /", "search all items and commands"),
+    ("Ctrl+K, /", "search items, documents and commands"),
     (
         "1 – 7",
         "Browse, Document, Check, Review, Impact, Log, Model",
@@ -1261,7 +1342,10 @@ pub const KEYS: &[(&str, &str)] = &[
     ("f", "filter the tree (text, or a query as in tyr list)"),
     ("y, Y", "copy the item's key, its id"),
     ("a", "activity: changes by you, agents and on disk"),
-    ("e", "edit the item's text (Browse); Ctrl+Enter saves"),
+    (
+        "e",
+        "edit the item's text (Browse, Document); Ctrl+Enter saves",
+    ),
     ("R", "mark the link reviewed (Review)"),
     ("r", "read the project again"),
     ("Alt+← →", "back and forward (the browser's)"),
@@ -1500,5 +1584,90 @@ mod tests {
             n += 1;
         }
         assert!(n >= 20, "{n} fonts");
+    }
+
+    /// <tyr-item id="d4989c6b-2d3e-498a-9fe6-35ed1dc5eb3b" type="unittest">
+    /// The search finds documents by their path, a match in the file name first, opened
+    /// as a document; with nothing typed it offers the commands, the items, then the
+    /// documents.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn search_finds_documents_by_path() {
+        let row = |id: &str, key: &str, file: &str| -> Row {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "key": key, "type": "req", "title": "Some title", "file": file, "line": 1
+            }))
+            .unwrap()
+        };
+        let idx = Index::new(
+            vec![
+                row("a1", "REQ-1", "reqs/area/0001-Requirements_Example_Area.md"),
+                row("a2", "REQ-2", "reqs/area/0001-Requirements_Example_Area.md"),
+                row("a3", "REQ-3", "reqs/example/other.md"),
+            ],
+            Default::default(),
+            1,
+        );
+        let cmds = [("help", "Keys and help (?)")];
+        let found = choices(&idx, &cmds, "example area");
+        assert_eq!(
+            found.first(),
+            Some(&Choice::File(
+                "reqs/area/0001-Requirements_Example_Area.md".into()
+            ))
+        );
+        // One choice per document, not per item in it.
+        let docs = |v: &[Choice]| v.iter().filter(|c| matches!(c, Choice::File(_))).count();
+        assert_eq!(docs(&choices(&idx, &cmds, "")), 2);
+        // Words of the folder and the file name, as typed.
+        assert!(matches!(
+            choices(&idx, &cmds, "example other").first(),
+            Some(Choice::File(f)) if f == "reqs/example/other.md"
+        ));
+        // A match in the file name beats one in the folder.
+        let found = choices(&idx, &cmds, "example");
+        let files: Vec<_> = found
+            .iter()
+            .filter_map(|c| match c {
+                Choice::File(f) => Some(f.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(files[0], "reqs/area/0001-Requirements_Example_Area.md");
+        // Typed as a path is written.
+        for typed in ["other.md", "example/other", "Example_Area"] {
+            assert!(
+                choices(&idx, &cmds, typed)
+                    .iter()
+                    .any(|c| matches!(c, Choice::File(_))),
+                "{typed}"
+            );
+        }
+        // Nothing typed: commands, documents, items.
+        let all = choices(&idx, &cmds, "");
+        assert!(matches!(all[0], Choice::Command(..)));
+        assert!(matches!(all[1], Choice::File(_)));
+        assert!(matches!(all.last(), Some(Choice::Item(..))));
+    }
+
+    /// <tyr-item id="9c6f3712-af28-4f1c-bedd-32dd4034a190" type="unittest">
+    /// The document's margin is a column the items share (a subgrid), as wide as its
+    /// widest key or status up to a limit, and what is in it is cut, not spilled.
+    /// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn document_margin_fits_its_widest_key() {
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule(".doc").contains("fit-content(min(240px, 30%))"));
+        assert!(rule(".margin").contains("max-width: 240px"));
+        assert!(rule(".doc-item").contains("grid-template-columns: subgrid"));
+        assert!(rule(".margin > *").contains("text-overflow: ellipsis"));
+        assert!(!css.contains("124px"), "a fixed margin width is back");
     }
 }

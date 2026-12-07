@@ -75,8 +75,18 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   count), search, the check chip, Live / Offline with the count of unseen changes, theme,
   help. Under 1280 px the search and chips lose their words; under 1100 px the tabs show
   only their icons (named in their tooltip).
-- Body: navigator (240–300 px) | perspective | inspector (300–360 px).
-- Under 1100 px the inspector moves below the perspective; under 760 px everything stacks.
+- Body: navigator (280 px, 200–600) | perspective | inspector (340 px, 260–720); the
+  Document outline 200 px (120–480). Each width is set by dragging the pane's edge, a
+  `Splitter` (`panes.rs`): a separator with its value, ← → move it (Shift: further), Home or
+  a double-click reset it (Home resets rather than going to the least width, as the
+  ARIA window-splitter pattern would), saved in localStorage. The perspective keeps at
+  least 360 px: saved widths are fitted to the window, the inspector giving way first,
+  and a perspective under 600 px hides the outline (a container query).
+- Document: the margin is a column every item shares (subgrid), as wide as the widest key or
+  status, at most 240 px or 30 % of the document; longer ones are cut with their full
+  text in a tooltip. An item's Edit sits in the margin; the prose's at its text's top right.
+- Under 1100 px the inspector moves below the perspective (and loses its edge); under 760 px
+  everything stacks and nothing resizes.
 
 ## Components
 

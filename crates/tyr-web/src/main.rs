@@ -8,6 +8,7 @@ mod edit;
 mod icons;
 mod md;
 mod model;
+mod panes;
 mod rich;
 mod shell;
 mod state;

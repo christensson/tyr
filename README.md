@@ -1128,13 +1128,13 @@ made them. A second `tyr webui` for the same project opens the running server.
 
 | Key | Does |
 |---|---|
-| Ctrl+K, `/` | Search all items and commands |
+| Ctrl+K, `/` | Search items, documents (by path) and commands |
 | `1` – `7` | Browse, Document, Check, Review, Impact, Log, Model |
 | ↑ ↓, `j` `k` | The previous or next item in the tree |
 | `f` | Filter the tree: text, or a query as in `tyr list` |
 | `y`, `Y` | Copy the item's key, its id |
 | `a` | Activity: changes by you, agents and on disk, newest first |
-| `e` | Edit the item's text as written (Browse); Ctrl+Enter saves |
+| `e` | Edit the item's text as written (Browse, and in place in Document); Ctrl+Enter saves |
 | `R` | Mark the link reviewed (Review) |
 | `r` | Read the project again |
 | `?` | Keys and help |
@@ -1149,8 +1149,9 @@ is opened again.
 
 **Insert reference…** (on an item, or on a document's bar) writes a reference, a list or a
 table with `tyr ref`: pick items by key or give a query, whose items show while you type,
-and the form shows the command it runs. In the Document perspective, **Edit** on the text
-between items changes it in place (`tyr doc FILE --replace`); while you edit, the document
+and the form shows the command it runs. In the Document perspective, **Edit** in an item's
+margin edits its text in place, as **Edit text** does in Browse (its fields and links in the
+item pane beside it), and **Edit** on the text between items changes it in place (`tyr doc FILE --replace`); while you edit, the document
 waits with changes made meanwhile, and a save based on text an agent changed is refused and
 offers **Keep mine** or **Use theirs**.
 
@@ -1178,7 +1179,8 @@ A click anywhere on a row or card of an item selects it: in the tree, the docume
 inspector's links, the check and the activity. Items are marked with an icon for an error,
 a warning, or a change by an agent or on disk since you looked (the help lists them). Every
 view has its own address, so the browser's back and forward, bookmarks and shared links
-work.
+work. Drag the edge of the tree, the item pane or the Document outline to resize it (or
+focus the edge and press ← →; a double-click resets it); the browser keeps the widths.
 
 - The browser app is built into tyr. A tyr built from source without it serves a page
   saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and

@@ -407,6 +407,8 @@ pub struct Store {
     /// Requests from agents to show something, newest first; `true` once put off (Later).
     pub requests: RwSignal<Vec<(NavigateRequest, bool)>>,
     pub requests_open: RwSignal<bool>,
+    /// The widths of the panes the user resizes (`panes::Pane`).
+    pub widths: RwSignal<[i32; 3]>,
     seq: StoredValue<u64>,
     model_for: StoredValue<String>,
 }
@@ -499,6 +501,7 @@ impl Store {
             show_obsolete: RwSignal::new(false),
             requests: RwSignal::new(Vec::new()),
             requests_open: RwSignal::new(false),
+            widths: RwSignal::new(crate::panes::load()),
             seq: StoredValue::new(0),
             model_for: StoredValue::new(String::new()),
         }
