@@ -607,6 +607,8 @@ fn content_type(path: &str) -> &'static str {
         Some("woff2") => "font/woff2",
         Some("svg") => "image/svg+xml",
         Some("json") => "application/json",
+        // The licences of the fonts and icons, to read in the browser.
+        Some("txt") | Some("md") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
@@ -623,11 +625,12 @@ const PLACEHOLDER: &str = concat!(
 /// What the app's pages may load and do: its own files and the server's API only. No
 /// inline or foreign script runs, so text from a project that slipped through the
 /// app's escaping still cannot act; WebAssembly needs `wasm-unsafe-eval`; style
-/// attributes place the popups. No other site may frame the app, and links leave
-/// without telling where they came from.
+/// attributes place the popups; the fonts are the app's own. No other site may frame
+/// the app, and links leave without telling where they came from.
 const CSP: &str = concat!(
     "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; ",
-    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; ",
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; ",
+    "connect-src 'self'; ",
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 );
 
@@ -652,8 +655,14 @@ async fn asset(req: Request<Body>) -> Response {
         .map(|(p, b)| (*p, *b))
         .unwrap_or(("/index.html", b""));
     // Every file is checked again on each use (an unchanged one answers 304 by its
-    // ETag): after an upgrade, the page and its code are never of two versions.
+    // ETag): after an upgrade, the page and its code are never of two versions. Fonts
+    // never change under their name: kept for a year.
     let tag = etag(bytes);
+    let cache = if name.starts_with("/fonts/") && name.ends_with(".woff2") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
     let fresh = req
         .headers()
         .get(header::IF_NONE_MATCH)
@@ -661,7 +670,7 @@ async fn asset(req: Request<Body>) -> Response {
         .is_some_and(|v| v.split(',').any(|t| t.trim() == tag));
     let headers = [
         (header::CONTENT_TYPE, content_type(name).to_string()),
-        (header::CACHE_CONTROL, "no-cache".to_string()),
+        (header::CACHE_CONTROL, cache.to_string()),
         (header::ETAG, tag),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         (header::CONTENT_SECURITY_POLICY, CSP.to_string()),

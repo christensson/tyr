@@ -326,8 +326,8 @@ async fn changes_become_events() {
 
 /// <tyr-item id="f8887ad6-60b4-43eb-948d-6e07717c8cb5" type="unittest">
 /// Every page carries a Content-Security-Policy that runs no inline script and loads and
-/// connects only to the server itself, forbids framing, and sends no referrer; the
-/// app's page itself has no inline script.
+/// connects only to the server itself (its fonts too), forbids framing, and sends no
+/// referrer; the app's page itself has no inline script.
 /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -347,6 +347,7 @@ async fn pages_carry_a_policy() {
     );
     assert!(!csp.contains("script-src 'self' 'unsafe-inline'"), "{csp}");
     assert!(csp.contains("connect-src 'self'"), "{csp}");
+    assert!(csp.contains("font-src 'self'"), "{csp}");
     assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
     assert!(head.contains("referrer-policy: no-referrer"), "{head}");
     let index = include_str!("../../tyr-web/static/index.html");
@@ -358,7 +359,8 @@ async fn pages_carry_a_policy() {
 
 /// <tyr-item id="927e7e13-1c93-46e5-8af8-ff6fcab6d3df" type="unittest">
 /// The app's files are checked again on each use: they carry an ETag of their bytes and
-/// `no-cache`, and a request naming that ETag is answered 304 without the file.
+/// `no-cache`, and a request naming that ETag is answered 304 without the file. Fonts,
+/// whose names never change, are served as fonts and kept for a year.
 /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -383,4 +385,18 @@ async fn assets_are_revalidated() {
         blocking(move || http(port, "GET", "/tyr.css", &[("If-None-Match", &tag)], "")).await;
     assert_eq!(again.status, 304, "{}", again.head);
     assert!(again.body.is_empty());
+    let font = blocking(move || {
+        http(
+            port,
+            // HEAD: the body is binary, and only the head is checked.
+            "HEAD",
+            "/fonts/IBMPlexSans-Regular-Latin1.woff2",
+            &[],
+            "",
+        )
+    })
+    .await;
+    let head = font.head.to_lowercase();
+    assert!(head.contains("content-type: font/woff2"), "{head}");
+    assert!(head.contains("max-age=31536000, immutable"), "{head}");
 }
