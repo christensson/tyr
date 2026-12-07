@@ -99,17 +99,20 @@ fn web(dev: bool) -> Result<(), String> {
     let wasm = web.join(format!(
         "target/wasm32-unknown-unknown/{profile}/tyr-web.wasm"
     ));
-    run(Command::new("wasm-bindgen")
-        .args([
-            "--target",
-            "web",
-            "--no-typescript",
-            "--out-name",
-            "tyr-web",
-            "--out-dir",
-        ])
-        .arg(&out)
-        .arg(&wasm))?;
+    let mut bindgen = Command::new("wasm-bindgen");
+    bindgen.args([
+        "--target",
+        "web",
+        "--no-typescript",
+        "--out-name",
+        "tyr-web",
+    ]);
+    if !dev {
+        // Function names for stack traces: over two thirds of the file. A panic still
+        // logs its message.
+        bindgen.arg("--remove-name-section");
+    }
+    run(bindgen.arg("--out-dir").arg(&out).arg(&wasm))?;
 
     let bg = out.join("tyr-web_bg.wasm");
     if !dev && Command::new("wasm-opt").arg("--version").output().is_ok() {
