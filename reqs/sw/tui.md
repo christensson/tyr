@@ -511,3 +511,17 @@ The actions menu's `m` shall move the focused item next to another item of the p
 <tyr-link type="refines" target="df1875e7-2c9c-4833-bf15-49a1c3ba35a0"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="57c208d8-73cb-4d2d-9c67-94cb5a944e88" type="sw-req" status="implemented">
+```
+
+### Find in an item or a document
+
+Ctrl+F shall open a find bar in the status line, in Browse for the focused item's text and in Document for the open document; in other perspectives it says where find works. Typing shall mark every match of the text, ignoring case, in what the view shows as it shows it: in Document the items, their titles and fields and the text between them, but not what `z i` (items only) hides; in Browse the item's text as the Text pane shows it (rendered or plain). The bar shall name what is searched and say "k of n" or "no matches"; the view scrolls to the first match from where the reader is, enter or ↓ goes to the next match and ↑ to the previous (wrapping around), the current match standing out, PgUp and PgDn still scroll, and Esc closes the bar and its marks. Ctrl+F shall offer the text last looked for.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-36</tyr-field>
+<tyr-link type="refines" target="0d77b594-c5ba-4935-8d0d-80121334d26e"/>
+</tyr-item>
+```

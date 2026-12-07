@@ -496,3 +496,16 @@ As a reviewer working beside an AI assistant, I need the assistant to be able to
 <tyr-field name="key">STK-38</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="0d77b594-c5ba-4935-8d0d-80121334d26e" type="stakeholder-req" priority="should">
+```
+
+### Find text in what I read
+
+As a reader of requirements, in the terminal UI or the web UI, I need to find a word in the item or the document I am reading, as I see it: in the items, their titles and the text between them, and not in what the view hides, so that I get to the passage I look for without leaving the page.
+
+```xml tyr
+<tyr-field name="key">STK-39</tyr-field>
+</tyr-item>
+```

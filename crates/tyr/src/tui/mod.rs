@@ -4,6 +4,7 @@ pub mod app;
 pub mod check;
 pub mod diff;
 pub mod document;
+pub mod find;
 pub mod fuzzy;
 pub mod impact;
 pub mod log;
@@ -4656,6 +4657,75 @@ mod tests {
         press(&mut app, KeyCode::Char('?'));
         let s = screen(&app, 130, 40);
         assert!(s.contains("Document") && s.contains("items only"), "{s}");
+    }
+
+    /// <tyr-item id="195b8fa0-bc74-404c-ab78-48f581ce9df8" type="unittest">
+    /// Ctrl+F finds in the document as shown: in the text between items, in items and in
+    /// their titles; not in what `z i` hides; "k of n" and "no matches" in the bar, enter
+    /// and ↑ step around, the current match marked; Esc closes it and the text is offered
+    /// again. In Browse it finds in the item's text; in Check it says where it works.
+    /// <tyr-link type="verifies" target="57c208d8-73cb-4d2d-9c67-94cb5a944e88"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn find_in_a_document_and_an_item() {
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        let (_d, mut app) = example();
+        // Check: not here.
+        press(&mut app, KeyCode::Char('3'));
+        press_key(&mut app, ctrl('f'));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert!(app.status.contains("Document"), "{}", app.status);
+        press(&mut app, KeyCode::Char('2'));
+        press_key(&mut app, ctrl('f'));
+        assert!(matches!(app.mode, Mode::Find(_)), "{}", app.status);
+        typed(&mut app, "controller");
+        let count = |app: &App| match &app.mode {
+            Mode::Find(f) => app.find_hits(&f.query).0.len(),
+            _ => 0,
+        };
+        let all = count(&app);
+        // The introduction, SYS-BRK-1 and SYS-BRK-2's text.
+        assert!(all >= 3, "{all}");
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains(&format!("1 of {all}"))
+                && s.contains("Find in requirements/system/brake.md"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Enter);
+        assert!(screen(&app, 160, 40).contains(&format!("2 of {all}")));
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Up);
+        assert!(screen(&app, 160, 40).contains(&format!("{all} of {all}")));
+        // A title.
+        for _ in 0.."controller".len() {
+            press(&mut app, KeyCode::Backspace);
+        }
+        typed(&mut app, "brake light");
+        assert!(count(&app) >= 2, "title and text");
+        typed(&mut app, "zzz");
+        assert!(screen(&app, 160, 40).contains("no matches"));
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.find_last, "brake lightzzz");
+        // Items only: the introduction is not searched.
+        view(&mut app, 'i');
+        press_key(&mut app, ctrl('f'));
+        press_key(&mut app, ctrl('u'));
+        typed(&mut app, "controller");
+        assert_eq!(count(&app), all - 1);
+        press(&mut app, KeyCode::Esc);
+        // Browse: the item's text.
+        press(&mut app, KeyCode::Char('1'));
+        press_key(&mut app, ctrl('f'));
+        press_key(&mut app, ctrl('u'));
+        typed(&mut app, "pedal");
+        assert_eq!(count(&app), 3, "the title and text of SYS-BRK-1");
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("Find in SYS-BRK-1") && s.contains("1 of 3"),
+            "{s}"
+        );
     }
 
     /// <tyr-item id="ee7344ee-bafc-489e-bb31-c18b8271c5b6" type="unittest">

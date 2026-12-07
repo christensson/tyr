@@ -93,7 +93,7 @@ fn draw_body(f: &mut Frame, app: &App, body: Rect) {
 /// The dialog over the panes, if any.
 fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
     match &app.mode {
-        Mode::Browse => {}
+        Mode::Browse | Mode::Find(_) => {}
         Mode::Help => draw_help(f, app, area),
         Mode::Actions(m) => draw_actions(f, area, m),
         Mode::View(m) => draw_actions(f, area, m),
@@ -1205,6 +1205,13 @@ fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     out
 }
 
+/// The focused item's text as the Text pane shows it, as rows `width` columns wide.
+pub fn focused_text_rows(app: &App, width: u16) -> Vec<Line<'static>> {
+    app.focus
+        .map(|r| text_lines(app, r, width).0)
+        .unwrap_or_default()
+}
+
 fn draw_data(f: &mut Frame, app: &App, area: Rect) {
     let Some(i) = app.focus else {
         f.render_widget(Paragraph::new("").block(block(" Text ", false)), area);
@@ -1228,27 +1235,15 @@ fn draw_data(f: &mut Frame, app: &App, area: Rect) {
     ]);
     let b = block(title, false);
     let inner = b.inner(area);
-    let width = inner.width.max(1) as usize;
-    let (para, total) = match view {
-        // A visualization wraps to the width itself (hanging indents, tables).
-        Some(v) => {
-            let lines = v.render(&shown_text(app, i.project, &it.data), inner.width);
-            let n = lines.len();
-            (Paragraph::new(lines), n)
-        }
-        // Plain text: exactly as tyr read it. Its height is estimated from the width.
-        None => {
-            let n = it
-                .data
-                .lines()
-                .map(|l| l.chars().count().div_ceil(width).max(1))
-                .sum();
-            (
-                Paragraph::new(it.data.clone()).wrap(Wrap { trim: false }),
-                n,
-            )
-        }
-    };
+    let mut lines = focused_text_rows(app, inner.width);
+    let total = lines.len();
+    if let Mode::Find(fd) = &app.mode
+        && app.perspective == Perspective::Browse
+    {
+        let hits = super::find::hits(&lines, &fd.query);
+        lines = super::find::mark(lines, &hits, Some(fd.current));
+    }
+    let para = Paragraph::new(lines);
     let height = inner.height as usize;
     let max = total.saturating_sub(height);
     app.text_max.set(max as u16);
@@ -1344,7 +1339,11 @@ fn draw_doc_text(f: &mut Frame, app: &App, area: Rect) {
     let b = block(Line::from(title), active);
     let inner = b.inner(area);
     d.size.set((inner.width, inner.height));
-    let laid = app.doc_laid(inner.width as usize).unwrap_or_default();
+    let mut laid = app.doc_laid(inner.width as usize).unwrap_or_default();
+    if let Mode::Find(fd) = &app.mode {
+        let hits = super::find::hits(&laid.lines, &fd.query);
+        laid.lines = super::find::mark(std::mem::take(&mut laid.lines), &hits, Some(fd.current));
+    }
     let total = laid.lines.len();
     let height = inner.height as usize;
     let max = total.saturating_sub(height);
@@ -1994,7 +1993,32 @@ fn draw_diff(
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let width = area.width as usize;
     let vcs = app.ws.project().model.vcs.is_some();
-    let line = if !app.status.is_empty() {
+    let line = if let Mode::Find(fd) = &app.mode {
+        let (hits, _, _) = app.find_hits(&fd.query);
+        let place = match (&app.doc, app.perspective) {
+            (Some(d), Perspective::Document) => d.doc.file.clone(),
+            _ => app
+                .focus
+                .map(|r| app.ws.summary_ref(r).name())
+                .unwrap_or_default(),
+        };
+        let count = match (fd.query.is_empty(), hits.len()) {
+            (true, _) => String::new(),
+            (false, 0) => "no matches".into(),
+            (false, n) => format!("{} of {n}", fd.current.min(n - 1) + 1),
+        };
+        let faint = Style::new().fg(Color::DarkGray);
+        Line::from(vec![
+            Span::styled(
+                format!(" Find in {place}: "),
+                Style::new().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(fd.query.clone()),
+            Span::styled("▏", Style::new().fg(ACCENT)),
+            Span::styled(format!("  {count}"), Style::new().fg(Color::Yellow)),
+            Span::styled("   enter/↓ next · ↑ previous · esc close", faint),
+        ])
+    } else if !app.status.is_empty() {
         Line::styled(format!(" {}", app.status), Style::new().fg(Color::Yellow))
     } else if let Some(h) = app.history() {
         // Empty: nothing to go back to, and the hint is left out.
@@ -2538,6 +2562,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  space         actions for the focused item\n",
             "  z             view: what this perspective shows and how ([x]: on)\n",
             "  /             fuzzy search all items and documents\n",
+            "  ctrl+f        find in the item's text (Browse) or the document (Document), as\n",
+            "                shown: enter or ↓ next, ↑ previous, esc closes\n",
             "  esc           back: close a menu, remove a mark you set in the Log, else\n",
             "                the perspective you came from\n",
             "  q             quit (ctrl+c too)\n",
