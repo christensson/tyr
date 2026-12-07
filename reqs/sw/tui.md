@@ -20,7 +20,7 @@
 
 ### Layout and search
 
-The TUI shall show the item's data in a pane that can be split horizontally or vertically, and find items by fuzzy search over keys, titles and data.
+The TUI shall show the item's data in a pane that can be split horizontally or vertically, and find items by fuzzy search over keys, titles and data, and documents (the files that hold items) by their path, opening the one chosen in the Document perspective.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-2</tyr-field>

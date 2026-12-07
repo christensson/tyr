@@ -920,7 +920,7 @@ window manager takes for itself.
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
 | `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links |
 | `Backspace` / `Ctrl+O` / `Alt+←` | back to the previous item; `Alt+→` forward again |
-| `/` | fuzzy search over keys, titles and text; from the Log or Review the item found opens in Browse |
+| `/` | fuzzy search over keys, titles and text, and documents by path (opened in Document); from the Log or Review the item found opens in Browse |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
 | `e` / `u` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) / open a link of the focused item in your browser, or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
 | `y` / `Y` | copy the focused item's key / its id |

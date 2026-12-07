@@ -44,6 +44,8 @@ const BASE_COMMITS: usize = 100;
 
 /// Why nothing can be changed in this session.
 const READ_ONLY: &str = "read-only session (started with --readonly)";
+/// Marks a search option that is a document (its path follows), not an item's id.
+const DOC_OPT: &str = "\u{1}doc:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -1008,6 +1010,10 @@ impl App {
                     KeyCode::Esc => {}
                     KeyCode::Enter => {
                         if let Some(o) = p.current() {
+                            // A document: its first item focused, shown in Document.
+                            if let Some(file) = o.value.strip_prefix(DOC_OPT) {
+                                return self.open_document(file);
+                            }
                             let id = o.value.clone();
                             self.focus_id(&id, true);
                             // The Log and the Review show no item of their own: the item
@@ -1176,7 +1182,11 @@ impl App {
             KeyCode::Char('/') => {
                 // Items of external projects can be looked up too.
                 let external = self.external_items(|_| true);
-                self.mode = Mode::Search(self.item_picker("Search", None, &external))
+                let mut p = self.item_picker("Search", None, &external);
+                // Documents first, as in the web UI: there are fewer of them.
+                p.options.splice(0..0, self.doc_opts());
+                p.refilter();
+                self.mode = Mode::Search(p)
             }
             KeyCode::Char('P') => self.show_projects(),
             KeyCode::Char('!') => self.show_requests(),
@@ -4180,6 +4190,49 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The search's documents: the files of this project that hold items, by path, with
+    /// "doc" where an item has its type.
+    fn doc_opts(&self) -> Vec<Opt> {
+        let mut files: Vec<&str> = self
+            .ws
+            .project()
+            .items
+            .iter()
+            .map(|i| i.file.as_str())
+            .collect();
+        files.sort_unstable();
+        files.dedup();
+        files
+            .into_iter()
+            .map(|f| Opt {
+                label: format!("doc  {f}"),
+                // `_`, `-` and `.` read as spaces too: "long name" finds Long_Name.md.
+                search: format!("{f} {} doc", f.replace(['_', '-', '.'], " ")),
+                value: format!("{DOC_OPT}{f}"),
+            })
+            .collect()
+    }
+
+    /// `file` in the Document perspective, its first item focused.
+    fn open_document(&mut self, file: &str) -> Action {
+        let first = self
+            .ws
+            .project()
+            .items
+            .iter()
+            .filter(|i| i.file == file)
+            .min_by_key(|i| i.line)
+            .map(|i| i.id.clone());
+        if let Some(id) = first {
+            self.focus_id(&id, true);
+        }
+        let a = self.set_perspective(Perspective::Document);
+        if self.doc.as_ref().is_none_or(|d| d.doc.file != file) {
+            self.open_doc(0, file);
+        }
+        a
     }
 
     /// A picker line for an item of this project or of an external one.

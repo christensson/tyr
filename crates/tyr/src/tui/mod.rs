@@ -5129,4 +5129,43 @@ mod tests {
             app.status
         );
     }
+
+    /// <tyr-item id="720cd543-cc7d-44a8-b419-cfe83ee3dec1" type="unittest">
+    /// The search finds documents by their path, "doc" where an item has its type, and
+    /// Enter opens the one chosen in the Document perspective, its first item focused.
+    /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn search_opens_documents() {
+        let (_ex, mut app) = example();
+        app.focus_key_for_test("SW-BRK-1");
+        press(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "system brake md");
+        match &app.mode {
+            Mode::Search(p) => {
+                let label = &p.current().unwrap().label;
+                assert_eq!(label, "doc  requirements/system/brake.md");
+            }
+            _ => panic!("not searching"),
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.perspective, super::app::Perspective::Document);
+        assert_eq!(
+            app.doc.as_ref().map(|d| d.doc.file.as_str()),
+            Some("requirements/system/brake.md")
+        );
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        // One entry per document, not one per item in it.
+        press(&mut app, KeyCode::Char('/'));
+        match &app.mode {
+            Mode::Search(p) => {
+                let docs = p
+                    .options
+                    .iter()
+                    .filter(|o| o.label == "doc  requirements/system/brake.md");
+                assert_eq!(docs.count(), 1);
+            }
+            _ => panic!("not searching"),
+        }
+    }
 }

@@ -2438,7 +2438,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  1 … 6         perspective: Browse, Document, Check, Review, Impact, Log\n",
             "  space         actions for the focused item\n",
             "  z             view: what this perspective shows and how ([x]: on)\n",
-            "  /             fuzzy search all items\n",
+            "  /             fuzzy search all items and documents\n",
             "  esc           back: close a menu, remove a mark you set in the Log, else\n",
             "                the perspective you came from\n",
             "  q             quit (ctrl+c too)\n",
