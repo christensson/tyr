@@ -196,7 +196,7 @@ pub fn App() -> impl IntoView {
                     <div class="body" style=crate::panes::style(&[Pane::Nav, Pane::Inspector])>
                         <Navigator/>
                         <Splitter pane=Pane::Nav/>
-                        <main class="main" id="main" tabindex="-1">{views::perspective}</main>
+                        <main class="main" id="main" tabindex="-1"><crate::find::FindBar/>{views::perspective}</main>
                         <Splitter pane=Pane::Inspector/>
                         <Inspector/>
                     </div>
@@ -226,12 +226,26 @@ fn keys() {
                     || el.closest("[contenteditable]").ok().flatten().is_some()
             });
         let k = e.key();
+        // Ctrl+F: tyr's find in Browse and Document; again in its bar, the browser's own.
+        if (e.ctrl_key() || e.meta_key()) && k.eq_ignore_ascii_case("f") {
+            let in_bar = e
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|el| el.id() == "find-input");
+            if !in_bar && crate::find::open() {
+                e.prevent_default();
+            }
+            return;
+        }
         if (e.ctrl_key() || e.meta_key()) && k.eq_ignore_ascii_case("k") {
             e.prevent_default();
             s.palette.update(|p| *p = !*p);
             return;
         }
         if k == "Escape" {
+            if s.find.open.get_untracked() {
+                crate::find::close();
+            }
             s.palette.set(false);
             s.help.set(false);
             s.feed.set(false);
@@ -1224,7 +1238,7 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 12] = [
+    const COMMANDS: [(&str, &str); 13] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         ("check", "Check: problems and coverage (3)"),
@@ -1241,6 +1255,7 @@ fn Palette() -> impl IntoView {
             "activity",
             "Activity: changes by you, agents and on disk (a)",
         ),
+        ("find", "Find in this item or document (Ctrl+F)"),
         ("reload", "Read the project again (r)"),
         ("help", "Keys and help (?)"),
     ];
@@ -1281,6 +1296,14 @@ fn Palette() -> impl IntoView {
                 "files" => s.nav_files.update(|f| *f = !*f),
                 "activity" => s.feed.set(true),
                 "reload" => s.reload(),
+                "find" => {
+                    if !crate::find::open() {
+                        s.toast(
+                            "Find works in an item (Browse) and in a document (Document)",
+                            false,
+                        );
+                    }
+                }
                 "help" => s.help.set(true),
                 p => {
                     if let Some(p) = Persp::ALL.into_iter().find(|x| x.slug() == p) {
@@ -1339,6 +1362,10 @@ fn Palette() -> impl IntoView {
 /// The app's keys, as the help lists them.
 pub const KEYS: &[(&str, &str)] = &[
     ("Ctrl+K, /", "search items, documents and commands"),
+    (
+        "Ctrl+F",
+        "find in the item or document shown: Enter next, Shift+Enter previous, Esc closes",
+    ),
     (
         "1 – 7",
         "Browse, Document, Check, Review, Impact, Log, Model",

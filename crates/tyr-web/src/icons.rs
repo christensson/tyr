@@ -12,6 +12,7 @@ use leptos::prelude::*;
 pub enum Icon {
     ChevronRight,
     ChevronDown,
+    ChevronUp,
     X,
     Search,
     Sun,
@@ -70,6 +71,7 @@ impl Icon {
     pub const ALL: &[Icon] = &[
         Icon::ChevronRight,
         Icon::ChevronDown,
+        Icon::ChevronUp,
         Icon::X,
         Icon::Search,
         Icon::Sun,
@@ -130,6 +132,7 @@ impl Icon {
             Icon::ChevronRight => r#"<path d="m9 18 6-6-6-6"/>"#,
             // chevron-down
             Icon::ChevronDown => r#"<path d="m6 9 6 6 6-6"/>"#,
+            Icon::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
             // x
             Icon::X => r#"<path d="M18 6 6 18"/> <path d="m6 6 12 12"/>"#,
             // search

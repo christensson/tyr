@@ -552,6 +552,8 @@ pub struct Store {
     pub touring: RwSignal<Option<String>>,
     /// What the view should choose once it has loaded, for a place gone to.
     pub pick: RwSignal<Option<Pick>>,
+    /// The find bar (Ctrl+F in Browse and Document).
+    pub find: crate::find::FindState,
     /// The widths of the panes the user resizes (`panes::Pane`).
     pub widths: RwSignal<[i32; 3]>,
     seq: StoredValue<u64>,
@@ -648,6 +650,7 @@ impl Store {
             requests_open: RwSignal::new(false),
             touring: RwSignal::new(None),
             pick: RwSignal::new(None),
+            find: crate::find::FindState::new(),
             widths: RwSignal::new(crate::panes::load()),
             seq: StoredValue::new(0),
             model_for: StoredValue::new(String::new()),

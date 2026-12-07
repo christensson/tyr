@@ -448,6 +448,16 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .toast { display: flex; gap: var(--s2); align-items: center; background: var(--text); color: var(--bg); padding: var(--s2) var(--s4); border-radius: var(--r); box-shadow: var(--shadow); max-width: 70vw; font-size: var(--t-ui); }
 .toast.error { background: var(--err); color: var(--panel); }
 
+/* Find in the view (Ctrl+F) */
+.find-anchor { position: sticky; top: 0; height: 0; z-index: 6; }
+.find-bar { position: absolute; right: 12px; top: 8px; display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); padding: 4px 6px 4px 10px; font-size: var(--t-ui); }
+.find-bar > svg.i { color: var(--muted); width: 14px; height: 14px; }
+.find-where { color: var(--muted); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.find-bar input { width: 200px; }
+.find-count { min-width: 72px; color: var(--muted); font-size: var(--t-sm); text-align: right; white-space: nowrap; }
+::highlight(tyr-find) { background-color: var(--warn-soft); color: inherit; }
+::highlight(tyr-find-current) { background-color: var(--accent); color: var(--panel); }
+
 /* Requests from agents */
 .requests { display: grid; gap: var(--s2); }
 .requests:empty { display: none; }

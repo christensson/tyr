@@ -212,3 +212,17 @@ Each open window of the web UI shall show a request to point the user at places 
 <tyr-link type="refines" target="df1875e7-2c9c-4833-bf15-49a1c3ba35a0"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="5b610156-48e7-4330-97e2-b59112328280" type="sw-req" status="implemented">
+```
+
+### Find in an item or a document
+
+Ctrl+F (or the palette's "Find in this item or document") shall open a find bar over the view in Browse and Document; elsewhere, and a second time while the bar has focus, Ctrl+F is the browser's own find. Typing shall mark every match of the text, ignoring case, in what the view shows as it shows it: in Browse the item's fields, title and text, in Document the items, their titles and the text between them, a match spanning bold or a link within one paragraph, but not what the view hides ("Items only") nor its buttons. The bar shall name what is searched and say "k of n" or "No matches"; the view scrolls to the first match below where the reader is, Enter goes to the next match and Shift+Enter to the previous (wrapping around), the current match standing out, and Esc closes the bar and its marks. The marks shall follow the view when it changes (a revision, Items only), and change nothing in the page.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-16</tyr-field>
+<tyr-link type="refines" target="0d77b594-c5ba-4935-8d0d-80121334d26e"/>
+</tyr-item>
+```
