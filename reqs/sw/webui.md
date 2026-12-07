@@ -142,3 +142,17 @@ Unless served read-only, the web UI's text editor shall offer the item's text as
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3fe418d2-e53a-45b8-bd80-f78464408c56" type="sw-req" status="implemented">
+```
+
+### Show and edit the model
+
+The web UI shall show the model in a perspective of its own (Model, key 7): each item type with the files and paths its items are written in and its fields with their values or pattern and whether they are required, unique or several, each link type with its source and target types and the rules it carries (coverage, review), and tyr-model.yaml as written. Unless served read-only, it shall edit the file as text with `edit_model`: **Check** validates without writing and shows the error with its line, **Save** writes only a valid model and is refused when the file changed since it was opened, offering **Keep mine** and **Use theirs**. Edit shall start from the file as it is on disk, and a model left invalid on disk shall be shown as written and be repairable there. `tyr navigate --perspective model` shall open it.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-11</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

@@ -446,7 +446,7 @@ struct NavigateBody {
     from: Option<String>,
 }
 
-const PERSPECTIVES: [&str; 6] = ["browse", "doc", "check", "review", "impact", "log"];
+const PERSPECTIVES: [&str; 7] = ["browse", "doc", "check", "review", "impact", "log", "model"];
 
 fn refused(status: StatusCode, kind: &str, message: String) -> Response {
     (

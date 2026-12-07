@@ -162,7 +162,7 @@ fn keys() {
                 s.palette.set(true);
             }
             "?" => s.help.update(|h| *h = !*h),
-            "1" | "2" | "3" | "4" | "5" | "6" => {
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" => {
                 let p = Persp::ALL[k.parse::<usize>().unwrap_or(1) - 1];
                 if views::available(p, served.as_ref()) {
                     s.persp(p);
@@ -880,13 +880,17 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 11] = [
+    const COMMANDS: [(&str, &str); 12] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         ("check", "Check: problems and coverage (3)"),
         ("review", "Review: links to review (4)"),
         ("impact", "Impact: what changed and what it affects (5)"),
         ("log", "Log: commits and their changes (6)"),
+        (
+            "model",
+            "Model: item and link types, and tyr-model.yaml (7)",
+        ),
         ("theme", "Theme: light, dark or as the system"),
         ("files", "Tree by files (else by trace)"),
         (
@@ -995,7 +999,10 @@ fn Palette() -> impl IntoView {
 /// The app's keys, as the help lists them.
 pub const KEYS: &[(&str, &str)] = &[
     ("Ctrl+K, /", "search all items and commands"),
-    ("1 – 6", "Browse, Document, Check, Review, Impact, Log"),
+    (
+        "1 – 7",
+        "Browse, Document, Check, Review, Impact, Log, Model",
+    ),
     ("↑ ↓, j k", "the previous or next item in the tree"),
     ("f", "filter the tree (text, or a query as in tyr list)"),
     ("y, Y", "copy the item's key, its id"),

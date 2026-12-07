@@ -515,7 +515,7 @@ fn navigate_tool() -> Tool {
         "properties": {
             "item": {"type": "string", "description": "The item to show (id, unique id prefix, or unique field value)."},
             "file": {"type": "string", "description": "A file to show as a document, relative to the project root."},
-            "perspective": {"type": "string", "enum": ["browse", "doc", "check", "review", "impact", "log"], "description": "The perspective to show it in."},
+            "perspective": {"type": "string", "enum": ["browse", "doc", "check", "review", "impact", "log", "model"], "description": "The perspective to show it in."},
             "message": {"type": "string", "description": "Why the user should look: plain text, at most 300 characters."},
             "project": {"type": "string", "description": "The project to show it in (an external's id), else the opened one."}
         }

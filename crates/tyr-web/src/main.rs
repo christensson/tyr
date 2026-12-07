@@ -6,6 +6,7 @@ mod api;
 mod build;
 mod edit;
 mod md;
+mod model;
 mod rich;
 mod shell;
 mod state;

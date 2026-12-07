@@ -395,3 +395,17 @@ pre.wdiff { white-space: pre-wrap; }
 pre.wdiff del { background: var(--mark-del); text-decoration: line-through; }
 pre.wdiff ins { background: var(--mark-ins); text-decoration: none; }
 .rich span.ref { font: .92em var(--mono); background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 0 4px; }
+
+/* Model perspective */
+.model-view table.grid { width: 100%; border-collapse: collapse; margin: 4px 0 18px; font-size: 13px; }
+.model-view table.grid th, .model-view table.grid td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.model-view table.grid thead th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.model-view ul.plain { list-style: none; margin: 0; padding: 0; }
+.model-view pre.source { font: 12.5px/1.55 var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r); padding: 10px 12px; overflow: auto; white-space: pre; }
+.model-view textarea.source { width: 100%; font: 12.5px/1.55 var(--mono); padding: 10px 12px; resize: vertical; tab-size: 2; }
+.model-view pre.verdict { white-space: pre-wrap; font: 12.5px/1.5 var(--mono); background: var(--ok-soft); border-radius: var(--r); padding: 8px 10px; margin: 8px 0 0; }
+.model-view pre.verdict.error-text { background: var(--err-soft); }
+.model-view .toolbar h3 { margin: 0; font: 600 13px var(--mono); }
+.model-view { max-width: 1100px; }
+.model-view table.grid th[scope=row] { white-space: nowrap; }
+.model-file { margin-top: 8px; }

@@ -344,6 +344,89 @@ fn web_prose_edits_refuse_changed_text() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 }
 
+/// <tyr-item id="735ebb38-7dd3-4223-968d-9ce80b5ae778" type="integrationtest">
+/// Over the web UI's API, the model is read as written with its hash; an invalid model
+/// is refused with its error and the file kept; a valid one is written; a change based
+/// on the file before that write is refused as a conflict; and a model broken on disk
+/// is repaired.
+/// <tyr-link type="verifies" target="3fe418d2-e53a-45b8-bd80-f78464408c56"></tyr-link>
+/// </tyr-item>
+#[test]
+fn web_model_edits_are_checked() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let s = start(
+        d.path(),
+        runtime.path(),
+        &["webui", "--no-open", "--port", "0"],
+        2,
+    );
+    let port = port_of(&s.lines[0]);
+    let file = std::fs::read_dir(runtime.path().join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("webui-"))
+        .unwrap()
+        .path();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let op = |name: &str, args: serde_json::Value| {
+        let (status, out) = http(
+            port,
+            "POST",
+            &format!("/api/v1/projects/_/ops/{name}"),
+            &headers,
+            &args.to_string(),
+        );
+        let body = out.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+        (status, body)
+    };
+    let (status, raw) = op("model", serde_json::json!({"raw": true}));
+    assert_eq!(status, 200, "{raw}");
+    let raw: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let raw = &raw["result"];
+    let (text, hash) = (raw["text"].as_str().unwrap(), raw["hash"].as_str().unwrap());
+    let path = d.path().join("tyr-model.yaml");
+    let bad = text.replacen("version: 1", "version: 1\nbogus_key: 1", 1);
+    let (status, answer) = op(
+        "edit_model",
+        serde_json::json!({"content": bad, "expected": hash, "check": true}),
+    );
+    assert!(status >= 400, "{answer}");
+    assert!(answer.contains("bogus_key"), "{answer}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    let good = text.replacen("name: Brake controller", "name: Brake unit", 1);
+    let (status, answer) = op(
+        "edit_model",
+        serde_json::json!({"content": good, "expected": hash}),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), good);
+    let (status, answer) = op(
+        "edit_model",
+        serde_json::json!({"content": text, "expected": hash}),
+    );
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), good);
+    // A model left broken on disk (by an agent, say) is repaired from the web UI.
+    std::fs::write(&path, &bad).unwrap();
+    let (status, broken) = op("model", serde_json::json!({"raw": true}));
+    assert_eq!(status, 200, "{broken}");
+    let broken: serde_json::Value = serde_json::from_str(&broken).unwrap();
+    let hash = broken["result"]["hash"].as_str().unwrap().to_string();
+    let (status, answer) = op(
+        "edit_model",
+        serde_json::json!({"content": text, "expected": hash}),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+}
+
 /// <tyr-item id="a6f2c8d4-1b39-4e70-9c5a-3d8e7b2f1c07" type="integrationtest">
 /// `tyr navigate` finds the running web UI by its discovery file and asks it to show an
 /// item, saying how many windows are open; an unknown item, an unknown perspective and a

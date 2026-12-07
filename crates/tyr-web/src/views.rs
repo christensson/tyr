@@ -1,4 +1,4 @@
-//! The six perspectives, each a view of one operation's result: Browse (`show` and the
+//! The perspectives but Model (`model.rs`), each a view of one operation's result: Browse (`show` and the
 //! links), Document (`doc`), Check (`check`, `coverage`), Review (`review --list`, `diff`),
 //! Impact (`impact`, `diff`) and Log (`log`, `diff`).
 
@@ -55,6 +55,7 @@ pub fn perspective() -> AnyView {
                 Persp::Review => review(),
                 Persp::Impact => impact(),
                 Persp::Log => log(),
+                Persp::Model => crate::model::model(),
             }
         }}
     }

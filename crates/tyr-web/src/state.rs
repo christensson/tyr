@@ -20,16 +20,18 @@ pub enum Persp {
     Review,
     Impact,
     Log,
+    Model,
 }
 
 impl Persp {
-    pub const ALL: [Persp; 6] = [
+    pub const ALL: [Persp; 7] = [
         Persp::Browse,
         Persp::Document,
         Persp::Check,
         Persp::Review,
         Persp::Impact,
         Persp::Log,
+        Persp::Model,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -39,6 +41,7 @@ impl Persp {
             Persp::Review => "Review",
             Persp::Impact => "Impact",
             Persp::Log => "Log",
+            Persp::Model => "Model",
         }
     }
     pub fn slug(self) -> &'static str {
@@ -49,6 +52,7 @@ impl Persp {
             Persp::Review => "review",
             Persp::Impact => "impact",
             Persp::Log => "log",
+            Persp::Model => "model",
         }
     }
     pub fn from_slug(s: &str) -> Option<Persp> {
@@ -575,6 +579,12 @@ impl Store {
             r.file = None;
         }
         self.go(r);
+    }
+
+    /// The model file was written here: read the model again with the project.
+    pub fn model_changed(&self) {
+        self.model_for.set_value(String::new());
+        self.reload();
     }
 
     /// Load what every view uses: the items, the model, the check. Called on start, on a

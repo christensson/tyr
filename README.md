@@ -1125,7 +1125,7 @@ made them. A second `tyr webui` for the same project opens the running server.
 | Key | Does |
 |---|---|
 | Ctrl+K, `/` | Search all items and commands |
-| `1` – `6` | Browse, Document, Check, Review, Impact, Log |
+| `1` – `7` | Browse, Document, Check, Review, Impact, Log, Model |
 | ↑ ↓, `j` `k` | The previous or next item in the tree |
 | `f` | Filter the tree: text, or a query as in `tyr list` |
 | `y`, `Y` | Copy the item's key, its id |
@@ -1149,6 +1149,12 @@ and the form shows the command it runs. In the Document perspective, **Edit** on
 between items changes it in place (`tyr doc FILE --replace`); while you edit, the document
 waits with changes made meanwhile, and a save based on text an agent changed is refused and
 offers **Keep mine** or **Use theirs**.
+
+**Model** (`7`) shows what `tyr-model.yaml` allows: each item type with where its items are
+written and its fields, each link type with its rules, and the file as written. **Edit**
+changes the file as text: **Check** validates it without writing, and **Save** writes only
+a valid model, refused when the file changed since you opened it, with **Keep mine** and
+**Use theirs** (`tyr model --replace`). A model left broken on disk can be repaired here.
 
 **Edit text** opens the text as rich text or as Markdown (**Rich text** / **Markdown**; the
 browser remembers your choice). As rich text, paragraphs, headings, lists and quotes are

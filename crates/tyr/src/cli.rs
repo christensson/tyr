@@ -1071,7 +1071,7 @@ pub struct NavigateCli {
     /// A file to show as a document, relative to the project root.
     #[arg(long, value_name = "PATH")]
     pub file: Option<String>,
-    /// The perspective: browse, doc, check, review, impact or log.
+    /// The perspective: browse, doc, check, review, impact, log or model.
     #[arg(long, value_name = "NAME")]
     pub perspective: Option<String>,
     /// Why: shown with the request (plain text, at most 300 characters).

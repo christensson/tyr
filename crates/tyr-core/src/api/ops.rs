@@ -104,7 +104,14 @@ impl Operation {
             None
         } else {
             let lock = crate::lock::WriteLock::acquire(&root)?;
-            ws.refresh()?;
+            match self.run {
+                Runner::Project(_) => ws.refresh()?,
+                // Works from the files alone (`edit_model`): it must run where the model
+                // on disk is broken, to repair it.
+                Runner::Dir(_) => {
+                    let _ = ws.refresh();
+                }
+            }
             Some(lock)
         };
         let out = match self.run {
