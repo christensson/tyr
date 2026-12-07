@@ -13,6 +13,7 @@ mod panes;
 mod rich;
 mod shell;
 mod state;
+mod topbar;
 mod views;
 mod wdiff;
 mod wysiwyg;

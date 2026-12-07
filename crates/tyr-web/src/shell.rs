@@ -386,6 +386,8 @@ pub fn scroll_to_focus() {
 #[component]
 fn TopBar() -> impl IntoView {
     let s = store();
+    let top: NodeRef<leptos::html::Header> = NodeRef::new();
+    crate::topbar::watched(top);
     let projects = move || {
         s.hello
             .with(|h| h.as_ref().map(|h| h.projects.clone()).unwrap_or_default())
@@ -427,7 +429,7 @@ fn TopBar() -> impl IntoView {
         _ => (Icon::SunMoon, "Theme: as the system. Switch to light"),
     };
     view! {
-        <header class="top">
+        <header class="top" node_ref=top>
             <a class="brand" href="/" title="tyr: Type Your Requirements" on:click=move |ev| {
                 ev.prevent_default();
                 let project = s.route.with_untracked(|r| r.project.clone());
@@ -493,6 +495,7 @@ fn TopBar() -> impl IntoView {
                 })
             }}
             <button class="chip-btn feed-btn" class:offline=move || !s.live.get() on:click=move |_| s.feed.update(|f| *f = !*f)
+                aria-label=move || if s.live.get() { "Live. Activity" } else { "Offline. Activity" }
                 title=move || if s.live.get() {
                     "Live: changes by agents, on disk and here show at once. Activity (a)"
                 } else {

@@ -518,15 +518,16 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .request.tour .form-actions { margin: 0 0 0 auto; }
 .filter-chip { gap: 4px; }
 
-/* Narrower windows: tab labels give way to their icons (panes close: panes.rs). */
-@media (max-width: 1280px) {
-  .chip-label, .search-label { display: none; }
-  .search { min-width: 0; }
-}
-@media (max-width: 1100px) {
-  .tab-label, .search kbd { display: none; }
-  .search { width: var(--h); padding: 0; justify-content: center; }
-}
+/* A top bar short of room (topbar.rs measures it): the chips and the search lose their
+   labels, then the tabs theirs. Panes close on their own too (panes.rs). */
+.top.compact-chips .chip-label, .top.compact-chips .search-label { display: none; }
+.top.compact-chips .search { min-width: 0; }
+.top.compact-tabs .tab-label, .top.compact-tabs .search kbd { display: none; }
+.top.compact-tabs .search { width: var(--h); padding: 0; justify-content: center; }
+/* Last, the project's name gives way (cut with an ellipsis), not the tabs. */
+.top.compact-tabs .tabs { flex-shrink: 0; }
+.top.compact-tabs .select-wrap { flex: 0 1 auto; min-width: 96px; }
+.top.compact-tabs .select-wrap select { width: 100%; min-width: 0; }
 @media (max-width: 760px) {
   .app { height: auto; min-height: 100vh; grid-template-rows: auto 1fr; }
   .top { flex-wrap: wrap; height: auto; padding: 6px 10px; }

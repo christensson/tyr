@@ -254,3 +254,17 @@ The web UI's Review perspective shall show, beside the list of links to review, 
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe" type="sw-req" status="implemented">
+```
+
+### Fit the top bar to the window
+
+The web UI's top bar shall never cut a label: when what it holds is wider than the window gives it, the search and the status chips shall show only their icons, then the perspective tabs (keeping their count, name on hover and accessible name). It shall measure what it needs rather than give way at fixed window widths, and show the labels again only once they fit with a margin, so that they do not flicker at the edge.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-19</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```
