@@ -205,6 +205,148 @@ fn diag(it: &Item, line: usize, col: usize, sev: Severity, code: Code, msg: Stri
     }
 }
 
+/// Check the fields written on one item or document of type `def` in `file` (its tag at
+/// `line`, `col`): unknown, duplicated, invalid, repeated and non-unique values, and with
+/// `required` the required ones missing. `unique_seen` holds where each unique value was
+/// first given.
+#[allow(clippy::too_many_arguments)]
+fn check_fields(
+    def: &crate::model::ItemType,
+    file: &str,
+    (line, col): (usize, usize),
+    raw_fields: &[crate::scan::RawFieldValue],
+    fields: &std::collections::BTreeMap<String, serde_json::Value>,
+    location: String,
+    required: bool,
+    unique_seen: &mut HashMap<(String, String), String>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let e = Severity::Error;
+    let d = |line: usize, col: usize, severity: Severity, code: Code, message: String| Diagnostic {
+        item: None,
+        file: file.to_string(),
+        line,
+        col,
+        severity,
+        code,
+        message,
+    };
+    let mut seen_names: HashSet<&str> = HashSet::new();
+    for f in raw_fields {
+        if !seen_names.insert(&f.name) {
+            out.push(d(
+                f.line,
+                f.col,
+                e,
+                Code::DuplicateField,
+                format!("field '{}' is given more than once", f.name),
+            ));
+            continue;
+        }
+        match def.field(&f.name) {
+            None => {
+                let known: Vec<&str> = def.fields.iter().map(|f| f.name.as_str()).collect();
+                let layout = if def.name == crate::model::DOC_TYPE && f.name == "layout" {
+                    "; the layout is named by tyr-layout=\"…\""
+                } else {
+                    ""
+                };
+                out.push(d(
+                    f.line,
+                    f.col,
+                    e,
+                    Code::UnknownField,
+                    if known.is_empty() && def.name == crate::model::DOC_TYPE {
+                        format!(
+                            "the model gives documents no fields (`documents: fields:`), but '{}' is given{layout}",
+                            f.name
+                        )
+                    } else if known.is_empty() {
+                        format!(
+                            "{} items have no fields, but '{}' is given",
+                            def.name, f.name
+                        )
+                    } else {
+                        format!(
+                            "unknown field '{}' for {} (known: {}){}{layout}",
+                            f.name,
+                            def.name,
+                            known.join(", "),
+                            crate::diagnostic::suggestion(&f.name, &known)
+                        )
+                    },
+                ));
+            }
+            Some(fd) => {
+                if let Err(mut msg) = fd.parse(&f.value) {
+                    // Several values in a field that holds one.
+                    let parts: Vec<&str> = f.value.split(',').map(str::trim).collect();
+                    if !fd.multiple
+                        && parts.len() > 1
+                        && parts.iter().all(|p| fd.kind.parse(p).is_ok())
+                    {
+                        msg = "it holds one value; give it `multiple: true` in the model to hold several".into();
+                    }
+                    out.push(d(
+                        f.line,
+                        f.col,
+                        e,
+                        Code::InvalidFieldValue,
+                        format!("field '{}': {msg}", f.name),
+                    ));
+                } else if fd.multiple && !fd.repeated(&f.value).is_empty() {
+                    out.push(d(
+                        f.line,
+                        f.col,
+                        Severity::Warning,
+                        Code::RepeatedValue,
+                        format!(
+                            "field '{}' gives {} more than once",
+                            f.name,
+                            fd.repeated(&f.value).join(", ")
+                        ),
+                    ));
+                } else if fd.unique {
+                    let v = value_text(&fields[&f.name]);
+                    match unique_seen.get(&(f.name.clone(), v.clone())) {
+                        Some(first) => out.push(d(
+                            f.line,
+                            f.col,
+                            e,
+                            Code::DuplicateUniqueValue,
+                            format!(
+                                "field '{}' must be unique, but '{v}' is also used at {}",
+                                f.name, first
+                            ),
+                        )),
+                        None => {
+                            unique_seen.insert((f.name.clone(), v), location.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for fd in def.fields.iter().filter(|f| required && f.required) {
+        let empty = fields
+            .get(&fd.name)
+            .is_none_or(|v| v.as_array().is_some_and(|a| a.is_empty()));
+        if empty {
+            out.push(d(
+                line,
+                col,
+                e,
+                Code::MissingField,
+                format!(
+                    "required field '{}' ({}) is missing",
+                    fd.name,
+                    fd.kind.describe()
+                ),
+            ));
+        }
+    }
+}
+
 /// A diagnostic about the model itself, reported at the model file.
 fn model_diag(
     model: &crate::model::Model,
@@ -273,9 +415,60 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         }
     }
 
+    // Document ids: optional, but a UUID unique among items and documents when given.
+    let mut doc_ids: HashMap<&str, &str> = HashMap::new();
+    for doc in &project.docs {
+        let Some(raw) = &doc.raw_id else { continue };
+        let d = |code: Code, message: String| Diagnostic {
+            item: None,
+            file: doc.key.clone(),
+            line: doc.line,
+            col: doc.col,
+            severity: e,
+            code,
+            message,
+        };
+        if uuid::Uuid::parse_str(raw.trim()).is_err() {
+            out.push(d(Code::InvalidId, format!("id '{raw}' is not a UUID")));
+        } else if let Some(&first) = first_seen.get(doc.id.as_str()) {
+            out.push(d(
+                Code::DuplicateId,
+                format!(
+                    "id {} is also used at {}",
+                    crate::scan::short_id(&doc.id),
+                    items[first].location()
+                ),
+            ));
+        } else if let Some(first) = doc_ids.insert(&doc.id, &doc.key) {
+            out.push(d(
+                Code::DuplicateId,
+                format!(
+                    "id {} is also used by the document {first}",
+                    crate::scan::short_id(&doc.id),
+                ),
+            ));
+        }
+    }
+
+    // Document fields; required ones only in the documents `documents: paths` covers.
+    let mut doc_unique: HashMap<(String, String), String> = HashMap::new();
+    for doc in &project.docs {
+        check_fields(
+            &model.documents,
+            &doc.key,
+            (doc.line, doc.col),
+            &doc.raw_fields,
+            &doc.fields,
+            format!("{}:{}", doc.key, doc.line),
+            model.documents.allows_path(&doc.key),
+            &mut doc_unique,
+            &mut out,
+        );
+    }
+
     // Item types, placement and fields
-    let mut unique_seen: HashMap<(String, String), usize> = HashMap::new();
-    for (i, it) in items.iter().enumerate() {
+    let mut unique_seen: HashMap<(String, String), String> = HashMap::new();
+    for it in items {
         if it.item_type.is_empty() {
             out.push(diag(
                 it,
@@ -333,118 +526,17 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 ),
             ));
         }
-        let mut seen_names: HashSet<&str> = HashSet::new();
-        for f in &it.raw_fields {
-            if !seen_names.insert(&f.name) {
-                out.push(diag(
-                    it,
-                    f.line,
-                    f.col,
-                    e,
-                    Code::DuplicateField,
-                    format!("field '{}' is given more than once", f.name),
-                ));
-                continue;
-            }
-            match def.field(&f.name) {
-                None => {
-                    let known: Vec<&str> = def.fields.iter().map(|f| f.name.as_str()).collect();
-                    out.push(diag(
-                        it,
-                        f.line,
-                        f.col,
-                        e,
-                        Code::UnknownField,
-                        if known.is_empty() {
-                            format!(
-                                "{} items have no fields, but '{}' is given",
-                                def.name, f.name
-                            )
-                        } else {
-                            format!(
-                                "unknown field '{}' for {} (known: {}){}",
-                                f.name,
-                                def.name,
-                                known.join(", "),
-                                crate::diagnostic::suggestion(&f.name, &known)
-                            )
-                        },
-                    ));
-                }
-                Some(fd) => {
-                    if let Err(mut msg) = fd.parse(&f.value) {
-                        // Several values in a field that holds one.
-                        let parts: Vec<&str> = f.value.split(',').map(str::trim).collect();
-                        if !fd.multiple
-                            && parts.len() > 1
-                            && parts.iter().all(|p| fd.kind.parse(p).is_ok())
-                        {
-                            msg = "it holds one value; give it `multiple: true` in the model to hold several".into();
-                        }
-                        out.push(diag(
-                            it,
-                            f.line,
-                            f.col,
-                            e,
-                            Code::InvalidFieldValue,
-                            format!("field '{}': {msg}", f.name),
-                        ));
-                    } else if fd.multiple && !fd.repeated(&f.value).is_empty() {
-                        out.push(diag(
-                            it,
-                            f.line,
-                            f.col,
-                            Severity::Warning,
-                            Code::RepeatedValue,
-                            format!(
-                                "field '{}' gives {} more than once",
-                                f.name,
-                                fd.repeated(&f.value).join(", ")
-                            ),
-                        ));
-                    } else if fd.unique {
-                        let v = value_text(&it.fields[&f.name]);
-                        match unique_seen.get(&(f.name.clone(), v.clone())) {
-                            Some(&first) => out.push(diag(
-                                it,
-                                f.line,
-                                f.col,
-                                e,
-                                Code::DuplicateUniqueValue,
-                                format!(
-                                    "field '{}' must be unique, but '{v}' is also used at {}",
-                                    f.name,
-                                    items[first].location()
-                                ),
-                            )),
-                            None => {
-                                unique_seen.insert((f.name.clone(), v), i);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        for fd in def.fields.iter().filter(|f| f.required) {
-            let empty = it
-                .fields
-                .get(&fd.name)
-                .is_none_or(|v| v.as_array().is_some_and(|a| a.is_empty()));
-            if empty {
-                out.push(diag(
-                    it,
-                    it.line,
-                    it.col,
-                    e,
-                    Code::MissingField,
-                    format!(
-                        "required field '{}' ({}) is missing",
-                        fd.name,
-                        fd.kind.describe()
-                    ),
-                ));
-            }
-        }
+        check_fields(
+            def,
+            &it.file,
+            (it.line, it.col),
+            &it.raw_fields,
+            &it.fields,
+            it.location(),
+            true,
+            &mut unique_seen,
+            &mut out,
+        );
     }
 
     // Links
@@ -577,6 +669,12 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                             l.link_type,
                             l.target,
                             names.join(", ")
+                        )
+                    } else if (project.docs.iter()).any(|d| d.id == l.target || d.key == l.target) {
+                        format!(
+                            "link '{}' points to the document {}; links point to items, not \
+                             to documents",
+                            l.link_type, l.target
                         )
                     } else {
                         format!(
@@ -1247,7 +1345,7 @@ fn plain_keys(project: &Project) -> Vec<Diagnostic> {
         .collect();
     let fix = project.model.plain_keys == Some(crate::model::PlainKeys::Fix);
     let mut out = Vec::new();
-    for file in &project.documents {
+    for file in project.documents() {
         let path = project.model.root.join(file);
         // A file that cannot be read now is reported by the scan.
         let Ok(found) = crate::edit::plain_keys(&project.model, &path, &keys) else {
@@ -1263,7 +1361,7 @@ fn plain_keys(project: &Project) -> Vec<Diagnostic> {
                     .chars()
                     .all(|c| c.is_alphanumeric() || "/._-+:@,".contains(c)) =>
                 {
-                    file.clone()
+                    file.to_string()
                 }
                 None => format!("'{}'", file.replace('\'', "'\\''")),
             };
@@ -1279,7 +1377,7 @@ fn plain_keys(project: &Project) -> Vec<Diagnostic> {
             };
             out.push(Diagnostic {
                 item: None,
-                file: file.clone(),
+                file: file.to_string(),
                 line: p.line,
                 col: p.col,
                 severity: Severity::Warning,

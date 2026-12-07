@@ -5661,7 +5661,8 @@ fn show_paths() {
 
 /// <tyr-item id="373e9f09-285e-4bcf-ad92-d73d9a5d63cb" type="integrationtest">
 /// Layouts of the document view: `tyr model` lists them, `tyr check` reports a
-/// `<tyr-doc>` naming an unknown layout or written in the wrong place, and `check --fix`
+/// `<tyr-doc>` naming an unknown layout, written in the wrong place or naming its layout
+/// with `layout` instead of `tyr-layout`, and `check --fix`
 /// leaves a `<tyr-doc>` block as written while it rewrites item tags.
 /// <tyr-link type="verifies" target="5a3e391c-1d42-4539-882e-a48699479e60"></tyr-link>
 /// <tyr-link type="verifies" target="0ce1465f-f8ce-4256-afb6-9d33d78c0715"></tyr-link>
@@ -5684,7 +5685,7 @@ fn layouts_and_doc_tag() {
     assert_eq!(j["layouts"][0]["items"]["sw_req"]["left"][0], "key", "{j}");
 
     // A document naming a layout, one naming none the model has, a misplaced tag.
-    let doc = "# Notes\n\n```xml tyr\n<tyr-doc layout=\"sw-spec\"/>\n```\n\nText.\n";
+    let doc = "# Notes\n\n```xml tyr\n<tyr-doc tyr-layout=\"sw-spec\"/>\n```\n\nText.\n";
     std::fs::write(path(p, "requirements/notes.md"), doc).unwrap();
     let r = tyr(p, &["check"]);
     assert_eq!(r.code, 0, "{}", r.stdout);
@@ -5707,13 +5708,28 @@ fn layouts_and_doc_tag() {
     );
     std::fs::write(
         path(p, "requirements/notes.md"),
-        format!("{doc}\n<tyr-doc layout=\"sw-spec\"/>\n<tyr-doc layout=\"sw-spec\" x=\"1\"/>\n"),
+        format!(
+            "{doc}\n<tyr-doc tyr-layout=\"sw-spec\"/>\n<tyr-doc tyr-layout=\"sw-spec\" x=\"1\"/>\n"
+        ),
     )
     .unwrap();
     let r = tyr(p, &["check"]);
     assert_eq!(
         r.stdout.matches("error[misplaced-doc-tag]").count(),
         2,
+        "{}",
+        r.stdout
+    );
+    // The layout is named by `tyr-layout`; a plain `layout` is no attribute of the tag.
+    std::fs::write(
+        path(p, "requirements/notes.md"),
+        doc.replace("tyr-layout", "layout"),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout
+            .contains("error[unknown-field]: the model gives documents no fields (`documents: fields:`), but 'layout' is given; the layout is named by tyr-layout=\"…\""),
         "{}",
         r.stdout
     );
@@ -9380,4 +9396,286 @@ fn log_goes_on_where_it_stopped() {
     let r = tyr(p, &["log", "SYS-BRK-1", "--next", &next]);
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("is for another log"), "{}", r.stderr);
+}
+
+/// <tyr-item id="9b9919fb-909a-4479-b94b-18ee3cf4e62a" type="integrationtest">
+/// Documents with fields: the model declares them under `documents:`, `tyr set PATH`
+/// (also from a subdirectory, and on a file that is no document yet) writes them into a
+/// `<tyr-doc>` (added below a heading, after front matter, and in a source file), checks
+/// uniqueness among documents and tells what the write changed, `tyr check` reports
+/// unknown, invalid and missing ones and bad ids, `tyr list --type tyr-doc` lists,
+/// selects, filters and queries documents, a query of items sees `doc`, and `tyr show`
+/// and `tyr doc` name the fields.
+/// <tyr-link type="verifies" target="20770f89-fb25-44a2-94f9-9e8cddede19d"></tyr-link>
+/// <tyr-link type="verifies" target="07c34bad-d990-4338-913a-ce915300d82f"></tyr-link>
+/// <tyr-link type="verifies" target="caa36905-40d6-4f87-8f99-8dde42ceb3e5"></tyr-link>
+/// <tyr-link type="verifies" target="bbbdefa5-8f88-4a56-b7b0-9cd1e274008d"></tyr-link>
+/// <tyr-link type="verifies" target="c8834e29-f366-454a-916d-da304297b361"></tyr-link>
+/// </tyr-item>
+#[test]
+fn documents_with_fields() {
+    let d = example();
+    let p = d.path();
+    let sys = "requirements/system/brake.md";
+    let model = read(p, "tyr-model.yaml");
+
+    // Without `documents:`, a document has no fields to set.
+    let r = tyr(p, &["set", sys, "owner=ana"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("the model gives them none"),
+        "{}",
+        r.stderr
+    );
+
+    // The model declares them; names of tyr's own and built-in fields are refused.
+    for (bad, msg) in [
+        (
+            "links:\n  - {name: tyr-x, from: sys_req, to: sw_req}\n",
+            "names starting with 'tyr-' are tyr's own",
+        ),
+        (
+            "documents:\n  fields:\n    - {name: dir, type: string}\n",
+            "documents have it built in",
+        ),
+        (
+            "documents:\n  fields:\n    - {name: doc, type: string}\n",
+            "the name is reserved",
+        ),
+    ] {
+        let text = match bad.strip_prefix("links:\n") {
+            Some(rule) => model.replacen("links:\n", &format!("links:\n{rule}"), 1),
+            None => format!("{model}\n{bad}"),
+        };
+        std::fs::write(path(p, "tyr-model.yaml"), text).unwrap();
+        let r = tyr(p, &["check"]);
+        assert!(r.stderr.contains(msg), "{bad}: {}", r.stderr);
+    }
+    std::fs::write(
+        path(p, "tyr-model.yaml"),
+        format!(
+            "{model}\ndocuments:\n  fields:\n    - {{name: owner, type: string, required: true}}\n    - {{name: state, type: {{type: enum, values: [draft, released]}}}}\n  paths: [\"requirements/system/**\"]\n"
+        ),
+    )
+    .unwrap();
+    let r = tyr(p, &["model"]);
+    assert!(
+        r.stdout.contains("documents (tyr-doc; built in: name, key, dir):\n  required fields under requirements/system/**\n    owner: string (required)\n"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["model", "--format", "json"]).json();
+    assert_eq!(j["documents"]["fields"][0]["name"], "owner", "{j}");
+
+    // A required field missing; `set` writes the tag below the first heading.
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(&format!(
+            "{sys}:1:1: error[missing-field]: required field 'owner' (string) is missing"
+        )),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["set", sys, "owner=ana", "state=draft"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        read(p, sys).starts_with(
+            "# System requirements: braking\n\n```xml tyr\n<tyr-doc owner=\"ana\" state=\"draft\"/>\n```\n\n"
+        ),
+        "{}",
+        read(p, sys)
+    );
+    let r = tyr(p, &["set", sys, "state=released"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, sys).contains("<tyr-doc owner=\"ana\" state=\"released\"/>"));
+    for (args, msg) in [
+        (vec!["set", sys, "state=gone"], "field 'state'"),
+        (
+            vec!["set", sys, "owner="],
+            "is required and cannot be removed",
+        ),
+        (vec!["set", sys, "dir=x"], "is a document's own"),
+        (
+            vec!["set", sys, "--title", "T"],
+            "a document's title and text",
+        ),
+    ] {
+        let r = tyr(p, &args);
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(r.stderr.contains(msg), "{args:?}: {}", r.stderr);
+    }
+    // In a source file, in a line comment at the top.
+    let r = tyr(p, &["set", "src/lib.rs", "state=draft"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        read(p, "src/lib.rs").starts_with("// <tyr-doc state=\"draft\"/>\n"),
+        "{}",
+        read(p, "src/lib.rs")
+    );
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("missing-field"), "{}", r.stdout);
+
+    // Lists and queries of documents, and of items by their document.
+    let j = tyr(p, &["list", "--type", "tyr-doc", "--format", "json"]).json();
+    let keys: Vec<&str> = (j["items"].as_array().unwrap().iter())
+        .map(|i| i["key"].as_str().unwrap())
+        .collect();
+    assert!(keys.contains(&sys) && keys.contains(&"src/lib.rs"), "{j}");
+    assert!(
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["type"] == "tyr-doc")
+    );
+    let r = tyr(
+        p,
+        &[
+            "list",
+            "--type",
+            "tyr-doc",
+            "-q",
+            "state == \"draft\"",
+            "--select",
+            "key,name,dir,state",
+        ],
+    );
+    assert_eq!(r.stdout, "src/lib.rs\tlib.rs\tsrc\tdraft\n");
+    let r = tyr(
+        p,
+        &[
+            "list",
+            "--type",
+            "tyr-doc",
+            "--field",
+            "owner=ana",
+            "--count",
+        ],
+    );
+    assert_eq!(r.stdout, "1 items\n");
+    let r = tyr(
+        p,
+        &["list", "-q", "doc.owner == \"ana\"", "--select", "key"],
+    );
+    assert_eq!(r.stdout, "SYS-BRK-1\nSYS-BRK-2\n");
+    let r = tyr(
+        p,
+        &[
+            "list", "--type", "tyr-doc", "--field", "dir=src", "--select", "key",
+        ],
+    );
+    assert_eq!(r.stdout, "src/lib.rs\n");
+    for args in [
+        vec!["list", "--type", "tyr-doc", "--type", "sys_req"],
+        vec!["list", "--type", "tyr-doc", "--linked-to", "SYS-BRK-1"],
+        vec!["list", "--type", "tyr-doc", "--field", "nope=1"],
+    ] {
+        assert_eq!(tyr(p, &args).code, 2, "{args:?}");
+    }
+
+    // A path from the current directory; a file that is no document yet becomes one.
+    let r = tyr(
+        &p.join("requirements/system"),
+        &["set", "brake.md", "state=draft"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(read(p, sys).contains("<tyr-doc owner=\"ana\" state=\"draft\"/>"));
+    std::fs::write(
+        path(p, "requirements/system/notes.md"),
+        "---\ntitle: Notes\n---\nNotes\n=====\n\nText.\n",
+    )
+    .unwrap();
+    let r = tyr(p, &["set", "requirements/system/notes.md", "owner=bo"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        read(p, "requirements/system/notes.md"),
+        "---\ntitle: Notes\n---\nNotes\n=====\n\n```xml tyr\n<tyr-doc owner=\"bo\"/>\n```\n\nText.\n"
+    );
+    std::fs::remove_file(path(p, "requirements/system/notes.md")).unwrap();
+    let r = tyr(p, &["set", sys, "state=released"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    // `show` and `doc` name the fields.
+    let r = tyr(p, &["show", "SYS-BRK-1"]);
+    assert!(
+        r.stdout
+            .contains("document: System requirements: braking  owner=ana  state=released\n"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["show", "SYS-BRK-1", "--format", "json"]).json();
+    assert_eq!(j["doc"]["key"], sys, "{j}");
+    assert_eq!(j["doc"]["fields"]["owner"], "ana", "{j}");
+    let r = tyr(p, &["doc"]);
+    assert!(
+        r.stdout.contains("2 items  owner=ana  state=released\n"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["doc", sys, "--outline"]);
+    assert!(
+        r.stdout
+            .starts_with(&format!("{sys}\nowner=ana  state=released\n\n")),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["doc", sys]);
+    assert!(
+        r.stdout.starts_with("owner=ana  state=released\n\n"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["doc", sys, "--format", "json"]).json();
+    assert_eq!(j["fields"]["state"], "released", "{j}");
+
+    // A unique field is unique among documents; a written tag that moves lines is told.
+    let m = read(p, "tyr-model.yaml").replace(
+        "{name: owner, type: string, required: true}",
+        "{name: owner, type: string, required: true}\n    - {name: code, type: string, unique: true}",
+    );
+    std::fs::write(path(p, "tyr-model.yaml"), m).unwrap();
+    assert_eq!(tyr(p, &["set", sys, "code=A"]).code, 0);
+    let r = tyr(p, &["set", "src/lib.rs", "code=A"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr
+            .contains(&format!("'A' is used by the document {sys}")),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["set", "tests/test_latency.cpp", "code=B"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("warning[stale]"), "{}", r.stdout);
+
+    // Checks of the tag: unknown and invalid fields, ids, and links to documents.
+    let text = read(p, sys).replace(
+        "<tyr-doc owner=\"ana\" state=\"released\" code=\"A\"/>",
+        "<tyr-doc id=\"nope\" owner=\"ana\" state=\"gone\" layout=\"x\"/>",
+    );
+    std::fs::write(path(p, sys), &text).unwrap();
+    let r = tyr(p, &["check"]);
+    for want in [
+        "error[invalid-id]: id 'nope' is not a UUID",
+        "error[invalid-field-value]: field 'state'",
+        "error[unknown-field]: unknown field 'layout' for tyr-doc (known: owner, code, state); the layout is named by tyr-layout=\"…\"",
+    ] {
+        assert!(r.stdout.contains(want), "{want}: {}", r.stdout);
+    }
+    let id = tyr(p, &["show", "SYS-BRK-1", "--format", "json"]).json()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    std::fs::write(
+        path(p, sys),
+        text.replace("id=\"nope\"", &format!("id=\"{id}\""))
+            .replace(" state=\"gone\" layout=\"x\"", ""),
+    )
+    .unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout
+            .contains(&format!("error[duplicate-id]: id {}", &id[..8])),
+        "{}",
+        r.stdout
+    );
 }

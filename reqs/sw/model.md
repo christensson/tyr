@@ -188,3 +188,17 @@ A field with `multiple: true` shall hold several values of its type, written in 
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="20770f89-fb25-44a2-94f9-9e8cddede19d" type="sw-req" status="implemented">
+```
+
+### Document fields in the model
+
+Every document (a file with items, references, lists or a `<tyr-doc>` tag) shall be an item of the built-in type `tyr-doc` with the built-in fields `name` (its file name), `key` (its path in the project) and `dir` (the path of its directory). The model shall declare further fields of documents under `documents: fields:`, as an item type declares its own, and may limit with `documents: paths:` the documents whose required fields are checked. The model shall refuse an item type, link type or field whose name starts with `tyr-` (tyr's own), a document field named `name`, `key`, `dir` or a reserved field name, and the reserved names shall include `doc`, `parent` and `children`. `tyr model` shall show the documents' fields, and its JSON shall hold them under `documents` when there are any.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-14</tyr-field>
+<tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
+</tyr-item>
+```

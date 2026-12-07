@@ -76,7 +76,7 @@ links:
 
 # How the TUI's Document perspective (`2`) shows the items of each specification: which fields
 # (or the built-in id, type, file and line), and where. A document can also name one with
-# <tyr-doc layout="…"/>.
+# <tyr-doc tyr-layout="…"/>.
 layouts:
   - name: sw-spec
     paths: [requirements/software/**]

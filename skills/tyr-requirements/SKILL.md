@@ -174,6 +174,12 @@ rustdoc accepts; write them so too, or let `tyr_assign_ids` do it. For the prose
 `tyr_edit_doc {file, edits: [{replace, with}, {add, after: KEY}, …]}` makes several changes
 in one call, all or nothing.
 
+Documents have fields of their own when the model declares them under `documents:` (an
+owner, a status): `tyr_set {item: "requirements/brakes.md", fields: ["owner=ana"]}` writes
+them into the document's `<tyr-doc>` tag. `tyr_list {type: ["tyr-doc"], select: ["key",
+"owner"]}` lists documents; a query of items reads the document as `doc`
+(`doc.owner == "ana"`). Documents are not link targets.
+
 ## Editing files by hand
 
 The command line has the same operations (`tyr create`, `tyr set`, `tyr link`, `tyr ref`,

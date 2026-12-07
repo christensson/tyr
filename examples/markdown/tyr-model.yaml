@@ -32,7 +32,7 @@ links:
     direction: up
 
 # How the TUI's Document perspective (`2`) shows the specification: requirements/markdown.md picks
-# this layout with <tyr-doc layout="spec"/>.
+# this layout with <tyr-doc tyr-layout="spec"/>.
 layouts:
   - name: spec
     items:

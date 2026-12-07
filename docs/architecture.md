@@ -119,7 +119,11 @@ flowchart LR
    [ADR 0008](adr/0008-fenced-markdown-tags.md).
 4. `parse` finds the tags; `scan_text` turns them into `Item`s, references, lists and
    queries, and file-level diagnostics. A file with items, references, lists or a `<tyr-doc>` tag is a
-   document (`Project::documents`).
+   document: a `scan::Document` in `Project::docs` (path order), an item of the built-in
+   type `tyr-doc` with its own fields (the attributes of its `<tyr-doc>`, typed by the
+   model's `documents:`) and the range of `Project::items` it holds; each item names its
+   document (`Item::doc`). Documents are kept apart from `Project::items`, which every
+   check, edit and link assumes to be tags of their own (ADR 0024).
 5. `Graph::new` resolves links; `check`, `coverage`, `query` and `trace` work on the graph.
    A `<tyr-query>` runs when first asked for (`refs::query_rows`) and its result is kept
    in the graph, so it runs once per snapshot.

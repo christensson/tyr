@@ -50,6 +50,9 @@ pub(super) struct RawModel {
     /// How the document view (`tyr doc`) shows items: which fields, where.
     #[serde(default)]
     pub(super) layouts: Vec<RawLayout>,
+    /// The documents (built-in type `tyr-doc`): the fields a document may have beside the
+    /// built-in `name`, `key` and `dir`, written as attributes of its `<tyr-doc …/>` tag.
+    pub(super) documents: Option<RawDocuments>,
     /// Whether `tyr check --fix` writes the items a `<tyr-query>` finds and the rows of a
     /// `<tyr-table>` between their tags, so that the code host shows them and a change
     /// shows in the diff (default `true`). With `false` the text stays empty and tyr shows
@@ -76,7 +79,7 @@ pub(super) struct RawModel {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Layout")]
 pub(super) struct RawLayout {
-    /// The layout's name, by which a document picks it: `<tyr-doc layout="name"/>`.
+    /// The layout's name, by which a document picks it: `<tyr-doc tyr-layout="name"/>`.
     pub(super) name: String,
     /// The documents this layout is the default for, unless they name another.
     #[serde(default)]
@@ -258,6 +261,19 @@ pub(super) struct RawField {
     /// Only for `enum`, `pattern` and `string` fields, and not with `unique`.
     #[serde(default)]
     pub(super) multiple: bool,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "Documents")]
+pub(super) struct RawDocuments {
+    /// The fields documents may have, written as attributes of `<tyr-doc …/>`.
+    #[serde(default)]
+    pub(super) fields: Vec<RawField>,
+    /// Globs, relative to the model, of the documents whose required fields are checked;
+    /// every document when left out.
+    #[serde(default)]
+    pub(super) paths: OneOrMany,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace, split_field};
 use crate::graph::{ItemRef, World, WorldEdge, value_text};
-use crate::model::Direction;
+use crate::model::{DOC_TYPE, Direction};
 use crate::query::Query;
 
 // ---------------------------------------------------------------------------------------------
@@ -20,7 +20,7 @@ pub struct ListArgs {
     /// `reaches("REQ-SYS-1", "refines")`.
     #[serde(default)]
     pub query: Option<String>,
-    /// Only items of these types.
+    /// Only items of these types. `tyr-doc` lists the documents instead.
     #[serde(default, rename = "type")]
     pub types: Vec<String>,
     /// Only items with this field (`name`) or field value (`name=value`; for a multiple
@@ -158,6 +158,101 @@ pub struct LinkRef {
     pub key: Option<String>,
 }
 
+/// Whether `have` (an item's or a document's fields) matches every `field` argument:
+/// `name` (it has the field), `name=value`, `name=a,b` (a multiple field holding both),
+/// `name=` (it lacks it).
+fn fields_match(
+    have: &BTreeMap<String, serde_json::Value>,
+    fields: &[(String, Option<String>)],
+) -> bool {
+    fields.iter().all(|(k, v)| match (have.get(k), v) {
+        // A multiple field matches when it holds every value given.
+        (Some(serde_json::Value::Array(have)), Some(want)) if want.trim().is_empty() => {
+            have.is_empty()
+        }
+        (Some(serde_json::Value::Array(have)), Some(want)) => want
+            .split(',')
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .all(|w| have.iter().any(|h| value_text(h) == w)),
+        (Some(have), Some(want)) => value_text(have) == *want,
+        (Some(_), None) => true,
+        // `name=`: items without the field.
+        (None, Some(want)) => want.trim().is_empty(),
+        (None, None) => false,
+    })
+}
+
+/// The `field` arguments as name and value (`None`: only the name was given).
+fn field_args(args: &ListArgs) -> Vec<(String, Option<String>)> {
+    args.field
+        .iter()
+        .map(|f| match split_field(f) {
+            Ok((k, v)) => (k, Some(v)),
+            Err(_) => (f.trim().to_string(), None),
+        })
+        .collect()
+}
+
+/// The groups `group_by` makes of `entries`, each the values of one item or document (its
+/// type under `type`), sorted; and whether an entry counts in several (a multiple field).
+fn groups_of(
+    group_by: &[String],
+    entries: impl Iterator<Item = BTreeMap<String, serde_json::Value>>,
+) -> (Vec<Group>, bool) {
+    let mut overlap = false;
+    let mut counts: BTreeMap<Vec<String>, (BTreeMap<String, serde_json::Value>, usize)> =
+        BTreeMap::new();
+    for have in entries {
+        // Every combination of the fields' values: a multiple field gives each of its
+        // values, an empty one or a missing field gives `null`.
+        let mut combos: Vec<BTreeMap<String, serde_json::Value>> = vec![BTreeMap::new()];
+        for f in group_by {
+            let options = match have.get(f).cloned() {
+                Some(serde_json::Value::Array(a)) if !a.is_empty() => a,
+                Some(serde_json::Value::Array(_)) | None => vec![serde_json::Value::Null],
+                Some(v) => vec![v],
+            };
+            combos = combos
+                .into_iter()
+                .flat_map(|c| {
+                    options.iter().map(move |o| {
+                        let mut c = c.clone();
+                        c.insert(f.clone(), o.clone());
+                        c
+                    })
+                })
+                .collect();
+        }
+        overlap |= combos.len() > 1;
+        for values in combos {
+            let k: Vec<String> = values.values().map(value_text).collect();
+            counts.entry(k).or_insert((values, 0)).1 += 1;
+        }
+    }
+    let mut groups: Vec<Group> = counts
+        .into_values()
+        .map(|(values, count)| Group { values, count })
+        .collect();
+    // With several fields, the first one's values stay together: by their total, then
+    // their combinations by count.
+    let first = group_by.first().cloned().unwrap_or_default();
+    let mut totals: BTreeMap<String, usize> = BTreeMap::new();
+    for g in &groups {
+        let v = g.values.get(&first).map(value_text).unwrap_or_default();
+        *totals.entry(v).or_default() += g.count;
+    }
+    let lead = |g: &Group| g.values.get(&first).map(value_text).unwrap_or_default();
+    groups.sort_by(|a, b| {
+        let (la, lb) = (lead(a), lead(b));
+        totals[&lb]
+            .cmp(&totals[&la])
+            .then_with(|| la.cmp(&lb))
+            .then_with(|| b.count.cmp(&a.count))
+    });
+    (groups, overlap)
+}
+
 pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     let w = ws.snapshot().world();
     // The project listed: this one, or an external one (read-only, to find link targets).
@@ -192,6 +287,9 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             "paths select files of this project; leave them out with a project"
         );
     }
+    if args.types.iter().any(|t| t == DOC_TYPE) {
+        return list_documents(ws, &w, k, args);
+    }
     for t in &args.types {
         if p.model.item_type(t).is_none() {
             bail!(
@@ -206,14 +304,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             );
         }
     }
-    let fields: Vec<(String, Option<String>)> = args
-        .field
-        .iter()
-        .map(|f| match split_field(f) {
-            Ok((k, v)) => (k, Some(v)),
-            Err(_) => (f.trim().to_string(), None),
-        })
-        .collect();
+    let fields = field_args(args);
     let linked = match &args.linked_to {
         Some(r) => Some(ws.resolve_any(r)?),
         None => None,
@@ -231,24 +322,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
             (with_obsolete || !it.obsolete)
                 && (k != 0 || scope.contains(&it.file))
                 && (args.types.is_empty() || args.types.contains(&it.item_type))
-                && fields.iter().all(|(k, v)| match (it.fields.get(k), v) {
-                    // A multiple field matches when it holds every value given.
-                    (Some(serde_json::Value::Array(have)), Some(want))
-                        if want.trim().is_empty() =>
-                    {
-                        have.is_empty()
-                    }
-                    (Some(serde_json::Value::Array(have)), Some(want)) => want
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|w| !w.is_empty())
-                        .all(|w| have.iter().any(|h| value_text(h) == w)),
-                    (Some(have), Some(want)) => value_text(have) == *want,
-                    (Some(_), None) => true,
-                    // `name=`: items without the field.
-                    (None, Some(want)) => want.trim().is_empty(),
-                    (None, None) => false,
-                })
+                && fields_match(&it.fields, &fields)
                 && linked.is_none_or(|l| w.edges(at(i)).iter().any(|e| e.other == l))
         })
         .collect();
@@ -286,65 +360,20 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
     }
     let total = candidates.len();
     if args.count || !args.group_by.is_empty() {
-        let mut overlap = false;
-        let groups = (!args.group_by.is_empty()).then(|| {
-            let mut counts: BTreeMap<Vec<String>, (BTreeMap<String, serde_json::Value>, usize)> =
-                BTreeMap::new();
-            for &i in &candidates {
-                let it = &p.items[i];
-                // Every combination of the fields' values: a multiple field gives each of
-                // its values, an empty one or a missing field gives `null`.
-                let mut combos: Vec<BTreeMap<String, serde_json::Value>> = vec![BTreeMap::new()];
-                for f in &args.group_by {
-                    let v = if f == "type" {
-                        Some(serde_json::Value::from(it.item_type.clone()))
-                    } else {
-                        it.fields.get(f).cloned()
-                    };
-                    let options = match v {
-                        Some(serde_json::Value::Array(a)) if !a.is_empty() => a,
-                        Some(serde_json::Value::Array(_)) | None => vec![serde_json::Value::Null],
-                        Some(v) => vec![v],
-                    };
-                    combos = combos
-                        .into_iter()
-                        .flat_map(|c| {
-                            options.iter().map(move |o| {
-                                let mut c = c.clone();
-                                c.insert(f.clone(), o.clone());
-                                c
-                            })
-                        })
-                        .collect();
-                }
-                overlap |= combos.len() > 1;
-                for values in combos {
-                    let k: Vec<String> = values.values().map(value_text).collect();
-                    counts.entry(k).or_insert((values, 0)).1 += 1;
-                }
-            }
-            let mut groups: Vec<Group> = counts
-                .into_values()
-                .map(|(values, count)| Group { values, count })
-                .collect();
-            // With several fields, the first one's values stay together: by their total,
-            // then their combinations by count.
-            let first = args.group_by.first().cloned().unwrap_or_default();
-            let mut totals: BTreeMap<String, usize> = BTreeMap::new();
-            for g in &groups {
-                let v = g.values.get(&first).map(value_text).unwrap_or_default();
-                *totals.entry(v).or_default() += g.count;
-            }
-            let lead = |g: &Group| g.values.get(&first).map(value_text).unwrap_or_default();
-            groups.sort_by(|a, b| {
-                let (la, lb) = (lead(a), lead(b));
-                totals[&lb]
-                    .cmp(&totals[&la])
-                    .then_with(|| la.cmp(&lb))
-                    .then_with(|| b.count.cmp(&a.count))
-            });
-            groups
-        });
+        let (groups, overlap) = if args.group_by.is_empty() {
+            (None, false)
+        } else {
+            let (g, o) = groups_of(
+                &args.group_by,
+                candidates.iter().map(|&i| {
+                    let it = &p.items[i];
+                    let mut have = it.fields.clone();
+                    have.insert("type".into(), it.item_type.clone().into());
+                    have
+                }),
+            );
+            (Some(g), o)
+        };
         return Ok(ListResult {
             items: Vec::new(),
             columns: None,
@@ -491,6 +520,181 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                         data: it.data.clone(),
                         links,
                         hash: it.hash(),
+                    }),
+                }
+            })
+            .collect(),
+    })
+}
+
+/// A document as `list` gives it: type `tyr-doc`, its path as key and file, its id (the
+/// path when its tag gives none) and title; `project` for a document of project `k` > 0.
+pub fn doc_summary(w: &World, k: usize, doc: &crate::scan::Document) -> ItemSummary {
+    ItemSummary {
+        id: doc.id.clone(),
+        short_id: if doc.raw_id.is_some() {
+            crate::scan::short_id(&doc.id).to_string()
+        } else {
+            String::new()
+        },
+        key: Some(doc.key.clone()),
+        item_type: DOC_TYPE.to_string(),
+        title: doc.title.clone(),
+        file: doc.key.clone(),
+        line: doc.line,
+        end_line: doc.line,
+        obsolete: false,
+        project: (k != 0).then(|| w.ids[k].unwrap_or_default().to_string()),
+    }
+}
+
+/// `list` of documents (`types: ["tyr-doc"]`): by paths, fields and a query over the
+/// documents' variables; documents have no links, text or obsolete state.
+fn list_documents(ws: &Workspace, w: &World, k: usize, args: &ListArgs) -> Result<ListResult> {
+    let p = w.member(k).expect("checked by list").project;
+    if args.types.len() > 1 {
+        bail!(
+            InvalidInput,
+            "{DOC_TYPE} lists documents, which are no items: give it alone, without other types"
+        );
+    }
+    if args.linked_to.is_some() {
+        bail!(
+            InvalidInput,
+            "documents have no links: leave out linked_to with {DOC_TYPE}"
+        );
+    }
+    let def = &p.model.documents;
+    let known = |name: &str| {
+        crate::model::DOC_FIELDS.contains(&name)
+            || ["id", "type", "title", "file", "line", "short_id"].contains(&name)
+            || def.field(name).is_some()
+    };
+    for name in &args.select {
+        if !known(name) {
+            bail!(
+                InvalidInput,
+                "'{name}' is not a field of documents (they have {}, id, type, title, file, line{})",
+                crate::model::DOC_FIELDS.join(", "),
+                def.fields
+                    .iter()
+                    .map(|f| format!(", {}", f.name))
+                    .collect::<String>()
+            );
+        }
+    }
+    for name in &args.group_by {
+        if !known(name) {
+            bail!(InvalidInput, "'{name}' is not a field of documents");
+        }
+    }
+    let fields = field_args(args);
+    for (name, _) in &fields {
+        if !known(name) {
+            bail!(InvalidInput, "'{name}' is not a field of documents");
+        }
+    }
+    let scope = Scope::resolve(ws, &args.paths)?;
+    let values = |d: &crate::scan::Document| {
+        let mut have = d.fields.clone();
+        for b in ["id", "type", "title", "file", "name", "key", "dir"] {
+            have.insert(b.into(), d.value(b).unwrap_or_default());
+        }
+        have.insert("line".into(), d.line.into());
+        have
+    };
+    let mut candidates: Vec<usize> = (0..p.docs.len())
+        .filter(|&i| {
+            let d = &p.docs[i];
+            (k != 0 || scope.contains(&d.key)) && fields_match(&values(d), &fields)
+        })
+        .collect();
+    if let Some(q) = args.query.as_deref().filter(|q| !q.trim().is_empty()) {
+        candidates = Query::compile(q)?.filter_docs(p, &candidates)?;
+    }
+    let scope_labels = (!scope.is_all()).then(|| scope.labels().to_vec());
+    let total = candidates.len();
+    if args.count || !args.group_by.is_empty() {
+        let (groups, overlap) = if args.group_by.is_empty() {
+            (None, false)
+        } else {
+            let (g, o) = groups_of(
+                &args.group_by,
+                candidates.iter().map(|&i| values(&p.docs[i])),
+            );
+            (Some(g), o)
+        };
+        return Ok(ListResult {
+            items: Vec::new(),
+            columns: None,
+            rows: None,
+            count: Some(total),
+            groups,
+            groups_overlap: overlap,
+            scope: scope_labels,
+        });
+    }
+    if let Some(n) = args.limit {
+        candidates.truncate(n);
+    }
+    let count = (candidates.len() < total).then_some(total);
+    if !args.select.is_empty() {
+        let rows = candidates
+            .iter()
+            .map(|&i| {
+                let d = &p.docs[i];
+                let have = values(d);
+                let s = doc_summary(w, k, d);
+                (args.select.iter())
+                    .map(|name| match name.as_str() {
+                        "short_id" => s.short_id.clone().into(),
+                        f => have.get(f).cloned().unwrap_or_else(|| {
+                            if def.field(f).is_some_and(|d| d.multiple) {
+                                serde_json::Value::Array(Vec::new())
+                            } else {
+                                serde_json::Value::Null
+                            }
+                        }),
+                    })
+                    .collect()
+            })
+            .collect();
+        return Ok(ListResult {
+            items: Vec::new(),
+            columns: Some(args.select.clone()),
+            rows: Some(rows),
+            count,
+            groups: None,
+            groups_overlap: false,
+            scope: scope_labels,
+        });
+    }
+    Ok(ListResult {
+        columns: None,
+        rows: None,
+        count,
+        groups: None,
+        groups_overlap: false,
+        scope: scope_labels,
+        items: candidates
+            .into_iter()
+            .map(|i| {
+                let d = &p.docs[i];
+                let mut summary = doc_summary(w, k, d);
+                if !args.full {
+                    return ListItem {
+                        summary,
+                        detail: None,
+                    };
+                }
+                summary.short_id.clear();
+                ListItem {
+                    summary,
+                    detail: Some(ItemDetail {
+                        fields: d.fields.clone(),
+                        data: String::new(),
+                        links: Vec::new(),
+                        hash: String::new(),
                     }),
                 }
             })
@@ -739,6 +943,9 @@ pub struct QueryView {
 pub struct ShowResult {
     #[serde(flatten)]
     pub summary: ItemSummary,
+    /// The document the item is written in, with its fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<DocView>,
     pub fields: BTreeMap<String, serde_json::Value>,
     pub data: String,
     /// The item's hash: give it as `expected` to a write, which is then refused if the
@@ -769,6 +976,30 @@ pub struct ShowResult {
     /// text as written.
     #[serde(skip)]
     pub display: String,
+}
+
+/// A document as `show` names it beside an item: its path, title, id and fields.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct DocView {
+    /// Its path, project-relative: the document's key.
+    pub key: String,
+    pub title: String,
+    /// The id its `<tyr-doc>` gives, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, serde_json::Value>,
+}
+
+impl DocView {
+    pub fn new(d: &crate::scan::Document) -> DocView {
+        DocView {
+            key: d.key.clone(),
+            title: d.title.clone(),
+            id: d.raw_id.as_ref().map(|_| d.id.clone()),
+            fields: d.fields.clone(),
+        }
+    }
 }
 
 pub fn show(ws: &Workspace, args: &ShowArgs) -> Result<ShowResult> {
@@ -896,8 +1127,13 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
             q: q.spec.q.clone(),
         })
         .collect();
+    let doc = (w.members[r.project].map(|m| m.project))
+        .and_then(|p| p.docs.get(it.doc))
+        .filter(|d| d.key == it.file)
+        .map(DocView::new);
     ShowResult {
         summary: ws.summary_ref(r),
+        doc,
         fields: it.fields.clone(),
         data: it.data.clone(),
         hash: it.hash(),

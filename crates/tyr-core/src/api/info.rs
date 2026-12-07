@@ -219,27 +219,23 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
         unreviewed: count(crate::diagnostic::Code::UnreviewedLink),
     });
 
-    let docs: Vec<&String> = p.documents.iter().filter(|d| scope.contains(d)).collect();
+    let docs: Vec<&crate::scan::Document> =
+        p.docs.iter().filter(|d| scope.contains(&d.key)).collect();
     let mut by_file_type = BTreeMap::new();
     for d in &docs {
-        if let Some(ft) = model.file_type_for(std::path::Path::new(d.as_str())) {
+        if let Some(ft) = model.file_type_for(std::path::Path::new(d.key.as_str())) {
             *by_file_type.entry(ft.name.clone()).or_insert(0) += 1;
         }
     }
-    let with_items: std::collections::BTreeSet<&str> =
-        p.items.iter().map(|it| it.file.as_str()).collect();
     let has_refs =
         |d: &str| p.refs.iter().any(|r| r.file == d) || p.lists.iter().any(|l| l.file == d);
     let documents = DocumentCounts {
         total: docs.len(),
         by_file_type,
-        with_items: docs
-            .iter()
-            .filter(|d| with_items.contains(d.as_str()))
-            .count(),
+        with_items: docs.iter().filter(|d| !d.items.is_empty()).count(),
         without_items: docs
             .iter()
-            .filter(|d| !with_items.contains(d.as_str()) && has_refs(d))
+            .filter(|d| d.items.is_empty() && has_refs(&d.key))
             .count(),
     };
 

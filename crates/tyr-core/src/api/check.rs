@@ -432,9 +432,9 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             let keys: std::collections::HashMap<&str, &str> = (index.iter())
                 .map(|(k, v)| (k.as_str(), v.as_str()))
                 .collect();
-            let files: Vec<String> = (ws.project().documents.iter())
+            let files: Vec<String> = (ws.project().documents())
                 .filter(|f| scope.contains(f))
-                .cloned()
+                .map(str::to_string)
                 .collect();
             let mut wrote = false;
             for rel in files {

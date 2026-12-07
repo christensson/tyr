@@ -509,3 +509,16 @@ As a reader of requirements, in the terminal UI or the web UI, I need to find a 
 <tyr-field name="key">STK-39</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="d73255a0-15e6-45f2-8813-152b32c31796" type="stakeholder-req" priority="should">
+```
+
+### Describe documents with fields
+
+As a requirements engineer, I need to give each document fields of my own (an owner, a status, a version), declared in the model as item fields are, and to find documents and the items in them by those fields, so that documents are managed with the requirements they hold and not in a separate tool.
+
+```xml tyr
+<tyr-field name="key">STK-40</tyr-field>
+</tyr-item>
+```

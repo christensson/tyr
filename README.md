@@ -524,7 +524,7 @@ block of its own outside every item:
 
 ````markdown
 ```xml tyr
-<tyr-doc layout="sw-spec"/>
+<tyr-doc tyr-layout="sw-spec"/>
 ```
 ````
 
@@ -533,6 +533,38 @@ its short id), `id`, `type`, `file` and `line`. Without a tag, the first layout 
 `paths` match the file applies, else a built-in one: the item's key on the left and its status on the right. An item with nothing
 in the left margin shows its short id there, unless its layout shows the id elsewhere. `tyr check` reports a layout the
 model does not define (`unknown-layout`) and a misplaced tag (`misplaced-doc-tag`).
+
+**Documents.** Every document (a file with items, references, lists or a `<tyr-doc>` tag) is
+an item of the built-in type `tyr-doc`: its `key` is its path in the project, `name` its file
+name and `dir` its directory. The model gives documents fields of their own under
+`documents:`, declared as an item type's are; `paths` limits the documents whose required
+fields are checked:
+
+```yaml
+documents:
+  fields:
+    - {name: owner, type: string, required: true}
+    - {name: doc_status, type: {type: enum, values: [draft, released]}}
+  paths: ["requirements/**"]
+```
+
+A document's fields are attributes of its `<tyr-doc>` tag, beside `tyr-layout` (names that
+start with `tyr-` are tyr's own, so they never meet a field), and the tag may give the
+document an `id` (a UUID); without one, a document is known by its path:
+
+````markdown
+```xml tyr
+<tyr-doc tyr-layout="sw-spec" owner="ana" doc_status="draft"/>
+```
+````
+
+`tyr set requirements/system/brake.md owner=ana` sets them (and writes the tag below the
+first heading, or in a source file in a comment at its top). `tyr list --type tyr-doc` lists
+documents (with `--select key,owner`, `--field`, a query and `--count` as for items), a
+query of items sees each item's document as `doc` (`tyr list -q 'doc.owner == "ana"'`),
+`tyr show` names the document with its fields, and `tyr doc` shows them. Documents are not
+link targets, and coverage does not count them. Item types, link types and fields may not
+be named `tyr-…`, and `doc`, `parent` and `children` are reserved field names.
 
 **Reviewed links.** Safety standards want a trace link reviewed again when the item it
 points to changes. This is opt-in per link type: `review: true` turns it on, and without
@@ -587,7 +619,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--select NAME,…] [--count] [--group-by FIELD,…] [--limit N] [--obsolete] [--project ID] [--tui] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. `-f NAME=` lists the items without the field. With `--format json`, `--full` adds each item's fields, text and outgoing links. `--select`, `--count`, `--group-by` and `--limit` answer with less than whole items (see [Queries](#queries)). Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. `--tui` opens the terminal UI with the tree filtered the same way: the query, `-t`, `-f` and `--linked-to` become one query shown in the header (a url field's value cannot be compared in a query), the paths limit the tree. |
+| `tyr list [-q QUERY] [-t TYPE]… [-f NAME[=VALUE]]… [--linked-to ITEM] [--full] [--select NAME,…] [--count] [--group-by FIELD,…] [--limit N] [--obsolete] [--project ID] [--tui] [PATH]…` | List items, by path, query or field. PATHs, flags and query are combined with AND. `-f NAME=` lists the items without the field. With `--format json`, `--full` adds each item's fields, text and outgoing links. `--select`, `--count`, `--group-by` and `--limit` answer with less than whole items (see [Queries](#queries)). Obsolete items are left out unless `--obsolete` is given or the query uses `obsolete`. `--project ID` lists an external project's items instead. `-t tyr-doc` lists the [documents](#the-model-tyr-modelyaml) instead, with their fields. `--tui` opens the terminal UI with the tree filtered the same way: the query, `-t`, `-f` and `--linked-to` become one query shown in the header (a url field's value cannot be compared in a query), the paths limit the tree. |
 | `tyr show ITEM\|PATH… [--plain\|--rendered] [--use-layout] [--tui] [--readonly] [--no-mouse]` | Show items: fields, text, and links upstream and downstream (with where each linked item is), and [references](#references-in-text) both ways. Several items are shown in the order given, each headed by a rule naming it (with `--format json`: `{"items": […]}`); a file or directory stands for its items, in the order they are written. On a terminal the text is rendered as in the TUI (headings, lists, tables, clickable links), and when piped it is shown exactly as written; `--plain` and `--rendered` choose. `--use-layout` shows each item as the TUI's document view does, by its file's [layout](#the-model-tyr-modelyaml): only the fields the layout names, in the margin and on the lines before and after the text, under a line naming each file and its layout; no links and no text outside items (`tyr show requirements/software --use-layout` reads a specification's requirements). `--tui` opens one item in the terminal UI instead. |
 | `tyr doc [PATH\|--containing ITEM…] [--tree] [--outline] [--item-text] [--plain\|--rendered] [--replace OLD --with NEW] [--add TEXT [--before\|--after ITEM]] [--move HEADING [--before\|--after ITEM\|HEADING] [--to FILE]] [--from FILE] [--tui] [--readonly] [--no-mouse]` | List documents, or show one by its layout. For a directory (or a pattern; without PATH the whole project): every document below it (a file with items, [references, lists](#references-in-text) or a `<tyr-doc>` tag), with how many items each holds (obsolete ones named), its references and lists, and the totals; `--tree` shows them as a tree of their directories. For a file: its items as `tyr show FILE --use-layout` shows them, without headings and prose (a last line names `--outline`). `--containing ITEM` (repeatable) lists the documents holding those items instead. `--outline` gives a file's prose and its items' keys and titles, and `--item-text` adds the items' text. `--replace OLD --with NEW` changes the prose outside items, and `--add TEXT` adds a heading or paragraph at the end (creating the file) or `--before`/`--after` an item. `--move HEADING` moves a section (the heading up to the next heading of the same or a higher level, with its items) `--before`/`--after` an item or heading, in this file or in `--to FILE` (created if missing, the section at its end without `--before`/`--after`); the items keep their ids and fingerprints. `--from FILE` applies a JSON list of such edits, all or nothing. `--tui` opens the terminal UI in its Document perspective: at ITEM's document with ITEM focused, at a FILE, or at the first document of a directory or the project. |
 | `tyr trace ITEM [--up\|--down] [--depth N] [--link TYPE]… [--obsolete] [--tui]` | Show the tree upstream and downstream of an item (obsolete ones only with `--obsolete`). Links are grouped and marked as in `tyr show`: → written in this item, ← in the other, broken links shown as `(missing)`. `--tui` opens the terminal UI on the item, the upstream or downstream list selected with `--up` or `--down` (not with `--depth` or `--link`). |
@@ -607,7 +639,7 @@ entry starts with the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title, or with a heading first (`#### Title`) the title too, at that heading's level (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
-| `tyr set ITEM [NAME=VALUE…] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the text (in Markdown a title written as a heading stays unless TEXT starts with a heading; with `--title`, the text below the new title); the changed lines are shown. `-f NAME=VALUE` is the same as NAME=VALUE. Values are checked against the model first, and the field keeps the way it is written. |
+| `tyr set ITEM [NAME=VALUE…] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the text (in Markdown a title written as a heading stays unless TEXT starts with a heading; with `--title`, the text below the new title); the changed lines are shown. `-f NAME=VALUE` is the same as NAME=VALUE. Values are checked against the model first, and the field keeps the way it is written. ITEM may also be a document's path, to set the [document's fields](#the-model-tyr-modelyaml). |
 | `tyr link FROM [LINKTYPE] TO [--unreviewed]` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. For a link type with `review: true` it records the target as reviewed; `--unreviewed` leaves that out, for a link brought in from another tool where it needed a review (no effect for other types, nor on an existing link). A link to an obsolete item records no fingerprint, as `tyr review` does not review one. |
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N]] [--table] [--columns C,…]` | Refer to items in text: FROM TO…. Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as `tyr check --fix` writes it. By default TO's key (or `--mention TEXT`), where it stands once in the text as a word of its own, becomes the reference. With `--list`, the items are added to the last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show them as blocks. With `--query`, a `<tyr-query>` shows the items a CEL query finds, kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and the query go into a `<tyr-table>`, a row each. A reference is not a link: it counts for no coverage rule. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
@@ -683,6 +715,7 @@ of `refines`).
 | `obsolete` | bool; a query that uses it also sees obsolete items |
 | `fields` | map of all fields; each field is also a variable of its own, typed by the model |
 | `links` | list of `{type, target}` |
+| `doc` | the item's document: `doc.key` (its path), `doc.name`, `doc.dir`, `doc.title` and its fields (`doc.owner`) |
 | a multiple field | list of its values, `[]` when not set |
 | `x in l`, `size(l)`, `l.exists(m, …)`, `l.all(m, …)`, `filter`, `map` | list tests, for multiple fields and `links` |
 | `reaches(item[, link])` | a path of outgoing links leads to item |
@@ -698,6 +731,8 @@ tyr list -q 'data.contains("brake")'
 tyr list -q 'type == "sw_req" && !linked_from("verifies")'   # unverified requirements
 tyr list -q 'reaches("SYS-BRK-1", "refines")'                # everything refining SYS-BRK-1
 tyr list -q 'status == "draft"' requirements/software       # only below that directory
+tyr list -q 'doc.doc_status == "released"'                   # items of released documents
+tyr list --type tyr-doc -q 'dir.startsWith("requirements")' # documents, by their fields
 tyr list -q 'standard.url.contains("ISO_26262")'            # a part of a link field
 tyr list -q '"uk" in market && asil == "D"'                 # a value of a multiple field
 tyr list -q 'market.exists(m, m.startsWith("e"))'           # any value starting with e

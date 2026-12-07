@@ -14,7 +14,8 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct SetArgs {
-    /// Item id, unique id prefix, or value of a unique field.
+    /// Item id, unique id prefix, or value of a unique field; or a document's path, for its
+    /// own fields.
     pub item: String,
     /// `name=value` pairs, or an object `{"name": value}` as `create` takes; an empty value
     /// removes the field. A multiple field takes `name=a,b` (or a list) for all its values,
@@ -109,6 +110,17 @@ const NOT_FIELDS: &[(&str, &str)] = &[
 
 pub fn run(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     ws.require_write("change fields")?;
+    // A document, by its path or the id its `<tyr-doc>` gives, where no item matches.
+    if ws.resolve(&args.item).is_err() {
+        if let Some(d) = ws.doc_index(&args.item) {
+            let key = ws.project().docs[d].key.clone();
+            return set_document(ws, &key, args);
+        }
+        // A file of a type the model reads, not a document yet: its tag makes it one.
+        if let Some(key) = ws.doc_path(&args.item) {
+            return set_document(ws, &key, args);
+        }
+    }
     let i = ws.resolve_own(&args.item, "change")?;
     ws.check_expected(i, args.expected.as_deref())?;
     let id = ws.item(i).id.clone();
@@ -246,6 +258,159 @@ fn title_then_text(
         lines,
         findings: Vec::new(),
     })
+}
+
+/// `set` of a document's own fields (written in its `<tyr-doc>` tag); a document has no
+/// title or text of its own to change.
+fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResult> {
+    if args.title.is_some()
+        || args.text.is_some()
+        || args.replace.is_some()
+        || !args.edits.is_empty()
+    {
+        bail!(
+            InvalidInput,
+            "a document's title and text are its file's; change them with `tyr doc FILE --replace OLD --with NEW` (set takes the document's fields)"
+        );
+    }
+    if args.fields.is_empty() {
+        bail!(InvalidInput, "give at least one name=value");
+    }
+    let project = ws.project();
+    let model = &project.model;
+    let def = &model.documents;
+    let raw_fields = project
+        .doc(key)
+        .map(|d| d.raw_fields.clone())
+        .unwrap_or_default();
+    let before = doc_findings(ws, key)?;
+    let project = ws.project();
+    let model = &project.model;
+    let mut plan: Vec<(String, Option<String>)> = Vec::new();
+    for pair in &args.fields {
+        let (name, op, value) = split_field_op(def, pair)?;
+        if plan.iter().any(|(n, _)| *n == name) {
+            bail!(
+                InvalidInput,
+                "field '{name}' is given twice; say it once (a multiple field takes {name}=a,b)"
+            );
+        }
+        if crate::model::DOC_FIELDS.contains(&name.as_str()) || name == "id" || name == "type" {
+            bail!(
+                InvalidInput,
+                "'{name}' is a document's own (its file); `tyr move` renames a file"
+            );
+        }
+        if name == "tyr-layout" {
+            bail!(
+                InvalidInput,
+                "the layout is written in the document's <tyr-doc tyr-layout=\"…\"/> tag, not set as a field"
+            );
+        }
+        let Some(fd) = def.field(&name) else {
+            let names: Vec<&str> = def.fields.iter().map(|f| f.name.as_str()).collect();
+            if names.is_empty() {
+                bail!(
+                    InvalidInput,
+                    "documents have no field '{name}': the model gives them none (declare them under `documents: fields:`)"
+                );
+            }
+            bail!(
+                InvalidInput,
+                "documents have no field '{name}'; their fields: {}",
+                names.join(", ")
+            );
+        };
+        let current = (raw_fields.iter())
+            .find(|f| f.name == name)
+            .map(|f| f.value.trim().to_string());
+        let value = fd
+            .apply(op, current.as_deref(), &value)
+            .map_err(|msg| crate::err!(InvalidInput, "field '{name}': {msg}"))?;
+        let Some(value) = value else {
+            if fd.required && def.allows_path(key) {
+                bail!(
+                    InvalidInput,
+                    "field '{name}' is required and cannot be removed: give {name}=VALUE"
+                );
+            }
+            plan.push((name, None));
+            continue;
+        };
+        let typed = fd
+            .parse(&value)
+            .map_err(|msg| crate::err!(InvalidInput, "field '{name}': {msg}"))?;
+        if fd.unique {
+            let text = value_text(&typed);
+            if let Some(other) = project.docs.iter().find(|o| {
+                o.key != key && o.fields.get(&name).map(value_text).as_deref() == Some(&text)
+            }) {
+                bail!(
+                    InvalidInput,
+                    "field '{name}' must be unique, but '{text}' is used by the document {}",
+                    other.key
+                );
+            }
+        }
+        plan.push((name, Some(value)));
+    }
+    let path = model.root.join(key);
+    let mut changed = Vec::new();
+    for (name, value) in plan {
+        let old = (raw_fields.iter())
+            .find(|f| f.name == name)
+            .map(|f| f.value.trim().to_string());
+        if crate::edit::set_doc_field(&ws.project().model, &path, &name, value.as_deref())? {
+            changed.push(FieldChange {
+                name,
+                old,
+                new: value,
+                added: Vec::new(),
+                removed: Vec::new(),
+            });
+        }
+    }
+    if !changed.is_empty() {
+        ws.refresh()?;
+    }
+    let d = ws
+        .doc_index(key)
+        .ok_or_else(|| crate::err!(Internal, "the document {key} is gone"))?;
+    let findings = if changed.is_empty() {
+        Vec::new()
+    } else {
+        super::new_findings(&before, doc_findings(ws, key)?)
+    };
+    let w = ws.snapshot().world();
+    Ok(SetResult {
+        item: super::list::doc_summary(&w, 0, &ws.project().docs[d]),
+        changed,
+        text_changed: false,
+        lines: Vec::new(),
+        findings,
+    })
+}
+
+/// What `check --strict` reports about the document `key` (`code: message`), and the line
+/// about text out of date anywhere (a written tag moves the lines below it).
+fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
+    let (_, stale) = ws.findings_each(&[], true, true)?;
+    let scope = super::scope::Scope::resolve(ws, &[])?;
+    let mut out: Vec<String> = Vec::new();
+    for d in super::check::diagnostics(ws, &scope, true, false) {
+        if d.file == key {
+            let sev = match d.severity {
+                crate::diagnostic::Severity::Error => "error",
+                crate::diagnostic::Severity::Warning => "warning",
+            };
+            let line = format!("{sev}[{}]: {}", d.code, d.message);
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+    }
+    out.extend(stale);
+    Ok(out)
 }
 
 fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {

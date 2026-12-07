@@ -218,3 +218,17 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 <tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="c8834e29-f366-454a-916d-da304297b361" type="sw-req" status="implemented">
+```
+
+### Documents with their fields in tyr doc
+
+`tyr doc` shall show each document's fields after its counts, and `tyr doc FILE` (the layout view and `--outline`) a line with the document's id, layout and fields above its items; the JSON shall give them as `id`, `layout` and `fields`.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-16</tyr-field>
+<tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
+</tyr-item>
+```

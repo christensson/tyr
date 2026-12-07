@@ -38,7 +38,7 @@ items:
       - {name: asil, type: string}
       - {name: owner, type: string}
       - {name: note, type: string, show: true}
-      - {name: doc, type: url, show: true}
+      - {name: source, type: url, show: true}
       - {name: spec, type: url}
 links:
   - name: implements
@@ -450,13 +450,13 @@ fn set_fields_round_trip(dir: &Path, what: &str, path: &Path, id: &str, before: 
     assert_eq!(check["ok"], true, "{what}: {check}");
     // Links: a node written as plain `title <url>`, an attribute escaped, both read back.
     set(&[
-        "doc=ISO 26262 <https://en.wikipedia.org/wiki/ISO_26262>",
+        "source=ISO 26262 <https://en.wikipedia.org/wiki/ISO_26262>",
         "spec=[Spec](https://example.com/a?x=1&y=2)",
     ]);
     let text = std::fs::read_to_string(path).unwrap();
     assert!(
         text.contains(
-            "<tyr-field name=\"doc\">ISO 26262 <https://en.wikipedia.org/wiki/ISO_26262></tyr-field>"
+            "<tyr-field name=\"source\">ISO 26262 <https://en.wikipedia.org/wiki/ISO_26262></tyr-field>"
         ),
         "{what}: {text}"
     );
@@ -466,10 +466,10 @@ fn set_fields_round_trip(dir: &Path, what: &str, path: &Path, id: &str, before: 
     );
     let show = op(dir, "show", json!({"item": id})).unwrap();
     assert_eq!(
-        show["fields"]["doc"]["url"], "https://en.wikipedia.org/wiki/ISO_26262",
+        show["fields"]["source"]["url"], "https://en.wikipedia.org/wiki/ISO_26262",
         "{what}"
     );
-    assert_eq!(show["fields"]["doc"]["title"], "ISO 26262", "{what}");
+    assert_eq!(show["fields"]["source"]["title"], "ISO 26262", "{what}");
     assert_eq!(
         show["fields"]["spec"]["url"], "https://example.com/a?x=1&y=2",
         "{what}"
@@ -480,11 +480,11 @@ fn set_fields_round_trip(dir: &Path, what: &str, path: &Path, id: &str, before: 
         op(
             dir,
             "set",
-            json!({"item": id, "fields": ["doc=see the standard"]})
+            json!({"item": id, "fields": ["source=see the standard"]})
         )
         .is_err()
     );
-    set(&["doc=", "spec="]);
+    set(&["source=", "spec="]);
     set(&["owner=bob", "note=a < b & c"]);
     assert_eq!(field("owner").as_deref(), Some("bob"), "{what}");
     assert_eq!(field("note").as_deref(), Some("a < b & c"), "{what}");

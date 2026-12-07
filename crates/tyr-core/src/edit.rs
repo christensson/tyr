@@ -3983,6 +3983,167 @@ pub fn set_field(
     Ok(true)
 }
 
+/// Set (or with `None` remove) the field `name` of the document `path` (its own field,
+/// an attribute of its `<tyr-doc>`). Without a tag one is written: in Markdown, in the
+/// file type's tag style, below the first heading or at the top; in a source file, in a
+/// line comment at the top (after a `#!` line). Returns whether the file changed.
+pub fn set_doc_field(model: &Model, path: &Path, name: &str, value: Option<&str>) -> Result<bool> {
+    if value.is_some_and(|v| v.contains(['\n', '\r'])) {
+        bail!(InvalidInput, "a field value is one line");
+    }
+    let doc = Doc::load(model, path)?;
+    let mut out = doc.text.clone();
+    match (&doc.parsed.doc, value) {
+        (Some(tag), _) => {
+            let open = tag.span.clone();
+            let (attrs, _) = crate::parse::attr_spans(&doc.scan_view, open.clone())
+                .ok_or_else(|| err!(Internal, "internal error: cannot read the <tyr-doc> tag"))?;
+            let attr = attrs.iter().find(|a| a.name == name);
+            let current = tag
+                .attrs
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.as_str());
+            if current == value {
+                return Ok(false);
+            }
+            match (attr, value) {
+                (Some(a), Some(v)) => {
+                    out.replace_range(a.span.clone(), &format!("{name}=\"{}\"", escape_attr(v)))
+                }
+                (Some(a), None) => {
+                    let start = doc.scan_view[..a.span.start].trim_end().len();
+                    out.replace_range(start..a.span.end, "");
+                }
+                (None, Some(v)) => {
+                    let at = attrs
+                        .last()
+                        .map_or(open.start + "<tyr-doc".len(), |a| a.span.end);
+                    out.insert_str(at, &format!(" {name}=\"{}\"", escape_attr(v)));
+                }
+                (None, None) => return Ok(false),
+            }
+        }
+        (None, None) => return Ok(false),
+        (None, Some(v)) => {
+            let tag = format!("<tyr-doc {name}=\"{}\"/>", escape_attr(v));
+            let nl = doc.nl;
+            if doc.layout.markdown {
+                let block = if doc.tags == TagStyle::Fenced {
+                    format!("```xml tyr{nl}{tag}{nl}```{nl}{nl}")
+                } else {
+                    format!("{tag}{nl}{nl}")
+                };
+                // Below a first heading (`# Title`, or a line underlined with `=`/`-`), else
+                // at the top; after front matter (`---` … `---`) either way.
+                let text = doc.text.as_str();
+                let line_end = |at: usize| text[at..].find('\n').map_or(text.len(), |p| at + p + 1);
+                let is_blank = |a: usize, b: usize| text[a..b].trim().is_empty();
+                let mut top = text.len() - text.trim_start_matches('\u{feff}').len();
+                if text[top..line_end(top)].trim_end() == "---" {
+                    let mut at = line_end(top);
+                    while at < text.len() {
+                        let next = line_end(at);
+                        if matches!(text[at..next].trim_end(), "---" | "...") {
+                            top = next;
+                            break;
+                        }
+                        at = next;
+                    }
+                    while top < text.len() && is_blank(top, line_end(top)) {
+                        top = line_end(top);
+                    }
+                }
+                let first_end = line_end(top);
+                let underline = |a: usize, b: usize| {
+                    let u = text[a..b].trim();
+                    !u.is_empty() && (u.chars().all(|c| c == '=') || u.chars().all(|c| c == '-'))
+                };
+                let heading_end = if text[top..first_end].starts_with('#') {
+                    Some(first_end)
+                } else if !is_blank(top, first_end)
+                    && first_end < text.len()
+                    && underline(first_end, line_end(first_end))
+                {
+                    Some(line_end(first_end))
+                } else {
+                    None
+                };
+                match heading_end {
+                    None => out.insert_str(top, &block),
+                    Some(hend) => {
+                        let mut at = hend;
+                        while at < text.len() && is_blank(at, line_end(at)) {
+                            at = line_end(at);
+                        }
+                        if at == text.len() && !text.ends_with('\n') {
+                            out.push_str(nl);
+                            out.push_str(nl);
+                            out.push_str(&block);
+                        } else if at == hend {
+                            out.insert_str(at, &format!("{nl}{block}"));
+                        } else {
+                            out.insert_str(at, &block);
+                        }
+                    }
+                }
+            } else {
+                // A plain line comment (not a doc comment), else a block comment.
+                let line = doc
+                    .styles
+                    .iter()
+                    .filter_map(|s| match s {
+                        crate::formats::CommentStyle::Line { marker } => Some(marker.as_str()),
+                        _ => None,
+                    })
+                    .min_by_key(|m| m.len());
+                let text = match line {
+                    Some(m) => format!("{m} {tag}{nl}"),
+                    None => match doc.styles.iter().find_map(|s| match s {
+                        crate::formats::CommentStyle::Block { open, close, .. } => {
+                            Some((open.as_str(), close.as_str()))
+                        }
+                        _ => None,
+                    }) {
+                        Some((o, c)) => format!("{o} {tag} {c}{nl}"),
+                        None => bail!(
+                            NotAllowed,
+                            "{} has no comments to hold a <tyr-doc> tag",
+                            path.display()
+                        ),
+                    },
+                };
+                let at = if doc.text.starts_with("#!") {
+                    doc.text.find('\n').map_or(doc.text.len(), |p| p + 1)
+                } else {
+                    0
+                };
+                out.insert_str(at, &text);
+            }
+        }
+    }
+    let check = Doc::from_text(model, path, out.clone())?;
+    let now = (check.parsed.doc.as_ref())
+        .and_then(|t| t.attrs.iter().find(|(k, _)| k == name))
+        .map(|(_, v)| v.as_str());
+    if now != value
+        || check.parsed.items.len() != doc.parsed.items.len()
+        || check
+            .parsed
+            .diagnostics
+            .iter()
+            .any(|d| d.code == crate::diagnostic::Code::MisplacedDocTag)
+    {
+        bail!(
+            Internal,
+            "setting field '{name}' of the document {} would change it unexpectedly",
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(true)
+}
+
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().hyphenated().to_string()
 }

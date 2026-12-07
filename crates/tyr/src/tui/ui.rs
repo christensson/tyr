@@ -2711,7 +2711,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "\n",
             "  The margin shows each item's key, its status at the right edge, and the\n",
             "  fields its layout names before and after it: a document picks a layout\n",
-            "  of the model with <tyr-doc layout=\"…\"/>, else one whose paths match it.\n",
+            "  of the model with <tyr-doc tyr-layout=\"…\"/>, else one whose paths match it.\n",
             "  The items a <tyr-list> names or its <tyr-query> finds have a dashed bar ╎\n",
             "  and say where they are held; a query that finds nothing says so. A\n",
             "  <tyr-table> is drawn as a table whose rows ↑ ↓ reach like items. A file\n",

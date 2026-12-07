@@ -126,3 +126,16 @@ An item's key shall be its field called `key`, else its first unique field; a fi
 </tyr-item>
 ```
 
+```xml tyr
+<tyr-item id="caa36905-40d6-4f87-8f99-8dde42ceb3e5" type="sw-req" status="implemented">
+```
+
+### Documents in lists and queries
+
+`tyr list --type tyr-doc` (MCP `tyr_list` with `type: ["tyr-doc"]`) shall list the documents instead of items, with their path as key, title and fields; paths, `--field`, `--select`, `--count`, `--group-by`, `--limit` and a query shall work on them, the query seeing `id`, `type`, `file`, `line`, `title`, `key`, `name`, `dir`, `fields` and each document field. `--field` shall also match the built-in fields (`dir=tests`); a name documents do not have, `tyr-doc` with other types and `--linked-to` shall be refused. A query of items shall see each item's document as `doc` (`doc.key`, `doc.dir`, `doc.owner`; an unset multiple field `[]`), and `tyr show` shall name the item's document with its fields (JSON `doc`) when the document has fields.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-7</tyr-field>
+<tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
+</tyr-item>
+```

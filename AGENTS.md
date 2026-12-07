@@ -32,7 +32,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 ## Map
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation),
   `model/` (yaml, schema, validation, starter), `formats/` (Markdown, comment lexer),
-  `scan.rs` `parse.rs` (files → items), `graph.rs` (links, up/down), `check.rs`
+  `scan.rs` `parse.rs` (files → items; `scan::Document`, the built-in `tyr-doc` items,
+  ADR 0024), `graph.rs` (links, up/down), `check.rs`
   `diagnostic.rs`, `query.rs` (CEL), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`,
   `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
   end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `edit.rs` `template.rs`, `review.rs`
@@ -102,6 +103,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `Doc::save` pairs the ones an edit wrote and keeps the user's bytes; a writer that skips
   `Doc::save` must call `paired_in_doc_comments`. A read-back counting diagnostics leaves
   out `self-closing-tag`. A table there gets a `text` fence (`RefList::fenced`).
+- Documents (`Project::docs`) are not in `project.items`: an operation that offers them
+  (list `tyr-doc`, `set PATH`, `show`'s `doc`) does so on purpose. Names starting with
+  `tyr-` are tyr's own (types, link types, fields, `<tyr-doc>` attributes).
 - Name an item with `graph::key_or_short` or `refs::name` (key, else short id), not
   `item_key(..).unwrap_or(..)` by hand.
 - Prefer the Edit tool: `perl s|…|` with `\|` corrupted files, and `cargo fmt` reflows

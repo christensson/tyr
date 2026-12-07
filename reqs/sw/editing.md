@@ -331,3 +331,17 @@ For a link type with `review: true`, `tyr link`, `tyr create` and `tyr review` s
 <tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="bbbdefa5-8f88-4a56-b7b0-9cd1e274008d" type="sw-req" status="implemented">
+```
+
+### Set a document's fields
+
+`tyr set PATH NAME=VALUE` (MCP `tyr_set`) shall set or remove a field of the document at PATH (from the current directory, or the project root) when no item matches PATH, also of a file of a type the model reads that is no document yet, and of a document named by the id its tag gives or a unique prefix of it; it shall check the value against the model as for items, uniqueness among documents included, and answer with what the write changed in the check (`findings`). It shall write the field into the document's `<tyr-doc>` tag, keeping every other byte, and write a tag where there is none: in Markdown in the file type's tag style below the first heading, written with `#` or underlined (else at the top), after front matter, in a source file in a line comment at its top (after a `#!` line). It shall refuse `name`, `key`, `dir`, `id`, `type` and `tyr-layout`, a title or text, and removing a required field.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-16</tyr-field>
+<tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
+</tyr-item>
+```

@@ -164,10 +164,10 @@ impl DocView {
                     files.push((it.file.clone(), None));
                 }
             }
-            for f in &p.documents {
+            for f in p.documents() {
                 if !files.iter().any(|(x, _)| x == f) {
-                    let n = p.refs.iter().filter(|r| r.file == *f).count();
-                    files.push((f.clone(), (n > 0).then_some(n)));
+                    let n = p.refs.iter().filter(|r| r.file == f).count();
+                    files.push((f.to_string(), (n > 0).then_some(n)));
                 }
             }
             files.sort_by(|a, b| a.0.cmp(&b.0));

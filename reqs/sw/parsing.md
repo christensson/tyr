@@ -147,7 +147,7 @@ In Markdown, tyr shall read the content of a fenced code block whose info string
 
 ### The document tag
 
-A document shall be able to carry one self-closing `<tyr-doc layout="…"/>` outside its items, in an `xml tyr` block or as a plain tag, naming the layout of the document view. The document view shall show neither it nor any other tyr tag, and `tyr check` shall report one inside an item, a second one, one not self-closing or with another attribute (`misplaced-doc-tag`), and a layout the model does not define (`unknown-layout`). Rewrites of item tags shall leave it as written.
+A document shall be able to carry one self-closing `<tyr-doc tyr-layout="…"/>` outside its items, in an `xml tyr` block or as a plain tag, naming the layout of the document view with its built-in attribute `tyr-layout` (the prefix `tyr-` keeps built-in attributes apart from field names). The document view shall show neither it nor any other tyr tag, and `tyr check` shall report one inside an item, a second one or one not self-closing (`misplaced-doc-tag`), and a layout the model does not define (`unknown-layout`). Rewrites of item tags shall leave it as written.
 
 ```xml tyr
 <tyr-field name="key">SW-PARSE-7</tyr-field>
@@ -166,5 +166,19 @@ A `<tyr-link>` shall accept the attribute `reviewed="sha256:…"`: the fingerpri
 ```xml tyr
 <tyr-field name="key">SW-PARSE-8</tyr-field>
 <tyr-link type="refines" target="08570bb3-5254-4e0c-87c4-9f7e79aaa403"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="07c34bad-d990-4338-913a-ce915300d82f" type="sw-req" status="implemented">
+```
+
+### Document fields in the document tag
+
+A document's fields shall be written as attributes of its `<tyr-doc>` tag beside `tyr-layout`, and the tag may give the document an `id`. Without an id the document shall be known by its path. `tyr check` shall report a field the model does not declare for documents (`unknown-field`, naming `tyr-layout` for a `layout` attribute), a value its type refuses, a required field missing from a document `documents: paths` covers (`missing-field`, at line 1 without a tag), an id that is not a UUID (`invalid-id`) or that an item or another document also has (`duplicate-id`), and a link that names a document (`dangling-link`, saying that links point to items).
+
+```xml tyr
+<tyr-field name="key">SW-PARSE-9</tyr-field>
+<tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
 </tyr-item>
 ```

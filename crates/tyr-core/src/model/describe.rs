@@ -82,34 +82,18 @@ impl Model {
                 s.push_str(&format!("  title from {}", t.describe()));
             }
             s.push('\n');
-            for f in &i.fields {
-                let mut flags = Vec::new();
-                if f.required {
-                    flags.push("required");
-                }
-                if f.unique {
-                    flags.push("unique");
-                }
-                if f.show {
-                    flags.push("shown");
-                }
-                if f.multiple {
-                    flags.push("multiple");
-                }
-                if !f.suspect {
-                    flags.push("not in review fingerprints");
-                }
-                s.push_str(&format!(
-                    "    {}: {}{}\n",
-                    f.name,
-                    f.kind.describe(),
-                    if flags.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" ({})", flags.join(", "))
-                    }
-                ));
+            describe_fields(&mut s, &i.fields);
+        }
+        let d = &m.documents;
+        if !d.fields.is_empty() {
+            s.push_str(&format!(
+                "documents ({DOC_TYPE}; built in: {}):\n",
+                DOC_FIELDS.join(", ")
+            ));
+            if !d.paths.is_empty() {
+                s.push_str(&format!("  required fields under {}\n", d.paths.join(", ")));
             }
+            describe_fields(&mut s, &d.fields);
         }
         s.push_str("links:\n");
         for l in &m.links {
@@ -242,6 +226,32 @@ impl Model {
                 );
             }
         }
+        // Documents only when the model gives them fields; their fields as items' are.
+        if self.documents.fields.is_empty() {
+            if let Some(o) = v.as_object_mut() {
+                o.remove("documents");
+            }
+        } else {
+            for f in v["documents"]["fields"]
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+            {
+                drop(
+                    f.as_object_mut().unwrap(),
+                    &[
+                        ("required", json!(false)),
+                        ("unique", json!(false)),
+                        ("show", json!(false)),
+                        ("suspect", json!(true)),
+                        ("multiple", json!(false)),
+                    ],
+                );
+            }
+            if let Some(o) = v["documents"].as_object_mut() {
+                drop(o, &[("paths", json!([]))]);
+            }
+        }
         for l in v["links"].as_array_mut().into_iter().flatten() {
             drop(
                 l.as_object_mut().unwrap(),
@@ -301,19 +311,14 @@ impl Model {
                 "files": i.files,
                 "paths": i.paths,
                 "template": i.template.as_ref().map(|t| self.rel_path(t)),
-                "fields": i.fields.iter().map(|f| {
-                    let mut v = f.kind.to_json();
-                    let o = v.as_object_mut().unwrap();
-                    o.retain(|_, v| !v.is_null());
-                    o.insert("name".into(), json!(f.name));
-                    o.insert("required".into(), json!(f.required));
-                    o.insert("unique".into(), json!(f.unique));
-                    o.insert("show".into(), json!(f.show));
-                    o.insert("suspect".into(), json!(f.suspect));
-                    o.insert("multiple".into(), json!(f.multiple));
-                    v
-                }).collect::<Vec<_>>(),
+                "fields": i.fields.iter().map(field_json).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
+            "documents": {
+                "type": DOC_TYPE,
+                "builtin": DOC_FIELDS,
+                "paths": self.documents.paths,
+                "fields": self.documents.fields.iter().map(field_json).collect::<Vec<_>>(),
+            },
             "layouts": self.layouts.iter().map(|l| json!({
                 "name": l.name,
                 "paths": l.paths,
@@ -332,6 +337,52 @@ impl Model {
             })).collect::<Vec<_>>(),
         })
     }
+}
+
+/// One line per field: its name, type and flags.
+fn describe_fields(s: &mut String, fields: &[FieldDef]) {
+    for f in fields {
+        let mut flags = Vec::new();
+        if f.required {
+            flags.push("required");
+        }
+        if f.unique {
+            flags.push("unique");
+        }
+        if f.show {
+            flags.push("shown");
+        }
+        if f.multiple {
+            flags.push("multiple");
+        }
+        if !f.suspect {
+            flags.push("not in review fingerprints");
+        }
+        s.push_str(&format!(
+            "    {}: {}{}\n",
+            f.name,
+            f.kind.describe(),
+            if flags.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", flags.join(", "))
+            }
+        ));
+    }
+}
+
+/// A field as the model's JSON gives it.
+fn field_json(f: &FieldDef) -> Value {
+    let mut v = f.kind.to_json();
+    let o = v.as_object_mut().unwrap();
+    o.retain(|_, v| !v.is_null());
+    o.insert("name".into(), json!(f.name));
+    o.insert("required".into(), json!(f.required));
+    o.insert("unique".into(), json!(f.unique));
+    o.insert("show".into(), json!(f.show));
+    o.insert("suspect".into(), json!(f.suspect));
+    o.insert("multiple".into(), json!(f.multiple));
+    v
 }
 
 /// `true`, `false`, `"warn"` or `{any_of, severity}`, as the model file writes it.

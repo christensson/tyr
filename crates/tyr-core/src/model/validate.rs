@@ -123,6 +123,104 @@ fn is_name(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
+/// The fields of an item type (or of documents), checked: `what` names the owner in
+/// messages, `named` holds the model's `field_types`.
+fn build_fields(
+    raw: Vec<RawField>,
+    what: &str,
+    named: &[(String, FieldKind)],
+) -> Result<Vec<FieldDef>> {
+    let mut fields: Vec<FieldDef> = Vec::new();
+    for f in raw {
+        let fwhat = format!("{what} field '{}'", f.name);
+        if !is_name(&f.name) {
+            bail!(
+                Model,
+                "{fwhat}: not a valid name (letters, digits, '_', '-', '.')"
+            );
+        }
+        if RESERVED_FIELD_NAMES.contains(&f.name.as_str()) {
+            bail!(Model, "{fwhat}: the name is reserved");
+        }
+        if f.name.starts_with("tyr-") {
+            bail!(Model, "{fwhat}: names starting with 'tyr-' are tyr's own");
+        }
+        if f.name.ends_with('-') {
+            bail!(
+                Model,
+                "{fwhat}: a field name cannot end in '-' (`NAME-=VALUE` removes a value)"
+            );
+        }
+        if fields.iter().any(|x| x.name == f.name) {
+            bail!(Model, "{fwhat}: defined twice");
+        }
+        let kind = match &f.kind {
+            RawTypeRef::Inline(raw) => build_kind(raw, &fwhat)?,
+            RawTypeRef::Name(n) => match named.iter().find(|(name, _)| name == n) {
+                Some((_, k)) => k.clone(),
+                None => match n.as_str() {
+                    "string" => FieldKind::String,
+                    "bool" => FieldKind::Bool,
+                    "url" => FieldKind::Url,
+                    "int" => FieldKind::Int {
+                        min: None,
+                        max: None,
+                    },
+                    "float" => FieldKind::Float {
+                        min: None,
+                        max: None,
+                    },
+                    "enum" | "pattern" => bail!(
+                        Model,
+                        "{fwhat}: '{n}' needs parameters; define it under field_types or inline"
+                    ),
+                    _ => bail!(Model, "{fwhat}: unknown type '{n}'"),
+                },
+            },
+        };
+        if f.multiple {
+            match &kind {
+                FieldKind::Enum(values) => {
+                    if let Some(v) = values.iter().find(|v| v.contains(',')) {
+                        bail!(
+                            Model,
+                            "{fwhat}: a multiple field's values are written separated by commas, so the value '{v}' cannot hold one"
+                        );
+                    }
+                }
+                FieldKind::Pattern(_) | FieldKind::String => {}
+                other => bail!(
+                    Model,
+                    "{fwhat}: only enum, pattern and string fields can be multiple, not {}",
+                    other.describe()
+                ),
+            }
+            if f.unique {
+                bail!(
+                    Model,
+                    "{fwhat}: a unique field holds one value; it cannot be multiple"
+                );
+            }
+        }
+        if f.name == "key" && !f.unique {
+            bail!(
+                Model,
+                "{fwhat}: a field named 'key' is the item's key: add unique: true, or give it another name"
+            );
+        }
+        fields.push(FieldDef {
+            name: f.name,
+            kind,
+            required: f.required,
+            unique: f.unique,
+            show: f.show,
+            suspect: f.suspect.unwrap_or(true),
+            multiple: f.multiple,
+        });
+    }
+    Ok(fields)
+}
+
 fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
     let no = |present: bool, key: &str| -> Result<()> {
         if present {
@@ -421,6 +519,12 @@ impl Model {
                         "{what}: not a valid name (letters, digits, '_', '-', '.')"
                     );
                 }
+                if it.name.starts_with("tyr-") {
+                    bail!(
+                        Model,
+                        "{what}: names starting with 'tyr-' are tyr's own (documents are the built-in '{DOC_TYPE}'; give them fields under `documents:`)"
+                    );
+                }
                 if items.iter().any(|x| x.name == it.name) {
                     bail!(Model, "{what}: defined twice");
                 }
@@ -457,91 +561,7 @@ impl Model {
                     }
                     None => None,
                 };
-                let mut fields: Vec<FieldDef> = Vec::new();
-                for f in it.fields {
-                    let fwhat = format!("{what} field '{}'", f.name);
-                    if !is_name(&f.name) {
-                        bail!(
-                            Model,
-                            "{fwhat}: not a valid name (letters, digits, '_', '-', '.')"
-                        );
-                    }
-                    if RESERVED_FIELD_NAMES.contains(&f.name.as_str()) {
-                        bail!(Model, "{fwhat}: the name is reserved");
-                    }
-                    if f.name.ends_with('-') {
-                        bail!(
-                            Model,
-                            "{fwhat}: a field name cannot end in '-' (`NAME-=VALUE` removes a value)"
-                        );
-                    }
-                    if fields.iter().any(|x| x.name == f.name) {
-                        bail!(Model, "{fwhat}: defined twice");
-                    }
-                    let kind = match &f.kind {
-                        RawTypeRef::Inline(raw) => build_kind(raw, &fwhat)?,
-                        RawTypeRef::Name(n) => match named.iter().find(|(name, _)| name == n) {
-                            Some((_, k)) => k.clone(),
-                            None => match n.as_str() {
-                                "string" => FieldKind::String,
-                                "bool" => FieldKind::Bool,
-                                "url" => FieldKind::Url,
-                                "int" => FieldKind::Int {
-                                    min: None,
-                                    max: None,
-                                },
-                                "float" => FieldKind::Float {
-                                    min: None,
-                                    max: None,
-                                },
-                                "enum" | "pattern" => bail!(
-                                    Model,
-                                    "{fwhat}: '{n}' needs parameters; define it under field_types or inline"
-                                ),
-                                _ => bail!(Model, "{fwhat}: unknown type '{n}'"),
-                            },
-                        },
-                    };
-                    if f.multiple {
-                        match &kind {
-                            FieldKind::Enum(values) => {
-                                if let Some(v) = values.iter().find(|v| v.contains(',')) {
-                                    bail!(
-                                        Model,
-                                        "{fwhat}: a multiple field's values are written separated by commas, so the value '{v}' cannot hold one"
-                                    );
-                                }
-                            }
-                            FieldKind::Pattern(_) | FieldKind::String => {}
-                            other => bail!(
-                                Model,
-                                "{fwhat}: only enum, pattern and string fields can be multiple, not {}",
-                                other.describe()
-                            ),
-                        }
-                        if f.unique {
-                            bail!(
-                                Model,
-                                "{fwhat}: a unique field holds one value; it cannot be multiple"
-                            );
-                        }
-                    }
-                    if f.name == "key" && !f.unique {
-                        bail!(
-                            Model,
-                            "{fwhat}: a field named 'key' is the item's key: add unique: true, or give it another name"
-                        );
-                    }
-                    fields.push(FieldDef {
-                        name: f.name,
-                        kind,
-                        required: f.required,
-                        unique: f.unique,
-                        show: f.show,
-                        suspect: f.suspect.unwrap_or(true),
-                        multiple: f.multiple,
-                    });
-                }
+                let fields = build_fields(it.fields, &what, &named)?;
                 let title = it
                     .title
                     .as_ref()
@@ -695,6 +715,55 @@ impl Model {
             ));
         }
 
+        // Documents.
+        let mut documents = ItemType {
+            name: DOC_TYPE.to_string(),
+            files: Vec::new(),
+            paths: Vec::new(),
+            path_set: None,
+            template: None,
+            fields: Vec::new(),
+            title: None,
+            required_words: Vec::new(),
+            forbidden_words: Vec::new(),
+            required_paragraphs: Vec::new(),
+            one_requirement: false,
+        };
+        if let Some(d) = raw.documents {
+            let r: Result<()> = (|| {
+                let what = "documents";
+                let fields = build_fields(d.fields, what, &named)?;
+                if let Some(f) = fields
+                    .iter()
+                    .find(|f| DOC_FIELDS.contains(&f.name.as_str()))
+                {
+                    bail!(
+                        Model,
+                        "{what} field '{}': documents have it built in ({})",
+                        f.name,
+                        DOC_FIELDS.join(", ")
+                    );
+                }
+                let paths = d.paths.into_vec();
+                if !paths.is_empty() {
+                    let mut b = GlobSetBuilder::new();
+                    for p in &paths {
+                        b.add(
+                            Glob::new(p)
+                                .map_err(|e| err!(Model, "{what}: invalid path glob: {e}"))?,
+                        );
+                    }
+                    documents.path_set = Some(b.build().map_err(|e| err!(Model, "{what}: {e}"))?);
+                }
+                documents.paths = paths;
+                documents.fields = fields;
+                Ok(())
+            })();
+            if let Err(e) = r {
+                errors.push(e);
+            }
+        }
+
         // Links.
         let mut links = Vec::new();
         for l in raw.links {
@@ -705,6 +774,9 @@ impl Model {
                         Model,
                         "{what}: not a valid name (letters, digits, '_', '-', '.')"
                     );
+                }
+                if l.name.starts_with("tyr-") {
+                    bail!(Model, "{what}: names starting with 'tyr-' are tyr's own");
                 }
                 let from = l.from.into_vec();
                 let to = l.to.into_vec();
@@ -939,6 +1011,7 @@ impl Model {
             items,
             links,
             layouts,
+            documents,
             write_results: raw.write_results.unwrap_or(true),
             link_text: raw.link_text.unwrap_or(false),
             plain_keys,

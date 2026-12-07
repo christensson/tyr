@@ -887,20 +887,46 @@ fn show_by_layout(
     refs: &[Laid],
     f: Format,
     mode: crate::render::TextMode,
+    doc: Option<&tyr_core::scan::Document>,
 ) -> Result<()> {
     let laid = layout_items(ws, refs)?;
+    // A document shown whole: its own id, layout and fields first.
+    let about = doc.map(|d| {
+        serde_json::json!({
+            "id": d.raw_id.as_ref().map(|_| d.id.clone()),
+            "layout": d.tag.as_ref().and_then(|t| t.layout.clone()),
+            "fields": d.fields,
+        })
+    });
     match f {
-        Format::Json => out(&format!(
-            "{}\n",
-            serde_json::to_string_pretty(&serde_json::json!({ "items": laid }))?
-        ))?,
+        Format::Json => {
+            let mut v = serde_json::json!({ "items": laid });
+            if let Some(a) = about {
+                for k in ["id", "layout", "fields"] {
+                    let empty = a[k].is_null() || a[k].as_object().is_some_and(|o| o.is_empty());
+                    if !empty {
+                        v[k] = a[k].clone();
+                    }
+                }
+            }
+            out(&format!("{}\n", serde_json::to_string_pretty(&v)?))?
+        }
         Format::Text => {
             let s = Styles {
                 color: true,
                 tools: false,
             };
             let width = crate::render::terminal_width().unwrap_or(80);
-            out(&crate::render::layout_text(&laid, &s, mode, width))?;
+            let mut text = String::new();
+            if let Some(d) = doc {
+                let line = crate::render::doc_about(d);
+                if !line.is_empty() {
+                    text.push_str(&s.dim(&line));
+                    text.push_str("\n\n");
+                }
+            }
+            text.push_str(&crate::render::layout_text(&laid, &s, mode, width));
+            out(&text)?;
         }
     }
     Ok(())
@@ -1258,7 +1284,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 if refs.is_empty() {
                     bail!("no items in '{p}'");
                 }
-                show_by_layout(ws, &refs, f, show_mode(plain, rendered)?)?;
+                let doc = tyr_core::api::document::rel_file(ws, p)
+                    .ok()
+                    .and_then(|(_, rel)| ws.project().doc(&rel).cloned());
+                show_by_layout(ws, &refs, f, show_mode(plain, rendered)?, doc.as_ref())?;
                 if matches!(f, Format::Text) {
                     // The layout view leaves out headings and prose: say where they are.
                     let s = Styles {
@@ -1402,7 +1431,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                         }
                     }
                 }
-                show_by_layout(ws, &laid, f, mode)?;
+                show_by_layout(ws, &laid, f, mode, None)?;
                 return Ok(ExitCode::SUCCESS);
             }
             let shown: Vec<list::ShowResult> =

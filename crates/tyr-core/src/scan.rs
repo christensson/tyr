@@ -88,6 +88,9 @@ pub struct Item {
     /// or short id in this project; in a single file's scan it is as written.
     /// Counted in the review fingerprint in place of the references as written.
     pub ref_targets: Vec<String>,
+    /// The document the item is written in: an index into [`Project::docs`]. Set by
+    /// [`Project::scan`]; 0 in a single file's scan.
+    pub doc: usize,
 }
 
 /// A `<tyr-ref>` (ADR 0015): a reference to an item, written in an item's text or in a
@@ -248,12 +251,96 @@ pub struct Project {
     pub queries: Vec<RefQuery>,
     /// The files tyr tracks as documents: those with items, references, lists or a
     /// `<tyr-doc>` tag, in path order.
-    pub documents: Vec<String>,
+    pub docs: Vec<Document>,
     /// Problems found while reading and parsing files.
     pub diagnostics: Vec<Diagnostic>,
     pub files_scanned: usize,
     /// Bytes read from the scanned files.
     pub bytes_scanned: u64,
+}
+
+/// A document: a file with items, references, lists or a `<tyr-doc>` tag. An item of the
+/// built-in type [`crate::model::DOC_TYPE`], kept apart from [`Project::items`]: it has no
+/// tag of its own to edit, and links cannot point to it.
+#[derive(Debug, Clone)]
+pub struct Document {
+    /// The id its `<tyr-doc id="…">` gives (canonical), else its key.
+    pub id: String,
+    /// The `id` attribute as written, if any.
+    pub raw_id: Option<String>,
+    /// Project-relative, `/`-separated: the document's key.
+    pub key: String,
+    /// The file name, the key's last part.
+    pub name: String,
+    /// The directory the document is in, project-relative (`""` at the root).
+    pub dir: String,
+    /// Its `<tyr-doc>` tag, if it has one.
+    pub tag: Option<crate::parse::RawDoc>,
+    /// Its items: a range of [`Project::items`].
+    pub items: std::ops::Range<usize>,
+    /// Its fields as its `<tyr-doc>` writes them.
+    pub raw_fields: Vec<RawFieldValue>,
+    /// Typed field values (string when the model does not know the field or the value is
+    /// invalid).
+    pub fields: BTreeMap<String, Value>,
+    /// Its first heading (Markdown), else its name.
+    pub title: String,
+    /// Line and column of its `<tyr-doc>`, else 1, 1.
+    pub line: usize,
+    pub col: usize,
+}
+
+impl Document {
+    fn new(model: &Model, key: String, fs: &mut FileScan, items: std::ops::Range<usize>) -> Self {
+        let (dir, name) = match key.rsplit_once('/') {
+            Some((d, n)) => (d.to_string(), n.to_string()),
+            None => (String::new(), key.clone()),
+        };
+        let tag = fs.doc.take();
+        let raw_id = tag
+            .as_ref()
+            .and_then(|t| t.attrs.iter().find(|(k, _)| k == "id"))
+            .map(|(_, v)| v.clone());
+        let raw_fields = std::mem::take(&mut fs.doc_fields);
+        let mut fields = BTreeMap::new();
+        for f in &raw_fields {
+            if fields.contains_key(&f.name) {
+                continue;
+            }
+            let v = (model.documents.field(&f.name))
+                .and_then(|d| d.parse(&f.value).ok())
+                .unwrap_or_else(|| Value::String(f.value.clone()));
+            fields.insert(f.name.clone(), v);
+        }
+        Document {
+            id: raw_id.as_deref().map_or_else(|| key.clone(), canonical_id),
+            raw_id,
+            title: fs.doc_title.take().unwrap_or_else(|| name.clone()),
+            key,
+            name,
+            dir,
+            tag,
+            items,
+            raw_fields,
+            fields,
+            line: fs.doc_line.0,
+            col: fs.doc_line.1,
+        }
+    }
+
+    /// The value of a built-in field (`name`, `key`, `dir`, `id`, `type`, `title`) or of
+    /// one of its fields.
+    pub fn value(&self, name: &str) -> Option<Value> {
+        Some(match name {
+            "name" => Value::String(self.name.clone()),
+            "key" | "file" => Value::String(self.key.clone()),
+            "dir" => Value::String(self.dir.clone()),
+            "id" => Value::String(self.id.clone()),
+            "type" => Value::String(crate::model::DOC_TYPE.to_string()),
+            "title" => Value::String(self.title.clone()),
+            _ => return self.fields.get(name).cloned(),
+        })
+    }
 }
 
 /// Line and column (both 1-based, column in characters) of a byte offset.
@@ -286,6 +373,12 @@ pub struct FileScan {
     pub raw: Vec<RawItem>,
     /// The document's `<tyr-doc>` tag, if it has one.
     pub doc: Option<crate::parse::RawDoc>,
+    /// The fields its `<tyr-doc>` gives.
+    pub doc_fields: Vec<RawFieldValue>,
+    /// Line and column of its `<tyr-doc>`, else 1, 1.
+    pub doc_line: (usize, usize),
+    /// Its first heading, for a Markdown document.
+    pub doc_title: Option<String>,
     /// References and lists; their `item` indexes `items`.
     pub refs: Vec<Ref>,
     pub raw_refs: Vec<crate::parse::RawRef>,
@@ -309,6 +402,9 @@ impl FileScan {
 
 /// Attributes of `<tyr-item>` that tyr itself defines; the others are fields.
 pub const BUILTIN_ATTRIBUTES: [&str; 3] = ["id", "type", "obsolete"];
+
+/// Attributes of `<tyr-doc>` that tyr itself defines; the others are the document's fields.
+pub const DOC_ATTRIBUTES: [&str; 2] = ["id", "tyr-layout"];
 
 /// Parse one file's text. `rel` is its project-relative path.
 pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<FileScan> {
@@ -472,6 +568,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             short: String::new(),
             anchor: None,
             ref_targets: Vec::new(),
+            doc: 0,
         });
     }
     if ft.is_markdown() {
@@ -623,10 +720,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
     if let Some(doc) = &parsed.doc {
         let (line, col) = idx.pos(text, doc.span.start);
         let problem = match doc.layout.as_deref() {
-            None => Some((
-                Code::MisplacedDocTag,
-                "<tyr-doc> needs layout=\"…\", the layout of the document view it uses".to_string(),
-            )),
+            None => None,
             Some(l) if model.layout(l).is_none() => Some((
                 Code::UnknownLayout,
                 if model.layouts.is_empty() {
@@ -657,10 +751,34 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             });
         }
     }
+    let doc_fields = parsed.doc.as_ref().map_or_else(Vec::new, |d| {
+        let (line, col) = idx.pos(text, d.span.start);
+        (d.attrs.iter())
+            .filter(|(k, _)| !DOC_ATTRIBUTES.contains(&k.as_str()))
+            .map(|(k, v)| RawFieldValue {
+                name: k.clone(),
+                value: v.clone(),
+                line,
+                col,
+                node: false,
+            })
+            .collect()
+    });
+    let doc_line = parsed
+        .doc
+        .as_ref()
+        .map_or((1, 1), |d| idx.pos(text, d.span.start));
+    let doc_title = ft
+        .is_markdown()
+        .then(|| ft.format.title(&crate::refs::without_tags(text)))
+        .flatten();
     Some(FileScan {
         items,
         raw: parsed.items,
         doc: parsed.doc,
+        doc_fields,
+        doc_line,
+        doc_title,
         refs,
         raw_refs: parsed.refs,
         raw_lists: parsed.lists,
@@ -739,6 +857,19 @@ pub fn read_text(path: &Path) -> std::io::Result<Option<String>> {
 }
 
 impl Project {
+    /// The documents' paths, in path order.
+    pub fn documents(&self) -> impl Iterator<Item = &str> {
+        self.docs.iter().map(|d| d.key.as_str())
+    }
+
+    /// The document `file` (project-relative), if it is one.
+    pub fn doc(&self, file: &str) -> Option<&Document> {
+        self.docs
+            .binary_search_by(|d| d.key.as_str().cmp(file))
+            .ok()
+            .map(|i| &self.docs[i])
+    }
+
     pub fn load(start: &Path) -> Result<Project> {
         Ok(Project::scan(Model::discover(start)?))
     }
@@ -810,13 +941,17 @@ impl Project {
         let mut refs = Vec::new();
         let mut lists = Vec::new();
         let mut queries = Vec::new();
-        let mut documents = Vec::new();
+        let mut docs = Vec::new();
         let mut diagnostics = errors.into_inner().unwrap();
-        for (rel, fs) in results {
-            if fs.is_document() {
-                documents.push(rel);
-            }
+        for (rel, mut fs) in results {
             let (base, list_base) = (items.len(), lists.len());
+            if fs.is_document() {
+                let range = base..base + fs.items.len();
+                for it in &mut fs.items {
+                    it.doc = docs.len();
+                }
+                docs.push(Document::new(&model, rel, &mut fs, range));
+            }
             refs.extend(fs.refs.into_iter().map(|mut r| {
                 r.item = r.item.map(|i| i + base);
                 r.list = r.list.map(|l| l + list_base);
@@ -842,7 +977,7 @@ impl Project {
             refs,
             lists,
             queries,
-            documents,
+            docs,
             diagnostics,
             files_scanned: count.into_inner(),
             bytes_scanned: bytes.into_inner(),

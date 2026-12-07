@@ -14,9 +14,18 @@ use serde_json::{Value, json};
 pub const MODEL_NAMES: [&str; 2] = ["tyr-model.yaml", ".tyr-model.yaml"];
 
 /// Names that cannot be used for fields because items expose them as built-in properties.
-pub const RESERVED_FIELD_NAMES: [&str; 9] = [
-    "id", "type", "file", "line", "title", "data", "fields", "links", "obsolete",
+pub const RESERVED_FIELD_NAMES: [&str; 12] = [
+    "id", "type", "file", "line", "title", "data", "fields", "links", "obsolete", "doc", "parent",
+    "children",
 ];
+
+/// The built-in type of documents: one per file with items, references, lists or a
+/// `<tyr-doc>` tag. Names starting with `tyr-` are tyr's own; the model may not use them.
+pub const DOC_TYPE: &str = "tyr-doc";
+
+/// The built-in fields of a document, beside its id: its file name, its path (the key)
+/// and its directory.
+pub const DOC_FIELDS: [&str; 3] = ["name", "key", "dir"];
 
 /// The width a `<tyr-table>` in a source comment is fitted to when its file type has no
 /// `line_width`.
@@ -648,6 +657,9 @@ pub struct Model {
     pub vcs: Option<crate::vcs::VcsKind>,
     /// How the document view shows items (`layouts:`), in model order.
     pub layouts: Vec<DocLayout>,
+    /// The built-in document type, [`DOC_TYPE`], with the fields `documents:` declares;
+    /// its `paths` limit where required fields are checked. Not among `items`.
+    pub documents: ItemType,
     /// Whether the items a `<tyr-query>` finds are written between its tags
     /// (`write_results:`, default `true`).
     pub write_results: bool,
@@ -689,7 +701,7 @@ impl ItemLayout {
 }
 
 /// A named set of [`ItemLayout`]s by item type (`layouts:` in the model). A document picks
-/// one with `<tyr-doc layout="…"/>`; otherwise the first whose `paths` match it applies.
+/// one with `<tyr-doc tyr-layout="…"/>`; otherwise the first whose `paths` match it applies.
 #[derive(Debug, Clone)]
 pub struct DocLayout {
     pub name: String,
@@ -714,7 +726,7 @@ impl DocLayout {
 /// Which layout a document uses, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LayoutChoice {
-    /// Named by the document's `<tyr-doc layout="…"/>`.
+    /// Named by the document's `<tyr-doc tyr-layout="…"/>`.
     Tag(String),
     /// The first layout whose `paths` match the document.
     Paths(String),
@@ -1168,6 +1180,7 @@ vcs: svn
                 "link_text" => "link_text: true\n".to_string(),
                 "plain_keys" => "plain_keys: warn\n".to_string(),
                 "line_width" => "line_width: 80\n".to_string(),
+                "documents" => "documents: {fields: []}\n".to_string(),
                 "items" => String::new(),
                 other => format!("{other}: []\n"),
             };

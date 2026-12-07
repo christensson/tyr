@@ -868,7 +868,8 @@ pub struct UnlinkCli {
 
 #[derive(Args, Debug)]
 pub struct SetCli {
-    /// Item id, unique id prefix, or unique field value.
+    /// Item id, unique id prefix, or unique field value; or a document's path, to set its
+    /// own fields (those `documents:` declares, written in its `<tyr-doc>` tag).
     #[arg(add = ArgValueCompleter::new(complete::items))]
     pub item: String,
     /// NAME=VALUE (repeatable in one call); an empty VALUE removes the field. A multiple
@@ -1335,7 +1336,7 @@ pub struct ListCli {
     /// allowed).
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
-    /// Only items of this type (repeatable).
+    /// Only items of this type (repeatable). `tyr-doc` lists the documents instead.
     #[arg(short = 't', long = "type", value_name = "TYPE", add = ArgValueCompleter::new(complete::item_types))]
     pub types: Vec<String>,
     /// Only items with this field (NAME) or value (NAME=VALUE; a multiple field holding

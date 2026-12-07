@@ -619,6 +619,52 @@ impl Workspace {
 
     /// Resolve a reference to an item of this project, for commands that cannot work on
     /// another project's items; one that names such an item fails with `NotAllowed`.
+    /// The document `reference` names, by its path (project-relative) or by the id its
+    /// `<tyr-doc>` gives: an index into the project's `docs`.
+    pub fn doc_index(&self, reference: &str) -> Option<usize> {
+        let p = self.project();
+        let r = reference.trim().trim_start_matches("./");
+        if let Some(i) = p
+            .doc(r)
+            .and_then(|d| p.docs.iter().position(|x| x.key == d.key))
+        {
+            return Some(i);
+        }
+        // A path from the current directory, as `doc` and `list` take it.
+        if let Some(rel) = self.doc_path(r)
+            && let Some(i) = p.docs.iter().position(|d| d.key == rel)
+        {
+            return Some(i);
+        }
+        // The id its `<tyr-doc>` gives, or a unique prefix of it (at least 8 characters).
+        let canonical = crate::scan::canonical_id(r);
+        let with_id = || {
+            p.docs
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d.raw_id.is_some())
+        };
+        if let Some((i, _)) = with_id().find(|(_, d)| d.id == canonical) {
+            return Some(i);
+        }
+        let prefix = r.to_ascii_lowercase();
+        if prefix.len() >= 8 {
+            let mut found = with_id().filter(|(_, d)| d.id.starts_with(&prefix));
+            if let (Some((i, _)), None) = (found.next(), found.next()) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    /// `reference` as a project-relative path of an existing file of a type the model
+    /// reads, given from the current directory (or the project root), if it is one.
+    pub fn doc_path(&self, reference: &str) -> Option<String> {
+        let model = &self.project().model;
+        let path = crate::edit::project_path(model, self.cwd(), &self.locate(reference)).ok()?;
+        (path.is_file() && model.file_type_for(&path).is_some()).then(|| model.rel_path(&path))
+    }
+
     pub fn resolve_own(&self, reference: &str, what: &str) -> Result<usize> {
         match self.resolve(reference) {
             Ok(i) => Ok(i),

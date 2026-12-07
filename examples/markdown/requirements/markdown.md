@@ -6,7 +6,7 @@ every one rendered, and press `v` to compare with the text as written. Press `4`
 as a document, with each requirement's key, status and reference beside it.
 
 ```xml tyr
-<tyr-doc layout="spec"/>
+<tyr-doc tyr-layout="spec"/>
 ```
 
 ```xml tyr

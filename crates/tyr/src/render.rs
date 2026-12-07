@@ -768,6 +768,24 @@ impl Text for RefResult {
     }
 }
 
+/// A document's own id, layout and fields on one line (`id=…  tyr-layout=…  owner=…`),
+/// empty when it has none.
+pub fn doc_about(d: &tyr_core::scan::Document) -> String {
+    let mut about: Vec<String> = Vec::new();
+    if d.raw_id.is_some() {
+        about.push(format!("id={}", d.id));
+    }
+    if let Some(l) = d.tag.as_ref().and_then(|t| t.layout.as_ref()) {
+        about.push(format!("tyr-layout={l}"));
+    }
+    about.extend(
+        d.fields
+            .iter()
+            .map(|(k, v)| format!("{k}={}", value_text(v))),
+    );
+    about.join("  ")
+}
+
 impl Text for DocResult {
     fn text(&self, s: &Styles) -> String {
         let mut out = String::new();
@@ -778,7 +796,24 @@ impl Text for DocResult {
             return out;
         }
         if let Some(f) = &self.file {
-            out.push_str(&format!("{}\n\n", s.bold(f)));
+            out.push_str(&format!("{}\n", s.bold(f)));
+            let mut about: Vec<String> = Vec::new();
+            if let Some(id) = &self.id {
+                about.push(format!("id={id}"));
+            }
+            if let Some(l) = &self.layout {
+                about.push(format!("tyr-layout={l}"));
+            }
+            about.extend(
+                self.fields
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", value_text(v))),
+            );
+            if !about.is_empty() {
+                out.push_str(&s.dim(&about.join("  ")));
+                out.push('\n');
+            }
+            out.push('\n');
         }
         for p in &self.parts {
             if let Some(t) = &p.table {
@@ -1142,13 +1177,15 @@ impl Text for ListResult {
         {
             return format!("No items in {}\n", paths.join(", "));
         }
-        // `full` leaves the short id out of the JSON; the table shows it all the same.
+        // `full` leaves the short id out of the JSON; the table shows it all the same. A
+        // document's key is its path, which is also its location: shown once.
+        let is_doc = |r: &tyr_core::api::ItemSummary| r.item_type == tyr_core::model::DOC_TYPE;
         let rows: Vec<tyr_core::api::ItemSummary> = self
             .items
             .iter()
             .map(|i| {
                 let mut s = i.summary.clone();
-                if s.short_id.is_empty() {
+                if s.short_id.is_empty() && !is_doc(&s) {
                     s.short_id = s.id.chars().take(8).collect();
                 }
                 s
@@ -1163,17 +1200,26 @@ impl Text for ListResult {
             .unwrap_or(0);
         let tw = rows.iter().map(|r| width(&r.item_type)).max().unwrap_or(0);
         let iw = rows.iter().map(|r| width(&r.short_id)).max().unwrap_or(0);
-        let lw = rows
-            .iter()
-            .map(|r| width(&format!("{}:{}", r.file, r.line)))
-            .max()
-            .unwrap_or(0);
+        let loc_of = |r: &tyr_core::api::ItemSummary| {
+            if is_doc(r) {
+                String::new()
+            } else {
+                format!("{}:{}", r.file, r.line)
+            }
+        };
+        let lw = rows.iter().map(|r| width(&loc_of(r))).max().unwrap_or(0);
         // Columns: id, key, type, title, location. Only the title is cut to fit a terminal.
-        let fixed = iw + 2 + if kw > 0 { kw + 2 } else { 0 } + tw + 2 + 2 + lw;
+        let fixed =
+            if iw > 0 { iw + 2 } else { 0 } + if kw > 0 { kw + 2 } else { 0 } + tw + 2 + 2 + lw;
         let title_w = terminal_width().map(|w| w.saturating_sub(fixed).max(20));
         let mut out = String::new();
         for r in rows {
-            let loc = format!("{}:{}", r.file, r.line);
+            let loc = loc_of(&r);
+            let id = if iw > 0 {
+                format!("{}{}  ", s.id(&r.short_id), pad(&r.short_id, iw))
+            } else {
+                String::new()
+            };
             let key = if kw > 0 {
                 let k = r.key.as_deref().unwrap_or("");
                 format!("{}{}  ", s.key(k), pad(k, kw))
@@ -1192,14 +1238,18 @@ impl Text for ListResult {
                 }
                 None => full,
             };
-            out.push_str(&format!(
-                "{}{}  {key}{}{}  {title}  {}\n",
-                s.id(&r.short_id),
-                pad(&r.short_id, iw),
+            let loc = if loc.is_empty() {
+                String::new()
+            } else {
+                format!("  {}", s.dim(&loc))
+            };
+            let line = format!(
+                "{id}{key}{}{}  {title}{loc}",
                 s.ty(&r.item_type),
                 pad(&r.item_type, tw),
-                s.dim(&loc),
-            ));
+            );
+            out.push_str(line.trim_end());
+            out.push('\n');
         }
         if let Some(n) = self.count {
             out.push_str(&s.dim(&format!("{} of {n} items\n", self.items.len())));
@@ -1353,6 +1403,16 @@ impl ShowText for ShowResult {
             }
         ));
         out.push_str(&format!("{}\n", s.dim(&format!("{}:{}", m.file, m.line))));
+        // The document's own fields, when it has any: they hold for the item too.
+        if let Some(d) = self.doc.as_ref().filter(|d| !d.fields.is_empty()) {
+            let fields: Vec<String> = (d.fields.iter())
+                .map(|(k, v)| format!("{k}={}", value_text(v)))
+                .collect();
+            out.push_str(&format!(
+                "{}\n",
+                s.dim(&format!("document: {}  {}", d.title, fields.join("  ")))
+            ));
+        }
         if let Some(p) = &m.project {
             out.push_str(&format!(
                 "{}\n",
@@ -2292,6 +2352,9 @@ fn doc_count(d: &tyr_core::api::document::DocCount) -> String {
     }
     if let Some(p) = &d.project {
         t.push_str(&format!("  in project {p}"));
+    }
+    for (k, v) in &d.fields {
+        t.push_str(&format!("  {k}={}", value_text(v)));
     }
     t
 }

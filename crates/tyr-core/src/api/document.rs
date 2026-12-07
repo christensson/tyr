@@ -1,6 +1,8 @@
 //! A file read as a document: the text outside items and the items, in file order, without
 //! any tyr tag, and the layout the document view shows its items with.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 
 use crate::formats::Views;
@@ -66,6 +68,12 @@ pub struct DocCount {
     /// The id of the project it belongs to, for a document of an external project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// The id its `<tyr-doc>` gives, if any (else it is known by its path).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Its fields, as its `<tyr-doc>` gives them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, serde_json::Value>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -75,8 +83,7 @@ fn is_zero(n: &usize) -> bool {
 /// The documents of `project` that `scope` covers, in path order, each with its counts.
 pub fn documents(project: &Project, scope: &crate::api::scope::Scope) -> Vec<DocCount> {
     project
-        .documents
-        .iter()
+        .documents()
         .filter(|f| scope.contains(f))
         .filter_map(|f| document_of(project, f))
         .collect()
@@ -84,9 +91,7 @@ pub fn documents(project: &Project, scope: &crate::api::scope::Scope) -> Vec<Doc
 
 /// The file `file` (project-relative) of `project` with its counts, if it is a document.
 pub fn document_of(project: &Project, file: &str) -> Option<DocCount> {
-    if !project.documents.iter().any(|d| d == file) {
-        return None;
-    }
+    let doc = project.doc(file)?;
     let mut d = DocCount {
         file: file.to_string(),
         items: 0,
@@ -103,8 +108,10 @@ pub fn document_of(project: &Project, file: &str) -> Option<DocCount> {
             .filter(|l| l.file == file && l.columns.is_some())
             .count(),
         project: None,
+        id: doc.raw_id.as_ref().map(|_| doc.id.clone()),
+        fields: doc.fields.clone(),
     };
-    for it in project.items.iter().filter(|it| it.file == file) {
+    for it in &project.items[doc.items.clone()] {
         d.items += 1;
         d.obsolete += usize::from(it.obsolete);
     }
@@ -153,15 +160,17 @@ pub fn lay_item(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
     }
 }
 
-/// The layout the document `file` (project-relative) of `project` is shown with, read
-/// from disk: the one its `<tyr-doc>` names, else the first whose paths match, else the
-/// built-in one.
+/// The layout the document `file` (project-relative) of `project` is shown with: the one
+/// its `<tyr-doc>` names, else the first whose paths match, else the built-in one.
 pub fn layout_of_file(project: &Project, file: &str) -> Result<LayoutChoice> {
     let model = &project.model;
-    let path = model.root.join(file);
-    let text = read(project, file)?;
-    let tag = crate::scan::scan_text(model, &path, file, &text).and_then(|s| s.doc?.layout);
-    Ok(model.layout_choice(file, tag.as_deref()))
+    if model.file_type_for(&model.root.join(file)).is_none() {
+        bail!(NotFound, "'{file}' is not a file type the model reads");
+    }
+    let tag = project
+        .doc(file)
+        .and_then(|d| d.tag.as_ref()?.layout.as_deref());
+    Ok(model.layout_choice(file, tag))
 }
 
 /// The text of `file`, a file of a type the model reads.
@@ -384,7 +393,7 @@ mod tests {
 
     const MODEL: &str = "items:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\n      - {name: status, type: {type: enum, values: [draft, done]}}\nlayouts:\n  - name: spec\n    paths: [specs/**]\n    items:\n      req: {left: [key], after: [status]}\n  - name: other\n    items:\n      \"*\": {right: [key]}\n";
 
-    const DOC: &str = "# Spec\n\nIntro text.\n\n```xml tyr\n<tyr-doc layout=\"other\"/>\n```\n\n## Part\n\n```xml tyr\n<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\" key=\"R-1\">\n```\n\n### First\n\nThe system shall work.\n\n```xml tyr\n</tyr-item>\n```\n\nBetween.\n\n<tyr-item id=\"22222222-2222-4222-8222-222222222222\" type=\"req\" key=\"R-2\">\n\n### Second\n\n</tyr-item>\n\nEnd.\n";
+    const DOC: &str = "# Spec\n\nIntro text.\n\n```xml tyr\n<tyr-doc tyr-layout=\"other\"/>\n```\n\n## Part\n\n```xml tyr\n<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\" key=\"R-1\">\n```\n\n### First\n\nThe system shall work.\n\n```xml tyr\n</tyr-item>\n```\n\nBetween.\n\n<tyr-item id=\"22222222-2222-4222-8222-222222222222\" type=\"req\" key=\"R-2\">\n\n### Second\n\n</tyr-item>\n\nEnd.\n";
 
     /// <tyr-item id="5f0e8a3e-6b8c-4f5e-9a51-2d7f3c1b9e40" type="unittest">
     /// A document is its text outside items and its items, in file order, with no tag, no
@@ -401,7 +410,7 @@ mod tests {
                 ("specs/a.md", DOC),
                 (
                     "other/b.md",
-                    &DOC.replace("```xml tyr\n<tyr-doc layout=\"other\"/>\n```\n\n", ""),
+                    &DOC.replace("```xml tyr\n<tyr-doc tyr-layout=\"other\"/>\n```\n\n", ""),
                 ),
             ],
             MODEL,
@@ -458,7 +467,7 @@ mod tests {
             &[
                 (
                     "specs/a.md",
-                    &DOC.replace("```xml tyr\n<tyr-doc layout=\"other\"/>\n```\n\n", ""),
+                    &DOC.replace("```xml tyr\n<tyr-doc tyr-layout=\"other\"/>\n```\n\n", ""),
                 ),
                 ("other/b.md", "Text.\n"),
             ],
@@ -530,7 +539,7 @@ mod tests {
                 ("specs/a.md", DOC),
                 (
                     "specs/b.md",
-                    &DOC.replace("layout=\"other\"", "layout=\"ids\""),
+                    &DOC.replace("tyr-layout=\"other\"", "tyr-layout=\"ids\""),
                 ),
                 ("c.md", "Text.\n"),
             ],
@@ -599,6 +608,8 @@ mod tests {
             lists: 0,
             tables: 0,
             project: None,
+            id: None,
+            fields: BTreeMap::new(),
         };
         assert_eq!(docs, [row("specs/a.md", 2, 0), row("specs/b.md", 2, 1)]);
         let a = crate::api::scope::Scope::resolve_in(
@@ -636,6 +647,15 @@ pub struct DocResult {
     /// The file read, project-relative.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// The document's id, when its `<tyr-doc>` gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The layout its `<tyr-doc>` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    /// The document's fields, as its `<tyr-doc>` gives them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, serde_json::Value>,
     /// Its prose and its items, in file order. An item is given by key and title, and
     /// with `item_text` its text too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -709,10 +729,7 @@ fn doc_item(project: &Project, it: &Item, external: Option<String>, text: bool) 
 }
 
 /// The project-relative path of `file`, given relative to the workspace's directory.
-pub(crate) fn rel_file(
-    ws: &crate::api::Workspace,
-    file: &str,
-) -> Result<(std::path::PathBuf, String)> {
+pub fn rel_file(ws: &crate::api::Workspace, file: &str) -> Result<(std::path::PathBuf, String)> {
     let model = &ws.project().model;
     let path = crate::edit::project_path(model, ws.cwd(), &ws.locate(file))?;
     let rel = model.rel_path(&path);
@@ -725,6 +742,9 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
         return Ok(DocResult {
             documents: Some(documents(ws.project(), &scope)),
             file: None,
+            id: None,
+            layout: None,
+            fields: BTreeMap::new(),
             parts: Vec::new(),
         });
     };
@@ -853,8 +873,12 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
             }
         })
         .collect();
+    let d = project.doc(&rel);
     Ok(DocResult {
         documents: None,
+        id: d.and_then(|d| d.raw_id.as_ref().map(|_| d.id.clone())),
+        layout: d.and_then(|d| d.tag.as_ref()?.layout.clone()),
+        fields: d.map(|d| d.fields.clone()).unwrap_or_default(),
         file: Some(rel),
         parts,
     })

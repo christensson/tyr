@@ -29,9 +29,52 @@ pub struct Query {
 }
 
 /// Variables every item has.
-pub const VARIABLES: [&str; 11] = [
+pub const VARIABLES: [&str; 12] = [
     "id", "type", "file", "line", "title", "text", "data", "key", "fields", "links", "obsolete",
+    "doc",
 ];
+
+/// Variables every document has (beside its fields).
+pub const DOC_VARIABLES: [&str; 9] = [
+    "id", "type", "file", "line", "title", "key", "name", "dir", "fields",
+];
+
+/// A document's fields as CEL values; an unset multiple field is `[]`, as for items.
+fn doc_fields(doc: &crate::scan::Document, def: &crate::model::ItemType) -> HashMap<Key, Value> {
+    let mut fields: HashMap<Key, Value> = HashMap::new();
+    for (k, v) in &doc.fields {
+        fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
+    }
+    for f in def.fields.iter().filter(|f| f.multiple) {
+        if !doc.fields.contains_key(&f.name) {
+            fields.insert(
+                Key::String(Arc::new(f.name.clone())),
+                Value::List(Arc::new(Vec::new())),
+            );
+        }
+    }
+    fields
+}
+
+/// A document as a CEL map: `id`, `type`, `key`, `name`, `dir`, `title` and its fields
+/// (also under `fields`), as an item's `doc` gives it.
+fn doc_map(doc: &crate::scan::Document, def: &crate::model::ItemType) -> Value {
+    let mut m: HashMap<Key, Value> = HashMap::new();
+    let fields = doc_fields(doc, def);
+    for (k, v) in &fields {
+        m.insert(k.clone(), v.clone());
+    }
+    for name in ["id", "type", "key", "name", "dir", "title"] {
+        if let Some(v) = doc.value(name) {
+            m.insert(Key::String(Arc::new(name.into())), json_to_cel(&v));
+        }
+    }
+    m.insert(
+        Key::String(Arc::new("fields".into())),
+        Value::Map(Map::from(fields)),
+    );
+    Value::Map(Map::from(m))
+}
 
 /// Names of functions tyr adds to CEL.
 pub const FUNCTIONS: [&str; 5] = [
@@ -93,6 +136,10 @@ impl Query {
         if !multiple.is_empty() {
             check_lists(self.program.expression(), &multiple)?;
         }
+        // Each document's map once, for the items' `doc`.
+        let docs: Vec<Value> = (project.docs.iter())
+            .map(|d| doc_map(d, &project.model.documents))
+            .collect();
         let mut out = Vec::new();
         let mut first_error: Option<String> = None;
         let mut errors = 0;
@@ -108,6 +155,9 @@ impl Query {
             ctx.add_variable_from_value("data", it.data.clone());
             ctx.add_variable_from_value("obsolete", it.obsolete);
             ctx.add_variable_from_value("key", key_or_short(project, it));
+            if let Some(doc) = docs.get(it.doc) {
+                ctx.add_variable_from_value("doc", doc.clone());
+            }
             let mut fields: HashMap<Key, Value> = HashMap::new();
             for (k, v) in &it.fields {
                 fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
@@ -201,6 +251,81 @@ impl Query {
             return Err(err!(
                 InvalidInput,
                 "query failed for every item: {}",
+                first_error.unwrap_or_default()
+            ));
+        }
+        Ok(out)
+    }
+}
+
+impl Query {
+    /// Indices of the documents of `project` among `candidates` that match, in order. As
+    /// for items, an error for one document means no match, and an error for every one is
+    /// reported.
+    pub fn filter_docs(&self, project: &Project, candidates: &[usize]) -> Result<Vec<usize>> {
+        let def = &project.model.documents;
+        let field_names: BTreeSet<&str> = def.fields.iter().map(|f| f.name.as_str()).collect();
+        let multiple: BTreeSet<&str> = (def.fields.iter())
+            .filter(|f| f.multiple)
+            .map(|f| f.name.as_str())
+            .collect();
+        if !multiple.is_empty() {
+            check_lists(self.program.expression(), &multiple)?;
+        }
+        let mut out = Vec::new();
+        let mut first_error: Option<String> = None;
+        let mut errors = 0;
+        for &i in candidates {
+            let doc = &project.docs[i];
+            let mut ctx = Context::with_env(self.env.clone());
+            for name in ["id", "type", "file", "title", "key", "name", "dir"] {
+                if let Some(v) = doc.value(name) {
+                    ctx.add_variable_from_value(name, json_to_cel(&v));
+                }
+            }
+            ctx.add_variable_from_value("line", doc.line as i64);
+            let fields = doc_fields(doc, def);
+            for (k, v) in &fields {
+                if let Key::String(name) = k
+                    && !DOC_VARIABLES.contains(&name.as_str())
+                {
+                    ctx.add_variable_from_value(name.to_string(), v.clone());
+                }
+            }
+            ctx.add_variable_from_value("fields", Value::Map(Map::from(fields)));
+            match self.program.execute(&ctx) {
+                Ok(Value::Bool(true)) => out.push(i),
+                Ok(Value::Bool(false)) => {}
+                Ok(other) => {
+                    return Err(err!(
+                        InvalidInput,
+                        "the query must evaluate to true or false, but gave {other:?}"
+                    ));
+                }
+                Err(ExecutionError::UndeclaredReference(name)) => {
+                    if !field_names.contains(name.as_str()) {
+                        let mut known: Vec<&str> = DOC_VARIABLES.to_vec();
+                        known.extend(field_names.iter());
+                        return Err(err!(
+                            InvalidInput,
+                            "unknown variable '{name}' in a query of documents (variables: {})",
+                            known.join(", ")
+                        ));
+                    }
+                }
+                Err(ExecutionError::NoSuchKey(_)) => {}
+                Err(e) => {
+                    errors += 1;
+                    if first_error.is_none() {
+                        first_error = Some(e.to_string());
+                    }
+                }
+            }
+        }
+        if errors > 0 && errors == candidates.len() {
+            return Err(err!(
+                InvalidInput,
+                "query failed for every document: {}",
                 first_error.unwrap_or_default()
             ));
         }

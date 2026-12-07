@@ -22,6 +22,8 @@ all of them at once, and do not count it as done until each one has it.
   operation, and the test in `main.rs` lists the mapping.
 - **Nouns and verbs are shared** by help, tool descriptions, README, TUI labels and
   messages: item, key, field, link, document, project, model, obsolete, review, suspect.
+  A document is an item of the built-in type `tyr-doc`, named by its path; its own fields
+  are "the document's fields", and an item's document is `doc` (queries, JSON).
   The TUI shows the words the CLI uses ("review links", not "approve").
 
 ## Arguments

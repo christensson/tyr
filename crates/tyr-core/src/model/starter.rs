@@ -113,7 +113,7 @@ links:
     require_incoming: true   # every sw_req needs at least one incoming `verifies` link
 
 # How the TUI's Document perspective (`2`) shows items: which fields, and where. A document picks
-# a layout with `<tyr-doc layout="…"/>`; otherwise the first whose paths match it applies,
+# a layout with `<tyr-doc tyr-layout="…"/>`; otherwise the first whose paths match it applies,
 # else the key on the left and the status on the right.
 # layouts:
 #   - name: spec
@@ -125,4 +125,11 @@ links:
 #         before: [id]           # a line above the text; besides fields: key, id, type, file, line
 #         after: [priority]      # a line below the text
 #       "*": {left: [key]}
+
+# Fields of documents (built-in type tyr-doc, with name, key and dir built in), written in
+# the document's tag: <tyr-doc owner="ana"/>, set with `tyr set FILE owner=ana`.
+# documents:
+#   fields:
+#     - {name: owner, type: string}
+#   paths: [requirements/**]     # optional: where required fields are checked
 "#;

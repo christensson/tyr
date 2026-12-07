@@ -197,8 +197,10 @@ pub struct ParseIssue {
 /// A `<tyr-doc …/>` tag: settings for the document it is written in.
 #[derive(Debug, Clone)]
 pub struct RawDoc {
-    /// The layout of the document view it names (`layout="…"`).
+    /// The layout of the document view it names (`tyr-layout="…"`).
     pub layout: Option<String>,
+    /// Its attributes as written, in order: `id`, `tyr-layout` and the document's fields.
+    pub attrs: Vec<(String, String)>,
     pub span: Range<usize>,
 }
 
@@ -670,19 +672,16 @@ pub fn parse(views: &Views) -> Parsed {
                     ));
                 } else if !tag.self_closing {
                     out.issues.push(misplaced(
-                        "<tyr-doc> is written self-closing: <tyr-doc layout=\"…\"/>".into(),
+                        "<tyr-doc> is written self-closing: <tyr-doc tyr-layout=\"…\"/>".into(),
                     ));
-                } else if let Some((k, _)) = tag.attrs.iter().find(|(k, _)| k != "layout") {
-                    out.issues.push(misplaced(format!(
-                        "<tyr-doc> has no attribute '{k}' (it takes layout)"
-                    )));
                 } else {
                     out.doc = Some(RawDoc {
                         layout: tag
                             .attrs
                             .iter()
-                            .find(|(k, _)| k == "layout")
+                            .find(|(k, _)| k == "tyr-layout")
                             .map(|(_, v)| v.clone()),
+                        attrs: tag.attrs,
                         span: tag.span.clone(),
                     });
                 }
