@@ -708,43 +708,40 @@ fn completion() {
 }
 
 /// <tyr-item id="97403fd9-4d28-4da7-986a-223100fc1fca" type="integrationtest">
-/// `check` warns about the other tag style and `check --fix` rewrites it.
+/// `check` warns about the other tag style, for items and the document's `<tyr-doc>`, and
+/// `check --fix` rewrites both.
 /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
 /// <tyr-link type="verifies" target="e027db37-cc87-4262-a221-6eab95dd17ce"></tyr-link>
 /// </tyr-item>
-/// `text` with its item tags taken out of their `xml tyr` blocks; the document's
-/// `<tyr-doc>` keeps its block (check --fix leaves it as written).
-fn items_unfenced(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let doc = |k: Option<&&str>| k.is_some_and(|l| l.starts_with("<tyr-doc"));
-    (lines.iter().enumerate())
-        .filter(|&(k, l)| match *l {
-            "```xml tyr" => doc(lines.get(k + 1)),
-            "```" => k > 0 && doc(lines.get(k - 1)),
-            _ => true,
-        })
-        .map(|(_, l)| format!("{l}\n"))
-        .collect()
-}
-
 #[test]
 fn tag_style_warning_and_fix() {
     let d = example();
     let f = "requirements/system/brake.md";
     let fenced = read(d.path(), f);
     // Plain tags are flagged and `check --fix` puts them in `xml tyr` blocks again.
-    let plain = items_unfenced(&fenced);
+    let plain: String = fenced
+        .lines()
+        .filter(|l| !matches!(*l, "```xml tyr" | "```"))
+        .map(|l| format!("{l}\n"))
+        .collect();
     std::fs::write(d.path().join(f), &plain).unwrap();
     let r = tyr(d.path(), &["check"]);
     assert_eq!(r.code, 0, "warnings only: {}", r.stdout);
     assert!(
-        r.stdout.contains("brake.md:10:1: warning[tag-style]:"),
+        r.stdout.contains("brake.md:8:1: warning[tag-style]:"),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout
+            .contains("brake.md:3:1: warning[tag-style]: the document's <tyr-doc> is not in an ```xml tyr block"),
         "{}",
         r.stdout
     );
     let r = tyr(d.path(), &["check", "--fix"]);
     assert!(
-        r.stdout.contains("brake.md: rewrote the tags of 2 items"),
+        r.stdout
+            .contains("brake.md: rewrote the tags of 2 items and the document's tag\n"),
         "{}",
         r.stdout
     );
@@ -755,7 +752,7 @@ fn tag_style_warning_and_fix() {
     let spans = plain
         .lines()
         .map(|l| {
-            if (l.starts_with("<tyr-") || l.starts_with("</tyr-")) && !l.starts_with("<tyr-doc") {
+            if l.starts_with("<tyr-") || l.starts_with("</tyr-") {
                 format!("`{l}`\n\n")
             } else {
                 format!("{l}\n")
@@ -769,7 +766,8 @@ fn tag_style_warning_and_fix() {
     std::fs::write(d.path().join(f), &spans).unwrap();
     let r = tyr(d.path(), &["check"]);
     assert!(
-        r.stdout.contains("brake.md:10:2: warning[tag-style]:"),
+        r.stdout
+            .contains("brake.md:3:2: warning[tag-style]: the document's <tyr-doc>"),
         "{}",
         r.stdout
     );
@@ -786,7 +784,8 @@ fn tag_style_warning_and_fix() {
     .unwrap();
     let r = tyr(d.path(), &["check", "--fix"]);
     assert!(
-        r.stdout.contains("brake.md: rewrote the tags of 2 items"),
+        r.stdout
+            .contains("brake.md: rewrote the tags of 2 items and the document's tag\n"),
         "{}",
         r.stdout
     );
@@ -5810,19 +5809,24 @@ fn layouts_and_doc_tag() {
         r.stdout
     );
 
-    // Rewriting item tags leaves the document's tag as written.
+    // Rewriting item tags rewrites the document's tag too, its layout as written.
     std::fs::write(path(p, "requirements/notes.md"), doc).unwrap();
     let f = "requirements/system/brake.md";
-    let fenced = read(p, f);
-    let plain = items_unfenced(&fenced);
-    std::fs::write(path(p, f), format!("{doc}{plain}")).unwrap();
+    let fenced = read(p, f).replace("<tyr-doc ", "<tyr-doc tyr-layout=\"sys-spec\" ");
+    let plain: String = fenced
+        .lines()
+        .filter(|l| !matches!(*l, "```xml tyr" | "```"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(path(p, f), plain).unwrap();
     let r = tyr(p, &["check", "--fix"]);
     assert!(
-        r.stdout.contains("rewrote the tags of 2 items"),
+        r.stdout
+            .contains("rewrote the tags of 2 items and the document's tag"),
         "{}",
         r.stdout
     );
-    assert_eq!(read(p, f), format!("{doc}{fenced}"));
+    assert_eq!(read(p, f), fenced);
 
     // The model refuses a layout field an item type does not have.
     assert!(m.contains("left: [key]"), "{m}");

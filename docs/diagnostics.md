@@ -19,7 +19,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `self-closing-tag` | A tyr tag in a documentation comment (`///`, `//!`, `/**`, `/*!`) is self-closing, which documentation tools warn about (rustdoc: `invalid_html_tags`, an unknown HTML tag); `tyr check --fix` writes it paired, `&lt;tyr-link …>&lt;/tyr-link>`. |
 | `misplaced-doc-tag` | A &lt;tyr-doc> is inside an item, written twice in a document, or not self-closing. |
 | `unknown-layout` | A &lt;tyr-doc> names a layout that the model does not define under `layouts`. |
-| `tag-style` | An item in Markdown is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it. |
+| `tag-style` | An item in Markdown, or a document's `&lt;tyr-doc>`, is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it. |
 | `missing-id` | An item has no id; `tyr check --fix` assigns one. |
 | `invalid-id` | An item's id is not a UUID. |
 | `duplicate-id` | Two items have the same id. |

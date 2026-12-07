@@ -67,7 +67,7 @@ codes! {
     SelfClosingTag = "self-closing-tag": "A tyr tag in a documentation comment (`///`, `//!`, `/**`, `/*!`) is self-closing, which documentation tools warn about (rustdoc: `invalid_html_tags`, an unknown HTML tag); `tyr check --fix` writes it paired, `<tyr-link …></tyr-link>`.",
     MisplacedDocTag = "misplaced-doc-tag": "A <tyr-doc> is inside an item, written twice in a document, or not self-closing.",
     UnknownLayout = "unknown-layout": "A <tyr-doc> names a layout that the model does not define under `layouts`.",
-    TagStyle = "tag-style": "An item in Markdown is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it.",
+    TagStyle = "tag-style": "An item in Markdown, or a document's `<tyr-doc>`, is not written in the model's `tags` style (fenced or hidden): it uses the other style, the older code spans, or a mix. `tyr check --fix` rewrites it.",
     // Ids and types
     MissingId = "missing-id": "An item has no id; `tyr check --fix` assigns one.",
     InvalidId = "invalid-id": "An item's id is not a UUID.",

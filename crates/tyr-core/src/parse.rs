@@ -64,13 +64,7 @@ impl RawItem {
     pub fn written_style(&self, text: &str, views: &Views) -> WrittenStyle {
         let mut style = None;
         for r in self.tag_spans() {
-            let s = if views.in_tag_block(r.start) {
-                WrittenStyle::Fenced
-            } else if text[..r.start].ends_with('`') {
-                WrittenStyle::Spans
-            } else {
-                WrittenStyle::Hidden
-            };
+            let s = span_style(text, views, &r);
             match style {
                 None => style = Some(s),
                 Some(prev) if prev != s => return WrittenStyle::Mixed,
@@ -94,16 +88,29 @@ impl RawItem {
     /// but the opening one (which may be wrapped) fits on one line, and no tag is in a
     /// Markdown blockquote, where tyr does not read fences.
     pub fn convertible(&self, text: &str) -> bool {
-        let quoted = |r: &Range<usize>| {
-            let ls = text[..r.start].rfind('\n').map_or(0, |p| p + 1);
-            text[ls..r.start].trim_start().starts_with('>')
-        };
         self.close.is_some()
             && self
                 .tag_spans()
                 .iter()
-                .all(|r| !quoted(r) && (*r == self.open || !text[r.clone()].contains('\n')))
+                .all(|r| !quoted(text, r) && (*r == self.open || !text[r.clone()].contains('\n')))
     }
+}
+
+/// How one tag is written: in a tag block, as a code span, or plain.
+pub fn span_style(text: &str, views: &Views, r: &Range<usize>) -> WrittenStyle {
+    if views.in_tag_block(r.start) {
+        WrittenStyle::Fenced
+    } else if text[..r.start].ends_with('`') {
+        WrittenStyle::Spans
+    } else {
+        WrittenStyle::Hidden
+    }
+}
+
+/// Whether the tag at `r` is in a Markdown blockquote, where tyr does not read fences.
+fn quoted(text: &str, r: &Range<usize>) -> bool {
+    let ls = text[..r.start].rfind('\n').map_or(0, |p| p + 1);
+    text[ls..r.start].trim_start().starts_with('>')
 }
 
 /// A `<tyr-ref>`: a reference to an item, written in text (ADR 0015).
@@ -202,6 +209,18 @@ pub struct RawDoc {
     /// Its attributes as written, in order: `id`, `tyr-layout` and the document's fields.
     pub attrs: Vec<(String, String)>,
     pub span: Range<usize>,
+}
+
+impl RawDoc {
+    /// Whether the tag can be rewritten in another style: on one line, not in a blockquote.
+    pub fn convertible(&self, text: &str) -> bool {
+        !quoted(text, &self.span) && !text[self.span.clone()].contains('\n')
+    }
+
+    /// How it is written: in a tag block, as a code span, or plain.
+    pub fn written_style(&self, text: &str, views: &Views) -> WrittenStyle {
+        span_style(text, views, &self.span)
+    }
 }
 
 #[derive(Debug, Default)]

@@ -2191,34 +2191,46 @@ fn collapse_blank_lines(out: &mut String, ls: usize) {
 /// Rewrite the tags of Markdown items whose style differs from the file type's `tags`
 /// setting. `fenced`: each group of tags that follow each other becomes one tag block (a
 /// ```` ```xml tyr ```` fence, one tag per line); `hidden`: plain tags. Code spans (the
-/// style before fences) are rewritten either way. Every attribute stays as written.
-/// Returns the number of items rewritten.
-pub fn convert_tags(model: &Model, path: &Path) -> Result<usize> {
+/// style before fences) are rewritten either way, and so is the document's `<tyr-doc>`
+/// (a tag block of its own). Every attribute stays as written. Returns what it rewrote.
+pub fn convert_tags(model: &Model, path: &Path) -> Result<Restyled> {
     let doc = Doc::load(model, path)?;
     if !doc.layout.markdown {
-        return Ok(0);
+        return Ok(Restyled::default());
     }
     let want = doc.tags;
     let off = |d: &Doc, raw: &RawItem| {
         raw.convertible(&d.text) && !raw.written_style(&d.text, &d.views()).is(want)
     };
+    // The document's `<tyr-doc>` follows the same style.
+    let doc_off = |d: &Doc| {
+        d.parsed.doc.as_ref().is_some_and(|t| {
+            t.convertible(&d.text) && !t.written_style(&d.text, &d.views()).is(want)
+        })
+    };
     let count = doc.parsed.raw.iter().filter(|r| off(&doc, r)).count();
-    if count == 0 {
-        return Ok(0);
+    let tag_off = doc_off(&doc);
+    if count == 0 && !tag_off {
+        return Ok(Restyled::default());
     }
 
-    // 1. Unwrap: tags of those items become plain, wherever they are.
+    // 1. Unwrap: tags of those items (and the document's tag) become plain, wherever they
+    // are.
     let mut blocks: Vec<Range<usize>> = Vec::new();
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
-    for raw in doc.parsed.raw.iter().filter(|r| off(&doc, r)) {
-        for span in raw.tag_spans() {
-            if let Some(b) = doc.block_at(span.start) {
-                if !blocks.contains(&b) {
-                    blocks.push(b);
-                }
-            } else if doc.text[..span.start].ends_with('`') {
-                edits.push(to_plain(&doc, span));
+    let doc_span = (doc.parsed.doc.as_ref())
+        .filter(|_| tag_off)
+        .map(|t| t.span.clone());
+    let spans = (doc.parsed.raw.iter().filter(|r| off(&doc, r)))
+        .flat_map(|r| r.tag_spans())
+        .chain(doc_span);
+    for span in spans {
+        if let Some(b) = doc.block_at(span.start) {
+            if !blocks.contains(&b) {
+                blocks.push(b);
             }
+        } else if doc.text[..span.start].ends_with('`') {
+            edits.push(to_plain(&doc, span));
         }
     }
     for b in &blocks {
@@ -2230,26 +2242,52 @@ pub fn convert_tags(model: &Model, path: &Path) -> Result<usize> {
     }
     let mut out = apply_edits(&doc.text, edits);
 
-    // 2. Wrap: for `fenced`, each group of an item's tags becomes one tag block. Items whose
-    // block was shared with an unwrapped one are wrapped again here too.
+    // 2. Wrap: for `fenced`, each group of an item's tags becomes one tag block, and the
+    // document's tag one of its own. Those whose block was shared with an unwrapped one are
+    // wrapped again here too.
     if want == TagStyle::Fenced {
         let plain = Doc::from_text(model, path, out.clone())?;
         let views = plain.views();
-        let mut edits = Vec::new();
+        let mut groups: Vec<Vec<Range<usize>>> = Vec::new();
         for raw in &plain.parsed.raw {
             if !raw.convertible(&plain.text) || raw.written_style(&plain.text, &views).is(want) {
                 continue;
             }
-            for group in tag_groups(&plain.text, raw) {
-                edits.push(wrap_group(&plain, &group));
+            groups.extend(tag_groups(&plain.text, raw));
+        }
+        // The document's tag joins a group of tags right next to it (they shared a block),
+        // else it gets a block of its own.
+        if let Some(t) = &plain.parsed.doc
+            && t.convertible(&plain.text)
+            && !t.written_style(&plain.text, &views).is(want)
+        {
+            let near = |a: usize, b: usize| plain.text[a..b].trim().is_empty();
+            let span = t.span.clone();
+            match groups.iter_mut().find(|g| {
+                (g[0].start >= span.end && near(span.end, g[0].start))
+                    || (g[g.len() - 1].end <= span.start && near(g[g.len() - 1].end, span.start))
+            }) {
+                Some(g) => {
+                    g.push(span);
+                    g.sort_by_key(|r| r.start);
+                }
+                None => groups.push(vec![span]),
             }
         }
+        let edits = groups.iter().map(|g| wrap_group(&plain, g)).collect();
         out = apply_edits(&plain.text, edits);
     }
 
-    // The items must read back exactly as before, only in the other style.
+    // The items and the document's tag must read back exactly as before, only in the other
+    // style.
     let check = Doc::from_text(model, path, out.clone())?;
-    if !same_items(&doc.parsed, &check.parsed) || check.parsed.raw.iter().any(|r| off(&check, r)) {
+    let same_doc =
+        doc.parsed.doc.as_ref().map(|t| &t.attrs) == check.parsed.doc.as_ref().map(|t| &t.attrs);
+    if !same_items(&doc.parsed, &check.parsed)
+        || !same_doc
+        || check.parsed.raw.iter().any(|r| off(&check, r))
+        || doc_off(&check)
+    {
         bail!(
             Internal,
             "internal error: rewriting the tags of {} did not read back the same items",
@@ -2257,7 +2295,19 @@ pub fn convert_tags(model: &Model, path: &Path) -> Result<usize> {
         );
     }
     doc.save(&out)?;
-    Ok(count)
+    Ok(Restyled {
+        items: count,
+        doc: tag_off,
+    })
+}
+
+/// What [`convert_tags`] rewrote in a file.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Restyled {
+    /// Items whose tags it rewrote.
+    pub items: usize,
+    /// Whether it rewrote the document's `<tyr-doc>`.
+    pub doc: bool,
 }
 
 /// Whether two scans of a file hold the same items: ids, types, text, fields (as written)
@@ -4405,7 +4455,7 @@ mod tests {
             "{t}"
         );
         // Converting to fenced tags and back reads the same items; a second run changes nothing.
-        assert_eq!(convert_tags(&visible, &p).unwrap(), 1);
+        assert_eq!(convert_tags(&visible, &p).unwrap().items, 1);
         let v = std::fs::read_to_string(&p).unwrap();
         assert_eq!(
             v,
@@ -4413,14 +4463,14 @@ mod tests {
                 "# Reqs\n\n```xml tyr\n<tyr-item id=\"{A}\" type=\"req\" asil=\"B\">\n```\n\nTitle\n\nText.\n\n```xml tyr\n<tyr-field name=\"key\">REQ-A-1</tyr-field>\n<tyr-link type=\"refines\" target=\"{B}\"/>\n</tyr-item>\n```\n"
             )
         );
-        assert_eq!(convert_tags(&visible, &p).unwrap(), 0);
-        assert_eq!(convert_tags(&hidden, &p).unwrap(), 1);
-        assert_eq!(convert_tags(&hidden, &p).unwrap(), 0);
-        assert_eq!(convert_tags(&visible, &p).unwrap(), 1);
+        assert_eq!(convert_tags(&visible, &p).unwrap().items, 0);
+        assert_eq!(convert_tags(&hidden, &p).unwrap().items, 1);
+        assert_eq!(convert_tags(&hidden, &p).unwrap().items, 0);
+        assert_eq!(convert_tags(&visible, &p).unwrap().items, 1);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), v);
         // Tags sharing a line with text get lines of their own.
         std::fs::write(&p, format!("<tyr-item id=\"{C}\" type=\"req\">Text <tyr-link type=\"refines\" target=\"{A}\"/></tyr-item>\n")).unwrap();
-        assert_eq!(convert_tags(&visible, &p).unwrap(), 1);
+        assert_eq!(convert_tags(&visible, &p).unwrap().items, 1);
         assert_eq!(
             std::fs::read_to_string(&p).unwrap(),
             format!(
@@ -5004,7 +5054,7 @@ B text.
 "#
         );
         std::fs::write(&p, &old).unwrap();
-        assert_eq!(convert_tags(&fenced, &p).unwrap(), 2);
+        assert_eq!(convert_tags(&fenced, &p).unwrap().items, 2);
         let want = format!(
             r#"```xml tyr
 <tyr-item id="{A}" type="req" x-note="keep">
@@ -5030,12 +5080,46 @@ B text.
 "#
         );
         assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
-        assert_eq!(convert_tags(&hidden, &p).unwrap(), 2);
+        assert_eq!(convert_tags(&hidden, &p).unwrap().items, 2);
         let plain = std::fs::read_to_string(&p).unwrap();
         assert!(!plain.contains('`'), "{plain}");
         assert!(plain.contains(r#"fp="k1"/>"#) && plain.contains(r#"x-note="keep">"#));
-        assert_eq!(convert_tags(&fenced, &p).unwrap(), 2);
+        assert_eq!(convert_tags(&fenced, &p).unwrap().items, 2);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
+    }
+
+    /// <tyr-item id="abf55a13-82d0-4028-860b-52fe59b1a58c" type="unittest">
+    /// `convert_tags` rewrites the document's `<tyr-doc>` too: a block of its own, or one
+    /// with the item's tags it was next to, and back to plain, keeping its attributes and
+    /// the file's CRLF line ends; it reports the document's tag apart from the items.
+    /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn convert_doc_tag() {
+        let d = tempfile::tempdir().unwrap();
+        let (fenced, hidden) = (model(d.path()), hidden_model(d.path()));
+        let p = d.path().join("reqs.md");
+        // Alone, below a heading.
+        let plain = "# T\r\n\r\n<tyr-doc tyr-layout=\"x\"/>\r\n\r\nText.\r\n";
+        std::fs::write(&p, plain).unwrap();
+        let r = convert_tags(&fenced, &p).unwrap();
+        assert_eq!((r.items, r.doc), (0, true));
+        let want = "# T\r\n\r\n```xml tyr\r\n<tyr-doc tyr-layout=\"x\"/>\r\n```\r\n\r\nText.\r\n";
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
+        assert_eq!(convert_tags(&fenced, &p).unwrap(), Restyled::default());
+        assert!(convert_tags(&hidden, &p).unwrap().doc);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), plain);
+        // In one block with an item's opening tag: plain, and back to that one block.
+        let shared = format!(
+            "```xml tyr\n<tyr-doc owner=\"x\"/>\n<tyr-item id=\"{A}\" type=\"req\">\n```\n\nA text.\n\n```xml tyr\n</tyr-item>\n```\n"
+        );
+        std::fs::write(&p, &shared).unwrap();
+        let r = convert_tags(&hidden, &p).unwrap();
+        assert_eq!((r.items, r.doc), (1, true));
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(!text.contains("```"), "{text}");
+        convert_tags(&fenced, &p).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), shared);
     }
 
     fn wide_item(id: &str) -> NewItem<'_> {
@@ -5184,7 +5268,7 @@ B text.
         );
         assert_eq!(std::fs::read_to_string(&p).unwrap(), plain);
         assert_eq!(wrap_long_tags(&hidden, &p).unwrap(), 0);
-        assert_eq!(convert_tags(&fenced, &p).unwrap(), 1);
+        assert_eq!(convert_tags(&fenced, &p).unwrap().items, 1);
         let block = format!(
             "-\n  ```xml tyr\n  <tyr-item id=\"{A}\" type=\"req\"\n    asil='D'\n    x-fp=\"k1\"\n    note=\"a &amp; b\">\n  ```\n\n  Text.\n\n  ```xml tyr\n  </tyr-item>\n  ```\n"
         );

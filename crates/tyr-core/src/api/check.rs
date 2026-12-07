@@ -55,6 +55,9 @@ pub struct Fixed {
     /// Items whose tags were rewritten to the model's tag style.
     #[serde(skip_serializing_if = "is_zero")]
     pub restyled: usize,
+    /// The document's `<tyr-doc>` was rewritten to the model's tag style.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub restyled_doc: bool,
     /// Opening tags wrapped to the file type's `line_width`.
     #[serde(skip_serializing_if = "is_zero")]
     pub rewrapped: usize,
@@ -336,26 +339,33 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 });
             }
         }
-        let restyle: BTreeMap<String, std::path::PathBuf> = ws
-            .project()
-            .items
-            .iter()
+        let project = ws.project();
+        let mut restyle: BTreeMap<String, std::path::PathBuf> = (project.items.iter())
             .filter(|it| {
-                scope.contains(&it.file)
-                    && crate::check::wrong_tag_style(ws.project(), it).is_some()
+                scope.contains(&it.file) && crate::check::wrong_tag_style(project, it).is_some()
             })
             .map(|it| (it.file.clone(), it.path.clone()))
             .collect();
+        // Files whose `<tyr-doc>` alone is in the other style.
+        for d in &project.docs {
+            if scope.contains(&d.key) && crate::check::wrong_doc_tag_style(project, d).is_some() {
+                restyle.insert(d.key.clone(), project.model.root.join(&d.key));
+            }
+        }
         for (rel, path) in restyle {
-            let n = crate::edit::convert_tags(&ws.project().model, &path)?;
-            if n == 0 {
+            let r = crate::edit::convert_tags(&ws.project().model, &path)?;
+            if r.items == 0 && !r.doc {
                 continue;
             }
             match fixed.iter_mut().find(|f| f.file == rel) {
-                Some(f) => f.restyled = n,
+                Some(f) => {
+                    f.restyled = r.items;
+                    f.restyled_doc = r.doc;
+                }
                 None => fixed.push(Fixed {
                     file: rel,
-                    restyled: n,
+                    restyled: r.items,
+                    restyled_doc: r.doc,
                     ..Fixed::default()
                 }),
             }

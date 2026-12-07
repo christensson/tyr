@@ -914,6 +914,29 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         }
     }
 
+    // The documents' `<tyr-doc>` tags follow the same style.
+    for d in &project.docs {
+        if let Some(tags) = wrong_doc_tag_style(project, d) {
+            out.push(Diagnostic {
+                item: None,
+                file: d.key.clone(),
+                line: d.line,
+                col: d.col,
+                severity: Severity::Warning,
+                code: Code::TagStyle,
+                message: match tags {
+                    TagStyle::Fenced => "the document's <tyr-doc> is not in an ```xml tyr \
+                        block, so rendered Markdown shows nothing of it; `tyr check --fix` \
+                        rewrites it (files: tags: fenced)"
+                        .into(),
+                    TagStyle::Hidden => "the document's <tyr-doc> is visible, but the model \
+                        asks for plain tags; `tyr check --fix` rewrites it (files: tags: hidden)"
+                        .into(),
+                },
+            });
+        }
+    }
+
     // Text of the template that `create` writes when no title or text is given.
     for it in items.iter().filter(|it| !it.obsolete) {
         let (what, flag, value) = if it.title.trim() == crate::template::TITLE_PLACEHOLDER {
@@ -1625,6 +1648,16 @@ pub fn wrong_tag_style(project: &Project, it: &Item) -> Option<TagStyle> {
     (!written.is(want)).then_some(want)
 }
 
+/// The tag style the model asks for, if the document's `<tyr-doc>` is written in the other
+/// one.
+pub fn wrong_doc_tag_style(project: &Project, d: &crate::scan::Document) -> Option<TagStyle> {
+    let written = d.tag_style?;
+    let want = (project.model)
+        .file_type_for(std::path::Path::new(&d.key))?
+        .tags;
+    (!written.is(want)).then_some(want)
+}
+
 /// Indices of items that have no id.
 pub fn items_without_id(project: &Project) -> Vec<usize> {
     project
@@ -1865,8 +1898,9 @@ mod tests {
     }
 
     /// <tyr-item id="537554dc-d9d5-41c6-b2c1-ce7682530734" type="unittest">
-    /// With `tags: fenced`, code-span and mixed items get `tag-style`; text in an `xml tyr`
-    /// block that is not a tag gets `text-in-tag-block`; fenced items get neither.
+    /// With `tags: fenced`, code-span and mixed items get `tag-style`, and so does a plain
+    /// `<tyr-doc>` (not one in a blockquote); text in an `xml tyr` block that is not a tag
+    /// gets `text-in-tag-block`; fenced items and a fenced `<tyr-doc>` get neither.
     /// <tyr-link type="verifies" target="eaecbcee-e22d-431b-8830-4f63abd2814f"></tyr-link>
     /// <tyr-link type="verifies" target="67d96271-b176-4936-8a8c-e4d06e01fb5c"></tyr-link>
     /// </tyr-item>
@@ -1900,17 +1934,25 @@ Fenced.
 ```
 "#;
         std::fs::write(d.path().join("r.md"), text).unwrap();
+        // A document's tag: plain is flagged, fenced is not, and one in a blockquote (no
+        // fences there) is left alone.
+        std::fs::write(d.path().join("d.md"), "# D\n\n<tyr-doc/>\n").unwrap();
+        std::fs::write(d.path().join("f.md"), "```xml tyr\n<tyr-doc/>\n```\n").unwrap();
+        std::fs::write(d.path().join("q.md"), "> <tyr-doc/>\n").unwrap();
         let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
-        let found: Vec<(Code, usize, usize)> = super::check(&ws.snapshot().world())
+        let mut found: Vec<(String, Code, usize, usize)> = super::check(&ws.snapshot().world())
             .into_iter()
-            .map(|d| (d.code, d.line, d.col))
+            .map(|d| (d.file, d.code, d.line, d.col))
             .collect();
+        found.sort_by_key(|f| (f.0.clone(), f.2));
+        let at = |f: &str, c, l, k| (f.to_string(), c, l, k);
         assert_eq!(
             found,
             [
-                (Code::TagStyle, 1, 2),
-                (Code::TagStyle, 8, 1),
-                (Code::TextInTagBlock, 22, 3),
+                at("d.md", Code::TagStyle, 3, 1),
+                at("r.md", Code::TagStyle, 1, 2),
+                at("r.md", Code::TagStyle, 8, 1),
+                at("r.md", Code::TextInTagBlock, 22, 3),
             ],
             "{found:?}"
         );

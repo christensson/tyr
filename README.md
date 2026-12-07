@@ -169,8 +169,9 @@ files:
 ```
 
 `tyr check` warns (`tag-style`) about items not written in the model's style (the other
-style, code spans, or a mix), and `tyr check --fix` rewrites them; ids, fields, links, text
-and any attributes tyr does not know stay as they are. In plain
+style, code spans, or a mix), and about a document's `<tyr-doc>` likewise, and
+`tyr check --fix` rewrites them; ids, fields, links, text and any attributes tyr does not
+know stay as they are. In plain
 form, keep a blank line after the opening tag and before `</tyr-item>`, or the text inside
 will not render as Markdown.
 
@@ -562,7 +563,8 @@ document an `id` (a UUID); without one, a document is known by its path:
 ````
 
 `tyr set requirements/system/brake.md owner=ana` sets them (and writes the tag below the
-first heading, or in a source file in a comment at its top). `tyr list --type tyr-doc` lists
+first heading, or in a source file in a comment at its top). In Markdown the tag follows
+the `tags` style as item tags do: in a block of its own, or plain with `tags: hidden`. `tyr list --type tyr-doc` lists
 documents (with `--select key,owner`, `--field`, a query and `--count` as for items), a
 query of items sees each item's document as `doc` (`tyr list -q 'doc.owner == "ana"'`),
 `tyr show` names the document with its fields, and `tyr doc` shows them. Documents are not

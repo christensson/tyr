@@ -90,7 +90,7 @@
 
 ### Tag style check and rewrite
 
-`tyr check` shall warn about Markdown items whose tags are not in the style the model asks for, including items written as code spans or in a mix of styles, and `tyr check --fix` shall rewrite them in that style without changing any item's id, fields, links or text.
+`tyr check` shall warn about Markdown items whose tags are not in the style the model asks for, including items written as code spans or in a mix of styles, and about a document's `tyr-doc` tag written in the other style, and `tyr check --fix` shall rewrite them in that style without changing any item's id, fields, links or text, nor the document tag's attributes; a document tag that stood next to an item's tags goes into the same tag block.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-4</tyr-field>

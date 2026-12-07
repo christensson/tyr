@@ -500,13 +500,15 @@ impl Text for CheckResult {
                     plural(f.ids.len())
                 ));
             }
-            if f.restyled > 0 {
-                out.push_str(&format!(
-                    "{}: rewrote the tags of {} item{}\n",
+            match (f.restyled, f.restyled_doc) {
+                (0, false) => {}
+                (0, true) => out.push_str(&format!("{}: rewrote the document's tag\n", f.file)),
+                (n, doc) => out.push_str(&format!(
+                    "{}: rewrote the tags of {n} item{}{}\n",
                     f.file,
-                    f.restyled,
-                    plural(f.restyled)
-                ));
+                    plural(n),
+                    if doc { " and the document's tag" } else { "" }
+                )),
             }
             if f.rewrapped > 0 {
                 out.push_str(&format!(

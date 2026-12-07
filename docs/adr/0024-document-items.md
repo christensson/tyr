@@ -22,7 +22,10 @@ were considered and left out (below).
   never meets them. `doc`, `parent` and `children` are reserved field names.
 - **Fields are attributes of `<tyr-doc …/>`.** The tag stays self-closing, once per file,
   outside items. `tyr set PATH NAME=VALUE` writes them, adding the tag where there is none
-  (Markdown: below the first heading; a source file: a line comment at the top).
+  (Markdown: below the first heading; a source file: a line comment at the top). In
+  Markdown the tag follows the file type's `tags` style as item tags do: `tag-style` warns
+  about a plain one under `fenced` (a fenced one under `hidden`), and `tyr check --fix`
+  rewrites it, in a block of its own or with the item tags it stands next to.
 - **The id is optional.** A document is known by its path; `<tyr-doc id="UUID">` may give
   it an id, checked as an item's (a UUID, unique among items and documents). Nothing
   writes one on its own.

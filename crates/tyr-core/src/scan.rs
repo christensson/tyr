@@ -285,6 +285,8 @@ pub struct Document {
     pub fields: BTreeMap<String, Value>,
     /// Its first heading (Markdown), else its name.
     pub title: String,
+    /// How its `<tyr-doc>` is written (Markdown, a tag that can be rewritten).
+    pub tag_style: Option<WrittenStyle>,
     /// Line and column of its `<tyr-doc>`, else 1, 1.
     pub line: usize,
     pub col: usize,
@@ -323,6 +325,7 @@ impl Document {
             items,
             raw_fields,
             fields,
+            tag_style: fs.doc_style,
             line: fs.doc_line.0,
             col: fs.doc_line.1,
         }
@@ -377,6 +380,8 @@ pub struct FileScan {
     pub doc_fields: Vec<RawFieldValue>,
     /// Line and column of its `<tyr-doc>`, else 1, 1.
     pub doc_line: (usize, usize),
+    /// How its `<tyr-doc>` is written, in Markdown when it can be rewritten.
+    pub doc_style: Option<WrittenStyle>,
     /// Its first heading, for a Markdown document.
     pub doc_title: Option<String>,
     /// References and lists; their `item` indexes `items`.
@@ -768,6 +773,10 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         .doc
         .as_ref()
         .map_or((1, 1), |d| idx.pos(text, d.span.start));
+    // As for items: Markdown only, and only a tag that can be rewritten.
+    let doc_style = (parsed.doc.as_ref())
+        .filter(|d| ft.is_markdown() && d.convertible(text))
+        .map(|d| d.written_style(text, &views));
     let doc_title = ft
         .is_markdown()
         .then(|| ft.format.title(&crate::refs::without_tags(text)))
@@ -778,6 +787,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
         doc: parsed.doc,
         doc_fields,
         doc_line,
+        doc_style,
         doc_title,
         refs,
         raw_refs: parsed.refs,
