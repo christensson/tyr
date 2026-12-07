@@ -177,7 +177,7 @@ Every control of the web UI shall have an accessible name, and the keys of the h
 
 ### Look and work as one consistent app
 
-The web UI shall use one icon set (Lucide, shipped with tyr) beside or instead of text, every icon-only control named by an aria-label and a tooltip, and the fonts of its design (IBM Plex Sans and Mono, Source Serif 4) served by tyr itself. A row or card that stands for an item (in the tree, the document, the inspector's links, the check, coverage, impact and the activity) shall select it when clicked anywhere, except on its own controls and after selecting text; a file row opens its document. Rows meant as one line shall stay one line and cut long text with an ellipsis, the full text in a tooltip. A web link field shall show as its title, opening its address. Removing a link shall ask first. In the Document perspective the margin shall be as wide as the document's widest key or status (within a limit, cutting longer ones), the same for every item, so that nothing in it overlaps the item.
+The web UI shall use one icon set (Lucide, shipped with tyr) beside or instead of text, every icon-only control named by an aria-label and a tooltip, and the fonts of its design (IBM Plex Sans and Mono, Source Serif 4) served by tyr itself. A row or card that stands for an item (in the tree, the document, the inspector's links, the check, coverage, impact and the activity) shall select it when clicked anywhere, except on its own controls and after selecting text; a file row opens its document. Rows meant as one line shall stay one line and cut long text with an ellipsis, the full text in a tooltip. A web link field shall show as its title, opening its address. Removing a link shall ask first. In the Document perspective the margin shall be as wide as the widest of the document's left values, the key by default (within a limit, cutting longer ones), the same for every item, so that nothing in it overlaps the item.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-13</tyr-field>
@@ -337,5 +337,19 @@ The tree by files and the list of documents shall show every document of the pro
 ```xml tyr
 <tyr-field name="key">SW-WEB-24</tyr-field>
 <tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="5ed62838-ec45-43da-8ea4-27a9af1d722d" type="sw-req" status="implemented">
+```
+
+### The Document view by the layout
+
+The web UI's Document perspective shall show each item as the TUI's does, by the layout chosen for the document (an item a list shows: the list's layout, if the model has it): the item's text with its own heading at its level, so that it lines up with the document's other headings, and no type unless the layout names `type`; the layout's left values in the margin (else the short id), its right values at the right edge of the first line, a status as its pill, and its before and after values as `name value` on a line above and below the text. The key in the margin shall name the item's type in its tooltip. The `doc` operation with `item_text` shall give each item these values by place, each with its name.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-25</tyr-field>
+<tyr-link type="refines" target="30f11145-e2fa-4429-bb94-6d23fd815359"/>
 </tyr-item>
 ```

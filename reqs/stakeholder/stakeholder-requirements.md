@@ -399,7 +399,7 @@ As a requirements engineer, I need the Markdown that GitHub and GitLab show, suc
 
 ### Read requirements in their document
 
-As a reviewer or author, I need to read a specification as the document it is, its headings, prose and requirements in order, with each requirement marked and its key attributes and links beside it, and the project to say which attributes those are, in the terminal UI and also as command-line output, so that I review requirements in context without leaving tyr.
+As a reviewer or author, I need to read a specification as the document it is, its headings, prose and requirements in order, with each requirement marked and its key attributes and links beside it, and the project to say which attributes those are, in the terminal UI, the web UI and also as command-line output, so that I review requirements in context without leaving tyr.
 
 ```xml tyr
 <tyr-field name="key">STK-31</tyr-field>

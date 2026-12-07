@@ -970,11 +970,11 @@ fn layout_items(ws: &Workspace, refs: &[Laid]) -> Result<Vec<crate::render::Layo
             let project = w.member(k).map_or(m.project, |x| x.project);
             layouts.insert(key.clone(), layout_of_file(project, &file)?);
         }
-        let named = list
-            .and_then(|l| l.layout.as_deref())
-            .filter(|n| ws.project().model.layout(n).is_some())
-            .map(|n| tyr_core::model::LayoutChoice::Tag(n.to_string()));
-        let choice = named.as_ref().unwrap_or(&layouts[&key]);
+        let choice = &tyr_core::api::document::listed_layout(
+            &ws.project().model,
+            list.and_then(|l| l.layout.as_deref()),
+            &layouts[&key],
+        );
         let model = if list.is_some() {
             &ws.project().model
         } else {

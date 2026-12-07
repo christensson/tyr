@@ -5067,6 +5067,70 @@ fn show_renders_alerts() {
     assert!(!out.contains("[!"), "{out}");
 }
 
+/// <tyr-item id="2f0b7c4e-9a1d-4c6b-8e3f-5d7a1b9c0e42" type="integrationtest">
+/// `tyr doc FILE --item-text` gives each item the values its layout places, by place and
+/// name: the paths' layout in a specification, a list's own layout for the items it
+/// shows, the document's for a query's, and nothing with `--outline` alone.
+/// <tyr-link type="verifies" target="5ed62838-ec45-43da-8ea4-27a9af1d722d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn doc_gives_layout_values() {
+    let d = example();
+    let p = d.path();
+    let doc = |f: &str, more: &[&str]| -> serde_json::Value {
+        let mut args = vec!["doc", f, "--format", "json"];
+        args.extend(more);
+        tyr(p, &args).json()
+    };
+    let items = |j: &serde_json::Value| -> Vec<serde_json::Value> {
+        j["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.get("item").cloned())
+            .collect()
+    };
+    let sw = doc("requirements/software/brake-sw.md", &["--item-text"]);
+    assert_eq!(
+        items(&sw)[0]["placed"],
+        serde_json::json!({
+            "left": [{"name": "key", "value": "SW-BRK-1"}],
+            "right": [{"name": "status", "value": "approved"}],
+            "after": [{"name": "asil", "value": "D"}, {"name": "latency_ms", "value": 10.0}],
+        })
+    );
+    let sys = doc("requirements/system/brake.md", &["--item-text"]);
+    assert_eq!(
+        items(&sys)[0]["placed"]["before"][0],
+        serde_json::json!({"name": "asil", "value": "D"})
+    );
+    assert!(
+        items(&doc("requirements/system/brake.md", &["--outline"]))[0]
+            .get("placed")
+            .is_none()
+    );
+    // The first list names sw-spec; the query's list names none: overview.md's layout,
+    // the built-in one.
+    let f = p.join("requirements/overview.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(
+        &f,
+        text.replacen("<tyr-list>", "<tyr-list layout=\"sw-spec\">", 1),
+    )
+    .unwrap();
+    let o = items(&doc("requirements/overview.md", &["--item-text"]));
+    assert_eq!(o[0]["item"], "SW-BRK-1");
+    assert_eq!(o[0]["placed"]["after"][0]["name"], "asil");
+    let found = o.iter().find(|i| i["item"] == "SYS-BRK-2").unwrap();
+    assert_eq!(
+        found["placed"],
+        serde_json::json!({
+            "left": [{"name": "key", "value": "SYS-BRK-2"}],
+            "right": [{"name": "status", "value": "review"}],
+        })
+    );
+}
+
 /// <tyr-item id="77352ce0-66f9-47d6-a235-325cdb70498d" type="integrationtest">
 /// `tyr show --use-layout` shows each item as the document view does, by its file's
 /// layout, also for an item given by key: a line naming the file and the layout, the
@@ -9428,7 +9492,9 @@ fn documents_with_fields() {
     // From a model without `documents:` (the example's taken out, with its tag).
     let example_model = read(p, "tyr-model.yaml");
     let start = example_model.find("# Fields of the documents").unwrap();
-    let end = example_model.find("# How the TUI's Document").unwrap();
+    let end = example_model
+        .find("# How the Document perspective")
+        .unwrap();
     let model = format!("{}{}", &example_model[..start], &example_model[end..]);
     std::fs::write(path(p, "tyr-model.yaml"), &model).unwrap();
     let tag = "```xml tyr\n<tyr-doc owner=\"Brake team\" status=\"approved\"/>\n```\n\n";

@@ -430,6 +430,68 @@ fn document() -> AnyView {
     .into_any()
 }
 
+/// An item's values where the document's layout places them (`doc`'s `placed`), each with
+/// its name.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Laid {
+    left: Vec<(String, Value)>,
+    right: Vec<(String, Value)>,
+    before: Vec<(String, Value)>,
+    after: Vec<(String, Value)>,
+}
+
+impl From<&Value> for Laid {
+    fn from(v: &Value) -> Self {
+        let place = |p: &str| -> Vec<(String, Value)> {
+            v[p].as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|x| {
+                            (
+                                x["name"].as_str().unwrap_or("").to_string(),
+                                x["value"].clone(),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        Laid {
+            left: place("left"),
+            right: place("right"),
+            before: place("before"),
+            after: place("after"),
+        }
+    }
+}
+
+/// A value at an item's right edge: a status as its pill, a web link as its title, anything
+/// else as text.
+fn laid_value(name: &str, v: &Value) -> AnyView {
+    match v.as_str() {
+        Some(st) if name == "status" => {
+            let c = format!("status s-{st}");
+            view! { <span class=c title=format!("status {st}")>{st.to_string()}</span> }.into_any()
+        }
+        _ => view! { <span class="laid-value" title=name.to_string()>{crate::edit::field_view(v)}</span> }.into_any(),
+    }
+}
+
+/// A line of values by name before or after an item's text: `asil D · latency_ms 10`.
+/// `place` is its class: `before` or `after`.
+fn laid_line(values: &[(String, Value)], place: &'static str) -> Option<AnyView> {
+    (!values.is_empty()).then(|| {
+        view! {
+            <div class=format!("laid-line {place}")>
+                {values.iter().map(|(n, v)| view! {
+                    <span class="laid-pair"><span class="laid-name">{n.clone()}</span>" "{crate::edit::field_view(v)}</span>
+                }).collect_view()}
+            </div>
+        }
+        .into_any()
+    })
+}
+
 /// The document's own id, layout and fields, below its bar: the fields editable as an
 /// item's when the model declares fields for documents. Nothing when it has none of them.
 fn doc_fields(v: &Value, file: &str) -> AnyView {
@@ -564,12 +626,25 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                         let it = &p["item"];
                         let name = it["item"].as_str().unwrap_or("").to_string();
                         let row = s.index.with_untracked(|i| i.find(&name).cloned());
-                        let title = it["title"].as_str().unwrap_or("").to_string();
                         let ty = it["type"].as_str().unwrap_or("").to_string();
+                        let obsolete = it["obsolete"].as_bool().unwrap_or(false);
                         let listed = p["listed"].as_bool().unwrap_or(false);
-                        let html = markdown(it["text"].as_str().unwrap_or(""), true);
+                        // The text with its own heading, at its level, as the TUI shows it.
+                        let html = markdown(it["text"].as_str().unwrap_or(""), false);
                         let id = row.as_ref().map(|r| r.id.clone()).unwrap_or_default();
-                        let status = row.as_ref().and_then(|r| r.fields.get("status")).and_then(Value::as_str).map(str::to_string);
+                        // The values the document's layout places, as `doc` gives them.
+                        // The margin is empty, as in the TUI, when the layout places the id
+                        // elsewhere and nothing on the left; the key when `doc` gives none.
+                        let laid = Laid::from(&it["placed"]);
+                        let label = if it.get("placed").is_some() {
+                            laid.left.iter().map(|(_, v)| crate::edit::value_text(v)).collect::<Vec<_>>().join(" · ")
+                        } else {
+                            name.clone()
+                        };
+                        let tip = format!("{name} · {ty}");
+                        // A row of its own above the margin and the text, so that the key
+                        // stands beside the item's first line, as in the TUI.
+                        let before = laid.before.clone();
                         let id2 = id.clone();
                         let n2 = name.clone();
                         let (id3, id4, id5) = (id.clone(), id.clone(), id.clone());
@@ -603,11 +678,23 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                                     </div>
                                 }.into_any();
                             }
-                            let (ty, title, html) = (ty.clone(), title.clone(), html.clone());
+                            let html = html.clone();
+                            let laid = laid.clone();
+                            let right = (!laid.right.is_empty() || obsolete).then(|| view! {
+                                <div class="laid-right">
+                                    {laid.right.iter().map(|(n, v)| laid_value(n, v)).collect_view()}
+                                    {obsolete.then(|| view! { <span class="laid-value">"obsolete"</span> })}
+                                </div>
+                            });
                             view! {
                                 <div class="doc-item-body">
-                                    <div class="doc-item-title"><span class="type">{ty}</span>" "{title}</div>
-                                    <div class="md" inner_html=html></div>
+                                    {right}
+                                    {if html.trim().is_empty() {
+                                        view! { <p class="muted">"(no text)"</p> }.into_any()
+                                    } else {
+                                        view! { <div class="md" inner_html=html></div> }.into_any()
+                                    }}
+                                    {laid_line(&laid.after, "after")}
                                 </div>
                             }.into_any()
                         };
@@ -615,15 +702,15 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                         // their target instead (`follow_refs` above).
                         view! {
                             <div class="doc-item" class:focused=move || focus().as_deref() == Some(id2.as_str()) class:listed=listed id=format!("l{line}")
-                                class:obsolete=it["obsolete"].as_bool().unwrap_or(false)
+                                class:obsolete=obsolete
                                 on:click=move |ev| {
                                     let on_link = ev.target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok())
                                         .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                                     if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
                                 }>
+                                {laid_line(&before, "before")}
                                 <div class="margin">
-                                    <span class="key" title=name.clone()>{name.clone()}</span>
-                                    {status.map(|st| { let c = format!("status s-{st}"); let t = st.clone(); view! { <span class=c title=t>{st}</span> } })}
+                                    <span class="key" title=tip>{label}</span>
                                     {(!id.is_empty()).then(|| marks(&id))}
                                     {edit_button}
                                 </div>
@@ -1428,6 +1515,38 @@ fn log() -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="c4e81f20-3b7a-4d59-a6c2-91f0e8d5b736" type="unittest">
+    /// The Document view takes an item's values by place and name from `doc`'s `layout`
+    /// (none when it has none), shows the item's heading at its level with no title line
+    /// or type of its own, and puts the right values at the right edge of the first line.
+    /// <tyr-link type="verifies" target="5ed62838-ec45-43da-8ea4-27a9af1d722d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn document_items_follow_the_layout() {
+        let l = Laid::from(&json!({
+            "left": [{"name": "key", "value": "SW-1"}],
+            "right": [{"name": "status", "value": "draft"}, {"name": "type", "value": "req"}],
+            "after": [{"name": "asil", "value": "D"}],
+        }));
+        assert_eq!(l.left, [("key".to_string(), json!("SW-1"))]);
+        assert_eq!(l.right.len(), 2);
+        assert_eq!(l.after, [("asil".to_string(), json!("D"))]);
+        assert!(l.before.is_empty());
+        assert_eq!(Laid::from(&Value::Null), Laid::default());
+        let css = include_str!("../static/tyr.css");
+        assert!(
+            !css.contains(".doc-item-title"),
+            "a title line of its own is back"
+        );
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule(".laid-right").contains("float: right"));
+        assert!(rule(".doc-item-body").contains("flow-root"));
+    }
 
     /// <tyr-item id="a3f9c2d8-6b1e-4c75-9e04-d8b2a7f1c364" type="unittest">
     /// Review's target card shows the target as it is now when its diff has no change: no

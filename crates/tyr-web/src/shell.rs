@@ -1856,7 +1856,7 @@ mod tests {
 
     /// <tyr-item id="9c6f3712-af28-4f1c-bedd-32dd4034a190" type="unittest">
     /// The document's margin is a column the items share (a subgrid), as wide as its
-    /// widest key or status up to a limit, and what is in it is cut, not spilled.
+    /// widest left value (the key) up to a limit, and what is in it is cut, not spilled.
     /// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
     /// </tyr-item>
     #[test]

@@ -388,20 +388,32 @@ body.resizing.rows, body.resizing.rows * { cursor: row-resize !important; }
 .outline .o3 { padding-left: 26px; }
 .doc { padding: var(--s2) 32px 64px var(--s2); max-width: 1040px; display: grid; grid-template-columns: fit-content(min(240px, 30%)) minmax(0, 1fr); column-gap: var(--s4); align-content: start; }
 .doc .md { font: 16px/1.6 var(--serif); }
-/* The margin column is as wide as the document's widest key or status (at most 240px
+/* The margin column is as wide as the document's widest left value, the key by default (at most 240px
    or 30% of the document),
    the same for every item: the items share the document's columns (subgrid). */
 .prose { grid-column: 2; }
-.doc-item { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding: var(--s2) var(--s2) var(--s2) var(--s3); margin: 2px 0; border-radius: var(--r); scroll-margin-top: 60px; cursor: pointer; transition: background-color .12s; }
+.doc-item { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: first baseline; padding: var(--s2) var(--s2) var(--s2) var(--s3); margin: 2px 0; border-radius: var(--r); scroll-margin-top: 60px; cursor: pointer; transition: background-color .12s; }
 .doc-item:hover { background: var(--hover); }
 .doc-item.focused { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
 .doc-item.listed { opacity: .8; }
 .doc-item.obsolete { opacity: .6; }
-.margin { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 3px; min-width: 0; max-width: 240px; }
+.margin { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; max-width: 240px; }
 .margin > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .margin .key { font-size: var(--t-sm); font-weight: 600; color: var(--accent); }
-.doc-item-title { font: 600 18px/1.35 var(--serif); display: flex; gap: var(--s2); align-items: baseline; }
-.doc-item-title .type { font-family: var(--mono); font-weight: 400; }
+/* An item shows its text with its own heading, at its level, as the prose's headings; the
+   layout's values go where it puts them (`laid-*`): the right edge of the first line, a
+   line before or after the text. */
+.doc-item-body { display: flow-root; min-width: 0; }
+.doc-item-body .md > :first-child { margin-top: 0; }
+.laid-right { float: right; display: flex; gap: var(--s2); align-items: center; margin: 2px 0 var(--s1) var(--s3); max-width: 50%; }
+.laid-right > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.laid-value { font: var(--t-xs)/18px var(--sans); color: var(--muted); }
+.laid-line { display: flex; flex-wrap: wrap; gap: 2px var(--s3); font: var(--t-xs)/18px var(--sans); color: var(--muted); }
+/* The line before is a row of its own above margin and text: the key stays beside the
+   item's first line. */
+.laid-line.before { grid-column: 2; margin: 0 0 var(--s1); }
+.laid-line.after { margin: var(--s1) 0 0; }
+.laid-name { font-weight: 600; }
 ul.files li a { display: flex; gap: var(--s2); align-items: center; padding: 6px var(--s2); border-radius: var(--r); font: var(--t-ui) var(--mono); }
 ul.files li a:hover { background: var(--hover); text-decoration: none; }
 
@@ -574,6 +586,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .prose, .doc-item { grid-column: 1; }
   .doc-item { grid-template-columns: minmax(0, 1fr); }
   .margin { flex-direction: row; justify-content: flex-start; }
+  .laid-line.before { grid-column: 1; }
 }
 
 /* Editing */

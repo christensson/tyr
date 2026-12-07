@@ -134,15 +134,21 @@ pub struct LaidItem {
     pub margin_id: bool,
 }
 
-/// The values of `it` placed by its rules under the layout `choice`.
-pub fn lay_item(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
-    let lay = model.item_layout(choice, &it.item_type);
-    let value = |n: &str| match n {
+/// The value a layout names `n` for `it`: a field, or a built-in property (`key` is the key,
+/// else the short id).
+fn layout_value(model: &Model, it: &Item, n: &str) -> Option<Value> {
+    match n {
         "key" => Some(Value::from(
             crate::graph::key_in(model, it).unwrap_or_else(|| it.short_id().to_string()),
         )),
         _ => it.value(n),
-    };
+    }
+}
+
+/// The values of `it` placed by its rules under the layout `choice`.
+pub fn lay_item(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
+    let lay = model.item_layout(choice, &it.item_type);
+    let value = |n: &str| layout_value(model, it, n);
     let bare = |names: &[String]| names.iter().filter_map(|n| value(n)).collect::<Vec<_>>();
     let named = |names: &[String]| {
         names
@@ -160,6 +166,37 @@ pub fn lay_item(model: &Model, choice: &LayoutChoice, it: &Item) -> LaidItem {
     }
 }
 
+/// The values of `it` placed by its rules under the layout `choice`, each with its name, as
+/// `doc` gives them: the short id (named `id`) on the left when the layout puts nothing
+/// there and places the id nowhere.
+pub fn lay_item_named(model: &Model, choice: &LayoutChoice, it: &Item) -> DocLaid {
+    let lay = model.item_layout(choice, &it.item_type);
+    let named = |names: &[String]| {
+        names
+            .iter()
+            .filter_map(|n| {
+                Some(DocValue {
+                    name: n.clone(),
+                    value: layout_value(model, it, n)?,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut left = named(&lay.left);
+    if left.is_empty() && !lay.names("id") {
+        left.push(DocValue {
+            name: "id".into(),
+            value: Value::from(it.short_id()),
+        });
+    }
+    DocLaid {
+        left,
+        right: named(&lay.right),
+        before: named(&lay.before),
+        after: named(&lay.after),
+    }
+}
+
 /// The layout the document `file` (project-relative) of `project` is shown with: the one
 /// its `<tyr-doc>` names, else the first whose paths match, else the built-in one.
 pub fn layout_of_file(project: &Project, file: &str) -> Result<LayoutChoice> {
@@ -171,6 +208,13 @@ pub fn layout_of_file(project: &Project, file: &str) -> Result<LayoutChoice> {
         .doc(file)
         .and_then(|d| d.tag.as_ref()?.layout.as_deref());
     Ok(model.layout_choice(file, tag))
+}
+
+/// The layout of an item that a `<tyr-list>` (or a query's list) shows: the one the list
+/// names, when the model has it, else the document's.
+pub fn listed_layout(model: &Model, list: Option<&str>, doc: &LayoutChoice) -> LayoutChoice {
+    list.filter(|n| model.layout(n).is_some())
+        .map_or_else(|| doc.clone(), |n| LayoutChoice::Tag(n.to_string()))
 }
 
 /// The text of `file`, a file of a type the model reads.
@@ -634,7 +678,8 @@ pub struct DocArgs {
     #[serde(default)]
     pub file: Option<String>,
     /// With `file`: give each item's text too, so that the document reads as a reader
-    /// sees it, prose and items in order.
+    /// sees it, prose and items in order, and the values each item's layout places
+    /// (`placed`).
     #[serde(default)]
     pub item_text: bool,
 }
@@ -657,7 +702,7 @@ pub struct DocResult {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, serde_json::Value>,
     /// Its prose and its items, in file order. An item is given by key and title, and
-    /// with `item_text` its text too.
+    /// with `item_text` its text and the values its layout places too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<DocPart>,
 }
@@ -715,9 +760,47 @@ pub struct DocItem {
     /// With `item_text`: the item's text, as `show` gives it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// With `item_text`: the values the document's layout places (a listed item: its
+    /// list's layout, if it names one), each by name. Not for a table's rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placed: Option<DocLaid>,
 }
 
-fn doc_item(project: &Project, it: &Item, external: Option<String>, text: bool) -> DocItem {
+/// An item's values where its layout places them.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, schemars::JsonSchema)]
+pub struct DocLaid {
+    /// The left margin: the short id (`id`) when the layout puts nothing there and places
+    /// the id nowhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<DocValue>,
+    /// The right edge of the first line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub right: Vec<DocValue>,
+    /// A line before the text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<DocValue>,
+    /// A line after the text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<DocValue>,
+}
+
+/// A value a layout places, with the name of its field or property.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
+pub struct DocValue {
+    pub name: String,
+    pub value: Value,
+}
+
+/// What `it` shows in a document: its key or short id, title and type; with `text` also its
+/// text, and with `placed` the values the layout chosen there places (by the document's
+/// project's model, also for an item of another project a list shows).
+fn doc_item(
+    project: &Project,
+    it: &Item,
+    external: Option<String>,
+    text: bool,
+    placed: Option<(&Model, LayoutChoice)>,
+) -> DocItem {
     DocItem {
         item: crate::graph::key_or_short(project, it),
         project: external,
@@ -725,6 +808,7 @@ fn doc_item(project: &Project, it: &Item, external: Option<String>, text: bool) 
         title: it.title.clone(),
         obsolete: it.obsolete,
         text: text.then(|| it.data.clone()),
+        placed: placed.map(|(model, choice)| lay_item_named(model, &choice, it)),
     }
 }
 
@@ -753,6 +837,14 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
     let project = ws.project();
     let world = snap.world();
     let doc = document(&world, 0, &rel)?;
+    let model = &project.model;
+    // With the text, each item's values as its layout places them: the document's layout,
+    // or for an item a list shows, the list's.
+    let list_name = |l: Option<usize>| l.and_then(|k| project.lists[k].layout.as_deref());
+    let laid = |list: Option<&str>| {
+        args.item_text
+            .then(|| (model, listed_layout(model, list, &doc.layout)))
+    };
     let parts = doc
         .parts
         .into_iter()
@@ -770,7 +862,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 DocPart {
                     line: it.line,
                     text: None,
-                    item: Some(doc_item(project, it, None, args.item_text)),
+                    item: Some(doc_item(project, it, None, args.item_text, laid(None))),
                     listed: false,
                     table: None,
                     hash: None,
@@ -788,7 +880,13 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         DocPart {
                             line: rf.line,
                             text: None,
-                            item: Some(doc_item(m.project, w.item(item), external, args.item_text)),
+                            item: Some(doc_item(
+                                m.project,
+                                w.item(item),
+                                external,
+                                args.item_text,
+                                laid(list_name(rf.list)),
+                            )),
                             listed: true,
                             table: None,
                             hash: None,
@@ -817,6 +915,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         world.item(item),
                         external,
                         args.item_text,
+                        laid(list_name(Some(project.queries[q].list))),
                     )),
                     listed: true,
                     table: None,
@@ -850,6 +949,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                                     world.item(*item),
                                     external,
                                     args.item_text,
+                                    None,
                                 )),
                                 text: None,
                                 cells,

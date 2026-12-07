@@ -114,7 +114,7 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 
 Create related items in one `tyr_create {type, file, items: [...]}` call: later items may
 link to earlier ones by key, and keys count up in order. Read a whole document, prose and
-item text in order, with `tyr_doc {file, item_text: true}`.
+item text in order (and each item's layout values, `placed`), with `tyr_doc {file, item_text: true}`.
 
 ## Changes and review
 

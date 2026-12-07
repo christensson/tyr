@@ -93,9 +93,15 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   from its rail, such a pane is a drawer over the perspective (shadow, Esc or a click
   outside closes it). Focus moves to the rail when a pane closes, and to its close button
   when it opens.
-- Document: the margin is a column every item shares (subgrid), as wide as the widest key or
-  status, at most 240 px or 30 % of the document; longer ones are cut with their full
-  text in a tooltip. An item's Edit sits in the margin; the prose's at its text's top right.
+- Document: the margin is a column every item shares (subgrid), as wide as the widest of
+  its left values (the key, by default), at most 240 px or 30 % of the document; longer
+  ones are cut with their full text in a tooltip, which also names the item's type. An
+  item reads as the TUI shows it, by the document's layout (`doc`'s `placed`): its text
+  with its own heading at its level, so that it lines up with the prose's headings, no
+  type unless the layout names it; the right values float at the first line's right edge
+  (`.laid-right`, a status as its pill), the before and after values are a small muted
+  line of `name value` (`.laid-line`). An item's Edit sits in the margin; the prose's at
+  its text's top right.
   The document's own id, `tyr-layout` and fields sit in a strip below the bar
   (`.doc-about`), the fields with an Edit as the inspector's (no title: the file's); the
   tree by files and the list of documents take the documents from `doc` (`Index::docs`),

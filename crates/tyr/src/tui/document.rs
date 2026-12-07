@@ -394,9 +394,8 @@ pub fn lay_out(v: &DocView, s: &Shown, width: usize) -> Laid {
     // An item a list shows takes the list's layout when it names one the model has. `from`
     // is the list's index.
     let choice_of = |from: Option<usize>| -> tyr_core::model::LayoutChoice {
-        from.and_then(|l| project.lists[l].layout.clone())
-            .filter(|n| model.layout(n).is_some())
-            .map_or_else(|| v.doc.layout.clone(), tyr_core::model::LayoutChoice::Tag)
+        let list = from.and_then(|l| project.lists[l].layout.as_deref());
+        tyr_core::api::document::listed_layout(model, list, &v.doc.layout)
     };
     let laid_of =
         |it: &Item, from: Option<usize>| -> LaidItem { lay_item(model, &choice_of(from), it) };

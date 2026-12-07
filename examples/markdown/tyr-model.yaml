@@ -31,7 +31,7 @@ links:
     to: md_req
     direction: up
 
-# How the TUI's Document perspective (`2`) shows the specification: requirements/markdown.md picks
+# How the Document perspective (`2`, TUI and web UI) shows the specification: requirements/markdown.md picks
 # this layout with <tyr-doc tyr-layout="spec"/>.
 layouts:
   - name: spec
