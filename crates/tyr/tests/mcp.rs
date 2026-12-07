@@ -1119,12 +1119,24 @@ fn references_over_mcp() {
             .contains("tyr_assign_ids"),
         "{stale}"
     );
-    let r = c.call("tyr_assign_ids", json!({}));
+    // `paths` limits the fix to those files.
+    std::fs::write(
+        d.path().join("requirements/other.md"),
+        "# Other\n\nSee <tyr-ref target=\"SYS-BRK-1\"/>.\n",
+    )
+    .unwrap();
+    let r = c.call(
+        "tyr_assign_ids",
+        json!({"paths": ["requirements/notes.md"]}),
+    );
     assert_eq!(
-        r["structuredContent"]["fixed"][0],
-        json!({"file": "requirements/notes.md", "refs": 1}),
+        r["structuredContent"]["fixed"],
+        json!([{"file": "requirements/notes.md", "refs": 1}]),
         "{r}"
     );
+    let other = std::fs::read_to_string(d.path().join("requirements/other.md")).unwrap();
+    assert!(other.contains("SYS-BRK-1\"/>"), "{other}");
+    std::fs::remove_file(d.path().join("requirements/other.md")).unwrap();
     let r = c.call("tyr_doc", json!({}));
     assert_eq!(
         r["structuredContent"]["documents"][0],

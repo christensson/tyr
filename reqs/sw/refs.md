@@ -48,7 +48,7 @@ tyr check shall report a reference to an item that does not exist as an error (`
 
 ### Fixing references
 
-tyr check --fix shall rewrite the text of every stale reference, give a self-closing reference a closing tag, and write the id of a target named by key or short id, keeping every other byte of the file, and shall report how many references it rewrote in each file.
+tyr check --fix shall rewrite the text of every stale reference, give a self-closing reference a closing tag, and write the id of a target named by key or short id, keeping every other byte of the file, and shall report how many references it rewrote in each file. Given paths (`tyr check --fix PATHS`, `paths` of `tyr_assign_ids` over MCP and of the web UI's write after an edit), it shall fix only what is written in the files there; only the review fingerprints of links elsewhere that a fix would make suspect are written again, as without paths.
 
 ```xml tyr
 <tyr-field name="key">SW-TREF-4</tyr-field>

@@ -520,16 +520,17 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "assign_ids",
             title: "Assign ids",
-            description: "Give a new UUIDv4 to every item that has no id, rewrite Markdown tags in the style the model asks for, wrap long opening tags, write the id as the target of a link written by key or short id (and with `link_text: true` each link's target key as its text), with `plain_keys: fix` write keys typed as plain text as references, rewrite stale references (their text, and the id of a target named by key or short id), the items stale `<tyr-query>` queries find and the rows of stale `<tyr-table>` tables, write self-closing tags in documentation comments paired, then check the project.",
+            description: "Give a new UUIDv4 to every item that has no id, rewrite Markdown tags in the style the model asks for, wrap long opening tags, write the id as the target of a link written by key or short id (and with `link_text: true` each link's target key as its text), with `plain_keys: fix` write keys typed as plain text as references, rewrite stale references (their text, and the id of a target named by key or short id), the items stale `<tyr-query>` queries find and the rows of stale `<tyr-table>` tables, write self-closing tags in documentation comments paired, then check the project. `paths` limits the changes and the report to some files, such as the one just edited.",
             kind: Kind::Write,
-            args_schema: schema::<NoArgs>,
+            args_schema: schema::<check::AssignIdsArgs>,
             result_schema: schema::<CheckResult>,
             run: Runner::Project(|ws, a| {
-                let _: NoArgs = args(a)?;
+                let a: check::AssignIdsArgs = args(a)?;
                 Ok(Output::Check(check::run(
                     ws,
                     &CheckArgs {
                         fix: true,
+                        paths: a.paths,
                         ..CheckArgs::default()
                     },
                 )?))

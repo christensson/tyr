@@ -37,6 +37,16 @@ pub struct CheckArgs {
     pub summary: bool,
 }
 
+/// The arguments of `assign_ids`, which is `check --fix` (for MCP and the web UI).
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+pub struct AssignIdsArgs {
+    /// Only change these files or directories (or the files matching these globs), and
+    /// report their diagnostics, relative to the current directory (for MCP: the project
+    /// root): the file just edited, say. Default: the whole project.
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, schemars::JsonSchema)]
 pub struct Fixed {
     pub file: String,
