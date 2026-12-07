@@ -415,6 +415,7 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .queue li { display: flex; gap: var(--s2); align-items: center; min-height: 32px; padding: 4px var(--s2); border-radius: var(--r); cursor: pointer; white-space: nowrap; font-size: var(--t-ui); }
 .queue li > .muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-sm); }
 .queue li:hover { background: var(--hover); }
+.log-more { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s3); font-size: var(--t-sm); }
 .queue li.active { background: var(--accent-soft); }
 .queue .keys { display: inline-flex; gap: var(--s2); align-items: center; flex: none; }
 .commit-id { font: var(--t-sm) var(--mono); color: var(--muted); flex: none; }

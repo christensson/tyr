@@ -1161,6 +1161,10 @@ item pane beside it), and **Edit** on the text between items changes it in place
 waits with changes made meanwhile, and a save based on text an agent changed is refused and
 offers **Keep mine** or **Use theirs**.
 
+**Log** (`6`) reads the history a page at a time, as the terminal UI does: **Show older
+history** under the list adds the next page, and the note beside it says how far back the
+history was read, or that it reached the beginning.
+
 **Model** (`7`) shows what `tyr-model.yaml` allows: each item type with where its items are
 written and its fields, each link type with its rules, and the file as written. **Edit**
 changes the file as text: **Check** validates it without writing, and **Save** writes only

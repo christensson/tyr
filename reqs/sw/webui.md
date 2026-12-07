@@ -268,3 +268,18 @@ The web UI's top bar shall never cut a label: when what it holds is wider than t
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="564fca5a-b875-4ae6-b964-78ac0527c9f2" type="sw-req" status="implemented">
+```
+
+### Read the log a page at a time
+
+The web UI's Log shall read the history a page at a time, each page looking at a limited number of commits, as the TUI does. Under the list, a button "Show older history" shall add the next page, and a note beside it say how far back the history was read and how many items the commits listed changed ("History read back to DATE · N changed items"), or "The beginning of the history." when it was read to its start. While a page is read the button shall say "Reading older history…". The pages read shall stay when the project's files or history change but the history starts with the same commits; an answer that arrives after the view was left, or after the pages were read again, shall be dropped.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-20</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

@@ -936,13 +936,133 @@ fn impact() -> AnyView {
     .into_any()
 }
 
+/// Commits listed, and looked at, a page at most: as the TUI reads them.
+const LOG_PAGE: usize = 50;
+const LOG_DEPTH: usize = 300;
+
+/// The Log's pages read: the commits, newest first, and where the history goes on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LogPages {
+    /// Whether the first page was read.
+    pub read: bool,
+    pub commits: Vec<Value>,
+    /// The `next` of the last page: the history goes on.
+    pub next: Option<String>,
+    /// When the oldest commit looked at was made.
+    pub read_to: Option<String>,
+}
+
+impl LogPages {
+    fn ids(commits: &[Value]) -> Vec<&str> {
+        commits.iter().filter_map(|c| c["id"].as_str()).collect()
+    }
+
+    /// The first page read (again): the pages read stay when they start with its
+    /// commits, a change of files that left the history as it was.
+    pub fn first(&self, page: &Value) -> LogPages {
+        let commits = page["commits"].as_array().cloned().unwrap_or_default();
+        if self.read && Self::ids(&self.commits).starts_with(&Self::ids(&commits)) {
+            return self.clone();
+        }
+        LogPages {
+            read: true,
+            commits,
+            next: page["next"].as_str().map(str::to_string),
+            read_to: page["read_to"].as_str().map(str::to_string),
+        }
+    }
+
+    /// The next page added, when it is the one asked for (`from`, the `next` it was read
+    /// with): one read for pages since replaced is dropped.
+    pub fn older(&self, from: &str, page: &Value) -> Option<LogPages> {
+        if self.next.as_deref() != Some(from) {
+            return None;
+        }
+        let mut p = self.clone();
+        p.commits
+            .extend(page["commits"].as_array().cloned().unwrap_or_default());
+        p.next = page["next"].as_str().map(str::to_string);
+        if let Some(d) = page["read_to"].as_str() {
+            p.read_to = Some(d.to_string());
+        }
+        Some(p)
+    }
+
+    /// What the note under the list says: how far back the history was read and how many
+    /// items the commits listed changed, or that it was read to its beginning.
+    pub fn note(&self) -> String {
+        if self.next.is_none() {
+            return "The beginning of the history.".to_string();
+        }
+        let mut items: Vec<&str> = (self.commits.iter())
+            .filter_map(|c| c["changed"].as_array())
+            .flatten()
+            .filter_map(|c| c["item"]["id"].as_str())
+            .collect();
+        items.sort_unstable();
+        items.dedup();
+        let n = items.len();
+        let date = self
+            .read_to
+            .as_deref()
+            .map_or("", |d| &d[..d.len().min(10)]);
+        format!(
+            "History read back to {date} · {n} changed item{}",
+            if n == 1 { "" } else { "s" }
+        )
+    }
+}
+
 fn log() -> AnyView {
     let s = store();
+    // The first page, read again as files or the history change; the pages read stay
+    // while it starts with the same commit.
     let res = LocalResource::new(move || {
         let p = s.route.with(|r| r.project.clone());
         let _ = (s.rev.get(), s.vcs_rev.get());
-        async move { api::read(&p, "log", json!({"limit": 100})).await }
+        async move { api::read(&p, "log", json!({"limit": LOG_PAGE, "depth": LOG_DEPTH})).await }
     });
+    let pages = RwSignal::new(LogPages::default());
+    let reading = RwSignal::new(false);
+    let failed = RwSignal::new(None::<String>);
+    Effect::new(move |_| {
+        if let Some(Ok(v)) = res.get() {
+            pages.update(|p| *p = p.first(&v));
+        }
+    });
+    let show_older = move |_| {
+        let Some(from) = pages.with_untracked(|p| p.next.clone()) else {
+            return;
+        };
+        if reading.get_untracked() {
+            return;
+        }
+        reading.set(true);
+        failed.set(None);
+        let p = s.route.with_untracked(|r| r.project.clone());
+        leptos::task::spawn_local(async move {
+            let r = api::read(
+                &p,
+                "log",
+                json!({"limit": LOG_PAGE, "depth": LOG_DEPTH, "next": from}),
+            )
+            .await;
+            // The view may be gone: then nothing waits for the answer.
+            let _ = reading.try_set(false);
+            match r {
+                Ok(v) => {
+                    let _ = pages.try_update(|p| {
+                        if let Some(n) = p.older(&from, &v) {
+                            *p = n;
+                        }
+                    });
+                }
+                Err(e) => {
+                    let _ = failed.try_set(Some(e.message));
+                }
+            }
+        });
+    };
     // None: nothing chosen; Some(None): uncommitted changes; Some(Some(id)): a commit.
     let chosen = RwSignal::new(None::<Option<String>>);
     let args = Signal::derive(move || {
@@ -959,7 +1079,7 @@ fn log() -> AnyView {
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                     Some(Ok(v)) => {
                         let wt = v["working_tree"].as_array().map_or(0, Vec::len);
-                        let commits = v["commits"].as_array().cloned().unwrap_or_default();
+                        let commits = pages.with(|p| p.commits.clone());
                         view! {
                             <h2>"Log"</h2>
                             <ul class="queue commits">
@@ -981,6 +1101,15 @@ fn log() -> AnyView {
                                     }
                                 }).collect_view()}
                             </ul>
+                            <div class="log-more">
+                                {move || pages.with(|p| p.next.is_some()).then(|| view! {
+                                    <button class="sm" on:click=show_older disabled=move || reading.get()>
+                                        {move || if reading.get() { "Reading older history…" } else { "Show older history" }}
+                                    </button>
+                                })}
+                                <span class="muted" aria-live="polite">{move || pages.with(LogPages::note)}</span>
+                                {move || failed.get().map(|m| view! { <p class="error-text">{m}</p> })}
+                            </div>
                         }.into_any()
                     }
                 }}
@@ -989,4 +1118,65 @@ fn log() -> AnyView {
         </div>
     }
     .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(ids: &[&str], next: Option<&str>, read_to: &str) -> Value {
+        json!({
+            "commits": ids.iter().map(|id| json!({
+                "id": id,
+                "changed": [{"item": {"id": format!("item-{id}")}}, {"item": {"id": "shared"}}],
+            })).collect::<Vec<_>>(),
+            "next": next,
+            "read_to": read_to,
+        })
+    }
+
+    /// <tyr-item id="2f6c9e14-8a3d-4b57-91e0-c4d7a5b8e263" type="unittest">
+    /// The web UI's Log pages: the next page is added only when it is the one asked for;
+    /// the first page read again keeps the pages while they start with its commits, and
+    /// replaces them when not; the note says how far back the history was read and
+    /// how many items changed, or that it reached the beginning.
+    /// <tyr-link type="verifies" target="564fca5a-b875-4ae6-b964-78ac0527c9f2"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn log_pages_merge() {
+        let p = LogPages::default().first(&page(
+            &["c3", "c2"],
+            Some("n1"),
+            "2026-11-03T10:00:00+01:00",
+        ));
+        assert_eq!(p.next.as_deref(), Some("n1"));
+        assert_eq!(
+            p.note(),
+            "History read back to 2026-11-03 · 3 changed items"
+        );
+        // An answer for other pages is dropped.
+        assert!(p.older("n0", &page(&["c1"], None, "2026-10-01")).is_none());
+        // A page that found nothing moves the date back.
+        let q = p.older("n1", &page(&[], Some("n2"), "2026-10-20")).unwrap();
+        assert_eq!(q.commits.len(), 2);
+        assert_eq!(
+            q.note(),
+            "History read back to 2026-10-20 · 3 changed items"
+        );
+        let q = q.older("n2", &page(&["c1"], None, "2026-10-01")).unwrap();
+        assert_eq!(q.commits.len(), 3);
+        assert_eq!(q.note(), "The beginning of the history.");
+        // Read again: the same newest commit keeps the pages; a new one starts over.
+        assert_eq!(q.first(&page(&["c3", "c2"], Some("n9"), "2026-11-03")), q);
+        let r = q.first(&page(&["c4", "c3"], Some("n9"), "2026-11-04"));
+        assert_eq!(r.commits.len(), 2);
+        assert_eq!(r.next.as_deref(), Some("n9"));
+        // A commit merged in under the newest: the first page differs, read again.
+        assert_eq!(
+            q.first(&page(&["c3", "cm"], None, "2026-11-03"))
+                .commits
+                .len(),
+            2
+        );
+    }
 }
