@@ -96,9 +96,20 @@ The plan was reviewed by a second model (Fable 5.2). Its findings are folded in.
   three-way compare is a word diff of each side against the text both started from. Assets
   are served `no-cache` with an ETag. Not built: inline diagnostics in the editor, rich text
   for prose between items (it stays Markdown).
-- **Not yet built:** `tui --mcp` and the TUI's request list, the model view
-  and `edit_model` in the web, the accessibility audit, performance on a large project, a
-  Content-Security-Policy (M6).
+- **M6 as built:** a Model perspective (key 7: types, fields and links as tables, then
+  `tyr-model.yaml` edited as text, checked before it is saved, with `expected` and a
+  conflict choice); a `Runner::Dir` write tolerates a model that does not load, so a broken
+  model can be repaired from the web. The tree builds only the rows in view (6000 items:
+  a change shows after 0.45 s, was 4 s). Keyboard and screen reader: skip link, window
+  titles, focus returned after the palette, help and feed, tree roles and levels, darker
+  warning, success and control colours (a test checks contrast). A Content-Security-Policy
+  without inline scripts. `tyr tui --mcp [--mcp-readonly|--mcp-files] [--port N]` serves
+  MCP beside the TUI and takes `tyr_navigate` requests: ⚑ in the status line, `!` lists
+  them, Enter goes, Delete declines, and the agent is told what the user chose.
+- **Not built (known gaps):** inline diagnostics in the editor; rich text for prose
+  between items (Markdown only); pasting HTML from another page may move a block's
+  identity (`data-b`), so that block is written again from the editor (text kept,
+  wrapping not); modals do not trap Tab.
 
 **Found in the code, and fixed by this plan:**
 - **No concurrency control.** Writes have no lock and no expected hash. `Conflict` is never raised
@@ -579,13 +590,10 @@ each, so a change on disk showed after about 4 s. Now the tree builds only the r
 everything a second time: a change on disk shows after 0.45 s, with one 0.2 s task. No
 per-file refresh cache is needed in the server.
 
-## Next: M6 rest (M5 committed on `webui-m5`, 2026-12-07)
+## Next (M0–M6 committed on `webui-m4b` and `webui-m5`, 2026-12-07)
 
-`tui --mcp` and the TUI's request list, the model view and `edit_model` in the web, the
-accessibility audit, performance on a large project, a CSP. Known gaps of M5: no inline
-diagnostics in the editor; prose between items is edited as Markdown only; pasting HTML
-from another page may move a block's identity (`data-b`) so that block is written again
-from the editor (its text kept, its wrapping not).
+All milestones are built. Next are the known gaps above, and the user's review of the
+branches (nothing is pushed).
 
 Testing note: the browser profile keeps editor drafts in localStorage; clear it before a
 scripted run, or an old draft is restored into the editor.
