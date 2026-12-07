@@ -1628,6 +1628,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
         Command::Log(LogCli {
             targets,
             limit,
+            depth,
+            next,
             patch,
             opts,
             tui: _,
@@ -1656,6 +1658,8 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 item,
                 paths,
                 limit: Some(limit),
+                depth,
+                next,
                 patch,
                 only: diff_parts(&opts.only)?,
                 fields: opts.fields.clone(),
@@ -1676,6 +1680,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             let text = diff_text(&opts, width, &s);
             let for_item = args.item.is_some();
             let mut any = false;
+            let mut end = history::LogEnd::default();
             history::log_each(ws, &args, |e| {
                 let piece = match e {
                     history::LogEvent::Start(start) => {
@@ -1697,12 +1702,21 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                         }
                     }
                     history::LogEvent::Note(n) => format!("{}\n", s.warn(&n)),
+                    history::LogEvent::End(e) => {
+                        end = e;
+                        return Ok(true);
+                    }
                 };
                 out_more(&piece)
             })?;
             if !any {
-                out(&crate::render::log_empty_text(for_item, &s))?;
+                out(&crate::render::log_empty_text(
+                    for_item,
+                    end.next.is_some(),
+                    &s,
+                ))?;
             }
+            out(&crate::render::log_end_text(&end, &s))?;
         }
         Command::Create(a) => {
             let args = create::CreateArgs {

@@ -9122,3 +9122,241 @@ fn no_fingerprint_on_a_link_to_an_obsolete_item() {
     let check = tyr(p, &["check"]).stdout;
     assert!(!check.contains("unreviewed-link"), "{check}");
 }
+
+/// <tyr-item id="8b768b9b-06eb-4885-978b-536c062d67cc" type="integrationtest">
+/// `tyr log` stops at its depth and says how far back it read and how to go on; the
+/// answers read one after another with `--next` list what one long answer lists, for the
+/// project (an external project's commits in the same repository interleaved) and for an
+/// item, with a filter too, also when a commit is made in between and when the item's
+/// file moved since; the last answer gives no `next`; a `next` tyr did not give, one for
+/// another log, or one of another repository, is refused.
+/// <tyr-link type="verifies" target="7812c71b-bf8a-4ef0-aa2d-f39ada53e196"></tyr-link>
+/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
+/// <tyr-link type="verifies" target="913dddf3-1468-464f-b49e-7a8fe91f86e2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_goes_on_where_it_stopped() {
+    let d = example();
+    let (top, p) = (d.top(), d.path());
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    // One repository for both projects: the customer's commits are listed too.
+    assert!(git(top, &["init", "-q"]));
+    assert!(git(top, &["add", "-A"]));
+    assert!(git(top, &["commit", "-q", "-m", "First"]));
+    let edit = |dir: &std::path::Path, file: &str, from: &str, to: &str| {
+        let text = read(dir, file);
+        assert!(text.contains(from), "no '{from}' in {file}");
+        std::fs::write(dir.join(file), text.replacen(from, to, 1)).unwrap();
+    };
+    let customer = top.join("brake-customer-reqs");
+    // Changes to SYS-BRK-1, to a customer requirement and to no item, in turn.
+    let mut last = [String::new(), String::new()];
+    for n in 0..12 {
+        let k = n % 3;
+        if k == 2 {
+            std::fs::write(p.join("notes.txt"), format!("{n}\n")).unwrap();
+        } else {
+            let (dir, file) = if k == 0 {
+                (p, "requirements/system/brake.md")
+            } else {
+                (customer.as_path(), "requirements/customer.md")
+            };
+            let to = format!(" ({n})");
+            edit(
+                dir,
+                file,
+                &format!("the brake pedal{}.", last[k]),
+                &format!("the brake pedal{to}."),
+            );
+            last[k] = to;
+        }
+        assert!(git(top, &["add", "-A"]));
+        assert!(git(top, &["commit", "-q", "-m", &format!("Change {n}")]));
+    }
+    let ids = |j: &serde_json::Value| -> Vec<String> {
+        (j["commits"].as_array().unwrap().iter())
+            .map(|c| c["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    // All of it, then page by page: the same commits.
+    let pages = |first: &[&str]| -> Vec<String> {
+        let mut all = Vec::new();
+        let mut next: Option<String> = None;
+        for _ in 0..50 {
+            let mut args: Vec<&str> = first.to_vec();
+            args.extend(["--format", "json"]);
+            if let Some(n) = &next {
+                args.extend(["--next", n.as_str()]);
+            }
+            let j = tyr(p, &args).json();
+            all.extend(ids(&j));
+            match j["next"].as_str() {
+                Some(n) => next = Some(n.to_string()),
+                None => return all,
+            }
+        }
+        panic!("the log did not end");
+    };
+    let full = ids(&tyr(
+        p,
+        &["log", "--depth", "all", "-n", "100", "--format", "json"],
+    )
+    .json());
+    assert_eq!(full.len(), 9, "{full:?}");
+    assert_eq!(pages(&["log", "--depth", "3", "-n", "100"]), full);
+    assert_eq!(pages(&["log", "--depth", "100", "-n", "2"]), full);
+    assert_eq!(pages(&["log", "--depth", "1", "-n", "1"]), full);
+    let item = ids(&tyr(
+        p,
+        &["log", "SYS-BRK-1", "--depth", "all", "--format", "json"],
+    )
+    .json());
+    assert_eq!(item.len(), 5, "{item:?}");
+    assert_eq!(pages(&["log", "SYS-BRK-1", "--depth", "2"]), item);
+    // With a filter, also with the whole history (more than git counts).
+    let text = ids(&tyr(
+        p,
+        &[
+            "log",
+            "SYS-BRK-1",
+            "--only",
+            "text",
+            "--depth",
+            "all",
+            "--format",
+            "json",
+        ],
+    )
+    .json());
+    assert!(!text.is_empty() && text.len() <= item.len(), "{text:?}");
+    assert_eq!(
+        pages(&["log", "SYS-BRK-1", "--only", "text", "-n", "1"]),
+        text
+    );
+    // Its last commit listed, the history ends: no `next` for an empty answer.
+    let n = text.len().to_string();
+    let j = tyr(
+        p,
+        &[
+            "log",
+            "SYS-BRK-1",
+            "--only",
+            "text",
+            "-n",
+            &n,
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert!(j["next"].is_null(), "{j}");
+    // An item's log goes on in the file it was in, though the item moved since.
+    let j = tyr(p, &["log", "SYS-BRK-1", "-n", "1", "--format", "json"]).json();
+    let mut moved = ids(&j);
+    let item_next = j["next"].as_str().unwrap().to_string();
+
+    // The text says how far back it read and how to go on.
+    let r = tyr(p, &["log", "--depth", "3"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("History read back to "), "{}", r.stdout);
+    assert!(r.stdout.contains("(3 commits looked at)"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("the same command with `--next ") && r.stdout.contains("`--depth all`"),
+        "{}",
+        r.stdout
+    );
+    assert!(!tyr(p, &["log", "--depth", "all"]).stdout.contains("--next"));
+
+    // A commit made between two answers changes nothing in the second.
+    let j = tyr(p, &["log", "--depth", "4", "--format", "json"]).json();
+    let mut both = ids(&j);
+    let next = j["next"].as_str().unwrap().to_string();
+    edit(
+        p,
+        "requirements/system/brake.md",
+        "the brake pedal",
+        "the pedal",
+    );
+    assert!(git(top, &["commit", "-q", "-am", "Meanwhile"]));
+    let j = tyr(
+        p,
+        &[
+            "log", "--depth", "all", "-n", "100", "--next", &next, "--format", "json",
+        ],
+    )
+    .json();
+    assert!(
+        j["working_tree"].as_array().is_none_or(|w| w.is_empty()),
+        "{j}"
+    );
+    both.extend(ids(&j));
+    assert_eq!(both, full);
+    assert!(git(
+        p,
+        &[
+            "mv",
+            "requirements/system/brake.md",
+            "requirements/system/brakes.md"
+        ]
+    ));
+    assert!(git(top, &["commit", "-q", "-m", "Moved"]));
+    let j = tyr(
+        p,
+        &[
+            "log",
+            "SYS-BRK-1",
+            "--depth",
+            "all",
+            "--next",
+            &item_next,
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    moved.extend(ids(&j));
+    assert_eq!(moved, item);
+
+    // A `next` of another repository is refused, not an empty history.
+    let other = example();
+    let o = other.path();
+    let model = read(o, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(o.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(o, &["init", "-q"]));
+    assert!(git(o, &["add", "-A"]));
+    assert!(git(o, &["commit", "-q", "-m", "Elsewhere"]));
+    edit(
+        o,
+        "requirements/system/brake.md",
+        "the brake pedal",
+        "the pedal",
+    );
+    assert!(git(o, &["commit", "-q", "-am", "Elsewhere too"]));
+    let j = tyr(o, &["log", "-n", "1", "--format", "json"]).json();
+    let elsewhere = j["next"].as_str().unwrap().to_string();
+    let r = tyr(p, &["log", "-n", "1", "--next", &elsewhere]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("is not in this repository") && r.stderr.contains("without `--next`"),
+        "{}",
+        r.stderr
+    );
+
+    // Refused: a next tyr did not give, one for another log, a depth of 0.
+    let r = tyr(p, &["log", "--next", "nonsense"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("run `tyr log` again without `--next`"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["log", "SYS-BRK-1", "--next", &next]);
+    assert_eq!(r.code, 2);
+    assert!(r.stderr.contains("is for another log"), "{}", r.stderr);
+    assert_eq!(tyr(p, &["log", "--depth", "0"]).code, 2);
+}

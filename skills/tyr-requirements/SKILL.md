@@ -125,6 +125,9 @@ importing from another tool, create a link it marks as needing a review with
 `tyr_link {from, to, unreviewed: true}`: it then waits for a review as unreviewed.
 `tyr_impact` shows what a change reaches. A library cannot see who uses it: run impact and
 check in the project that links to it, which counts the library's changes too.
+`tyr_log` lists the commits that changed items, looking back `depth` commits of the history
+(default 1000). In a long history it may stop early with `next`: to read on, call it again
+with the same arguments and that `next`; `{depth: "all"}` reads to the beginning at once.
 
 When the user follows your work in the web UI (`tyr webui`) or the terminal UI
 (`tyr tui --mcp`), point them once, at the end of a piece of work, at what needs their eyes:

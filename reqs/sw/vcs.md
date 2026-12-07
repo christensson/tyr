@@ -35,7 +35,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### History of an item
 
-`tyr log` shall list the commits that changed an item, newest first, following the item by its tags when lines above it move, and shall say when the item has uncommitted changes.
+`tyr log` shall list the commits that changed an item, newest first, following the item by its tags when lines above it move, and shall say when the item has uncommitted changes; `--depth` shall limit the commits looked at as for the project's log.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-3</tyr-field>
@@ -64,7 +64,7 @@ tyr shall use version control only when the model sets `vcs: git`, shall work wi
 
 ### History of a project or folder
 
-`tyr log` without an item, or with paths, shall list the commits, newest first and without merges, that added, modified or removed items in the project or under the paths, each with those items as they were in it, after the items with uncommitted changes; `-n` shall limit the number of commits listed. The text format shall print each commit as it is found, and no more history shall be read once `-n` commits are found or the output is closed. One argument that is not an existing path shall be taken as an item.
+`tyr log` without an item, or with paths, shall list the commits, newest first and without merges, that added, modified or removed items in the project or under the paths, each with those items as they were in it, after the items with uncommitted changes; `-n` shall limit the number of commits listed, and `--depth N` (default 1000, or `all`) the number of commits of the history looked at, whether they changed items or not. The text format shall print each commit as it is found, and no more history shall be read once `-n` commits are found, the depth is reached or the output is closed. One argument that is not an existing path shall be taken as an item.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-5</tyr-field>
@@ -171,5 +171,19 @@ For the whole project, `tyr diff` shall compare each loaded external project: it
 ```xml tyr
 <tyr-field name="key">SW-VCS-12</tyr-field>
 <tyr-link type="refines" target="722dc084-5082-40dd-b33b-673c7996a751"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="7812c71b-bf8a-4ef0-aa2d-f39ada53e196" type="sw-req" status="implemented">
+```
+
+### Go on where a log stopped
+
+A log (`tyr log`, MCP `tyr_log`) that stops before the beginning of the history, at its depth or its limit, shall say how many commits it looked at and how far back (the date of the oldest), and give `next`: passed back with the same other arguments (`--next`), it shall list the commits after those, without the uncommitted changes, so that the answers one after another list what one long answer lists, also when commits were made in between and with external projects' commits interleaved. The text output shall end with the command to go on and with `--depth all` to read all of it. An item's log shall go on in the file the item was in where it started, though the item moved since. A `next` that tyr did not give, one given for another item, other paths or other diff options, or one whose commit is not in the repository, shall be refused with how to start again. `next` shall hold where each history stopped in the version control's own terms, which nothing outside the version control layer reads.
+
+```xml tyr
+<tyr-field name="key">SW-VCS-13</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```

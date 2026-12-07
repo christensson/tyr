@@ -127,7 +127,18 @@ pub trait Vcs {
     fn read_at(&self, rev: Option<&str>, path: &str) -> Result<Option<String>>;
     /// The commits, newest first, that changed the item with this id in `path`, following
     /// the item when lines above it move.
-    fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>>;
+    fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>> {
+        Ok(self.item_history_from(path, id, limit, None)?.0)
+    }
+    /// [`Vcs::item_history`] from a position an earlier reading reached (else from the
+    /// last commit), and where this reading starts: a later one continues from it.
+    fn item_history_from(
+        &self,
+        path: &str,
+        id: &str,
+        limit: usize,
+        from: Option<&Position>,
+    ) -> Result<(Vec<Commit>, String)>;
     /// The commit `rev` names, with the files it changed against the commit before it:
     /// every file as added for the first commit, and a merge against the line it was
     /// merged into. Fails with `NotFound` for an unknown revision.
@@ -139,7 +150,16 @@ pub trait Vcs {
     /// `paths`. Merges are left out: their changes show in the commits that made them. No
     /// commits yet gives nothing. Commits are produced as they are read, so a caller that
     /// stops early does not pay for the rest of the history.
-    fn history<'a>(&'a self, paths: &[String]) -> Result<CommitStream<'a>>;
+    fn history<'a>(&'a self, paths: &[String]) -> Result<CommitStream<'a>> {
+        Ok(self.history_from(paths, None)?.0)
+    }
+    /// [`Vcs::history`] from a position an earlier reading reached (else from the last
+    /// commit), and where this reading starts: a later one continues from it.
+    fn history_from<'a>(
+        &'a self,
+        paths: &[String],
+        from: Option<&Position>,
+    ) -> Result<(CommitStream<'a>, String)>;
     /// Which history a directory sees: the same for every directory of one work tree, so
     /// that two projects can tell whether they share their commits, their last commit
     /// included (another worktree of the repository has its own); `None` when it cannot be
@@ -151,6 +171,15 @@ pub trait Vcs {
     fn watch_paths(&self) -> Vec<std::path::PathBuf> {
         Vec::new()
     }
+}
+
+/// How far a reading of the history got: where it started (the backend's own words, read
+/// by nothing else) and how many of its commits were read. Reading on from it lists the
+/// commits after those, the same ones even when commits were made meanwhile.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Position {
+    pub start: String,
+    pub read: usize,
 }
 
 /// Commits as a backend reads them, newest first.

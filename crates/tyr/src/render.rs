@@ -9,7 +9,9 @@ use tyr_core::api::coverage::{CoverageResult, RuleCoverage};
 use tyr_core::api::create::{CreateManyResult, CreateOutput, CreateResult};
 use tyr_core::api::delete::DeleteResult;
 use tyr_core::api::document::{DocResult, EditDocResult};
-use tyr_core::api::history::{Change, ChangedItem, CommitLog, ImpactResult, LogResult, LogStart};
+use tyr_core::api::history::{
+    Change, ChangedItem, CommitLog, ImpactResult, LogEnd, LogResult, LogStart,
+};
 use tyr_core::api::info::InfoResult;
 use tyr_core::api::init::InitResult;
 use tyr_core::api::link::LinkResult;
@@ -1642,20 +1644,49 @@ impl Text for LogResult {
                 commit_log_text(c, for_item, s)
             });
         }
+        let end = LogEnd {
+            looked_at: self.looked_at,
+            read_to: self.read_to.clone(),
+            next: self.next.clone(),
+        };
         if nothing {
-            out.push_str(&log_empty_text(for_item, s));
+            out.push_str(&log_empty_text(for_item, end.next.is_some(), s));
         }
+        out.push_str(&log_end_text(&end, s));
         out
     }
 }
 
-/// What a log prints when it has no commit and nothing uncommitted.
-pub fn log_empty_text(for_item: bool, s: &Styles) -> String {
-    if for_item {
-        format!("  {}\n", s.dim("(no commits)"))
-    } else {
-        "No commit changed an item.\n".to_string()
+/// What a log prints when it has no commit and nothing uncommitted; `partly` when it
+/// did not read all of the history.
+pub fn log_empty_text(for_item: bool, partly: bool, s: &Styles) -> String {
+    match (for_item, partly) {
+        (true, false) => format!("  {}\n", s.dim("(no commits)")),
+        (true, true) => format!("  {}\n", s.dim("(no commits in the history read)")),
+        (false, false) => "No commit changed an item.\n".to_string(),
+        (false, true) => "No commit changed an item in the history read.\n".to_string(),
     }
+}
+
+/// The end of a log that stopped before the beginning of the history: how far it read
+/// and how to go on.
+pub fn log_end_text(end: &LogEnd, s: &Styles) -> String {
+    let Some(next) = &end.next else {
+        return String::new();
+    };
+    let back = end
+        .read_to
+        .as_deref()
+        .map(|d| format!(" back to {}", &d[..d.len().min(10)]))
+        .unwrap_or_default();
+    let n = end.looked_at;
+    format!(
+        "{}\n",
+        s.dim(&s.cmd(&format!(
+            "History read{back} ({n} commit{} looked at). Older: the same command with `--next {next}`, or all of it with `--depth all`.",
+            if n == 1 { "" } else { "s" }
+        )))
+    )
 }
 
 /// The start of a log: the item with whether it has uncommitted changes, or the scope

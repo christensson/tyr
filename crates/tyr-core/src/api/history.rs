@@ -647,6 +647,16 @@ pub struct LogArgs {
     /// At most this many commits. Default: 20.
     #[serde(default)]
     pub limit: Option<usize>,
+    /// How far back to look: at most this many commits of the history, whether they
+    /// changed items or not (for an item, of the commits that changed its lines), or
+    /// `"all"` for all of it. Default: 1000. An answer that
+    /// stops before the beginning of the history gives `next`.
+    #[serde(default)]
+    pub depth: Option<Depth>,
+    /// Go on where an earlier answer stopped: its `next`. The other arguments must be
+    /// the same; the uncommitted changes are left out (they come with the first answer).
+    #[serde(default)]
+    pub next: Option<String>,
     /// With each commit, the diff of what it changed in the item or items, as `diff`
     /// gives it. Implied by the diff options below.
     #[serde(default)]
@@ -666,7 +676,66 @@ pub struct LogArgs {
     pub ignore_whitespace: bool,
 }
 
+/// How far back a log looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum Depth {
+    /// At most this many commits of the history.
+    Commits(usize),
+    /// All of the history.
+    All(AllWord),
+}
+
+/// The word `all`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AllWord {
+    All,
+}
+
+/// How many commits a log looks at when not told.
+pub const DEFAULT_DEPTH: usize = 1000;
+
+impl std::str::FromStr for Depth {
+    type Err = String;
+
+    fn from_str(s: &str) -> std::result::Result<Depth, String> {
+        if s.eq_ignore_ascii_case("all") {
+            return Ok(Depth::All(AllWord::All));
+        }
+        match s.parse::<usize>() {
+            Ok(n) if n > 0 => Ok(Depth::Commits(n)),
+            _ => Err(format!(
+                "'{s}' is not a number of commits above 0, nor `all`"
+            )),
+        }
+    }
+}
+
 impl LogArgs {
+    /// The most commits to look at; `None`: all of the history.
+    fn depth(&self) -> Option<usize> {
+        match self.depth {
+            None => Some(DEFAULT_DEPTH),
+            Some(Depth::Commits(n)) => Some(n),
+            Some(Depth::All(_)) => None,
+        }
+    }
+
+    /// What the log is of, so that a `next` given for another log is refused.
+    fn subject(&self, item: Option<&str>) -> String {
+        use sha2::Digest;
+        let key = serde_json::json!([
+            item,
+            self.paths,
+            self.only,
+            self.fields,
+            self.ignore_whitespace
+        ]);
+        let h = sha2::Sha256::digest(key.to_string().as_bytes());
+        h.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    }
+
     /// Whether each commit comes with its diff: asked for, or implied by a diff option.
     pub fn with_diffs(&self) -> bool {
         self.patch
@@ -721,6 +790,16 @@ pub struct LogResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
     pub commits: Vec<CommitLog>,
+    /// How many commits of the history were looked at for this answer.
+    pub looked_at: usize,
+    /// When the oldest commit looked at was made (ISO 8601): how far back the history was
+    /// read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_to: Option<String>,
+    /// There is older history: pass this as `next` (with the same other arguments) to
+    /// go on. Absent once the beginning of the history is reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -755,11 +834,21 @@ pub struct LogStart {
     pub notes: Vec<String>,
 }
 
-/// What [`log_each`] hands over, in order: the start, then each commit.
+/// The end of a log: how far it read, and how to go on.
+#[derive(Debug, Clone, Default)]
+pub struct LogEnd {
+    pub looked_at: usize,
+    pub read_to: Option<String>,
+    pub next: Option<String>,
+}
+
+/// What [`log_each`] hands over, in order: the start, then each commit, then the end
+/// (not when `on` stopped it).
 #[derive(Debug, Clone)]
 pub enum LogEvent {
     Start(Box<LogStart>),
     Commit(Box<CommitLog>),
+    End(LogEnd),
     /// Something to say that was found after the start: an external project whose history
     /// could not be read further.
     Note(String),
@@ -780,7 +869,17 @@ pub fn log(ws: &Workspace, args: &LogArgs) -> Result<LogResult> {
                     working_tree_model: s.working_tree_model,
                     notes: s.notes,
                     commits: Vec::new(),
+                    looked_at: 0,
+                    read_to: None,
+                    next: None,
                 })
+            }
+            LogEvent::End(end) => {
+                if let Some(r) = &mut result {
+                    r.looked_at = end.looked_at;
+                    r.read_to = end.read_to;
+                    r.next = end.next;
+                }
             }
             LogEvent::Commit(c) => {
                 if let Some(r) = &mut result {
@@ -807,6 +906,12 @@ pub fn log_each(
     on: impl FnMut(LogEvent) -> Result<bool>,
 ) -> Result<()> {
     check_fields(&ws.project().model, &args.fields)?;
+    if matches!(args.depth, Some(Depth::Commits(0))) {
+        bail!(
+            InvalidInput,
+            "a depth of 0 looks at no commit; give a number above 0, or `all`"
+        );
+    }
     match &args.item {
         Some(_) if !args.paths.is_empty() => bail!(InvalidInput, "give an item or paths, not both"),
         Some(item) => item_log_each(ws, item, args, on),
@@ -842,6 +947,96 @@ fn item_diff(
     ))
 }
 
+/// Where a log stopped, as `next` gives it: opaque outside this module, and each
+/// position opaque outside the version control's backend.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Next {
+    /// The format's version.
+    v: u8,
+    /// What the log is of ([`LogArgs::subject`]).
+    of: String,
+    own: vcs::Position,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ext: Vec<ExternalNext>,
+    /// An item's log: its file where the log started, which it follows back from there
+    /// though the item moved since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+}
+
+/// Where the log of an external project stopped, and its commits listed already though
+/// read after that (in a repository shared with this project they may come out of order).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ExternalNext {
+    p: String,
+    at: vcs::Position,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    listed: Vec<String>,
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+fn b64_encode(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
+        for i in 0..=chunk.len() {
+            out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
+        }
+    }
+    out
+}
+
+fn b64_decode(s: &str) -> Option<Vec<u8>> {
+    let vals: Vec<u32> = s
+        .bytes()
+        .map(|c| B64.iter().position(|&x| x == c).map(|v| v as u32))
+        .collect::<Option<_>>()?;
+    let mut out = Vec::new();
+    for chunk in vals.chunks(4) {
+        if chunk.len() == 1 {
+            return None;
+        }
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, v)| n | (v << (18 - 6 * i)));
+        for i in 0..chunk.len() - 1 {
+            out.push((n >> (16 - 8 * i) & 255) as u8);
+        }
+    }
+    Some(out)
+}
+
+impl Next {
+    fn encode(&self) -> String {
+        b64_encode(serde_json::to_string(self).unwrap_or_default().as_bytes())
+    }
+
+    /// The position `next` gives for the log `of`.
+    fn decode(next: &str, of: &str) -> Result<Next> {
+        let n: Option<Next> = b64_decode(next.trim())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .filter(|n: &Next| n.v == 1);
+        let Some(n) = n else {
+            bail!(
+                InvalidInput,
+                "'{next}' is not a `next` that tyr log gave; run `tyr log` again without `--next`"
+            );
+        };
+        if n.of != of {
+            bail!(
+                InvalidInput,
+                "this `next` is for another log (another item, paths or diff options); give the same arguments as for the answer it came from, or run `tyr log` again without `--next`"
+            );
+        }
+        Ok(n)
+    }
+}
+
 fn item_log_each(
     ws: &Workspace,
     item: &str,
@@ -858,8 +1053,29 @@ fn item_log_each(
             "the item has no id; run `tyr check --fix` first"
         );
     };
-    let limit = args.limit.unwrap_or(20).max(1);
     let diffs = args.with_diffs();
+    let of = args.subject(Some(&it.id));
+    let from = args
+        .next
+        .as_deref()
+        .map(|n| Next::decode(n, &of))
+        .transpose()?;
+    if let Some(from) = &from {
+        // Going on: the start came with the first answer.
+        if !on(LogEvent::Start(Box::new(LogStart {
+            vcs: vcs.name().to_string(),
+            item: Some(ws.summary(i)),
+            uncommitted: None,
+            scope: Vec::new(),
+            working_tree: Vec::new(),
+            working_tree_diffs: Vec::new(),
+            working_tree_model: Vec::new(),
+            notes: Vec::new(),
+        })))? {
+            return Ok(());
+        }
+        return item_log_commits(ws, vcs.as_ref(), args, (i, id), Some(from), of, on);
+    }
 
     // Without a first commit there is nothing to compare with: all of it is uncommitted.
     let changes = vcs.changed(vcs.head(), None);
@@ -890,15 +1106,44 @@ fn item_log_each(
         return Ok(());
     }
 
+    item_log_commits(ws, vcs.as_ref(), args, (i, id), None, of, on)
+}
+
+/// An item's commits from `from` on (else from the last commit), then the end.
+fn item_log_commits(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    args: &LogArgs,
+    (i, id): (usize, &str),
+    from: Option<&Next>,
+    of: String,
+    mut on: impl FnMut(LogEvent) -> Result<bool>,
+) -> Result<()> {
+    let it = ws.item(i);
+    let path = from
+        .and_then(|f| f.path.clone())
+        .unwrap_or_else(|| it.file.clone());
+    let from = from.map(|f| &f.own);
+    let limit = args.limit.unwrap_or(20).max(1);
+    let diffs = args.with_diffs();
     // Commits that changed nothing compared are left out, so more than `limit` may have
-    // to be looked at.
-    let read = if diffs && args.filters() {
-        limit.max(1000)
+    // to be looked at; never more than the depth. One more than needed tells whether the
+    // history goes on.
+    let want = if diffs && args.filters() {
+        args.depth().unwrap_or(usize::MAX)
     } else {
-        limit
+        limit.min(args.depth().unwrap_or(usize::MAX))
     };
+    let (commits, start) = vcs.item_history_from(&path, id, want.saturating_add(1), from)?;
+    let more_there = commits.len() > want;
+    let fetched = commits.len().min(want);
+    let base = from.map_or(0, |p| p.read);
+    let mut end = LogEnd::default();
+    let mut stopped = false;
     let mut found = 0;
-    for commit in vcs.item_history(&it.file, id, read)? {
+    for commit in commits.into_iter().take(want) {
+        end.looked_at += 1;
+        end.read_to = Some(commit.date.clone());
         let mut entry = CommitLog {
             commit,
             changed: Vec::new(),
@@ -910,17 +1155,37 @@ fn item_log_each(
             let cc = vcs.show(&entry.commit.id)?;
             // Both versions come from the changes' content handles.
             let at = (At::Nowhere, At::Nowhere);
-            entry.diffs = item_diff(ws, vcs.as_ref(), args, at, cc.files, &it.id)?;
+            entry.diffs = item_diff(ws, vcs, args, at, cc.files, &it.id)?;
             if entry.diffs.is_empty() && args.filters() {
                 continue;
             }
         }
+        if !on(LogEvent::Commit(Box::new(entry)))? {
+            return Ok(());
+        }
         found += 1;
-        if !on(LogEvent::Commit(Box::new(entry)))? || found == limit {
+        if found == limit {
+            stopped = true;
             break;
         }
     }
-    Ok(())
+    let read = end.looked_at;
+    if more_there || (stopped && read < fetched) {
+        end.next = Some(
+            Next {
+                v: 1,
+                of,
+                own: vcs::Position {
+                    start,
+                    read: base + read,
+                },
+                ext: Vec::new(),
+                path: Some(path),
+            }
+            .encode(),
+        );
+    }
+    on(LogEvent::End(end)).map(|_| ())
 }
 
 /// The project's log, or that of `args.paths`, piece by piece (see [`log_each`]).
@@ -934,6 +1199,12 @@ pub fn project_log_each(
     let vcs = vcs::open(model, &model.root)?;
     let limit = args.limit.unwrap_or(20).max(1);
     let diffs = args.with_diffs();
+    let of = args.subject(None);
+    let from = args
+        .next
+        .as_deref()
+        .map(|n| Next::decode(n, &of))
+        .transpose()?;
     // Every changed file of the project, not only those in scope, so that an item moved
     // into the scope from elsewhere shows as modified, as in `impact`.
     let relevant = |c: &FileChange| in_project(model, &c.path);
@@ -967,9 +1238,15 @@ pub fn project_log_each(
 
     // The model's changes count for the whole project, not for some paths.
     let with_model = scope.is_all() && args.selection().everything();
-    // Without a first commit there is nothing to compare the working tree with.
-    let (working_tree, working_tree_diffs, working_tree_model) = match vcs.changed(vcs.head(), None)
-    {
+    // Without a first commit there is nothing to compare the working tree with; going on
+    // from an earlier answer, the uncommitted changes came with it.
+    let now = if from.is_some() {
+        Ok(Vec::new())
+    } else {
+        vcs.changed(vcs.head(), None)
+    };
+    let (working_tree, working_tree_diffs, working_tree_model) = match now {
+        Ok(changes) if from.is_some() && changes.is_empty() => (Vec::new(), Vec::new(), Vec::new()),
         Ok(changes) => {
             let at = (At::Rev(vcs.head()), At::WorkingTree);
             let model_lines = if with_model {
@@ -1022,10 +1299,22 @@ pub fn project_log_each(
     let mut externals: Vec<ExternalLog> = Vec::new();
     for (k, project, ev) in &opened {
         let pid = w.ids[*k].unwrap_or_default().to_string();
-        let started = external_working_tree(ws, args, *k, project, ev.as_ref())
-            .and_then(|wt| Ok((wt, ev.history(&[])?)));
+        // Going on: only those whose history went on, from where they stopped.
+        let at = match &from {
+            None => None,
+            Some(f) => match f.ext.iter().find(|e| e.p == pid) {
+                Some(e) => Some(e),
+                None => continue,
+            },
+        };
+        let started = if at.is_some() {
+            Ok((Vec::new(), Vec::new()))
+        } else {
+            external_working_tree(ws, args, *k, project, ev.as_ref())
+        }
+        .and_then(|wt| Ok((wt, ev.history_from(&[], at.map(|a| &a.at))?)));
         match started {
-            Ok(((wt, wtd), stream)) => {
+            Ok(((wt, wtd), (stream, start))) => {
                 working_tree.extend(wt);
                 working_tree_diffs.extend(wtd);
                 let shared = own_repository.is_some() && ev.repository() == own_repository;
@@ -1038,7 +1327,19 @@ pub fn project_log_each(
                     stream: Some(stream),
                     cache: ScanCache::default(),
                     ahead: VecDeque::new(),
+                    ahead_at: VecDeque::new(),
                     failed: None,
+                    start,
+                    read: at.map_or(0, |a| a.at.read),
+                    looked: 0,
+                    read_to: None,
+                    listed: Vec::new(),
+                    skip: at
+                        .map(|a| a.listed.iter().cloned().collect())
+                        .unwrap_or_default(),
+                    held: None,
+                    floor: None,
+                    depth: args.depth(),
                 });
             }
             Err(e) => notes.push(format!(
@@ -1061,9 +1362,50 @@ pub fn project_log_each(
     }
 
     let paths = scope.literal_paths().unwrap_or_default();
+    let (mut stream, own_start) = vcs.history_from(&paths, from.as_ref().map(|f| &f.own))?;
+    let own_base = from.as_ref().map_or(0, |f| f.own.read);
+    let depth = args.depth();
+    // This answer's commits read of this project's history, and whether the last of them
+    // is still to be listed (the limit was reached by external commits before it).
+    let mut own_read = 0;
+    let mut own_done = false;
+    let mut pending = false;
+    let mut read_to: Option<String> = None;
+    // While this project's history lasts, its commits count for the depth (the external
+    // projects' are read along by date); after it, theirs.
+    let ext_looked = |ext: &[ExternalLog]| ext.iter().map(|e| e.looked).sum::<usize>();
     let mut found = 0;
-    for cc in vcs.history(&paths)? {
+    // When the last commit read was made, to list the external commits newer than it
+    // when the depth stops the log there.
+    let mut own_key = None;
+    'own: loop {
+        if found == limit {
+            break;
+        }
+        if depth.is_some_and(|d| own_read >= d) {
+            // The external commits newer than where it stopped come before what a later
+            // answer lists: here, as one long read would list them. (With clocks set days
+            // wrong in a shared repository, the parts may order a commit differently.)
+            let before = own_key.map(|k| (k, ""));
+            while before.is_some() && found < limit {
+                let Some(p) = next_external(&mut externals, ws, args, before) else {
+                    break;
+                };
+                found += 1;
+                if !on(LogEvent::Commit(Box::new(p)))? {
+                    return Ok(());
+                }
+            }
+            break;
+        }
+        let Some(cc) = stream.next() else {
+            own_done = true;
+            break;
+        };
         let cc = cc?;
+        own_read += 1;
+        read_to = Some(cc.commit.date.clone());
+        own_key = Some(date_key(&cc.commit.committed));
         // Both versions come from the changes' content handles.
         let at = (At::Nowhere, At::Nowhere);
         let model_lines = if with_model {
@@ -1083,13 +1425,17 @@ pub fn project_log_each(
         // External commits newer than this one come first; this one itself is merged.
         let key = date_key(&cc.commit.committed);
         let before = Some((key, cc.commit.id.as_str()));
-        while let Some(p) = next_external(&mut externals, ws, args, before, limit) {
+        while let Some(p) = next_external(&mut externals, ws, args, before) {
             found += 1;
-            if !on(LogEvent::Commit(Box::new(p)))? || found == limit {
+            if !on(LogEvent::Commit(Box::new(p)))? {
                 return Ok(());
             }
+            if found == limit {
+                pending = true;
+                break 'own;
+            }
         }
-        let (c, d) = same_external(&mut externals, ws, args, &cc.commit.id, limit);
+        let (c, d) = same_external(&mut externals, ws, args, (&cc.commit.id, key));
         changed.extend(c);
         diffs.extend(d);
         for n in externals.iter_mut().filter_map(|e| e.failed.take()) {
@@ -1097,30 +1443,69 @@ pub fn project_log_each(
                 return Ok(());
             }
         }
-        let more = on(LogEvent::Commit(Box::new(CommitLog {
+        if !on(LogEvent::Commit(Box::new(CommitLog {
             commit: cc.commit,
             changed,
             diffs,
             model: model_lines,
             project: None,
-        })))?;
-        found += 1;
-        if !more || found == limit {
+        })))? {
             return Ok(());
         }
-    }
-    while let Some(p) = next_external(&mut externals, ws, args, None, limit) {
         found += 1;
-        if !on(LogEvent::Commit(Box::new(p)))? || found == limit {
-            return Ok(());
+    }
+    // Stopped right at its beginning: no `next` for an empty answer. Only git's own
+    // listing is read for this; the commit is not looked at.
+    if !own_done && !pending && stream.next().is_none() {
+        own_done = true;
+    }
+    drop(stream);
+    // This project's history read to its beginning: the external projects' older commits.
+    let ext_before = ext_looked(&externals);
+    let looked = |ext: &[ExternalLog]| own_read + ext_looked(ext) - ext_before;
+    if own_done {
+        while found < limit && depth.is_none_or(|d| looked(&externals) < d) {
+            let Some(p) = next_external(&mut externals, ws, args, None) else {
+                break;
+            };
+            found += 1;
+            if !on(LogEvent::Commit(Box::new(p)))? {
+                return Ok(());
+            }
         }
     }
     for n in externals.iter_mut().filter_map(|e| e.failed.take()) {
         if !on(LogEvent::Note(n))? {
-            break;
+            return Ok(());
         }
     }
-    Ok(())
+    if read_to.is_none() {
+        read_to = externals.iter().filter_map(|e| e.read_to.clone()).min();
+    }
+    let ext: Vec<ExternalNext> = externals
+        .iter()
+        .filter(|e| e.goes_on())
+        .map(ExternalLog::next)
+        .collect();
+    let next = (!own_done || !ext.is_empty()).then(|| {
+        Next {
+            v: 1,
+            of,
+            own: vcs::Position {
+                start: own_start,
+                read: own_base + own_read - usize::from(pending),
+            },
+            ext,
+            path: None,
+        }
+        .encode()
+    });
+    on(LogEvent::End(LogEnd {
+        looked_at: looked(&externals),
+        read_to,
+        next,
+    }))
+    .map(|_| ())
 }
 
 /// An external project's commits that changed its items, read from its history as the
@@ -1138,23 +1523,43 @@ struct ExternalLog<'a> {
     cache: ScanCache,
     /// Its commits read but not yet listed, newest first.
     ahead: VecDeque<CommitLog>,
+    /// Where each of `ahead` is in its history (as `read` counts).
+    ahead_at: VecDeque<usize>,
     /// Why its history could not be read further, to say once.
     failed: Option<String>,
+    /// Where its reading started, and how many of its commits it read in all (earlier
+    /// answers included).
+    start: String,
+    read: usize,
+    /// Its commits read for this answer, and when the last of them was made.
+    looked: usize,
+    read_to: Option<String>,
+    /// Its commits listed already, with where they are in its history.
+    listed: Vec<(usize, String)>,
+    /// Commits an earlier answer listed though read after where it stopped.
+    skip: HashSet<String>,
+    /// Its next commit, older than `floor`: not read yet, left for when the log gets
+    /// there.
+    held: Option<vcs::CommitChanges>,
+    /// How old a commit may be and still be read now (the log's place less
+    /// [`CLOCK_SKEW`]), and, after this project's history, how many of its commits this
+    /// answer may read.
+    floor: Option<i64>,
+    depth: Option<usize>,
 }
 
 impl ExternalLog<'_> {
     /// Read its next commit that changed its items into [`ExternalLog::ahead`]; false at
-    /// the end of its history, or when it cannot be read (said in `failed`).
+    /// the end of its history, at its `floor` or `depth`, or when it cannot be read (said
+    /// in `failed`).
     fn read_one(&mut self, ws: &Workspace, args: &LogArgs) -> bool {
         match self.next_commit(ws, args) {
             Ok(Some(c)) => {
                 self.ahead.push_back(c);
+                self.ahead_at.push_back(self.read);
                 true
             }
-            Ok(None) => {
-                self.stream = None;
-                false
-            }
+            Ok(None) => false,
             Err(e) => {
                 self.stream = None;
                 self.failed = Some(format!(
@@ -1167,11 +1572,37 @@ impl ExternalLog<'_> {
     }
 
     fn next_commit(&mut self, ws: &Workspace, args: &LogArgs) -> Result<Option<CommitLog>> {
-        let Some(stream) = &mut self.stream else {
-            return Ok(None);
-        };
-        for cc in stream.by_ref() {
-            let cc = cc?;
+        loop {
+            // Read along this project's history, the floor bounds it; after, the depth.
+            let deep = self.floor.is_none() && self.depth.is_some_and(|d| self.looked >= d);
+            if self.stream.is_none() || deep {
+                return Ok(None);
+            }
+            let cc = match self.held.take() {
+                Some(cc) => cc,
+                None => match self.stream.as_mut().and_then(Iterator::next) {
+                    Some(cc) => cc?,
+                    None => {
+                        self.stream = None;
+                        return Ok(None);
+                    }
+                },
+            };
+            // Older than where the log is: read when it gets there, or by a later answer.
+            if self
+                .floor
+                .is_some_and(|f| date_key(&cc.commit.committed) < f)
+            {
+                self.held = Some(cc);
+                return Ok(None);
+            }
+            self.read += 1;
+            self.looked += 1;
+            self.read_to = Some(cc.commit.date.clone());
+            if self.skip.remove(&cc.commit.id) {
+                self.listed.push((self.read, cc.commit.id));
+                continue;
+            }
             let files: Vec<FileChange> = (cc.files.into_iter())
                 .filter(|c| in_project(&self.project.model, &c.path))
                 .collect();
@@ -1198,7 +1629,37 @@ impl ExternalLog<'_> {
                 project: (!self.shared).then(|| self.pid.clone()),
             }));
         }
-        Ok(None)
+    }
+
+    /// Take its commit `i` of those not yet listed, to list it.
+    fn take(&mut self, i: usize) -> Option<CommitLog> {
+        let c = self.ahead.remove(i)?;
+        if let Some(at) = self.ahead_at.remove(i) {
+            self.listed.push((at, c.commit.id.clone()));
+        }
+        Some(c)
+    }
+
+    /// Whether it has commits left to list: read ahead, or older ones.
+    fn goes_on(&self) -> bool {
+        self.stream.is_some() || !self.ahead.is_empty()
+    }
+
+    /// Where a later answer goes on: before the first commit read but not listed.
+    fn next(&self) -> ExternalNext {
+        let at = self.ahead_at.front().map_or(self.read, |a| a - 1);
+        ExternalNext {
+            p: self.pid.clone(),
+            at: vcs::Position {
+                start: self.start.clone(),
+                read: at,
+            },
+            listed: (self.listed.iter())
+                .filter(|(i, _)| *i > at)
+                .map(|(_, id)| id.clone())
+                .chain(self.skip.iter().cloned())
+                .collect(),
+        }
     }
 
     /// Have its next commit read, if any.
@@ -1208,26 +1669,35 @@ impl ExternalLog<'_> {
         }
     }
 
-    /// Where commit `id` is among its commits not yet listed, reading ahead up to `limit`
-    /// of them: in a shared repository, the commits before it come before it in the log
-    /// whatever their dates say (a clock set wrong).
-    fn position(
-        &mut self,
-        ws: &Workspace,
-        args: &LogArgs,
-        id: &str,
-        limit: usize,
-    ) -> Option<usize> {
-        loop {
-            if let Some(i) = self.ahead.iter().position(|c| c.commit.id == id) {
+    /// Where commit `id` (made at `key`) is among its commits not yet listed, up to the
+    /// first that is a week older than it: in a shared repository, the commits
+    /// before it come before it in the log whatever their dates say (a clock set wrong).
+    /// How far it reads does not depend on how many commits are asked for, so that a log
+    /// read in parts lists what it lists in one.
+    fn position(&mut self, ws: &Workspace, args: &LogArgs, id: &str, key: i64) -> Option<usize> {
+        // Looked at in order, whatever earlier calls read ahead: the answer depends only
+        // on the commits, not on what was read before.
+        for i in 0..READ_AHEAD {
+            if i == self.ahead.len() && !self.read_one(ws, args) {
+                return None;
+            }
+            let c = &self.ahead[i];
+            if c.commit.id == id {
                 return Some(i);
             }
-            if self.ahead.len() >= limit || !self.read_one(ws, args) {
+            if date_key(&c.commit.committed) < key - CLOCK_SKEW {
                 return None;
             }
         }
+        None
     }
 }
+
+/// The most commits of an external project read ahead to find one of a shared repository.
+const READ_AHEAD: usize = 1000;
+
+/// How much older than a commit one read ahead may be and still come before it.
+const CLOCK_SKEW: i64 = 7 * 24 * 3600;
 
 /// The next external commit to list, its entries of every external project merged; with
 /// `before` (this project's next commit's date and id), only one that comes before that
@@ -1237,10 +1707,10 @@ fn next_external(
     ws: &Workspace,
     args: &LogArgs,
     before: Option<(i64, &str)>,
-    limit: usize,
 ) -> Option<CommitLog> {
     let mut first = None;
     for (i, e) in externals.iter_mut().enumerate() {
+        e.floor = before.map(|(key, _)| key - CLOCK_SKEW);
         e.fill(ws, args);
         let Some(date) = e.ahead.front().map(|c| date_key(&c.commit.committed)) else {
             continue;
@@ -1249,7 +1719,7 @@ fn next_external(
             None => true,
             Some((key, id)) => {
                 let at = if e.shared {
-                    e.position(ws, args, id, limit)
+                    e.position(ws, args, id, key)
                 } else {
                     None
                 };
@@ -1263,8 +1733,9 @@ fn next_external(
             first = Some((i, date));
         }
     }
-    let mut c = externals[first?.0].ahead.pop_front()?;
-    let (changed, diffs) = same_external(externals, ws, args, &c.commit.id, limit);
+    let mut c = externals[first?.0].take(0)?;
+    let key = date_key(&c.commit.committed);
+    let (changed, diffs) = same_external(externals, ws, args, (&c.commit.id, key));
     c.changed.extend(changed);
     c.diffs.extend(diffs);
     Some(c)
@@ -1276,18 +1747,18 @@ fn same_external(
     externals: &mut [ExternalLog],
     ws: &Workspace,
     args: &LogArgs,
-    id: &str,
-    limit: usize,
+    (id, key): (&str, i64),
 ) -> (Vec<ChangedItem>, Vec<ItemDiff>) {
     let (mut changed, mut diffs) = (Vec::new(), Vec::new());
     for e in externals.iter_mut() {
+        e.floor = Some(key - CLOCK_SKEW);
         e.fill(ws, args);
         let at = if e.shared {
-            e.position(ws, args, id, limit)
+            e.position(ws, args, id, key)
         } else {
             e.ahead.front().filter(|c| c.commit.id == id).map(|_| 0)
         };
-        if let Some(c) = at.and_then(|i| e.ahead.remove(i)) {
+        if let Some(c) = at.and_then(|i| e.take(i)) {
             changed.extend(c.changed);
             diffs.extend(c.diffs);
         }
@@ -1374,4 +1845,58 @@ fn date_key(date: &str) -> i64 {
         _ => 0,
     };
     days * 86400 + h * 3600 + mi * 60 + sec - offset
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// <tyr-item id="9e3b6f28-41d7-4c05-a8e2-7f1c5d0b3a96" type="unittest">
+    /// A `next` comes back as it was given, whatever the bytes (base64url without
+    /// padding), and is refused when malformed, of another format version, or for
+    /// another log.
+    /// <tyr-link type="verifies" target="7812c71b-bf8a-4ef0-aa2d-f39ada53e196"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn next_round_trips_and_is_checked() {
+        for n in 0..=64u8 {
+            let bytes: Vec<u8> = (0..n).map(|i| i.wrapping_mul(37) ^ n).collect();
+            let s = b64_encode(&bytes);
+            assert!(!s.contains(['=', '+', '/']), "{s}");
+            assert_eq!(b64_decode(&s), Some(bytes));
+        }
+        assert_eq!(b64_decode("A"), None);
+        assert_eq!(b64_decode("ab=c"), None);
+        let next = Next {
+            v: 1,
+            of: "abc".into(),
+            own: vcs::Position {
+                start: "f".repeat(40),
+                read: 7,
+            },
+            ext: vec![ExternalNext {
+                p: "lib".into(),
+                at: vcs::Position {
+                    start: "e".repeat(40),
+                    read: 3,
+                },
+                listed: vec!["d".repeat(40)],
+            }],
+            path: Some("reqs/a.md".into()),
+        };
+        let back = Next::decode(&next.encode(), "abc").unwrap();
+        assert_eq!((back.own.read, back.ext[0].at.read), (7, 3));
+        assert_eq!(back.ext[0].listed, next.ext[0].listed);
+        assert_eq!(back.path.as_deref(), Some("reqs/a.md"));
+        let e = Next::decode(&next.encode(), "xyz").unwrap_err();
+        assert!(e.message.contains("another log"), "{}", e.message);
+        for bad in ["nonsense!", "", &b64_encode(b"{\"v\":2}")] {
+            let e = Next::decode(bad, "abc").unwrap_err();
+            assert_eq!(e.kind, crate::ErrorKind::InvalidInput);
+            assert!(e.message.contains("without `--next`"), "{}", e.message);
+        }
+        let mut v2 = next;
+        v2.v = 2;
+        assert!(Next::decode(&v2.encode(), "abc").is_err());
+    }
 }

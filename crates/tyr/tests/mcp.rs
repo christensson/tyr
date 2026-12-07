@@ -1389,3 +1389,83 @@ fn the_projects_text_is_not_renamed() {
         "{all}"
     );
 }
+
+/// <tyr-item id="c4e2a7d1-5b3f-4e8a-9c61-2f7d0b8e4a35" type="integrationtest">
+/// A log over MCP goes on where it stopped: an answer cut by `limit` carries `next`, and a
+/// call with the same arguments and that `next` lists the older commits, until the
+/// history's beginning gives none.
+/// <tyr-link type="verifies" target="7812c71b-bf8a-4ef0-aa2d-f39ada53e196"></tyr-link>
+/// </tyr-item>
+#[test]
+fn log_goes_on_over_mcp() {
+    let git = |dir: &std::path::Path, args: &[&str]| -> bool {
+        Command::new("git")
+            .args(["-c", "user.name=tyr", "-c", "user.email=tyr@example.com"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    let file = "requirements/system/brake.md";
+    let mut last = String::new();
+    for n in 0..3 {
+        let text = read(p, file);
+        let (from, to) = (format!("the brake pedal{last}."), format!(" ({n})"));
+        assert!(text.contains(&from), "{from}");
+        let text = text.replacen(&from, &format!("the brake pedal{to}."), 1);
+        std::fs::write(p.join(file), text).unwrap();
+        last = to;
+        assert!(git(p, &["add", "-A"]));
+        assert!(git(p, &["commit", "-q", "-m", &format!("Change {n}")]));
+    }
+    let mut c = Client::start(p, true);
+    let mut args = json!({"limit": 2});
+    let mut summaries = Vec::new();
+    for _ in 0..5 {
+        let r = c.call("tyr_log", args.clone());
+        assert_eq!(r["isError"], false, "{r}");
+        let s = &r["structuredContent"];
+        for commit in s["commits"].as_array().unwrap() {
+            summaries.push(commit["summary"].as_str().unwrap().to_string());
+        }
+        assert!(s["looked_at"].as_u64().unwrap() > 0, "{s}");
+        match s["next"].as_str() {
+            Some(next) => args = json!({"limit": 2, "next": next}),
+            None => break,
+        }
+    }
+    assert_eq!(summaries, ["Change 2", "Change 1", "Change 0", "First"]);
+    // All of the history at once; a depth of 0 is refused.
+    let r = c.call("tyr_log", json!({"depth": "all", "limit": 10}));
+    let s = &r["structuredContent"];
+    assert!(
+        s["next"].is_null() && s["commits"].as_array().unwrap().len() == 4,
+        "{r}"
+    );
+    let r = c.call("tyr_log", json!({"depth": 0}));
+    assert_eq!(r["isError"], true, "{r}");
+    // A `next` given with other arguments is refused.
+    let r = c.call("tyr_log", json!({"limit": 2}));
+    let next = r["structuredContent"]["next"].as_str().unwrap().to_string();
+    let r = c.call("tyr_log", json!({"item": "SYS-BRK-1", "next": next}));
+    assert_eq!(r["isError"], true, "{r}");
+}

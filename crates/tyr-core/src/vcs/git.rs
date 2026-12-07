@@ -13,7 +13,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
-use super::{Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Vcs};
+use super::{Commit, CommitChanges, CommitStream, FileChange, FileStatus, Hunk, Position, Vcs};
 use crate::{Result, bail, err};
 
 pub struct Git {
@@ -124,6 +124,33 @@ impl Git {
             );
         }
         Ok(g)
+    }
+
+    /// Where a reading starts: the commit `from` started at, else the last commit's id
+    /// (so that a later page reads on from the same one); `None` without commits.
+    fn start(&self, from: Option<&Position>) -> Result<Option<String>> {
+        if let Some(p) = from {
+            if p.start.is_empty() {
+                return Ok(None);
+            }
+            if !matches!(p.start.len(), 40 | 64) || !p.start.chars().all(|c| c.is_ascii_hexdigit())
+            {
+                bail!(InvalidInput, "not a position in this history");
+            }
+            // Another repository's, or rewritten since: refused, not an empty history.
+            let known = self.run_raw(&["cat-file", "-e", &format!("{}^{{commit}}", p.start)])?;
+            if !known.status.success() {
+                bail!(
+                    InvalidInput,
+                    "the commit {} where this `next` goes on is not in this repository (another project's, or history rewritten since); run `tyr log` again without `--next`",
+                    &p.start[..8]
+                );
+            }
+            return Ok(Some(p.start.clone()));
+        }
+        let out = self.run_raw(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?;
+        let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        Ok((out.status.success() && !id.is_empty()).then_some(id))
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -331,7 +358,13 @@ impl Vcs for Git {
         self.cat(handle)
     }
 
-    fn item_history(&self, path: &str, id: &str, limit: usize) -> Result<Vec<Commit>> {
+    fn item_history_from(
+        &self,
+        path: &str,
+        id: &str,
+        limit: usize,
+        from: Option<&Position>,
+    ) -> Result<(Vec<Commit>, String)> {
         // Follow the item by its tags, not by line numbers, so it is found in every version.
         if !id
             .chars()
@@ -342,28 +375,48 @@ impl Vcs for Git {
                 "cannot follow an item with id '{id}' in git history"
             );
         }
+        let Some(start) = self.start(from)? else {
+            return Ok((Vec::new(), String::new()));
+        };
         let range = format!("-L/tyr-item[^>]*{id}/,/<\\/tyr-item>/:./{path}");
-        let n = format!("-n{}", limit.max(1));
-        let out = self.run_raw(&[
-            "log",
-            &range,
-            "--no-patch",
-            "--format=%H%x1f%an%x1f%aI%x1f%cI%x1f%s%x1e",
-            &n,
-        ])?;
+        let skip = format!("--skip={}", from.map_or(0, |p| p.read));
+        let mut args = vec![
+            "log".to_string(),
+            start.clone(),
+            range,
+            "--no-patch".into(),
+            "--format=%H%x1f%an%x1f%aI%x1f%cI%x1f%s%x1e".into(),
+            skip,
+        ];
+        // git takes a count up to an int's size; beyond it, no count: all of it.
+        if limit < i32::MAX as usize {
+            args.push(format!("-n{}", limit.max(1)));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = self.run_raw(&args)?;
         if !out.status.success() {
             // Not committed yet (no match in HEAD's version of the file): no history.
-            return Ok(Vec::new());
+            return Ok((Vec::new(), start));
         }
-        Ok(String::from_utf8_lossy(&out.stdout)
+        let commits = String::from_utf8_lossy(&out.stdout)
             .split('\x1e')
             .filter_map(|rec| parse_header(rec.trim_matches(['\n', '\r'])))
-            .collect())
+            .collect();
+        Ok((commits, start))
     }
 
-    fn history<'a>(&'a self, paths: &[String]) -> Result<CommitStream<'a>> {
+    fn history_from<'a>(
+        &'a self,
+        paths: &[String],
+        from: Option<&Position>,
+    ) -> Result<(CommitStream<'a>, String)> {
+        let Some(start) = self.start(from)? else {
+            return Ok((Box::new(std::iter::empty()), String::new()));
+        };
         let mut args: Vec<String> = [
             "log",
+            &start,
+            &format!("--skip={}", from.map_or(0, |p| p.read)),
             "--no-merges",
             "--root",
             "--relative",
@@ -393,11 +446,14 @@ impl Vcs for Git {
         let Some(out) = child.stdout.take() else {
             bail!(Internal, "git log has no pipe");
         };
-        Ok(Box::new(LogStream {
-            child,
-            out: BufReader::new(out),
-            done: false,
-        }))
+        Ok((
+            Box::new(LogStream {
+                child,
+                out: BufReader::new(out),
+                done: false,
+            }),
+            start,
+        ))
     }
 }
 

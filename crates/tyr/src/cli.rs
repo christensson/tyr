@@ -762,6 +762,16 @@ pub struct LogCli {
     /// At most this many commits.
     #[arg(short = 'n', long, value_name = "N", default_value_t = 20)]
     pub limit: usize,
+    /// How far back to look: at most N commits of the history, whether they changed
+    /// items or not (for an item, of the commits that changed its lines) [default: 1000],
+    /// or `all`. A log that stops before the beginning of
+    /// the history ends with how to go on.
+    #[arg(long, value_name = "N|all")]
+    pub depth: Option<tyr_core::api::history::Depth>,
+    /// Go on where an earlier log stopped: the `--next` it ended with, with the same
+    /// other arguments. Leaves out the uncommitted changes, which came with it.
+    #[arg(long, value_name = "NEXT")]
+    pub next: Option<String>,
     /// Under each commit, show what it changed, as `tyr diff -c` does: fields, links
     /// and text of the item, or of each item the commit changed. The options below
     /// imply it; with --only or --field, commits that changed nothing in those parts
@@ -773,7 +783,7 @@ pub struct LogCli {
     /// Open the log in the terminal UI's Log perspective, with what the selected commit
     /// changed beside it. Older commits are read as you scroll (not with -n or -p);
     /// --only and --field set what the diff shows, without leaving out commits.
-    #[arg(long, conflicts_with_all = ["patch", "limit"])]
+    #[arg(long, conflicts_with_all = ["patch", "limit", "depth", "next"])]
     pub tui: bool,
 }
 
