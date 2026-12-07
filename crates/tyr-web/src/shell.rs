@@ -15,6 +15,7 @@ use crate::icons::{Icon, icon};
 use crate::md;
 use crate::panes::{Pane, Splitter};
 use crate::state::{Index, Persp, Row, natural, store};
+use crate::tree::{Folds, NavKind, NavRow, Shown, nav_rows, path_to};
 use crate::views;
 
 /// Names items for the Markdown renderer.
@@ -517,20 +518,6 @@ fn TopBar() -> impl IntoView {
 }
 
 /// A row of the navigator.
-#[derive(Clone, PartialEq)]
-struct NavRow {
-    id: String,
-    depth: usize,
-    kind: NavKind,
-    dim: bool,
-}
-
-#[derive(Clone, PartialEq)]
-enum NavKind {
-    Item { has_children: bool, open: bool },
-    File(String),
-}
-
 /// The height of a row of the tree in pixels (`.tree .row` in tyr.css), and the rows built
 /// beyond those in view on either side.
 const ROW_H: usize = 26;
@@ -549,10 +536,47 @@ fn in_view(n: usize, top: usize, height: usize) -> (usize, usize) {
     (first, last)
 }
 
+/// "Fold all" (around the focused item) or "Unfold all", in the tree's present layout.
+fn fold_tree(folds: RwSignal<[Folds; 2]>, fold: bool) {
+    let s = store();
+    let files = s.nav_files.get_untracked();
+    let focus = s.route.with_untracked(|r| r.item.clone());
+    let filtering = s.filter.with_untracked(|f| !f.trim().is_empty());
+    s.index.with_untracked(|idx| {
+        let groups = crate::tree::groups(idx, files);
+        let path = focus
+            .as_deref()
+            .map(|i| path_to(idx, files, i))
+            .unwrap_or_default();
+        folds.update(|fs| {
+            let f = &mut fs[usize::from(files)];
+            if fold {
+                f.fold_all(groups, &path, filtering);
+            } else {
+                f.unfold_all(groups);
+            }
+        });
+    });
+}
+
+thread_local! {
+    /// The navigator's folds, for the palette's commands.
+    static FOLDS: std::cell::Cell<Option<RwSignal<[Folds; 2]>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Fold or unfold the whole tree from outside the navigator (the palette).
+pub fn fold_whole_tree(fold: bool) {
+    if let Some(f) = FOLDS.with(std::cell::Cell::get) {
+        fold_tree(f, fold);
+    }
+}
+
 #[component]
 fn Navigator() -> impl IntoView {
     let s = store();
-    let closed = RwSignal::new(HashSet::<String>::new());
+    // What is unfolded, by trace and by files (crate::tree).
+    let folds = RwSignal::new([Folds::default(), Folds::default()]);
+    FOLDS.with(|f| f.set(Some(folds)));
     let query_ids: RwSignal<Option<HashSet<String>>> = RwSignal::new(None);
     let query_error: RwSignal<Option<String>> = RwSignal::new(None);
     // A filter that looks like CEL is run as `tyr list --query`; other text matches keys
@@ -595,139 +619,25 @@ fn Navigator() -> impl IntoView {
         let f = s.filter.get().to_lowercase();
         let obsolete = s.show_obsolete.get();
         let q = query_ids.get();
-        let closed = closed.get();
-        s.index.with(|idx| {
-            let matches = |r: &Row| -> bool {
-                if let Some(q) = &q {
-                    return q.contains(&r.id);
-                }
-                f.trim().is_empty()
-                    || r.name().to_lowercase().contains(f.trim())
-                    || r.title().to_lowercase().contains(f.trim())
-            };
-            let visible = |r: &Row| obsolete || !r.obsolete;
-            let mut out = Vec::new();
-            if files {
-                let mut by_file: Vec<(&str, Vec<usize>)> = Vec::new();
-                let mut order: Vec<usize> = (0..idx.rows.len()).collect();
-                order.sort_by(|a, b| {
-                    (idx.rows[*a].file.as_str(), idx.rows[*a].line)
-                        .cmp(&(idx.rows[*b].file.as_str(), idx.rows[*b].line))
-                });
-                for i in order {
-                    let r = &idx.rows[i];
-                    if !visible(r) || !matches(r) {
-                        continue;
-                    }
-                    match by_file.last_mut() {
-                        Some((f, v)) if *f == r.file => v.push(i),
-                        _ => by_file.push((&r.file, vec![i])),
-                    }
-                }
-                for (file, items) in by_file {
-                    let open = !closed.contains(file);
-                    out.push(NavRow {
-                        id: file.to_string(),
-                        depth: 0,
-                        kind: NavKind::File(file.to_string()),
-                        dim: false,
-                    });
-                    if open {
-                        for i in items {
-                            out.push(NavRow {
-                                id: idx.rows[i].id.clone(),
-                                depth: 1,
-                                kind: NavKind::Item {
-                                    has_children: false,
-                                    open: false,
-                                },
-                                dim: false,
-                            });
-                        }
-                    }
-                }
-                return out;
+        let filtering = q.is_some() || !f.trim().is_empty();
+        let matches = |r: &Row| -> bool {
+            if let Some(q) = &q {
+                return q.contains(&r.id);
             }
-            let children = idx.children();
-            let has_up: Vec<bool> = idx.rows.iter().map(|r| !idx.up(r).is_empty()).collect();
-            // Which items match or have a match below them (cycles cut).
-            let n = idx.rows.len();
-            let mut keep = vec![None::<bool>; n];
-            fn walk(
-                i: usize,
-                idx: &Index,
-                ch: &[Vec<usize>],
-                m: &dyn Fn(&Row) -> bool,
-                keep: &mut Vec<Option<bool>>,
-                stack: &mut Vec<usize>,
-            ) -> bool {
-                if let Some(k) = keep[i] {
-                    return k;
-                }
-                if stack.contains(&i) {
-                    return false;
-                }
-                stack.push(i);
-                let mut k = m(&idx.rows[i]);
-                for &c in &ch[i] {
-                    k |= walk(c, idx, ch, m, keep, stack);
-                }
-                stack.pop();
-                keep[i] = Some(k);
-                k
-            }
-            let m = |r: &Row| visible(r) && matches(r);
-            let mut roots: Vec<usize> = (0..n).filter(|&i| !has_up[i]).collect();
-            roots.sort_by(|a, b| natural(&idx.rows[*a].name(), &idx.rows[*b].name()));
-            let mut stack = Vec::new();
-            for &r in &roots {
-                walk(r, idx, &children, &m, &mut keep, &mut stack);
-            }
-            fn emit(
-                i: usize,
-                depth: usize,
-                idx: &Index,
-                ch: &[Vec<usize>],
-                keep: &[Option<bool>],
-                m: &dyn Fn(&Row) -> bool,
-                closed: &HashSet<String>,
-                path: &mut Vec<usize>,
-                out: &mut Vec<NavRow>,
-            ) {
-                if keep[i] != Some(true) || path.contains(&i) {
-                    return;
-                }
-                let r = &idx.rows[i];
-                let kids: Vec<usize> = ch[i]
-                    .iter()
-                    .copied()
-                    .filter(|c| keep[*c] == Some(true))
-                    .collect();
-                let open = !closed.contains(&r.id) && depth < 12;
-                out.push(NavRow {
-                    id: r.id.clone(),
-                    depth,
-                    kind: NavKind::Item {
-                        has_children: !kids.is_empty(),
-                        open,
-                    },
-                    dim: !m(r),
-                });
-                if open {
-                    path.push(i);
-                    for c in kids {
-                        emit(c, depth + 1, idx, ch, keep, m, closed, path, out);
-                    }
-                    path.pop();
-                }
-            }
-            let mut path = Vec::new();
-            for r in roots {
-                emit(
-                    r, 0, idx, &children, &keep, &m, &closed, &mut path, &mut out,
-                );
-            }
-            out
+            f.trim().is_empty()
+                || r.name().to_lowercase().contains(f.trim())
+                || r.title().to_lowercase().contains(f.trim())
+        };
+        let visible = |r: &Row| obsolete || !r.obsolete;
+        let shown = Shown {
+            files,
+            filtering,
+            matches: &matches,
+            visible: &visible,
+        };
+        folds.with(|fs| {
+            s.index
+                .with(|idx| nav_rows(idx, &shown, &fs[usize::from(files)]))
         })
     });
     Effect::new(move |_| {
@@ -771,28 +681,80 @@ fn Navigator() -> impl IntoView {
             std::mem::forget(o);
         }
     });
-    // A newly focused item outside the rows built (chosen by key or search) is scrolled
-    // to; not again when the project changes around it, nor when the user scrolls away.
+    // The focused item is unfolded to and scrolled to when it moves, and when the tree is
+    // laid out anew (by trace or files, a filter started or cleared, obsolete items); not
+    // again when the project changes around it, nor when the user scrolls away or folds
+    // its group. Another project starts folded.
     let focus_id = Memo::new(move |_| focused());
-    Effect::new(move |_| {
-        let Some(id) = focus_id.get() else { return };
-        let Some(t) = tree.get_untracked() else {
-            return;
-        };
-        let pos = rows.with_untracked(|r| {
-            r.iter()
-                .position(|x| x.id == id && matches!(x.kind, NavKind::Item { .. }))
-        });
-        if let Some(pos) = pos {
-            // The tree's top padding lies above the first row.
-            let (y, h) = (TREE_PAD + pos * ROW_H, t.client_height().max(0) as usize);
-            let top = t.scroll_top().max(0) as usize;
-            if y < top || y + ROW_H > top + h {
-                t.set_scroll_top((y + ROW_H / 2).saturating_sub(h / 2) as i32);
-            }
-        }
-        measure();
+    let loaded = Memo::new(move |_| s.index.with(|i| !i.rows.is_empty()));
+    let doc_file = Memo::new(move |_| {
+        s.route.with(|r| {
+            (r.persp == Persp::Document)
+                .then(|| r.file.clone())
+                .flatten()
+        })
     });
+    let filtering = Memo::new(move |_| s.filter.with(|f| !f.trim().is_empty()));
+    let project = Memo::new(move |_| s.project());
+    Effect::new(move |was: Option<bool>| {
+        let now = filtering.get();
+        if now && was == Some(false) {
+            folds.update(|fs| fs.iter_mut().for_each(Folds::filter_started));
+        }
+        now
+    });
+    Effect::new(move |was: Option<String>| {
+        let id = focus_id.get();
+        let files = s.nav_files.get();
+        let _ = (filtering.get(), s.show_obsolete.get(), loaded.get());
+        let doc = doc_file.get();
+        let p = project.get();
+        let path = id
+            .as_deref()
+            .map(|i| s.index.with_untracked(|x| path_to(x, files, i)))
+            .unwrap_or_default();
+        folds.update(|fs| {
+            if was.as_ref().is_some_and(|w| *w != p) {
+                *fs = Default::default();
+            }
+            let f = &mut fs[usize::from(files)];
+            f.reveal(&path);
+            // An open document's file is unfolded in the tree by files.
+            if files && let Some(d) = &doc {
+                f.unfold(d);
+            }
+        });
+        let Some(id) = id else { return p };
+        // Once the rows are built anew.
+        let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+            let Some(t) = tree.get_untracked() else {
+                return;
+            };
+            let pos = rows.with_untracked(|r| {
+                r.iter()
+                    .position(|x| x.id == id && matches!(x.kind, NavKind::Item { .. }))
+            });
+            if let Some(pos) = pos {
+                // The tree's top padding lies above the first row.
+                let (y, h) = (TREE_PAD + pos * ROW_H, t.client_height().max(0) as usize);
+                let top = t.scroll_top().max(0) as usize;
+                if y < top || y + ROW_H > top + h {
+                    t.set_scroll_top((y + ROW_H / 2).saturating_sub(h / 2) as i32);
+                }
+            }
+            measure();
+        });
+        if let Some(w) = web_sys::window() {
+            let _ = w.request_animation_frame(cb.unchecked_ref());
+        }
+        p
+    });
+    // Fold or unfold a group as the user does: with a filter, it is unfolded unless folded.
+    let toggle = move |group: &str| {
+        let filtering = query_ids.with_untracked(Option::is_some)
+            || s.filter.with_untracked(|f| !f.trim().is_empty());
+        folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].toggle(group, filtering));
+    };
     view! {
         <aside class="nav" id="nav" aria-label="Items" class:closed=move || !crate::panes::is_open(Pane::Nav)
             class:drawer=move || crate::panes::is_drawer(Pane::Nav)>
@@ -824,6 +786,10 @@ fn Navigator() -> impl IntoView {
                         if names.is_empty() { s.toast("Nothing changed outside this window since you looked", false); } else { s.filter.set(format!("id in [{}]", names.join(", "))); }
                     } title="Items changed by agents or on disk since you looked">"Changed"</button>
                     <span class="spacer"></span>
+                    <button class="icon sm" title="Unfold the whole tree" aria-label="Unfold the whole tree"
+                        on:click=move |_| fold_tree(folds, false)>{icon(Icon::UnfoldAll)}</button>
+                    <button class="icon sm" title="Fold the tree around the focused item" aria-label="Fold the tree around the focused item"
+                        on:click=move |_| fold_tree(folds, true)>{icon(Icon::FoldAll)}</button>
                     <button class="icon sm toggle" class:active=move || s.show_obsolete.get()
                         aria-pressed=move || s.show_obsolete.get().to_string()
                         title=move || if s.show_obsolete.get() { "Obsolete items are shown: hide them" } else { "Show obsolete items" }
@@ -853,8 +819,7 @@ fn Navigator() -> impl IntoView {
                     let body = shown.into_iter().map(|(_, row)| {
                         let pad = format!("padding-left:{}px", 8 + row.depth * 14);
                         match row.kind {
-                            NavKind::File(file) => {
-                                let open = !closed.with_untracked(|c| c.contains(&file));
+                            NavKind::File { file, open } => {
                                 let f1 = file.clone();
                                 let f2 = file.clone();
                                 let f3 = file.clone();
@@ -865,7 +830,7 @@ fn Navigator() -> impl IntoView {
                                         {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())} aria-expanded=open.to_string()
                                         title=format!("Open {} as a document", f2)
                                         on:click=move |_| { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(f3.clone()); s.go(r); }>
-                                        <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); closed.update(|c| { if !c.remove(&f1) { c.insert(f1.clone()); } }) }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button>
+                                        <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&f1); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button>
                                         {icon(Icon::File)}
                                         <a class="title" href="#" on:click=|ev| ev.prevent_default()>{file}</a>
                                     </div>
@@ -885,7 +850,7 @@ fn Navigator() -> impl IntoView {
                                         on:click=move |_| s.focus(&n2)>
                                         {if has_children {
                                             let id = id.clone();
-                                            view! { <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); closed.update(|c| { if !c.remove(&id) { c.insert(id.clone()); } }); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()
+                                            view! { <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&id); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button> }.into_any()
                                         } else { view! { <span class="twisty"></span> }.into_any() }}
                                         <span class="key">{name}</span>
                                         <span class="title" title=r.title()>{r.title()}</span>
@@ -893,6 +858,15 @@ fn Navigator() -> impl IntoView {
                                     </div>
                                 }.into_any()
                             }
+                            // After "Fold all": the rows of a group left out.
+                            NavKind::More { group, n } => view! {
+                                <div class="row more" role="treeitem" style={pad}
+                                    {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())}
+                                    title="Show the other rows" on:click=move |_| folds.update(|fs| fs[usize::from(s.nav_files.get_untracked())].untrim(&group))>
+                                    <span class="twisty"></span>
+                                    <span class="title">{format!("{n} more")}</span>
+                                </div>
+                            }.into_any(),
                         }
                     }).collect_view();
                     view! {
@@ -1254,7 +1228,7 @@ fn Palette() -> impl IntoView {
             }
         }
     });
-    const COMMANDS: [(&str, &str); 16] = [
+    const COMMANDS: [(&str, &str); 18] = [
         ("browse", "Browse: the item and its links (1)"),
         ("doc", "Document: the item's file as a document (2)"),
         ("check", "Check: problems and coverage (3)"),
@@ -1267,6 +1241,8 @@ fn Palette() -> impl IntoView {
         ),
         ("theme", "Theme: light, dark or as the system"),
         ("files", "Tree by files (else by trace)"),
+        ("unfold", "Unfold the whole tree"),
+        ("fold", "Fold the tree around the focused item"),
         (
             "activity",
             "Activity: changes by you, agents and on disk (a)",
@@ -1313,6 +1289,8 @@ fn Palette() -> impl IntoView {
                     }
                 }),
                 "files" => s.nav_files.update(|f| *f = !*f),
+                "unfold" => fold_whole_tree(false),
+                "fold" => fold_whole_tree(true),
                 "activity" => s.feed.set(true),
                 "reload" => s.reload(),
                 "find" => {

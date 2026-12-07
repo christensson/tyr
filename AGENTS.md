@@ -45,9 +45,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `tyr-web` (own workspace): the Leptos app; `api.rs` (ops, events), `state.rs` (store,
   routes, index), `shell.rs` (frame, top bar, navigator, inspector, palette, help, keys,
   request cards), `views.rs` (perspectives), `panes.rs` (pane widths, open/closed, rails,
-  drawers), `find.rs` (Ctrl+F), `topbar.rs` (the bar giving way by measure), `edit.rs`
-  `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text editor), `md.rs` (escaping Markdown
-  renderer), `static/` (page, CSS); `DESIGN.md` holds the tokens, layout and behaviour.
+  drawers), `tree.rs` (the navigator's rows and folds), `find.rs` (Ctrl+F), `topbar.rs`
+  (the bar giving way by measure), `edit.rs` `build.rs` (forms), `rich.rs` `wysiwyg.rs`
+  (the text editor), `md.rs` (escaping Markdown renderer), `static/` (page, CSS); `DESIGN.md` holds the tokens, layout and behaviour.
   Its native tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, discovery file), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
   (`app.rs` state, keys and point requests, `ui.rs` drawing and help, `mod.rs` loop and

@@ -207,6 +207,8 @@ label.check input { margin: 0; accent-color: var(--accent); }
 .row:hover { background: var(--hover); }
 .row.focused { background: var(--accent-soft); border-left-color: var(--accent); }
 .row.dim { opacity: .5; }
+.row.more { color: var(--muted); font-size: var(--t-sm); }
+.row.more:hover { color: var(--text); }
 .row.obsolete .title, .row.obsolete .key { text-decoration: line-through; }
 .row .key { font-size: var(--t-sm); color: var(--muted); flex: none; }
 .row.focused .key { color: var(--accent); }

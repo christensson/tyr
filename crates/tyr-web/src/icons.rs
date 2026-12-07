@@ -67,6 +67,8 @@ pub enum Icon {
     User,
     Disk,
     Undo,
+    UnfoldAll,
+    FoldAll,
 }
 
 impl Icon {
@@ -129,6 +131,8 @@ impl Icon {
         Icon::User,
         Icon::Disk,
         Icon::Undo,
+        Icon::UnfoldAll,
+        Icon::FoldAll,
     ];
 
     /// The SVG elements inside the 24×24 view box.
@@ -282,6 +286,14 @@ impl Icon {
             // boxes
             Icon::Model => {
                 r#"<path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3z"/> <path d="m7 16.5-4.74-2.85"/> <path d="m7 16.5 5-3"/> <path d="M7 16.5v5.17"/> <path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5z"/> <path d="m17 16.5-5-3"/> <path d="m17 16.5 4.74-2.85"/> <path d="M17 16.5v5.17"/> <path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0z"/> <path d="M12 8 7.26 5.15"/> <path d="m12 8 4.74-2.85"/> <path d="M12 13.5V8"/>"#
+            }
+            // list-chevrons-up-down
+            Icon::UnfoldAll => {
+                r#"<path d="M3 5h8"/> <path d="M3 12h8"/> <path d="M3 19h8"/> <path d="m15 8 3-3 3 3"/> <path d="m15 16 3 3 3-3"/>"#
+            }
+            // list-chevrons-down-up
+            Icon::FoldAll => {
+                r#"<path d="M3 5h8"/> <path d="M3 12h8"/> <path d="M3 19h8"/> <path d="m15 5 3 3 3-3"/> <path d="m15 19 3-3 3 3"/>"#
             }
             // archive
             Icon::Archive => {

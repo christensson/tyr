@@ -1199,8 +1199,15 @@ A click anywhere on a row or card of an item selects it: in the tree, the docume
 inspector's links, the check and the activity. Items are marked with an icon for an error,
 a warning, or a change by an agent or on disk since you looked (the help lists them). Every
 view has its own address, so the browser's back and forward, bookmarks and shared links
-work. Drag the edge of the tree, the item pane or the Document outline to resize it (or
-focus the edge and press ← →; a double-click resets it), and close or open it with its
+work.
+
+The tree starts folded: a group opens when you unfold it, when the focused item is in it
+(by the tree, a link, a search or a document) or when the filter matches in it, and
+switching between by trace and by files keeps the focused item in view. The buttons beside
+**Show obsolete** unfold the whole tree, or fold it around the focused item: only the rows
+leading to it stay, each group's others behind a row **N more** that shows them again.
+
+Drag the edge of the tree, the item pane or the Document outline to resize it (or focus the edge and press ← →; a double-click resets it), and close or open it with its
 button, `t`, `i` or `o`; a closed pane is a narrow rail that opens it again. The browser
 keeps the widths and what you closed. Review starts with the tree closed. A window too
 narrow for the panes closes the item pane, then the tree, then the outline, on its own until it is wider

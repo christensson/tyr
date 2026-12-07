@@ -14,6 +14,7 @@ mod rich;
 mod shell;
 mod state;
 mod topbar;
+mod tree;
 mod views;
 mod wdiff;
 mod wysiwyg;

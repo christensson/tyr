@@ -283,3 +283,17 @@ The web UI's Log shall read the history a page at a time, each page looking at a
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="3d76b149-97b0-4937-88ef-cd7c5bf5799c" type="sw-req" status="implemented">
+```
+
+### The tree folded around the focus
+
+The web UI's tree shall start folded, as the TUI's does, and unfold the path to the focused item wherever the focus moves (the tree, search, a link, a document, a point request), and also when the tree is laid out anew (by trace or by files, a filter started or cleared, obsolete items shown or hidden), scrolling it into view. A document opened shall unfold its file in the tree by files. A filter shall unfold what matches, except a group the user folded since the filter was started. Beside "Show obsolete", "Unfold all" shall unfold every group, and "Fold all" fold every group but the path to the focused item, showing there only the row that leads to it and a row "N more" for the others, which shows them again. A group the user folds shall stay folded until the user unfolds it, or the focus is revealed inside it as above. Another project shown shall start folded.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-21</tyr-field>
+<tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
+</tyr-item>
+```

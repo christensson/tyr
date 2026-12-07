@@ -116,6 +116,10 @@ marked), framed blocks for `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty 
   rows, activity rows. Its own controls (chips, links, ×, buttons) stop the click. A click
   that ends a text selection does not select (`selecting()`). A file row opens its document;
   a check row without an item opens its file.
+- **The tree is folded around the focus.** Groups start folded; the focused item's path is
+  unfolded on every focus move, layout, filter or obsolete change, and scrolled to the
+  middle when out of view (`tree.rs`). Fold all keeps only that path, each group's other
+  rows behind an "N more" row; Unfold all opens every group. Nothing is saved.
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.
