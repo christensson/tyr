@@ -850,7 +850,7 @@ fn Navigator() -> impl IntoView {
                     let body = shown.into_iter().map(|(_, row)| {
                         let pad = format!("padding-left:{}px", 8 + row.depth * 14);
                         match row.kind {
-                            NavKind::File { file, open } => {
+                            NavKind::File { file, open, empty } => {
                                 let f1 = file.clone();
                                 let f2 = file.clone();
                                 let f3 = file.clone();
@@ -858,10 +858,12 @@ fn Navigator() -> impl IntoView {
                                 // The whole row opens the file in the Document perspective.
                                 view! {
                                     <div class="row file" class:focused=active role="treeitem" style={pad}
-                                        {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())} aria-expanded=open.to_string()
+                                        {..leptos::tachys::html::attribute::custom::custom_attribute("aria-level", (row.depth + 1).to_string())} aria-expanded=(!empty).then(|| open.to_string())
                                         title=format!("Open {} as a document", f2)
                                         on:click=move |_| { let mut r = s.route.get_untracked(); r.persp = Persp::Document; r.file = Some(f3.clone()); s.go(r); }>
-                                        <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&f1); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button>
+                                        {if empty { view! { <span class="twisty"></span> }.into_any() } else { view! {
+                                            <button class="twisty" aria-label=if open { "Fold" } else { "Unfold" } title=if open { "Fold" } else { "Unfold" } on:click=move |ev| { ev.stop_propagation(); toggle(&f1); }>{icon(if open { Icon::ChevronDown } else { Icon::ChevronRight })}</button>
+                                        }.into_any() }}
                                         {icon(Icon::File)}
                                         <a class="title" href="#" on:click=|ev| ev.prevent_default()>{file}</a>
                                     </div>
@@ -1035,6 +1037,26 @@ fn link_row(this: &Value, l: &Value) -> AnyView {
     .into_any()
 }
 
+/// The item's document, by its title with its own fields, as `show` gives it (`doc`);
+/// nothing when the document has no fields.
+fn doc_about(v: &Value) -> Option<AnyView> {
+    let d = &v["doc"];
+    let fields = d["fields"].as_object().filter(|f| !f.is_empty())?;
+    let title = d["title"].as_str().unwrap_or("").to_string();
+    let about = (fields.iter())
+        .map(|(k, v)| format!("{k}={}", crate::edit::value_text(v)))
+        .collect::<Vec<_>>()
+        .join("  ");
+    Some(
+        view! {
+            <div class="insp-doc" title="The document's fields (set them in Document)">
+                {icon(Icon::File)}<span class="dtitle">{title}</span><span class="muted">{about}</span>
+            </div>
+        }
+        .into_any(),
+    )
+}
+
 fn inspector_body(v: Value) -> AnyView {
     let s = store();
     let name = v["key"]
@@ -1095,6 +1117,7 @@ fn inspector_body(v: Value) -> AnyView {
                     r.file = Some(file2.clone());
                     s.go(r);
                 }>{where_}</a>
+                {doc_about(&v)}
             </div>
             <div class="actions">
                 <button class="sm ghost" on:click=move |_| copy(&n1, "key") title="Copy the key (y)">{icon(Icon::Copy)}"Key"</button>
@@ -1185,7 +1208,7 @@ pub fn fuzzy(needle: &str, hay: &str) -> Option<i32> {
 pub enum Choice {
     /// An item: its name, title and type.
     Item(String, String, String),
-    /// A document: a file that holds items.
+    /// A document: a file that holds items, or with a `<tyr-doc>`.
     File(String),
     Command(&'static str, &'static str),
 }
@@ -1220,10 +1243,7 @@ pub fn choices(
             }
         })
         .collect();
-    let mut files: Vec<&str> = index.rows.iter().map(|r| r.file.as_str()).collect();
-    files.sort_unstable();
-    files.dedup();
-    for f in files {
+    for f in &index.files() {
         // `/`, `_`, `-` and `.` in a path read as spaces: "long name" finds
         // Long_Name.md, "system brake" system/brake.md.
         let lower = f.to_lowercase();

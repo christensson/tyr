@@ -64,7 +64,9 @@ pub enum RowKind {
         cycle: bool,
     },
     Dir(String),
+    /// A document (a file holding items, or with a `<tyr-doc>`).
     File {
+        project: usize,
         path: String,
         items: usize,
     },
@@ -93,6 +95,14 @@ impl Row {
     pub fn item(&self) -> Option<ItemRef> {
         match self.kind {
             RowKind::Item { item, .. } => Some(item),
+            _ => None,
+        }
+    }
+
+    /// The document of a file row: its project and path.
+    pub fn document(&self) -> Option<(usize, &str)> {
+        match &self.kind {
+            RowKind::File { project, path, .. } => Some((*project, path)),
             _ => None,
         }
     }
@@ -329,6 +339,13 @@ impl Tree {
         });
     }
 
+    /// Select the row with this key, if it is there.
+    pub fn select_row(&mut self, key: &str) {
+        if let Some(i) = self.rows.iter().position(|r| r.key == key) {
+            self.sel = i;
+        }
+    }
+
     pub fn selected(&self) -> Option<&Row> {
         self.rows.get(self.sel)
     }
@@ -468,6 +485,13 @@ impl Tree {
                 }
                 TreeMode::Files => {
                     let mut files: BTreeMap<&str, Vec<ItemRef>> = BTreeMap::new();
+                    // Every document, also one without items, unless a filter limits
+                    // the project: then only the files of its matches.
+                    if !self.limits(k) {
+                        for d in &m.project.docs {
+                            files.insert(d.key.as_str(), Vec::new());
+                        }
+                    }
                     for (item, it) in m.project.items.iter().enumerate() {
                         let r = ItemRef { project: k, item };
                         if !self.hidden.contains(&r) && self.is_match(r) {
@@ -475,7 +499,7 @@ impl Tree {
                         }
                     }
                     let list: Vec<(&str, Vec<ItemRef>)> = files.into_iter().collect();
-                    self.push_dir(ws, &prefix, "", &list, depth, &guides);
+                    self.push_dir(ws, k, &prefix, "", &list, depth, &guides);
                 }
             }
         }
@@ -549,9 +573,11 @@ impl Tree {
 
     /// Rows for the directory `dir` (with trailing `/`, or empty for the root) of the
     /// project whose keys start with `prefix`, given the files below it with their items.
+    #[allow(clippy::too_many_arguments)]
     fn push_dir(
         &mut self,
         ws: &Workspace,
+        project: usize,
         prefix: &str,
         dir: &str,
         files: &[(&str, Vec<ItemRef>)],
@@ -608,7 +634,7 @@ impl Tree {
                     .filter(|f| f.0.starts_with(&d))
                     .cloned()
                     .collect();
-                self.push_dir(ws, prefix, &d, &inner, depth + 1, &below);
+                self.push_dir(ws, project, prefix, &d, &inner, depth + 1, &below);
             }
         }
         for (path, items) in here {
@@ -621,6 +647,7 @@ impl Tree {
                 depth,
                 guides: own,
                 kind: RowKind::File {
+                    project,
                     path: path.to_string(),
                     items: items.len(),
                 },

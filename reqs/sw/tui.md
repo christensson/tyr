@@ -526,3 +526,17 @@ Ctrl+F shall open a find bar in the status line, in Browse for the focused item'
 <tyr-link type="refines" target="0d77b594-c5ba-4935-8d0d-80121334d26e"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="b7dd6690-6cb0-4d85-a9fc-a7c239a776a4" type="sw-req" status="implemented">
+```
+
+### A document in the tree
+
+The tree by files shall list every document of the project, also one without items, unless a filter limits the project; a file whose items are all obsolete shows with none while they are hidden. In Browse, with the tree's selection on a file row, the item pane shall show the document instead of the focused item: its path and the type `tyr-doc`, its title, how many items it holds, its id and `tyr-layout` when its `<tyr-doc>` writes them, its fields, and the fields the model declares that it leaves unset; the link lists shall say that documents have no links. Space shall then open the document's actions, where `s` sets one of its fields as for an item (refused with the reason in another project, in a read-only session or when the model gives documents no fields), and `2` shall open it in Document, which keeps a document without items open (also across a rescan) until the focus moves; `tyr doc FILE --tui` opens one too. The Document perspective shall show the document's fields in its title, cut to a third of its width. The item pane of an item shall name its document, with the document's id, layout and fields.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-37</tyr-field>
+<tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
+</tyr-item>
+```

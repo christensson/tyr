@@ -107,7 +107,7 @@ fn begin(app: &mut App, view: Start) -> Option<app::Perspective> {
         Start::Document { file } => {
             app.set_perspective(app::Perspective::Document);
             if let Some(f) = file {
-                app.open_doc(0, &f);
+                app.show_document(0, &f);
             }
             None
         }
@@ -4461,6 +4461,118 @@ mod tests {
         assert!(s.contains("Tree by trace"), "{s}");
         assert!(s.contains("▾ SYS-BRK-1"), "{s}");
         assert!(s.contains("←→ fold"), "{s}");
+    }
+
+    /// <tyr-item id="e6612f6f-2c18-43f3-8c56-3090c091e136" type="unittest">
+    /// The tree by files lists a document without items; on its row the item pane shows
+    /// the document with its fields and the ones left unset (the link lists stand
+    /// empty), Space s sets one, 2 reads it in Document (its fields in the title; a
+    /// rescan keeps it open), only Browse shows it, a filter leaves it out, and an
+    /// item's pane names its document with its fields.
+    /// <tyr-link type="verifies" target="b7dd6690-6cb0-4d85-a9fc-a7c239a776a4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn document_in_the_tree() {
+        let (d, _) = example();
+        let model = d.path().join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        std::fs::write(
+            &model,
+            text.replacen(
+                "\nitems:\n",
+                concat!(
+                    "\ndocuments:\n  fields:\n",
+                    "    - {name: owner, type: string}\n",
+                    "    - {name: version, type: string}\n",
+                    "\nitems:\n"
+                ),
+                1,
+            ),
+        )
+        .unwrap();
+        let notes = d.path().join("requirements/notes.md");
+        std::fs::write(
+            &notes,
+            "# Notes\n\n```xml tyr\n<tyr-doc owner=\"ana\"/>\n```\n\nNo items yet.\n",
+        )
+        .unwrap();
+        let s = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(s, Some("SYS-BRK-1")).unwrap();
+        app.handle_key(key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('t')));
+        view(&mut app, 'm');
+        assert_eq!(app.tree.mode, super::tree::TreeMode::Files);
+        let labels = tree_labels(&app);
+        assert!(
+            labels.iter().any(|l| l.trim() == "requirements/notes.md"),
+            "{labels:?}"
+        );
+        // An item's pane names its document.
+        let s = screen(&app, 180, 30);
+        assert!(s.contains("document: requirements/system/brake.md"), "{s}");
+        // On the document's row, the item pane shows the document.
+        app.pane = super::app::Pane::Tree;
+        while app.tree.selected().and_then(|r| r.document()).map(|d| d.1)
+            != Some("requirements/notes.md")
+        {
+            let at = app.tree.sel;
+            app.handle_key(key(KeyCode::Down));
+            assert_ne!(at, app.tree.sel, "{labels:?}");
+        }
+        let s = screen(&app, 140, 30);
+        eprintln!("{s}");
+        assert!(s.contains(" Document "), "{s}");
+        assert!(s.contains("owner: ana"), "{s}");
+        assert!(s.contains("not set: version"), "{s}");
+        assert!(s.contains("(documents have no links)"), "{s}");
+        assert!(s.contains("2 reads the document"), "{s}");
+        // Space s sets one of its fields.
+        app.handle_key(key(KeyCode::Char(' ')));
+        let s = screen(&app, 140, 30);
+        assert!(
+            s.contains("Actions for requirements/notes.md") && s.contains("set a field"),
+            "{s}"
+        );
+        app.handle_key(key(KeyCode::Char('s')));
+        let s = screen(&app, 140, 30);
+        assert!(s.contains("Set a field of requirements/notes.md"), "{s}");
+        answer(&mut app, "version");
+        answer(&mut app, "1.2");
+        assert_eq!(app.status, "version: (not set) → 1.2");
+        let t = std::fs::read_to_string(&notes).unwrap();
+        assert!(t.contains(r#"<tyr-doc owner="ana" version="1.2"/>"#), "{t}");
+        let s = screen(&app, 140, 30);
+        assert!(s.contains("version: 1.2"), "{s}");
+        // 2 reads it in Document, where it stays open though it has no items.
+        app.handle_key(key(KeyCode::Char('2')));
+        assert_eq!(app.perspective, super::app::Perspective::Document);
+        assert_eq!(app.doc.as_ref().unwrap().doc.file, "requirements/notes.md");
+        let s = screen(&app, 140, 30);
+        assert!(s.contains("owner=ana  version=1.2"), "{s}");
+        app.handle_key(key(KeyCode::Down));
+        assert_eq!(app.doc.as_ref().unwrap().doc.file, "requirements/notes.md");
+        // A rescan keeps it open.
+        app.reload().unwrap();
+        app.sync_doc();
+        assert_eq!(app.doc.as_ref().unwrap().doc.file, "requirements/notes.md");
+        app.handle_key(key(KeyCode::Char('1')));
+        // Only Browse shows the document of a file row.
+        app.pane = super::app::Pane::Tree;
+        app.tree.sel = (app.tree.rows.iter())
+            .position(|r| r.document().map(|d| d.1) == Some("requirements/notes.md"))
+            .unwrap();
+        assert!(app.tree_doc().is_some());
+        app.handle_key(key(KeyCode::Char('3')));
+        app.pane = super::app::Pane::Tree;
+        assert!(app.tree_doc().is_none());
+        app.handle_key(key(KeyCode::Char('1')));
+        // A filter limits the tree to its matches' files.
+        app.apply_filter("type == \"sw_req\"").unwrap();
+        let labels = tree_labels(&app);
+        assert!(
+            !labels.iter().any(|l| l.trim() == "requirements/notes.md"),
+            "{labels:?}"
+        );
     }
 
     /// <tyr-item id="10165b51-e7c5-4c8e-8fd6-c331794cb745" type="unittest">

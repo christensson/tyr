@@ -411,12 +411,7 @@ fn document() -> AnyView {
             {move || match doc.get() {
                 None => view! { <p class="muted pad">"Loading…"</p> }.into_any(),
                 Some(None) => {
-                    let files: Vec<String> = s.index.with(|i| {
-                        let mut f: Vec<String> = i.rows.iter().map(|r| r.file.clone()).collect();
-                        f.sort();
-                        f.dedup();
-                        f
-                    });
+                    let files: Vec<String> = s.index.with(|i| i.files());
                     view! {
                         <div class="pad">
                             <h2>"Documents"</h2>
@@ -430,6 +425,31 @@ fn document() -> AnyView {
                 Some(Some(Err(e))) => view! { <p class="pad error-text">{e.message}</p> }.into_any(),
                 Some(Some(Ok(v))) => doc_body(v, items_only, ed, shown_rev),
             }}
+        </div>
+    }
+    .into_any()
+}
+
+/// The document's own id, layout and fields, below its bar: the fields editable as an
+/// item's when the model declares fields for documents. Nothing when it has none of them.
+fn doc_fields(v: &Value, file: &str) -> AnyView {
+    let declared = !crate::edit::type_fields(crate::edit::DOC_TYPE).is_empty();
+    let id = v["id"].as_str().map(str::to_string);
+    let layout = v["layout"].as_str().map(str::to_string);
+    // Fields the model does not declare are reported by check, not shown here.
+    if !declared && id.is_none() && layout.is_none() {
+        return ().into_any();
+    }
+    let me = json!({"id": file, "type": crate::edit::DOC_TYPE, "fields": v["fields"]});
+    view! {
+        <div class="doc-about">
+            {(id.is_some() || layout.is_some()).then(|| view! {
+                <dl class="fields">
+                    {id.map(|i| view! { <dt>"id"</dt><dd><code>{i}</code></dd> })}
+                    {layout.map(|l| view! { <dt>"tyr-layout"</dt><dd>{l}</dd> })}
+                </dl>
+            })}
+            {declared.then(|| crate::edit::fields_editor(&me))}
         </div>
     }
     .into_any()
@@ -505,6 +525,7 @@ fn doc_body(v: Value, items_only: RwSignal<bool>, ed: DocEdit, shown_rev: Memo<u
                         title="Write a reference, a list kept by a query, or a table at the end of the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
             </div>
+            {doc_fields(&v, &file)}
             {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write at the end of {f}"), None, crate::build::Kind::Reference, move || referring.set(false))}</div> } })}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
                 <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)

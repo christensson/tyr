@@ -325,3 +325,17 @@ A link to an item of another project shall go there in the web UI, in Browse's l
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="e72c5cf6-4170-4602-a52a-011b97346c04" type="sw-req" status="implemented">
+```
+
+### Documents in the web UI
+
+The tree by files and the list of documents shall show every document of the project, also one without items (a file row without items has nothing to fold), unless a filter is on. The Document view shall show the document's id and `tyr-layout` when its tag writes them and, when the model declares fields for documents, its fields with an Edit button that sets them through `set` (no title: it is the file's). The item pane shall name the item's document with the document's fields, when it has any.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-24</tyr-field>
+<tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
+</tyr-item>
+```

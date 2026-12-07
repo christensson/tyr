@@ -475,6 +475,16 @@ fn draw_list(f: &mut Frame, app: &App, side: Side, area: Rect) {
         Side::Down => (&app.down, app.sel_down, "Downstream"),
     };
     let active = app.active == side && app.pane == Pane::Lists && matches!(app.mode, Mode::Browse);
+    // A document in the item pane has no links: documents are not linked.
+    if app.tree_doc().is_some() {
+        let p = Paragraph::new(Line::styled(
+            "  (documents have no links)",
+            Style::new().fg(Color::DarkGray),
+        ))
+        .block(block(format!(" {name} "), false));
+        f.render_widget(p, area);
+        return;
+    }
     // The key that walks to this side, in both splits.
     let title = match side {
         Side::Up => format!(" ← {name} ({}) ", entries.len()),
@@ -926,7 +936,7 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                         Style::new().fg(Color::Blue).add_modifier(Modifier::BOLD),
                     ));
                 }
-                RowKind::File { path, items } => {
+                RowKind::File { path, items, .. } => {
                     let name = path.rsplit('/').next().unwrap_or(path);
                     spans.push(Span::raw(name.to_string()));
                     spans.push(Span::styled(format!(" {items}"), guide));
@@ -953,6 +963,16 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
 }
 
 fn draw_center(f: &mut Frame, app: &App, area: Rect) {
+    if let Some((k, path)) = app.tree_doc() {
+        let lines = doc_lines(app, k, &path);
+        let b = block(" Document ", false);
+        let inner = b.inner(area);
+        let rows: Vec<Line> = (lines.into_iter())
+            .flat_map(|l| wrap_line(l, inner.width as usize))
+            .collect();
+        f.render_widget(Paragraph::new(rows).block(b), area);
+        return;
+    }
     let Some(i) = app.focus else {
         f.render_widget(
             Paragraph::new("No items.").block(block(" Item ", false)),
@@ -993,6 +1013,58 @@ fn wrap_with_links(
         rows.extend(wrapped);
     }
     rows
+}
+
+/// What the item pane says about the document at `path` of project `k`: its title and
+/// type, path, id, layout and fields, and how many items it holds.
+fn doc_lines(app: &App, k: usize, path: &str) -> Vec<Line<'static>> {
+    let snap = app.ws.snapshot();
+    let world = snap.world();
+    let Some(project) = world.member(k).map(|m| m.project) else {
+        return Vec::new();
+    };
+    let Some(d) = project.doc(path) else {
+        return vec![Line::raw(format!("{path}: not a document any more"))];
+    };
+    let faint = Style::new().fg(Color::DarkGray);
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled(
+                d.key.clone(),
+                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" · ", faint),
+            Span::styled(
+                tyr_core::model::DOC_TYPE.to_string(),
+                Style::new().fg(Color::Magenta),
+            ),
+        ]),
+        Line::styled(d.title.clone(), Style::new().add_modifier(Modifier::BOLD)),
+    ];
+    let field =
+        |k: &str, v: String| Line::from(vec![Span::styled(format!("{k}: "), faint), Span::raw(v)]);
+    lines.push(field("items", d.items.len().to_string()));
+    if d.raw_id.is_some() {
+        lines.push(field("id", d.id.clone()));
+    }
+    if let Some(l) = d.tag.as_ref().and_then(|t| t.layout.clone()) {
+        lines.push(field("tyr-layout", l));
+    }
+    for (k, v) in &d.fields {
+        lines.push(field(k, value_text(v)));
+    }
+    // The fields the model declares and this document leaves unset, to be set with Space s.
+    let unset: Vec<&str> = (project.model.documents.fields.iter())
+        .filter(|f| !d.fields.contains_key(&f.name))
+        .map(|f| f.name.as_str())
+        .collect();
+    if !unset.is_empty() {
+        lines.push(Line::styled(
+            format!("not set: {}", unset.join(", ")),
+            faint,
+        ));
+    }
+    lines
 }
 
 /// What the item pane says about item `i`: key, type and status, title, fields, and what
@@ -1039,6 +1111,15 @@ fn item_lines(
             format!("in project {p} (read-only here)"),
             Style::new().fg(Color::Yellow),
         ));
+    }
+    // Its document, with the document's own fields.
+    if let Some(d) = project.docs.get(it.doc) {
+        let mut spans = vec![Span::styled("document: ", faint), Span::raw(d.key.clone())];
+        let about = crate::render::doc_about(d);
+        if !about.is_empty() {
+            spans.push(Span::styled(format!("  {about}"), faint));
+        }
+        lines.push(Line::from(spans));
     }
     // The other fields: the key and the status are in the heading already.
     let def = project.model.item_type(&it.item_type);
@@ -1215,6 +1296,16 @@ pub fn focused_text_rows(app: &App, width: u16) -> Vec<Line<'static>> {
 }
 
 fn draw_data(f: &mut Frame, app: &App, area: Rect) {
+    // A document on the tree's file row: read in Document.
+    if let Some((_, path)) = app.tree_doc() {
+        let p = Paragraph::new(Line::styled(
+            "2 reads the document",
+            Style::new().fg(Color::DarkGray),
+        ))
+        .block(block(format!(" {path} "), false));
+        f.render_widget(p, area);
+        return;
+    }
     let Some(i) = app.focus else {
         f.render_widget(Paragraph::new("").block(block(" Text ", false)), area);
         return;
@@ -1332,11 +1423,34 @@ fn draw_doc_text(f: &mut Frame, app: &App, area: Rect) {
             faint,
         ),
     ];
+    // The document's own fields.
+    let snap = app.ws.snapshot();
+    let world = snap.world();
+    let fields = (world.member(d.project))
+        .and_then(|m| m.project.doc(&d.doc.file))
+        .map(|doc| {
+            (doc.fields.iter())
+                .map(|(k, v)| format!("{k}={}  ", value_text(v)))
+                .collect::<String>()
+        })
+        .unwrap_or_default();
     if d.items_only {
         title.push(Span::styled(
             "items only (z i) ",
             Style::new().fg(Color::Yellow),
         ));
+    }
+    // Last, and at most a third of the width: what the title says before stays whole.
+    let room = (area.width as usize / 3).max(8);
+    if !fields.is_empty() {
+        let fields = fields.trim_end();
+        let shown = if fields.chars().count() > room {
+            let cut: String = fields.chars().take(room - 1).collect();
+            format!("{cut}… ")
+        } else {
+            format!("{fields} ")
+        };
+        title.push(Span::styled(shown, Style::new().fg(ACCENT)));
     }
     let b = block(Line::from(title), active);
     let inner = b.inner(area);
@@ -2631,7 +2745,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
         concat!(
             "  1             Browse: the tree of all items in the left pane\n",
             "  2             Document: the focused item's file read as a document, its\n",
-            "                items marked in the margin with the fields its layout names\n",
+            "                items marked in the margin with the fields its layout names,\n",
+            "                its own fields in the title; on a file row of the tree by files\n",
+            "                (Browse), that document, also one without items\n",
             "  3             Check: what tyr check finds, grouped: errors, gaps (links a\n",
             "                rule requires and an item lacks), warnings; ↑↓ goes from problem\n",
             "                to problem with the item beside it, enter goes to its links;\n",
@@ -2664,7 +2780,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  enter         to the item's links (a folder row: fold or unfold)\n",
             "  enter → click on a row N more: show the rows it stands for\n",
             "  g G           first / last row\n",
-            "  z m           tree by trace (top-level items first) or by files\n",
+            "  z m           tree by trace (top-level items first) or by files; by\n",
+            "                files every document shows, and on a file row the item pane\n",
+            "                shows the document: its id, layout and fields (space s sets one,\n",
+            "                2 reads it); an item's pane names its document and its fields\n",
             "  z R z M       unfold all / fold all but the focused item's rows (N more)\n",
             "  z o           show / hide obsolete items (here, in the lists and in search)",
         ),

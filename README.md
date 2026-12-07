@@ -822,10 +822,14 @@ perspective the project cannot use leaves its number unused:
   their downstream items below) or by files (`z m`). The rest of the screen follows the
   tree's selection. The tree starts folded, unfolded to the focused item; `z R` unfolds
   all of it, `z M` folds it but the rows leading to the focused item, the others of each
-  group behind a row "N more" that `Enter`, `→` or a click shows.
+  group behind a row "N more" that `Enter`, `→` or a click shows. By files, every
+  document shows, also one without items; on a file row the item pane shows the
+  document (its id, layout and fields), `Space` `s` sets one of its fields and `2` reads
+  it. An item's pane names its document, with the document's fields.
 - **`2` Document:** the focused item's file read as a document: its headings and text, and
   each item marked with a bar in the margin, the fields of the document's
-  [layout](#the-model-tyr-modelyaml) beside it, and no tyr tag. The left pane outlines the
+  [layout](#the-model-tyr-modelyaml) beside it, and no tyr tag; the document's own fields
+  are in its title. The left pane outlines the
   files and the open one's headings and items; a pane beside the document (below it under
   100 columns; `s` switches) shows the selected item's fields and its upstream and
   downstream items. `↑` `↓` go from item to item, `PgUp` `PgDn` scroll a page and
@@ -1198,6 +1202,11 @@ margin edits its text in place, as **Edit text** does in Browse (its fields and 
 item pane beside it), and **Edit** on the text between items changes it in place (`tyr doc FILE --replace`); while you edit, the document
 waits with changes made meanwhile, and a save based on text an agent changed is refused and
 offers **Keep mine** or **Use theirs**.
+
+The tree by files lists every document, also one without items. A document's id, layout
+and fields show below its bar in the Document perspective; when the model declares fields
+for documents, **Edit** there sets them (`tyr set FILE`). The item pane names the item's
+document with the document's fields.
 
 **Log** (`6`) reads the history a page at a time, as the terminal UI does: **Show older
 history** under the list adds the next page, and the note beside it says how far back the

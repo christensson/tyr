@@ -416,6 +416,8 @@ pub struct Index {
     /// Link types whose target is downstream (`direction: down`).
     pub down_types: HashSet<String>,
     pub revision: u64,
+    /// Every document's path, sorted: also those without items (`doc`).
+    pub docs: Vec<String>,
 }
 
 impl Index {
@@ -434,7 +436,19 @@ impl Index {
             by_key,
             down_types,
             revision,
+            docs: Vec::new(),
         }
+    }
+
+    /// Every document's path, sorted: the documents read with the index, and the files
+    /// of its items.
+    pub fn files(&self) -> Vec<String> {
+        let mut f: Vec<String> = (self.rows.iter().map(|r| r.file.clone()))
+            .chain(self.docs.iter().cloned())
+            .collect();
+        f.sort();
+        f.dedup();
+        f
     }
 
     /// An item by key, id or unique id prefix (≥ 8).
@@ -826,7 +840,25 @@ impl Store {
                 Ok((v, rev)) => {
                     let rows: Vec<Row> =
                         serde_json::from_value(v["items"].clone()).unwrap_or_default();
-                    s.index.set(Index::new(rows, down, rev));
+                    let mut idx = Index::new(rows, down, rev);
+                    // Every document, also one without items (the tree by files lists
+                    // it), read at the same revision; else for now only the items' files
+                    // (a newer reload is on its way).
+                    idx.docs = match api::op(&project, "doc", json!({})).await {
+                        Ok((d, r)) if r == rev => (d["documents"].as_array())
+                            .map(|a| {
+                                (a.iter())
+                                    .filter_map(|d| d["file"].as_str().map(str::to_string))
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    // Switched to another project, or overtaken, meanwhile.
+                    if s.project() != project || rev < s.index.with_untracked(|i| i.revision) {
+                        return;
+                    }
+                    s.index.set(idx);
                     s.rev.set(rev);
                 }
                 Err(e) => s.toast(e.message, true),

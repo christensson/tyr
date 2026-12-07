@@ -9405,7 +9405,7 @@ fn log_goes_on_where_it_stopped() {
 /// uniqueness among documents and tells what the write changed, `tyr check` reports
 /// unknown, invalid and missing ones and bad ids, `tyr list --type tyr-doc` lists,
 /// selects, filters and queries documents, a query of items sees `doc`, and `tyr show`
-/// and `tyr doc` name the fields.
+/// and `tyr doc` name the fields (also of a document without items).
 /// <tyr-link type="verifies" target="20770f89-fb25-44a2-94f9-9e8cddede19d"></tyr-link>
 /// <tyr-link type="verifies" target="07c34bad-d990-4338-913a-ce915300d82f"></tyr-link>
 /// <tyr-link type="verifies" target="caa36905-40d6-4f87-8f99-8dde42ceb3e5"></tyr-link>
@@ -9591,6 +9591,10 @@ fn documents_with_fields() {
         read(p, "requirements/system/notes.md"),
         "---\ntitle: Notes\n---\nNotes\n=====\n\n```xml tyr\n<tyr-doc owner=\"bo\"/>\n```\n\nText.\n"
     );
+    // A document without items is shown by `doc` with its fields.
+    let r = tyr(p, &["doc", "requirements/system/notes.md"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("owner=bo\nno items\n"), "{}", r.stdout);
     std::fs::remove_file(path(p, "requirements/system/notes.md")).unwrap();
     let r = tyr(p, &["set", sys, "state=released"]);
     assert_eq!(r.code, 0, "{}", r.stderr);

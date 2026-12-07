@@ -714,6 +714,12 @@ impl App {
             // Going somewhere new: there is no forward any more, as in a browser.
             self.forward.clear();
         }
+        // A document opened without an item to focus stays open until the focus moves.
+        if self.focus != Some(i)
+            && let Some(d) = &mut self.doc
+        {
+            d.pinned = false;
+        }
         self.focus = Some(i);
         self.up = self.neighbours(i, Direction::Up);
         self.down = self.neighbours(i, Direction::Down);
@@ -826,6 +832,11 @@ impl App {
     /// Rescan the project and keep the focus on the same item when it still exists.
     pub fn reload(&mut self) -> Result<()> {
         let keep = self.focused_id();
+        // A document's row stays selected (focusing the item again would reveal it).
+        let doc_row = (self.tree_doc().is_some())
+            .then(|| self.tree.selected().map(|r| r.key.clone()))
+            .flatten();
+        let pinned = self.doc.as_ref().is_some_and(|d| d.pinned);
         self.ws.refresh()?;
         self.focus = None;
         // Before the filter: the quick filter of changed items reads Impact.
@@ -877,6 +888,13 @@ impl App {
                     self.set_focus(0, false);
                 }
             }
+        }
+        if let Some(k) = doc_row {
+            self.tree.select_row(&k);
+        }
+        // A document kept open without items stays open: the focus did not move.
+        if pinned && let Some(d) = &mut self.doc {
+            d.pinned = true;
         }
         Ok(())
     }
@@ -1205,7 +1223,15 @@ impl App {
                 return Action::Mouse(self.mouse);
             }
             KeyCode::Char('1') => return self.set_perspective(Perspective::Browse),
-            KeyCode::Char('2') => return self.set_perspective(Perspective::Document),
+            KeyCode::Char('2') => {
+                // On a file row of the tree: that document.
+                let doc = self.tree_doc();
+                let a = self.set_perspective(Perspective::Document);
+                if let Some((k, path)) = doc {
+                    self.show_document(k, &path);
+                }
+                return a;
+            }
             KeyCode::Char('3') => return self.set_perspective(Perspective::Check),
             KeyCode::Char('4') => {
                 if self.perspective != Perspective::Review {
@@ -3106,8 +3132,9 @@ impl App {
         };
         let file = self.ws.item_ref(f).file.clone();
         // An item the open document shows (also through a list) keeps it open.
+        // So does a document without items opened while the focus is elsewhere.
         let same = self.doc.as_ref().is_some_and(|d| {
-            (d.project == f.project && d.doc.file == file) || d.items().contains(&f)
+            (d.project == f.project && d.doc.file == file) || d.items().contains(&f) || d.pinned
         });
         if !same {
             self.open_doc(f.project, &file);
@@ -3145,6 +3172,35 @@ impl App {
                 self.status = format!("{e:#}");
                 false
             }
+        }
+    }
+
+    /// Open the document at `path` of project `k` in Document, with its first item
+    /// focused; one without items keeps the focus where it is (and stays open).
+    pub fn show_document(&mut self, project: usize, path: &str) {
+        let snap = self.ws.snapshot();
+        let first = snap
+            .world()
+            .member(project)
+            .and_then(|m| m.project.items.iter().position(|it| it.file == path));
+        // Opened first: the item may be one the open document lists too.
+        if !self.open_doc(project, path) {
+            return;
+        }
+        match first {
+            Some(item) => self.focus_only(ItemRef { project, item }, true),
+            // A document of references only: the first item it lists.
+            None => match self.doc_stops().first().copied() {
+                Some(r) => self.focus_only(r, true),
+                // Nothing in it: the focus stays, and so does this document.
+                None => {
+                    let f = self.focus;
+                    if let Some(d) = &mut self.doc {
+                        d.shown = f;
+                        d.pinned = true;
+                    }
+                }
+            },
         }
     }
 
@@ -3295,27 +3351,9 @@ impl App {
             OutlineRow::File {
                 path, open: false, ..
             } if open => {
-                // The file's first item, in the open document's project, so that the Item
-                // pane has one.
+                // In the open document's project, its first item focused.
                 let project = self.doc.as_ref().map_or(0, |d| d.project);
-                let snap = self.ws.snapshot();
-                let first = snap
-                    .world()
-                    .member(project)
-                    .and_then(|m| m.project.items.iter().position(|it| it.file == path));
-                // Opened first: the item may be one the open document lists too.
-                if !self.open_doc(project, &path) {
-                    return;
-                }
-                match first {
-                    Some(item) => self.focus_only(ItemRef { project, item }, true),
-                    // A document of references only: the first item it lists.
-                    None => {
-                        if let Some(r) = self.doc_stops().first().copied() {
-                            self.focus_only(r, true);
-                        }
-                    }
-                }
+                self.show_document(project, &path);
             }
             OutlineRow::File { .. } => {}
         }
@@ -3554,6 +3592,9 @@ impl App {
 
     /// The actions menu for the focused item.
     fn open_actions(&mut self) {
+        if let Some((k, path)) = self.tree_doc() {
+            return self.open_doc_actions(k, &path);
+        }
         let Some(f) = self.focus else {
             self.status = "no item in focus: press c to create one".into();
             return;
@@ -3709,6 +3750,43 @@ impl App {
         self.mode = Mode::Actions(ActionsMenu {
             title: format!("Actions for {name}"),
             items,
+            selected: 0,
+        });
+    }
+
+    /// The actions for the document of a file row: setting its fields.
+    fn open_doc_actions(&mut self, k: usize, path: &str) {
+        // The document's own project's model.
+        let snap = self.ws.snapshot();
+        let fields: Vec<String> = (snap.world().member(k))
+            .map(|m| {
+                (m.project.model.documents.fields.iter())
+                    .map(|f| f.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let field_list = match fields.len() {
+            0 => String::new(),
+            1..=3 => format!(" ({})", fields.join(", ")),
+            _ => format!(" ({}, …)", fields[..3].join(", ")),
+        };
+        let blocked = if self.ws.access() == tyr_core::api::Access::ReadOnly {
+            Some(READ_ONLY.to_string())
+        } else if k != 0 {
+            Some("belongs to another project: change it there".to_string())
+        } else if fields.is_empty() {
+            Some("the model gives documents no fields (documents: fields:)".to_string())
+        } else {
+            None
+        };
+        self.mode = Mode::Actions(ActionsMenu {
+            title: format!("Actions for {path}"),
+            items: vec![MenuItem {
+                on: None,
+                key: 's',
+                label: format!("set a field{field_list}"),
+                blocked,
+            }],
             selected: 0,
         });
     }
@@ -5004,12 +5082,21 @@ impl App {
             self.status = READ_ONLY.into();
             return;
         }
-        // An item of another project is not changed from here.
-        if self.focus.is_some_and(|r| !r.is_local()) {
-            self.own_focus();
-            return;
-        }
-        let origin = self.focused_id().unwrap_or_default();
+        // A document's fields are set from its file row.
+        let doc = self.tree_doc().filter(|_| kind == WizardKind::SetField);
+        let origin = match doc {
+            Some((0, path)) => path,
+            Some(_) => {
+                self.status = "belongs to another project: change it there".into();
+                return;
+            }
+            // An item of another project is not changed from here.
+            None if self.focus.is_some_and(|r| !r.is_local()) => {
+                self.own_focus();
+                return;
+            }
+            None => self.focused_id().unwrap_or_default(),
+        };
         if origin.is_empty() && !matches!(kind, WizardKind::Child) {
             self.status = "no item in focus".into();
             return;
@@ -5025,6 +5112,18 @@ impl App {
             }),
         };
         self.advance(w);
+    }
+
+    /// The document of the tree's selected file row (its project and path), while the
+    /// tree has the keys: the item pane then shows it, and the actions are its.
+    pub fn tree_doc(&self) -> Option<(usize, String)> {
+        // Only in Browse: elsewhere the left pane is not the tree of files.
+        if self.perspective != Perspective::Browse || self.pane != Pane::Tree || !self.tree.visible
+        {
+            return None;
+        }
+        let (k, path) = self.tree.selected()?.document()?;
+        Some((k, path.to_string()))
     }
 
     fn origin(&self, w: &Wizard) -> Option<usize> {
@@ -5212,17 +5311,28 @@ impl App {
                 })
             }
             WizardKind::SetField => {
-                let o = self
-                    .origin(w)
-                    .ok_or_else(|| anyhow::anyhow!("item not found"))?;
-                let it = &items[o];
-                let name = item_key(self.ws.project(), it).unwrap_or(it.short_id().to_string());
-                let def = model
-                    .item_type(&it.item_type)
-                    .ok_or_else(|| anyhow::anyhow!("unknown type {}", it.item_type))?;
+                // An item's fields, or a document's (the origin is then its path).
+                let (name, def, raw) = match self.origin(w) {
+                    Some(o) => {
+                        let it = &items[o];
+                        let def = model
+                            .item_type(&it.item_type)
+                            .ok_or_else(|| anyhow::anyhow!("unknown type {}", it.item_type))?;
+                        let name =
+                            item_key(self.ws.project(), it).unwrap_or(it.short_id().to_string());
+                        (name, def, &it.raw_fields)
+                    }
+                    None => {
+                        let d = self
+                            .ws
+                            .project()
+                            .doc(&w.origin)
+                            .ok_or_else(|| anyhow::anyhow!("item not found"))?;
+                        (d.key.clone(), &model.documents, &d.raw_fields)
+                    }
+                };
                 let current = |f: &str| {
-                    it.raw_fields
-                        .iter()
+                    raw.iter()
                         .find(|r| r.name == f)
                         .map(|r| r.value.trim().to_string())
                 };

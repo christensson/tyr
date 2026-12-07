@@ -75,10 +75,15 @@ pub fn write(
 /// The model's fields of an item type: name, type, allowed values, several values.
 pub fn type_fields(ty: &str) -> Vec<(String, String, Vec<String>, bool)> {
     store().model.with_untracked(|m| {
-        m["items"]
-            .as_array()
-            .and_then(|a| a.iter().find(|t| t["name"] == ty))
-            .and_then(|t| t["fields"].as_array())
+        // A document's fields are declared under `documents:`.
+        let def = if ty == DOC_TYPE {
+            Some(&m["documents"])
+        } else {
+            m["items"]
+                .as_array()
+                .and_then(|a| a.iter().find(|t| t["name"] == ty))
+        };
+        def.and_then(|t| t["fields"].as_array())
             .map(|f| {
                 f.iter()
                     .map(|f| {
@@ -173,11 +178,17 @@ pub fn field_view(v: &Value) -> AnyView {
 }
 
 /// The inspector's fields, with an editor: a widget per field from the model.
+/// The built-in type of documents.
+pub const DOC_TYPE: &str = "tyr-doc";
+
+/// The fields of an item, or of a document (`type` [`DOC_TYPE`], `id` its path: no title
+/// to set, it is the file's).
 pub fn fields_editor(v: &Value) -> AnyView {
     let item = v["id"].as_str().unwrap_or("").to_string();
     let hash = v["hash"].as_str().unwrap_or("").to_string();
     let ty = v["type"].as_str().unwrap_or("").to_string();
     let title = v["title"].as_str().unwrap_or("").to_string();
+    let is_doc = ty == DOC_TYPE;
     let current = v["fields"].as_object().cloned().unwrap_or_default();
     let editing = RwSignal::new(false);
     let busy = RwSignal::new(false);
@@ -210,7 +221,11 @@ pub fn fields_editor(v: &Value) -> AnyView {
             editing.set(false);
             return;
         }
-        let mut args = json!({"item": item, "expected": hash});
+        let mut args = if is_doc {
+            json!({"item": item})
+        } else {
+            json!({"item": item, "expected": hash})
+        };
         if !pairs.is_empty() {
             args["fields"] = json!(pairs);
         }
@@ -230,13 +245,13 @@ pub fn fields_editor(v: &Value) -> AnyView {
         <section>
             <h3>"Fields"
                 {move || (writable() && !editing.get()).then(|| view! {
-                    <button class="sm ghost head-action" on:click=move |_| editing.set(true) title="Set a field or the title (tyr set)">{icon(Icon::Pencil)}"Edit"</button>
+                    <button class="sm ghost head-action" on:click=move |_| editing.set(true) title=if is_doc { "Set a field of the document (tyr set FILE)" } else { "Set a field or the title (tyr set)" }>{icon(Icon::Pencil)}"Edit"</button>
                 })}
             </h3>
             {move || if editing.get() {
                 view! {
                     <form class="edit-form" on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }>
-                        <label>"title"<input type="text" prop:value=move || title_sig.get() on:input=move |ev| title_sig.set(event_target_value(&ev))/></label>
+                        {(!is_doc).then(|| view! { <label>"title"<input type="text" prop:value=move || title_sig.get() on:input=move |ev| title_sig.set(event_target_value(&ev))/></label> })}
                         {values.iter().filter(|(n, ..)| n != "key").map(|(n, t, vals, sig)| {
                             let sig = *sig;
                             let widget = if !vals.is_empty() {

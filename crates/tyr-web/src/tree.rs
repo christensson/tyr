@@ -34,6 +34,8 @@ pub enum NavKind {
     File {
         file: String,
         open: bool,
+        /// It holds no item shown: nothing to fold.
+        empty: bool,
     },
     /// The rows of `group` left out after "Fold all".
     More {
@@ -132,10 +134,7 @@ impl Folds {
 /// The groups of a layout: the files, or the items with items below them.
 pub fn groups(idx: &Index, files: bool) -> Vec<String> {
     if files {
-        let mut f: Vec<String> = idx.rows.iter().map(|r| r.file.clone()).collect();
-        f.sort();
-        f.dedup();
-        return f;
+        return idx.files();
     }
     let ch = idx.children();
     (idx.rows.iter().zip(&ch))
@@ -254,6 +253,14 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
                 _ => by_file.push((&r.file, vec![i])),
             }
         }
+        // Every document, also one without items, unless a filter is on.
+        if !shown.filtering {
+            for d in &idx.docs {
+                if let Err(at) = by_file.binary_search_by(|(f, _)| (*f).cmp(d.as_str())) {
+                    by_file.insert(at, (d, Vec::new()));
+                }
+            }
+        }
         let (by_file, hidden) = trimmed(folds, TOP, by_file, |(f, _)| f.to_string());
         for (file, items) in by_file {
             let open = folds.is_open(file, shown.filtering);
@@ -263,6 +270,7 @@ pub fn nav_rows(idx: &Index, shown: &Shown, folds: &Folds) -> Vec<NavRow> {
                 kind: NavKind::File {
                     file: file.to_string(),
                     open,
+                    empty: items.is_empty(),
                 },
                 dim: false,
             });
@@ -531,5 +539,34 @@ mod tests {
                 "STK-1", "  SYS-1", "    SW-1", "    SW-2", "  SYS-2", "STK-2"
             ]
         );
+    }
+
+    /// <tyr-item id="dd16ff29-304a-4d15-a2fe-ea67bed0a9f7" type="unittest">
+    /// The tree by files lists a document without items, with nothing to fold, and so
+    /// does the list of groups; a filter leaves it out.
+    /// <tyr-link type="verifies" target="e72c5cf6-4170-4602-a52a-011b97346c04"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn tree_lists_documents_without_items() {
+        let mut idx = index();
+        idx.docs = vec!["a.md".into(), "b.md".into(), "c.md".into()];
+        let f = Folds::default();
+        assert_eq!(rows(&idx, true, None, &f), ["a.md", "b.md", "c.md"]);
+        assert_eq!(groups(&idx, true), ["a.md", "b.md", "c.md"]);
+        let all = |_: &Row| true;
+        let shown = Shown {
+            files: true,
+            filtering: false,
+            matches: &all,
+            visible: &all,
+        };
+        let empty: Vec<bool> = (nav_rows(&idx, &shown, &f).iter())
+            .filter_map(|r| match r.kind {
+                NavKind::File { empty, .. } => Some(empty),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(empty, [false, false, true]);
+        assert_eq!(rows(&idx, true, Some("SW-1"), &f), ["b.md", "  SW-1"]);
     }
 }

@@ -551,7 +551,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             // The item to start on: the one named, else the first of the documents (one an
             // item-less document lists, in that document).
             let (item, file) = match containing.as_slice() {
-                [one] => (one.clone(), None),
+                [one] => (Some(one.clone()), None),
                 [] => {
                     let laid = match &path {
                         Some(p) => laid_in(&ws, p)?,
@@ -559,20 +559,29 @@ fn run(cli: Cli) -> Result<ExitCode> {
                             .map(|i| ItemRef::local(i).into())
                             .collect(),
                     };
-                    let Some(first) = laid.first() else {
-                        bail!(
+                    // A document without items opens too, when it has a `<tyr-doc>`.
+                    let bare = path.as_deref().and_then(|p| {
+                        let (_, rel) = tyr_core::api::document::rel_file(&ws, p).ok()?;
+                        let d = ws.project().doc(&rel)?;
+                        d.tag.is_some().then(|| d.key.clone())
+                    });
+                    match (laid.first(), bare) {
+                        (Some(first), _) => {
+                            let file = first.list.map(|k| ws.project().lists[k].file.clone());
+                            (Some(ws.item_ref(first.item).id.clone()), file)
+                        }
+                        (None, Some(key)) => (None, Some(key)),
+                        (None, None) => bail!(
                             "no items in '{}': no document to open",
                             path.as_deref().unwrap_or(".")
-                        );
-                    };
-                    let file = first.list.map(|k| ws.project().lists[k].file.clone());
-                    (ws.item_ref(first.item).id.clone(), file)
+                        ),
+                    }
                 }
                 _ => bail!("--tui opens one document; give --containing once"),
             };
             start_tui_in(
                 ws,
-                Some(&item),
+                item.as_deref(),
                 None,
                 &[],
                 crate::tui::Start::Document { file },
@@ -922,10 +931,14 @@ fn show_by_layout(
                 let line = crate::render::doc_about(d);
                 if !line.is_empty() {
                     text.push_str(&s.dim(&line));
-                    text.push_str("\n\n");
+                    text.push_str(if laid.is_empty() { "\n" } else { "\n\n" });
                 }
             }
-            text.push_str(&crate::render::layout_text(&laid, &s, mode, width));
+            if laid.is_empty() {
+                text.push_str(&s.dim("no items\n"));
+            } else {
+                text.push_str(&crate::render::layout_text(&laid, &s, mode, width));
+            }
             out(&text)?;
         }
     }
@@ -1281,12 +1294,13 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     bail!("--tree shows the documents of a directory; '{p}' is a file");
                 }
                 let refs = laid_in(ws, p)?;
-                if refs.is_empty() {
-                    bail!("no items in '{p}'");
-                }
                 let doc = tyr_core::api::document::rel_file(ws, p)
                     .ok()
                     .and_then(|(_, rel)| ws.project().doc(&rel).cloned());
+                // A document without items still has its own id, layout and fields.
+                if refs.is_empty() && doc.as_ref().is_none_or(|d| d.tag.is_none()) {
+                    bail!("no items in '{p}'");
+                }
                 show_by_layout(ws, &refs, f, show_mode(plain, rendered)?, doc.as_ref())?;
                 if matches!(f, Format::Text) {
                     // The layout view leaves out headings and prose: say where they are.

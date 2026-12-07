@@ -96,6 +96,10 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
 - Document: the margin is a column every item shares (subgrid), as wide as the widest key or
   status, at most 240 px or 30 % of the document; longer ones are cut with their full
   text in a tooltip. An item's Edit sits in the margin; the prose's at its text's top right.
+  The document's own id, `tyr-layout` and fields sit in a strip below the bar
+  (`.doc-about`), the fields with an Edit as the inspector's (no title: the file's); the
+  tree by files and the list of documents take the documents from `doc` (`Index::docs`),
+  so a document without items shows too, its row without a twisty.
 - Review: the list on the left; on the right two cards one above the other, as in the TUI:
   the item being reviewed (as Browse shows it) and the changed target (its word diff, the
   version reviewed, **Mark reviewed (R)** in its header). A separator between the cards
