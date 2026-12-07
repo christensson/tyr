@@ -2253,7 +2253,7 @@ mod tests {
         let s = screen(&app, 120, 40);
         assert!(s.contains("status of SW-BRK-1: approved → ?"), "{s}");
         answer(&mut app, "review");
-        assert_eq!(app.status, "status: approved → review");
+        assert_eq!(app.status, "SW-BRK-1 status: approved → review");
         assert!(
             std::fs::read_to_string(&sw)
                 .unwrap()
@@ -2264,12 +2264,12 @@ mod tests {
         app.handle_key(key(KeyCode::Char('s')));
         answer(&mut app, "latency");
         answer(&mut app, "12");
-        assert_eq!(app.status, "latency_ms: 10 → 12");
+        assert_eq!(app.status, "SW-BRK-1 latency_ms: 10 → 12");
         app.handle_key(key(KeyCode::Char(' ')));
         app.handle_key(key(KeyCode::Char('s')));
         answer(&mut app, "latency");
         answer(&mut app, "");
-        assert_eq!(app.status, "latency_ms: 12 → (removed)");
+        assert_eq!(app.status, "SW-BRK-1 latency_ms: 12 → (removed)");
         // A value the model refuses is reported, and nothing is written.
         let before = std::fs::read_to_string(&sw).unwrap();
         app.handle_key(key(KeyCode::Char(' ')));
@@ -3723,7 +3723,7 @@ mod tests {
         app.set_perspective(Perspective::Browse);
         app.focus_key_for_test("CUS-BRK-3");
         assert_eq!(app.handle_key(key(KeyCode::Char('u'))), Action::None);
-        assert_eq!(app.status, "this item has no links or references");
+        assert_eq!(app.status, "this item has no web links or references");
     }
 
     /// <tyr-item id="8051e321-13df-4a4b-9fd6-263b8270a349" type="unittest">
@@ -4131,7 +4131,11 @@ mod tests {
         app.handle_key(key(KeyCode::Enter)); // key
         typed(&mut app, "B");
         app.handle_key(key(KeyCode::Enter)); // asil (picker)
-        assert!(app.status.starts_with("created"), "{}", app.status);
+        assert!(
+            app.status.starts_with("created SW-BRK-3 in "),
+            "{}",
+            app.status
+        );
         assert_eq!(focused_key(&app), "SW-BRK-3");
 
         // A sibling of it gets the next key after its own prefix.
@@ -4524,7 +4528,10 @@ mod tests {
         assert!(s.contains("Set a field of requirements/notes.md"), "{s}");
         answer(&mut app, "status");
         answer(&mut app, "draft");
-        assert_eq!(app.status, "status: (not set) → draft");
+        assert_eq!(
+            app.status,
+            "requirements/notes.md status: (not set) → draft"
+        );
         let t = std::fs::read_to_string(&notes).unwrap();
         assert!(
             t.contains(r#"<tyr-doc owner="ana" status="draft"/>"#),
@@ -5511,7 +5518,7 @@ mod tests {
             "{s}"
         );
         app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.status, "market: uk → eu, us");
+        assert_eq!(app.status, "R-1 market: uk → eu, us");
         assert!(
             std::fs::read_to_string(&file)
                 .unwrap()
@@ -5538,7 +5545,7 @@ mod tests {
             "{s}"
         );
         answer(&mut app, "b, c");
-        assert_eq!(app.status, "tags: b, a → b, c");
+        assert_eq!(app.status, "R-1 tags: b, a → b, c");
     }
 
     /// <tyr-item id="39ec169b-aed5-4f01-8e9c-a08185b64f96" type="unittest">

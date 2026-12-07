@@ -3021,7 +3021,7 @@ impl App {
         let refs = self.references();
         match (links.as_slice(), refs.as_slice()) {
             ([], []) => {
-                self.status = "this item has no links or references".into();
+                self.status = "this item has no web links or references".into();
                 Action::None
             }
             ([(_, l)], []) => Action::Open(l.url.clone()),
@@ -3840,9 +3840,9 @@ impl App {
             MenuItem {
                 on: None,
                 key: 'u',
-                label: "open a link or go to a reference".into(),
+                label: "open a web link or go to a reference".into(),
                 blocked: (self.links().is_empty() && self.references().is_empty())
-                    .then(|| "it has no links or references".to_string()),
+                    .then(|| "it has no web links or references".to_string()),
             },
             MenuItem {
                 on: None,
@@ -5811,7 +5811,8 @@ impl App {
                 return Ok(match r.changed.first() {
                     None => format!("{} unchanged", a[0]),
                     Some(c) => format!(
-                        "{}: {} → {}",
+                        "{} {}: {} → {}",
+                        r.item.key.as_deref().unwrap_or(&r.item.short_id),
                         c.name,
                         c.old.as_deref().unwrap_or("(not set)"),
                         c.new.as_deref().unwrap_or("(removed)")
@@ -6075,7 +6076,9 @@ impl App {
                 self.focus_id(&r.id, true);
                 Ok(format!(
                     "created {} in {}:{}",
-                    tyr_core::scan::short_id(&r.id),
+                    r.key
+                        .clone()
+                        .unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string()),
                     r.file.unwrap_or_default(),
                     r.line.unwrap_or(0)
                 ))

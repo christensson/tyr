@@ -986,7 +986,7 @@ window manager takes for itself.
 | `/` | go to an item: fuzzy search over keys, titles and text, and documents by path (opened in Document); from the Log or Review the item found opens in Browse |
 | `Ctrl+F` | find in what is shown: the item's text (Browse) or the document (Document), its items, titles and the text between them, but not what `z i` hides; `Enter` or `↓` next match, `↑` previous, `Esc` closes |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
-| `e` / `u` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) / open a link of the focused item in your browser, or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
+| `e` / `u` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) / open a web link of the focused item in your browser, or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
 | `y` / `Y` | copy the focused item's key / its id |
 | `t` / `s` / `v` | show or hide the left pane / the layout: split horizontal or vertical, in Document the item beside or below, in a diff side by side or inline / text rendered or plain |
 | `f` `F` | filter the tree (quick filters or a query) / remove the filter |

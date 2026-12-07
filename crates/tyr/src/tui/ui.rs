@@ -2785,7 +2785,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  v             show the text rendered (Markdown) or plain\n",
             "  y Y           copy the focused item's key / its id\n",
             "  e             open the item in your editor at its line (tyr config)\n",
-            "  u             open a link of the focused item in your browser, or go to a\n",
+            "  u             open a web link of the focused item in your browser, or go to a\n",
             "                reference: an item it refers to, one that refers to it, the\n",
             "                document a reference stands in, a list whose query finds it;\n",
             "                in Document, also where a listed item is held (several: pick\n",
