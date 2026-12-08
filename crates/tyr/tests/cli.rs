@@ -134,6 +134,73 @@ fn check_info_and_coverage_on_example() {
     );
 }
 
+/// <tyr-item id="7567d75e-1a5e-4afc-822e-6f7294a68e22" type="integrationtest">
+/// From the directory of a `tyr-index.yaml`, or one under it, tyr opens the project it
+/// names as `-C` that directory does: `check` and `list` answer the same, with paths
+/// relative to the project root, and a path argument is found relative to the project
+/// or to where tyr started; without an index the error names the projects below.
+/// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
+/// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"></tyr-link>
+/// </tyr-item>
+#[test]
+fn index_opens_the_project_below() {
+    let d = example();
+    let top = d.top();
+    let r = tyr(top, &["check"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains(
+            "Projects lie below, in brake, brake-customer-reqs: open one with `tyr -C brake \
+             check`, or write tyr-index.yaml to open one from here with `tyr init --index \
+             brake`"
+        ),
+        "{}",
+        r.stderr
+    );
+    std::fs::write(top.join("tyr-index.yaml"), "projects:\n  - brake\n").unwrap();
+    std::fs::create_dir_all(top.join("docs/notes")).unwrap();
+    let here = tyr(d.path(), &["check"]);
+    for dir in [top.to_path_buf(), top.join("docs/notes")] {
+        let r = tyr(&dir, &["check"]);
+        assert_eq!(
+            (r.code, &r.stdout),
+            (here.code, &here.stdout),
+            "{}",
+            r.stderr
+        );
+    }
+    let r = tyr(top, &["-C", "brake", "check"]);
+    assert_eq!(r.stdout, here.stdout);
+    let keys = |r: Run| -> Vec<String> {
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let j = r.json();
+        let items = j["items"].as_array().unwrap();
+        items
+            .iter()
+            .map(|i| i["key"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let system = keys(tyr(
+        d.path(),
+        &["list", "requirements/system", "--format", "json"],
+    ));
+    assert!(!system.is_empty());
+    for path in ["requirements/system", "brake/requirements/system"] {
+        assert_eq!(keys(tyr(top, &["list", path, "--format", "json"])), system);
+    }
+    let r = tyr(top, &["list", "requirements/system", "--format", "json"]);
+    assert_eq!(r.json()["items"][0]["file"], "requirements/system/brake.md");
+    // An index beside a model is refused.
+    std::fs::write(top.join("tyr-model.yaml"), "items:\n  - name: x\n").unwrap();
+    let r = tyr(top, &["check"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("both tyr-model.yaml and tyr-index.yaml"),
+        "{}",
+        r.stderr
+    );
+}
+
 /// <tyr-item id="aedea2bb-12d3-4311-802f-82ca1ea00ca9" type="integrationtest">
 /// The model is found from a subdirectory and items resolve by key.
 /// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"></tyr-link>

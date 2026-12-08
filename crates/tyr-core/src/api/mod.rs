@@ -256,6 +256,10 @@ pub struct Workspace {
     /// The directory the program was started in, when `cwd` is another (`-C DIR`): a
     /// relative path not found under `cwd` is looked up there.
     shell: Option<PathBuf>,
+    /// The directory the project was opened from, when a `tyr-index.yaml` there (or
+    /// above) named the project: `cwd` is the project root then, and a relative path not
+    /// found there is looked up here next, as with `-C` (ADR 0029).
+    opened: Option<PathBuf>,
     access: Access,
     locations: Locations,
     snapshot: Arc<Snapshot>,
@@ -277,20 +281,28 @@ pub struct Home {
 }
 
 impl Workspace {
-    /// Find the project containing `start` (walking up to its model file) and scan it.
-    /// Relative paths in arguments are resolved against `start`.
+    /// Find the project containing `start` (walking up to its model file, or to a
+    /// `tyr-index.yaml` naming one) and scan it. Relative paths in arguments are resolved
+    /// against `start`; for a project an index named, against its root, then `start`.
     pub fn open(start: &Path, access: Access) -> Result<Workspace> {
         Workspace::open_with(start, access, Locations::default())
     }
 
     /// Like [`Workspace::open`], finding external projects through `locations`.
     pub fn open_with(start: &Path, access: Access, locations: Locations) -> Result<Workspace> {
+        let snapshot = Snapshot::load_with(start, &locations)?;
+        let model = &snapshot.project.model;
+        let (cwd, opened) = match model.index {
+            Some(_) => (model.root.clone(), Some(start.to_path_buf())),
+            None => (start.to_path_buf(), None),
+        };
         Ok(Workspace {
             start: start.to_path_buf(),
-            cwd: start.to_path_buf(),
+            cwd,
             shell: None,
+            opened,
             access,
-            snapshot: Arc::new(Snapshot::load_with(start, &locations)?),
+            snapshot: Arc::new(snapshot),
             locations,
             home_vcs: None,
             home_dir: None,
@@ -330,6 +342,7 @@ impl Workspace {
     pub fn at_root(mut self) -> Workspace {
         self.cwd = self.project().model.root.clone();
         self.shell = None;
+        self.opened = None;
         self
     }
 
@@ -342,9 +355,16 @@ impl Workspace {
 
     /// The directories relative paths in arguments are looked up in, in order.
     pub fn bases(&self) -> Vec<&Path> {
-        std::iter::once(self.cwd.as_path())
-            .chain(self.shell.as_deref())
-            .collect()
+        let mut out: Vec<&Path> = vec![self.cwd.as_path()];
+        for b in [self.opened.as_deref(), self.shell.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            if !out.contains(&b) {
+                out.push(b);
+            }
+        }
+        out
     }
 
     /// Where the path argument `raw` is: under the first base where it exists, else under
@@ -558,6 +578,7 @@ impl Workspace {
             start: self.start.clone(),
             cwd: self.cwd.clone(),
             shell: self.shell.clone(),
+            opened: self.opened.clone(),
             access: self.access,
             locations: self.locations.clone(),
             snapshot: Arc::new(snapshot),

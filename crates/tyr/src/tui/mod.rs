@@ -2914,6 +2914,25 @@ mod tests {
         (d, app)
     }
 
+    /// <tyr-item id="398fc58a-12c0-4a66-9a9d-f259017df558" type="unittest">
+    /// Started in the directory of a `tyr-index.yaml`, the terminal UI opens the project
+    /// it names, on the item asked for, and reads it again from there.
+    /// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn starts_in_the_project_an_index_names() {
+        let (d, _) = example();
+        let top = d.path().parent().unwrap();
+        std::fs::write(top.join("tyr-index.yaml"), "projects: [brake]\n").unwrap();
+        let ws = Workspace::open(top, tyr_core::api::Access::ReadWrite).unwrap();
+        assert_eq!(ws.project().model.root, d.path());
+        let mut app = App::new(ws, Some("SYS-BRK-1")).unwrap();
+        assert!(screen(&app, 160, 40).contains("SYS-BRK-1"));
+        app.ws.refresh().unwrap();
+        app.load();
+        assert!(screen(&app, 160, 40).contains("SYS-BRK-1"));
+    }
+
     /// <tyr-item id="78e1fddd-bc87-4a28-a952-b9060f4517f7" type="unittest">
     /// With suspect links, opening Check says in the status line what `tyr check` adds:
     /// the command that lists the items further down.

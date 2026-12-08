@@ -301,6 +301,30 @@ fn readonly_server() {
     assert_eq!(r["structuredContent"]["items"][0]["name"], "sys_req");
 }
 
+/// <tyr-item id="012ba721-ed49-45b3-9eea-e3cdf4fc61cf" type="integrationtest">
+/// An MCP server started in the directory of a `tyr-index.yaml` serves the project it
+/// names: its tools read and write that project with paths relative to its root.
+/// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn serves_the_project_an_index_names() {
+    let d = example();
+    std::fs::write(d.top().join("tyr-index.yaml"), "projects: [brake]\n").unwrap();
+    let mut c = Client::start(d.top(), false);
+    let r = c.call("tyr_list", json!({"type": ["sys_req"]}));
+    assert_eq!(
+        r["structuredContent"]["items"][0]["key"], "SYS-BRK-1",
+        "{r}"
+    );
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "note", "file": "notes/new.md", "title": "New"}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(d.path().join("notes/new.md").is_file());
+    assert!(!d.top().join("notes").exists());
+}
+
 /// <tyr-item id="c7baaa0c-b694-4b34-aa31-df770a5f865c" type="integrationtest">
 /// In a directory without a model the read-write MCP server starts, says so in its
 /// instructions, answers other tools with a message naming `init`, describes the model file

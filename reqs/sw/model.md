@@ -6,11 +6,12 @@
 
 ### Model discovery
 
-tyr shall find the model by walking up from the current directory (or from `-C DIR`) to the first `tyr-model.yaml` or `.tyr-model.yaml`, treat its directory as the project root, and report an error when none or both are found.
+tyr shall find the model by walking up from the current directory (or from `-C DIR`) to the first directory holding a `tyr-model.yaml` or `.tyr-model.yaml`, or a `tyr-index.yaml` naming the project to open, treat the model's directory as the project root, and report an error when none or both are found.
 
 ```xml tyr
 <tyr-field name="key">SW-MODEL-1</tyr-field>
 <tyr-link type="refines" target="8d410291-9ddc-4162-81ee-253e15455d05"/>
+<tyr-link type="refines" target="bc10976c-f952-454c-8207-4740ee699972"/>
 </tyr-item>
 ```
 
@@ -228,5 +229,19 @@ The model shall offer the field types `text` (plain text of several lines) and `
 ```xml tyr
 <tyr-field name="key">SW-MODEL-16</tyr-field>
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a" type="sw-req" status="implemented">
+```
+
+### Project index
+
+A `tyr-index.yaml` shall name, under `projects:`, one directory below its own that holds a model; tyr shall open that project when started in the index's directory or in one under it with no nearer model file, exactly as with `-C` that directory: relative path arguments are looked up under the project root, then where tyr was started, and output paths, the write lock and the UIs' registration follow the project root. An entry that is absolute, holds `..` or leads out through a symbolic link, a missing model there, an index naming no project or more than one, an unknown key, and an index beside a model file shall be errors that say what to change. Where no model is found, the error shall name up to three projects found at most three directories below (skipping what `.gitignore` excludes, hidden directories, `target` and `node_modules`) with the `tyr -C PATH` and `tyr init --index PATH` commands.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-17</tyr-field>
+<tyr-link type="refines" target="bc10976c-f952-454c-8207-4740ee699972"/>
 </tyr-item>
 ```

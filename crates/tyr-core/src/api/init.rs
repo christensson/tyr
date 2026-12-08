@@ -46,7 +46,8 @@ pub fn run(dir: &Path, args: &InitArgs) -> Result<InitResult> {
             existing[0].display()
         );
     }
-    let parent = dir.parent().and_then(|p| Model::find(p).ok());
+    // The project this directory belongs to by its place, not one an index names.
+    let parent = dir.parent().and_then(|p| Model::find_file(p).ok());
     let path = existing
         .into_iter()
         .next()

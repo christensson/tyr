@@ -689,6 +689,8 @@ pub struct Model {
     /// Directory holding the model file. Everything is relative to this.
     pub root: PathBuf,
     pub model_path: PathBuf,
+    /// The `tyr-index.yaml` through which the project was opened, if any (ADR 0029).
+    pub index: Option<PathBuf>,
     pub files: Vec<FileType>,
     pub items: Vec<ItemType>,
     pub links: Vec<LinkRule>,
@@ -786,6 +788,7 @@ impl LayoutChoice {
 
 mod changes;
 pub mod describe;
+pub mod index;
 mod raw;
 mod starter;
 mod validate;
@@ -850,39 +853,32 @@ impl Model {
         }
     }
 
-    /// Walk up from `start` until a model file is found.
+    /// Walk up from `start` to the model file of the project tyr opens there: the first
+    /// directory's model file, or the one its `tyr-index.yaml` names ([`index::locate`]).
     pub fn find(start: &Path) -> Result<PathBuf> {
-        let start = std::path::absolute(start)
-            .with_context(|| format!("cannot resolve {}", start.display()))?;
-        let mut dir = Some(start.as_path());
-        while let Some(d) = dir {
-            let found: Vec<PathBuf> = MODEL_NAMES
-                .iter()
-                .map(|n| d.join(n))
-                .filter(|p| p.is_file())
-                .collect();
-            match found.len() {
-                0 => dir = d.parent(),
-                1 => return Ok(found.into_iter().next().unwrap()),
-                _ => bail!(
-                    Model,
-                    "both {} and {} exist in {}; keep only one",
-                    MODEL_NAMES[0],
-                    MODEL_NAMES[1],
-                    d.display()
-                ),
-            }
-        }
-        bail!(
-            Model,
-            "no {} found in {} or any parent directory (`init` creates one)",
-            MODEL_NAMES[0],
-            start.display()
-        )
+        Ok(index::locate(start)?.model_file)
     }
 
+    /// Walk up from `start` to the first model file, not following an index: the project
+    /// a directory belongs to by its place.
+    pub fn find_file(start: &Path) -> Result<PathBuf> {
+        let mut dir = Some(start);
+        while let Some(d) = dir {
+            if let Some(m) = index::model_in(d)? {
+                return Ok(m);
+            }
+            dir = d.parent();
+        }
+        bail!(Model, "no {} above {}", MODEL_NAMES[0], start.display())
+    }
+
+    /// Load the project tyr opens from `start` ([`Model::find`]), remembering the index
+    /// that named it.
     pub fn discover(start: &Path) -> Result<Model> {
-        Model::load(&Model::find(start)?)
+        let found = index::locate(start)?;
+        let mut model = Model::load(&found.model_file)?;
+        model.index = found.via_index;
+        Ok(model)
     }
 
     pub fn load(model_path: &Path) -> Result<Model> {

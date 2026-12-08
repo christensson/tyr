@@ -535,3 +535,16 @@ As a requirements engineer, I need fields whose value the model computes from an
 <tyr-field name="key">STK-41</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="bc10976c-f952-454c-8207-4740ee699972" type="stakeholder-req" priority="should">
+```
+
+### Requirements in a sub-directory of the repository
+
+As a developer, I need to run tyr, its terminal and web UIs and its MCP server from the top of my repository while the requirements project lies in a sub-directory of it, so that I and my assistant need not change into that directory or name it with every command, and the repository cannot point tyr at files outside its own tree.
+
+```xml tyr
+<tyr-field name="key">STK-42</tyr-field>
+</tyr-item>
+```

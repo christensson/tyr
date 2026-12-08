@@ -1062,6 +1062,7 @@ impl Model {
             name: raw.name,
             root: root.to_path_buf(),
             model_path: model_path.to_path_buf(),
+            index: None,
             files,
             items,
             links,
