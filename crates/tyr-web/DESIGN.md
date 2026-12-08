@@ -97,7 +97,10 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
 - Document shows a `<tyr-table>` as its rows are now (`doc`'s `table`), in the text
   column behind a dashed bar (`.doc-table`): a heading per column, the key cell a link to
   its item, an obsolete row dimmed, a broken reference's row in the error colour; "No
-  item matches the table" when it has no rows, as in the TUI.
+  item matches the table" when it has no rows, as in the TUI. Under it, each row a
+  reference names (`named`) has **Unlist**, which takes that row out alone; **Remove
+  table…** asks a second click that names the written references going with it
+  (`written`, `refs::removal`).
 - Document: the margin is a column every item shares (subgrid), as wide as the widest of
   its left values (the key, by default), at most 240 px or 30 % of the document; longer
   ones are cut with their full text in a tooltip, which also names the item's type. An

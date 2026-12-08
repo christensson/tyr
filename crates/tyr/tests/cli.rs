@@ -1376,7 +1376,7 @@ fn wording_rules_are_shown() {
     let r = tyr(p, &["check", "--strict"]);
     assert!(
         r.stdout.contains(
-            "note: no wording rules for sys_req, sw_req, test, note: --strict checks only that \
+            "note: no wording rules for 'sys_req', 'sw_req', 'test', 'note': --strict checks only that \
              their items have titles (`tyr model --schema` describes required_words and the \
              rest)\n"
         ),
@@ -1441,7 +1441,7 @@ fn wording_rules_are_shown() {
         notes[0]
             .as_str()
             .unwrap()
-            .starts_with("no wording rules for sys_req, test, note:"),
+            .starts_with("no wording rules for 'sys_req', 'test', 'note':"),
         "{j}"
     );
     assert!(
@@ -6921,7 +6921,8 @@ fn writes_into_an_external_report_this_projects_links() {
     assert!(
         out.contains(
             "warning[link-to-obsolete]: in project 'tyr/brake-example', the 'satisfies' link \
-             from SYS-BRK-1 to CUS-BRK-1 is to an obsolete item"
+             from SYS-BRK-1 to CUS-BRK-1 is to an obsolete item (`tyr unlink SYS-BRK-1 \
+             satisfies tyr/brake-customer-reqs:CUS-BRK-1`, or link the item that replaced it)"
         ),
         "{out}"
     );
@@ -7724,7 +7725,7 @@ fn stale_queries_and_dangling_references_say_what_differs() {
     let r = tyr(p, &["check"]);
     assert!(
         r.stdout.contains(
-            "warning[stale-query]: <tyr-query>'s text is out of date: line 1 reads \
+            "warning[stale-query]: <tyr-query>'s text is out of date: its line 1 reads \
              \"- [SW-BRK-2: Brake light output](software/brake-sw.md#brake-light-output)\" \
              where the query gives \"- [SW-BRK-2: Brake light signal]\
              (software/brake-sw.md#brake-light-signal)\"; `tyr check --fix` rewrites it"
@@ -7748,7 +7749,7 @@ fn stale_queries_and_dangling_references_say_what_differs() {
     let r = tyr(p, &["check"]);
     assert!(
         r.stdout.contains(
-            "line 2 is missing: the query gives \"- [SYS-BRK-2: Brake light]\
+            "its line 2 is missing: the query gives \"- [SYS-BRK-2: Brake light]\
              (system/brake.md#brake-light)\""
         ),
         "{}",
@@ -7936,7 +7937,7 @@ fn queries_in_lists() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     let r = tyr(p, &["check"]);
     assert!(
-        r.stdout.contains("requirements/overview.md:27:1: warning[stale-query]: <tyr-query>'s text is out of date: line 1 is missing: the query gives \"- [SW-BRK-1: Pedal to actuator latency](software/brake-sw.md#pedal-to-actuator-latency)\"; `tyr check --fix` rewrites it"),
+        r.stdout.contains("requirements/overview.md:27:1: warning[stale-query]: <tyr-query>'s text is out of date: its line 1 is missing: the query gives \"- [SW-BRK-1: Pedal to actuator latency](software/brake-sw.md#pedal-to-actuator-latency)\"; `tyr check --fix` rewrites it"),
         "{}",
         r.stdout
     );
@@ -8593,6 +8594,7 @@ fn tables_in_documents() {
     assert_eq!(t["rows"][2]["item"]["item"], "SYS-BRK-2");
     // The row a reference names is marked: removing the table takes that reference along.
     assert_eq!(t["rows"][0]["named"], true);
+    assert_eq!(t["written"], 1);
     assert!(t["rows"][2].get("named").is_none());
     assert_eq!(
         t["rows"][2]["cells"],

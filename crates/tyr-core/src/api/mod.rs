@@ -929,8 +929,8 @@ pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)
                 if t.obsolete {
                     out.push(format!(
                         "warning[link-to-obsolete]: {here}, the '{}' link from {from} to {name} \
-                         is to an obsolete item (`tyr unlink {from} {} {name}`, or link the \
-                         item that replaced it)",
+                         is to an obsolete item (`tyr unlink {from} {} {pid}:{name}`, or link \
+                         the item that replaced it)",
                         l.link_type, l.link_type
                     ));
                 } else if crate::review::link_review(&own.project.model, l, t, &m.project.model)

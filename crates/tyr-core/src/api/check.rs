@@ -208,13 +208,13 @@ fn summarise(diagnostics: Vec<Diagnostic>) -> Vec<CodeCount> {
 /// it does not check, named so that a clean check is not read as text checked.
 fn unworded(ws: &Workspace, scope: &Scope) -> Option<String> {
     let p = ws.project();
-    let names: Vec<&str> = (p.model.items.iter())
+    let names: Vec<String> = (p.model.items.iter())
         .filter(|t| crate::model::describe::wording(t).is_none())
         .filter(|t| {
             (p.items.iter())
                 .any(|it| it.item_type == t.name && !it.obsolete && scope.contains(&it.file))
         })
-        .map(|t| t.name.as_str())
+        .map(|t| format!("'{}'", t.name))
         .collect();
     if names.is_empty() {
         return None;

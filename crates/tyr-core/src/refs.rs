@@ -1667,9 +1667,9 @@ fn query_difference(have: &[String], want: &[String]) -> String {
         .count();
     let n = start + 1;
     let first = match (h.first(), w.first()) {
-        (Some(h), Some(w)) => format!("line {n} reads \"{h}\" where the query gives \"{w}\""),
-        (None, Some(w)) => format!("line {n} is missing: the query gives \"{w}\""),
-        (Some(h), None) => format!("line {n} \"{h}\" is left over"),
+        (Some(h), Some(w)) => format!("its line {n} reads \"{h}\" where the query gives \"{w}\""),
+        (None, Some(w)) => format!("its line {n} is missing: the query gives \"{w}\""),
+        (Some(h), None) => format!("its line {n} \"{h}\" is left over"),
         (None, None) => return "its lines differ only in how they are written".into(),
     };
     match differ.saturating_sub(1) {
@@ -1993,24 +1993,24 @@ mod tests {
         let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
             query_difference(&l(&["- A", "- B"]), &l(&["- A", "- C"])),
-            "line 2 reads \"- B\" where the query gives \"- C\""
+            "its line 2 reads \"- B\" where the query gives \"- C\""
         );
         assert_eq!(
             query_difference(&l(&["- X", "- B", "- Y"]), &l(&["- A", "- B", "- C"])),
-            "line 1 reads \"- X\" where the query gives \"- A\" (and 1 more line)"
+            "its line 1 reads \"- X\" where the query gives \"- A\" (and 1 more line)"
         );
         assert_eq!(
             query_difference(&l(&["- A"]), &l(&["- A", "- B"])),
-            "line 2 is missing: the query gives \"- B\""
+            "its line 2 is missing: the query gives \"- B\""
         );
         assert_eq!(
             query_difference(&l(&["- A", "- B", "- C"]), &l(&["- A"])),
-            "line 2 \"- B\" is left over (and 1 more line)"
+            "its line 2 \"- B\" is left over (and 1 more line)"
         );
         // One item more at the top is one line missing, not every line changed.
         assert_eq!(
             query_difference(&l(&["- B", "- C"]), &l(&["- A", "- B", "- C"])),
-            "line 1 is missing: the query gives \"- A\""
+            "its line 1 is missing: the query gives \"- A\""
         );
     }
 

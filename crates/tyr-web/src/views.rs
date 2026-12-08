@@ -801,7 +801,7 @@ fn doc_body(
                             // A `<tyr-table>`: its rows as they are now, as the TUI shows them;
                             // a row a reference names can be taken out alone (Unlist).
                             let named = named_rows(t);
-                            let remove = editable.then(|| remove_block(file.clone(), line, "table", named.len()));
+                            let remove = editable.then(|| remove_block(file.clone(), line, "table", t["written"].as_u64().unwrap_or(0) as usize));
                             let unlist = (editable && named.iter().any(|(id, _)| !id.is_empty())).then(|| {
                                 let rows = named.iter().filter(|(id, _)| !id.is_empty()).map(|(id, name)| view! {
                                     <span class="named-row"><bdi>{name.clone()}</bdi>{remove_entry(file.clone(), line, id.clone(), name.clone())}</span>
@@ -2299,8 +2299,9 @@ mod tests {
     }
 
     /// <tyr-item id="0f31dc04-1c8b-448f-b05f-5c3bfe0971b3" type="unittest">
-    /// Removing a table or list says how many written references go with it, counted from
-    /// the rows a reference names; those rows can be taken out alone.
+    /// Removing a table or list says how many written references go with it (a table's
+    /// `written`, a list's entries a reference names); a table's rows a reference names can
+    /// be taken out alone.
     /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2319,7 +2320,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            capitalized(&tyr_core::refs::removal("table", named.len())),
+            capitalized(&tyr_core::refs::removal("table", 2)),
             "Remove the table and its 2 written references"
         );
         let parts = [

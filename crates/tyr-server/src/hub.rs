@@ -297,8 +297,12 @@ impl Hub {
         // what it changed, read from the files before and after it (`home_findings`; the
         // served project's snapshot still holds the external as it was).
         if write && !p.home {
-            let dir = self.home().dir.clone();
-            ws = ws.with_home(Some(tyr_core::api::Home { dir, vcs: None }));
+            let home = self.home();
+            let vcs = (home.workspace().ok()).and_then(|(h, _)| h.project().model.vcs);
+            ws = ws.with_home(Some(tyr_core::api::Home {
+                dir: home.dir.clone(),
+                vcs,
+            }));
         }
         let done = tokio::task::spawn_blocking(move || {
             // The files as they were before the write: a file the write did not change

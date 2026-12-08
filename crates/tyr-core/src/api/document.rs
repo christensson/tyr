@@ -741,6 +741,9 @@ pub struct DocTable {
     /// The column names, as `tyr list --select` takes them.
     pub columns: Vec<String>,
     pub rows: Vec<DocRow>,
+    /// The `<tyr-ref>` written in the table, which removing it takes along.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub written: usize,
 }
 
 /// A row of a table: the item (or, for a reference to none, its target as `text`) and the
@@ -998,7 +1001,11 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     item: None,
                     listed: true,
                     found: false,
-                    table: Some(DocTable { columns, rows }),
+                    table: Some(DocTable {
+                        columns,
+                        rows,
+                        written: crate::refs::written_in(project, li),
+                    }),
                     hash: None,
                 }
             }
