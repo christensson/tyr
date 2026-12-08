@@ -165,7 +165,7 @@ pub fn editor_html(
                 format!("<blockquote{attrs}><p>{}</p></blockquote>", h(&c[0]))
             }
             (Kind::List { .. }, Some(_)) => match rich::list_items(&b.src) {
-                Some(items) => list_html(&items, &attrs, &h),
+                Some(items) => list_html(&items, &format!("{attrs}{}", list_start(&b.src)), &h),
                 None => String::new(),
             },
             _ => format!(
@@ -179,6 +179,15 @@ pub fn editor_html(
         out.push_str("<p><br></p>");
     }
     (out, tail)
+}
+
+/// The `start` of a numbered list whose first number is not 1, as the viewer draws it
+/// (writing the list back keeps the number).
+fn list_start(src: &str) -> String {
+    match src.lines().next().and_then(crate::md::list_marker) {
+        Some((m, _)) if m.ordered() && m.start != 1 => format!(" start=\"{}\"", m.start),
+        _ => String::new(),
+    }
 }
 
 /// A list as nested `<ul>`/`<ol>`, a sublist inside the item above it; `attrs` on the

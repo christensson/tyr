@@ -94,19 +94,70 @@ fn is_rule(l: &str) -> bool {
             || t.chars().all(|c| c == '_'))
 }
 
-fn list_marker(l: &str) -> Option<(usize, bool, &str)> {
-    let indent = l.len() - ws(l).len();
+/// What a list item's marker is: a bullet (by its character) or a number (by the
+/// delimiter after it). A list goes on while its items have the same kind; another kind
+/// starts a new list, as CommonMark reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkerKind {
+    Bullet(char),
+    Ordered(char),
+}
+
+/// A list item's marker: its indent, kind, number (1 for a bullet) and width, the marker
+/// with the spaces after it, so that `indent + width` is the column of the item's content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Marker {
+    pub indent: usize,
+    pub kind: MarkerKind,
+    pub start: u32,
+    pub width: usize,
+}
+
+impl Marker {
+    pub fn ordered(&self) -> bool {
+        matches!(self.kind, MarkerKind::Ordered(_))
+    }
+
+    /// Whether the item, with `rest` its text, may end a paragraph it follows without a
+    /// blank line: not when empty, and a numbered one only when it starts at 1
+    /// (CommonMark), so that a number in running text stays text.
+    pub fn interrupts(&self, rest: &str) -> bool {
+        !rest.trim().is_empty() && (!self.ordered() || self.start == 1)
+    }
+}
+
+/// A list item's marker and the item's text after it: `- `, `* `, `+ `, or up to nine
+/// digits and `.` or `)`, then a space. The content starts after up to four spaces;
+/// with more, after one (the rest is indented code in CommonMark).
+pub fn list_marker(l: &str) -> Option<(Marker, &str)> {
     let t = ws(l);
-    for m in ["- ", "* ", "+ "] {
-        if let Some(rest) = t.strip_prefix(m) {
-            return Some((indent, false, rest));
+    let indent = l.len() - t.len();
+    let c = t.chars().next()?;
+    let (kind, start, len) = if matches!(c, '-' | '*' | '+') {
+        (MarkerKind::Bullet(c), 1, 1)
+    } else {
+        let d = t.chars().take_while(char::is_ascii_digit).count();
+        let delim = t[d..].chars().next()?;
+        if !(1..=9).contains(&d) || !matches!(delim, '.' | ')') {
+            return None;
         }
+        (MarkerKind::Ordered(delim), t[..d].parse().ok()?, d + 1)
+    };
+    let after = &t[len..];
+    if !after.starts_with(' ') {
+        return None;
     }
-    let d = t.chars().take_while(char::is_ascii_digit).count();
-    if d > 0 && d < 10 && (t[d..].starts_with(". ") || t[d..].starts_with(") ")) {
-        return Some((indent, true, &t[d + 2..]));
-    }
-    None
+    let spaces = after.len() - after.trim_start_matches(' ').len();
+    let width = len + if spaces <= 4 { spaces } else { 1 };
+    Some((
+        Marker {
+            indent,
+            kind,
+            start,
+            width,
+        },
+        &t[width..],
+    ))
 }
 
 fn table_row(l: &str) -> Option<Vec<&str>> {
@@ -323,8 +374,8 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
             }
             continue;
         }
-        if let Some((_, ordered, _)) = list_marker(l)
-            && (para.is_empty() || !ordered)
+        if let Some((m, rest)) = list_marker(l)
+            && (para.is_empty() || m.interrupts(rest))
         {
             flush(&mut para, out);
             i = list(lines, i, r, out);
@@ -389,19 +440,27 @@ fn cell(tag: &str, c: &str, align: &str, r: &dyn Resolve) -> String {
     format!("<{tag}{style}>{}</{tag}>", inline(c, r))
 }
 
-/// A list starting at `i`; answers the line after it.
+/// A list starting at `i`; answers the line after it. The list goes on while its items
+/// stand at its indent with a marker of its kind; a numbered list keeps its first number.
 fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut String) -> usize {
-    let Some((indent, ordered, _)) = list_marker(lines[i]) else {
+    let Some((head, _)) = list_marker(lines[i]) else {
         return i + 1;
     };
-    out.push_str(if ordered { "<ol>" } else { "<ul>" });
-    while i < lines.len() {
-        let Some((ind, _, first)) = list_marker(lines[i]) else {
+    let (indent, kind) = (head.indent, head.kind);
+    let same = |l: &str| list_marker(l).is_some_and(|(m, _)| m.indent == indent && m.kind == kind);
+    if !head.ordered() {
+        out.push_str("<ul>");
+    } else if head.start == 1 {
+        out.push_str("<ol>");
+    } else {
+        out.push_str(&format!("<ol start=\"{}\">", head.start));
+    }
+    while i < lines.len() && same(lines[i]) {
+        let Some((m, first)) = list_marker(lines[i]) else {
             break;
         };
-        if ind != indent {
-            break;
-        }
+        // Lines under the item lose the indent of its content, at most.
+        let content = indent + m.width;
         let mut body = vec![first.to_string()];
         i += 1;
         while i < lines.len() {
@@ -427,7 +486,7 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut String) -> usiz
                 i += 1;
                 continue;
             }
-            let strip = (indent + 2).min(lind);
+            let strip = content.min(lind);
             body.push(l[strip..].to_string());
             i += 1;
         }
@@ -459,16 +518,14 @@ fn list(lines: &[&str], mut i: usize, r: &dyn Resolve, out: &mut String) -> usiz
         }
         out.push_str("</li>");
         while i < lines.len() && lines[i].trim().is_empty() {
-            if i + 1 < lines.len()
-                && list_marker(lines[i + 1]).is_some_and(|(ind, _, _)| ind == indent)
-            {
+            if i + 1 < lines.len() && same(lines[i + 1]) {
                 i += 1;
             } else {
                 break;
             }
         }
     }
-    out.push_str(if ordered { "</ol>" } else { "</ul>" });
+    out.push_str(if head.ordered() { "</ol>" } else { "</ul>" });
     i
 }
 
@@ -759,5 +816,79 @@ mod tests {
             false,
         );
         assert!(!attack.contains("\" onmouseover"), "{attack}");
+    }
+
+    /// <tyr-item id="84d42f10-7dc3-44a9-bfac-8c4c34fc29cf" type="unittest">
+    /// Lists are read as CommonMark reads them: a change of bullet character or number
+    /// delimiter starts a new list (with or without a blank line between), a numbered list
+    /// keeps its first number, a numbered item starting at 1 ends a paragraph, and lists
+    /// nest under the content of the item above, three deep, also under a tab.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn lists_start_where_the_marker_changes() {
+        let md = |s: &str| render(s, &(), false);
+        // A bullet, a blank line, then numbers with two spaces after the marker.
+        let steps =
+            "<ol><li>Step one: read the value.</li><li>Step two: compare the value.</li></ol>";
+        let text = "- Check the value against the limit in these steps:\n\n1.  Step one: read the value.\n2.  Step two: compare the value.\n";
+        assert_eq!(
+            md(text),
+            format!("<ul><li>Check the value against the limit in these steps:</li></ul>{steps}")
+        );
+        assert_eq!(md(&text.replace('\n', "\r\n")), md(text));
+        // The same without the blank line.
+        assert_eq!(
+            md("- Check the value\n1. Step one\n2. Step two\n"),
+            "<ul><li>Check the value</li></ul><ol><li>Step one</li><li>Step two</li></ol>"
+        );
+        // Numbers, then bullets.
+        assert_eq!(
+            md("1. Step one\n2. Step two\n\n- Check the value\n- Check the limit\n"),
+            "<ol><li>Step one</li><li>Step two</li></ol><ul><li>Check the value</li><li>Check the limit</li></ul>"
+        );
+        // Another bullet character, another delimiter.
+        assert_eq!(
+            md("- Check the value\n- Check the limit\n\n* Other bullet\n"),
+            "<ul><li>Check the value</li><li>Check the limit</li></ul><ul><li>Other bullet</li></ul>"
+        );
+        assert_eq!(
+            md("1) Step one\n2) Step two\n\n3. Step three\n"),
+            "<ol><li>Step one</li><li>Step two</li></ol><ol start=\"3\"><li>Step three</li></ol>"
+        );
+        // The first number is kept.
+        assert_eq!(
+            md("3. Step three\n4. Step four\n"),
+            "<ol start=\"3\"><li>Step three</li><li>Step four</li></ol>"
+        );
+        // Numbers nested under a bullet's content (three spaces, or a tab), and bullets
+        // under a number's.
+        let nested = "<ul><li><p>Check the value</p><ol><li>Step one</li><li>Step two</li></ol></li><li>Check the limit</li></ul>";
+        assert_eq!(
+            md("- Check the value\n   1. Step one\n   2. Step two\n- Check the limit\n"),
+            nested
+        );
+        assert_eq!(
+            md("- Check the value\n\t1. Step one\n\t2. Step two\n- Check the limit\n"),
+            nested
+        );
+        assert_eq!(
+            md("1. Step one\n   - Check the value\n   - Check the limit\n2. Step two\n"),
+            "<ol><li><p>Step one</p><ul><li>Check the value</li><li>Check the limit</li></ul></li><li>Step two</li></ol>"
+        );
+        // Three deep, then numbers.
+        assert_eq!(
+            md("- Level one\n  - Level two\n    - Level three\n      1. Step one\n"),
+            "<ul><li><p>Level one</p><ul><li><p>Level two</p><ul><li><p>Level three</p><ol><li>Step one</li></ol></li></ul></li></ul></li></ul>"
+        );
+        // A numbered item ends a paragraph when it starts at 1; another number is text.
+        assert_eq!(
+            md("Check the value:\n1. Step one\n"),
+            "<p>Check the value:</p><ol><li>Step one</li></ol>"
+        );
+        assert_eq!(
+            md("Check the value in\n2026. Then stop.\n"),
+            "<p>Check the value in 2026. Then stop.</p>"
+        );
     }
 }

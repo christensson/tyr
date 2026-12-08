@@ -7,6 +7,8 @@
 //! footnotes, hard breaks, `_emphasis_`…) is an atom, shown rendered and edited as source.
 //! A block the user did not change is written back byte for byte.
 
+use crate::md::{self, Marker, MarkerKind};
+
 /// What a block is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -109,49 +111,37 @@ fn heading_level(l: &str) -> Option<u8> {
     ((1..=6).contains(&n) && (t.len() == n || t[n..].starts_with(' '))).then_some(n as u8)
 }
 
-/// A list item's marker and the content after it.
-fn list_marker(l: &str) -> Option<(bool, &str)> {
-    let t = unindent(l)?;
-    for m in ["- ", "* ", "+ "] {
-        if let Some(rest) = t.strip_prefix(m) {
-            return Some((false, rest));
-        }
-    }
-    let digits = t.chars().take_while(char::is_ascii_digit).count();
-    if (1..=9).contains(&digits) {
-        let rest = &t[digits..];
-        if let Some(r) = rest.strip_prefix(". ").or(rest.strip_prefix(") ")) {
-            return Some((true, r));
-        }
-    }
-    None
+/// A list item's marker and the content after it, by the viewer's rule (`md::list_marker`)
+/// after at most three spaces.
+fn list_marker(l: &str) -> Option<(Marker, &str)> {
+    md::list_marker(unindent(l)?).filter(|(m, _)| m.indent == 0)
 }
 
 /// A list's items as lines: depth, numbered, the item's lines (its marker taken off).
 /// An item is nested when its marker stands at or after the content of the item above
 /// (`- a` then `  - b`). `None` for what the editor does not keep as a list: an item of
-/// the other kind beside one (a new list, in Markdown), a tab, a marker indented further
-/// than its place allows.
+/// another kind beside one (another bullet or delimiter: a new list, in Markdown), a tab,
+/// a marker indented further than its place allows.
 fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
     struct Open {
         marker: usize,
         content: usize,
-        ordered: bool,
+        kind: MarkerKind,
     }
     let mut open: Vec<Open> = Vec::new();
     let mut items: Vec<(usize, bool, Vec<&str>)> = Vec::new();
-    let mut top: Option<bool> = None;
+    let mut top: Option<MarkerKind> = None;
     for l in src.split('\n') {
         let indent = l.len() - l.trim_start_matches(' ').len();
         let t = &l[indent..];
         if t.starts_with('\t') {
             return None;
         }
-        let Some((ordered, rest)) = list_marker(t) else {
+        let Some((m, rest)) = list_marker(t) else {
             items.last_mut()?.2.push(l);
             continue;
         };
-        let width = t.len() - rest.len();
+        let (kind, width) = (m.kind, m.width);
         loop {
             match open.last() {
                 None => break,
@@ -162,7 +152,7 @@ fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
                     break;
                 }
                 Some(o) if indent >= o.marker => {
-                    if o.ordered != ordered {
+                    if o.kind != kind {
                         return None;
                     }
                     open.pop();
@@ -174,16 +164,16 @@ fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
             }
         }
         if open.is_empty() {
-            if indent > 3 || top.is_some_and(|o| o != ordered) {
+            if indent > 3 || top.is_some_and(|k| k != kind) {
                 return None;
             }
-            top = Some(ordered);
+            top = Some(kind);
         }
-        items.push((open.len(), ordered, vec![rest]));
+        items.push((open.len(), m.ordered(), vec![rest]));
         open.push(Open {
             marker: indent,
             content: indent + width,
-            ordered,
+            kind,
         });
     }
     Some(items)
@@ -236,7 +226,7 @@ fn interrupts(l: &str) -> bool {
         || t.starts_with('<')
         || t.starts_with('|')
         || is_rule(l)
-        || list_marker(l).is_some_and(|(ordered, _)| !ordered)
+        || list_marker(l).is_some_and(|(m, rest)| m.interrupts(rest))
 }
 
 /// The block starting on line `i`: where it ends (exclusive) and its kind.
@@ -296,16 +286,18 @@ fn block_at(lines: &[&str], i: usize) -> (usize, Kind) {
         let alert = after.trim_start().starts_with("[!");
         return (j, if alert { Kind::Atom } else { Kind::Quote });
     }
-    if let Some((ordered, _)) = list_marker(l) {
+    if let Some((m, _)) = list_marker(l) {
         let j = until_blank(i);
-        // A list the editor cannot keep (items of the other kind beside each other, code
+        // A list the editor cannot keep (items of another kind beside each other, code
         // in an item): edited as source.
         let kept = list_shape(&lines[i..j].join("\n")).is_some()
             && !lines[i + 1..j].iter().any(|x| fence(x).is_some());
         return (
             j,
             if kept {
-                Kind::List { ordered }
+                Kind::List {
+                    ordered: m.ordered(),
+                }
             } else {
                 Kind::Atom
             },
@@ -686,7 +678,7 @@ fn starts_block(t: &str) -> bool {
         || t.starts_with('+')
         || t.starts_with("- ")
         || t == "-"
-        || list_marker(t).is_some_and(|(o, _)| o)
+        || list_marker(t).is_some_and(|(m, _)| m.ordered())
         || (t.chars().take_while(char::is_ascii_digit).count() > 0
             && (t.trim_start_matches(|c: char| c.is_ascii_digit()) == "."
                 || t.trim_start_matches(|c: char| c.is_ascii_digit()) == ")"))
@@ -804,19 +796,17 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
             None => wrap(write_inline(r), "> ", "> "),
         },
         Edited::List { ordered, items } => {
-            let first = like.and_then(|l| list_marker(l.lines().next()?).map(|_| l));
-            let bullet = first
-                .and_then(|l| unindent(l)?.chars().next())
-                .filter(|c| "-*+".contains(*c))
-                .unwrap_or('-');
-            let start: usize = first
-                .and_then(|l| {
-                    let t = unindent(l)?;
-                    t[..t.chars().take_while(char::is_ascii_digit).count()]
-                        .parse()
-                        .ok()
-                })
-                .unwrap_or(1);
+            // The marker of the list it came from: its bullet, delimiter and first number,
+            // so that it stays apart from a list of another kind beside it.
+            let head = like
+                .and_then(|l| list_marker(l.lines().next()?))
+                .map(|(m, _)| m);
+            let (bullet, delim) = match head.map(|m| m.kind) {
+                Some(MarkerKind::Bullet(c)) => (c, '.'),
+                Some(MarkerKind::Ordered(c)) => ('-', c),
+                None => ('-', '.'),
+            };
+            let start = head.filter(Marker::ordered).map_or(1, |m| m.start as usize);
             // Each item under the content of the one it is nested in, numbered within its
             // own list; a depth past the one above is taken as one deeper.
             let mut cols: Vec<usize> = Vec::new();
@@ -834,7 +824,7 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
                 let indent = if d == 0 { 0 } else { cols[d - 1] };
                 let numbered = if d == 0 { *ordered } else { it.ordered };
                 let m = if numbered {
-                    format!("{}. ", num[d])
+                    format!("{}{delim} ", num[d])
                 } else {
                     format!("{bullet} ")
                 };
@@ -1450,5 +1440,97 @@ mod tests {
             }
         }
         assert!(rich > 500, "{rich}");
+    }
+
+    /// <tyr-item id="49a10bac-6ceb-4085-954d-9054dc541024" type="unittest">
+    /// The editor reads lists by the viewer's marker rule and gives the text back byte
+    /// for byte: a change of bullet character or delimiter after a blank line is a new
+    /// list, without one the list stays source, a list written again reads back the same
+    /// under its own bullet, delimiter and first number, an item starting at 1 ends a
+    /// paragraph (another number does not), and lists nest under the content of the item
+    /// above.
+    /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn lists_round_trip_where_the_marker_changes() {
+        let list = |ordered| Kind::List { ordered };
+        let cases: [(&str, &[Kind]); 11] = [
+            (
+                "- Check the value against the limit in these steps:\n\n1.  Step one: read the value.\n2.  Step two: compare the value.\n",
+                &[list(false), list(true)],
+            ),
+            (
+                "- Check the value\r\n\r\n1. Step one\r\n2. Step two\r\n",
+                &[list(false), list(true)],
+            ),
+            ("- Check the value\n1. Step one\n2. Step two", &[Kind::Atom]),
+            (
+                "1. Step one\n2. Step two\n\n- Check the value\n- Check the limit",
+                &[list(true), list(false)],
+            ),
+            (
+                "- Check the value\n- Check the limit\n\n* Other bullet",
+                &[list(false), list(false)],
+            ),
+            ("- Check the value\n* Other bullet", &[Kind::Atom]),
+            (
+                "1) Step one\n2) Step two\n\n3. Step three",
+                &[list(true), list(true)],
+            ),
+            ("1) Step one\n2. Step two", &[Kind::Atom]),
+            (
+                "- Check the value\n   1. Step one\n   2. Step two\n- Check the limit",
+                &[list(false)],
+            ),
+            (
+                "- Level one\n  - Level two\n    - Level three\n      1. Step one",
+                &[list(false)],
+            ),
+            (
+                "Check the value:\n1. Step one",
+                &[Kind::Paragraph, list(true)],
+            ),
+        ];
+        for (text, kinds) in cases {
+            let (bs, tail) = blocks(text);
+            let back: String = bs.iter().map(|b| format!("{}{}", b.gap, b.src)).collect();
+            assert_eq!(back + &tail, text);
+            assert_eq!(
+                bs.iter().map(|b| b.kind).collect::<Vec<_>>(),
+                kinds,
+                "{text}"
+            );
+            for b in &bs {
+                if let Kind::List { ordered } = b.kind {
+                    assert!(editable(b), "{text}");
+                    let items = list_items(&b.src).unwrap();
+                    let w = write_block(
+                        &Edited::List {
+                            ordered,
+                            items: items.clone(),
+                        },
+                        Some(&b.src),
+                    );
+                    // Written again: the same items, under a marker of the same kind.
+                    assert!(same_items(&list_items(&w).unwrap(), &items), "{text}");
+                    let kind = |s: &str| list_marker(s).map(|(m, _)| (m.kind, m.start));
+                    assert_eq!(kind(&w), kind(&b.src), "{text}");
+                }
+            }
+        }
+        // A number in running text stays text; the first number is kept.
+        assert_eq!(blocks("Check the value in\n2026. Then stop.").0.len(), 1);
+        let src = "3. Step three\n4. Step four";
+        let items = list_items(src).unwrap();
+        assert_eq!(
+            write_block(
+                &Edited::List {
+                    ordered: true,
+                    items
+                },
+                Some(src)
+            ),
+            src
+        );
     }
 }
