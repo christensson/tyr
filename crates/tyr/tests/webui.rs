@@ -451,8 +451,9 @@ fn web_model_edits_are_checked() {
 /// the same places from the same sender replace the open request. Refused: an unknown
 /// item, perspective or kind of place, a link the item does not have, a change without
 /// version control, more than 20 places and a request naming nothing; with the server
-/// stopped it says to start one with `tyr webui`.
+/// killed it removes the registration left behind and says to start one with `tyr webui`.
 /// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
+/// <tyr-link type="verifies" target="8b504b1a-1af5-4b8f-b9cc-f5356bed3e1d"></tyr-link>
 /// </tyr-item>
 #[test]
 fn point_asks_the_running_web_ui() {
@@ -473,11 +474,7 @@ fn point_asks_the_running_web_ui() {
         &env,
     );
     assert_eq!(r.code, 0, "{}", r.stderr);
-    assert!(
-        r.stdout.contains("No window of the web UI is open"),
-        "{}",
-        r.stdout
-    );
+    assert!(r.stdout.contains("No window is open"), "{}", r.stdout);
     assert!(r.stdout.contains("do not wait"), "{}", r.stdout);
     // Two places, as JSON: the answer has the id.
     let targets = r#"[{"kind":"item","item":"SW-BRK-1","note":"the budget"},
@@ -499,6 +496,7 @@ fn point_asks_the_running_web_ui() {
     let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
     let id = v["request"].as_str().expect("an id").to_string();
     assert_eq!(v["windows"], 0);
+    assert_eq!(v["uis"], serde_json::json!([{"ui": "web", "windows": 0}]));
     assert_eq!(v["replaced"], false);
     // The same places again replace it.
     let r = tyr_env(
@@ -574,8 +572,20 @@ fn point_asks_the_running_web_ui() {
         vec![r#"{"kind":"item","item":"SW-BRK-1"}"#; 21].join(",")
     );
     refused(&["point", "--targets", &many], "at most 20");
+    // Killed, the server leaves its registration: the next `tyr point` removes it.
+    let registered = |rt: &str| {
+        std::fs::read_dir(rt)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+            .count()
+    };
+    assert_eq!(registered(rt), 1);
     drop(s);
+    assert_eq!(registered(rt), 1);
     let r = tyr_env(d.path(), &["point", "SW-BRK-1"], &env);
     assert_ne!(r.code, 0);
+    assert!(r.stderr.contains("no UI is running"), "{}", r.stderr);
     assert!(r.stderr.contains("`tyr webui`"), "{}", r.stderr);
+    assert_eq!(registered(rt), 0);
 }

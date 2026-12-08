@@ -96,6 +96,8 @@ pub struct Hub {
     locations: Locations,
     /// The requests from assistants to point the user at places (`tyr point`).
     pub points: crate::point::Points,
+    /// Passes an answer given here on to the other UIs (`Options::relay`).
+    pub relay: Option<crate::Relay>,
     /// The windows open on the events (and a terminal UI's link): who a request reaches.
     windows: std::sync::atomic::AtomicUsize,
     /// One write or rescan at a time, so snapshots are published in the order they were
@@ -208,6 +210,7 @@ impl Hub {
             events,
             locations,
             points: Default::default(),
+            relay: None,
             windows: Default::default(),
             gate: tokio::sync::Mutex::new(()),
         })

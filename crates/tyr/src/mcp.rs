@@ -570,7 +570,7 @@ fn point_tool() -> Tool {
             "message": {"type": "string", "description": "What you did and why to look (Markdown, at most 2000 characters)."},
             "project": {"type": "string", "description": "The places' project (an external's id); default: the opened one."},
             "status": {"type": "string", "description": "A request's id: what the user did with it, and the places seen."},
-            "withdraw": {"type": "string", "description": "A request's id: take your open request back."}
+            "withdraw": {"type": "string", "description": "A request's id: take your open request back from every UI."}
         }
     });
     let Value::Object(schema) = schema else {
@@ -579,7 +579,7 @@ fn point_tool() -> Tool {
     Tool::new(
         POINT,
         concat!(
-            "Point the user, in their open web or terminal UI, at the places to look at after your work (`targets`, in order, each with a note), with a `message` saying what you did. ",
+            "Point the user, in every web or terminal UI they have open, at the places to look at after your work (`targets`, in order, each with a note), with a `message` saying what you did. ",
             "Once, at the end of a piece of work; nothing moves without the user. ",
             "Do not wait or poll: carry on; `status` with the answer's id tells later what the user did."
         ),

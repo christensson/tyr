@@ -194,7 +194,7 @@ check in the project that links to it, which counts the library's changes too.
 with the same arguments and that `next`; `{depth: "all"}` reads to the beginning at once.
 
 When the user follows your work in the web UI (`tyr webui`) or the terminal UI
-(`tyr tui --mcp`), point them once, at the end of a piece of work, at what needs their eyes:
+(`tyr tui --mcp`; every one open gets the request), point them once, at the end of a piece of work, at what needs their eyes:
 `tyr_point {message, targets}`. The message (Markdown) says what you did and why to look;
 `targets` lists the places in the order to visit them, each with a `note`:
 `{kind: "item", item}`, `{kind: "document", file, line}`, `{kind: "link", item, link_type,

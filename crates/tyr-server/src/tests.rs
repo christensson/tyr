@@ -724,3 +724,106 @@ async fn silent_windows_are_not_counted() {
     assert_eq!(hub.windows(), 0, "a silent window is still counted");
     drop(stream);
 }
+
+/// <tyr-item id="b47e2a91-3c6d-4f05-8e1a-92d0c5f7a3b6" type="unittest">
+/// A request another UI made the id of keeps that id; the same places held under an id
+/// of this server's own take the given one as an alias, by which an answer and a status
+/// find it; a malformed id is refused. An answer given here goes to the relay once, with
+/// its aliases and marked relayed; a relayed answer is applied and not passed on again.
+/// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_shared_with_other_uis() {
+    let (_d, root) = example();
+    let relayed = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+    let mut opts = Options::new(root.clone());
+    let into = relayed.clone();
+    opts.relay = Some(Arc::new(move |a: &serde_json::Value| {
+        into.lock().unwrap().push(a.clone())
+    }));
+    let server = Server::bind(opts, None).await.unwrap();
+    let (port, token, hub) = (
+        server.addr.port(),
+        server.auth.token.clone(),
+        server.hub.clone(),
+    );
+    tokio::spawn(server.run());
+    let bearer = format!("Bearer {token}");
+    let post = move |path: &'static str, body: serde_json::Value| {
+        let b = bearer.clone();
+        blocking(move || {
+            let a = http(
+                port,
+                "POST",
+                path,
+                &[("Authorization", &b), ("Content-Type", "application/json")],
+                &body.to_string(),
+            );
+            (
+                a.status,
+                serde_json::from_str::<serde_json::Value>(&a.body).unwrap_or_default(),
+            )
+        })
+    };
+    let ask = |request: Option<&str>, item: &str| {
+        let mut v = serde_json::json!({"from": "a test", "item": item});
+        if let Some(r) = request {
+            v["request"] = serde_json::json!(r);
+        }
+        v
+    };
+    // A given id is used.
+    let (s, a) = post("/api/v1/point", ask(Some("0123456789ab"), "SW-BRK-1")).await;
+    assert_eq!(
+        (s, a["request"].as_str()),
+        (200, Some("0123456789ab")),
+        "{a}"
+    );
+    // Malformed ids are refused.
+    for bad in ["0123", "0123456789AB", "0123456789az"] {
+        let (s, a) = post("/api/v1/point", ask(Some(bad), "SW-BRK-1")).await;
+        assert_eq!(s, 400, "{bad}: {a}");
+    }
+    // Held under its own id, the same places asked with another id take it as an alias.
+    let (_, a) = post("/api/v1/point", ask(None, "SW-BRK-2")).await;
+    let own = a["request"].as_str().unwrap().to_string();
+    let (_, a) = post("/api/v1/point", ask(Some("ffffffffffff"), "SW-BRK-2")).await;
+    assert_eq!(a["request"].as_str(), Some(own.as_str()), "{a}");
+    assert_eq!(a["replaced"], true);
+    assert_eq!(hub.points.all().len(), 2);
+    let (s, st) = post(
+        "/api/v1/point",
+        serde_json::json!({"status": "ffffffffffff"}),
+    )
+    .await;
+    assert_eq!(
+        (s, &st["status"]["request"]),
+        (200, &serde_json::json!(own))
+    );
+    // An answer given here is relayed once, with the alias.
+    let (s, _) = post(
+        "/api/v1/point/answer",
+        serde_json::json!({"request": own, "seen": 0}),
+    )
+    .await;
+    assert_eq!(s, 200);
+    assert_eq!(
+        relayed.lock().unwrap().clone(),
+        vec![serde_json::json!({
+            "request": own, "also": ["ffffffffffff"], "seen": 0, "relayed": true
+        })]
+    );
+    // A relayed answer, naming the request by the other UI's id, is applied, not passed on.
+    let (s, _) = post(
+        "/api/v1/point/answer",
+        serde_json::json!({
+            "request": "eeeeeeeeeeee", "also": ["ffffffffffff"],
+            "answer": "done", "relayed": true
+        }),
+    )
+    .await;
+    assert_eq!(s, 200);
+    assert_eq!(relayed.lock().unwrap().len(), 1);
+    let (_, st) = post("/api/v1/point", serde_json::json!({"status": own})).await;
+    assert_eq!(st["status"]["answer"], "done", "{st}");
+}

@@ -344,6 +344,34 @@ pub fn ago(then: u64, now: u64) -> String {
 }
 
 impl Status {
+    /// One status from those of several UIs holding the same request (ADR 0023): the
+    /// strongest answer wins (done, dismissed, later, open); withdrawn if any UI says so,
+    /// stale only if every one does; a place is seen if any UI saw it, settled if every
+    /// one settled it; the windows are summed. `None` for none.
+    pub fn merge(all: Vec<Status>) -> Option<Status> {
+        let rank = |a: Answer| match a {
+            Answer::Withdrawn => 6,
+            Answer::Done => 5,
+            Answer::Dismissed => 4,
+            Answer::Later => 3,
+            Answer::Open => 2,
+            Answer::Stale => 1,
+        };
+        let windows = all.iter().map(|s| s.windows_shown).sum();
+        let asked = all.iter().map(|s| s.asked).min()?;
+        let best = all.iter().max_by_key(|s| rank(s.answer))?;
+        let mut out = best.clone();
+        out.windows_shown = windows;
+        out.asked = asked;
+        for (k, p) in out.places.iter_mut().enumerate() {
+            let marks = all.iter().filter_map(|s| s.places.get(k)).map(|p| &p.mark);
+            p.mark.seen = marks.clone().any(|m| m.seen);
+            p.mark.settled = marks.clone().all(|m| m.settled);
+            p.mark.since = marks.filter_map(|m| m.since.clone()).next();
+        }
+        Some(out)
+    }
+
     /// The status in words, saying what the assistant should do.
     pub fn text(&self, now: u64) -> String {
         let seen = self.places.iter().filter(|p| p.mark.seen).count();
@@ -760,5 +788,55 @@ mod tests {
         assert_eq!(r.headline().as_deref(), Some("Changed the budget"));
         assert_eq!(ago(0, 30), "just now");
         assert_eq!(ago(0, 90_000), "yesterday");
+    }
+
+    /// <tyr-item id="6d1e0f7a-8b2c-4d39-a5e4-0c7b9f3d2a18" type="unittest">
+    /// The statuses of one request held by several UIs merge into one: the strongest
+    /// answer wins, withdrawn wins over all and stale only when every UI says so, a place
+    /// is seen if any UI saw it, and the windows that showed it are summed.
+    /// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn statuses_of_several_uis_merge() {
+        let st = |answer, windows_shown, seen| Status {
+            request: "r".into(),
+            answer,
+            asked: 100,
+            answered: None,
+            windows_shown,
+            places: vec![PlaceStatus {
+                label: "SW-1".into(),
+                mark: Mark {
+                    seen,
+                    since: None,
+                    settled: answer == Answer::Stale,
+                },
+            }],
+        };
+        assert!(Status::merge(Vec::new()).is_none());
+        let m = Status::merge(vec![
+            st(Answer::Open, 1, true),
+            st(Answer::Done, 0, false),
+            st(Answer::Stale, 2, false),
+        ])
+        .unwrap();
+        assert_eq!((m.answer, m.windows_shown), (Answer::Done, 3));
+        assert!(m.places[0].mark.seen);
+        assert!(!m.places[0].mark.settled);
+        let answer = |all: Vec<Answer>| {
+            Status::merge(all.into_iter().map(|a| st(a, 1, false)).collect())
+                .unwrap()
+                .answer
+        };
+        assert_eq!(
+            answer(vec![Answer::Later, Answer::Dismissed]),
+            Answer::Dismissed
+        );
+        assert_eq!(
+            answer(vec![Answer::Done, Answer::Withdrawn]),
+            Answer::Withdrawn
+        );
+        assert_eq!(answer(vec![Answer::Stale, Answer::Open]), Answer::Open);
+        assert_eq!(answer(vec![Answer::Stale, Answer::Stale]), Answer::Stale);
     }
 }

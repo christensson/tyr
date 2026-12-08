@@ -50,6 +50,34 @@ held up by that, and should not be left guessing whether the person saw the requ
 - **No nagging.** A request shows once (a card, or a line in the TUI's status line), then
   only in the ⚑ count and list. Nothing moves without the person's click or key.
 
+## Several UIs
+
+Added 2026-12. The web UI and a terminal UI started with `tyr tui --mcp` may be open for the
+same project at once; at first only the first to start was found, through one discovery
+file, so a request reached one of them and the other never heard of it.
+
+- **Every serving UI registers itself.** Each process serving a UI writes a file of its own
+  in the user's private runtime directory, `ui-<project>-<pid>-<port>.json` (which UI, its
+  port on 127.0.0.1, its token; readable by the user only), and removes it when it stops.
+  A reader removes a registration whose port refuses the connection or answers its token
+  with 401 (a UI that was killed), and keeps one that does not answer in time.
+- **A request goes to every registered UI.** `tyr point` reads the registrations on each
+  call. The first UI that answers makes the request's id; the others get the same places
+  with that id (`request`, 12 hexadecimal digits). A UI already holding the same places
+  under an id of its own keeps the given one as an alias. Every UI gets the request, even
+  one with no window open: a window opened later gets it through `Hello`.
+- **Answers are shared across UIs.** The server knows nothing of the registry: the caller
+  gives it a relay, called with each answer given there (marked `relayed: true`, with the
+  aliases), which posts it to every other registered UI. A relayed answer is not passed on
+  again.
+- **One status from all.** `--status` asks every UI and merges: the strongest answer wins
+  (done, dismissed, later, open), withdrawn if any UI says so, stale only if every one
+  does; a place is seen if any UI saw it; the windows are summed. `--withdraw` goes to
+  every UI. The answer to a request names the UIs with a window open ("the web UI
+  (1 window) and the terminal UI"), and its JSON lists them in `uis`.
+- **Not done:** a UI that starts later does not fetch the requests the others hold; and
+  the requests stay in memory, per UI, as before.
+
 ## Consequences
 
 - Scripts and agents calling `tyr navigate` or `tyr_navigate` must use `point`.

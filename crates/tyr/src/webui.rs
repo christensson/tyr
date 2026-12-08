@@ -44,7 +44,7 @@ fn write_private(path: &Path, text: &str) -> Result<()> {
 
 /// A UI serving a project, as its registration file in the runtime directory says: which
 /// (`web`, `tui`), its port on 127.0.0.1 and its token.
-#[cfg(feature = "webui")]
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 #[derive(Debug, Clone)]
 pub struct Registered {
     path: PathBuf,
@@ -92,7 +92,7 @@ fn register(root: &Path, ui: &str, port: u16, token: &str) -> Result<Registratio
 
 /// The UIs registered for the project at `root`, the web UIs first, then in the order
 /// they started. Whether they still run is found when they are asked ([`ask`]).
-#[cfg(feature = "webui")]
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 fn registrations(root: &Path) -> Vec<Registered> {
     let Ok(dir) = tyr_core::lock::runtime_dir() else {
         return Vec::new();
@@ -129,7 +129,8 @@ fn registrations(root: &Path) -> Vec<Registered> {
 }
 
 /// What a registered UI answered.
-#[cfg(feature = "webui")]
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
+#[cfg_attr(not(feature = "webui"), allow(dead_code))]
 enum Reached {
     /// Its HTTP status and body.
     Answer(u16, String),
@@ -142,7 +143,7 @@ enum Reached {
 
 /// POST `body` (JSON, may be empty) to the registered UI `r` on 127.0.0.1 with its token;
 /// a registration whose UI is gone is removed.
-#[cfg(feature = "webui")]
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 fn ask(r: &Registered, path: &str, body: &str) -> Reached {
     let reached = post_json(r.port, path, &r.token, body);
     if matches!(reached, Reached::Gone | Reached::Answer(401, _)) {
@@ -153,7 +154,7 @@ fn ask(r: &Registered, path: &str, body: &str) -> Reached {
 }
 
 /// POST `body` (JSON, may be empty) to the server on 127.0.0.1:`port`.
-#[cfg(feature = "webui")]
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 fn post_json(port: u16, path: &str, token: &str, body: &str) -> Reached {
     use std::io::Read;
     // Long enough for a refused connection to say so on every system.
@@ -187,16 +188,44 @@ fn post_json(port: u16, path: &str, token: &str, body: &str) -> Reached {
     }
 }
 
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
+/// The relay a UI serving the project at `root` passes its users' answers on with: to
+/// every other UI registered for it, in order, on a thread of its own. The cell takes
+/// this UI's port once it is bound, so that it does not send to itself.
+fn relay(root: &Path) -> (tyr_server::Relay, std::sync::Arc<std::sync::OnceLock<u16>>) {
+    let own = std::sync::Arc::new(std::sync::OnceLock::new());
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let (root, me) = (root.to_path_buf(), own.clone());
+    std::thread::spawn(move || {
+        while let Ok(body) = rx.recv() {
+            for r in registrations(&root) {
+                if Some(&r.port) != me.get() {
+                    let _ = ask(&r, "/api/v1/point/answer", &body);
+                }
+            }
+        }
+    });
+    let tx = std::sync::Mutex::new(tx);
+    let f: tyr_server::Relay = std::sync::Arc::new(move |a: &serde_json::Value| {
+        if let Ok(tx) = tx.lock() {
+            let _ = tx.send(a.to_string());
+        }
+    });
+    (f, own)
+}
+
 #[cfg(feature = "webui")]
-/// Point the user at places in the running UI of the project at `dir` (`tyr point`, the
-/// tool `tyr_point`; ADR 0023): `args` as the tool takes them, `from` who asks. With
-/// `status` say what became of a request, with `withdraw` take one back. The structured
-/// answer and its text.
+/// Point the user at places in every UI running for the project at `dir` (`tyr point`,
+/// the tool `tyr_point`; ADR 0023): `args` as the tool takes them, `from` who asks. The
+/// first UI that answers makes the request's id, the others get the request under it.
+/// With `status` say what became of a request, from what every UI knows of it; with
+/// `withdraw` take one back from every UI. The structured answer and its text.
 pub fn point(
     dir: &Path,
     mut args: serde_json::Value,
     from: &str,
 ) -> tyr_core::Result<(serde_json::Value, String)> {
+    use serde_json::{Value, json};
     let model = Model::discover(dir)?;
     let none = || {
         tyr_core::err!(
@@ -211,71 +240,127 @@ pub fn point(
     }
     if let Some(m) = args.as_object_mut() {
         m.retain(|_, v| !v.is_null());
-        m.insert("from".into(), serde_json::json!(from));
+        m.insert("from".into(), json!(from));
     }
-    // The first registered UI that answers.
-    let body = args.to_string();
-    let (ui, status, body) = registrations(&model.root)
-        .into_iter()
-        .find_map(|r| match ask(&r, "/api/v1/point", &body) {
-            Reached::Answer(status, body) => Some((r.ui, status, body)),
-            Reached::Gone | Reached::Silent => None,
-        })
-        .ok_or_else(none)?;
-    let answer: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
-    if status != 200 {
-        let message = answer["message"].as_str().unwrap_or(&body).to_string();
+    let refusal = |status: u16, body: &str| {
+        let answer: Value = serde_json::from_str(body).unwrap_or_default();
+        let message = answer["message"].as_str().unwrap_or(body).to_string();
         let kind = match status {
             404 => tyr_core::ErrorKind::NotFound,
             409 => tyr_core::ErrorKind::Ambiguous,
             _ => tyr_core::ErrorKind::InvalidInput,
         };
-        return Err(tyr_core::Error::new(kind, message));
+        tyr_core::Error::new(kind, message)
+    };
+    // Every UI that answers: which, and its answer; the first refusal.
+    let mut answers: Vec<(String, Value)> = Vec::new();
+    let mut refused = None;
+    let mut id: Option<String> = None;
+    for r in registrations(&model.root) {
+        let mut body = args.clone();
+        if let Some(id) = &id {
+            body["request"] = json!(id);
+        }
+        match ask(&r, "/api/v1/point", &body.to_string()) {
+            Reached::Answer(200, body) => {
+                let answer: Value = serde_json::from_str(&body).unwrap_or_default();
+                if asking && id.is_none() {
+                    id = answer["request"].as_str().map(str::to_string);
+                }
+                answers.push((r.ui, answer));
+            }
+            // The first UI asked refuses the places: so would the others.
+            Reached::Answer(status, body) if asking && answers.is_empty() => {
+                return Err(refusal(status, &body));
+            }
+            Reached::Answer(status, body) => {
+                refused.get_or_insert_with(|| refusal(status, &body));
+            }
+            Reached::Gone | Reached::Silent => {}
+        }
     }
-    if !args["status"].is_null() {
-        let text = answer["text"].as_str().unwrap_or_default().to_string();
-        return Ok((answer["status"].clone(), text));
+    if answers.is_empty() {
+        return Err(refused.unwrap_or_else(none));
+    }
+    if let Some(asked) = args["status"].as_str() {
+        let all = answers
+            .iter()
+            .filter_map(|(_, a)| serde_json::from_value(a["status"].clone()).ok())
+            .collect();
+        let Some(mut st) = tyr_core::api::point::Status::merge(all) else {
+            return Err(none());
+        };
+        st.request = asked.to_string();
+        let text = st.text(tyr_server::point::now());
+        let v = serde_json::to_value(&st).map_err(|e| tyr_core::err!(Io, "{e}"))?;
+        return Ok((v, text));
     }
     if let Some(id) = args["withdraw"].as_str() {
-        let text = match answer["answer"].as_str() {
-            Some("withdrawn") => format!("Withdrew {id}: it left every window."),
-            Some(a) => format!("{id} was answered already ({a}): nothing to withdraw."),
-            None => String::new(),
+        let said: Vec<&str> = answers
+            .iter()
+            .filter_map(|(_, a)| a["answer"].as_str())
+            .collect();
+        let (answer, text) = if said.contains(&"withdrawn") {
+            ("withdrawn", format!("Withdrew {id}: it left every UI."))
+        } else {
+            let a = said.first().copied().unwrap_or("open");
+            (
+                a,
+                format!("{id} was answered already ({a}): nothing to withdraw."),
+            )
         };
-        return Ok((answer, text));
+        return Ok((json!({"request": id, "answer": answer}), text));
     }
-    let windows = answer["windows"].as_u64().unwrap_or(0);
-    let id = answer["request"].as_str().unwrap_or_default();
-    let tui = ui == "tui";
+    let id = id.unwrap_or_default();
+    let uis: Vec<Value> = answers
+        .iter()
+        .map(|(ui, a)| json!({"ui": ui, "windows": a["windows"].as_u64().unwrap_or(0)}))
+        .collect();
+    let windows: u64 = uis.iter().filter_map(|u| u["windows"].as_u64()).sum();
+    let replaced = answers.iter().any(|(_, a)| a["replaced"] == true);
+    // The UIs with a window open, by name.
+    let named: Vec<String> = uis
+        .iter()
+        .filter_map(|u| {
+            let n = u["windows"].as_u64().unwrap_or(0);
+            match (u["ui"].as_str(), n) {
+                (_, 0) => None,
+                (Some("tui"), _) => Some("the terminal UI".to_string()),
+                _ => Some(format!(
+                    "the web UI ({n} window{})",
+                    if n == 1 { "" } else { "s" }
+                )),
+            }
+        })
+        .collect();
     let (targets, _) = tyr_core::api::point::targets_of(&args)?;
     let what = match targets.as_slice() {
         [t] => t.place.label(),
         ts => format!("{} places", ts.len()),
     };
-    let replaced = if answer["replaced"] == true {
-        " It replaces your open request with the same places."
-    } else {
-        ""
-    };
     let after = format!(
-        "{replaced} Request {id}: `tyr point --status {id}` says later what the user did; do not wait for it."
+        "{} Request {id}: `tyr point --status {id}` says later what the user did; do not wait for it.",
+        if replaced {
+            " It replaces your open request with the same places."
+        } else {
+            ""
+        }
     );
-    let text = if tui {
-        format!("Pointed the terminal UI at {what}; the user decides whether to go there.{after}")
-    } else if windows == 0 {
-        format!(
-            "No window of the web UI is open: the user will see it when they open one (`tyr webui` prints its address).{after}"
-        )
-    } else {
-        format!(
-            "Pointed the web UI ({windows} window{}) at {what}; the user decides whether to go there.{after}",
-            if windows == 1 { "" } else { "s" }
-        )
+    let text = match named.as_slice() {
+        [] => format!(
+            "No window is open: the user will see it when they open one (`tyr webui` prints its address).{after}"
+        ),
+        [one] => format!("Pointed {one} at {what}; the user decides whether to go there.{after}"),
+        [first @ .., last] => format!(
+            "Pointed {} and {last} at {what}; the user decides whether to go there.{after}",
+            first.join(", ")
+        ),
     };
-    let result = serde_json::json!({
-        "request": answer["request"],
+    let result = json!({
+        "request": id,
         "windows": windows,
-        "replaced": answer["replaced"],
+        "uis": uis,
+        "replaced": replaced,
     });
     Ok((result, text))
 }
@@ -356,6 +441,8 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         }
         opts.port = a.port.or(config.webui.port).unwrap_or(0);
         opts.allowed_hosts = a.allowed_host.clone();
+        let (relay, own_port) = relay(&root);
+        opts.relay = Some(relay);
         let mcp = if a.mcp {
             Some(mcp_mount(
                 &root,
@@ -374,6 +461,7 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
             let _ = n.set(server.notifier());
         }
         let port = server.addr.port();
+        let _ = own_port.set(port);
         // Removed when the server stops (Ctrl+C, SIGTERM).
         let _registration = register(&root, "web", port, &server.auth.token)?;
         let url = server.login_url(&next);
@@ -550,6 +638,8 @@ pub fn tui_server(
                 opts.web = false;
                 opts.point = true;
                 opts.port = port.unwrap_or(0);
+                let (relay, own_port) = relay(&root);
+                opts.relay = Some(relay);
                 let (router, token) =
                     mcp_mount_with(&root, readonly, write_externals, files, None)?;
                 let server = tyr_server::Server::bind(opts, Some((router, token.clone())))
@@ -559,6 +649,7 @@ pub fn tui_server(
                     let _ = n.set(server.notifier());
                 }
                 let port = server.addr.port();
+                let _ = own_port.set(port);
                 let registration = register(&root, "tui", port, &server.auth.token)?;
                 let about = format!(
                     "MCP{} at http://127.0.0.1:{port}/mcp, token {token}",
@@ -796,5 +887,135 @@ mod tests {
         drop(registration);
         let e = point(&dir, serde_json::json!({"item": "SW-BRK-1"}), "a test").unwrap_err();
         assert!(e.message.contains("no UI is running"), "{}", e.message);
+    }
+
+    /// A copy of examples/brake without version control, and its root.
+    fn brake() -> (tempfile::TempDir, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("brake");
+        copy_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake"),
+            &dir,
+        );
+        let model = dir.join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        std::fs::write(&model, text.replace("\nvcs: git\n", "\n")).unwrap();
+        let root = Model::discover(&dir).unwrap().root;
+        (tmp, root)
+    }
+
+    /// A web UI for the project at `root` on a thread of its own, registered and relaying
+    /// as `tyr webui` does: its hub and its registration.
+    fn web_ui(root: &Path) -> (std::sync::Arc<tyr_server::Hub>, Registration) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let root = root.to_path_buf();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let mut opts = tyr_server::Options::new(root.clone());
+                let (relay, own_port) = relay(&root);
+                opts.relay = Some(relay);
+                let server = tyr_server::Server::bind(opts, None).await.unwrap();
+                let port = server.addr.port();
+                let _ = own_port.set(port);
+                let reg = register(&root, "web", port, &server.auth.token).unwrap();
+                tx.send((server.hub.clone(), reg)).unwrap();
+                let _ = server.run().await;
+            });
+        });
+        rx.recv().unwrap()
+    }
+
+    /// <tyr-item id="d93a5c17-2e8b-4f60-b1d4-7a0e6c2f9b45" type="unittest">
+    /// A request goes to every UI open for the project, a web UI and a terminal UI at
+    /// once, under one id, and its answer names both. An answer in the terminal UI reaches
+    /// the web UI, and the status says it from either; a withdrawal leaves both. With the
+    /// web UI gone, the terminal UI alone still gets the requests.
+    /// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
+    /// <tyr-link type="verifies" target="8b504b1a-1af5-4b8f-b9cc-f5356bed3e1d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_request_reaches_every_ui() {
+        let (_tmp, root) = brake();
+        let (web, web_reg) = web_ui(&root);
+        let (link, _tui_reg) = tui_server(&root, false, false, false, None).unwrap();
+        assert_eq!(registrations(&root).len(), 2);
+        let wait = std::time::Duration::from_secs(10);
+        let ask = |args: serde_json::Value| point(&root, args, "a test").unwrap();
+        // No browser window yet: the terminal UI alone is named.
+        let (v, text) = ask(serde_json::json!({"item": "SW-BRK-1"}));
+        assert!(
+            text.starts_with("Pointed the terminal UI at SW-BRK-1"),
+            "{text}"
+        );
+        assert_eq!(v["windows"], 1);
+        // A browser window opens: both are named, and both hold the request under one id.
+        web.window(true);
+        let (v, text) = ask(serde_json::json!({"item": "SW-BRK-2", "message": "look"}));
+        assert!(
+            text.starts_with("Pointed the web UI (1 window) and the terminal UI at SW-BRK-2;"),
+            "{text}"
+        );
+        assert_eq!(v["windows"], 2);
+        assert_eq!(
+            v["uis"],
+            serde_json::json!([{"ui": "web", "windows": 1}, {"ui": "tui", "windows": 1}])
+        );
+        let id = v["request"].as_str().unwrap().to_string();
+        assert!(web.points.all().iter().any(|r| r.request == id));
+        let r = loop {
+            match link.rx.recv_timeout(wait).unwrap() {
+                crate::tui::Incoming::Point(r) if r.request == id => break r,
+                _ => continue,
+            }
+        };
+        // Done in the terminal UI: the web UI hears of it.
+        link.answers
+            .send(serde_json::json!({"request": r.request, "seen": 0, "answer": "done"}))
+            .unwrap();
+        let until = std::time::Instant::now() + wait;
+        let done = |w: &tyr_server::Hub| {
+            w.points
+                .all()
+                .iter()
+                .any(|r| r.request == id && r.answer == tyr_core::api::point::Answer::Done)
+        };
+        while !done(&web) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(done(&web));
+        let (st, text) = ask(serde_json::json!({"status": id}));
+        assert_eq!(
+            (st["answer"].as_str(), st["windows_shown"].as_u64()),
+            (Some("done"), Some(2))
+        );
+        assert!(
+            text.starts_with("The user went through it, 1 of 1 place seen."),
+            "{text}"
+        );
+        // Withdrawn: from both.
+        let (v, _) = ask(serde_json::json!({"perspective": "check"}));
+        let id = v["request"].as_str().unwrap().to_string();
+        let (_, text) = ask(serde_json::json!({"withdraw": id}));
+        assert_eq!(text, format!("Withdrew {id}: it left every UI."));
+        let (st, _) = ask(serde_json::json!({"status": id}));
+        assert_eq!(st["answer"], "withdrawn");
+        assert!(
+            web.points
+                .all()
+                .iter()
+                .any(|r| r.request == id && r.answer == tyr_core::api::point::Answer::Withdrawn)
+        );
+        // The web UI gone: the terminal UI alone gets it.
+        drop(web_reg);
+        let (v, text) = ask(serde_json::json!({"item": "SW-BRK-1", "message": "again"}));
+        assert!(
+            text.starts_with("Pointed the terminal UI at SW-BRK-1"),
+            "{text}"
+        );
+        assert_eq!(v["uis"].as_array().map(Vec::len), Some(1));
     }
 }

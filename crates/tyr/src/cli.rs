@@ -496,13 +496,13 @@ pub enum Command {
     /// serves MCP over HTTP at /mcp, for an assistant working beside you.
     Webui(WebuiCli),
 
-    /// Point the user at places to look at, in the open UI.
+    /// Point the user at places to look at, in every open UI.
     ///
-    /// For an assistant (or a script) to show what it did: the web UI of this project
-    /// (`tyr webui`), or its terminal UI started with `tyr tui --mcp`, offers the places
-    /// with the message, and the user chooses to go through them, keep them for later or
-    /// dismiss them. Nothing moves without the user, and nothing waits for them:
-    /// `--status` tells later what they did.
+    /// For an assistant (or a script) to show what it did: every UI open for this project,
+    /// the web UI (`tyr webui`) and the terminal UI started with `tyr tui --mcp`, offers
+    /// the places with the message, and the user chooses to go through them, keep them for
+    /// later or dismiss them, in any of them: an answer in one counts in all. Nothing moves
+    /// without the user, and nothing waits for them: `--status` tells later what they did.
     #[command(after_help = point_help())]
     Point(PointCli),
 
@@ -1154,7 +1154,7 @@ pub struct PointCli {
     /// What the user did with an earlier request: never waits.
     #[arg(long, value_name = "REQUEST", conflicts_with_all = ["item", "file", "perspective", "targets", "message", "withdraw"])]
     pub status: Option<String>,
-    /// Take back an open request of yours: it leaves every window.
+    /// Take back an open request of yours: it leaves every UI.
     #[arg(long, value_name = "REQUEST", conflicts_with_all = ["item", "file", "perspective", "targets", "message"])]
     pub withdraw: Option<String>,
 }

@@ -23,6 +23,9 @@ use crate::{App, auth, refused, status_of};
 /// A request and what the server knows of it besides what the windows get.
 struct Kept {
     req: PointRequest,
+    /// The ids other UIs know it by: the same places pointed at in each UI (ADR 0023)
+    /// that this one held under an id of its own.
+    also: Vec<String>,
     answered: Option<u64>,
     windows_shown: usize,
     /// Per target: the items it names, by id, with their hash when it was asked.
@@ -57,9 +60,16 @@ impl Points {
         l.iter().map(|k| k.req.clone()).collect()
     }
 
+    /// Run `f` on the request named `id`, by its own id or one other UIs know it by.
     fn with<R>(&self, id: &str, f: impl FnOnce(&mut Kept) -> R) -> Option<R> {
         let mut l = self.list.lock().unwrap_or_else(|e| e.into_inner());
-        l.iter_mut().find(|k| k.req.request == id).map(f)
+        l.iter_mut().find(|k| k.is(id)).map(f)
+    }
+}
+
+impl Kept {
+    fn is(&self, id: &str) -> bool {
+        self.req.request == id || self.also.iter().any(|a| a == id)
     }
 }
 
@@ -274,16 +284,43 @@ pub(crate) async fn point(State(app): State<App>, body: axum::body::Bytes) -> Re
         .chars()
         .take(point::MAX_NAME)
         .collect();
+    // The id the first UI asked made, given to the others (ADR 0023).
+    let given = match args["request"].as_str() {
+        None => None,
+        Some(id) if is_request_id(id) => Some(id.to_string()),
+        Some(id) => {
+            return refused(
+                StatusCode::BAD_REQUEST,
+                "invalid-input",
+                format!("'{id}' is not a request id: 12 hexadecimal digits"),
+            );
+        }
+    };
     let windows = hub.windows();
     let mut list = hub.points.list.lock().unwrap_or_else(|e| e.into_inner());
-    // The same places from the same asker, not answered yet: the request is replaced.
-    let same = list.iter_mut().find(|k| {
-        k.req.answer.waiting()
-            && k.req.from == from
-            && k.req.project == project
-            && k.req.targets == targets
-    });
+    // The request with the given id, or the same places from the same asker, not answered
+    // yet: the request is replaced.
+    let same = match given
+        .as_deref()
+        .and_then(|id| list.iter().position(|k| k.is(id)))
+    {
+        Some(k) => list.get_mut(k),
+        None => list.iter_mut().find(|k| {
+            k.req.answer.waiting()
+                && k.req.from == from
+                && k.req.project == project
+                && k.req.targets == targets
+        }),
+    };
     let (req, replaced) = if let Some(k) = same {
+        // Known by another id in other UIs: answers from there name it so.
+        if let Some(id) = &given
+            && !k.is(id)
+        {
+            k.also.push(id.clone());
+        }
+        k.req.from = from;
+        k.req.targets = targets;
         // Asked again: the places are to be seen again, compared with how they are now.
         k.req.message = message;
         k.req.asked = now();
@@ -296,7 +333,7 @@ pub(crate) async fn point(State(app): State<App>, body: axum::body::Bytes) -> Re
     } else {
         let marks = vec![Mark::default(); targets.len()];
         let req = PointRequest {
-            request: auth::secret()[..12].to_string(),
+            request: given.unwrap_or_else(|| auth::secret()[..12].to_string()),
             project,
             from,
             asked: now(),
@@ -307,6 +344,7 @@ pub(crate) async fn point(State(app): State<App>, body: axum::body::Bytes) -> Re
         };
         list.push(Kept {
             req: req.clone(),
+            also: Vec::new(),
             answered: None,
             windows_shown: windows,
             hashes,
@@ -326,6 +364,11 @@ pub(crate) async fn point(State(app): State<App>, body: axum::body::Bytes) -> Re
     let id = req.request.clone();
     let _ = hub.events.send(Event::Point(req));
     axum::Json(json!({"request": id, "windows": windows, "replaced": replaced})).into_response()
+}
+
+/// A request id as servers make them: 12 lowercase hexadecimal digits.
+fn is_request_id(id: &str) -> bool {
+    id.len() == 12 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn gone(id: &str) -> Response {
@@ -369,13 +412,32 @@ pub(crate) async fn answer(State(app): State<App>, body: axum::body::Bytes) -> R
 }
 
 /// Apply a window's answer `{request, seen?, answer?}` (the web UI's, or the terminal
-/// UI's own) and send the request to every window again.
+/// UI's own) and send the request to every window again. An answer given here goes on
+/// to the other UIs through the hub's relay, with `also` (the ids they may know it by)
+/// and marked `relayed: true`: one relayed here is not passed on again.
 pub fn answer_to(hub: &Hub, a: &Value) -> tyr_core::Result<()> {
-    let Some(id) = a["request"].as_str() else {
+    let Some(asked) = a["request"].as_str() else {
         return Err(tyr_core::err!(
             InvalidInput,
             "give `request`, and `seen` or `answer`"
         ));
+    };
+    // A relayed answer names the request by every id it has elsewhere.
+    let ids: Vec<&str> = std::iter::once(asked)
+        .chain(
+            a["also"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str),
+        )
+        .collect();
+    let id = {
+        let l = hub.points.list.lock().unwrap_or_else(|e| e.into_inner());
+        ids.iter()
+            .find(|i| l.iter().any(|k| k.is(i)))
+            .copied()
+            .unwrap_or(asked)
     };
     let answer = match a["answer"].as_str() {
         None => None,
@@ -413,7 +475,24 @@ pub fn answer_to(hub: &Hub, a: &Value) -> tyr_core::Result<()> {
     });
     match r {
         Some(r) => {
-            let _ = hub.events.send(Event::Point(r?));
+            let r = r?;
+            if a["relayed"] != true
+                && let Some(relay) = &hub.relay
+            {
+                let also = hub.points.with(id, |k| k.also.clone()).unwrap_or_default();
+                let mut out = json!({
+                    "request": r.request,
+                    "also": also,
+                    "relayed": true,
+                });
+                for k in ["seen", "answer"] {
+                    if !a[k].is_null() {
+                        out[k] = a[k].clone();
+                    }
+                }
+                relay(&out);
+            }
+            let _ = hub.events.send(Event::Point(r));
             Ok(())
         }
         None => Err(tyr_core::err!(

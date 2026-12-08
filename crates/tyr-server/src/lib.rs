@@ -64,7 +64,14 @@ pub struct Options {
     /// Without the browser app, still take requests to point the user at places
     /// (`tyr point`) and their answers: for `tyr tui --mcp`, which shows them itself.
     pub point: bool,
+    /// Passes an answer to a request given in this UI on to the other UIs serving the
+    /// project (ADR 0023): the caller knows where they are, the server does not.
+    pub relay: Option<Relay>,
 }
+
+/// Called with an answer `{request, also, seen?, answer?, relayed: true}` to pass on; it
+/// must not block.
+pub type Relay = Arc<dyn Fn(&serde_json::Value) + Send + Sync>;
 
 impl Options {
     pub fn new(dir: PathBuf) -> Options {
@@ -78,6 +85,7 @@ impl Options {
             allowed_hosts: Vec::new(),
             web: true,
             point: false,
+            relay: None,
         }
     }
 }
@@ -143,6 +151,8 @@ impl Server {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.message)?;
+        let mut hub = hub;
+        hub.relay = opts.relay.clone();
         let hub = Arc::new(hub);
         {
             let h = hub.clone();
