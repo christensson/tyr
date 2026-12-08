@@ -4897,7 +4897,7 @@ impl App {
     /// `--mcp`, where its MCP endpoint is.
     fn projects_status(&self) -> String {
         let line = self.projects_line();
-        // The MCP endpoint, and where `tyr point` goes, first: the projects are in the tree.
+        // The MCP endpoint first: the projects are in the tree.
         match &self.mcp {
             Some(m) => format!("{m}; {line}"),
             None => line,

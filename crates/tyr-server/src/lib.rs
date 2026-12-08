@@ -228,7 +228,7 @@ impl Server {
     }
 
     /// Serve until Ctrl+C, or on Unix until SIGTERM (`kill`): either way the caller then
-    /// removes its discovery file. Watches the projects' files meanwhile.
+    /// removes its registration. Watches the projects' files meanwhile.
     pub async fn run(self) -> Result<(), String> {
         watch::start(self.hub.clone());
         axum::serve(self.listener, self.router)

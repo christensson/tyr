@@ -1,9 +1,11 @@
 //! `tyr webui` and `tyr mcp --port`: start the server of `tyr-server` (ADR 0020).
 //!
-//! The web UI writes a discovery file in the user's runtime directory (port and token,
-//! readable by the user only), so a second `tyr webui` for the same project asks the
-//! running server for a login code and opens the browser on it instead of starting
-//! another.
+//! Every process serving a UI of a project (`tyr webui`, `tyr tui --mcp`) registers
+//! itself in the user's runtime directory: a file of its own with the UI, port and token,
+//! readable by the user only, removed when it stops. A second `tyr webui` for the same
+//! project asks a running web UI for a login code and opens the browser on it instead of
+//! starting another; `tyr point` asks the UIs registered. A registration left behind by
+//! a killed process is removed by the next reader.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,14 +16,17 @@ use tyr_core::model::Model;
 #[cfg(feature = "webui")]
 use crate::cli::WebuiCli;
 
-/// The runtime file for `kind` (`webui`, `mcp`) of the project at `root`.
+/// The runtime file for `kind` (`mcp`) of the project at `root`.
+#[cfg(feature = "mcp-http")]
 fn runtime_file(root: &Path, kind: &str, ext: &str) -> Result<PathBuf> {
     let dir = tyr_core::lock::runtime_dir().map_err(anyhow::Error::from)?;
     Ok(dir.join(format!("{kind}-{}.{ext}", tyr_core::lock::root_key(root))))
 }
 
-/// Write a file only its owner may read.
+/// Write a file only its owner may read: written beside it first, then renamed over it,
+/// so that a reader never sees it half written.
 fn write_private(path: &Path, text: &str) -> Result<()> {
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
     options.create(true).truncate(true).write(true);
     #[cfg(unix)]
@@ -30,43 +35,156 @@ fn write_private(path: &Path, text: &str) -> Result<()> {
         options.mode(0o600);
     }
     let mut f = options
-        .open(path)
-        .with_context(|| format!("cannot write {}", path.display()))?;
+        .open(&tmp)
+        .with_context(|| format!("cannot write {}", tmp.display()))?;
     f.write_all(text.as_bytes())?;
-    Ok(())
+    drop(f);
+    std::fs::rename(&tmp, path).with_context(|| format!("cannot write {}", path.display()))
 }
 
+/// A UI serving a project, as its registration file in the runtime directory says: which
+/// (`web`, `tui`), its port on 127.0.0.1 and its token.
 #[cfg(feature = "webui")]
-/// A small HTTP/1.1 POST to the local server, for the discovery handshake; the body of a
-/// 200 answer.
-fn post_local(port: u16, path: &str, token: &str) -> Option<String> {
-    match post_json(port, path, token, "") {
-        Some((200, body)) => Some(body),
-        _ => None,
+#[derive(Debug, Clone)]
+pub struct Registered {
+    path: PathBuf,
+    pub ui: String,
+    pub port: u16,
+    token: String,
+}
+
+/// This process's registration as a UI serving a project: one file per serving process,
+/// `ui-<project>-<pid>-<port>.json`, readable by the user only, removed when dropped.
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
+pub struct Registration {
+    path: PathBuf,
+}
+
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
+impl Drop for Registration {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
     }
 }
 
+/// Register this process as UI `ui` serving the project at `root` on `port` with `token`.
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
+fn register(root: &Path, ui: &str, port: u16, token: &str) -> Result<Registration> {
+    let dir = tyr_core::lock::runtime_dir().map_err(anyhow::Error::from)?;
+    let path = dir.join(format!(
+        "ui-{}-{}-{port}.json",
+        tyr_core::lock::root_key(root),
+        std::process::id()
+    ));
+    write_private(
+        &path,
+        &serde_json::json!({
+            "ui": ui,
+            "port": port,
+            "token": token,
+            "pid": std::process::id(),
+            "root": root,
+        })
+        .to_string(),
+    )?;
+    Ok(Registration { path })
+}
+
+/// The UIs registered for the project at `root`, the web UIs first, then in the order
+/// they started. Whether they still run is found when they are asked ([`ask`]).
 #[cfg(feature = "webui")]
-/// POST `body` (JSON, may be empty) to the local server: its status and body.
-fn post_json(port: u16, path: &str, token: &str, body: &str) -> Option<(u16, String)> {
+fn registrations(root: &Path) -> Vec<Registered> {
+    let Ok(dir) = tyr_core::lock::runtime_dir() else {
+        return Vec::new();
+    };
+    let prefix = format!("ui-{}-", tyr_core::lock::root_key(root));
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(bool, std::time::SystemTime, Registered)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            if !name.starts_with(&prefix) || !name.ends_with(".json") {
+                return None;
+            }
+            let path = e.path();
+            let v: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+            let r = Registered {
+                ui: v["ui"].as_str()?.to_string(),
+                port: u16::try_from(v["port"].as_u64()?).ok()?,
+                token: v["token"].as_str()?.to_string(),
+                path,
+            };
+            let started = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            Some((r.ui != "web", started, r))
+        })
+        .collect();
+    out.sort_by(|a, b| (a.0, a.1, &a.2.path).cmp(&(b.0, b.1, &b.2.path)));
+    out.into_iter().map(|(_, _, r)| r).collect()
+}
+
+/// What a registered UI answered.
+#[cfg(feature = "webui")]
+enum Reached {
+    /// Its HTTP status and body.
+    Answer(u16, String),
+    /// Nothing listens on its port, or another server does (it refused the token): the
+    /// registration was left behind (the process was killed) and is removed.
+    Gone,
+    /// It did not answer in time: kept, it may be busy.
+    Silent,
+}
+
+/// POST `body` (JSON, may be empty) to the registered UI `r` on 127.0.0.1 with its token;
+/// a registration whose UI is gone is removed.
+#[cfg(feature = "webui")]
+fn ask(r: &Registered, path: &str, body: &str) -> Reached {
+    let reached = post_json(r.port, path, &r.token, body);
+    if matches!(reached, Reached::Gone | Reached::Answer(401, _)) {
+        let _ = std::fs::remove_file(&r.path);
+        return Reached::Gone;
+    }
+    reached
+}
+
+/// POST `body` (JSON, may be empty) to the server on 127.0.0.1:`port`.
+#[cfg(feature = "webui")]
+fn post_json(port: u16, path: &str, token: &str, body: &str) -> Reached {
     use std::io::Read;
-    let mut s = std::net::TcpStream::connect_timeout(
+    // Long enough for a refused connection to say so on every system.
+    let mut s = match std::net::TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-        std::time::Duration::from_millis(500),
-    )
-    .ok()?;
-    s.set_read_timeout(Some(std::time::Duration::from_secs(2)))
-        .ok()?;
+        std::time::Duration::from_millis(2500),
+    ) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Reached::Silent,
+        Err(_) => return Reached::Gone,
+    };
+    if s.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .is_err()
+    {
+        return Reached::Silent;
+    }
     let req = format!(
         "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    s.write_all(req.as_bytes()).ok()?;
     let mut answer = String::new();
-    s.read_to_string(&mut answer).ok()?;
-    let (head, body) = answer.split_once("\r\n\r\n")?;
-    let status = head.get(9..12)?.parse().ok()?;
-    Some((status, body.to_string()))
+    if s.write_all(req.as_bytes()).is_err() || s.read_to_string(&mut answer).is_err() {
+        return Reached::Silent;
+    }
+    let Some((head, body)) = answer.split_once("\r\n\r\n") else {
+        return Reached::Silent;
+    };
+    match head.get(9..12).and_then(|s| s.parse().ok()) {
+        Some(status) => Reached::Answer(status, body.to_string()),
+        None => Reached::Silent,
+    }
 }
 
 #[cfg(feature = "webui")]
@@ -86,13 +204,6 @@ pub fn point(
             "no UI is running for this project; ask the user to start it with `tyr webui` (or the terminal UI with `tyr tui --mcp`)"
         )
     };
-    let discovery =
-        runtime_file(&model.root, "webui", "json").map_err(|e| tyr_core::err!(Io, "{e:#}"))?;
-    let text = std::fs::read_to_string(&discovery).map_err(|_| none())?;
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| none())?;
-    let (Some(port), Some(token)) = (v["port"].as_u64(), v["token"].as_str()) else {
-        return Err(none());
-    };
     // The places are checked here first: the same refusals without a running UI.
     let asking = args["status"].is_null() && args["withdraw"].is_null();
     if asking {
@@ -102,8 +213,15 @@ pub fn point(
         m.retain(|_, v| !v.is_null());
         m.insert("from".into(), serde_json::json!(from));
     }
-    let (status, body) =
-        post_json(port as u16, "/api/v1/point", token, &args.to_string()).ok_or_else(none)?;
+    // The first registered UI that answers.
+    let body = args.to_string();
+    let (ui, status, body) = registrations(&model.root)
+        .into_iter()
+        .find_map(|r| match ask(&r, "/api/v1/point", &body) {
+            Reached::Answer(status, body) => Some((r.ui, status, body)),
+            Reached::Gone | Reached::Silent => None,
+        })
+        .ok_or_else(none)?;
     let answer: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
     if status != 200 {
         let message = answer["message"].as_str().unwrap_or(&body).to_string();
@@ -128,7 +246,7 @@ pub fn point(
     }
     let windows = answer["windows"].as_u64().unwrap_or(0);
     let id = answer["request"].as_str().unwrap_or_default();
-    let tui = v["ui"] == "tui";
+    let tui = ui == "tui";
     let (targets, _) = tyr_core::api::point::targets_of(&args)?;
     let what = match targets.as_slice() {
         [t] => t.place.label(),
@@ -202,16 +320,18 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         Some(item) => format!("/p/{}/item/{item}", project_id(&model)),
         None => "/".into(),
     };
-    let discovery = runtime_file(&root, "webui", "json")?;
-
-    // A server for this project runs already: open it.
-    if let Ok(text) = std::fs::read_to_string(&discovery)
-        && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
-        && let (Some(port), Some(token)) = (v["port"].as_u64(), v["token"].as_str())
-        && let Some(answer) = post_local(port as u16, "/api/v1/codes", token)
-        && let Ok(code) = serde_json::from_str::<serde_json::Value>(&answer)
-        && let Some(code) = code["code"].as_str()
-    {
+    // A web UI for this project runs already: open it.
+    let running = registrations(&root)
+        .into_iter()
+        .filter(|r| r.ui == "web")
+        .find_map(|r| match ask(&r, "/api/v1/codes", "") {
+            Reached::Answer(200, answer) => {
+                let v = serde_json::from_str::<serde_json::Value>(&answer).ok()?;
+                Some((r.port, v["code"].as_str()?.to_string()))
+            }
+            _ => None,
+        });
+    if let Some((port, code)) = running {
         let url = format!("http://127.0.0.1:{port}/auth?code={code}&next={next}");
         println!(
             "tyr webui: already serving {} at http://127.0.0.1:{port}/",
@@ -254,16 +374,8 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
             let _ = n.set(server.notifier());
         }
         let port = server.addr.port();
-        write_private(
-            &discovery,
-            &serde_json::json!({
-                "port": port,
-                "token": server.auth.token,
-                "pid": std::process::id(),
-                "root": root,
-            })
-            .to_string(),
-        )?;
+        // Removed when the server stops (Ctrl+C, SIGTERM).
+        let _registration = register(&root, "web", port, &server.auth.token)?;
         let url = server.login_url(&next);
         println!(
             "tyr webui: serving {} at http://127.0.0.1:{port}/ ({}); Ctrl+C stops it",
@@ -284,9 +396,7 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
             print_mcp(port, &t, a.mcp_readonly);
         }
         open_or_print(&url, a.no_open, config.webui.browser.as_deref());
-        let r = server.run().await.map_err(anyhow::Error::msg);
-        remove_own(&discovery);
-        r
+        server.run().await.map_err(anyhow::Error::msg)
     })
 }
 
@@ -401,9 +511,10 @@ pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
 }
 
 /// `tyr tui --mcp`: MCP over HTTP for this project on a thread of its own while the
-/// terminal UI runs. The UI cannot print, so the address goes into the discovery file (for
-/// `tyr point`) and into what [`crate::tui::Link`] says; writes through MCP and on disk
-/// reach the UI at once, and so do requests to point the user at places, which it answers.
+/// terminal UI runs. The UI cannot print, so the address goes into its registration (for
+/// `tyr point`; removed when the [`Registration`] is dropped, as the terminal UI quits) and
+/// into what [`crate::tui::Link`] says; writes through MCP and on disk reach the UI at
+/// once, and so do requests to point the user at places, which it answers.
 #[cfg(all(feature = "tui", feature = "mcp-http"))]
 pub fn tui_server(
     dir: &Path,
@@ -411,14 +522,14 @@ pub fn tui_server(
     write_externals: bool,
     files: bool,
     port: Option<u16>,
-) -> Result<crate::tui::Link> {
+) -> Result<(crate::tui::Link, Registration)> {
     use crate::tui::Incoming;
     use tyr_core::api::wire::Event;
     let model = Model::discover(dir)?;
     let root = model.root.clone();
     let (to_ui, rx) = std::sync::mpsc::channel::<Incoming>();
     let (answers, from_ui) = std::sync::mpsc::channel::<serde_json::Value>();
-    let (ready, started) = std::sync::mpsc::channel::<Result<String>>();
+    let (ready, started) = std::sync::mpsc::channel::<Result<(String, Registration)>>();
     std::thread::spawn(move || {
         let rt = match tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -448,42 +559,21 @@ pub fn tui_server(
                     let _ = n.set(server.notifier());
                 }
                 let port = server.addr.port();
-                let discovery = runtime_file(&root, "webui", "json")?;
-                // A web UI already open keeps the requests (`tyr point`).
-                let taken = other_ui(&discovery);
-                if !taken {
-                    write_private(
-                        &discovery,
-                        &serde_json::json!({
-                            "port": port,
-                            "token": server.auth.token,
-                            "pid": std::process::id(),
-                            "root": root,
-                            "ui": "tui",
-                        })
-                        .to_string(),
-                    )?;
-                }
-                // Where `tyr point` goes first: what the user most needs of the line.
+                let registration = register(&root, "tui", port, &server.auth.token)?;
                 let about = format!(
-                    "{}MCP{} at http://127.0.0.1:{port}/mcp, token {token}",
-                    if taken {
-                        "`tyr point` goes to the web UI open for this project, not here; "
-                    } else {
-                        ""
-                    },
+                    "MCP{} at http://127.0.0.1:{port}/mcp, token {token}",
                     if readonly { " (read-only)" } else { "" },
                 );
-                anyhow::Ok((server, about))
+                anyhow::Ok((server, about, registration))
             };
-            let (server, about) = match bound.await {
+            let (server, about, registration) = match bound.await {
                 Ok(b) => b,
                 Err(e) => {
                     let _ = ready.send(Err(e));
                     return;
                 }
             };
-            let _ = ready.send(Ok(about));
+            let _ = ready.send(Ok((about, registration)));
             // Changes and requests to point at places to the UI; its answers to the server.
             let mut events = server.hub.events.subscribe();
             let hub = server.hub.clone();
@@ -513,51 +603,10 @@ pub fn tui_server(
             let _ = server.run().await;
         });
     });
-    let about = started
+    let (about, registration) = started
         .recv()
         .map_err(|_| anyhow::anyhow!("the MCP server stopped before it started"))??;
-    Ok(crate::tui::Link { rx, answers, about })
-}
-
-/// Remove the discovery file the terminal UI wrote, unless another UI took it over since.
-#[cfg(all(feature = "tui", feature = "mcp-http"))]
-pub fn tui_server_stopped(dir: &Path) {
-    let Ok(model) = Model::discover(dir) else {
-        return;
-    };
-    if let Ok(f) = runtime_file(&model.root, "webui", "json") {
-        remove_own(&f);
-    }
-}
-
-/// The discovery file names a UI of another process that still answers.
-#[cfg(all(feature = "tui", feature = "mcp-http"))]
-fn other_ui(discovery: &Path) -> bool {
-    let Ok(t) = std::fs::read_to_string(discovery) else {
-        return false;
-    };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else {
-        return false;
-    };
-    v["pid"].as_u64() != Some(u64::from(std::process::id()))
-        && v["port"].as_u64().is_some_and(|p| {
-            std::net::TcpStream::connect_timeout(
-                &std::net::SocketAddr::from(([127, 0, 0, 1], p as u16)),
-                std::time::Duration::from_millis(300),
-            )
-            .is_ok()
-        })
-}
-
-/// Remove the discovery file if this process wrote it: another UI may have taken it over.
-#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
-fn remove_own(discovery: &Path) {
-    if let Ok(t) = std::fs::read_to_string(discovery)
-        && let Ok(v) = serde_json::from_str::<serde_json::Value>(&t)
-        && v["pid"].as_u64() == Some(u64::from(std::process::id()))
-    {
-        let _ = std::fs::remove_file(discovery);
-    }
+    Ok((crate::tui::Link { rx, answers, about }, registration))
 }
 
 #[cfg(all(test, feature = "tui", feature = "mcp-http", feature = "webui"))]
@@ -601,9 +650,8 @@ mod tests {
     /// <tyr-item id="a902b4c0-2f9a-4530-9600-d4541bcb5d81" type="unittest">
     /// `tyr tui --mcp` serves MCP with its own token beside the terminal UI, registers
     /// itself so that `tyr point` reaches it and says it asked the terminal UI, passes
-    /// the request on to the UI, and tells the UI at once of a change on disk. A UI of
-    /// another process still open keeps the requests, which the line about the server says
-    /// first, and its file is left in place.
+    /// the request on to the UI, and tells the UI at once of a change on disk. Its
+    /// registration is readable by the user only and is removed as the terminal UI quits.
     /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -617,7 +665,7 @@ mod tests {
         let model = dir.join("tyr-model.yaml");
         let text = std::fs::read_to_string(&model).unwrap();
         std::fs::write(&model, text.replace("\nvcs: git\n", "\n")).unwrap();
-        let link = tui_server(&dir, false, false, false, None).unwrap();
+        let (link, registration) = tui_server(&dir, false, false, false, None).unwrap();
         assert!(
             link.about.starts_with("MCP at http://127.0.0.1:"),
             "{}",
@@ -677,26 +725,76 @@ mod tests {
             }
         }
         assert_eq!(seen, (true, true));
-        let discovery =
-            runtime_file(&Model::discover(&dir).unwrap().root, "webui", "json").unwrap();
-        // Another process's UI that answers keeps the requests.
-        let other = format!(r#"{{"port":{port},"token":"t","pid":1}}"#);
-        std::fs::write(&discovery, &other).unwrap();
-        let second = tui_server(&dir, true, false, false, None).unwrap();
-        assert!(
-            second.about.starts_with(
-                "`tyr point` goes to the web UI open for this project, not here; MCP (read-only) at"
-            ),
-            "{}",
-            second.about
+        // Its registration is the user's only, and goes when the terminal UI quits.
+        let root = Model::discover(&dir).unwrap().root;
+        let files = registrations(&root);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!((files[0].ui.as_str(), files[0].port), ("tui", port));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&files[0].path)
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o077, 0, "{mode:o}");
+        }
+        drop(registration);
+        assert!(registrations(&root).is_empty());
+    }
+
+    /// <tyr-item id="3c0b9e52-7d41-4f8a-9e26-5a1d8c4f7b03" type="unittest">
+    /// A registration left behind by a UI that was killed is removed by the next reader:
+    /// one whose port refuses the connection, and one whose port answers its token with
+    /// 401; `tyr point` then reaches the UI that runs, and says no UI is running once that
+    /// one's registration is gone.
+    /// <tyr-link type="verifies" target="8b504b1a-1af5-4b8f-b9cc-f5356bed3e1d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn stale_registrations_are_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("brake");
+        copy_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake"),
+            &dir,
         );
-        tui_server_stopped(&dir);
-        assert_eq!(std::fs::read_to_string(&discovery).unwrap(), other);
-        // Its own file is removed when the terminal UI quits.
-        std::fs::remove_file(&discovery).unwrap();
-        let _third = tui_server(&dir, false, false, false, None).unwrap();
-        assert!(discovery.exists());
-        tui_server_stopped(&dir);
-        assert!(!discovery.exists());
+        let model = dir.join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        std::fs::write(&model, text.replace("\nvcs: git\n", "\n")).unwrap();
+        let root = Model::discover(&dir).unwrap().root;
+        let (_link, registration) = tui_server(&dir, false, false, false, None).unwrap();
+        let live = registrations(&root)[0].clone();
+        // A port nothing listens on, and a live port that refuses the token; both read
+        // as web UIs, which are asked first.
+        let dead = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let runtime = tyr_core::lock::runtime_dir().unwrap();
+        let key = tyr_core::lock::root_key(&root);
+        let left: Vec<PathBuf> = [(dead, "t"), (live.port, "wrong")]
+            .iter()
+            .enumerate()
+            .map(|(k, (port, token))| {
+                let f = runtime.join(format!("ui-{key}-{}-{port}.json", 4_000_000 + k));
+                let v = serde_json::json!({"ui": "web", "port": port, "token": token});
+                write_private(&f, &v.to_string()).unwrap();
+                f
+            })
+            .collect();
+        assert_eq!(registrations(&root).len(), 3);
+        let (_, text) = point(
+            &dir,
+            serde_json::json!({"item": "SW-BRK-1"}),
+            "the command line",
+        )
+        .unwrap();
+        assert!(text.starts_with("Pointed the terminal UI"), "{text}");
+        assert!(left.iter().all(|f| !f.exists()), "{left:?}");
+        assert_eq!(registrations(&root).len(), 1);
+        drop(registration);
+        let e = point(&dir, serde_json::json!({"item": "SW-BRK-1"}), "a test").unwrap_err();
+        assert!(e.message.contains("no UI is running"), "{}", e.message);
     }
 }

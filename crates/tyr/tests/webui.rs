@@ -24,7 +24,7 @@ impl Drop for Running {
 }
 
 /// Start `tyr ARGS` in `dir` and read `n` lines of its standard output. The runtime
-/// directory is `runtime`, so discovery files and tokens stay in the test's copy.
+/// directory is `runtime`, so registrations and tokens stay in the test's copy.
 /// The note of a tyr built without the browser app is not counted, and the rest of the
 /// output is read until the server stops: a write to a closed pipe would end it.
 fn start(dir: &Path, runtime: &Path, args: &[&str], n: usize) -> Running {
@@ -91,10 +91,10 @@ fn port_of(line: &str) -> u16 {
 
 /// <tyr-item id="e2c4a7b9-31d6-4f0a-8c55-9b7d2e6f1a04" type="integrationtest">
 /// `tyr webui --no-open --port 0` serves the project and prints a one-time login address
-/// that sets the session cookie; the discovery file in the runtime directory is the
+/// that sets the session cookie; its registration in the runtime directory is the
 /// user's only, and its token reaches the API; a second `tyr webui` for the project
 /// opens the running server with a new address instead of starting one; stopped with
-/// SIGTERM it removes the discovery file.
+/// SIGTERM it removes its registration.
 /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -128,7 +128,7 @@ fn webui_serves_and_is_found_again() {
     let file = std::fs::read_dir(runtime.path().join("tyr"))
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("webui-"))
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
         .unwrap()
         .path();
     #[cfg(unix)]
@@ -167,7 +167,7 @@ fn webui_serves_and_is_found_again() {
         again.lines
     );
 
-    // Stopped with SIGTERM (`kill`), the server removes its discovery file as on Ctrl+C.
+    // Stopped with SIGTERM (`kill`), the server removes its registration as on Ctrl+C.
     #[cfg(unix)]
     {
         let mut s = s;
@@ -247,7 +247,7 @@ fn web_writes_refuse_stale_hashes() {
     let file = std::fs::read_dir(runtime.path().join("tyr"))
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("webui-"))
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
         .unwrap()
         .path();
     let v: serde_json::Value =
@@ -307,7 +307,7 @@ fn web_prose_edits_refuse_changed_text() {
     let file = std::fs::read_dir(runtime.path().join("tyr"))
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("webui-"))
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
         .unwrap()
         .path();
     let v: serde_json::Value =
@@ -382,7 +382,7 @@ fn web_model_edits_are_checked() {
     let file = std::fs::read_dir(runtime.path().join("tyr"))
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("webui-"))
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
         .unwrap()
         .path();
     let v: serde_json::Value =
@@ -445,7 +445,7 @@ fn web_model_edits_are_checked() {
 }
 
 /// <tyr-item id="a6f2c8d4-1b39-4e70-9c5a-3d8e7b2f1c07" type="integrationtest">
-/// `tyr point` finds the running web UI by its discovery file and points it at places,
+/// `tyr point` finds the running web UI by its registration and points it at places,
 /// saying how many windows are open and the request's id; `--status` says what the user
 /// did (open, never shown while no window was open; then withdrawn after `--withdraw`);
 /// the same places from the same sender replace the open request. Refused: an unknown

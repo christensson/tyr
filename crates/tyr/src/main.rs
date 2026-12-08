@@ -377,14 +377,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             #[cfg(feature = "mcp-http")]
             {
                 let root = ws.project().model.root.clone();
-                let link = crate::webui::tui_server(
+                // Registered while the terminal UI runs.
+                let (link, _registration) = crate::webui::tui_server(
                     &root,
                     mcp_readonly || readonly,
                     false,
                     mcp_files,
                     port,
                 )?;
-                let r = start_tui_linked(
+                start_tui_linked(
                     ws,
                     item.as_deref(),
                     query.as_deref(),
@@ -392,9 +393,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     crate::tui::Start::Browse,
                     no_mouse,
                     Some(link),
-                );
-                crate::webui::tui_server_stopped(&root);
-                r
+                )
             }
             #[cfg(not(feature = "mcp-http"))]
             {

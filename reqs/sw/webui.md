@@ -8,7 +8,7 @@ The browser front end (`tyr webui`, `crates/tyr-web`, ADR 0020).
 
 ### Start the web UI
 
-`tyr webui [ITEM]` shall serve the project and its externals on loopback (`--port`, else `webui.port` in tyr-config.yml, else a free port), print a one-time login address and open it in the browser (`webui.browser`, else `TYR_BROWSER`, `BROWSER`, the system's) unless `--no-open`, on the item when one is given; `--readonly` and `--write-externals` as elsewhere. It shall write a discovery file readable by the user only, so that a second `tyr webui` for the same project opens the running server with a new login address instead of starting another, and remove it when stopped with Ctrl+C or, on Unix, SIGTERM. A runtime directory (`TYR_RUNTIME_DIR`) that others can write shall be refused with the `chmod 700` command that makes it private. A build without the browser app shall serve a page that says how to build it. The app's files shall be checked again on each use (an unchanged one answering 304 by its ETag), so that after an upgrade a browser never runs code of two versions.
+`tyr webui [ITEM]` shall serve the project and its externals on loopback (`--port`, else `webui.port` in tyr-config.yml, else a free port), print a one-time login address and open it in the browser (`webui.browser`, else `TYR_BROWSER`, `BROWSER`, the system's) unless `--no-open`, on the item when one is given; `--readonly` and `--write-externals` as elsewhere. It shall register itself (SW-WEB-32), so that a second `tyr webui` for the same project opens the running server with a new login address instead of starting another, and remove its registration when stopped with Ctrl+C or, on Unix, SIGTERM. A runtime directory (`TYR_RUNTIME_DIR`) that others can write shall be refused with the `chmod 700` command that makes it private. A build without the browser app shall serve a page that says how to build it. The app's files shall be checked again on each use (an unchanged one answering 304 by its ETag), so that after an upgrade a browser never runs code of two versions.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-1</tyr-field>
@@ -97,6 +97,20 @@ Every write of an item from the web UI shall carry the item's hash as read (`exp
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-7</tyr-field>
+<tyr-link type="refines" target="df1875e7-2c9c-4833-bf15-49a1c3ba35a0"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="8b504b1a-1af5-4b8f-b9cc-f5356bed3e1d" type="sw-req" status="implemented">
+```
+
+### Every serving UI registers itself
+
+Each process serving a UI of a project (`tyr webui`, `tyr tui --mcp`) shall write a registration of its own in the private runtime directory (`ui-<project>-<pid>-<port>.json`: which UI, its port on 127.0.0.1, its token), readable by the user only, and remove it when it stops. `tyr webui` shall open a web UI found there instead of starting another, and `tyr point` shall ask the UIs found there. A reader shall remove a registration whose port refuses the connection or answers its token with 401 (a UI that was killed), and keep one that does not answer in time.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-32</tyr-field>
 <tyr-link type="refines" target="df1875e7-2c9c-4833-bf15-49a1c3ba35a0"/>
 </tyr-item>
 ```

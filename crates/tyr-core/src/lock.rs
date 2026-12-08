@@ -15,10 +15,11 @@ use sha2::{Digest, Sha256};
 
 use crate::{Context, Result, err};
 
-/// The directory for tyr's per-user runtime files (locks, server discovery files, tokens):
-/// `$XDG_RUNTIME_DIR/tyr` on Linux, `~/Library/Caches/tyr` on macOS, `%LOCALAPPDATA%\tyr`
-/// on Windows, else `tyr-USER` in the temporary directory; `$TYR_RUNTIME_DIR` overrides
-/// them. Created when missing, readable by its owner only (on Unix).
+/// The directory for tyr's per-user runtime files (locks, the registrations of serving
+/// UIs, tokens): `$XDG_RUNTIME_DIR/tyr` on Linux, `~/Library/Caches/tyr` on macOS,
+/// `%LOCALAPPDATA%\tyr` on Windows, else `tyr-USER` in the temporary directory;
+/// `$TYR_RUNTIME_DIR` overrides them. Created when missing, readable by its owner only
+/// (on Unix).
 pub fn runtime_dir() -> Result<PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)

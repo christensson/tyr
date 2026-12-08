@@ -24,7 +24,7 @@ pub trait Authenticator: Send + Sync {
 /// The local user: one session cookie per port, one bearer token, one-time login codes.
 pub struct LocalSession {
     port: u16,
-    /// The bearer token API clients send; also written to the discovery file.
+    /// The bearer token API clients send; also written to the UI's registration.
     pub token: String,
     sessions: Mutex<HashSet<String>>,
     codes: Mutex<HashSet<String>>,

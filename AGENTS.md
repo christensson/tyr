@@ -59,7 +59,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   layout and behaviour. The item pane shows the focused item (the address's);
   choosing a list row about an item focuses it (`views::row_for`, DESIGN.md). Its native
   tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
-- `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, discovery file), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
+- `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
   (`app.rs` state, keys and point requests, `ui.rs` drawing and help, `mod.rs` loop and
   most TUI tests, `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), one file per view: tree,
   document (`lay_one` draws an item, also for Search), search, check, review, impact, log,
@@ -132,7 +132,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `tyr-server`'s build.rs; rebuild tyr after it. Without assets a placeholder page is served;
   `TYR_REQUIRE_WEB=1` fails the build instead. tyr-core must keep compiling to wasm32.
 - Every write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the TUI's
-  `write_lock`); `TYR_RUNTIME_DIR` moves lock, discovery and token files; `.cargo/config.toml` sets it to
+  `write_lock`); `TYR_RUNTIME_DIR` moves lock, registry and token files; `.cargo/config.toml` sets it to
   `target/tyr-runtime` for tests and `cargo run`.
 - CI pins Rust 1.93.1 (+ a stable canary). `gh` is not installed: read runs with curl.
 
