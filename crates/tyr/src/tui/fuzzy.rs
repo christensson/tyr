@@ -16,16 +16,30 @@ pub fn score(query: &str, text: &str) -> Option<i64> {
     Some(total)
 }
 
+/// The least score of a word found as it is typed (a substring).
+const SUBSTRING: i64 = 1000;
+/// The bonus of a word that is a whole whitespace-separated word of the text.
+const WHOLE: i64 = 500;
+
 fn word_score(w: &[char], hay: &[char]) -> Option<i64> {
     if w.is_empty() {
         return Some(0);
     }
     let boundary = |i: usize| i == 0 || !hay[i - 1].is_alphanumeric();
-    // Substring match: best case.
+    // Substring match: best case, above any subsequence match (whose score is at most
+    // 14 a character, far below the floor).
     if let Some(pos) = find(hay, w) {
-        let mut s = 20 + 3 * w.len() as i64;
+        let mut s = SUBSTRING + 3 * w.len() as i64;
         if boundary(pos) {
             s += 15;
+        }
+        // A whole word of the text (a key typed in full) beats one it starts: `SW-CLI-1`
+        // ranks SW-CLI-1 above SW-CLI-16.
+        let space = |i: usize| hay.get(i).is_none_or(|c| c.is_whitespace());
+        if (0..=hay.len() - w.len())
+            .any(|i| hay[i..i + w.len()] == *w && (i == 0 || space(i - 1)) && space(i + w.len()))
+        {
+            s += WHOLE;
         }
         // Earlier is slightly better (titles come first in the haystack).
         s -= (pos as i64 / 50).min(10);
@@ -65,7 +79,8 @@ mod tests {
     use super::score;
 
     /// <tyr-item id="1715786b-1ce2-405b-8a80-29094684fd27" type="unittest">
-    /// Fuzzy matching accepts subsequences and ranks closer matches first.
+    /// Fuzzy matching accepts subsequences and ranks closer matches first: a word found as
+    /// typed above any scattered match, a whole word above the start of a longer one.
     /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -80,5 +95,24 @@ mod tests {
         let mid = score("rak", "Brake").unwrap();
         assert!(start > mid);
         assert!(score("ÅÄ", "åäö").is_some());
+        // A key typed in full ranks its item first: a substring always beats a
+        // subsequence, and a whole word beats the start of a longer one.
+        let rank = |q: &str, a: &str, b: &str| score(q, a).unwrap() > score(q, b).unwrap();
+        assert!(rank(
+            "SW-CLI-16",
+            "SW-CLI-16 Lists",
+            "SW-CLI-1 Lists 6 items"
+        ));
+        assert!(rank("SW-CLI-1", "SW-CLI-1 Lists", "SW-CLI-16 Lists"));
+        assert!(rank(
+            "SW-REPORT-1",
+            "SW-REPORT-1 Report",
+            "SW-REPORT-2 Report 1"
+        ));
+        assert!(rank(
+            "SW-REPORT-1",
+            "SW-REPORT-1 Report",
+            "SW-REPORT-10 Report"
+        ));
     }
 }

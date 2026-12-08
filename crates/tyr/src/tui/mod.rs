@@ -3870,6 +3870,40 @@ mod tests {
         s.key.unwrap_or(s.title)
     }
 
+    /// <tyr-item id="bebe1968-9769-47c4-90d4-7b3db81dd2ab" type="unittest">
+    /// Go to (`/`) with a key typed in full offers its item first, above a key it starts
+    /// (SW-BRK-1 above SW-BRK-10) and one it is a scattered match of (SW-BRK-10 above
+    /// SW-BRK-1 with a stray `0` in its text), so Enter goes there.
+    /// <tyr-link type="verifies" target="d36be524-9bd4-49d4-9c3e-49ffad76c1a6"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn go_to_puts_a_whole_key_first() {
+        let (d, mut app) = example();
+        let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        tyr_core::api::ops::find("create")
+            .unwrap()
+            .run(
+                &mut ws,
+                serde_json::json!({"type": "sw_req", "after": "SW-BRK-2", "title": "Hold 0 ms",
+                    "fields": {"key": "SW-BRK-10", "asil": "B"}}),
+            )
+            .unwrap();
+        app.reload().unwrap();
+        for (typed_key, first) in [("SW-BRK-1", "SW-BRK-1"), ("SW-BRK-10", "SW-BRK-10")] {
+            app.handle_key(key(KeyCode::Char('/')));
+            typed(&mut app, typed_key);
+            match &app.mode {
+                Mode::Search(p) => {
+                    let label = &p.current().unwrap().label;
+                    assert!(label.starts_with(&format!("{first} ")), "{label}");
+                }
+                _ => panic!("not searching"),
+            }
+            app.handle_key(key(KeyCode::Enter));
+            assert_eq!(focused_key(&app), first);
+        }
+    }
+
     /// <tyr-item id="cc8ced13-6e55-4dd6-999d-e4c4995aec7e" type="unittest">
     /// Walk to a downstream item and back; back and forward through the items walked,
     /// with a new walk ending the way forward; an empty list hands up and down to the
