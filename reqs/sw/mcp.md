@@ -76,7 +76,7 @@ Over MCP, a hint that names a command (`tyr check --fix`, `tyr review X --to Y`)
 
 ### Guidance for an assistant
 
-The MCP server's instructions shall state, in under 300 words, the order of work, how to refer to items, how to create several items and change wording, how to keep answers small, the suspect-link cycle and what crosses projects. A longer guide for assistants (choosing types and fields, splitting out a library, phrasing and sourcing requirements, coverage queries, documents) shall ship as a skill in the repository, be printed by `tyr guide`, and be offered by the MCP server as the prompt `tyr-guide`.
+The MCP server's instructions shall state, in under 300 words, the order of work, how to refer to items, how to create several items and change wording, how to keep answers small, the suspect-link cycle and what crosses projects. A longer guide for assistants (choosing types and fields, splitting out a library, phrasing and sourcing requirements, coverage queries, documents) shall ship as a skill in the repository, be printed by `tyr guide`, and be offered by the MCP server as the prompt `tyr-guide`. Tool descriptions shall be short (what the tool does and returns, and its one trap, in one to three sentences) and each argument's description one line; the guide shall hold the rest (query variables, `select` properties, field forms, references, history paging). `tools/list` shall leave out what a client need not be told (the schema dialect, defaults of false or empty, an integer's format, `null` in an optional type, hints at MCP's defaults) and stay under 36 kB for the example project.
 
 ```xml tyr
 <tyr-field name="key">SW-MCP-6</tyr-field>

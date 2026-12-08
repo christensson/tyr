@@ -16,63 +16,47 @@ use crate::query::Query;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct ListArgs {
-    /// CEL expression, e.g. `type == "sw_req" && asil in ["C", "D"]` or
-    /// `reaches("REQ-SYS-1", "refines")`.
+    /// CEL expression, e.g. `type == "sw_req" && asil in ["C", "D"]`.
     #[serde(default)]
     pub query: Option<String>,
-    /// Only items of these types. `tyr-doc` lists the documents instead.
+    /// Only items of these types (`tyr-doc`: the documents).
     #[serde(default, rename = "type")]
     pub types: Vec<String>,
-    /// Only items with this field (`name`) or field value (`name=value`; for a multiple
-    /// field, `name=a,b` holds both), or without it (`name=`). All must match.
+    /// Only items with this field (`name`), value (`name=value`) or without it (`name=`).
     #[serde(default)]
     pub field: Vec<String>,
-    /// Only items with a direct link, in either direction, to this item (id, id prefix or
-    /// unique field value).
+    /// Only items linked either way to this item.
     #[serde(default)]
     pub linked_to: Option<String>,
-    /// Include each item's fields, text and outgoing links, so that one call gives a client
-    /// everything (`show` adds incoming links).
+    /// Each item's fields, text and outgoing links too.
     #[serde(default)]
     pub full: bool,
-    /// Only items in these files or directories (or matching these globs), relative to the
-    /// current directory (for MCP: the project root).
+    /// Only items in these files, directories or globs.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// Include obsolete items (left out by default, unless the query uses `obsolete`).
+    /// Include obsolete items.
     #[serde(default)]
     pub obsolete: bool,
-    /// List the items of this external project instead (its id, or the id's last part):
-    /// read-only, to find link targets. Types, fields and the query are then that
-    /// project's.
+    /// List this external project's items instead (read-only; its types and fields).
     #[serde(default)]
     pub project: Option<String>,
-    /// Give only these properties of each item, as `rows` instead of `items`: `key`, `id`,
-    /// `short_id`, `type`, `title`, `file`, `line`, `end_line`, `text`, `obsolete`, `hash`
-    /// (the fingerprint `set` takes as `expected`), `links` (outgoing, as `type KEY`),
-    /// `link_ids` (outgoing, as `type ID`: the target's whole id, `PROJECT:ID` in another
-    /// project), `linked_from` (incoming, as `KEY type`: the item that links here and how,
-    /// from other projects too), `laid` (the values its document's layout places, as `doc`
-    /// gives them), or field names. Far smaller than `full` when only some
-    /// fields are needed.
+    /// Only these properties, as `rows`: `key`, `id`, `type`, `title`, `file`, `line`,
+    /// `text`, `hash`, `links`, `linked_from`, field names (the guide lists all).
     #[serde(default)]
     pub select: Vec<String>,
-    /// Give only how many items match (`count`), no items.
+    /// Only how many items match.
     #[serde(default)]
     pub count: bool,
-    /// Count the matching items per combination of these fields' values (`groups`), no
-    /// items: e.g. `["stakeholder", "priority"]`.
+    /// Count per combination of these fields' values, no items.
     #[serde(default)]
     pub group_by: Vec<String>,
-    /// Give at most this many items (or rows); `count` then says how many matched.
+    /// At most this many items; `count` then says how many matched.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// Skip this many matching items first (with `limit`, a page); `count` then says how
-    /// many matched.
+    /// Skip this many first (a page, with `limit`).
     #[serde(default)]
     pub offset: Option<usize>,
-    /// Only items whose title or key holds every one of these words, in any case: e.g.
-    /// `brake pedal` or `STK-5`.
+    /// Only items whose title or key holds every one of these words.
     #[serde(default)]
     pub search: Option<String>,
 }
@@ -966,7 +950,7 @@ pub fn mentions_obsolete(query: &str) -> bool {
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct ShowArgs {
-    /// Item id, unique id prefix, or value of a unique field such as a requirement key.
+    /// Item id, id prefix or key.
     pub item: String,
 }
 
@@ -1279,7 +1263,7 @@ fn dangling(w: &World, r: ItemRef, dir: Direction) -> Vec<usize> {
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct TraceArgs {
-    /// Item id, unique id prefix, or value of a unique field.
+    /// Item id, id prefix or key.
     pub item: String,
     /// Only follow upstream links.
     #[serde(default)]
@@ -1287,13 +1271,13 @@ pub struct TraceArgs {
     /// Only follow downstream links.
     #[serde(default)]
     pub down: bool,
-    /// Maximum depth (unlimited when not given).
+    /// Maximum depth (default: unlimited).
     #[serde(default)]
     pub depth: Option<usize>,
     /// Only follow these link types.
     #[serde(default)]
     pub link: Vec<String>,
-    /// Also follow links to obsolete items (left out by default).
+    /// Also follow links to obsolete items.
     #[serde(default)]
     pub obsolete: bool,
 }

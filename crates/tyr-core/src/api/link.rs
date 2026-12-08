@@ -9,22 +9,17 @@ use crate::model::Model;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct LinkArgs {
-    /// Source item: the link is written into this item.
+    /// Source item: the link is written in it.
     pub from: String,
-    /// Link type. May be left out when the model allows exactly one link type between the
-    /// two items' types.
+    /// Link type; optional when the model allows one between the two types.
     #[serde(default)]
     pub link_type: Option<String>,
     /// Target item.
     pub to: String,
-    /// Write the link without its target's fingerprint, as needing a review: `check` warns
-    /// `unreviewed-link` until `tyr review` confirms it. For a link brought in from another
-    /// tool where it needed a review. No effect for a link type without `review: true`, nor on
-    /// a link that exists already. A link to an obsolete item gets no fingerprint either way.
+    /// Write the link as needing a review (no fingerprint), for a reviewed link type.
     #[serde(default)]
     pub unreviewed: bool,
-    /// The hash of the item `from` as last read (`show`, `list` with `full`): the write is refused
-    /// with a conflict if the item changed since (ADR 0022).
+    /// The `hash` of `from` as last read: refused if it changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
     /// Leave out `findings` (the check after the write): for a front end that loads the
@@ -58,15 +53,14 @@ impl LinkArgs {
 /// What `unlink` takes: the link's ends, and its type when only links of that type go.
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct UnlinkArgs {
-    /// Source item: the item the link is written in.
+    /// Source item: the link is written in it.
     pub from: String,
-    /// Link type; without it, every link from `from` to `to` is removed.
+    /// Link type; without it, every link from `from` to `to` goes.
     #[serde(default)]
     pub link_type: Option<String>,
     /// Target item.
     pub to: String,
-    /// The hash of the item `from` as last read (`show`, `list` with `full`): the write is refused
-    /// with a conflict if the item changed since (ADR 0022).
+    /// The `hash` of `from` as last read: refused if it changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }

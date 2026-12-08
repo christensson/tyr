@@ -14,38 +14,29 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct SetArgs {
-    /// Item id, unique id prefix, or value of a unique field; or a document's path, for its
-    /// own fields.
+    /// Item (id, id prefix or key), or a document's path for its own fields.
     pub item: String,
-    /// `name=value` pairs, or an object `{"name": value}` as `create` takes; an empty value
-    /// removes the field. A multiple field takes `name=a,b` (or a list) for all its values,
-    /// `name+=c` to add values and `name-=a` to remove them. A `text` or `markdown` field
-    /// takes several lines, separated by `\n`.
+    /// `name=value` or `{name: value}`; empty removes; `name+=v` / `name-=v` for a multiple
+    /// field.
     #[serde(default, deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
-    /// A new title. The current title is replaced where it is written in the item's text
-    /// (its heading, or its first line); a title taken from a field is changed with `fields`.
+    /// A new title, replaced where it is written (heading or first line).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// A piece of the item's text to replace with `with`. It must occur exactly once in the
-    /// item, between its tags; a line break may be given without a comment marker.
+    /// A piece of the item's text occurring once, replaced by `with`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replace: Option<String>,
-    /// The text that takes the place of `replace`; empty removes it.
+    /// What takes the place of `replace` (empty: remove it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub with: Option<String>,
-    /// Several replacements in one call, `[{replace, with}, …]`, applied in order, each
-    /// seeing the ones before it; all or nothing.
+    /// Several `{replace, with}` applied in order, all or nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<TextEdit>,
-    /// The item's new text. A title written as a Markdown heading is kept unless `text`
-    /// starts with a heading; else `text` is the whole text, title line included. With
-    /// `title`, the text below the new title. Not with `replace` or `edits`.
+    /// The whole new text (a heading kept unless given). Not with `replace`/`edits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The item's hash as last read (`show`, `list` with `full`): the write is refused
-    /// with a conflict if the item changed since (ADR 0022).
+    /// The item's `hash` as last read (`show`): refused if it changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }
@@ -53,10 +44,9 @@ pub struct SetArgs {
 /// One replacement in the item's text.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct TextEdit {
-    /// A piece of the text (the item's, or the model's for `edit_model`); it must occur
-    /// exactly once.
+    /// A piece of the text, occurring once.
     pub replace: String,
-    /// What takes its place; empty removes it.
+    /// What takes its place (empty: remove it).
     pub with: String,
 }
 

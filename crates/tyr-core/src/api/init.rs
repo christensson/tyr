@@ -15,8 +15,7 @@ pub struct InitArgs {
     /// Overwrite an existing model file.
     #[serde(default)]
     pub force: bool,
-    /// The project id to write (`my-org/regulations`); by default one made from the
-    /// directory's name. Given by the server when `project` names an external.
+    /// The project id (`my-org/regulations`); default: from the directory's name.
     #[serde(default)]
     pub id: Option<String>,
 }

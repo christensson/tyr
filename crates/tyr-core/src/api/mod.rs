@@ -851,9 +851,7 @@ pub fn split_field_op(
     Ok((name, FieldOp::Set, value))
 }
 
-/// Field values as `name=value` strings (`name+=value` and `name-=value` add to and remove
-/// from a multiple field) or as an object (`{"name": value}`, a list for a multiple field):
-/// the one shape of every operation's `fields` argument.
+/// Field values: `name=value` strings, or an object `{"name": value}`.
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 #[allow(dead_code)]

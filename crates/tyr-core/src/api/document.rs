@@ -682,13 +682,10 @@ mod tests {
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct DocArgs {
-    /// A file to read as a document. Without it: the documents (files with items,
-    /// references, lists or a `<tyr-doc>` tag), and their counts.
+    /// A document to read. Without it: the documents and their counts.
     #[serde(default)]
     pub file: Option<String>,
-    /// With `file`: give each item's id and text too, so that the document reads as a reader
-    /// sees it, prose and items in order, and the values each item's layout places
-    /// (`placed`).
+    /// With `file`: each item's id, text and placed values too, in order with the prose.
     #[serde(default)]
     pub item_text: bool,
 }
@@ -1012,47 +1009,43 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct EditDocArgs {
-    /// The Markdown file. Not needed with `before` or `after`, which name an item in it.
+    /// The Markdown file (not needed with an item as `before`/`after`).
     #[serde(default)]
     pub file: Option<String>,
-    /// Prose to replace: text outside every item that occurs exactly once in the file.
+    /// Prose outside every item to replace, occurring once (see `line`).
     #[serde(default)]
     pub replace: Option<String>,
-    /// What takes the place of `replace`; empty removes it.
+    /// What takes the place of `replace` (empty: remove it).
     #[serde(default)]
     pub with: Option<String>,
-    /// With `replace`: replace the first place the text stands on or after this line
-    /// (`doc` gives each prose part's), when it stands in several.
+    /// With `replace`: the first place on or after this line, when it stands in several.
     #[serde(default)]
     pub line: Option<usize>,
-    /// Prose to add: a heading, an introduction, a paragraph. Added at the end of `file`
-    /// (created if missing), or next to `before` or `after`.
+    /// Prose to add (heading, paragraph): at the end of `file` (created if missing), or by
+    /// `before`/`after`.
     #[serde(default)]
     pub add: Option<String>,
-    /// Add the prose just before this item (a section heading, for example), or before
-    /// this heading of `file` (its text, or its line with `#`s).
+    /// Add or move just before this item, or before this heading of `file` (its text, or
+    /// its line with #s).
     #[serde(default)]
     pub before: Option<String>,
-    /// Add the prose just after this item, or at the end of this heading's section.
+    /// Add or move just after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Move a section of `file`: its heading (the heading's text, or its whole line with
-    /// `#`s), the prose and items under it up to the next heading of the same or a higher
-    /// level. It goes `before` or `after` an item or a heading (after a heading: after its
-    /// section), or to the end of `to`.
+    /// Move this section of `file` (its heading's text or line, up to the next heading of
+    /// its level or higher) by `before`/`after`, or to `to`.
     #[serde(default, rename = "move")]
     pub move_section: Option<String>,
-    /// With `move`: the Markdown file the section goes to (created if missing); `before`
-    /// and `after` then name an item or heading there. Default: `file`.
+    /// With `move`: the Markdown file it goes to (created if missing; its end without
+    /// `before`/`after`).
     #[serde(default)]
     pub to: Option<String>,
-    /// With `replace`: the hash of the prose `replace` is in, as `doc` with `file` gave
-    /// it: the edit is refused with a conflict if that prose changed since (ADR 0022).
+    /// With `replace`: the `hash` of its prose part as `doc` gave it: refused if changed
+    /// since.
     #[serde(default)]
     pub expected: Option<String>,
-    /// Several edits in one call, each with the arguments above, applied in order; `file`
-    /// given outside applies to every edit without a file or an item. All or nothing: when
-    /// one fails, the files are put back as they were.
+    /// Several edits with these arguments, in order, all or nothing; `file` outside applies
+    /// to each.
     #[serde(default)]
     pub edits: Vec<EditDocArgs>,
 }

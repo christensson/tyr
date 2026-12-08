@@ -12,7 +12,7 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct ProjectsArgs {
-    /// Also list the projects the location files know that this project does not use.
+    /// Also list known projects this one does not use.
     #[serde(default)]
     pub all: bool,
 }

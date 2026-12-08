@@ -17,22 +17,16 @@ pub struct CheckArgs {
     #[serde(skip)]
     #[schemars(skip)]
     pub fix: bool,
-    /// Also apply the wording rules: every item has a title, and the item types' rules in
-    /// the model hold (`required_words`, `forbidden_words`, `required_paragraphs`,
-    /// `one_requirement`).
+    /// Also apply the wording rules (titles, the types' word and paragraph rules).
     #[serde(default)]
     pub strict: bool,
-    /// Only report diagnostics in these files or directories (or matching these globs),
-    /// relative to the current directory (for MCP: the project root); `assign_ids` only
-    /// changes files there. Model errors are always reported.
+    /// Only diagnostics in these files, directories or globs (model errors always).
     #[serde(default)]
     pub paths: Vec<String>,
-    /// Report an external project that is not available as an error, not a warning: for
-    /// CI and releases, where every link must have been checked.
+    /// Make an unavailable external project an error (for CI).
     #[serde(default)]
     pub require_externals: bool,
-    /// Give the diagnostics as counts per code and severity, each with its first three, in
-    /// place of the full list: for a long list such as a coverage rule set to `warn`.
+    /// Counts per code with three examples each, instead of the full list.
     #[serde(default)]
     pub summary: bool,
 }
@@ -40,9 +34,7 @@ pub struct CheckArgs {
 /// The arguments of `assign_ids`, which is `check --fix` (for MCP and the web UI).
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct AssignIdsArgs {
-    /// Only change these files or directories (or the files matching these globs), and
-    /// report their diagnostics, relative to the current directory (for MCP: the project
-    /// root): the file just edited, say. Default: the whole project.
+    /// Only change and report these files, directories or globs (default: all).
     #[serde(default)]
     pub paths: Vec<String>,
 }

@@ -11,65 +11,50 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct RefArgs {
-    /// Where the reference is written: an item (id, unique id prefix or key), or a Markdown
-    /// document's file for its text outside items.
+    /// Where to write: an item, or a Markdown file for its text outside items.
     pub from: String,
-    /// The items referred to, by id, key or unique id prefix; an item of an external
-    /// project as `PROJECT:ITEM`. Several only with `list` or `table`; none with `query`.
+    /// The items referred to (id, key; `PROJECT:ITEM` for another project's).
     #[serde(default)]
     pub to: Vec<String>,
-    /// How each reference shows its target: `key` (its key, else its short id; the
-    /// default) or `key-title` (also its title).
+    /// `key` (default) or `key-title`: what each reference shows.
     #[serde(default)]
     pub show: Option<String>,
-    /// The text that becomes the reference: it must stand once in the text, outside tags
-    /// and code, as a word of its own. Default: the target's key.
+    /// The word in the text that becomes the reference (default: the target's key).
     #[serde(default)]
     pub mention: Option<String>,
-    /// Add the items to the last `<tyr-list>` in `from` (a new one at the end of its text
-    /// when there is none), shown there as blocks, instead of turning a mention into a
-    /// reference.
+    /// Add the items to the last `<tyr-list>` in `from` (new at its end if none).
     #[serde(default)]
     pub list: bool,
-    /// A query (CEL, as `tyr list -q` takes it) whose items the list or table shows, kept up
-    /// to date by `tyr check --fix`: a `<tyr-query>` added after the items, in the last
-    /// list (implies `list`) or with `table` in a table.
+    /// A CEL query whose items the list (or with `table` the table) shows, kept up to date.
     #[serde(default)]
     pub query: Option<String>,
-    /// With `query`: `key` orders its items by key (numbers as numbers); `file`, the
-    /// default, by file and line.
+    /// With `query`: `key` or `file` (default) order.
     #[serde(default)]
     pub sort: Option<String>,
     /// With `query`: keep its first N items.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// The hash of the item `from` (not of a file) as last read (`show`, `list` with `full`): the write is refused
-    /// with a conflict if the item changed since (ADR 0022).
+    /// The `hash` of the item `from` as last read: refused if it changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
-    /// Add the items (and the query) to a `<tyr-table>` instead of a list: the last one in
-    /// `from`, else a new one with the columns `key, title`.
+    /// Add to the last `<tyr-table>` in `from` instead of a list (new one: `key, title`).
     #[serde(default)]
     pub table: bool,
-    /// The columns of a new table (implies `table`), as `tyr list --select` names them, or
-    /// fields: `["key", "title", "status"]`.
+    /// A new table's columns (implies `table`), as `list` `select` names them.
     #[serde(default)]
     pub columns: Vec<String>,
-    /// Where a new list or table goes in a document (`from` a file): before this item, or
-    /// before this heading (its text, or its line with `#`s). Default: the document's end.
+    /// In a document: put a new list or table before this item or heading (default: the
+    /// end).
     #[serde(default)]
     pub before: Option<String>,
-    /// Where a new list or table goes in a document: after this item, or at the end of
-    /// this heading's section.
+    /// In a document: put it after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Remove instead of write. With `to`: the references to those items in `from` (a
-    /// mention keeps its text; an entry of a list or table goes, and a list or table left
-    /// empty goes whole). With `line`: the list or table on that line, whole.
+    /// Remove instead: references to `to` in `from` (or only in the list at `line`), or
+    /// with `line` alone that list or table.
     #[serde(default)]
     pub remove: bool,
-    /// With `remove`: a line of the list or table to remove whole, or, with `to`, to take
-    /// only those items out of (`tyr doc FILE --outline` gives it).
+    /// With `remove`: a line of the list or table (`doc` gives it).
     #[serde(default)]
     pub line: Option<usize>,
 }

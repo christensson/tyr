@@ -47,39 +47,35 @@ impl Part {
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct DiffArgs {
-    /// One item: its id, unique id prefix, or unique field value. An item that is no
-    /// longer in the project is found by its id or key in the versions compared. Without
-    /// it: every item that changed, in `paths` or in the whole project.
+    /// One item (id, id prefix or key; also one removed since, or another project's).
+    /// Without: every changed item.
     #[serde(default)]
     pub item: Option<String>,
-    /// Only items in these files or directories (globs allowed). Not with `item`.
+    /// Only items in these files, directories or globs. Not with `item`.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// The old version: a revision. Default: the last commit.
+    /// The old version, a revision (default: the last commit).
     #[serde(default)]
     pub base: Option<String>,
-    /// The new version: a revision. Default: the working tree.
+    /// The new version, a revision (default: the working tree).
     #[serde(default)]
     pub head: Option<String>,
-    /// Compare what this commit changed: the version before it with it. Not with `base`
-    /// or `head`.
+    /// What this commit changed. Not with `base` or `head`.
     #[serde(default)]
     pub commit: Option<String>,
-    /// Only these parts. Default: all.
+    /// Only these parts (default: all).
     #[serde(default)]
     pub only: Vec<Part>,
-    /// Only these fields (`type` and `obsolete` count as fields). Without `only`, nothing
-    /// but these fields is compared.
+    /// Only these fields (`type`, `obsolete` count as fields).
     #[serde(default)]
     pub fields: Vec<String>,
-    /// Unchanged lines to show around each change of the text. Default: 3.
+    /// Unchanged lines around each change of the text (default 3).
     #[serde(default)]
     pub context: Option<usize>,
-    /// Ignore changes in whitespace only, such as a paragraph wrapped differently.
+    /// Ignore changes in whitespace only, such as rewrapping.
     #[serde(default)]
     pub ignore_whitespace: bool,
-    /// One row per item: what changed, the names of the changed fields, the links, and
-    /// whether the text changed, without values and text. For many items at once.
+    /// One row per item: what changed, without values and text. For many items.
     #[serde(default)]
     pub summary: bool,
 }

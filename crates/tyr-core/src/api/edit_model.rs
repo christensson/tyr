@@ -15,24 +15,22 @@ use crate::{Context, Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct EditModelArgs {
-    /// Text of tyr-model.yaml to replace; it must occur once. With `with`.
+    /// Text of tyr-model.yaml to replace (it must occur once), with `with`.
     #[serde(default)]
     pub replace: Option<String>,
-    /// The text to put in place of `replace` (empty: remove it).
+    /// What takes the place of `replace` (empty: remove it).
     #[serde(default)]
     pub with: Option<String>,
-    /// The whole new tyr-model.yaml, instead of `replace` and `with`.
+    /// The whole new tyr-model.yaml, instead of `replace`.
     #[serde(default)]
     pub content: Option<String>,
-    /// Several replacements, applied in order, all or nothing: each `{replace, with}`.
-    /// Instead of `replace`, `with` and `content`.
+    /// Several `{replace, with}` applied in order, all or nothing.
     #[serde(default)]
     pub edits: Vec<super::set::TextEdit>,
-    /// Only validate the result (or, without a change, the current file); write nothing.
+    /// Only validate the result (or the current file); write nothing.
     #[serde(default)]
     pub check: bool,
-    /// The file's hash as last read (`model` with `raw`): the change is refused with a
-    /// conflict if the file changed since (ADR 0022).
+    /// The file's `hash` as last read (`model` with `raw`): refused if it changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
 }

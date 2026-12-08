@@ -8,12 +8,10 @@ use super::{ItemSummary, Workspace};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CoverageArgs {
-    /// Only count items in these files or directories (or matching these globs), relative to
-    /// the current directory (for MCP: the project root). Links to items elsewhere count.
+    /// Only count items in these files, directories or globs.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// Only the rules of these link names (a rule whose `any_of` lists one counts too).
-    /// External item types are picked this way, by their rule's link name.
+    /// Only the rules of these link names (also for external item types).
     #[serde(default)]
     pub rules: Vec<String>,
     /// Only items of these types, and the rules they are subject to.

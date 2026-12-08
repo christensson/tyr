@@ -14,23 +14,20 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct MoveArgs {
-    /// The items to move: each an id, unique id prefix, or value of a unique field. One
-    /// string or a list; several keep this order where they land.
+    /// The items: id, id prefix or key; one or a list, kept in that order.
     #[serde(alias = "item", deserialize_with = "super::one_or_many")]
     #[schemars(with = "Vec<String>")]
     pub items: Vec<String>,
-    /// Put them just before this item (in a Markdown file).
+    /// Just before this item (Markdown only).
     #[serde(default)]
     pub before: Option<String>,
-    /// Put them just after this item.
+    /// Just after this item.
     #[serde(default)]
     pub after: Option<String>,
-    /// The file to move them to, created if missing: at its end, or with `before` or
-    /// `after` naming an item in it.
+    /// Into this file (created if missing): at its end, or by `before`/`after`.
     #[serde(default)]
     pub to: Option<String>,
-    /// The items' hashes as last read (`show`, `list` with `full`), one per item in
-    /// order: the write is refused with a conflict if any changed since (ADR 0022).
+    /// The items' `hash`es as last read, one per item in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expected: Vec<String>,
 }

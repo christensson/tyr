@@ -48,7 +48,7 @@ pub struct TyrServer {
 }
 
 /// The `project` argument the server adds to every tool when there are externals.
-const PROJECT_ARG: &str = "Run in this project instead: the id of one of the opened project's externals (or the id's last part), as tyr_projects lists them. The operation then uses that project's model and paths, as if the server ran there.";
+const PROJECT_ARG: &str = "Run in one of the externals instead (its id, or the id's last part).";
 
 impl TyrServer {
     pub fn new(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> TyrServer {
@@ -112,15 +112,24 @@ impl TyrServer {
             .into_iter()
             .filter(|o| self.access == Access::ReadWrite || o.kind == Kind::Read)
             .map(|o| {
-                let ann = ToolAnnotations::with_title(o.title)
-                    .read_only(o.kind == Kind::Read)
+                // A hint is left out where MCP's default says it (not read-only, not
+                // idempotent): `tools/list` is read at the start of every session.
+                let mut ann = ToolAnnotations::with_title(o.title)
                     .destructive(o.kind == Kind::Destructive)
-                    .idempotent(o.kind != Kind::Write)
                     .open_world(false);
-                let mut schema: JsonObject = match (o.args_schema)() {
+                if o.kind == Kind::Read {
+                    ann = ann.read_only(true);
+                }
+                if o.kind != Kind::Write {
+                    ann = ann.idempotent(true);
+                }
+                let mut schema: JsonObject = match compact((o.args_schema)()) {
                     Value::Object(m) => m,
                     _ => JsonObject::new(),
                 };
+                // The tool's description says it: not the arguments' type name and doc.
+                schema.remove("title");
+                schema.remove("description");
                 if externals && o.name != "list" {
                     let props = schema.entry("properties").or_insert_with(|| json!({}));
                     if let Some(props) = props.as_object_mut() {
@@ -306,6 +315,45 @@ const MESSAGE_KEYS: &[&str] = &[
 const CONTENT_KEYS: &[&str] = &["fields", "values", "rows", "data"];
 
 /// [`for_tools`] on tyr's own messages in a structured result ([`MESSAGE_KEYS`]).
+/// An argument schema as `tools/list` gives it, every agent reading it at the start of a
+/// session: without what a client needs not be told (the dialect, a default of false,
+/// none or empty, an integer's format), an optional value's type without `null`, and
+/// descriptions on one line. `tyr schema` keeps the full form.
+fn compact(v: Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .filter(|(k, x)| match k.as_str() {
+                    "$schema" | "format" => false,
+                    "minimum" => x != &json!(0),
+                    "default" => {
+                        !matches!(x, Value::Null | Value::Bool(false))
+                            && x != &json!([])
+                            && x != &json!("")
+                    }
+                    _ => true,
+                })
+                .map(|(k, x)| {
+                    let x = match (k.as_str(), x) {
+                        ("type", Value::Array(t)) => {
+                            let t: Vec<Value> = t.into_iter().filter(|t| t != "null").collect();
+                            match t.as_slice() {
+                                [one] => one.clone(),
+                                _ => Value::Array(t),
+                            }
+                        }
+                        ("description", Value::String(d)) => Value::String(d.replace('\n', " ")),
+                        (_, x) => compact(x),
+                    };
+                    (k, x)
+                })
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.into_iter().map(compact).collect()),
+        x => x,
+    }
+}
+
 fn tools_in_json(v: &mut Value) {
     fn rename(v: &mut Value) {
         match v {
@@ -518,10 +566,10 @@ fn point_tool() -> Tool {
             "line": {"type": "integer", "minimum": 1, "description": "The line of `file` to show."},
             "perspective": {"type": "string", "enum": tyr_core::api::point::PERSPECTIVES, "description": "The perspective to show it in (alone: that perspective)."},
             "targets": tyr_core::api::point::targets_schema(),
-            "message": {"type": "string", "description": "What you did and why the user should look: Markdown, at most 2000 characters."},
-            "project": {"type": "string", "description": "The project the places are in (an external's id), else the opened one."},
-            "status": {"type": "string", "description": "A request's id: what the user did with it (open, later, dismissed, done, withdrawn or stale, and the places seen). Never waits."},
-            "withdraw": {"type": "string", "description": "A request's id: take your open request back; it leaves every window."}
+            "message": {"type": "string", "description": "What you did and why to look (Markdown, at most 2000 characters)."},
+            "project": {"type": "string", "description": "The places' project (an external's id); default: the opened one."},
+            "status": {"type": "string", "description": "A request's id: what the user did with it, and the places seen."},
+            "withdraw": {"type": "string", "description": "A request's id: take your open request back."}
         }
     });
     let Value::Object(schema) = schema else {
@@ -530,12 +578,9 @@ fn point_tool() -> Tool {
     Tool::new(
         POINT,
         concat!(
-            "Point the user, in their open web UI (`tyr webui`) or terminal UI (`tyr tui --mcp`), at the places to look at after your work, with a message saying what you did: ",
-            "items, documents, a suspect link to review, an item's changes, the problems in a file. ",
-            "Give several places in `targets`, in the order to visit them, each with a note. ",
-            "The user goes through them, keeps them for later or dismisses them; nothing moves without them. ",
-            "Point once, at the end of a piece of work. The answer has the request's id: `status` with it tells later what the user did. ",
-            "Do not wait for the user, poll or ask again: carry on, and mention it in your reply."
+            "Point the user, in their open web or terminal UI, at the places to look at after your work (`targets`, in order, each with a note), with a `message` saying what you did. ",
+            "Once, at the end of a piece of work; nothing moves without the user. ",
+            "Do not wait or poll: carry on; `status` with the answer's id tells later what the user did."
         ),
         Arc::new(schema),
     )

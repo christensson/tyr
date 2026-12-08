@@ -16,52 +16,44 @@ use crate::template::{self, TemplateContext};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct CreateArgs {
-    /// Item type, as defined in the model.
+    /// Item type, as in the model.
     #[serde(rename = "type", default)]
     pub item_type: String,
-    /// File to append the item to (created if missing). Relative to the current directory
-    /// (for MCP: the project root). Not needed with `after`.
+    /// File to append to (created if missing). Not needed with `after`/`before`.
     #[serde(default)]
     pub file: Option<PathBuf>,
-    /// Title: the first line of the item's text.
+    /// Title: the first line of the text.
     #[serde(default)]
     pub title: Option<String>,
-    /// Field values, as an object (`{"priority": "must", "rationale": "…"}`) or as
-    /// `name=value` strings. A value ending in `#` takes the next free number after it
-    /// (`key=SW-BRK-#` gives `SW-BRK-4` when 3 is the highest); a required unique key whose
-    /// pattern is a fixed prefix and digits is numbered when left out.
+    /// Field values, `{name: value}` or `name=value`; `key: PREFIX-#` takes the next free
+    /// number.
     #[serde(default, alias = "field", deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
-    /// Insert after this item (id, id prefix or unique field value), in its file.
+    /// Insert after this item, in its file.
     #[serde(default)]
     pub after: Option<String>,
-    /// Insert before this item, in its file (Markdown files only).
+    /// Insert before this item (Markdown only).
     #[serde(default)]
     pub before: Option<String>,
-    /// Links from the new item as `linktype=item` or just `item` when only one link type is
-    /// allowed.
+    /// Links from the new item: `linktype=item`, or `item` when one link type fits.
     #[serde(default)]
     pub link: Vec<String>,
-    /// The item's text below the title, instead of the template's placeholder text. In a
-    /// Markdown file, a heading first (`#### Title`) is the title, as in `set`, and keeps
-    /// its level (the template's `level`); `title` is then left out.
+    /// The text below the title instead of the template's; a leading Markdown heading is
+    /// the title.
     #[serde(default)]
     pub text: Option<String>,
-    /// A section heading written before the item (`## ` is added unless it starts with
-    /// `#`): the item opens that section. Markdown only.
+    /// A section heading written before the item (Markdown only).
     #[serde(default)]
     pub heading: Option<String>,
-    /// For a new document: its title, written as `# ` first in the file. Markdown only.
+    /// A new document's title (`# `), Markdown only.
     #[serde(default)]
     pub doc_title: Option<String>,
-    /// For a new document: its introduction, after the title and before the first item.
+    /// A new document's introduction, after its title.
     #[serde(default)]
     pub intro: Option<String>,
-    /// Several items in one call, each with the arguments above; `type` and `file` given
-    /// outside `items` apply to every one that lacks them. They are written in order: after
-    /// `after` one after the other, or before `before`. Links may name items made earlier
-    /// in the same call. On an error, the items before it are kept and listed.
+    /// Several items with these arguments, written in order; `type`, `file` outside apply
+    /// to each; later ones may link to earlier ones.
     #[serde(default)]
     pub items: Vec<CreateArgs>,
 }

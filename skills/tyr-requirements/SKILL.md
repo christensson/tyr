@@ -128,6 +128,53 @@ Create related items in one `tyr_create {type, file, items: [...]}` call: later 
 link to earlier ones by key, and keys count up in order. Read a whole document, prose and
 item text in order (and each item's id and layout values, `placed`), with `tyr_doc {file, item_text: true}`.
 
+## The tools in detail
+
+The tool descriptions are short; what they leave out is here.
+
+- **Queries** (`tyr_list {query}`, `<tyr-query>`): CEL over each item's `id`, `type`, `key`
+  (else the short id), `title`, `text`, `file`, `line`, `obsolete`, `fields` (a map),
+  `links` (`{type, target}`), `doc` (its document: `key`, `name`, `dir`, `title`, its
+  fields as `doc.owner`) and each field by name. A multiple field is a list (`"uk" in
+  market`, `size(market) > 1`; unset: `[]`). Functions: `reaches(item[, link])`,
+  `reached_by(item[, link])`, `related(item)`, `links_to(link)`, `linked_from(link)`.
+  Obsolete items are left out unless the query uses `obsolete`. `type: ["tyr-doc"]`
+  lists the documents, by `key` (the path), `name`, `dir`, `title` and their fields.
+- **`select`** takes `key`, `id`, `short_id`, `type`, `title`, `file`, `line`, `end_line`,
+  `text`, `obsolete`, `hash` (what writes take as `expected`), `links` (`type KEY`),
+  `link_ids` (`type ID`, `PROJECT:ID` in another project), `linked_from` (`KEY type`),
+  `laid` (the values the document's layout places) and field names.
+- **Fields** in `tyr_create` and `tyr_set`: an object or `name=value` strings; a multiple
+  field takes a list or `name=a,b`, and in `set` `name+=c` / `name-=a`. A value ending in
+  `#` (`key: SW-BRK-#`) takes the next free number; a numbered key may be left out. An
+  empty value removes a field (not a required one). `id`, `type` and `obsolete` are not
+  fields. `tyr_set {item: PATH, fields}` sets a document's own fields (`documents:` in the
+  model). Values are checked before anything is written.
+- **Text**: `tyr_set {replace, with}` needs a piece that occurs once in the item; in a
+  source comment a line break needs no comment marker. `text` replaces the whole text, a
+  Markdown heading kept unless the new text starts with one.
+- **New documents**: `tyr_create {file, doc_title, intro, heading, items}` writes a whole
+  document in one call; `tyr_edit_doc {add}` adds prose to it later.
+- **References** (`tyr_ref`): without `list` or `table`, the target's key (or `mention`),
+  standing once in the text as a word of its own, becomes the reference. A new list or
+  table in a document goes at its end, or `before`/`after` an item or heading.
+  `remove` with `to` takes those references out (a mention keeps its text, a list entry
+  goes, an emptied list goes whole); with `line` (each list's line in `tyr_doc {file}`)
+  only in that list, or alone the whole list or table.
+- **`expected`**: every write takes the item's `hash` as last read and is refused with a
+  conflict if the item changed since; give it when someone else may write meanwhile.
+- **History**: `tyr_log` reads `depth` commits (default 1000, `"all"`) and lists `limit`
+  (default 20); `next` in the answer continues it. `tyr_impact` leaves out changes only to
+  fields marked `suspect: false`. `tyr_review {list: true}` gives a suspect link's
+  `reviewed_version`: `tyr_diff {item: target, base: that commit}` shows what changed.
+- **`tyr_move`** keeps ids and fingerprints; into or out of a source file the item is
+  written again in its comment style. It is refused where the model does not allow the
+  type, when the item shares its comment with other text, and when it would not read the
+  same where it lands.
+- **`tyr_assign_ids`** also writes links' target keys as their text (`link_text: true`),
+  keys typed as plain text as references (`plain_keys: fix`), and self-closing tags in
+  documentation comments paired.
+
 ## Changes and review
 
 Link types with `review: true` record their target's fingerprint. When the target's text

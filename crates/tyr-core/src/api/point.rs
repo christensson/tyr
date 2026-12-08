@@ -552,7 +552,7 @@ pub fn targets_schema() -> Value {
             }
             props.insert(
                 "note".into(),
-                json!({"type": "string", "description": "What to look for there (at most 300 characters)."}),
+                json!({"type": "string", "description": "What to look for there (≤ 300 characters)."}),
             );
             json!({"type": "object", "description": k.about, "properties": props, "required": required})
         })
@@ -560,7 +560,7 @@ pub fn targets_schema() -> Value {
     json!({
         "type": "array",
         "maxItems": MAX_PLACES,
-        "description": "The places to show, in the order to visit them, each with a note.",
+        "description": "The places to show, in order.",
         "items": {"oneOf": kinds},
     })
 }

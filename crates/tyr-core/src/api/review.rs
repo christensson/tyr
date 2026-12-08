@@ -19,18 +19,16 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct ReviewArgs {
-    /// Items (id, unique id prefix, or unique field value) and paths (files, directories,
-    /// globs) whose links to review. Required unless `list`; `.` stands for the project.
+    /// Items and paths whose links to mark reviewed (`.`: all); required unless `list`.
     #[serde(default)]
     pub items: Vec<String>,
-    /// Only links of this type, which must be a reviewed one.
+    /// Only links of this reviewed type.
     #[serde(default, rename = "link")]
     pub link_type: Option<String>,
     /// Only links to this item.
     #[serde(default)]
     pub to: Option<String>,
-    /// List the links that need review instead of marking them reviewed; without `items`,
-    /// of the whole project.
+    /// List the links to review instead of marking them.
     #[serde(default)]
     pub list: bool,
 }

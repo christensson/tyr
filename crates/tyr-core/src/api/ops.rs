@@ -51,11 +51,10 @@ pub struct NoArgs {}
 /// Arguments of `model`.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct ModelArgs {
-    /// Return the JSON Schema of tyr-model.yaml instead of this project's model.
+    /// Give the JSON Schema of tyr-model.yaml instead.
     #[serde(default)]
     pub schema: bool,
-    /// Return tyr-model.yaml as written, with its comments: the text `edit_model` changes.
-    /// Works when the model is not valid.
+    /// Give tyr-model.yaml as written, comments included (what `edit_model` edits).
     #[serde(default)]
     pub raw: bool,
 }
@@ -297,7 +296,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "init",
             title: "Start a project",
-            description: "Write a starter tyr-model.yaml, commented, in the project directory: works where there is no project yet. Then change it with `edit_model` (`model` with `schema` describes every key, with `raw` shows the file).",
+            description: "Write a starter tyr-model.yaml, commented, where there is no project yet. Change it then with `edit_model`.",
             kind: Kind::Write,
             args_schema: schema::<InitArgs>,
             result_schema: schema::<InitResult>,
@@ -306,7 +305,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "model",
             title: "Model",
-            description: "The project's model: item types with their fields, file types and paths, and link types with the item types they connect. Read this first to know what is valid. With `schema`, instead the JSON Schema of tyr-model.yaml: every key with what it means, for writing or changing the model.",
+            description: "The project's model: item types and their fields, file types, link types and coverage rules. Read it first. `schema` gives the JSON Schema of tyr-model.yaml instead, every key explained.",
             kind: Kind::Read,
             args_schema: schema::<ModelArgs>,
             result_schema: any_object,
@@ -336,7 +335,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "edit_model",
             title: "Change the model",
-            description: "Change tyr-model.yaml as text, keeping its comments: `replace` with `with` for a part that occurs once, `edits` for several such replacements in order, or `content` for the whole file. It is written only when the result is a valid model; otherwise every problem is reported and nothing changes. `check` only validates. Works where the current model is broken, to repair it; `model` with `schema` describes every key.",
+            description: "Change tyr-model.yaml as text, keeping comments: `replace`/`with`, `edits` or `content`. Written only when the result is a valid model, else every problem is reported; works on a broken model too.",
             kind: Kind::Write,
             args_schema: schema::<super::edit_model::EditModelArgs>,
             result_schema: schema::<super::edit_model::EditModelResult>,
@@ -351,7 +350,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "check",
             title: "Check",
-            description: "Validate every item against the model. Returns diagnostics (file, line, code, message) and counts. With strict, also require a title on every item and apply the item types' wording rules in the model (required_words, forbidden_words, required_paragraphs, one_requirement). With summary, counts per code and severity with three examples each, instead of every diagnostic. With suspect links, hint names the items to trace further down.",
+            description: "Validate every item against the model: diagnostics (file, line, code, message) and counts. `strict` adds the wording rules; `summary` gives counts per code instead of every diagnostic.",
             kind: Kind::Read,
             args_schema: schema::<CheckArgs>,
             result_schema: schema::<CheckResult>,
@@ -366,7 +365,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "info",
             title: "Project information",
-            description: "What the project holds, at a glance: its id, root, model file and version control; the check's result in numbers; documents per file type, with items and with only references, lists or tables; items and links per type; suspect and unreviewed links (when the model reviews links); references, lists, tables and queries with the stale and invalid ones; external projects with their items and the links and references written here into them; each coverage rule in numbers (`coverage` lists the items without the link); and how long loading the project took.",
+            description: "The project at a glance, in numbers: check result, documents, items and links per type, suspect links, references, external projects, coverage per rule, load time.",
             kind: Kind::Read,
             args_schema: schema::<InfoArgs>,
             result_schema: schema::<InfoResult>,
@@ -375,7 +374,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "coverage",
             title: "Coverage",
-            description: "How far each required-link rule (`require_incoming`, `require_outgoing`) is met: covered and total items per rule, then the items without the link. `summary` gives the numbers only; `rules` keeps the rules of those link names, `types` the items of those types and the rules they are subject to, `paths` the items in those files.",
+            description: "How far each required-link rule is met: covered and total per rule, then the items without the link (`summary`: numbers only).",
             kind: Kind::Read,
             args_schema: schema::<CoverageArgs>,
             result_schema: schema::<CoverageResult>,
@@ -384,7 +383,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "projects",
             title: "Projects",
-            description: "The opened project and the external projects its model declares (`externals`), with each one's directory, where that was learnt, and why it is unavailable if it is. `all` adds the projects the location files know that this project does not use.",
+            description: "The opened project and its external projects, with each one's directory, and why one is unavailable.",
             kind: Kind::Read,
             args_schema: schema::<ProjectsArgs>,
             result_schema: schema::<ProjectsResult>,
@@ -393,7 +392,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "list",
             title: "List items",
-            description: "List items, filtered by a CEL query and/or type, field and linked_to filters; `full` adds each item's fields, text and outgoing links. Obsolete items are left out unless `obsolete` is true or the query uses the `obsolete` variable. Query variables per item: id, type, file, line, title, text, key (else the short id), obsolete (bool), fields (map), links (list of {type, target}), doc (the item's document: key, name, dir, title and its fields, as doc.owner), and each field name; a multiple field is a list: \"uk\" in market, size(market) > 1, market.exists(m, m.startsWith(\"e\")) (an unset one is []). Search text with a regex: text.matches(\"(?i)brake|trailer\"). Functions: reaches(item[, link]), reached_by(item[, link]), related(item), links_to(link), linked_from(link). Example: type == \"sw_req\" && !linked_from(\"verifies\"). `type: [\"tyr-doc\"]` lists the documents instead (files with items, references, lists or a `<tyr-doc>` tag): key (the path), name, dir, title and the fields the model's `documents:` declares, filtered by paths, `field` and a query over those.",
+            description: "List items by a CEL `query`, type, field, link or words; obsolete ones only with `obsolete`. Keep answers small with `select`, `count`, `group_by` or `limit`. Query variables: id, type, key, title, text, file, obsolete, fields, links, doc and each field; functions reaches, reached_by, related, links_to, linked_from (the guide has examples).",
             kind: Kind::Read,
             args_schema: schema::<ListArgs>,
             result_schema: schema::<ListResult>,
@@ -402,7 +401,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "show",
             title: "Show item",
-            description: "One item in full: fields, text, links upstream and downstream (broken ones included), and the `<tyr-ref>` references it writes (`refs`) and that name it (`referenced_by`), and the `<tyr-query>` queries whose lists show it (`listed_by`), when there are any, and the document it is in with that document's fields (`doc`). Items are referred to by id, unique id prefix, or unique field value (such as a requirement key).",
+            description: "One item in full: fields, text, links both ways (broken ones too), references it writes and that name it, queries that list it, its document's fields, and its `hash`.",
             kind: Kind::Read,
             args_schema: schema::<ShowArgs>,
             result_schema: schema::<ShowResult>,
@@ -411,7 +410,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "doc",
             title: "Document",
-            description: "A file read as a document: its prose (headings, introductions, paragraphs) with line numbers and its items as key and title, in file order, with the items a `<tyr-list>` names and its `<tyr-query>` queries find where the list stands (`listed`; a query that lists nothing says why as `text`), and each `<tyr-table>` with its columns and rows (`table`); with `item_text`, each item's text too, so that it reads as a reader sees it, and the values its layout places (`placed`: `left`, `right`, `before`, `after`, each `{name, value}`; not for a table's rows). With `file`, also the document's own `fields`, `id` and `layout` (its `<tyr-doc>` tag). Without `file`: the documents (files with items, references, lists or a `<tyr-doc>` tag), with their counts of items, references, lists and tables, and their fields.",
+            description: "A file read as a document: prose with line numbers, items as key and title, lists and tables as they show, in file order (`item_text`: the items' text too). Without `file`: the documents with their counts.",
             kind: Kind::Read,
             args_schema: schema::<DocArgs>,
             result_schema: schema::<DocResult>,
@@ -420,7 +419,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "trace",
             title: "Trace item",
-            description: "Tree of items upstream and/or downstream of an item, following links by their direction in the model.",
+            description: "The tree of items upstream and/or downstream of an item, following links by their direction.",
             kind: Kind::Read,
             args_schema: schema::<TraceArgs>,
             result_schema: schema::<TraceResult>,
@@ -429,7 +428,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "impact",
             title: "Impact of changes",
-            description: "Items added, modified or removed between two versions (default: the last commit and the working tree), and every item downstream of them, nearest first: the items a change may affect. Changed items of external projects count too (compared in their own repositories), with the items here that link to them. A change only to fields marked `suspect: false` affects nothing downstream (`affects: false`). Needs version control set in the model (`vcs: git`).",
+            description: "Items added, modified or removed between two versions (default: last commit and working tree), and every item downstream of them, nearest first. External projects' changes count too. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<ImpactArgs>,
             result_schema: schema::<ImpactResult>,
@@ -438,7 +437,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "log",
             title: "History",
-            description: "With `item`: the commits that changed that item, newest first, following it when lines above it move, and whether it has uncommitted changes. Without: the commits, newest first and without merges, that added, modified or removed items in the project or in `paths`, each with those items, after the items with uncommitted changes; for the whole project, also the commits that changed the model (`model`: a line per change) and the external projects' commits, read through their own version control (items marked with `project`; `notes` say which could not be read). With `patch` (or any of `only`, `fields`, `context`, `ignore_whitespace`): each commit also carries the diffs of what it changed, as `diff` gives them, and commits that changed nothing in the selected parts are left out. It looks back `depth` commits of the history (default 1000, `\"all\"` to its beginning), and stops at `limit` commits listed: `looked_at` and `read_to` say how far it read, and `next`, when the history goes on, continues it: call again with the same arguments and that `next`. Needs version control set in the model (`vcs: git`).",
+            description: "The commits that changed an item (with `item`), or that changed items of the project or `paths`, newest first, after uncommitted changes; `patch` adds each commit's diff. A long history is paged: call again with `next`. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<LogArgs>,
             result_schema: schema::<LogResult>,
@@ -447,7 +446,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions: fields by name (old and new value), links added and removed, and the text as a line diff with the changed words marked. With `item`: that item, also when it has been removed since, also an external project's, through its project's version control. Without: every item that changed in the project or in `paths`; for the whole project also what changed in the model (`model`, a line per change) and the external projects' items that changed (marked with `project`): their uncommitted changes, and for versions given, those of a repository they share with this project (`notes` name the others and why). The versions are `base` (default: the last commit) and `head` (default: the working tree), or `commit` for what one commit changed. `only` and `fields` limit what is compared; `summary` gives per item only what changed (field names, links, whether the text changed), for many items. Needs version control set in the model (`vcs: git`).",
+            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's); without, every changed item. Needs `vcs: git`.",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,
@@ -456,7 +455,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "create",
             title: "Create item",
-            description: "Create items from their type's template. Give `file` (relative to the project root; appended, created if missing), or `after` or `before` an item. Fields as `fields`, an object `{name: value}` or a list `[\"name=value\"]`; a multiple field takes a list or `name=a,b`; a value ending in `#` (`SW-BRK-#`) takes the next free number, and a numbered key may be left out. `items: [{...}, ...]` makes several in one call, in order, each seeing the ones before it (links may name them); `type` and `file` given outside apply to all. `heading` writes a section heading before an item; `doc_title` and `intro` start a new document, so that a whole document is one call. Returns each new id and key.",
+            description: "Create items from their type's template, in `file` or `after`/`before` an item; `items` makes several in one call. Returns each new id and key, and `findings`.",
             kind: Kind::Write,
             args_schema: schema::<CreateArgs>,
             result_schema: schema::<CreateOutput>,
@@ -465,7 +464,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "set",
             title: "Change fields, title or text",
-            description: "Change an item: its fields, its title and its text. `fields` holds name=value pairs, and an empty value removes the field; a multiple field takes `name=a,b` for all its values, `name+=c` to add and `name-=a` to remove (adding a value it has, or removing one it lacks, changes nothing); each value is checked against the model (enumerated values, patterns, numbers, uniqueness) before anything is written, and a required field cannot be removed. `title` replaces the title where it is written. `replace` and `with` change the text: `replace` must occur exactly once in the item between its tags (give enough words to make it unique); in a source comment, line breaks need no comment marker. `edits: [{replace, with}, …]` makes several such changes in one call, all or nothing; `text` replaces the whole text. The result gives the changed lines. The rest of the file is kept byte for byte. `id`, `type` and `obsolete` are not fields (use `obsolete` to retire an item). `item` may also name a document by its path (where no item matches): `fields` then sets the document's own fields, which the model declares under `documents:` and its `<tyr-doc>` tag holds (written at the top of the file when missing).",
+            description: "Change an item's fields, title or text (`replace`/`with` for a piece, `edits` for several, `text` for all); values are checked against the model before writing. `item` may be a document's path, for its own fields. Retire with `obsolete`, not a field.",
             kind: Kind::Write,
             args_schema: schema::<SetArgs>,
             result_schema: schema::<SetResult>,
@@ -474,7 +473,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "edit_doc",
             title: "Edit document prose",
-            description: "Change the prose of a Markdown document, never its items: the title, introduction, section headings and paragraphs between items. `replace` with `with` changes text outside every item that occurs once in the file. `add` writes a paragraph or heading: before or after an item or a heading of `file` (`before`, `after`; after a heading: at the end of its section), or at the end of `file`, which is created if missing (start a new document with its title and introduction this way, then create items in it). `move` with a heading moves that section (up to the next heading of the same or a higher level, with its items, which keep their ids and fingerprints) `before` or `after` an item or heading, in `file` or in the document `to` (created if missing; at its end without `before`/`after`). `edits: [{...}, ...]` makes several edits in one call, all or nothing, as `set` does with an item.",
+            description: "Change a Markdown document's prose, never its items: `replace`/`with`, `add` next to an item or heading (or at the end, a new file too), or `move` a section with its items. `edits` makes several in one call.",
             kind: Kind::Write,
             args_schema: schema::<EditDocArgs>,
             result_schema: schema::<EditDocResult>,
@@ -488,7 +487,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "link",
             title: "Link items",
-            description: "Add a link from `from` to `to`, written into `from`. `link_type` may be omitted when the model allows only one link type between the two item types. A link of a reviewed type records the target as reviewed; `unreviewed: true` leaves that out, for a link brought in from another tool where it needed a review.",
+            description: "Add a link from `from` to `to`, written in `from`. A link of a reviewed type records its target as reviewed.",
             kind: Kind::Write,
             args_schema: schema::<LinkArgs>,
             result_schema: schema::<LinkResult>,
@@ -497,7 +496,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "unlink",
             title: "Unlink items",
-            description: "Remove the link(s) from `from` to `to`; only of `link_type` when given.",
+            description: "Remove the links from `from` to `to`, only of `link_type` when given.",
             kind: Kind::Destructive,
             args_schema: schema::<UnlinkArgs>,
             result_schema: schema::<LinkResult>,
@@ -509,7 +508,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "ref",
             title: "Refer to items",
-            description: "Write a `<tyr-ref>` to `to` into the text of `from` (an item, or a Markdown document's file for its text outside items), with its text written as `check` with `fix` writes it. By default the target's key (or `mention`) where it is mentioned in the text, once and as a word of its own, becomes the reference. With `list`, the items are added to the last `<tyr-list>` in `from` (a new one at the end of its text), where documents show them as blocks; items it lists already are left out. `query` (with `sort`, `limit`) adds a `<tyr-query>` whose items the list shows, kept up to date; `table`, or `columns` for a new table, puts the items and the query in a `<tyr-table>`, a row each. `show: key-title` shows the title too. A new list or table in a document goes at its end, or `before`/`after` an item or a heading (after a heading: at the end of its section). `remove` takes references out: those to `to` (a mention keeps its text; a list's or table's entry goes, and a list or table left empty goes whole), with `line` too only in the list or table on that line; or with `line` alone that list or table, whole (`doc` with `outline` gives its line). Answers with `findings`: what the write changed in the check about `from`. A reference is not a link: it counts for no coverage rule.",
+            description: "Write a `<tyr-ref>` to `to` in `from`'s text (an item, or a document's prose): a mention of its key becomes the reference, or with `list`/`table` the items join a list or table, with `query` kept up to date. `remove` takes references, lists or tables out. Not a link: it counts for no coverage.",
             kind: Kind::Write,
             args_schema: schema::<RefArgs>,
             result_schema: schema::<RefResult>,
@@ -518,7 +517,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "obsolete",
             title: "Mark obsolete",
-            description: "Retire an item without deleting it (`obsolete=\"true\"` on its tag), or make it active again with `undo`. Obsolete items keep their id, key and links, are left out of list, trace, info and coverage by default, and are still checked. Returns the active items that still link to it, and `findings`: what the write changed in the check about the item and the items and documents around it (references to it, links either way).",
+            description: "Retire an item without deleting it, or make it active again with `undo`. It keeps its id, key and links, is left out of listings and coverage, and is still checked. Returns the active items still linking to it.",
             kind: Kind::Write,
             args_schema: schema::<ObsoleteArgs>,
             result_schema: schema::<ObsoleteResult>,
@@ -527,7 +526,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "delete",
             title: "Delete items",
-            description: "Remove items from their Markdown files, tags and text: for samples or drafts that were never released. `items` is one or a list, deleted all or nothing in any order. Refused while an item not deleted with them links to one (the linking items are named), or a reference, list or table names one (the places are named; `force` deletes anyway, leaving them dangling). A released item is retired with `obsolete` instead. Answers with `findings`: what the write changed in the check about the items and documents around.",
+            description: "Remove items never released (samples, drafts) from their files, all or nothing. Refused while another item links to one, or a reference, list or table names one (`force` deletes anyway). Retire released items with `obsolete`.",
             kind: Kind::Destructive,
             args_schema: schema::<DeleteArgs>,
             result_schema: schema::<DeleteResult>,
@@ -536,7 +535,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "move",
             title: "Move items",
-            description: "Put items elsewhere: `before` (in Markdown) or `after` an item (in the same file or another), or at the end of the file `to` (created if missing; with `before` or `after`, the item named must be in it). `items` is one or a list, kept in that order. An item keeps its id, fields, links and text, so links to it and their review fingerprints stay as they were: between Markdown files its bytes move as they are; into or out of a source file it is written again in that file's comment style. Refused where the model does not allow the item's type, when the item shares its comment with other text, and when it would not read the same where it lands. All or nothing. Sections (a heading with its prose and items) move with edit_doc and `move`.",
+            description: "Move items `before`/`after` an item or to the end of file `to`, keeping ids, links and review fingerprints. Refused where the model does not allow the type there. Sections move with `edit_doc` `move`.",
             kind: Kind::Write,
             args_schema: schema::<super::moving::MoveArgs>,
             result_schema: schema::<super::moving::MoveResult>,
@@ -545,7 +544,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "review",
             title: "Review links",
-            description: "Mark links reviewed after their targets changed: write each target's current fingerprint (`reviewed=\"sha256:…\"`) on the links of `items` (items or paths; `.` for the project) whose type has `review: true` in the model and that are suspect (the target changed since the fingerprint was written) or unreviewed (no fingerprint). `link` and `to` narrow the links. With `list`, only list them (the whole project without `items`); with version control a suspect link then carries `reviewed_version`, the commit its target was reviewed against, to give `diff` as `base` (for the target) to see what changed since. A link whose target is obsolete or that the model does not allow is not reviewed (it is retargeted or removed); it comes back in `skipped` with the reason. Refused when no link type is reviewed.",
+            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing each target's fingerprint; `list` lists them instead, a suspect one with `reviewed_version` to give `diff` as `base`. Links to obsolete items or not allowed come back in `skipped`.",
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,
@@ -554,7 +553,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "assign_ids",
             title: "Assign ids",
-            description: "Give a new UUIDv4 to every item that has no id, rewrite Markdown tags in the style the model asks for, wrap long opening tags, write the id as the target of a link written by key or short id (and with `link_text: true` each link's target key as its text), with `plain_keys: fix` write keys typed as plain text as references, rewrite stale references (their text, and the id of a target named by key or short id), the items stale `<tyr-query>` queries find and the rows of stale `<tyr-table>` tables, write self-closing tags in documentation comments paired, then check the project. `paths` limits the changes and the report to some files, such as the one just edited.",
+            description: "Fix what tyr writes, then check: ids for new items, links and references written by key, tags in the model's style, stale references, lists and tables. `paths` limits it, such as to the file just edited.",
             kind: Kind::Write,
             args_schema: schema::<check::AssignIdsArgs>,
             result_schema: schema::<CheckResult>,

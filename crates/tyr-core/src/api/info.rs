@@ -12,8 +12,7 @@ use super::scope::Scope;
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct InfoArgs {
-    /// Only count items in these files or directories (or matching these globs), relative to
-    /// the current directory (for MCP: the project root). Links to items elsewhere count.
+    /// Only count items in these files, directories or globs.
     #[serde(default)]
     pub paths: Vec<String>,
 }

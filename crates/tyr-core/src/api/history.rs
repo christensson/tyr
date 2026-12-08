@@ -20,12 +20,10 @@ pub struct ImpactArgs {
     /// The version to compare with (default: the last commit).
     #[serde(default)]
     pub base: Option<String>,
-    /// The changed version (default: the working tree, uncommitted changes included).
+    /// The changed version (default: the working tree).
     #[serde(default)]
     pub head: Option<String>,
-    /// Only changes in these files or directories (relative to the current directory; for
-    /// MCP, to the project root). Affected items elsewhere are still listed. With paths,
-    /// changes in external projects are left out.
+    /// Only changes in these files or directories (affected items anywhere).
     #[serde(default)]
     pub paths: Vec<String>,
 }
@@ -655,38 +653,31 @@ fn affected(ws: &Workspace, changed: &[ChangedItem]) -> Vec<AffectedItem> {
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct LogArgs {
-    /// One item: its id, unique id prefix, or unique field value. Without it: the items
-    /// of the project, or of `paths`.
+    /// One item (id, id prefix or key). Without: the project's items, or those in `paths`.
     #[serde(default)]
     pub item: Option<String>,
-    /// Only items in these files or directories (globs allowed). Not with `item`.
+    /// Only items in these files, directories or globs. Not with `item`.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// At most this many commits. Default: 20.
+    /// At most this many commits (default 20).
     #[serde(default)]
     pub limit: Option<usize>,
-    /// How far back to look: at most this many commits of the history, whether they
-    /// changed items or not (for an item, of the commits that changed its lines), or
-    /// `"all"` for all of it; 0 gives only the uncommitted changes. Default: 1000. An
-    /// answer that stops before the beginning of the history gives `next`.
+    /// Commits of the history to look at (default 1000; `"all"`; 0: uncommitted only).
     #[serde(default)]
     pub depth: Option<Depth>,
-    /// Go on where an earlier answer stopped: its `next`. The other arguments must be
-    /// the same; the uncommitted changes are left out (they come with the first answer).
+    /// Go on from an earlier answer's `next`, with the same other arguments.
     #[serde(default)]
     pub next: Option<String>,
-    /// With each commit, the diff of what it changed in the item or items, as `diff`
-    /// gives it. Implied by the diff options below.
+    /// With each commit, the diff of what it changed (implied by the diff options).
     #[serde(default)]
     pub patch: bool,
-    /// Diff only these parts, and leave out commits that changed nothing in them.
+    /// Diff only these parts; leave out commits that changed none of them.
     #[serde(default)]
     pub only: Vec<Part>,
-    /// Diff only these fields (`type` and `obsolete` count as fields), and leave out
-    /// commits that changed none of them.
+    /// Diff only these fields; leave out commits that changed none of them.
     #[serde(default)]
     pub fields: Vec<String>,
-    /// Unchanged lines to show around each change of the text. Default: 3.
+    /// Unchanged lines around each change of the text (default 3).
     #[serde(default)]
     pub context: Option<usize>,
     /// Ignore changes in whitespace only.
