@@ -903,6 +903,42 @@ mod tests {
         Some((d, app))
     }
 
+    /// <tyr-item id="46aa7904-28c7-454c-a1e3-ea74f5be3f57" type="unittest">
+    /// In the Review perspective a suspect link to an item of another project in the same
+    /// repository shows what changed in it since the reviewed commit, read through that
+    /// repository, as for a target of this project.
+    /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_external_target_diffed() {
+        use super::app::Perspective;
+        let (d, mut app) = example();
+        let p = d.path().to_path_buf();
+        let top = p.parent().unwrap().to_path_buf();
+        if !git(&top, &["--version"]) {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let model = std::fs::read_to_string(p.join("tyr-model.yaml")).unwrap();
+        std::fs::write(p.join("tyr-model.yaml"), model + "vcs: git\n").unwrap();
+        assert!(git(&top, &["init", "-q"]));
+        assert!(git(&top, &["add", "-A"]));
+        assert!(git(&top, &["commit", "-qm", "First"]));
+        let cus = top.join("brake-customer-reqs/requirements/customer.md");
+        let text = std::fs::read_to_string(&cus).unwrap();
+        assert!(text.contains("150 ms"));
+        std::fs::write(&cus, text.replacen("150 ms", "120 ms", 1)).unwrap();
+        assert!(git(&top, &["commit", "-qam", "Amend"]));
+        app.reload().unwrap();
+        press(&mut app, KeyCode::Char('5'));
+        assert_eq!(app.perspective, Perspective::Review);
+        app.load();
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("CUS-BRK-2 changed (suspect)"), "{s}");
+        assert!(s.contains("Diff: CUS-BRK-2 since"), "{s}");
+        assert!(s.contains("150 ms") && s.contains("120 ms"), "{s}");
+    }
+
     /// <tyr-item id="c60fff07-985f-4d3d-946a-1184916f2cd5" type="unittest">
     /// The Log perspective: not there without version control; the focused item's
     /// commits with a row for uncommitted changes, the selected commit over what it

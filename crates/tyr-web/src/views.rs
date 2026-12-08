@@ -1451,10 +1451,16 @@ fn review() -> AnyView {
             None => view! { <p class="muted">"The item is not loaded."</p> }.into_any(),
         };
         if no_change(d) {
-            let note = if a.get("base").is_none() {
-                "Not reviewed yet: the item as it is now."
-            } else {
-                "No change since the review: the item as it is now."
+            let state = chosen.with_untracked(|c| {
+                c.as_ref()
+                    .and_then(|l| l["state"].as_str().map(str::to_string))
+            });
+            let note = match (a.get("base"), state.as_deref()) {
+                (None, Some("unreviewed")) => "Not reviewed yet: the item as it is now.",
+                (None, _) => {
+                    "Changed since the review, in a version the history does not hold: the item as it is now."
+                }
+                _ => "No change since the review: the item as it is now.",
             };
             Some(view! { <p class="muted">{note}</p>{body} }.into_any())
         } else {
@@ -1546,11 +1552,7 @@ fn review() -> AnyView {
                         );
                         view! {
                             <div class="rcard-head">
-                                <h3 class="rcard-what">{if l["reviewed_version"].is_null() {
-                                    format!("{}, not reviewed yet", name_of(&l["target"]))
-                                } else {
-                                    format!("{} since the review", name_of(&l["target"]))
-                                }}</h3>
+                                <h3 class="rcard-what">{review_heading(&l)}</h3>
                                 {l["reviewed_version"]["summary"].as_str().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
                                 {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" on:click=move |_| crate::edit::mark_reviewed(&i, &t, &ty)
                                     title="The link still holds: tyr review ITEM --to TARGET (R)">"Mark reviewed (R)"</button> })}
@@ -1563,6 +1565,19 @@ fn review() -> AnyView {
         </div>
     }
     .into_any()
+}
+
+/// The Review card's heading for link `l`, from its state: an unreviewed link's target is
+/// not reviewed yet; a suspect one's changed since the review.
+pub fn review_heading(l: &Value) -> String {
+    let target = name_of(&l["target"]);
+    if l["state"] == "unreviewed" {
+        format!("{target}, not reviewed yet")
+    } else if l["reviewed_version"].is_null() {
+        format!("{target}, changed since the review")
+    } else {
+        format!("{target} since the review")
+    }
 }
 
 fn impact() -> AnyView {
@@ -1971,6 +1986,30 @@ fn table_html(t: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="99d2e30d-d441-4dc4-b055-97891ec01d88" type="unittest">
+    /// The Review card's heading says from the link's state whether its target was not
+    /// reviewed yet or changed since the review, also when the reviewed version is not
+    /// known (a target the history does not hold).
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_heading_from_the_state() {
+        let t = json!({"key": "CUS-BRK-2"});
+        let l = |state: &str, v: Value| json!({"state": state, "target": t, "reviewed_version": v});
+        assert_eq!(
+            review_heading(&l("unreviewed", Value::Null)),
+            "CUS-BRK-2, not reviewed yet"
+        );
+        assert_eq!(
+            review_heading(&l("suspect", Value::Null)),
+            "CUS-BRK-2, changed since the review"
+        );
+        assert_eq!(
+            review_heading(&l("suspect", json!({"id": "abc"}))),
+            "CUS-BRK-2 since the review"
+        );
+    }
 
     /// <tyr-item id="dec51c42-cc0f-403d-812c-d055c220334e" type="unittest">
     /// A table part of `doc` is drawn as a table: a heading per column, each row's cells,

@@ -303,14 +303,16 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     }
     check_fields(model, &args.fields)?;
     let scope = Scope::resolve(ws, &args.paths)?;
-    let vcs = vcs::open(model, &model.root)?;
+    let vcs = ws.vcs()?;
     // The item named, when the project has it now. One that is gone is looked up in the
-    // versions below.
-    let (own, gone) = match &args.item {
-        None => (None, None),
-        Some(r) => match ws.resolve_own(r, "compare versions of") {
-            Ok(i) => (Some(i), None),
-            Err(e) if e.kind == ErrorKind::NotFound => (None, Some(r.as_str())),
+    // versions below. An item of an external project is compared through its own version
+    // control, as `log` and `impact` read it.
+    let (own, gone, external) = match &args.item {
+        None => (None, None, None),
+        Some(r) => match ws.resolve_any(r) {
+            Ok(t) if t.is_local() => (Some(t.item), None, None),
+            Ok(t) => (None, None, Some(t)),
+            Err(e) if e.kind == ErrorKind::NotFound => (None, Some(r.as_str()), None),
             Err(e) => return Err(e),
         },
     };
@@ -342,6 +344,28 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         only: &args.only,
         fields: &args.fields,
     };
+    let opts = Options {
+        context: args.context.unwrap_or(3),
+        ignore_whitespace: args.ignore_whitespace,
+    };
+    if let Some(t) = external {
+        let w = ws.snapshot().world();
+        let m = w
+            .member(t.project)
+            .ok_or_else(|| crate::err!(NotFound, "the item's project is not available"))?;
+        let pid = w.ids[t.project].unwrap_or_default();
+        let items = external_diffs(ws, m.project, pid, args, &sel, &opts, Some(t))?;
+        return Ok(DiffResult {
+            vcs: vcs.name().to_string(),
+            base,
+            head,
+            scope: Vec::new(),
+            items: summarised(items, args.summary),
+            last_change: None,
+            model: Vec::new(),
+            notes: Vec::new(),
+        });
+    }
     let model_lines = if args.item.is_none() && scope.is_all() && sel.everything() {
         super::history::model_diff(model, vcs.as_ref(), at, &changes)?
     } else {
@@ -367,10 +391,6 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         (None, None) => ids_in(&before, &now, &scope),
     };
 
-    let opts = Options {
-        context: args.context.unwrap_or(3),
-        ignore_whitespace: args.ignore_whitespace,
-    };
     let working_tree = matches!(at.1, At::WorkingTree);
     let single = args.item.is_some();
     let mut items = item_diffs(ws, &before, &now, &ids, &sel, &opts, working_tree, single);
@@ -388,7 +408,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                 ));
                 continue;
             };
-            match external_diffs(ws, m.project, pid, args, &sel, &opts) {
+            match external_diffs(ws, m.project, pid, args, &sel, &opts, None) {
                 Ok(d) => items.extend(d),
                 Err(e) => notes.push(format!(
                     "project '{pid}': its changes are not compared: {}",
@@ -415,15 +435,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                 .and_then(|c| c.into_iter().next());
         }
     }
-    if args.summary {
-        for d in &mut items {
-            for f in &mut d.fields {
-                f.old = None;
-                f.new = None;
-            }
-            d.text_changed = d.text.take().is_some();
-        }
-    }
+    let items = summarised(items, args.summary);
     Ok(DiffResult {
         vcs: vcs.name().to_string(),
         base,
@@ -436,8 +448,23 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     })
 }
 
+/// With `summary`: the diffs without the values and text, only whether the text changed.
+fn summarised(mut items: Vec<ItemDiff>, summary: bool) -> Vec<ItemDiff> {
+    if summary {
+        for d in &mut items {
+            for f in &mut d.fields {
+                f.old = None;
+                f.new = None;
+            }
+            d.text_changed = d.text.take().is_some();
+        }
+    }
+    items
+}
+
 /// The changed items of an external project between the versions `args` names, read
-/// through its own version control.
+/// through its own version control; with `only`, that item of it alone, also when
+/// unchanged.
 fn external_diffs(
     ws: &Workspace,
     project: &crate::scan::Project,
@@ -445,16 +472,23 @@ fn external_diffs(
     args: &DiffArgs,
     sel: &Selection,
     opts: &Options,
+    only: Option<crate::graph::ItemRef>,
 ) -> Result<Vec<ItemDiff>> {
     let model = &project.model;
     let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
+        if only.is_some() {
+            bail!(
+                NotAllowed,
+                "project '{pid}' sets no `vcs:` and is not in this project's repository: it has no history"
+            );
+        }
         // Without version control of its own, and not in this project's: no history.
         return Ok(Vec::new());
     };
     // A revision names a commit of this project's history: the external project is
     // compared at it when it is in the same repository, or when its own has the same
     // commit.
-    let own = vcs::open(&ws.project().model, &ws.project().model.root)?;
+    let own = ws.vcs()?;
     // Asked only for a revision: it runs the version control.
     let shared = std::cell::OnceCell::new();
     let same = |rev: &str| -> Result<()> {
@@ -499,6 +533,15 @@ fn external_diffs(
         .filter(|c| in_project(model, &c.path))
         .collect();
     let (before, now) = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    if let Some(t) = only {
+        let id = &project.items[t.item].id;
+        let d = match (before.get(id), now.get(id)) {
+            // Its file did not change: neither did the item.
+            (None, None) => unchanged(ws.summary_ref(t)),
+            (old, new) => compare(ws, project, Some(pid), old, new, sel, opts),
+        };
+        return Ok(vec![d]);
+    }
     Ok(external_item_diffs(
         ws, project, pid, &before, &now, sel, opts,
     ))

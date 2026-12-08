@@ -216,6 +216,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let mut cli = cli;
     // `list` keeps its own `project`: that project's items seen from here, with the links
     // this project writes into them.
+    // An external project without `vcs:` reads its history through the opening one's.
+    let mut home_vcs = None;
     let dir = match cli.project.as_deref() {
         None => dir,
         Some(p) if matches!(cli.command, Command::List(_)) => {
@@ -232,6 +234,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             {
                 *id = Some(s.id.clone());
             }
+            home_vcs = s.home_vcs;
             s.dir
         }
     };
@@ -239,7 +242,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let open = |access: Access| -> Result<Workspace> {
         Ok(
             Workspace::open_with(&dir, access, crate::config::locations())?
-                .with_shell_dir(cwd.clone()),
+                .with_shell_dir(cwd.clone())
+                .with_home_vcs(home_vcs),
         )
     };
     let f = cli.format;
@@ -638,9 +642,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     // The last commit, as `tyr diff` without --base.
                     base: match base {
                         Some(b) => b,
-                        None => tyr_core::vcs::open(&ws.project().model, &ws.project().model.root)?
-                            .head()
-                            .to_string(),
+                        None => ws.vcs()?.head().to_string(),
                     },
                     head,
                 }),

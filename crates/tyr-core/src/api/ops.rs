@@ -141,6 +141,19 @@ impl Operation {
         locations: Locations,
         args: Value,
     ) -> Result<Output> {
+        self.run_external(dir, access, locations, None, args)
+    }
+
+    /// [`Operation::run_in`] for a project opened as an external of a project with the
+    /// version control `home_vcs` ([`Workspace::with_home_vcs`]).
+    pub fn run_external(
+        &self,
+        dir: &Path,
+        access: Access,
+        locations: Locations,
+        home_vcs: Option<crate::vcs::VcsKind>,
+        args: Value,
+    ) -> Result<Output> {
         self.allowed(access)?;
         let _lock = if self.kind == Kind::Read {
             None
@@ -153,7 +166,9 @@ impl Operation {
         };
         match self.run {
             Runner::Project(f) => {
-                let mut ws = Workspace::open_with(dir, access, locations)?.at_root();
+                let mut ws = Workspace::open_with(dir, access, locations)?
+                    .at_root()
+                    .with_home_vcs(home_vcs);
                 f(&mut ws, args)
             }
             Runner::Dir(f) => f(dir, &locations, args),
@@ -432,7 +447,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions: fields by name (old and new value), links added and removed, and the text as a line diff with the changed words marked. With `item`: that item, also when it has been removed since. Without: every item that changed in the project or in `paths`; for the whole project also what changed in the model (`model`, a line per change) and the external projects' items that changed (marked with `project`): their uncommitted changes, and for versions given, those of a repository they share with this project (`notes` name the others and why). The versions are `base` (default: the last commit) and `head` (default: the working tree), or `commit` for what one commit changed. `only` and `fields` limit what is compared; `summary` gives per item only what changed (field names, links, whether the text changed), for many items. Needs version control set in the model (`vcs: git`).",
+            description: "What changed in items between two versions: fields by name (old and new value), links added and removed, and the text as a line diff with the changed words marked. With `item`: that item, also when it has been removed since, also an external project's, through its project's version control. Without: every item that changed in the project or in `paths`; for the whole project also what changed in the model (`model`, a line per change) and the external projects' items that changed (marked with `project`): their uncommitted changes, and for versions given, those of a repository they share with this project (`notes` name the others and why). The versions are `base` (default: the last commit) and `head` (default: the working tree), or `commit` for what one commit changed. `only` and `fields` limit what is compared; `summary` gives per item only what changed (field names, links, whether the text changed), for many items. Needs version control set in the model (`vcs: git`).",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,

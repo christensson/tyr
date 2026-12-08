@@ -51,8 +51,9 @@ pub struct ReviewLink {
     pub was: Option<String>,
     /// When listed, for a suspect link with version control: the commit after which the
     /// target was as the link records it, the version it was reviewed against. What
-    /// changed since is `tyr diff TARGET --base` that commit. Absent when it is not in the
-    /// history (reviewed before it was committed), and for a target in another project.
+    /// changed since is `tyr diff TARGET --base` that commit (for a target of another
+    /// project, a commit of that project's history). Absent when it is not in the history
+    /// (reviewed before it was committed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed_version: Option<Commit>,
 }
@@ -143,17 +144,17 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         })
         .collect();
     // The reviewed versions, looked up once per target and fingerprint, only when listed.
-    let mut found: HashMap<(usize, String), Option<Commit>> = HashMap::new();
+    let mut found: HashMap<(ItemRef, String), Option<Commit>> = HashMap::new();
     let mut links = Vec::with_capacity(pending.len());
     for p in &pending {
         let link = &ws.item(p.item).links[p.link];
-        let reviewed_version = match (&link.reviewed, p.target.is_local()) {
-            (Some(recorded), true) if args.list && p.state == LinkReview::Suspect => {
-                let key = (p.target.item, recorded.clone());
+        let reviewed_version = match &link.reviewed {
+            Some(recorded) if args.list && p.state == LinkReview::Suspect => {
+                let key = (p.target, recorded.clone());
                 match found.get(&key) {
                     Some(v) => v.clone(),
                     None => {
-                        let v = reviewed_version(ws, p.target.item, recorded)?;
+                        let v = reviewed_version(ws, p.target, recorded)?;
                         found.insert(key, v.clone());
                         v
                     }

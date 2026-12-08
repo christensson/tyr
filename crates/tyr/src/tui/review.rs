@@ -33,8 +33,6 @@ pub const NO_VCS: &str = "no version control: what changed cannot be shown";
 pub const NOT_IN_HISTORY: &str = "the reviewed version is not among the target's commits \
      (reviewed before it was committed, or in older history)";
 pub const NEVER: &str = "unreviewed: the link records no version of its target";
-pub const ELSEWHERE: &str =
-    "the target is in another project: see what changed there with `tyr diff`";
 
 #[derive(Debug)]
 pub struct ReviewView {
@@ -247,9 +245,7 @@ impl ReviewView {
         }
         Some(if l.state == "unreviewed" {
             NEVER
-        } else if l.target.project.is_some() {
-            ELSEWHERE
-        } else if !has_vcs {
+        } else if !has_vcs && l.target.project.is_none() {
             NO_VCS
         } else {
             NOT_IN_HISTORY

@@ -2145,10 +2145,15 @@ fn diff_with_git() {
         && l["segments"].as_array().is_some_and(|s| !s.is_empty())));
     assert!(item["text"].get("old").is_none());
 
-    // What cannot be compared.
+    // What cannot be compared: an external project's item without a history.
     let r = tyr(p, &["diff", "CUS-BRK-1"]);
     assert_eq!(r.code, 2);
-    assert!(r.stderr.contains("tyr/brake-customer-reqs"), "{}", r.stderr);
+    assert!(
+        r.stderr
+            .contains("project 'tyr/brake-customer-reqs' sets no `vcs:`"),
+        "{}",
+        r.stderr
+    );
     let r = tyr(p, &["diff", "NOPE-1"]);
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("no item 'NOPE-1'"), "{}", r.stderr);
@@ -10748,4 +10753,78 @@ fn every_write_answers_findings() {
         j["findings"].to_string().contains("warning[stale-ref]"),
         "{j}"
     );
+}
+
+/// <tyr-item id="039834b2-2fea-4691-8496-7e65b1210813" type="integrationtest">
+/// An external project's item that changed is compared through the repository that holds
+/// it: `diff ITEM --base` from this project and `--project ID diff` show the change, and
+/// `review --list` names the version its suspect link was reviewed against.
+/// <tyr-link type="verifies" target="9da51da3-2803-4f55-abad-cd6ce59057d0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn external_item_diffed_through_its_repository() {
+    let d = example();
+    let p = d.path();
+    let top = d.top();
+    if !git(top, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(top, &["init", "-q"]));
+    assert!(git(top, &["add", "-A"]));
+    assert!(git(top, &["commit", "-q", "-m", "First"]));
+    let r = tyr(
+        p,
+        &[
+            "--project",
+            "brake-customer-reqs",
+            "set",
+            "CUS-BRK-2",
+            "--replace",
+            "150 ms",
+            "--with",
+            "120 ms",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(git(top, &["commit", "-q", "-am", "Amend"]));
+
+    let r = tyr(p, &["diff", "CUS-BRK-2", "--base", "HEAD~1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("modified  CUS-BRK-2")
+            && r.stdout
+                .contains("-The brakes shall start to act no later than 150 ms")
+            && r.stdout
+                .contains("+The brakes shall start to act no later than 120 ms"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(
+        p,
+        &[
+            "--project",
+            "brake-customer-reqs",
+            "diff",
+            "--base",
+            "HEAD~1",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("modified  CUS-BRK-2"), "{}", r.stdout);
+    // Since the last commit nothing changed.
+    let r = tyr(p, &["diff", "CUS-BRK-2"]);
+    assert!(
+        r.stdout.contains("CUS-BRK-2 did not change"),
+        "{}",
+        r.stdout
+    );
+
+    let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+    let l = &j["links"][0];
+    assert_eq!(l["target"]["key"], "CUS-BRK-2", "{j}");
+    assert_eq!(l["state"], "suspect", "{j}");
+    assert_eq!(l["reviewed_version"]["summary"], "First", "{j}");
 }

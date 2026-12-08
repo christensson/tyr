@@ -161,8 +161,8 @@ impl TyrServer {
         } else {
             args.as_object_mut().and_then(|m| m.remove("project"))
         };
-        let (dir, access) = match routed {
-            None | Some(Value::Null) => (self.dir.clone(), self.access),
+        let (dir, access, home_vcs) = match routed {
+            None | Some(Value::Null) => (self.dir.clone(), self.access, None),
             Some(Value::String(p)) => {
                 let s = tyr_core::api::projects::served(&self.dir, crate::config::locations(), &p)?;
                 let access = if s.home || self.write_externals {
@@ -187,7 +187,7 @@ impl TyrServer {
                     // The new project must have the id the opened one expects.
                     m.entry("id").or_insert_with(|| Value::String(s.id.clone()));
                 }
-                (s.dir, access)
+                (s.dir, access, s.home_vcs)
             }
             Some(_) => {
                 return Err(tyr_core::err!(InvalidInput, "`project` is a project id"));
@@ -201,7 +201,7 @@ impl TyrServer {
             ));
         }
         let writes = op.writes(&args);
-        let out = op.run_in(&dir, access, crate::config::locations(), args)?;
+        let out = op.run_external(&dir, access, crate::config::locations(), home_vcs, args)?;
         #[cfg(feature = "mcp-http")]
         if writes && let Some(n) = self.notify.as_ref().and_then(|c| c.get()) {
             n.written();

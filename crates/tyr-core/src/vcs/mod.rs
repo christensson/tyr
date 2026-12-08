@@ -227,7 +227,13 @@ pub fn watch_state(
 /// that opened it, `own`; `None` in that case when the external project is not in such a
 /// repository (it has no history). Fails as [`open`] does otherwise.
 pub fn open_external(own: &Model, model: &Model) -> Result<Option<Box<dyn Vcs>>> {
-    match (model.vcs, own.vcs) {
+    open_in(own.vcs, model)
+}
+
+/// The VCS of the project of `model`, seen from a project that uses `own`: as
+/// [`open_external`].
+pub fn open_in(own: Option<VcsKind>, model: &Model) -> Result<Option<Box<dyn Vcs>>> {
+    match (model.vcs, own) {
         (None, Some(VcsKind::Git)) => match Git::open(&model.root) {
             Ok(g) => Ok(Some(Box::new(g))),
             Err(e) if e.kind == crate::ErrorKind::NotAllowed => Ok(None),

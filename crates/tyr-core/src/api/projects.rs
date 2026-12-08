@@ -134,6 +134,9 @@ pub struct Served {
     pub dir: PathBuf,
     /// It is the project in `dir` itself, not one of its externals.
     pub home: bool,
+    /// For an external: the version control of the project in `dir`, through which its
+    /// history is read when its own model sets none ([`Workspace::with_home_vcs`]).
+    pub home_vcs: Option<crate::vcs::VcsKind>,
 }
 
 /// The project `name` names, seen from the project in `dir`: that project, or one of its
@@ -148,6 +151,7 @@ pub fn served(dir: &Path, locations: Locations, name: &str) -> Result<Served> {
         id: home_id.unwrap_or_default().to_string(),
         dir: model.root.clone(),
         home: true,
+        home_vcs: None,
     };
     // An exact id first, then the id's last part, the opened project counted with the rest.
     if home_id == Some(name) {
@@ -193,6 +197,7 @@ pub fn served(dir: &Path, locations: Locations, name: &str) -> Result<Served> {
         id: e.id.clone(),
         dir: location.path.clone(),
         home: false,
+        home_vcs: model.vcs,
     })
 }
 

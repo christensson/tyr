@@ -259,6 +259,9 @@ pub struct Workspace {
     access: Access,
     locations: Locations,
     snapshot: Arc<Snapshot>,
+    /// The version control of the project that opened this one as its external
+    /// (`--project`), used when this project's model sets none ([`Workspace::vcs`]).
+    home_vcs: Option<crate::vcs::VcsKind>,
 }
 
 impl Workspace {
@@ -277,7 +280,29 @@ impl Workspace {
             access,
             snapshot: Arc::new(Snapshot::load_with(start, &locations)?),
             locations,
+            home_vcs: None,
         })
+    }
+
+    /// Opened as an external of a project with this version control (`--project`): its
+    /// history is read through it when its own model sets none, as that project reads it.
+    pub fn with_home_vcs(mut self, vcs: Option<crate::vcs::VcsKind>) -> Workspace {
+        self.home_vcs = vcs;
+        self
+    }
+
+    /// The project's version control: its model's, else that of the project that opened it
+    /// as an external, when its repository holds this project ([`crate::vcs::open_in`]).
+    /// Fails as [`crate::vcs::open`] does without either.
+    pub fn vcs(&self) -> Result<Box<dyn crate::vcs::Vcs>> {
+        let model = &self.project().model;
+        if model.vcs.is_none()
+            && self.home_vcs.is_some()
+            && let Some(v) = crate::vcs::open_in(self.home_vcs, model)?
+        {
+            return Ok(v);
+        }
+        crate::vcs::open(model, &model.root)
     }
 
     /// What the frontend told about where projects are.
@@ -488,6 +513,7 @@ impl Workspace {
             access: self.access,
             locations: self.locations.clone(),
             snapshot: Arc::new(snapshot),
+            home_vcs: self.home_vcs,
         })
     }
 

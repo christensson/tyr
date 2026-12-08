@@ -357,7 +357,8 @@ pub enum Command {
     /// Between two versions, by default the last commit and the working tree. Needs
     /// `vcs: git` in the model.
     ///
-    /// With an item: that item. With paths, or with no argument: every item that changed
+    /// With an item: that item, also one of an external project, compared through its
+    /// project's version control. With paths, or with no argument: every item that changed
     /// there. Without versions: the uncommitted changes. With no argument, also what changed
     /// in the model, a line each, and the items of the external projects that changed,
     /// marked `[PROJECT]`: their uncommitted changes, and for versions given, those of a

@@ -392,18 +392,36 @@ fn classify_external(
 /// How many of an item's commits are searched for the version a link was reviewed against.
 const REVIEWED_DEPTH: usize = 500;
 
-/// The version of item `i` that a link recording fingerprint `recorded` was reviewed
+/// The version of item `t` that a link recording fingerprint `recorded` was reviewed
 /// against: the newest of the commits that changed the item after which it had that
 /// fingerprint. `None` without version control, for an item without an id, and when no
 /// such commit is among its last commits (reviewed while uncommitted, or the history was
-/// rewritten).
-pub fn reviewed_version(ws: &Workspace, i: usize, recorded: &str) -> Result<Option<Commit>> {
-    let it = ws.item(i);
-    let model = &ws.project().model;
-    if model.vcs.is_none() {
+/// rewritten). An item of an external project is looked up in its history, read as `log`
+/// reads it ([`vcs::open_external`]).
+pub fn reviewed_version(
+    ws: &Workspace,
+    t: crate::graph::ItemRef,
+    recorded: &str,
+) -> Result<Option<Commit>> {
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let Some(m) = w.member(t.project) else {
         return Ok(None);
-    }
-    let vcs = vcs::open(model, &model.root)?;
+    };
+    let it = w.item(t);
+    let model = &m.project.model;
+    let vcs = if t.is_local() {
+        if model.vcs.is_none() {
+            return Ok(None);
+        }
+        ws.vcs()?
+    } else {
+        match vcs::open_external(&ws.project().model, model) {
+            Ok(Some(v)) => v,
+            // No history to look in.
+            Ok(None) | Err(_) => return Ok(None),
+        }
+    };
     let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) else {
         return Ok(None);
     };
