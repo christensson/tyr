@@ -1321,6 +1321,23 @@ impl Store {
         if self.model_for.get_value() != project
             && let Ok(m) = api::read(project, "model", json!({})).await
         {
+            // What the model turns on (Review, Impact and Log), as the hello said it at
+            // the start: a model changed since may have turned it on or off.
+            let (review, vcs) = flags_of(&m);
+            let stale = self.hello.with_untracked(|h| {
+                (h.as_ref().into_iter().flat_map(|h| &h.projects))
+                    .any(|p| p.id == project && (p.review, p.vcs) != (review, vcs))
+            });
+            if stale {
+                self.hello.update(|h| {
+                    if let Some(p) =
+                        (h.iter_mut().flat_map(|h| &mut h.projects)).find(|p| p.id == project)
+                    {
+                        p.review = review;
+                        p.vcs = vcs;
+                    }
+                });
+            }
             self.model.set(m);
             self.model_for.set_value(project.to_string());
         }
@@ -1750,6 +1767,14 @@ impl Store {
 
 use wasm_bindgen::JsCast;
 
+/// What a model (as the `model` operation gives it) turns on, as the server's hello says
+/// it: Review (a link type with `review: true`) and Impact and Log (`vcs:`).
+pub fn flags_of(model: &Value) -> (bool, bool) {
+    let review = (model["links"].as_array().into_iter().flatten()).any(|l| l["review"] == true);
+    let vcs = model["vcs"].as_str().is_some_and(|v| v != "none");
+    (review, vcs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1759,6 +1784,19 @@ mod tests {
         r.ty = "t".into();
         r.title = None;
         r
+    }
+
+    /// <tyr-item id="5b0a57ee-c468-4148-aa37-b76a0bdaf504" type="unittest">
+    /// The model read again says what it turns on: Review with a `review: true` link type,
+    /// Impact and Log with version control.
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_model_turns_perspectives_on() {
+        let m = serde_json::json!({"vcs": "none", "links": [{"name": "refines"}]});
+        assert_eq!(flags_of(&m), (false, false));
+        let m = serde_json::json!({"vcs": "git", "links": [{"name": "a"}, {"name": "b", "review": true}]});
+        assert_eq!(flags_of(&m), (true, true));
     }
 
     /// <tyr-item id="37861156-42c8-4098-a703-1c6ac87438c2" type="unittest">
