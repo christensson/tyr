@@ -426,6 +426,39 @@ async fn a_write_while_an_external_reopens_is_read_later() {
     }
 }
 
+/// <tyr-item id="23fc3d31-3321-49fc-b312-898119c7f9dc" type="unittest">
+/// A web write into an external project answers in its findings what the served project's
+/// links to the item now give: a link made suspect, once.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_into_an_external_names_the_served_projects_links() {
+    let (_d, root) = example();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&root, false, true, Locations::default()).unwrap()).await,
+    );
+    let ext = hub.project("brake-customer-reqs").unwrap().id.clone();
+    let set = |from: &str, to: &str| serde_json::json!({"item": "CUS-BRK-2", "replace": from, "with": to});
+    let (out, _) = hub
+        .run(&ext, "set", set("150 ms", "120 ms"), Source::Web, "web")
+        .await;
+    let findings = out.unwrap()["findings"].to_string();
+    assert!(
+        findings.contains(
+            "warning[suspect-link]: in project 'tyr/brake-example', the link from SYS-BRK-1 to \
+             CUS-BRK-2 is suspect now (`tyr review SYS-BRK-1 --to CUS-BRK-2` once it is \
+             checked)"
+        ),
+        "{findings}"
+    );
+    // Already said: not again.
+    let (out, _) = hub
+        .run(&ext, "set", set("120 ms", "100 ms"), Source::Web, "web")
+        .await;
+    let findings = out.unwrap()["findings"].to_string();
+    assert!(!findings.contains("suspect"), "{findings}");
+}
+
 /// <tyr-item id="2b03e4b3-f61f-4249-bd49-bd44a8a9fd5f" type="unittest">
 /// A write that changes no item (a document's prose) is sent as
 /// `changed` from the window that wrote it, with its file, and the next rescan sends

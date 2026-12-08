@@ -293,6 +293,13 @@ impl Hub {
             Ok(w) => w,
             Err(e) => return (Err(e), p.revision()),
         };
+        // A write into an external: its findings also name the served project's links to
+        // what it changed, read from the files before and after it (`home_findings`; the
+        // served project's snapshot still holds the external as it was).
+        if write && !p.home {
+            let dir = self.home().dir.clone();
+            ws = ws.with_home(Some(tyr_core::api::Home { dir, vcs: None }));
+        }
         let done = tokio::task::spawn_blocking(move || {
             // The files as they were before the write: a file the write did not change
             // keeps this time, so that another program's write landing meanwhile is read

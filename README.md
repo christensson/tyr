@@ -1446,7 +1446,9 @@ since; with changes, as it is now under the diff.
   other.
 - `--port N`, or `webui.port` in [tyr-config.yml](#your-configuration-tyr-configyml), fixes
   the port; `webui.browser` names the browser.
-- `--readonly` changes no file; `--write-externals` lets it change the external projects.
+- `--readonly` changes no file; `--write-externals` lets it change the external projects,
+  and such a write's notice also names this project's links it made suspect or left
+  pointing to an obsolete or deleted item.
 - The app ships its fonts, IBM Plex Sans and Mono and Source Serif 4 (SIL Open Font
   License), and Lucide's icons (ISC licence): their licences are in `crates/tyr-web/static/`.
 
