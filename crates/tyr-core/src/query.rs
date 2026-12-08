@@ -839,6 +839,253 @@ fn json_to_cel(v: &serde_json::Value) -> Value {
     }
 }
 
+/// [`json_to_cel`], with every integer given as a decimal: a derived field's hole that
+/// computes in decimals (ADR 0026), since CEL refuses to mix the two.
+fn json_to_cel_float(v: &serde_json::Value) -> Value {
+    use serde_json::Value as J;
+    match v {
+        J::Number(n) => Value::Float(n.as_f64().unwrap_or(0.0)),
+        J::Array(a) => Value::List(Arc::new(a.iter().map(json_to_cel_float).collect())),
+        J::Object(o) => {
+            let m: HashMap<Key, Value> = o
+                .iter()
+                .map(|(k, v)| (Key::String(Arc::new(k.clone())), json_to_cel_float(v)))
+                .collect();
+            Value::Map(Map::from(m))
+        }
+        other => json_to_cel(other),
+    }
+}
+
+/// A CEL value as a field value; `None` for null.
+fn cel_to_json(v: &Value) -> std::result::Result<Option<serde_json::Value>, String> {
+    use serde_json::Value as J;
+    Ok(Some(match v {
+        Value::Null => return Ok(None),
+        Value::Bool(b) => J::Bool(*b),
+        Value::Int(i) => J::from(*i),
+        Value::UInt(u) => J::from(*u),
+        Value::Float(f) => serde_json::Number::from_f64(*f)
+            .map(J::Number)
+            .ok_or_else(|| format!("gives {f}, not a number"))?,
+        Value::String(s) => J::String(s.to_string()),
+        Value::List(l) => J::Array(
+            l.iter()
+                .map(|v| cel_to_json(v).map(|v| v.unwrap_or(J::Null)))
+                .collect::<std::result::Result<_, _>>()?,
+        ),
+        other => return Err(format!("gives {other:?}, which a field cannot hold")),
+    }))
+}
+
+/// Integer literals written as decimals (`2` → `2.0`), outside strings: the source of a
+/// hole that computes in decimals.
+fn decimal_literals(src: &str) -> String {
+    let b = src.as_bytes();
+    let mut out = String::with_capacity(src.len() + 8);
+    let mut i = 0;
+    let mut quote: Option<u8> = None;
+    while i < b.len() {
+        let c = b[i];
+        if let Some(q) = quote {
+            out.push(c as char);
+            if c == b'\\' && i + 1 < b.len() {
+                out.push(b[i + 1] as char);
+                i += 2;
+                continue;
+            }
+            if c == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'"' || c == b'\'' {
+            quote = Some(c);
+            out.push(c as char);
+            i += 1;
+            continue;
+        }
+        let word = |x: u8| x.is_ascii_alphanumeric() || x == b'_' || x == b'.';
+        if c.is_ascii_digit() && (i == 0 || !word(b[i - 1])) {
+            let start = i;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
+            out.push_str(&src[start..i]);
+            if i >= b.len() || !(word(b[i])) {
+                out.push_str(".0");
+            }
+            continue;
+        }
+        // Copy one character (sources are UTF-8: copy whole characters).
+        let ch = src[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Whether a CEL source writes a decimal literal (`0.5`), outside strings.
+pub fn has_decimal_literal(src: &str) -> bool {
+    let mut quote: Option<char> = None;
+    let mut prev = ' ';
+    let mut chars = src.chars().peekable();
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            if c == q && prev != '\\' {
+                quote = None;
+            }
+        } else if c == '"' || c == '\'' {
+            quote = Some(c);
+        } else if c == '.'
+            && prev.is_ascii_digit()
+            && chars.peek().is_some_and(char::is_ascii_digit)
+        {
+            return true;
+        }
+        prev = c;
+    }
+    false
+}
+
+/// A CEL expression that gives a value: a hole of a derived field (ADR 0026), compiled
+/// once when the model is read and run once per item and scan.
+pub struct ValueExpr {
+    env: Arc<Env>,
+    program: Program,
+    /// The variables it reads, such as `sequence` or `doc`.
+    pub vars: Vec<String>,
+    /// It calls `pad`.
+    pad: bool,
+    /// It computes in decimals: integers are given to it as decimals and its integer
+    /// literals were written as decimals.
+    pub decimals: bool,
+}
+
+impl std::fmt::Debug for ValueExpr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ValueExpr")
+            .field("vars", &self.vars)
+            .field("decimals", &self.decimals)
+            .finish()
+    }
+}
+
+/// `pad(value, width)`: the value as text, zeros added on the left up to `width`
+/// characters (after a leading minus).
+pub fn pad_text(s: &str, width: usize) -> String {
+    let (sign, digits) = match s.strip_prefix('-') {
+        Some(d) => ("-", d),
+        None => ("", s),
+    };
+    let n = digits.chars().count();
+    if n >= width {
+        return s.to_string();
+    }
+    format!("{sign}{}{digits}", "0".repeat(width - n))
+}
+
+/// A field value as the text a template writes: a number plainly, a list joined with
+/// `, `.
+pub fn template_text(v: &serde_json::Value) -> String {
+    use serde_json::Value as J;
+    match v {
+        J::String(s) => s.clone(),
+        J::Number(n) => match (n.as_i64(), n.as_f64()) {
+            (Some(i), _) => i.to_string(),
+            (None, Some(f)) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{f:.0}"),
+            (None, Some(f)) => f.to_string(),
+            _ => n.to_string(),
+        },
+        J::Bool(b) => b.to_string(),
+        J::Array(a) => a.iter().map(template_text).collect::<Vec<_>>().join(", "),
+        J::Null => String::new(),
+        J::Object(_) => v.to_string(),
+    }
+}
+
+impl ValueExpr {
+    /// Compile `source`; `decimals` makes it compute in decimals.
+    pub fn compile(source: &str, decimals: bool) -> std::result::Result<ValueExpr, String> {
+        let env = Arc::new(Env::stdlib());
+        let written = if decimals {
+            decimal_literals(source)
+        } else {
+            source.to_string()
+        };
+        let program = env.compile(&written).map_err(|e| e.to_string())?;
+        let refs = program.references();
+        let mut vars: Vec<String> = refs.variables().iter().map(|v| v.to_string()).collect();
+        vars.sort();
+        vars.dedup();
+        let pad = refs.has_function("pad");
+        Ok(ValueExpr {
+            env,
+            program,
+            vars,
+            pad,
+            decimals,
+        })
+    }
+
+    /// Run it with the variables `get` gives (`doc` as an object). `Ok(None)`: a variable it
+    /// reads has no value, so neither has the field.
+    pub fn eval(
+        &self,
+        get: &dyn Fn(&str) -> Option<serde_json::Value>,
+    ) -> std::result::Result<Option<serde_json::Value>, String> {
+        let mut ctx = Context::with_env(self.env.clone());
+        for name in &self.vars {
+            let Some(v) = get(name) else {
+                return Ok(None);
+            };
+            let v = if self.decimals {
+                json_to_cel_float(&v)
+            } else {
+                json_to_cel(&v)
+            };
+            ctx.add_variable_from_value(name.clone(), v);
+        }
+        if self.pad {
+            ctx.add_function(
+                "pad",
+                |Arguments(a): Arguments| -> std::result::Result<Value, ExecutionError> {
+                    arity(&a, "pad", 2, 2)?;
+                    let width = match &a[1] {
+                        Value::Int(i) => usize::try_from(*i).unwrap_or(0),
+                        Value::UInt(u) => *u as usize,
+                        Value::Float(f) => *f as usize,
+                        _ => {
+                            return Err(ExecutionError::function_error(
+                                "pad",
+                                "the width must be a number",
+                            ));
+                        }
+                    };
+                    let text = match &a[0] {
+                        Value::String(s) => s.to_string(),
+                        Value::Int(i) => i.to_string(),
+                        Value::UInt(u) => u.to_string(),
+                        Value::Float(f) => template_text(&serde_json::json!(f)),
+                        other => format!("{other:?}"),
+                    };
+                    Ok(Value::from(pad_text(&text, width)))
+                },
+            )
+            .map_err(|e| format!("{e:?}"))?;
+        }
+        match self.program.execute(&ctx) {
+            Ok(v) => cel_to_json(&v),
+            Err(ExecutionError::UndeclaredReference(_) | ExecutionError::NoSuchKey(_)) => Ok(None),
+            Err(ExecutionError::DivisionByZero(_) | ExecutionError::RemainderByZero(_)) => {
+                Err("division by zero".into())
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

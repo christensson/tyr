@@ -257,6 +257,10 @@ pub struct Project {
     pub files_scanned: usize,
     /// Bytes read from the scanned files.
     pub bytes_scanned: u64,
+    /// Derived values that could not be computed (ADR 0026).
+    pub derive_errors: Vec<crate::derive::DeriveError>,
+    /// Time spent computing derived values, part of the scan.
+    pub derive_time: std::time::Duration,
 }
 
 /// A document: a file with items, references, lists or a `<tyr-doc>` tag. An item of the
@@ -991,8 +995,15 @@ impl Project {
             diagnostics,
             files_scanned: count.into_inner(),
             bytes_scanned: bytes.into_inner(),
+            derive_errors: Vec::new(),
+            derive_time: std::time::Duration::ZERO,
         };
         project.resolve_ref_targets();
+        if project.model.derives() {
+            let t = std::time::Instant::now();
+            project.derive_errors = crate::derive::run(&mut project);
+            project.derive_time = t.elapsed();
+        }
         project
     }
 

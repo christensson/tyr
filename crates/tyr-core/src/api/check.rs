@@ -86,6 +86,9 @@ pub struct Fixed {
     /// Tags in documentation comments written paired instead of self-closing.
     #[serde(skip_serializing_if = "is_zero")]
     pub paired: usize,
+    /// Values written under the name of a derived field, removed (ADR 0026).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub derived: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -338,6 +341,66 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     ..Fixed::default()
                 });
             }
+        }
+        // Values written under a derived field's name: computed, never written.
+        // By file: its path, and each item's id (none for the document) and field name.
+        type Written = (std::path::PathBuf, Vec<(Option<String>, String)>);
+        let mut written: BTreeMap<String, Written> = BTreeMap::new();
+        {
+            let project = ws.project();
+            let model = &project.model;
+            for it in &project.items {
+                let Some(def) = model.item_type(&it.item_type) else {
+                    continue;
+                };
+                for f in &it.raw_fields {
+                    if scope.contains(&it.file)
+                        && !it.id.is_empty()
+                        && def.field(&f.name).is_some_and(|d| d.derive.is_some())
+                    {
+                        (written.entry(it.file.clone()))
+                            .or_insert_with(|| (it.path.clone(), Vec::new()))
+                            .1
+                            .push((Some(it.id.clone()), f.name.clone()));
+                    }
+                }
+            }
+            for doc in &project.docs {
+                for f in &doc.raw_fields {
+                    if scope.contains(&doc.key)
+                        && (model.documents.field(&f.name)).is_some_and(|d| d.derive.is_some())
+                    {
+                        (written.entry(doc.key.clone()))
+                            .or_insert_with(|| (model.root.join(&doc.key), Vec::new()))
+                            .1
+                            .push((None, f.name.clone()));
+                    }
+                }
+            }
+        }
+        if !written.is_empty() {
+            for (rel, (path, list)) in written {
+                let model = &ws.project().model;
+                let mut n = 0;
+                for (id, name) in &list {
+                    let done = match id {
+                        Some(id) => crate::edit::set_field(model, &path, id, name, None, false)?,
+                        None => crate::edit::set_doc_field(model, &path, name, None)?,
+                    };
+                    n += usize::from(done);
+                }
+                if n > 0 {
+                    match fixed.iter_mut().find(|f| f.file == rel) {
+                        Some(f) => f.derived = n,
+                        None => fixed.push(Fixed {
+                            file: rel,
+                            derived: n,
+                            ..Fixed::default()
+                        }),
+                    }
+                }
+            }
+            ws.refresh()?;
         }
         let project = ws.project();
         let mut restyle: BTreeMap<String, std::path::PathBuf> = (project.items.iter())

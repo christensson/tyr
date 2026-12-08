@@ -8,6 +8,7 @@
 
 pub mod api;
 pub mod check;
+pub mod derive;
 pub mod diagnostic;
 pub mod diff;
 pub mod edit;

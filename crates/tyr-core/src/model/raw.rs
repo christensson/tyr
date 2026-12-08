@@ -242,9 +242,9 @@ pub(super) struct RawField {
     /// The field's name, as written on items. Reserved: id, type, file, line, title, data,
     /// fields, links, obsolete. A field named key must be unique: it is the item's key.
     pub(super) name: String,
-    /// Its field type.
+    /// Its field type; a derived field without one holds what its template gives.
     #[serde(rename = "type")]
-    pub(super) kind: RawTypeRef,
+    pub(super) kind: Option<RawTypeRef>,
     /// Every item of the type must have it.
     #[serde(default)]
     pub(super) required: bool,
@@ -261,6 +261,11 @@ pub(super) struct RawField {
     /// Only for `enum`, `pattern` and `string` fields, and not with `unique`.
     #[serde(default)]
     pub(super) multiple: bool,
+    /// Computed from the item's other fields and its document's, never written: text with
+    /// `{…}` holes, each a CEL expression (`{sequence}`, `{doc.domain}`,
+    /// `{pad(sequence, 3)}`, `{weight * 2}`). A template that is one hole keeps the
+    /// hole's type. `{{` and `}}` write braces.
+    pub(super) derive: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

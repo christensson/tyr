@@ -26,7 +26,9 @@ fn digest(model: &Model, it: &Item) -> String {
         h.update(t.as_bytes());
     }
     for (name, value) in &it.fields {
-        let counted = ty.and_then(|t| t.field(name)).is_none_or(|f| f.suspect);
+        let counted = ty
+            .and_then(|t| t.field(name))
+            .is_none_or(|f| f.suspect && f.derive.is_none());
         if counted {
             h.update(b"\0");
             h.update(name.as_bytes());

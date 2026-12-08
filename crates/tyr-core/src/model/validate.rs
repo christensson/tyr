@@ -155,8 +155,10 @@ fn build_fields(
             bail!(Model, "{fwhat}: defined twice");
         }
         let kind = match &f.kind {
-            RawTypeRef::Inline(raw) => build_kind(raw, &fwhat)?,
-            RawTypeRef::Name(n) => match named.iter().find(|(name, _)| name == n) {
+            None if f.derive.is_some() => FieldKind::String,
+            None => bail!(Model, "{fwhat}: give it a type"),
+            Some(RawTypeRef::Inline(raw)) => build_kind(raw, &fwhat)?,
+            Some(RawTypeRef::Name(n)) => match named.iter().find(|(name, _)| name == n) {
                 Some((_, k)) => k.clone(),
                 None => match n.as_str() {
                     "string" => FieldKind::String,
@@ -208,6 +210,21 @@ fn build_fields(
                 "{fwhat}: a field named 'key' is the item's key: add unique: true, or give it another name"
             );
         }
+        if f.derive.is_some() {
+            for (bad, set) in [
+                ("required", f.required),
+                ("show", f.show),
+                ("multiple", f.multiple),
+            ] {
+                if set {
+                    bail!(
+                        Model,
+                        "{fwhat}: a derived field is computed, never written: '{bad}' does not apply"
+                    );
+                }
+            }
+        }
+        let typed = f.kind.is_some();
         fields.push(FieldDef {
             name: f.name,
             kind,
@@ -216,6 +233,9 @@ fn build_fields(
             show: f.show,
             suspect: f.suspect.unwrap_or(true),
             multiple: f.multiple,
+            derive: f
+                .derive
+                .map(|d| std::sync::Arc::new(crate::derive::Derive::unbuilt(d, typed))),
         });
     }
     Ok(fields)
@@ -657,6 +677,7 @@ impl Model {
                     forbidden_words,
                     required_paragraphs,
                     one_requirement: it.one_requirement,
+                    derived: Vec::new(),
                 });
                 Ok(())
             })();
@@ -728,6 +749,7 @@ impl Model {
             forbidden_words: Vec::new(),
             required_paragraphs: Vec::new(),
             one_requirement: false,
+            derived: Vec::new(),
         };
         if let Some(d) = raw.documents {
             let r: Result<()> = (|| {
@@ -762,6 +784,11 @@ impl Model {
             if let Err(e) = r {
                 errors.push(e);
             }
+        }
+
+        // Derived fields, now that every field is known.
+        for e in crate::derive::build(&mut items, &mut documents) {
+            errors.push(err!(Model, "{e}"));
         }
 
         // Links.

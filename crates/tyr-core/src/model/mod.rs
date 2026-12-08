@@ -381,6 +381,8 @@ pub struct FieldDef {
     pub suspect: bool,
     /// Holds several values of its kind (ADR 0014), written separated by commas.
     pub multiple: bool,
+    /// Computed from other fields, never written (ADR 0026).
+    pub derive: Option<std::sync::Arc<crate::derive::Derive>>,
 }
 
 /// How a `fields` entry changes a field: `name=value` sets it, `name+=value` adds values to a
@@ -517,6 +519,15 @@ pub struct ItemType {
     pub required_paragraphs: Vec<String>,
     /// `tyr check --strict` refuses more than one sentence holding a required word.
     pub one_requirement: bool,
+    /// Its derived fields (indices into `fields`), in the order they are computed.
+    pub derived: Vec<usize>,
+}
+
+impl Model {
+    /// Whether any item type or the documents have a derived field (ADR 0026).
+    pub fn derives(&self) -> bool {
+        !self.documents.derived.is_empty() || self.items.iter().any(|t| !t.derived.is_empty())
+    }
 }
 
 impl ItemType {

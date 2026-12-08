@@ -219,6 +219,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                     .join(", ")
             )
         })?;
+        crate::derive::refuse_write(fd)?;
         // `+=` on a new item is `=`; a multiple field is written in its fixed order.
         let v = match fd
             .apply(op, None, &v)

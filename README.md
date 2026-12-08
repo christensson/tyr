@@ -452,6 +452,11 @@ items:
       - name: market
         type: {type: enum, values: [eu, uk, us]}
         multiple: true                    # several values: market="eu, uk" (see below)
+      - name: sequence
+        type: int
+      - name: ref                         # computed, never written (see "Derived fields")
+        derive: 'BRK-{doc.domain}-{pad(sequence, 3)}'
+        unique: true
   - name: sys_req
     files: [markdown]
   - name: test
@@ -499,6 +504,35 @@ In JSON the value is a list (`["eu", "uk"]`), and so it is in [queries](#queries
 `tyr list -f market=uk` finds the items whose list holds `uk`, `-f market=eu,uk` those that
 hold both; `--group-by market` counts an item once for each of its values. In the TUI a
 multiple enum field is set with a checklist: space ticks a value, enter sets them.
+
+**Derived fields.** A field with `derive:` is computed from the item's other fields and
+its document's, never written in a file (ADR 0026). Its template is text with `{…}` holes,
+each a [query](#queries) expression: `{sequence}` reads a field, `{doc.domain}` one of the
+document's fields (or `name`, `key`, `dir`, `title`), `{pad(sequence, 3)}` adds zeros on
+the left (`007`), and `{weight * 2 + margin}` computes. An item's `id`, `type`, `file`,
+`line` and `title` and its other derived fields can be read too; `{{` and `}}` write
+braces. A template that is one hole keeps the hole's type, so `derive: '{weight * 2}'`
+gives a number; any other gives text. A hole that reads a `float` field or writes a
+decimal (`0.5`) computes in decimals; otherwise whole numbers are kept, and `7 / 2` is
+`3`. A `type:`, optional, checks the value; `unique: true` makes a derived key. Documents'
+fields can be derived as well, from the document's own:
+
+```yaml
+documents:
+  fields:
+    - {name: domain, type: string}
+    - {name: code, derive: 'D-{domain}'}
+```
+
+Derived values are computed once each time tyr reads the project (`tyr info` shows how
+long it took) and read wherever a field is: queries (`ref.startsWith("BRK-")`), `list
+--select`, layouts and tables. An item that lacks a value its template reads has none
+itself. `tyr show` marks them `ref = BRK-CHS-007`, where a written field reads `name:`,
+and its JSON names them under `derived`. `tyr set` refuses them, naming what to set
+instead, and `tyr check` reports one written in a file (`written-derived-field`; `tyr check
+--fix` removes it) and one that cannot be computed (`derive-failed`, such as a division by
+zero). They are not part of review fingerprints: a change to a document's `domain` changes
+every key derived from it, but makes no link suspect.
 
 **Links.** A field of type `url` points to a web page, such as the standard an item follows.
 Write it as `title <address>`, as a Markdown link `[title](address)`, or as the address

@@ -277,6 +277,17 @@ fn check_fields(
                     },
                 ));
             }
+            Some(fd) if fd.derive.is_some() => out.push(d(
+                f.line,
+                f.col,
+                e,
+                Code::WrittenDerivedField,
+                format!(
+                    "field '{}' is derived ({}): the value written here is ignored; remove it",
+                    f.name,
+                    fd.derive.as_ref().map_or("", |d| d.source.as_str())
+                ),
+            )),
             Some(fd) => {
                 if let Err(mut msg) = fd.parse(&f.value) {
                     // Several values in a field that holds one.
@@ -324,6 +335,28 @@ fn check_fields(
                         }
                     }
                 }
+            }
+        }
+    }
+    // Derived values that must be unique: they have no place of their own, so the item's.
+    for fd in def.fields.iter().filter(|f| f.unique && f.derive.is_some()) {
+        let Some(v) = fields.get(&fd.name) else {
+            continue;
+        };
+        let v = value_text(v);
+        match unique_seen.get(&(fd.name.clone(), v.clone())) {
+            Some(first) => out.push(d(
+                line,
+                col,
+                e,
+                Code::DuplicateUniqueValue,
+                format!(
+                    "derived field '{}' must be unique, but '{v}' is also used at {first}",
+                    fd.name
+                ),
+            )),
+            None => {
+                unique_seen.insert((fd.name.clone(), v), location.clone());
             }
         }
     }
@@ -537,6 +570,34 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
             &mut unique_seen,
             &mut out,
         );
+    }
+
+    // Derived values that could not be computed.
+    for de in &project.derive_errors {
+        let message = format!("derived field '{}' {}", de.field, de.message);
+        match de.item.and_then(|i| items.get(i)) {
+            Some(it) => out.push(diag(
+                it,
+                it.line,
+                it.col,
+                Severity::Warning,
+                Code::DeriveFailed,
+                message,
+            )),
+            None => {
+                if let Some(doc) = project.docs.get(de.doc) {
+                    out.push(Diagnostic {
+                        item: None,
+                        file: doc.key.clone(),
+                        line: doc.line,
+                        col: doc.col,
+                        severity: Severity::Warning,
+                        code: Code::DeriveFailed,
+                        message,
+                    });
+                }
+            }
+        }
     }
 
     // Links

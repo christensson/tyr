@@ -358,10 +358,15 @@ fn describe_fields(s: &mut String, fields: &[FieldDef]) {
         if !f.suspect {
             flags.push("not in review fingerprints");
         }
+        let kind = match &f.derive {
+            Some(d) if d.typed => format!("{}, derived: {}", f.kind.describe(), d.source),
+            Some(d) => format!("derived: {}", d.source),
+            None => f.kind.describe(),
+        };
         s.push_str(&format!(
             "    {}: {}{}\n",
             f.name,
-            f.kind.describe(),
+            kind,
             if flags.is_empty() {
                 String::new()
             } else {
@@ -382,6 +387,12 @@ fn field_json(f: &FieldDef) -> Value {
     o.insert("show".into(), json!(f.show));
     o.insert("suspect".into(), json!(f.suspect));
     o.insert("multiple".into(), json!(f.multiple));
+    if let Some(d) = &f.derive {
+        if !d.typed {
+            o.remove("type");
+        }
+        o.insert("derive".into(), json!(d.source));
+    }
     v
 }
 

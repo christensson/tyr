@@ -164,6 +164,9 @@ pub struct Timing {
     pub scan_ms: f64,
     /// Building the link graph and lookup indexes.
     pub index_ms: f64,
+    /// Computing derived values, part of `scan_ms`; left out when the model derives none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub derive_ms: Option<f64>,
     pub total_ms: f64,
     /// Bytes read from the scanned files.
     pub bytes_scanned: u64,
@@ -176,6 +179,7 @@ impl Timing {
             model_ms: ms(t.model),
             scan_ms: ms(t.scan),
             index_ms: ms(t.index),
+            derive_ms: (!t.derive.is_zero()).then(|| ms(t.derive)),
             total_ms: ms(t.total()),
             bytes_scanned,
         }

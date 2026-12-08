@@ -195,3 +195,17 @@ An item's key shall be its field called `key`, else its first unique field; a fi
 <tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="05c2220d-d174-437a-a0d3-4c2d3b1c4648" type="sw-req" status="implemented">
+```
+
+### Derived values read like stored ones
+
+A derived field's value shall be read wherever a stored field's is: in queries, `list`'s `select` and `group_by`, layouts, tables and the item key. An item whose template reads a value it does not have shall have no value for the field. `show` shall name the item type's derived fields under `derived` in its JSON and mark them `name =` in its text, where a stored field reads `name:`.
+
+```xml tyr
+<tyr-field name="key">SW-LIST-12</tyr-field>
+<tyr-link type="refines" target="324e8fac-eb01-4a84-8867-5f94dacf38a1"/>
+</tyr-item>
+```

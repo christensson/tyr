@@ -1030,6 +1030,10 @@ pub struct ShowResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<DocView>,
     pub fields: BTreeMap<String, serde_json::Value>,
+    /// The names of its type's derived fields (ADR 0026): computed from other fields,
+    /// never written; those with a value are in `fields`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub derived: Vec<String>,
     pub data: String,
     /// The item's hash: give it as `expected` to a write, which is then refused if the
     /// item changed meanwhile (ADR 0022).
@@ -1214,10 +1218,20 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
         .and_then(|p| p.docs.get(it.doc))
         .filter(|d| d.key == it.file)
         .map(DocView::new);
+    let derived = (w.members[r.project].map(|m| m.project))
+        .and_then(|p| p.model.item_type(&it.item_type))
+        .map(|t| {
+            (t.fields.iter())
+                .filter(|f| f.derive.is_some())
+                .map(|f| f.name.clone())
+                .collect()
+        })
+        .unwrap_or_default();
     ShowResult {
         summary: ws.summary_ref(r),
         doc,
         fields: it.fields.clone(),
+        derived,
         data: it.data.clone(),
         hash: it.hash(),
         display: crate::refs::display_in(&w, r.project, &it.data),

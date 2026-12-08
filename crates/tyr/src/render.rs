@@ -412,13 +412,16 @@ impl Text for InfoResult {
         }
         let t = &self.timing;
         out.push_str(&format!(
-            "{}{} ms: model {} ms, scan {} ms ({} files, {}), index {} ms\n",
+            "{}{} ms: model {} ms, scan {} ms ({} files, {}{}), index {} ms\n",
             heading(s, "Load time"),
             ms(t.total_ms),
             ms(t.model_ms),
             ms(t.scan_ms),
             self.files_scanned,
             bytes(t.bytes_scanned),
+            t.derive_ms
+                .map(|d| format!(", derived values {} ms", ms(d)))
+                .unwrap_or_default(),
             ms(t.index_ms)
         ));
         out
@@ -580,6 +583,14 @@ impl Text for CheckResult {
                     f.file,
                     f.tables,
                     plural(f.tables)
+                ));
+            }
+            if f.derived > 0 {
+                out.push_str(&format!(
+                    "{}: removed {} value{} written under a derived field's name\n",
+                    f.file,
+                    f.derived,
+                    plural(f.derived)
                 ));
             }
             if f.paired > 0 {
@@ -1422,14 +1433,26 @@ impl ShowText for ShowResult {
             ));
         }
         if !self.fields.is_empty() {
-            let w = self.fields.keys().map(|k| k.len()).max().unwrap_or(0);
+            // A derived value reads `name =`: computed, not written (ADR 0026).
+            let label = |k: &str| {
+                if self.derived.iter().any(|d| d == k) {
+                    format!("{k} =")
+                } else {
+                    format!("{k}:")
+                }
+            };
+            let w = (self.fields.keys())
+                .map(|k| label(k).len())
+                .max()
+                .unwrap_or(0);
             for (k, v) in &self.fields {
                 // Rendered, a link shows its title, clickable, as in the TUI.
                 let value = match tyr_core::model::WebLink::from_json(v) {
                     Some(l) if rendered => hyperlink(s, &l.url, &s.paint(link_style(), &l.title)),
                     _ => value_text(v),
                 };
-                out.push_str(&format!("  {k}:{} {value}\n", " ".repeat(w - k.len())));
+                let l = label(k);
+                out.push_str(&format!("  {l}{} {value}\n", " ".repeat(w - l.len())));
             }
         }
         // As the TUI's text pane says in its title.

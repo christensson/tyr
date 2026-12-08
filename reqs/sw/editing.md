@@ -345,3 +345,17 @@ For a link type with `review: true`, `tyr link`, `tyr create` and `tyr review` s
 <tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="9286a9e8-96a3-4909-a4e0-a84845168d3f" type="sw-req" status="implemented">
+```
+
+### Derived fields are never written
+
+`set` and `create` shall refuse a value for a derived field, naming its template and the fields to set instead. `check` shall report a value written under a derived field's name as `written-derived-field` (an error), which `check --fix` removes, a derived value that cannot be computed as `derive-failed` (a warning), and two items sharing a derived unique value as `duplicate-unique-value`.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-17</tyr-field>
+<tyr-link type="refines" target="324e8fac-eb01-4a84-8867-5f94dacf38a1"/>
+</tyr-item>
+```

@@ -522,3 +522,16 @@ As a requirements engineer, I need to give each document fields of my own (an ow
 <tyr-field name="key">STK-40</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="324e8fac-eb01-4a84-8867-5f94dacf38a1" type="stakeholder-req" priority="should">
+```
+
+### Fields computed from others
+
+As a requirements engineer, I need fields whose value the model computes from an item's other fields and its document's fields, such as a key made of the document's domain and the item's sequence number, or a total of two numbers, so that such values are always right without being written or kept up by hand, yet can be found, shown and queried like any other field.
+
+```xml tyr
+<tyr-field name="key">STK-41</tyr-field>
+</tyr-item>
+```

@@ -85,6 +85,8 @@ codes! {
     DuplicateUniqueValue = "duplicate-unique-value": "Two items share the value of a field that must be unique.",
     MissingField = "missing-field": "A required field is missing.",
     RepeatedValue = "repeated-value": "A multiple field gives the same value more than once.",
+    WrittenDerivedField = "written-derived-field": "A field the model derives from others (`derive:`) is written in the file. Its value is computed, so the written one is ignored; remove it.",
+    DeriveFailed = "derive-failed": "A derived field's template could not be computed for an item or document, such as a division by zero or a value that does not fit the field's type (ADR 0026).",
     // Links
     DuplicateLink = "duplicate-link": "The same link is written twice on an item.",
     UnknownLinkType = "unknown-link-type": "A link's type is not defined in the model.",

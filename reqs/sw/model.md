@@ -202,3 +202,17 @@ Every document (a file with items, references, lists or a `<tyr-doc>` tag) shall
 <tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="4c852b31-a71e-4147-b69e-87542e0c14ba" type="sw-req" status="implemented">
+```
+
+### Derived fields
+
+A field of an item type or of documents shall be derived when the model gives it `derive:`, a template whose `{…}` holes each hold a CEL expression (`{{` and `}}` write braces). A hole shall read the owner's fields by name, an item's `id`, `type`, `file`, `line` and `title`, its document's fields and built-in values as `doc.NAME` (a document's own derived field reads them by name), other derived fields of the owner, and `pad(VALUE, WIDTH)`, which adds zeros on the left. A template that is one hole shall keep the hole's type; any other shall give text. A hole that reads a decimal field or writes a decimal number shall compute in decimals; others in whole numbers. A `type:` on the field, optional, shall check the value. The model shall refuse a hole that does not compile or reads a name its owner lacks, derived fields that read each other in a cycle, and `required`, `show` or `multiple` on a derived field. Derived values shall be computed once per scan, when the model has any, on several cores for a large project, and `tyr info` shall show the time they took; they shall not count in review fingerprints. `tyr model` shall show each field's template.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-15</tyr-field>
+<tyr-link type="refines" target="324e8fac-eb01-4a84-8867-5f94dacf38a1"/>
+</tyr-item>
+```

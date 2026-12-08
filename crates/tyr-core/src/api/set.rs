@@ -321,6 +321,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
                 names.join(", ")
             );
         };
+        crate::derive::refuse_write(fd)?;
         let current = (raw_fields.iter())
             .find(|f| f.name == name)
             .map(|f| f.value.trim().to_string());
@@ -483,6 +484,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
                 names.join(", ")
             );
         };
+        crate::derive::refuse_write(fd)?;
         let current = it
             .raw_fields
             .iter()

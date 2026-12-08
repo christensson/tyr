@@ -109,6 +109,8 @@ pub struct LoadTiming {
     pub scan: Duration,
     /// Building the link graph and the lookup indexes.
     pub index: Duration,
+    /// Computing derived values (ADR 0026), part of `scan`.
+    pub derive: Duration,
 }
 
 impl LoadTiming {
@@ -135,6 +137,7 @@ impl Snapshot {
             model: t1 - t0,
             scan: t2 - t1,
             index: t2.elapsed(),
+            derive: project.derive_time,
         };
         let externals = load_externals(&project.model, locations)?;
         let mut snap = Snapshot {
