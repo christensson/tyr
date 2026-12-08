@@ -1299,7 +1299,7 @@ same project opens the running server.
 | `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `y`, `Y` | Copy the item's key, its id |
-| `a` | Activity: changes by you, agents and on disk, newest first; those by others in bold until opened or marked seen |
+| `a` | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first; those by others in bold until opened or marked seen; Clear empties it and keeps the marks |
 | `e` | Edit the item's text as written (Browse, and in place in Document); Ctrl+Enter saves |
 | `R` | Mark the link reviewed (Review) |
 | `r` | Read the project again |

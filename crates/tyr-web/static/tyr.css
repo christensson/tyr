@@ -565,7 +565,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .side-stack:empty { display: none; }
 .feed { overflow: auto; min-height: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow); }
 .feed-head { display: flex; gap: var(--s2); align-items: center; padding: var(--s2) var(--s2) var(--s2) var(--s4); border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); }
-.feed-head h2 { margin: 0; flex: 1; font-size: var(--t-md); }
+.feed-head h2 { margin: 0; flex: 1; font-size: var(--t-md); white-space: nowrap; }
 .activity li { display: flex; gap: var(--s2); align-items: center; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); cursor: pointer; font-size: var(--t-ui); white-space: nowrap; }
 .activity li:hover { background: var(--hover); }
 .activity li.inert { cursor: default; }
@@ -576,6 +576,14 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .activity li.new .summary { font-weight: 600; }
 .feed:focus { outline: none; }
 .feed-new { margin-left: var(--s2); font-size: var(--t-sm); font-weight: 400; color: var(--muted); }
+.feed-foot { margin: 0; padding: var(--s2) var(--s4); font-size: var(--t-sm); color: var(--muted); }
+/* Under 760 px the header wraps: the title and Close, then the buttons. */
+@media (max-width: 760px) {
+  .feed-head { flex-wrap: wrap; }
+  .feed-head h2 { flex: 1 0 calc(100% - var(--h-sm) - var(--s2)); }
+  .feed-head .feed-close { order: 1; }
+  .feed-head .sm.ghost { order: 2; }
+}
 .src { font: var(--t-xs)/18px var(--mono); border-radius: var(--r-sm); padding: 0 5px; flex: none; display: inline-flex; gap: 3px; align-items: center; }
 .src svg.i { width: 12px; height: 12px; }
 .src.agent { background: var(--accent-soft); color: var(--accent); }

@@ -275,7 +275,12 @@ loader).
   the ●'s cell empty, so that the columns line up. The user's own rows and another
   project's are never new. The header counts them ("N new"); "Mark all seen" clears the
   rows and the items' marks, and is disabled with nothing to mark. A removed item loses
-  its mark. The feed takes the focus when it opens; Esc closes it.
+  its mark. Clear (Lucide `list-x`, "Empty the list (the ● marks stay)") empties the
+  list and keeps the marks, so that the badge and the Changed filter stay true; then
+  "Cleared" says how many items are still marked, and the focus moves to Close. The
+  feed takes the focus when it opens; Esc closes it. A foot line says what it keeps:
+  the last 100 changes since the page opened (nothing is saved). Under 760 px the
+  header wraps.
 - **A write tells what it did.** A notice names the item (or the link reviewed) by key; when
   the check finds something about it, the notice is a warning (`--warn-soft`, the warning
   icon), not an error: the write went through. Errors stay for writes refused.

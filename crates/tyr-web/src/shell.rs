@@ -14,7 +14,7 @@ use crate::api;
 use crate::icons::{Icon, icon};
 use crate::md;
 use crate::panes::{Pane, Splitter};
-use crate::state::{Index, Persp, Row, Wait, natural, store, unseen};
+use crate::state::{ACTIVITY_KEPT, Index, Persp, Row, Wait, natural, store, unseen};
 use crate::tree::{Folds, NavKind, NavRow, Shown, nav_rows, path_to};
 use crate::views;
 
@@ -1655,6 +1655,17 @@ fn Feed() -> impl IntoView {
                 .with(|v| v.iter().filter(|a| unseen(a, &p, f)).count())
         })
     });
+    // Cleared by the user, rather than empty since the page opened.
+    let cleared = RwSignal::new(false);
+    let close: NodeRef<leptos::html::Button> = NodeRef::new();
+    let clear = move |_| {
+        s.activity.set(Vec::new());
+        cleared.set(true);
+        // The button goes with the rows it cleared: the focus stays in the feed.
+        if let Some(b) = close.get_untracked() {
+            let _ = b.focus();
+        }
+    };
     view! {
         <Show when=move || s.feed.get()>
             <div class="feed" role="dialog" aria-label="Activity" tabindex="-1" node_ref=feed_box>
@@ -1663,10 +1674,22 @@ fn Feed() -> impl IntoView {
                     <button class="sm ghost" on:click=move |_| s.mark_all_seen()
                         disabled=move || new.get() == 0 && s.fresh.with(HashSet::is_empty)
                         title="Mark every change seen: the rows and the items' marks">{icon(Icon::Eye)}"Mark all seen"</button>
-                    <button class="icon sm" on:click=move |_| s.feed.set(false) aria-label="Close" title="Close (Esc)">{icon(Icon::X)}</button>
+                    <button class="sm ghost" on:click=clear disabled=move || s.activity.with(Vec::is_empty)
+                        title="Empty the list (the ● marks stay)">{icon(Icon::ListX)}"Clear"</button>
+                    <button class="icon sm feed-close" node_ref=close on:click=move |_| s.feed.set(false) aria-label="Close" title="Close (Esc)">{icon(Icon::X)}</button>
                 </div>
                 {move || if s.activity.with(Vec::is_empty) {
-                    empty_state(Icon::Activity, "Nothing yet", "Changes by agents (MCP), on disk and here are listed as they happen.").into_any()
+                    if cleared.get() {
+                        let n = s.fresh.with(HashSet::len);
+                        let still = match n {
+                            0 => String::new(),
+                            1 => " 1 item is still marked ●: the Changed filter lists it.".to_string(),
+                            n => format!(" {n} items are still marked ●: the Changed filter lists them."),
+                        };
+                        empty_state(Icon::ListX, "Cleared", format!("New changes show here.{still}")).into_any()
+                    } else {
+                        empty_state(Icon::Activity, "Nothing yet", "Changes by agents (MCP), on disk and here are listed as they happen.").into_any()
+                    }
                 } else {
                     view! { <ul class="activity">{s.activity.get().into_iter().map(|a| {
                         let (src, i) = match a.source { Source::Mcp => ("agent", Icon::Bot), Source::Disk => ("disk", Icon::Disk), Source::Web => ("you", Icon::User) };
@@ -1694,7 +1717,8 @@ fn Feed() -> impl IntoView {
                                 <span class="time">{time}</span>
                             </li>
                         }
-                    }).collect_view()}</ul> }.into_any()
+                    }).collect_view()}</ul>
+                    <p class="feed-foot">{format!("The last {ACTIVITY_KEPT} changes since this page opened")}</p> }.into_any()
                 }}
             </div>
         </Show>
@@ -2276,5 +2300,26 @@ mod tests {
         let shell = include_str!("shell.rs");
         assert!(shell.contains("format!(\"New: {}\", summary())"));
         assert!(shell.contains("<span class=\"mark\"></span>"));
+    }
+
+    /// <tyr-item id="ff056c02-2902-40d1-b5c1-2893378e64f0" type="unittest">
+    /// The activity says it keeps the last changes since the page opened; Clear empties
+    /// it and says the marks stay; under 760 px its header wraps.
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn activity_clears_and_says_what_it_keeps() {
+        let shell = include_str!("shell.rs");
+        assert!(shell.contains("\"The last {ACTIVITY_KEPT} changes since this page opened\""));
+        assert!(shell.contains("title=\"Empty the list (the ● marks stay)\""));
+        assert!(shell.contains("the Changed filter lists them."));
+        let css = include_str!("../static/tyr.css");
+        let narrow = css
+            .split("@media (max-width: 760px) {")
+            .skip(1)
+            .map(|b| b.split("\n}").next().unwrap_or(""))
+            .collect::<String>();
+        assert!(narrow.contains(".feed-head { flex-wrap: wrap; }"));
+        assert!(narrow.contains(".feed-head .feed-close { order: 1; }"));
     }
 }
