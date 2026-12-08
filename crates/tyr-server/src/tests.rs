@@ -689,3 +689,38 @@ async fn assets_are_revalidated() {
     assert!(head.contains("content-type: font/woff2"), "{head}");
     assert!(head.contains("max-age=31536000, immutable"), "{head}");
 }
+
+/// <tyr-item id="6088d085-eba8-466f-923c-e3359f40cb86" type="unittest">
+/// A window open on the events counts while it answers; one that goes silent (put to
+/// sleep, or gone without closing) is no longer counted after three pings.
+/// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn silent_windows_are_not_counted() {
+    let (_d, root) = example();
+    let (port, token, _, hub) = serve(&root).await;
+    // A WebSocket opened by hand that never reads or answers again.
+    let stream = blocking(move || {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let req = format!(
+            "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let mut head = [0u8; 12];
+        s.read_exact(&mut head).unwrap();
+        assert_eq!(&head[9..12], b"101", "{}", String::from_utf8_lossy(&head));
+        s
+    })
+    .await;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while hub.windows() == 0 && std::time::Instant::now() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(hub.windows(), 1);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while hub.windows() == 1 && std::time::Instant::now() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(hub.windows(), 0, "a silent window is still counted");
+    drop(stream);
+}

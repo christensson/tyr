@@ -483,6 +483,14 @@ pub(crate) fn refused(status: StatusCode, kind: &str, message: String) -> Respon
         .into_response()
 }
 
+/// How often a window open on the events is pinged; one silent for three times as long is
+/// no longer counted.
+const PING_EVERY: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(100)
+} else {
+    std::time::Duration::from_secs(20)
+};
+
 /// A window open on the events, counted while it is.
 struct Window(Arc<Hub>);
 
@@ -515,8 +523,19 @@ async fn send_events(app: App, mut socket: WebSocket) {
     {
         return;
     }
+    // A window put to sleep or closed without a goodbye would be counted for ever: a ping
+    // now and then, and a window that answers nothing for a while is gone.
+    let mut tick = tokio::time::interval(PING_EVERY);
+    let mut heard = std::time::Instant::now();
     loop {
         tokio::select! {
+            _ = tick.tick() => {
+                if heard.elapsed() > PING_EVERY * 3
+                    || socket.send(Message::Ping(Vec::new().into())).await.is_err()
+                {
+                    return;
+                }
+            }
             ev = rx.recv() => match ev {
                 Ok(ev) => {
                     let Ok(t) = serde_json::to_string(&ev) else { continue };
@@ -536,7 +555,7 @@ async fn send_events(app: App, mut socket: WebSocket) {
             msg = socket.recv() => match msg {
                 // `subscribe` and later presence: nothing to do yet.
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
-                Some(Ok(_)) => {}
+                Some(Ok(_)) => heard = std::time::Instant::now(),
             },
         }
     }

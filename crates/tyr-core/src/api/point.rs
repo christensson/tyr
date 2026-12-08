@@ -348,11 +348,11 @@ impl Status {
     pub fn text(&self, now: u64) -> String {
         let seen = self.places.iter().filter(|p| p.mark.seen).count();
         let n = self.places.len();
-        let places = if n == 1 {
-            String::new()
-        } else {
-            format!(", {seen} of {n} places seen")
-        };
+        // Said for one place too: whether the user went there.
+        let places = format!(
+            ", {seen} of {n} place{} seen",
+            if n == 1 { "" } else { "s" }
+        );
         let asked = ago(self.asked, now);
         let mut s = match self.answer {
             Answer::Open if self.windows_shown == 0 => format!(
@@ -690,8 +690,8 @@ mod tests {
 
     /// <tyr-item id="5f512dae-c45a-41ed-b5e6-8f913658b8f9" type="unittest">
     /// The status tells an open request no UI showed from one not answered yet, says not
-    /// to wait, counts the places seen and names what changed since; the next place is the
-    /// first neither seen nor settled.
+    /// to wait, counts the places seen (one too) and names what changed since; the next
+    /// place is the first neither seen nor settled.
     /// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -729,6 +729,12 @@ mod tests {
         assert!(t.contains("- changes in SW-2: changed since"), "{t}");
         st.answer = Answer::Done;
         assert!(st.text(0).starts_with("The user went through it, 1 of 2"));
+        // One place: whether it was seen is said too.
+        st.places.truncate(1);
+        assert!(
+            st.text(0)
+                .starts_with("The user went through it, 1 of 1 place seen.")
+        );
 
         let mut r = PointRequest {
             request: "r".into(),
