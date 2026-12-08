@@ -932,7 +932,7 @@ like items; a file with only references is in the outline with their count,
   choose the rows on the way, `*` every match, `Enter` that row alone; a click chooses one,
   with `Ctrl` one more, with `Shift` a range. Below a line that `+` `-` or a drag move, the
   chosen items are laid out as Document lays them out, in the order of the matches. `b`
-  builds a query from the model's fields; `f` and `Tab` move between the box, the matches
+  builds a query from the model's fields, in groups as in the web UI, by keys; `f` and `Tab` move between the box, the matches
   and the items read, and `Esc` leaves the box (keys typed there go into it). A new search
   keeps chosen what it still finds; the tree is hidden in Search (`t` shows it).
 - **`4` Check:** what `tyr check` finds, grouped: errors, gaps (a link a rule requires and an
@@ -1078,7 +1078,7 @@ window manager takes for itself.
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
-| in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query, `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns, `z a` read every chosen item |
+| in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns, `z a` read every chosen item |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected / mouse on or off |
 | `!` | with `--mcp`: what agents point you at (the header counts them), or back to the one you are going through: its message and places; `Enter` goes to a place, `n` to the next not seen, `d` done, `l` later, `Delete` dismisses, `Esc` closes |

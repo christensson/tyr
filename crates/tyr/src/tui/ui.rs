@@ -114,7 +114,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
             draw_picker(f, area, p)
         }
         Mode::Search(p) | Mode::Columns(p) => draw_picker(f, area, p),
-        Mode::Builder(b) => super::search::draw_builder(f, area, b),
+        Mode::Builder(b) => super::builder::draw(f, area, b),
         Mode::Request(v) => draw_request(f, app, area, v),
         Mode::Wizard(w) => match &w.prompt {
             Prompt::Pick(p) => draw_picker(f, area, p),
@@ -2576,20 +2576,24 @@ pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
         ])),
         input,
     );
-    let items: Vec<ListItem> = p
-        .filtered
-        .iter()
-        .map(|&i| match &p.checked {
-            Some(c) => ListItem::new(Line::from(vec![
-                Span::styled(
-                    if c[i] { "[x] " } else { "[ ] " },
-                    Style::new().fg(if c[i] { ACCENT } else { Color::DarkGray }),
-                ),
-                Span::raw(p.options[i].label.clone()),
-            ])),
-            None => ListItem::new(p.options[i].label.clone()),
-        })
-        .collect();
+    // Section headers, while nothing is typed (the options are then in their order).
+    let headed = p.input.is_empty() && !p.headers.is_empty();
+    let mut items: Vec<ListItem> = Vec::new();
+    let mut selected = p.selected;
+    for (k, &i) in p.filtered.iter().enumerate() {
+        if headed && let Some((_, h)) = p.headers.iter().find(|(at, _)| *at == i) {
+            items.push(ListItem::new(Line::styled(
+                format!("── {h} "),
+                Style::new()
+                    .fg(Color::DarkGray)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            if k <= p.selected {
+                selected += 1;
+            }
+        }
+        items.push(picker_row(p, i));
+    }
     let l = List::new(items)
         .highlight_style(
             Style::new()
@@ -2598,8 +2602,22 @@ pub(super) fn draw_picker(f: &mut Frame, area: Rect, p: &Picker) {
         )
         .highlight_symbol("▶ ");
     let mut state =
-        ListState::default().with_selected((!p.filtered.is_empty()).then_some(p.selected));
+        ListState::default().with_selected((!p.filtered.is_empty()).then_some(selected));
     f.render_stateful_widget(l, list, &mut state);
+}
+
+/// Option `i` of a picker: its label, with its box in a checklist.
+fn picker_row(p: &Picker, i: usize) -> ListItem<'static> {
+    match &p.checked {
+        Some(c) => ListItem::new(Line::from(vec![
+            Span::styled(
+                if c[i] { "[x] " } else { "[ ] " },
+                Style::new().fg(if c[i] { ACCENT } else { Color::DarkGray }),
+            ),
+            Span::raw(p.options[i].label.clone()),
+        ])),
+        None => ListItem::new(p.options[i].label.clone()),
+    }
 }
 
 /// The actions menu: each action with its key; one that cannot be used now is dimmed and
@@ -2920,8 +2938,12 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  tab           the box, the matches, the items read in turn; f the box\n",
             "  ↑ ↓ j k       in the items read: the next one, focused\n",
             "  + -           more or less room for the matches (or drag the line)\n",
-            "  b             build a query: field, comparison, value; enter changes a\n",
-            "                cell, + adds a condition, d deletes one, tab all / any\n",
+            "  b             build a query: rows of field, comparison, value in groups;\n",
+            "                enter changes a cell (and/or, not too), + a condition,\n",
+            "                g a group, tab the group's all of / any of / none of /\n",
+            "                not all of, n not, J K move a row, > into the group above,\n",
+            "                < out of its group, w into a new group, d delete (a group\n",
+            "                with rows: d twice); four levels at most\n",
             "  z c           the columns of the matches; z a reads every chosen item\n",
             "  A new search keeps the chosen items that still match, once it runs or\n",
             "  the box is left. A query finds obsolete items when it names obsolete.",

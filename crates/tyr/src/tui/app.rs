@@ -147,6 +147,9 @@ pub struct Picker {
     /// Space ticks the selected option; enter answers the ticked values, separated by
     /// commas.
     pub checked: Option<Vec<bool>>,
+    /// Headers shown before options (by index) while nothing is typed: the sections of a
+    /// long list. They cannot be chosen.
+    pub headers: Vec<(usize, String)>,
 }
 
 impl Picker {
@@ -158,6 +161,7 @@ impl Picker {
             options,
             selected: 0,
             checked: None,
+            headers: Vec::new(),
         };
         p.refilter();
         p
@@ -338,7 +342,7 @@ pub enum Mode {
     /// Document.
     Find(super::find::Find),
     /// The query builder of Search (`b`).
-    Builder(Box<super::search::BuilderPopup>),
+    Builder(Box<super::builder::BuilderPopup>),
     /// The columns of Search's grid, a checklist.
     Columns(Picker),
     /// The focused item's fields of several lines, read whole (space v).

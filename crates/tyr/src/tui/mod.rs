@@ -1,6 +1,7 @@
 //! `tyr tui`: browse items and walk their links.
 
 pub mod app;
+pub mod builder;
 pub mod check;
 pub mod diff;
 pub mod document;
@@ -6392,6 +6393,149 @@ mod tests {
         assert!(s.lines().last().unwrap().ends_with("? help"), "{s}");
     }
 
+    /// <tyr-item id="2107e77c-37f1-4910-8665-67ddf57aa812" type="unittest">
+    /// The builder builds `type is sys_req and (asil is D or not: has a link of type
+    /// verifies)` by keys alone (g a group, + a condition, n not, Tab the group's
+    /// quantifier), applies it with the matches `tyr list` finds, and draws the same tree
+    /// when opened on it again; < and > move a row out of its group and back in, J and K
+    /// within it, w wraps it, keeping the query whole; the field picker shows its
+    /// sections as headers that cannot be chosen, and every line fits 70 columns.
+    /// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn builder_groups_by_keys() {
+        use super::app::Mode;
+        use super::builder::BuilderPopup;
+        let (_d, mut app) = example();
+        let cel_of = |app: &App| match &app.mode {
+            Mode::Builder(b) => b.cel(),
+            _ => panic!("no builder"),
+        };
+        let popup = |app: &App| -> BuilderPopup {
+            match &app.mode {
+                Mode::Builder(b) => (**b).clone(),
+                _ => panic!("no builder"),
+            }
+        };
+        press(&mut app, KeyCode::Char('3'));
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('b'));
+        // type is sys_req.
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Enter);
+        typed(&mut app, "sys_req");
+        press(&mut app, KeyCode::Enter);
+        // A group, its first condition: asil is D.
+        press(&mut app, KeyCode::Char('g'));
+        press(&mut app, KeyCode::Enter);
+        // The field picker: its sections are headers, not options.
+        match &app.mode {
+            Mode::Builder(b) => match &b.sub {
+                Some(super::builder::Sub::Pick(p, _)) => {
+                    let heads: Vec<&str> = p.headers.iter().map(|(_, h)| h.as_str()).collect();
+                    assert_eq!(
+                        heads,
+                        ["This item", "Counts", "Its document", "Other items (links)"]
+                    );
+                    assert!(p.options.iter().all(|o| !o.value.is_empty()));
+                }
+                _ => panic!("no field picker"),
+            },
+            _ => panic!("no builder"),
+        }
+        let s = screen(&app, 160, 50);
+        assert!(s.contains("── Counts"), "{s}");
+        typed(&mut app, "asil");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Enter);
+        typed(&mut app, "D");
+        press(&mut app, KeyCode::Enter);
+        // Then: not has a link of type verifies; the group any of its rows.
+        press(&mut app, KeyCode::Char('+'));
+        press(&mut app, KeyCode::Enter);
+        typed(&mut app, "has a link of type");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Enter);
+        typed(&mut app, "verifies");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('n'));
+        press(&mut app, KeyCode::Tab);
+        let want = r#"type == "sys_req" && (asil == "D" || !(links_to("verifies")))"#;
+        assert_eq!(cel_of(&app), want);
+        let s = screen(&app, 160, 50);
+        assert!(s.contains("[Any of] the following"), "{s}");
+        assert!(
+            s.contains(
+                "finds: type is sys_req and (asil is D or not: has a link of type verifies)"
+            ),
+            "{s}"
+        );
+        for w in [100, 70] {
+            let s = screen(&app, w, 40);
+            assert!(s.contains("Any of"), "{w}: {s}");
+            for l in s.lines() {
+                assert!(l.chars().count() <= w as usize, "{w}: {l}");
+            }
+        }
+        let built = popup(&app).b;
+        // Moves: out of the group and back, up within it, wrapped.
+        press(&mut app, KeyCode::Char('<'));
+        assert_eq!(
+            cel_of(&app),
+            r#"type == "sys_req" && (asil == "D") && !(links_to("verifies"))"#
+        );
+        press(&mut app, KeyCode::Char('>'));
+        assert_eq!(cel_of(&app), want);
+        press(&mut app, KeyCode::Char('K'));
+        assert_eq!(
+            cel_of(&app),
+            r#"type == "sys_req" && (!(links_to("verifies")) || asil == "D")"#
+        );
+        press(&mut app, KeyCode::Char('J'));
+        assert_eq!(cel_of(&app), want);
+        press(&mut app, KeyCode::Char('w'));
+        assert_eq!(
+            cel_of(&app),
+            r#"type == "sys_req" && (asil == "D" || (!(links_to("verifies"))))"#
+        );
+        press(&mut app, KeyCode::Char('<'));
+        assert_eq!(cel_of(&app), want);
+        // A group with rows is removed only by d twice.
+        let mut b = popup(&app);
+        b.row = 2;
+        let k = |c| KeyEvent::new(c, KeyModifiers::NONE);
+        let _ = b.key(k(KeyCode::Char('d')), super::app::picker_key);
+        assert!(
+            b.note.as_deref().unwrap_or_default().contains("d again"),
+            "{:?}",
+            b.note
+        );
+        let _ = b.key(k(KeyCode::Char('d')), super::app::picker_key);
+        assert_eq!(b.cel(), r#"type == "sys_req""#);
+        // Apply: the matches are those `tyr list` finds; opened again, the same tree.
+        for _ in 0..10 {
+            press(&mut app, KeyCode::Down);
+        }
+        press(&mut app, KeyCode::Enter);
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.search.text, want);
+        let listed = tyr_core::api::list::list(
+            &app.ws,
+            &tyr_core::api::list::ListArgs {
+                query: Some(want.into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(app.search.matches.len(), listed.items.len());
+        press(&mut app, KeyCode::Char('b'));
+        let again = popup(&app);
+        assert!(!again.by_hand && again.rewrite.is_none());
+        assert_eq!(again.b, built);
+    }
+
     /// <tyr-item id="98f42a35-3c2e-4edf-8ce8-1aa4f2f3435e" type="unittest">
     /// The builder (b) offers the model's fields and values and writes the query into the
     /// search box, which then runs; opened on words it starts with a title condition for
@@ -6429,7 +6573,7 @@ mod tests {
         match &app.mode {
             Mode::Builder(b) => {
                 assert!(!b.by_hand);
-                assert_eq!(b.condition(0).unwrap().values, ["sys_req"]);
+                assert_eq!(b.condition(&[0]).unwrap().values, ["sys_req"]);
             }
             _ => panic!("no builder"),
         }
@@ -6442,8 +6586,8 @@ mod tests {
             Mode::Builder(b) => {
                 assert!(!b.by_hand);
                 assert_eq!(b.b.root.rows.len(), 2);
-                assert_eq!(b.condition(0).unwrap().field, "title");
-                assert_eq!(b.condition(1).unwrap().values, ["pedal"]);
+                assert_eq!(b.condition(&[0]).unwrap().field, "title");
+                assert_eq!(b.condition(&[1]).unwrap().values, ["pedal"]);
             }
             _ => panic!("no builder"),
         }

@@ -61,7 +61,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, discovery file), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
   (`app.rs` state, keys and point requests, `ui.rs` drawing and help, `mod.rs` loop and
-  most TUI tests, `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), one file per view: tree,
+  most TUI tests, `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), one file per view: tree,
   document (`lay_one` draws an item, also for Search), search, check, review, impact, log,
   diff). Keys: TUI 1–7 Browse, Document, Search, Check, Review, Impact, Log; web 1–8, Model 8.
 - Tests: `#[cfg(test)]` at the end of each file; `crates/tyr/tests/{cli,mcp}.rs` with
