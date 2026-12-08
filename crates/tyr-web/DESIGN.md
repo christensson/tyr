@@ -239,7 +239,11 @@ loader).
   and its words stand in its place, the TUI's words where it has them ("Comparing…",
   "Reading links to review…", "Reading history…"), else "Loading…". Nothing shows for
   the first 200 ms, so a quick read does not flash; the icon turns, or pulses under
-  `prefers-reduced-motion`. Search's words say "· reading…" with the icon until the
+  `prefers-reduced-motion`. The page itself (`index.html`, `#boot`) shows the icon at
+  `--spin-lg` and "Loading tyr…" from the first paint, before the app's code has come;
+  the app draws nothing until the server has answered `hello`, then removes it, so it is
+  one loader throughout; when the code cannot be loaded, `boot.js` puts why in its place.
+  Search's words say "· reading…" with the icon until the
   server has answered which items' text holds them. In-memory work (the palette, Ctrl+F,
   the tree filter, word matching) shows none.
 - **Search reads only what it shows.** Words are matched in the index as typed (a few ms

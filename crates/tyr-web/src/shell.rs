@@ -230,10 +230,21 @@ pub fn App() -> impl IntoView {
     });
     // Only whether the app can start, not every change of hello (revisions), rebuilds it.
     let state = Memo::new(move |_| (s.fatal.get(), s.hello.with(Option::is_some)));
+    // Until the server answers, the page's own loader (`#boot` in index.html) stays: one
+    // node from the first paint on, so nothing flickers. Then it goes.
+    Effect::new(move |_| {
+        if state.with(|s| *s != (None, false))
+            && let Some(b) = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.get_element_by_id("boot"))
+        {
+            b.remove();
+        }
+    });
     view! {
         {move || match state.get() {
             (Some(e), _) => view! { <div class="fatal"><h1>"tyr"</h1><p>{e}</p></div> }.into_any(),
-            (None, false) => view! { <div class="fatal"><p class="muted">"Loading…"</p></div> }.into_any(),
+            (None, false) => ().into_any(),
             (None, true) => view! {
                 <div class="app">
                     <a class="skip" href="#main" on:click=|ev| {
@@ -2004,6 +2015,26 @@ mod tests {
                 "{words}"
             );
         }
+    }
+
+    /// <tyr-item id="4413dc1e-3647-4b1b-b2fc-f45ca5c86bb1" type="unittest">
+    /// The page shows the loading icon and "Loading tyr…" as a status from its first
+    /// paint, without an inline script, and says why when the app cannot start.
+    /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn page_shows_the_loader_before_the_app() {
+        let page = include_str!("../static/index.html");
+        let body = &page[page.find("<body>").unwrap()..];
+        assert!(
+            body.contains(r#"<div id="boot" class="boot" role="status""#),
+            "{page}"
+        );
+        assert!(body.contains(Icon::Loading.body()) && body.contains("Loading tyr…"));
+        assert!(!page.contains("<script>") && page.matches("<script").count() == 1);
+        let boot = include_str!("../static/boot.js");
+        assert!(boot.contains(".catch(") && boot.contains("tyr could not start: "));
+        assert!(include_str!("shell.rs").contains(r#"get_element_by_id("boot")"#));
     }
 
     /// <tyr-item id="9c6f3712-af28-4f1c-bedd-32dd4034a190" type="unittest">

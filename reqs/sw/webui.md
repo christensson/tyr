@@ -462,7 +462,7 @@ The web UI shall mark a derived field in the item pane with a sigma icon and its
 
 ### Showing what the web UI waits for
 
-While the web UI reads something the user waits for (an item, a document, a list, a diff, the history), it shall show a loading icon (Lucide loader-circle) with what it reads, in the TUI's words where the TUI has them (Comparing…, Reading links to review…, Reading history…), only after a short delay (200 ms), so that a quick read shows nothing; the icon shall turn at a steady pace, and pulse instead of turning when the system asks for reduced motion; the words shall be announced as a status.
+While the web UI reads something the user waits for (the app starting, an item, a document, a list, a diff, the history), it shall show a loading icon (Lucide loader-circle) with what it reads, in the TUI's words where the TUI has them (Comparing…, Reading links to review…, Reading history…), only after a short delay (200 ms), so that a quick read shows nothing; from the page's first paint until the server has answered, the page shall show the icon with Loading tyr…, and say why when the app cannot be loaded; the icon shall turn at a steady pace, and pulse instead of turning when the system asks for reduced motion; the words shall be announced as a status.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-33</tyr-field>
