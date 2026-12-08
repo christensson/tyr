@@ -1130,6 +1130,13 @@ fn inspector_body(v: Value) -> AnyView {
                 <div class="insp-key">
                     <span class="key">{name.clone()}</span>
                     <span class="type">{ty}</span>
+                    {
+                        // Marked obsolete: said, as the TUI says "(obsolete)".
+                        let id_o = id.clone();
+                        move || s.index.with(|i| i.find(&id_o).is_some_and(|r| r.obsolete)).then(|| view! {
+                            <span class="obsolete-tag" title="Marked obsolete (tyr obsolete); Bring back undoes it">"obsolete"</span>
+                        })
+                    }
                     {marks(&id)}
                 </div>
                 <h2 class="insp-title">{title}</h2>

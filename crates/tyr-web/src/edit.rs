@@ -96,6 +96,18 @@ pub fn write(
     });
 }
 
+/// What an empty field's input says it takes, in words that do not read as a value.
+pub fn placeholder(ty: &str) -> String {
+    match ty {
+        "float" => "a number, such as 2.5".into(),
+        "int" => "a whole number".into(),
+        "url" => "https://…".into(),
+        "bool" => "true or false".into(),
+        "string" | "" => String::new(),
+        t => format!("a {t} value"),
+    }
+}
+
 /// The model's fields of an item type: name, type, allowed values, several values.
 pub fn type_fields(ty: &str) -> Vec<(String, String, Vec<String>, bool)> {
     store().model.with_untracked(|m| {
@@ -316,7 +328,7 @@ pub fn fields_editor(v: &Value) -> AnyView {
                                     </select>
                                 }.into_any()
                             } else {
-                                view! { <input type="text" placeholder=t.clone() prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))/> }.into_any()
+                                view! { <input type="text" placeholder=placeholder(t) prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))/> }.into_any()
                             };
                             view! { <label>{n.clone()}{widget}</label> }
                         }).collect_view()}
@@ -969,6 +981,19 @@ mod tests {
             told("create", &keyed, "Created"),
             ("Created SW-3 at a.md:4".to_string(), false)
         );
+    }
+
+    /// <tyr-item id="97ce5a30-8e08-4477-96dd-f328c73f403a" type="unittest">
+    /// An empty field's input says in words what it takes, never a bare type name that
+    /// reads as a value (`float`).
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn empty_fields_say_what_they_take() {
+        assert_eq!(placeholder("float"), "a number, such as 2.5");
+        assert_eq!(placeholder("int"), "a whole number");
+        assert_eq!(placeholder("string"), "");
+        assert_eq!(placeholder("sw_key"), "a sw_key value");
     }
 
     /// <tyr-item id="1e1b3423-dcab-42cd-ba0d-167e3b84bedd" type="unittest">
