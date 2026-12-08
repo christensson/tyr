@@ -52,6 +52,15 @@ pub fn text(t: &str) -> Inline {
     }
 }
 
+/// A list item: how deep it is nested (0 at the top), whether its own list is numbered,
+/// and its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub depth: usize,
+    pub ordered: bool,
+    pub runs: Vec<Inline>,
+}
+
 /// The text split into blocks, and what follows the last one. Joining every block's
 /// `gap` and `src`, then the tail, gives the text back.
 pub fn blocks(text: &str) -> (Vec<Block>, String) {
@@ -116,6 +125,91 @@ fn list_marker(l: &str) -> Option<(bool, &str)> {
         }
     }
     None
+}
+
+/// A list's items as lines: depth, numbered, the item's lines (its marker taken off).
+/// An item is nested when its marker stands at or after the content of the item above
+/// (`- a` then `  - b`). `None` for what the editor does not keep as a list: an item of
+/// the other kind beside one (a new list, in Markdown), a tab, a marker indented further
+/// than its place allows.
+fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
+    struct Open {
+        marker: usize,
+        content: usize,
+        ordered: bool,
+    }
+    let mut open: Vec<Open> = Vec::new();
+    let mut items: Vec<(usize, bool, Vec<&str>)> = Vec::new();
+    let mut top: Option<bool> = None;
+    for l in src.split('\n') {
+        let indent = l.len() - l.trim_start_matches(' ').len();
+        let t = &l[indent..];
+        if t.starts_with('\t') {
+            return None;
+        }
+        let Some((ordered, rest)) = list_marker(t) else {
+            items.last_mut()?.2.push(l);
+            continue;
+        };
+        let width = t.len() - rest.len();
+        loop {
+            match open.last() {
+                None => break,
+                Some(o) if indent >= o.content => {
+                    if indent > o.content + 3 {
+                        return None;
+                    }
+                    break;
+                }
+                Some(o) if indent >= o.marker => {
+                    if o.ordered != ordered {
+                        return None;
+                    }
+                    open.pop();
+                    break;
+                }
+                Some(_) => {
+                    open.pop();
+                }
+            }
+        }
+        if open.is_empty() {
+            if indent > 3 || top.is_some_and(|o| o != ordered) {
+                return None;
+            }
+            top = Some(ordered);
+        }
+        items.push((open.len(), ordered, vec![rest]));
+        open.push(Open {
+            marker: indent,
+            content: indent + width,
+            ordered,
+        });
+    }
+    Some(items)
+}
+
+/// A list block's items, with their nesting and text; `None` when the editor cannot keep
+/// all of it.
+pub fn list_items(src: &str) -> Option<Vec<Item>> {
+    list_shape(src)?
+        .into_iter()
+        .map(|(depth, ordered, lines)| {
+            let parts: Option<Vec<&str>> = lines.iter().map(|l| soft(l)).collect();
+            Some(Item {
+                depth,
+                ordered,
+                runs: inline(&parts?.join(" "))?,
+            })
+        })
+        .collect()
+}
+
+fn same_items(a: &[Item], b: &[Item]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.depth == y.depth && x.ordered == y.ordered && norm(&x.runs) == norm(&y.runs)
+        })
 }
 
 fn fence(l: &str) -> Option<(char, usize)> {
@@ -204,20 +298,16 @@ fn block_at(lines: &[&str], i: usize) -> (usize, Kind) {
     }
     if let Some((ordered, _)) = list_marker(l) {
         let j = until_blank(i);
-        // A nested list, or an item of the other kind: edited as source.
-        let nested = lines[i + 1..j].iter().any(|x| {
-            list_marker(x).is_some_and(|(o, _)| o != ordered)
-                || (x.starts_with(' ')
-                    && list_marker(x.trim_start()).is_some()
-                    && x.len() - x.trim_start().len() >= 2)
-                || fence(x).is_some()
-        });
+        // A list the editor cannot keep (items of the other kind beside each other, code
+        // in an item): edited as source.
+        let kept = list_shape(&lines[i..j].join("\n")).is_some()
+            && !lines[i + 1..j].iter().any(|x| fence(x).is_some());
         return (
             j,
-            if nested {
-                Kind::Atom
-            } else {
+            if kept {
                 Kind::List { ordered }
+            } else {
+                Kind::Atom
             },
         );
     }
@@ -278,16 +368,7 @@ pub fn content(b: &Block) -> Option<Vec<Vec<Inline>>> {
             }
             Some(vec![joined(&inner)?])
         }
-        Kind::List { .. } => {
-            let mut items: Vec<Vec<&str>> = Vec::new();
-            for l in &lines {
-                match list_marker(l) {
-                    Some((_, rest)) => items.push(vec![rest]),
-                    None => items.last_mut()?.push(l),
-                }
-            }
-            items.iter().map(|it| joined(it)).collect()
-        }
+        Kind::List { .. } => Some(list_items(&b.src)?.into_iter().map(|i| i.runs).collect()),
     }
 }
 
@@ -697,7 +778,7 @@ pub enum Edited {
     Heading(u8, Vec<Inline>),
     List {
         ordered: bool,
-        items: Vec<Vec<Inline>>,
+        items: Vec<Item>,
     },
     Quote(Vec<Inline>),
     /// A source block (an atom, or code the editor made), as written.
@@ -730,20 +811,33 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
                         .ok()
                 })
                 .unwrap_or(1);
-            items
-                .iter()
-                .enumerate()
-                .map(|(k, it)| {
-                    let m = if *ordered {
-                        format!("{}. ", start + k)
-                    } else {
-                        format!("{bullet} ")
-                    };
-                    let pad = " ".repeat(m.len());
-                    wrap(write_inline(it), &m, &pad)
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
+            // Each item under the content of the one it is nested in, numbered within its
+            // own list; a depth past the one above is taken as one deeper.
+            let mut cols: Vec<usize> = Vec::new();
+            let mut num: Vec<usize> = Vec::new();
+            let mut out = Vec::new();
+            for it in items {
+                let d = it.depth.min(cols.len());
+                cols.truncate(d);
+                num.truncate(d + 1);
+                if num.len() <= d {
+                    num.push(if d == 0 { start } else { 1 });
+                } else {
+                    num[d] += 1;
+                }
+                let indent = if d == 0 { 0 } else { cols[d - 1] };
+                let numbered = if d == 0 { *ordered } else { it.ordered };
+                let m = if numbered {
+                    format!("{}. ", num[d])
+                } else {
+                    format!("{bullet} ")
+                };
+                cols.push(indent + m.len());
+                let first = format!("{}{m}", " ".repeat(indent));
+                let rest = " ".repeat(indent + m.len());
+                out.push(wrap(write_inline(&it.runs), &first, &rest));
+            }
+            out.join("\n")
         }
         Edited::Source(s) => s.clone(),
     }
@@ -868,9 +962,7 @@ fn same_as(src: &str, e: &Edited) -> bool {
         }
         (Kind::Heading(n), Edited::Heading(m, r)) => n == *m && norm(&content[0]) == norm(r),
         (Kind::List { ordered }, Edited::List { ordered: o, items }) => {
-            ordered == *o
-                && content.len() == items.len()
-                && content.iter().zip(items).all(|(a, b)| norm(a) == norm(b))
+            ordered == *o && list_items(src).is_some_and(|read| same_items(&read, items))
         }
         _ => false,
     }
@@ -882,8 +974,24 @@ pub fn editable(b: &Block) -> bool {
     let Some(c) = content(b) else {
         return false;
     };
-    c.iter()
-        .all(|runs| inline(&write_inline(runs)).is_some_and(|back| norm(&back) == norm(runs)))
+    let runs_kept = c
+        .iter()
+        .all(|runs| inline(&write_inline(runs)).is_some_and(|back| norm(&back) == norm(runs)));
+    // A list: written again, it reads as the same items at the same depths.
+    let list_kept = match b.kind {
+        Kind::List { ordered } => list_items(&b.src).is_some_and(|items| {
+            let w = write_block(
+                &Edited::List {
+                    ordered,
+                    items: items.clone(),
+                },
+                Some(&b.src),
+            );
+            list_items(&w).is_some_and(|back| same_items(&back, &items))
+        }),
+        _ => true,
+    };
+    runs_kept && list_kept
 }
 
 #[cfg(test)]
@@ -902,6 +1010,14 @@ mod tests {
         }
     }
 
+    fn item(depth: usize, ordered: bool, s: &str) -> Item {
+        Item {
+            depth,
+            ordered,
+            runs: vec![t(s)],
+        }
+    }
+
     fn i(s: &str) -> Inline {
         Inline::Text {
             text: s.into(),
@@ -913,7 +1029,7 @@ mod tests {
     /// <tyr-item id="a06f4647-e212-4c14-b659-49e703285bd2" type="unittest">
     /// The rich editor's text: blocks give the text back byte for byte; inline Markdown
     /// reads as runs and is written back the same; what it cannot keep (HTML, footnotes,
-    /// `_emphasis_`, hard breaks, nested lists, alerts, code, tables, tyr blocks) is an
+    /// `_emphasis_`, hard breaks, lists of mixed kinds, alerts, code, tables, tyr blocks) is an
     /// atom; a changed block follows its list marker and wrap width; an unchanged one
     /// keeps its bytes.
     /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
@@ -1006,7 +1122,7 @@ mod tests {
         ] {
             assert_eq!(inline(s), None, "{s}");
         }
-        let (bs, _) = blocks("line with a hard break  \nnext\n\n- a\n  - nested\n");
+        let (bs, _) = blocks("line with a hard break  \nnext\n\n- a\n1. other kind\n");
         assert!(!bs.iter().any(editable), "{bs:?}");
         // Unchanged blocks keep their bytes; a changed list keeps its marker, and a changed
         // paragraph its wrap width.
@@ -1021,7 +1137,7 @@ mod tests {
                 read(
                     Edited::List {
                         ordered: false,
-                        items: vec![vec![t("one")], vec![t("2")]],
+                        items: vec![item(0, false, "one"), item(0, false, "2")],
                     },
                     0,
                 ),
@@ -1061,6 +1177,56 @@ mod tests {
             !narrow.contains("\n-") && !narrow.contains("\n1.") && !narrow.contains("\n#"),
             "{narrow}"
         );
+    }
+
+    /// <tyr-item id="a9c8a01c-e025-4360-8b5e-a010b2fc1eab" type="unittest">
+    /// Nested lists are rich text: an item under the content of the one above is nested,
+    /// of its own kind, and a list written again puts each item under its parent's
+    /// content (two columns under `- `, three under `1. `), numbered within its own list;
+    /// items of two kinds side by side stay source.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn nested_lists_are_kept() {
+        let src = "- a\n  - b\n    1. c\n       more\n    2. d\n- e";
+        let (bs, _) = blocks(src);
+        assert_eq!(bs.len(), 1);
+        assert_eq!(bs[0].kind, Kind::List { ordered: false });
+        assert!(editable(&bs[0]));
+        let items = list_items(src).unwrap();
+        let shape: Vec<(usize, bool)> = items.iter().map(|i| (i.depth, i.ordered)).collect();
+        assert_eq!(
+            shape,
+            [(0, false), (1, false), (2, true), (2, true), (0, false)]
+        );
+        assert_eq!(items[2].runs, vec![t("c more")]);
+        let edited = Edited::List {
+            ordered: false,
+            items: items.clone(),
+        };
+        assert_eq!(
+            write_block(&edited, Some(src)),
+            "- a\n  - b\n    1. c more\n    2. d\n- e"
+        );
+        // Indented and outdented in the editor: under a numbered item, three columns.
+        let e = Edited::List {
+            ordered: true,
+            items: vec![
+                item(0, true, "one"),
+                item(1, false, "sub"),
+                item(3, true, "too deep: one level down"),
+                item(0, true, "two"),
+            ],
+        };
+        assert_eq!(
+            write_block(&e, None),
+            "1. one\n   - sub\n     1. too deep: one level down\n2. two"
+        );
+        // Kinds side by side, a tab, or a marker too far in: source.
+        for s in ["- a\n1. b", "- a\n\t- b", "- a\n        - b", "1. a\n  - b"] {
+            let (bs, _) = blocks(s);
+            assert!(bs.iter().all(|b| !editable(b)), "{s}");
+        }
     }
 
     /// <tyr-item id="24cdf4dd-7533-44a4-8896-b9fa61adc41b" type="unittest">
@@ -1144,6 +1310,22 @@ mod tests {
             assert_eq!(back, text, "{}", f.display());
             for b in bs.iter().filter(|b| editable(b)) {
                 rich += 1;
+                if let Kind::List { ordered } = b.kind {
+                    let items = list_items(&b.src).unwrap();
+                    let w = write_block(
+                        &Edited::List {
+                            ordered,
+                            items: items.clone(),
+                        },
+                        Some(&b.src),
+                    );
+                    assert!(
+                        same_items(&list_items(&w).unwrap(), &items),
+                        "{}: {}",
+                        f.display(),
+                        b.src
+                    );
+                }
                 for runs in content(b).unwrap() {
                     let md = write_inline(&runs);
                     assert_eq!(

@@ -32,6 +32,14 @@ pub const EDITOR_KEYS: &[(&str, &str)] = &[
         "# - 1. >",
         "in the editor, at a line's start, then a space: heading, list, quote",
     ),
+    (
+        "Tab, Shift+Tab",
+        "in the editor, in a list: nest the item, move it out (at the top: a paragraph)",
+    ),
+    (
+        "Enter, Backspace",
+        "in the editor: on an empty item, or at an item's start, move it out of its list",
+    ),
     ("Ctrl+Enter", "save the text"),
 ];
 
@@ -156,11 +164,10 @@ pub fn editor_html(
             (Kind::Quote, Some(c)) => {
                 format!("<blockquote{attrs}><p>{}</p></blockquote>", h(&c[0]))
             }
-            (Kind::List { ordered }, Some(c)) => {
-                let tag = if ordered { "ol" } else { "ul" };
-                let items: String = c.iter().map(|it| format!("<li>{}</li>", h(it))).collect();
-                format!("<{tag}{attrs}>{items}</{tag}>")
-            }
+            (Kind::List { .. }, Some(_)) => match rich::list_items(&b.src) {
+                Some(items) => list_html(&items, &attrs, &h),
+                None => String::new(),
+            },
             _ => format!(
                 "<div class=\"atom\" contenteditable=\"false\"{attrs}><button type=\"button\" class=\"mini atom-edit\" title=\"Edit this block as Markdown\">Edit source</button><div class=\"md\">{}</div></div>",
                 atom(&b.src)
@@ -172,6 +179,114 @@ pub fn editor_html(
         out.push_str("<p><br></p>");
     }
     (out, tail)
+}
+
+/// A list as nested `<ul>`/`<ol>`, a sublist inside the item above it; `attrs` on the
+/// outer list.
+fn list_html(items: &[rich::Item], attrs: &str, h: &dyn Fn(&[Inline]) -> String) -> String {
+    let tag = |i: &rich::Item| if i.ordered { "ol" } else { "ul" };
+    let mut out = String::new();
+    let mut open: Vec<&str> = Vec::new();
+    for (k, it) in items.iter().enumerate() {
+        if k == 0 {
+            out.push_str(&format!("<{}{attrs}>", tag(it)));
+            open.push(tag(it));
+        } else if it.depth > items[k - 1].depth {
+            out.push_str(&format!("<{}>", tag(it)));
+            open.push(tag(it));
+        } else {
+            out.push_str("</li>");
+            for _ in it.depth..items[k - 1].depth {
+                if let Some(t) = open.pop() {
+                    out.push_str(&format!("</{t}></li>"));
+                }
+            }
+        }
+        out.push_str(&format!("<li>{}", h(&it.runs)));
+    }
+    if !items.is_empty() {
+        out.push_str("</li>");
+    }
+    while let Some(t) = open.pop() {
+        out.push_str(&format!("</{t}>"));
+        if !open.is_empty() {
+            out.push_str("</li>");
+        }
+    }
+    out
+}
+
+/// An item's own text: its runs, without the lists nested in it.
+fn li_runs(li: &Node) -> Vec<Inline> {
+    let mut v = Vec::new();
+    let kids = li.child_nodes();
+    for j in 0..kids.length() {
+        let Some(n) = kids.get(j) else { continue };
+        if el(&n).is_some_and(|x| x.tag_name() == "UL" || x.tag_name() == "OL") {
+            continue;
+        }
+        if n.node_type() == Node::TEXT_NODE {
+            v.push(rich::text(&n.text_content().unwrap_or_default()));
+        } else if let Some(f) = document().and_then(|d| d.create_element("span").ok()) {
+            if let Ok(c) = n.clone_node_with_deep(true) {
+                let _ = f.append_child(&c);
+            }
+            read_inline(&f, false, false, &mut v);
+        }
+    }
+    let mut v = rich::norm(&v);
+    if let Some(Inline::Text { text, .. }) = v.first_mut() {
+        *text = text.trim_start().to_string();
+    }
+    if let Some(Inline::Text { text, .. }) = v.last_mut() {
+        *text = text.trim_end().to_string();
+    }
+    rich::merge(v)
+}
+
+/// A list's items, nested ones one deeper; a list the browser put straight inside a list
+/// (not in an item) counts as nested in the item before it.
+fn read_list(list: &Element, depth: usize, out: &mut Vec<rich::Item>) {
+    let ordered = list.tag_name() == "OL";
+    let kids = list.children();
+    for k in 0..kids.length() {
+        let Some(c) = kids.item(k) else { continue };
+        match c.tag_name().as_str() {
+            "LI" => {
+                let runs = li_runs(&c);
+                if !runs.is_empty() {
+                    out.push(rich::Item {
+                        depth,
+                        ordered,
+                        runs,
+                    });
+                }
+                let subs = c.children();
+                for j in 0..subs.length() {
+                    if let Some(sub) = subs.item(j)
+                        && matches!(sub.tag_name().as_str(), "UL" | "OL")
+                    {
+                        read_list(&sub, depth + 1, out);
+                    }
+                }
+            }
+            "UL" | "OL" => read_list(&c, depth + 1, out),
+            _ => {}
+        }
+    }
+}
+
+/// Depths as Markdown can hold them: the first item at the top, none more than one
+/// deeper than the item above (an emptied item's children move up).
+fn level(items: &mut [rich::Item]) {
+    let mut prev: Option<usize> = None;
+    for it in items {
+        it.depth = match prev {
+            None => 0,
+            Some(p) => it.depth.min(p + 1),
+        };
+        prev = Some(it.depth);
+    }
 }
 
 fn el(n: &Node) -> Option<&Element> {
@@ -302,52 +417,9 @@ pub fn read_back(root: &Element) -> Vec<ReadBack> {
                     Edited::Heading(tag[1..].parse().unwrap_or(2), runs_of(&c))
                 }
                 "UL" | "OL" => {
-                    let lis = e.query_selector_all("li").ok();
-                    let items: Vec<Vec<Inline>> = (0..lis.as_ref().map_or(0, |l| l.length()))
-                        .filter_map(|i| lis.as_ref()?.get(i))
-                        .map(|li| {
-                            // A nested list's items are read as items of their own.
-                            let mut v = Vec::new();
-                            let kids = li.child_nodes();
-                            for j in 0..kids.length() {
-                                if let Some(n) = kids.get(j) {
-                                    if el(&n).is_some_and(|x| {
-                                        x.tag_name() == "UL" || x.tag_name() == "OL"
-                                    }) {
-                                        continue;
-                                    }
-                                    let mut one = Vec::new();
-                                    if n.node_type() == Node::TEXT_NODE {
-                                        one.push(rich::text(&n.text_content().unwrap_or_default()));
-                                    } else {
-                                        let wrap = n.clone();
-                                        let mut inner = Vec::new();
-                                        let fake = web_sys::window()
-                                            .and_then(|w| w.document())
-                                            .and_then(|d| d.create_element("span").ok());
-                                        if let Some(f) = fake {
-                                            let _ = f.append_child(
-                                                &wrap.clone_node_with_deep(true).unwrap_or(wrap),
-                                            );
-                                            read_inline(&f, false, false, &mut inner);
-                                        }
-                                        one.extend(inner);
-                                    }
-                                    v.extend(one);
-                                }
-                            }
-                            let v = rich::norm(&v);
-                            let mut v = v;
-                            if let Some(Inline::Text { text, .. }) = v.first_mut() {
-                                *text = text.trim_start().to_string();
-                            }
-                            if let Some(Inline::Text { text, .. }) = v.last_mut() {
-                                *text = text.trim_end().to_string();
-                            }
-                            rich::merge(v)
-                        })
-                        .filter(|v| !v.is_empty())
-                        .collect();
+                    let mut items = Vec::new();
+                    read_list(e, 0, &mut items);
+                    level(&mut items);
                     if items.is_empty() {
                         continue;
                     }
@@ -530,6 +602,184 @@ fn caret_block(root: &Element) -> Option<Element> {
         }
         n = n.parent_node()?;
     }
+}
+
+/// The list item holding the caret (the innermost), in the editor and not in an atom.
+fn caret_li(root: &Element) -> Option<Element> {
+    let sel = web_sys::window()?.get_selection().ok()??;
+    let n = sel.anchor_node()?;
+    let e = match el(&n) {
+        Some(e) => e.clone(),
+        None => n.parent_element()?,
+    };
+    let li = e.closest("li").ok()??;
+    (root.contains(Some(&li)) && li.closest(".atom").ok().flatten().is_none()).then_some(li)
+}
+
+/// The caret, to put back after the blocks around it moved (the nodes stay the same).
+fn caret() -> Option<(Node, u32)> {
+    let sel = web_sys::window()?.get_selection().ok()??;
+    Some((sel.anchor_node()?, sel.anchor_offset()))
+}
+
+fn put_caret(at: &Option<(Node, u32)>) {
+    if let (Some((n, o)), Some(sel)) = (
+        at,
+        web_sys::window().and_then(|w| w.get_selection().ok().flatten()),
+    ) {
+        let _ = sel.collapse_with_offset(Some(n), *o);
+    }
+}
+
+/// An item's own text, without its nested lists and the zero-width space that holds a
+/// caret in an empty item.
+fn li_text(li: &Element) -> String {
+    let mut t = String::new();
+    let kids = li.child_nodes();
+    for j in 0..kids.length() {
+        if let Some(n) = kids.get(j)
+            && !el(&n).is_some_and(|x| matches!(x.tag_name().as_str(), "UL" | "OL"))
+        {
+            t.push_str(&n.text_content().unwrap_or_default());
+        }
+    }
+    t.replace('\u{200b}', "")
+}
+
+/// Whether the caret stands at the start of the item's own text (nothing selected).
+fn at_li_start(li: &Element) -> bool {
+    let Some(sel) = web_sys::window().and_then(|w| w.get_selection().ok().flatten()) else {
+        return false;
+    };
+    if !sel.is_collapsed() {
+        return false;
+    }
+    let (Some(d), Some((n, o))) = (document(), caret()) else {
+        return false;
+    };
+    let Ok(r) = d.create_range() else {
+        return false;
+    };
+    if r.set_start(li, 0).is_err() || r.set_end(&n, o).is_err() {
+        return false;
+    }
+    String::from(r.to_string())
+        .replace('\u{200b}', "")
+        .is_empty()
+}
+
+/// Nests the item in the one above it, at the end of that item's own list of the same
+/// kind (made when it has none). The first item of a list stays: there is nothing to
+/// nest it in.
+fn indent_li(li: &Element) -> bool {
+    let Some(prev) = li
+        .previous_element_sibling()
+        .filter(|p| p.tag_name() == "LI")
+    else {
+        return false;
+    };
+    let Some(list) = li.parent_element() else {
+        return false;
+    };
+    let at = caret();
+    let tag = list.tag_name().to_lowercase();
+    let sub = match prev.last_element_child() {
+        Some(x) if x.tag_name() == list.tag_name() => x,
+        _ => match document().and_then(|d| d.create_element(&tag).ok()) {
+            Some(x) => {
+                let _ = prev.append_child(&x);
+                x
+            }
+            None => return false,
+        },
+    };
+    let _ = sub.append_child(li);
+    put_caret(&at);
+    true
+}
+
+/// Moves the item one level out: after the item it was nested in, taking the items
+/// after it along as its own nested list. At the top it becomes a paragraph between
+/// the list's two halves, its nested lists after it.
+fn outdent_li(li: &Element) {
+    let (Some(list), Some(d)) = (li.parent_element(), document()) else {
+        return;
+    };
+    let at = caret();
+    let tag = list.tag_name().to_lowercase();
+    let mut after: Vec<Element> = Vec::new();
+    let mut n = li.next_element_sibling();
+    while let Some(x) = n {
+        n = x.next_element_sibling();
+        after.push(x);
+    }
+    let parent_li = list.parent_element().filter(|p| p.tag_name() == "LI");
+    if let Some(up) = parent_li {
+        if !after.is_empty()
+            && let Ok(sub) = d.create_element(&tag)
+        {
+            for x in &after {
+                let _ = sub.append_child(x);
+            }
+            let _ = li.append_child(&sub);
+        }
+        if let Some(outer) = up.parent_node() {
+            let _ = outer.insert_before(li, up.next_sibling().as_ref());
+        }
+    } else {
+        let Ok(p) = d.create_element("p") else { return };
+        let mut subs: Vec<Node> = Vec::new();
+        let kids = li.child_nodes();
+        let nodes: Vec<Node> = (0..kids.length()).filter_map(|i| kids.get(i)).collect();
+        for k in nodes {
+            if el(&k).is_some_and(|x| matches!(x.tag_name().as_str(), "UL" | "OL")) {
+                subs.push(k);
+            } else {
+                let _ = p.append_child(&k);
+            }
+        }
+        if p.child_nodes().length() == 0 {
+            let _ = p.append_child(&d.create_text_node("\u{200b}"));
+        }
+        let Some(outer) = list.parent_node() else {
+            return;
+        };
+        let next = list.next_sibling();
+        let _ = outer.insert_before(&p, next.as_ref());
+        // The item's own nested lists, then the rest of the list, after the paragraph.
+        for sub in subs {
+            let _ = outer.insert_before(&sub, next.as_ref());
+        }
+        if !after.is_empty()
+            && let Ok(rest) = d.create_element(&tag)
+        {
+            for x in &after {
+                let _ = rest.append_child(x);
+            }
+            let _ = outer.insert_before(&rest, next.as_ref());
+        }
+        li.remove();
+        let empty = p
+            .text_content()
+            .unwrap_or_default()
+            .replace('\u{200b}', "")
+            .is_empty();
+        // The caret was in the item itself (or it is empty): at the paragraph's start.
+        let in_li = at.as_ref().is_none_or(|(n, _)| n.is_same_node(Some(li)));
+        if empty || in_li {
+            if let Some(sel) = web_sys::window().and_then(|w| w.get_selection().ok().flatten()) {
+                let _ = sel.collapse_with_offset(Some(&p), 0);
+            }
+            if list.children().length() == 0 {
+                list.remove();
+            }
+            return;
+        }
+    }
+    if list.children().length() == 0 {
+        list.remove();
+    }
+    put_caret(&at);
 }
 
 /// Whether the caret follows a character that is not a space, in the same text.
@@ -829,6 +1079,37 @@ pub fn rich_editor(
         if in_source {
             return;
         }
+        // In a list item: Tab nests it, Shift+Tab (and Enter on an empty item, Backspace
+        // at its start) moves it out, a paragraph at the top. Elsewhere Tab moves focus.
+        if !ctrl
+            && !ev.alt_key()
+            && let Some(r) = root.get_untracked()
+            && let Some(li) = caret_li(&r)
+        {
+            let k = ev.key();
+            let out = (k == "Tab" && ev.shift_key())
+                || (k == "Enter" && !ev.shift_key() && li_text(&li).trim().is_empty() && {
+                    let kids = li.children();
+                    !(0..kids.length()).any(|i| {
+                        kids.item(i)
+                            .is_some_and(|x| matches!(x.tag_name().as_str(), "UL" | "OL"))
+                    })
+                })
+                || (k == "Backspace" && !ev.shift_key() && at_li_start(&li));
+            if out {
+                ev.prevent_default();
+                outdent_li(&li);
+                emit();
+                return;
+            }
+            if k == "Tab" {
+                ev.prevent_default();
+                if indent_li(&li) {
+                    emit();
+                }
+                return;
+            }
+        }
         if ctrl && ev.key().eq_ignore_ascii_case("k") {
             ev.prevent_default();
             ev.stop_propagation();
@@ -868,7 +1149,14 @@ pub fn rich_editor(
             && let Some(b) = caret_block(&r)
             && matches!(b.tag_name().as_str(), "P" | "DIV")
         {
-            let t = b.text_content().unwrap_or_default().replace('\u{a0}', " ");
+            // The marker is the start of the block's first text: what follows it (bold,
+            // a reference) moves into the new block.
+            let first = b.first_child().filter(|f| f.node_type() == Node::TEXT_NODE);
+            let t = first
+                .as_ref()
+                .and_then(|f| f.text_content())
+                .unwrap_or_default()
+                .replace('\u{a0}', " ");
             let rule = [
                 ("### ", "h3"),
                 ("## ", "h2"),
@@ -879,7 +1167,7 @@ pub fn rich_editor(
                 ("> ", "quote"),
             ]
             .into_iter()
-            .find(|(m, _)| t.starts_with(m) && b.child_nodes().length() == 1)
+            .find(|(m, _)| t.starts_with(m))
             // Only a marker just typed at the start of the line: not a `- ` read from
             // the text, with the caret elsewhere.
             .filter(|(m, _)| {
@@ -895,6 +1183,7 @@ pub fn rich_editor(
                 // The block is replaced by hand: the browser's commands, run from an
                 // input event, copy blocks around the caret in some cases.
                 let rest = t[m.len()..].to_string();
+                let more = b.child_nodes().length() > 1;
                 let tag = match what {
                     "ul" | "ol" => what,
                     "quote" => "blockquote",
@@ -922,8 +1211,18 @@ pub fn rich_editor(
                     } else {
                         new.clone()
                     };
-                    let text = d.create_text_node(if rest.is_empty() { "\u{200b}" } else { &rest });
+                    let text = d.create_text_node(if rest.is_empty() && !more {
+                        "\u{200b}"
+                    } else {
+                        &rest
+                    });
                     let _ = inner.append_child(&text);
+                    // The rest of the block after its first text.
+                    if let Some(f) = &first {
+                        while let Some(n) = f.next_sibling() {
+                            let _ = inner.append_child(&n);
+                        }
+                    }
                     if let Some(parent) = b.parent_node() {
                         let _ = parent.replace_child(&new, &b);
                     }
@@ -931,7 +1230,7 @@ pub fn rich_editor(
                         web_sys::window().and_then(|w| w.get_selection().ok().flatten())
                     {
                         // Where the marker was: before the text that follows it.
-                        let at = if rest.is_empty() { 1 } else { 0 };
+                        let at = if rest.is_empty() && !more { 1 } else { 0 };
                         let _ = sel.collapse_with_offset(Some(&text), at);
                     }
                 }
@@ -1143,6 +1442,31 @@ pub fn rich_editor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="a2b7eac8-d0ae-46f8-9641-f0ca808ac017" type="unittest">
+    /// A nested list is shown with each sublist inside the item above it, and items read
+    /// back from the editor get depths Markdown can hold: the first at the top, none more
+    /// than one deeper than the item before it.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn nested_lists_show_and_read_back() {
+        let items = rich::list_items("- a\n  1. b\n  2. c\n- d").unwrap();
+        let h = |r: &[Inline]| inline_html(r, &|_| false, &|_| String::new());
+        assert_eq!(
+            list_html(&items, " data-b=\"0\"", &h),
+            "<ul data-b=\"0\"><li>a<ol><li>b</li><li>c</li></ol></li><li>d</li></ul>"
+        );
+        let item = |depth| rich::Item {
+            depth,
+            ordered: false,
+            runs: vec![rich::text("x")],
+        };
+        let mut v = vec![item(1), item(3), item(2), item(0)];
+        level(&mut v);
+        let d: Vec<usize> = v.iter().map(|i| i.depth).collect();
+        assert_eq!(d, [0, 1, 2, 0]);
+    }
 
     /// <tyr-item id="59345b11-8577-4f59-81dd-a6f988a3bfd4" type="unittest">
     /// The editor shows rich blocks as HTML carrying their source and gap, atoms rendered

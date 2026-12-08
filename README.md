@@ -1265,7 +1265,9 @@ browser remembers your choice). As rich text, paragraphs, headings, lists and qu
 edited as they look; type `# `, `## `, `- `, `1. ` or `> ` at the start of a line to make
 that block, `/` on an empty line for a block menu, and Ctrl+K or `@` to insert a reference
 to an item (written with its text when you save). Ctrl+B and Ctrl+I mark bold and
-italic. What it cannot show as written (tables, code blocks, HTML, footnotes) stays
+italic. In a list, Tab nests an item and Shift+Tab moves it out; Enter on an empty item or
+Backspace at an item's start moves it out too, and at the top level ends the list with a
+paragraph. What it cannot show as written (tables, code blocks, HTML, footnotes) stays
 as it is, as a block whose Markdown you edit with **Edit source**, and a block you leave
 alone keeps its bytes. When an agent changed the item while you edited, **Compare** shows
 word by word what it changed and what you changed from the text you both started from.
