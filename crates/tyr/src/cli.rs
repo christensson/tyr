@@ -1255,6 +1255,9 @@ Examples:
 
 const CREATE_HELP: &str = "\
 Without FILE and --after, the item is printed instead of written, for pasting.
+A test above its function: write the function, then
+tyr create unittest tests/cli.rs --line 120 -l verifies=SW-12 --title \"Show and trace agree\"
+puts the item above line 120 (and its #[test]); the answer names the code below it.
 Several at once: tyr create stk_req reqs/stk.md --from items.json, where items.json is
 [{\"title\": \"Start in the cold\", \"fields\": {\"priority\": \"must\"}}, {\"title\": …}]
 Templates use MiniJinja (Jinja2) syntax with id, type, title, fields, file and text.";
@@ -1571,12 +1574,18 @@ pub struct CreateCli {
     /// keeps its level (the template's `level`). `-` reads it from standard input.
     #[arg(long, value_name = "TEXT")]
     pub text: Option<String>,
-    /// Insert after this item, in its file.
+    /// Insert after this item, in its file; in a source file, in its comment, about the same
+    /// code.
     #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub after: Option<String>,
     /// Insert before this item, in its file (Markdown).
     #[arg(long, value_name = "ITEM", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
     pub before: Option<String>,
+    /// With FILE, a source file: insert above the code at line N, and above the attributes
+    /// or decorators over it (`#[test]`, `@pytest.mark…`); an item's comment that ends right
+    /// above takes it at its end. Not on a blank line or in a comment.
+    #[arg(long, value_name = "N", requires = "file", conflicts_with_all = ["after", "before"])]
+    pub line: Option<usize>,
     /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).
     #[arg(short = 'l', long, value_name = "[LINKTYPE=]ITEM", add = ArgValueCompleter::new(complete::create_links))]
     pub link: Vec<String>,
@@ -1593,9 +1602,10 @@ pub struct CreateCli {
     #[arg(long)]
     pub edit: bool,
     /// Create several items: a JSON list of items, each with the arguments of the `create`
-    /// operation (title, text, fields, link, type, file, after, before), from a file or `-`
-    /// for standard input. TYPE and FILE (or --after, --before) apply to every item that
-    /// lacks them; items go in order, and later ones may link to earlier ones.
+    /// operation (title, text, fields, link, type, file, after, before, line), from a file
+    /// or `-` for standard input. TYPE and FILE (or --after, --before, --line) apply to
+    /// every item that lacks them; items go in order, and later ones may link to earlier
+    /// ones (after --line, each after the one before it).
     #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath,
           conflicts_with_all = ["title", "field", "text", "link", "edit", "heading"])]
     pub from: Option<String>,

@@ -387,6 +387,44 @@ fn comments_only(spec: &CommentSpec, text: &str) -> String {
     apply_mask(text, &keep)
 }
 
+/// The byte ranges of the comments in `text`, markers included: a line comment from its
+/// marker to the end of its line, a block comment from its opener past its closer.
+pub(crate) fn comment_ranges(spec: &CommentSpec, text: &str) -> Vec<std::ops::Range<usize>> {
+    let b = text.as_bytes();
+    let n = b.len();
+    let mut out = Vec::new();
+    let mut scratch = vec![false; n];
+    let mut i = 0;
+    'outer: while i < n {
+        for bc in &spec.block {
+            if b[i..].starts_with(bc.open.as_bytes()) {
+                let end = block_comment(b, i, bc, &mut scratch);
+                out.push(i..end);
+                i = end;
+                continue 'outer;
+            }
+        }
+        for lc in &spec.line {
+            if b[i..].starts_with(lc.marker.as_bytes())
+                && (!lc.word_start || i == 0 || b[i - 1].is_ascii_whitespace())
+            {
+                let end = memchr_nl(b, i);
+                out.push(i..end);
+                i = end;
+                continue 'outer;
+            }
+        }
+        for rule in &spec.strings {
+            if let Some(next) = string(rule, b, i) {
+                i = next;
+                continue 'outer;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
 /// If a string literal of `rule` starts at `i`, the index after it.
 fn string(rule: &StringRule, b: &[u8], i: usize) -> Option<usize> {
     match *rule {

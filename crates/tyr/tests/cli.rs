@@ -707,6 +707,66 @@ fn create_after_and_to_stdout() {
     assert!(r.stdout.contains("// Paste me\n// </tyr-item>\n"));
 }
 
+/// <tyr-item id="c61d4e8b-7a05-4f93-b2c8-0e9a5d3f1b27" type="integrationtest">
+/// `create --line` puts a test above its function and its `#[test]`, and says which code
+/// it is above, in text and in JSON.
+/// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_at_a_line() {
+    let d = example();
+    let p = d.path();
+    let lib = path(p, "src/lib.rs");
+    let mut text = read(p, "src/lib.rs");
+    text.push_str(concat!(
+        "\n#[cfg(test)]\nmod more {\n    #[test]\n",
+        "    fn pressure_is_kept() {\n        assert_eq!(super::apply(3), 3);\n    }\n}\n"
+    ));
+    std::fs::write(&lib, &text).unwrap();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "test",
+            "src/lib.rs",
+            "--line",
+            "23",
+            "-l",
+            "verifies=SW-BRK-1",
+            "--title",
+            "Pressure is kept.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("  src/lib.rs:22, above `fn pressure_is_kept`"),
+        "{}",
+        r.stdout
+    );
+    let now = read(p, "src/lib.rs");
+    assert!(
+        now.contains("    /// </tyr-item>\n    #[test]\n    fn pressure_is_kept() {"),
+        "{now}"
+    );
+    let r = tyr(
+        p,
+        &[
+            "--format",
+            "json",
+            "create",
+            "test",
+            "src/lib.rs",
+            "--line",
+            "4",
+            "--title",
+            "Applies.",
+        ],
+    );
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(v["code_below"], "pub fn apply", "{}", r.stdout);
+}
+
 /// <tyr-item id="815041b2-4d62-4f69-8bd0-2cc86750373c" type="integrationtest">
 /// Broken files give `file:line:col` diagnostics; `--fix` assigns ids.
 /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>

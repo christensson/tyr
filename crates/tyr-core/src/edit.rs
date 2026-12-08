@@ -321,6 +321,14 @@ impl Doc {
         Ok(&self.parsed.raw[idx])
     }
 
+    /// The comments of a source file, markers included; none in Markdown.
+    fn comments(&self) -> Vec<Range<usize>> {
+        match self.format.comments() {
+            Some(spec) => crate::formats::comment::comment_ranges(spec, &self.text),
+            None => Vec::new(),
+        }
+    }
+
     /// The text, scan view and comment styles, for the line helpers of [`TextLines`].
     fn lines(&self) -> TextLines<'_> {
         TextLines {
@@ -724,6 +732,8 @@ pub enum Placement {
     After { path: PathBuf, id: String },
     /// Insert before the item with this id, in `path` (a Markdown file).
     Before { path: PathBuf, id: String },
+    /// Insert above the code at `line` (1-based) of the source file `path`.
+    AtLine { path: PathBuf, line: usize },
 }
 
 /// `tag` as a Markdown code span, with a delimiter longer than any backtick run inside it.
@@ -1048,6 +1058,7 @@ pub fn insert_item(
             Ok((path.clone(), line))
         }
         Placement::Before { path, id } => insert_before(model, path, id, item),
+        Placement::AtLine { path, line } => insert_at_line(model, path, *line, item),
         Placement::After { path, id } => {
             let doc = Doc::load(model, path)?;
             let anchor = doc.item(id)?;
@@ -1131,6 +1142,203 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
     let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
     doc.save(&out)?;
     Ok((path.to_path_buf(), line))
+}
+
+/// The start of every line of `text` (a final newline starts no line).
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut v = vec![0];
+    v.extend(
+        text.match_indices('\n')
+            .map(|(p, _)| p + 1)
+            .filter(|&p| p < text.len()),
+    );
+    if text.is_empty() {
+        v.clear();
+    }
+    v
+}
+
+/// The line of `text` starting at `ls`, without its line ending.
+fn line_at(text: &str, ls: usize) -> &str {
+    let le = text[ls..].find('\n').map_or(text.len(), |p| ls + p);
+    text[ls..le].trim_end_matches('\r')
+}
+
+/// Does the line at `ls` start (after its indentation) in one of `comments`?
+fn comment_line(text: &str, comments: &[Range<usize>], ls: usize) -> bool {
+    let line = line_at(text, ls);
+    let first = ls + (line.len() - line.trim_start().len());
+    comments.iter().any(|r| r.contains(&first))
+}
+
+/// Is `line` an attribute or a decorator that belongs to the code below it: `#[…]` (Rust),
+/// `@name` (Python, Java, TypeScript), `[Name]` (C#)?
+fn attribute_line(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with("#[")
+        || t.starts_with("#![")
+        || (t.starts_with('@') && t.len() > 1)
+        || (t.starts_with('[') && t.ends_with(']'))
+}
+
+/// Insert `item` above the code at `line` (1-based) of the source file `path`, and above
+/// the attributes and decorators directly over it. When an item's comment ends directly
+/// above, the new item joins that comment at its end (as `after` that item); otherwise it
+/// gets a comment of its own, indented as the code. Refused: Markdown, a line past the end,
+/// a blank line and a line in a comment.
+fn insert_at_line(
+    model: &Model,
+    path: &Path,
+    line: usize,
+    item: &NewItem,
+) -> Result<(PathBuf, usize)> {
+    let doc = Doc::load(model, path)?;
+    let rel = model.rel_path(path);
+    if doc.layout.markdown {
+        bail!(
+            InvalidInput,
+            "`line` places an item above code in a source file; in a Markdown file put it `before` or `after` an item"
+        );
+    }
+    let starts = line_starts(&doc.text);
+    if line == 0 || line > starts.len() {
+        bail!(
+            InvalidInput,
+            "line {line} is past the end of {rel}, which has {} lines",
+            starts.len()
+        );
+    }
+    let comments = doc.comments();
+    let ls = starts[line - 1];
+    if line_at(&doc.text, ls).trim().is_empty() {
+        bail!(
+            InvalidInput,
+            "line {line} of {rel} is blank: give the line of the code the item is about"
+        );
+    }
+    if comment_line(&doc.text, &comments, ls) {
+        bail!(
+            InvalidInput,
+            "line {line} of {rel} is in a comment: give the line of the code the item is about, or put the item `after` an item of that comment"
+        );
+    }
+    // Above the attributes and decorators directly over the line.
+    let mut k = line - 1;
+    while k > 0
+        && attribute_line(line_at(&doc.text, starts[k - 1]))
+        && !comment_line(&doc.text, &comments, starts[k - 1])
+    {
+        k -= 1;
+    }
+    let at = starts[k];
+    // An item whose comment ends directly above: the new item joins it.
+    let above = doc
+        .parsed
+        .raw
+        .iter()
+        .filter_map(|it| it.close.as_ref().map(|c| (it, c.end)))
+        .filter(|(_, end)| *end <= at)
+        .max_by_key(|(_, end)| *end);
+    if let Some((it, end)) = above {
+        let between = &doc.text[end..at];
+        let mut rows = between.split('\n');
+        let rest = rows.next().unwrap_or_default().trim();
+        let closer = |t: &str| {
+            t.is_empty()
+                || doc
+                    .styles
+                    .iter()
+                    .any(|s| matches!(s, CommentStyle::Block { close, .. } if close == t))
+        };
+        let middle: Vec<&str> = rows.collect();
+        let next_to = match middle.split_last() {
+            // `between` ends at the start of line `at`: its last piece is empty.
+            Some((_, mid)) => {
+                mid.len() <= 1 && mid.iter().all(|m| !m.trim().is_empty() && closer(m.trim()))
+            }
+            None => false,
+        };
+        if closer(rest)
+            && next_to
+            && let Some(id) = it.attr("id")
+        {
+            return insert_item(
+                model,
+                &Placement::After {
+                    path: path.to_path_buf(),
+                    id: id.to_string(),
+                },
+                item,
+            );
+        }
+    }
+    let indent: String = line_at(&doc.text, at)
+        .chars()
+        .take_while(|c| c.is_whitespace())
+        .collect();
+    let near = doc
+        .parsed
+        .raw
+        .iter()
+        .rev()
+        .find(|it| it.open.start < at)
+        .or(doc.parsed.raw.first())
+        .map(|it| it.open.start);
+    let style = doc.new_style(near);
+    let lines = item_lines(
+        &doc.layout,
+        doc.tags,
+        item,
+        avail(doc.line_width, &indent, style.as_ref()),
+    );
+    let (body, _) = comment_block(&lines, &indent, style.as_ref(), doc.nl);
+    let mut out = doc.text.clone();
+    out.insert_str(at, &body);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
+    doc.save(&out)?;
+    Ok((path.to_path_buf(), line))
+}
+
+/// The code a source file's item `id` is about: the first line of code below its comment
+/// (and the items' comments and the attributes that follow it), cut before its arguments
+/// or body (`fn show_and_trace`); `None` in Markdown, or when a blank line or the file's
+/// end comes first.
+pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>> {
+    let doc = Doc::load(model, path)?;
+    if doc.layout.markdown {
+        return Ok(None);
+    }
+    let it = doc.item(id)?;
+    let Some(close) = &it.close else {
+        return Ok(None);
+    };
+    let comments = doc.comments();
+    let end = comments
+        .iter()
+        .find(|r| r.contains(&close.start))
+        .map_or(close.end, |r| r.end.max(close.end));
+    let mut ls = doc.line_end(end) + 1;
+    while ls < doc.text.len() {
+        let line = line_at(&doc.text, ls);
+        if line.trim().is_empty() {
+            return Ok(None);
+        }
+        if !comment_line(&doc.text, &comments, ls) && !attribute_line(line) {
+            let t = line.trim();
+            let cut = t
+                .find(['(', '{', ':', '=', ';'])
+                .map_or(t, |p| t[..p].trim_end());
+            let cut = if cut.is_empty() { t } else { cut };
+            let mut name: String = cut.chars().take(60).collect();
+            if cut.chars().count() > 60 {
+                name.push('…');
+            }
+            return Ok(Some(name));
+        }
+        ls = doc.line_end(ls) + 1;
+    }
+    Ok(None)
 }
 
 /// Where prose goes in a document: [`edit_prose`].
@@ -5043,6 +5251,138 @@ mod tests {
             format!(
                 "void f() {{\r\n    // <tyr-item id=\"{A}\" type=\"test\">\r\n    // Checks f\r\n    // <tyr-link type=\"verifies\" target=\"{B}\"/>\r\n    // </tyr-item>\r\n    //\r\n    // <tyr-item id=\"{C}\" type=\"test\">\r\n    // Title\r\n    //\r\n    // Text.\r\n    // </tyr-item>\r\n}}\r\n"
             )
+        );
+    }
+
+    /// <tyr-item id="5e7c1a40-9d23-4b8f-a6e1-3f0b8c2d7e91" type="unittest">
+    /// An item created at a line of a source file goes above that line's attributes or
+    /// decorators, in the file's comment style and indented as the code, and names the
+    /// code below it; one whose comment ends right above joins that comment.
+    /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn at_a_line_of_code() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let new = |id| NewItem {
+            attr_fields: vec![],
+            node_fields: vec![],
+            body: "Title.".into(),
+            ..item(id, "test", vec![])
+        };
+        let at = |p: &PathBuf, line, id| {
+            insert_item(
+                &m,
+                &Placement::AtLine {
+                    path: p.clone(),
+                    line,
+                },
+                &new(id),
+            )
+            .unwrap();
+            (
+                std::fs::read_to_string(p).unwrap(),
+                code_below(&m, p, id).unwrap(),
+            )
+        };
+        // Rust: above `#[test]`, in the style of the file's item, indented.
+        let rs = d.path().join("t.rs");
+        std::fs::write(
+            &rs,
+            format!(
+                "mod t {{\n    /// <tyr-item id=\"{A}\" type=\"test\">\n    /// Old.\n    /// </tyr-item>\n    fn old() {{}}\n\n    #[test]\n    fn shows() {{}}\n}}\n"
+            ),
+        )
+        .unwrap();
+        let (t, below) = at(&rs, 8, B);
+        assert_eq!(
+            t,
+            format!(
+                "mod t {{\n    /// <tyr-item id=\"{A}\" type=\"test\">\n    /// Old.\n    /// </tyr-item>\n    fn old() {{}}\n\n    /// <tyr-item id=\"{B}\" type=\"test\">\n    /// Title.\n    /// </tyr-item>\n    #[test]\n    fn shows() {{}}\n}}\n"
+            )
+        );
+        assert_eq!(below.as_deref(), Some("fn shows"));
+        // An item's comment right above: the new item joins it.
+        let (t, below) = at(&rs, 5, C);
+        assert!(
+            t.contains(&format!(
+                "    /// </tyr-item>\n    ///\n    /// <tyr-item id=\"{C}\" type=\"test\">\n    /// Title.\n    /// </tyr-item>\n    fn old() {{}}\n"
+            )),
+            "{t}"
+        );
+        assert_eq!(below.as_deref(), Some("fn old"));
+        // Python: above the decorator.
+        let py = d.path().join("t.py");
+        std::fs::write(
+            &py,
+            "import pytest\n\n\n@pytest.mark.slow\ndef test_x():\n    pass\n",
+        )
+        .unwrap();
+        let (t, below) = at(&py, 5, A);
+        assert_eq!(
+            t,
+            format!(
+                "import pytest\n\n\n# <tyr-item id=\"{A}\" type=\"test\">\n# Title.\n# </tyr-item>\n@pytest.mark.slow\ndef test_x():\n    pass\n"
+            )
+        );
+        assert_eq!(below.as_deref(), Some("def test_x"));
+        // C++ with `/** */`: a block comment of its own; right below another, it joins it.
+        let cpp = d.path().join("t.cpp");
+        std::fs::write(
+            &cpp,
+            format!("/** <tyr-item id=\"{A}\" type=\"test\">\n * First.\n * </tyr-item>\n */\nTEST(A, B) {{}}\n\nint helper(int a);\n"),
+        )
+        .unwrap();
+        let (t, below) = at(&cpp, 7, B);
+        assert!(
+            t.ends_with(&format!(
+                "\n/**\n * <tyr-item id=\"{B}\" type=\"test\">\n * Title.\n * </tyr-item>\n */\nint helper(int a);\n"
+            )),
+            "{t}"
+        );
+        assert_eq!(below.as_deref(), Some("int helper"));
+        let (t, below) = at(&cpp, 5, C);
+        assert!(
+            t.starts_with(&format!(
+                "/** <tyr-item id=\"{A}\" type=\"test\">\n * First.\n * </tyr-item>\n *\n * <tyr-item id=\"{C}\" type=\"test\">\n * Title.\n * </tyr-item>\n */\nTEST(A, B) {{}}\n"
+            )),
+            "{t}"
+        );
+        assert_eq!(below.as_deref(), Some("TEST"));
+    }
+
+    /// <tyr-item id="8a2f6d13-4c7e-4b90-9e35-d1c6a7b0f428" type="unittest">
+    /// An item is not created at a blank line, a line in a comment, a line past the end of
+    /// the file, or a line of a Markdown file; each refusal says what to give instead.
+    /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn at_a_line_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let rs = d.path().join("t.rs");
+        std::fs::write(&rs, "// A helper.\nfn a() {}\n\nfn b() {}\n").unwrap();
+        let md = d.path().join("r.md");
+        std::fs::write(&md, "# R\n\nText.\n").unwrap();
+        let refused = |p: &PathBuf, line| {
+            insert_item(
+                &m,
+                &Placement::AtLine {
+                    path: p.clone(),
+                    line,
+                },
+                &item(A, "test", vec![]),
+            )
+            .unwrap_err()
+            .message
+        };
+        assert!(refused(&rs, 3).contains("line 3 of t.rs is blank"));
+        assert!(refused(&rs, 1).contains("line 1 of t.rs is in a comment"));
+        assert!(refused(&rs, 5).contains("past the end of t.rs, which has 4 lines"));
+        assert!(refused(&md, 3).contains("in a Markdown file put it `before` or `after`"));
+        assert_eq!(
+            std::fs::read_to_string(&rs).unwrap(),
+            "// A helper.\nfn a() {}\n\nfn b() {}\n"
         );
     }
 

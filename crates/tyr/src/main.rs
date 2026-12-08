@@ -1813,6 +1813,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 fields: long_values(ws, a.field)?,
                 after: a.after,
                 before: a.before,
+                line: a.line,
                 link: a.link,
                 heading: a.heading,
                 doc_title: a.doc_title,

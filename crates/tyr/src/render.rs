@@ -467,8 +467,13 @@ impl Text for CreateResult {
                     .map(|k| format!("  {k}"))
                     .unwrap_or_default();
                 let findings = findings_text(s, &self.findings);
+                let above = self
+                    .code_below
+                    .as_deref()
+                    .map(|c| format!(", above `{c}`"))
+                    .unwrap_or_default();
                 format!(
-                    "{}{key}  {}{assigned}\n{findings}",
+                    "{}{key}  {}{above}{assigned}\n{findings}",
                     s.id(&self.id),
                     s.dim(&format!("{f}:{}", self.line.unwrap_or(1)))
                 )

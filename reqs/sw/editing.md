@@ -6,7 +6,7 @@
 
 ### Create from template
 
-`tyr create` shall render the item type's template (or a built-in one), wrap it with a new id, fields and links in the file's comment style, and append it to a file, insert it after another item or, in a Markdown file, before one, or print it. In a Markdown file, a `--text` whose first line is a heading (`#### Title`) shall give the title, as `set` takes it, and its level: the title shall keep it, a template that does not use `level` having its title heading set to it, one that does placing it (the built-in template, at `###` without one); with `--title` as well it shall be refused. A text holding a tyr tag outside code, which would end or start an item, shall be refused; one shown as code (between backticks) shall be written.
+`tyr create` shall render the item type's template (or a built-in one), wrap it with a new id, fields and links in the file's comment style, and append it to a file, insert it after another item (in a source file, in that item's comment, about the same code) or, in a Markdown file, before one, or at a line of a source file (SW-CREATE-7), or print it. In a Markdown file, a `--text` whose first line is a heading (`#### Title`) shall give the title, as `set` takes it, and its level: the title shall keep it, a template that does not use `level` having its title heading set to it, one that does placing it (the built-in template, at `###` without one); with `--title` as well it shall be refused. A text holding a tyr tag outside code, which would end or start an item, shall be refused; one shown as code (between backticks) shall be written.
 
 ```xml tyr
 <tyr-field name="key">SW-CREATE-1</tyr-field>
@@ -82,6 +82,20 @@
 ```xml tyr
 <tyr-field name="key">SW-CREATE-6</tyr-field>
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="96f67ea5-0300-4a08-94fb-11d39b8cf848" type="sw-req" status="implemented">
+```
+
+### Create an item at a line of a source file
+
+`tyr create TYPE FILE --line N` and `tyr_create {file, line}` shall put the new item directly above line N of a source file, and above the attribute and decorator lines directly over it (`#[test]`, `@decorator`, `[Fact]`), in a comment of its own in the file's style, indented as the code; when an item's comment ends directly above, the new item shall join that comment at its end. A blank line, a line in a comment, a line past the end of the file and a Markdown file shall be refused, saying what to give instead. With `items`, the first goes at the line and each later one after the one before it. The result shall name the code below the item's comment (`code_below`: its first line of code, cut before its arguments or body), which the text shows as "above `fn name`".
+
+```xml tyr
+<tyr-field name="key">SW-CREATE-7</tyr-field>
+<tyr-link type="refines" target="909cbe54-5fcc-400a-889b-a514d2688fec"/>
 </tyr-item>
 ```
 

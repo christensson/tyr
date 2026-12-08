@@ -459,6 +459,39 @@ fn create_many_in_one_call() {
     );
 }
 
+/// <tyr-item id="e2b8f05a-6c1d-4a37-9f42-7d3c0b5e8a16" type="integrationtest">
+/// `tyr_create {file, line}` puts an item above the code at that line of a source file and
+/// returns the code below it; with `items`, the later ones follow the first.
+/// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_at_a_line_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: test\n").unwrap();
+    std::fs::write(
+        d.path().join("t.py"),
+        "@pytest.mark.slow\ndef test_x():\n    pass\n",
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "test", "file": "t.py", "line": 2, "items": [
+            {"title": "One."}, {"title": "Two."}
+        ]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let made = r["structuredContent"]["created"].as_array().unwrap();
+    assert_eq!(made[0]["code_below"], "def test_x", "{r}");
+    assert_eq!(made[1]["code_below"], "def test_x", "{r}");
+    let text = std::fs::read_to_string(d.path().join("t.py")).unwrap();
+    let (one, two) = (text.find("# One.").unwrap(), text.find("# Two.").unwrap());
+    assert!(
+        one < two && text.ends_with("# </tyr-item>\n@pytest.mark.slow\ndef test_x():\n    pass\n"),
+        "{text}"
+    );
+}
+
 /// <tyr-item id="9a3e6c1d-2f4b-4c8e-a7d5-6b1f0e2c3d84" type="integrationtest">
 /// Over MCP, hints name tools, diagnostics name their item, `create` without a place is
 /// refused, a new item's strict findings are reported and its long opening tag is wrapped.

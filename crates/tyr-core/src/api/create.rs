@@ -36,6 +36,10 @@ pub struct CreateArgs {
     /// Insert before this item (Markdown only).
     #[serde(default)]
     pub before: Option<String>,
+    /// With `file`, a source file: insert above the code at this line (1-based) and its
+    /// attributes; joins an item comment ending right above.
+    #[serde(default)]
+    pub line: Option<usize>,
     /// Links from the new item: `linktype=item`, or `item` when one link type fits.
     #[serde(default)]
     pub link: Vec<String>,
@@ -74,6 +78,10 @@ pub struct CreateResult {
     /// The item's last line (its closing tag), once written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_line: Option<usize>,
+    /// In a source file, the code below the item's comment, which it is about
+    /// (`fn show_and_trace`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_below: Option<String>,
     /// The item text, when it was rendered without writing a file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -105,6 +113,20 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
     if args.after.is_some() && args.before.is_some() {
         bail!(InvalidInput, "give `after` or `before`, not both");
     }
+    if args.line.is_some() {
+        if args.after.is_some() || args.before.is_some() {
+            bail!(
+                InvalidInput,
+                "give `line` or `after`/`before`, not both: `line` places the item above code, `after` and `before` next to an item"
+            );
+        }
+        if args.file.is_none() {
+            bail!(
+                InvalidInput,
+                "`line` needs `file`: the source file whose line the item goes above"
+            );
+        }
+    }
     let anchor_ref = args.after.as_ref().or(args.before.as_ref());
     let placement = match (anchor_ref, &args.file) {
         (Some(r), file) => {
@@ -129,17 +151,20 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 Placement::After { path, id }
             })
         }
-        (None, Some(f)) => Some(Placement::Append(edit::project_path(
-            model,
-            ws.cwd(),
-            &ws.locate(f),
-        )?)),
+        (None, Some(f)) => {
+            let path = edit::project_path(model, ws.cwd(), &ws.locate(f))?;
+            Some(match args.line {
+                Some(line) => Placement::AtLine { path, line },
+                None => Placement::Append(path),
+            })
+        }
         (None, None) => None,
     };
     let (path, ft): (Option<PathBuf>, &FileType) = match &placement {
         Some(Placement::Append(p))
         | Some(Placement::After { path: p, .. })
-        | Some(Placement::Before { path: p, .. }) => {
+        | Some(Placement::Before { path: p, .. })
+        | Some(Placement::AtLine { path: p, .. }) => {
             let ft = model.file_type_for(p).ok_or_else(|| {
                 err!(
                     NotAllowed,
@@ -397,6 +422,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 file: None,
                 line: None,
                 end_line: None,
+                code_below: None,
                 text: Some(text),
                 assigned,
             })
@@ -441,6 +467,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                     },
                 )?;
             }
+            let code_below = edit::code_below(model, &p, &id)?;
             Ok(CreateResult {
                 id,
                 key,
@@ -448,6 +475,7 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 file: Some(model.rel_path(&p)),
                 line: Some(line),
                 end_line: None,
+                code_below,
                 text: None,
                 assigned,
             })
@@ -562,12 +590,13 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
     if !args.fields.is_empty() || !args.link.is_empty() || args.heading.is_some() {
         bail!(
             InvalidInput,
-            "with `items`, give fields, links and headings in each item; only `type`, `file`, `after` and `before` apply to all, and `doc_title` and `intro` to the first"
+            "with `items`, give fields, links and headings in each item; only `type`, `file`, `after`, `before` and `line` apply to all, and `doc_title` and `intro` to the first"
         );
     }
     let mut created: Vec<CreateResult> = Vec::new();
-    // After `after`, each item goes after the one before it.
+    // After `after`, and after the first at `line`, each item goes after the one before it.
     let mut after = args.after.clone();
+    let mut line = args.line;
     for (n, it) in args.items.iter().enumerate() {
         let mut one = it.clone();
         if n == 0 {
@@ -577,11 +606,13 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
         if one.item_type.is_empty() {
             one.item_type = args.item_type.clone();
         }
-        let placed = one.file.is_some() || one.after.is_some() || one.before.is_some();
+        let placed =
+            one.file.is_some() || one.after.is_some() || one.before.is_some() || one.line.is_some();
         if !placed {
             one.file = args.file.clone();
             one.after = after.clone();
             one.before = args.before.clone();
+            one.line = line;
             if one.after.is_some() || one.before.is_some() {
                 one.file = None;
             }
@@ -608,8 +639,9 @@ pub fn run_many(ws: &mut Workspace, args: &CreateArgs) -> Result<CreateManyResul
         })?;
         if r.file.is_some() {
             settle(ws, &mut r)?;
-            if !placed && args.after.is_some() {
+            if !placed && (args.after.is_some() || args.line.is_some()) {
                 after = Some(r.id.clone());
+                line = None;
             }
         }
         created.push(r);
