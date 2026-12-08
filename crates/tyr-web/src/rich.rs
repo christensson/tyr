@@ -794,9 +794,15 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
         None => format!("{first}{s}"),
     };
     match e {
-        Edited::Paragraph(r) => wrap(write_inline(r), "", ""),
+        Edited::Paragraph(r) => match like.filter(|l| l.lines().count() > 1) {
+            Some(l) => kept_breaks(&write_inline(r), l, false, width),
+            None => wrap(write_inline(r), "", ""),
+        },
         Edited::Heading(n, r) => format!("{} {}", "#".repeat(*n as usize), write_inline(r)),
-        Edited::Quote(r) => wrap(write_inline(r), "> ", "> "),
+        Edited::Quote(r) => match like.filter(|l| l.lines().count() > 1) {
+            Some(l) => kept_breaks(&write_inline(r), l, true, width),
+            None => wrap(write_inline(r), "> ", "> "),
+        },
         Edited::List { ordered, items } => {
             let first = like.and_then(|l| list_marker(l.lines().next()?).map(|_| l));
             let bullet = first
@@ -854,7 +860,67 @@ fn wrap_width(src: &str) -> Option<usize> {
 /// Markdown text wrapped at `w` columns between words, never inside code, a link or a
 /// reference.
 fn wrapped(s: &str, w: usize, first: &str, rest: &str) -> String {
-    // Words: split at spaces outside `…`, […](…) and references.
+    let words = words(s);
+    lay(&words, &vec![false; words.len()], Some(w), first, rest)
+}
+
+/// An edited paragraph or quote written with the line breaks of the text it came from:
+/// a break before a word that kept its place stays (the words matched as their longest
+/// common sequence), and only a line grown past the width the text was wrapped at is
+/// wrapped. A text with lines of a sentence each keeps them so.
+fn kept_breaks(s: &str, like: &str, quote: bool, width: Option<usize>) -> String {
+    let (first, rest) = if quote { ("> ", "> ") } else { ("", "") };
+    let new = words(s);
+    let mut old: Vec<(String, bool)> = Vec::new();
+    for (n, l) in like.lines().enumerate() {
+        let l = if quote {
+            let t = l.trim_start().strip_prefix('>').unwrap_or(l);
+            t.strip_prefix(' ').unwrap_or(t)
+        } else {
+            l
+        };
+        for (k, w) in words(l.trim()).into_iter().enumerate() {
+            old.push((w, n > 0 && k == 0));
+        }
+    }
+    // Too long to compare word by word: wrapped as before.
+    if old.len() * new.len() > 250_000 {
+        return match width {
+            Some(w) => wrapped(s, w, first, rest),
+            None => format!("{first}{s}"),
+        };
+    }
+    // An escape tyr wrote at a line's start is no change of the word.
+    let key = |w: &str| w.trim_start_matches('\\').to_string();
+    let (n, m) = (old.len(), new.len());
+    let mut len = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            len[i][j] = if key(&old[i].0) == key(&new[j]) {
+                len[i + 1][j + 1] + 1
+            } else {
+                len[i + 1][j].max(len[i][j + 1])
+            };
+        }
+    }
+    let mut breaks = vec![false; m];
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if key(&old[i].0) == key(&new[j]) {
+            breaks[j] = old[i].1;
+            i += 1;
+            j += 1;
+        } else if len[i + 1][j] >= len[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    lay(&new, &breaks, width, first, rest)
+}
+
+/// Markdown text as words: split at spaces outside `…`, […](…) and references.
+fn words(s: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     let mut cur = String::new();
     let (mut code, mut link, mut tag) = (false, 0i32, false);
@@ -889,11 +955,19 @@ fn wrapped(s: &str, w: usize, first: &str, rest: &str) -> String {
     if !cur.is_empty() {
         words.push(cur);
     }
+    words
+}
+
+/// Words laid out in lines: a new line where `breaks` says and before a word that would
+/// pass the width.
+fn lay(words: &[String], breaks: &[bool], w: Option<usize>, first: &str, rest: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut line = first.to_string();
     let mut empty = true;
-    for word in words {
-        if !empty && line.chars().count() + 1 + word.chars().count() > w {
+    for (j, word) in words.iter().enumerate() {
+        let word = word.clone();
+        let past = w.is_some_and(|w| line.chars().count() + 1 + word.chars().count() > w);
+        if !empty && (breaks[j] || past) {
             lines.push(std::mem::replace(&mut line, rest.to_string()));
             empty = true;
         }
@@ -1227,6 +1301,43 @@ mod tests {
             let (bs, _) = blocks(s);
             assert!(bs.iter().all(|b| !editable(b)), "{s}");
         }
+    }
+
+    /// <tyr-item id="bc0a5b79-3f33-4b88-a728-e506a90c7b1b" type="unittest">
+    /// An edited paragraph or quote keeps the line breaks of its text where the words
+    /// around them stayed: a sentence a line stays so, and only a line grown past the
+    /// width the text was wrapped at is wrapped, the lines after it as they were.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn edits_keep_line_breaks() {
+        let src = "One sentence here.\nAnother one there.\nA third.";
+        let e = Edited::Paragraph(vec![t("One sentence here. Another two there. A third.")]);
+        assert_eq!(
+            write_block(&e, Some(src)),
+            "One sentence here.\nAnother two there.\nA third."
+        );
+        let q = Edited::Quote(vec![t("Quoted text, line one. And line two.")]);
+        assert_eq!(
+            write_block(&q, Some("> Quoted text,\n> line two.")),
+            "> Quoted text,\n> line one. And line two."
+        );
+        let long = format!(
+            "{}\n{}\nlast line",
+            "w ".repeat(35).trim(),
+            "x ".repeat(35).trim()
+        );
+        let grown = format!(
+            "{} {} last line",
+            "w ".repeat(35).trim(),
+            "x ".repeat(45).trim()
+        );
+        let out = write_block(&Edited::Paragraph(vec![t(&grown)]), Some(&long));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "w ".repeat(35).trim());
+        assert!(lines.iter().all(|l| l.chars().count() <= 69), "{out}");
+        assert_eq!(*lines.last().unwrap(), "last line", "{out}");
+        assert_eq!(lines.len(), 4, "{out}");
     }
 
     /// <tyr-item id="24cdf4dd-7533-44a4-8896-b9fa61adc41b" type="unittest">

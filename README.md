@@ -1268,8 +1268,8 @@ to an item (written with its text when you save). Ctrl+B and Ctrl+I mark bold an
 italic. In a list, Tab nests an item and Shift+Tab moves it out; Enter on an empty item or
 Backspace at an item's start moves it out too, and at the top level ends the list with a
 paragraph. What it cannot show as written (tables, code blocks, HTML, footnotes) stays
-as it is, as a block whose Markdown you edit with **Edit source**, and a block you leave
-alone keeps its bytes. When an agent changed the item while you edited, **Compare** shows
+as it is, as a block whose Markdown you edit with **Edit source**, a block you leave
+alone keeps its bytes, and a paragraph you edit keeps its line breaks. When an agent changed the item while you edited, **Compare** shows
 word by word what it changed and what you changed from the text you both started from.
 
 An assistant can point you at what it did with `tyr_point` (or `tyr point` on the command
