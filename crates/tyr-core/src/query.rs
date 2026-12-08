@@ -131,6 +131,22 @@ pub fn search_words(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_lowercase).collect()
 }
 
+/// Whether a search returns to an earlier one, for the search views to choose again the
+/// items that one had chosen: the same text, or (words) each
+/// word now part of a word then, as when words typed after it are deleted again. A query
+/// returns only as the same text.
+pub fn returns_to(now: &str, then: &str, query: bool) -> bool {
+    let (now, then) = (search_words(now), search_words(then));
+    if now.is_empty() {
+        return false;
+    }
+    if query {
+        return now == then;
+    }
+    now.iter()
+        .all(|w| then.iter().any(|t| t.contains(w.as_str())))
+}
+
 /// Whether every one of `words` (from [`search_words`]) occurs in the title or the key, in
 /// any case: what `list`'s `search` and the search views match.
 pub fn words_match(words: &[String], key: Option<&str>, title: &str) -> bool {

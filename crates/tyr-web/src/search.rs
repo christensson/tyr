@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
-use tyr_core::query::{QueryMode, classify, search_words, words_match};
+use tyr_core::query::{QueryMode, classify, returns_to, search_words, words_match};
 use tyr_core::query_builder::{self as qb, Builder, Catalog, Condition, Op, Shape, Takes};
 use wasm_bindgen::JsCast;
 
@@ -118,6 +118,13 @@ pub struct SearchState {
     pruning: StoredValue<u64>,
     /// Bumped when items were read, so that one changed meanwhile is read again.
     read_again: RwSignal<u64>,
+    /// Chosen items a narrower search let go, with the search they were last kept by:
+    /// chosen again when the box returns to it ([`returns_to`]).
+    let_go: StoredValue<HashMap<String, String>>,
+    /// The search the chosen items were last kept by.
+    kept_at: StoredValue<String>,
+    /// The project the choice belongs to.
+    project: StoredValue<String>,
 }
 
 impl SearchState {
@@ -134,6 +141,9 @@ impl SearchState {
             laid: RwSignal::new(HashMap::new()),
             pruning: StoredValue::new(0),
             read_again: RwSignal::new(0),
+            let_go: StoredValue::new(HashMap::new()),
+            kept_at: StoredValue::new(String::new()),
+            project: StoredValue::new(String::new()),
             show_all: RwSignal::new(false),
             builder: RwSignal::new(false),
             help: RwSignal::new(false),
@@ -173,6 +183,46 @@ pub fn id_query(ids: &[String]) -> String {
 /// The selection after a click on row `i` of `ids`: alone; with Ctrl (or Cmd) added or
 /// taken away; with Shift the rows from the anchor to it. Gives the selection and the
 /// anchor.
+/// The items let go to choose again for a search: those it returns to whose items it
+/// matches.
+pub fn restored(
+    let_go: &HashMap<String, String>,
+    now: &str,
+    query: bool,
+    matching: &HashSet<String>,
+) -> Vec<String> {
+    let mut v: Vec<String> = let_go
+        .iter()
+        .filter(|(id, then)| matching.contains(*id) && returns_to(now, then, query))
+        .map(|(id, _)| id.clone())
+        .collect();
+    v.sort();
+    v
+}
+
+/// Choose again the items let go that this search returns to.
+fn restore(matching: &HashSet<String>, query: bool) {
+    let st = state();
+    let now = st.text.get_untracked();
+    let back = st.let_go.with_value(|l| restored(l, &now, query, matching));
+    if back.is_empty() {
+        return;
+    }
+    st.let_go.update_value(|l| {
+        for id in &back {
+            l.remove(id);
+        }
+    });
+    st.selected.update(|sel| sel.extend(back));
+}
+
+/// No item chosen, and none let go to come back.
+pub fn clear_choice() {
+    let st = state();
+    st.selected.set(HashSet::new());
+    st.let_go.update_value(HashMap::clear);
+}
+
 pub fn click(
     selected: &HashSet<String>,
     ids: &[String],
@@ -285,6 +335,11 @@ pub fn run() {
     let text = st.text.get_untracked();
     let mode = mode_of(&text, st.forced.get_untracked());
     st.ran_at.set_value(s.index.with_untracked(|i| i.revision));
+    // Another project: nothing chosen there yet.
+    if st.project.with_value(|p| *p != s.project()) {
+        st.project.set_value(s.project());
+        clear_choice();
+    }
     st.seq.update_value(|n| *n += 1);
     let seq = st.seq.get_value();
     // The address keeps what was searched, so that reloading or going back finds it.
@@ -307,6 +362,7 @@ pub fn run() {
             let ids = s.index.with_untracked(|i| word_matches(&i.rows, &text));
             api::perf::since("search words matched", t0);
             let set: HashSet<String> = ids.iter().cloned().collect();
+            restore(&set, false);
             let text_now = text.clone();
             st.results.set(Results {
                 mode: Some(QueryMode::Text),
@@ -371,8 +427,11 @@ pub fn run() {
                         });
                         api::perf::painted("search query drawn", t0);
                         if complete {
-                            prune(&ids.into_iter().collect());
+                            let set: HashSet<String> = ids.into_iter().collect();
+                            restore(&set, true);
+                            prune(&set);
                         } else {
+                            restore_by_query(&project, &text, seq).await;
                             prune_by_query(&project, &text, seq).await;
                         }
                     }
@@ -390,6 +449,27 @@ fn ids_of(v: &Value) -> Vec<String> {
     (v["rows"].as_array().into_iter().flatten())
         .filter_map(|r| r[0].as_str().map(str::to_string))
         .collect()
+}
+
+/// Choose again the items let go that a query not read whole returns to and still
+/// finds: asked of the server.
+async fn restore_by_query(project: &str, query: &str, seq: u64) {
+    let st = state();
+    let candidates: Vec<String> = st.let_go.with_value(|l| {
+        l.iter()
+            .filter(|(_, then)| returns_to(query, then, true))
+            .map(|(id, _)| id.clone())
+            .collect()
+    });
+    if candidates.is_empty() {
+        return;
+    }
+    let q = format!("({query}) && {}", id_query(&candidates));
+    if let Ok(v) = api::read(project, "list", json!({"query": q, "select": ["id"]})).await
+        && st.seq.get_value() == seq
+    {
+        restore(&ids_of(&v).into_iter().collect(), true);
+    }
 }
 
 /// Keep only the chosen items that still match a query not read whole: asked of the
@@ -417,8 +497,16 @@ fn prune(matching: &HashSet<String>) {
     let before: HashSet<String> = st.selected.get_untracked();
     let after: HashSet<String> = before.intersection(matching).cloned().collect();
     if after.len() != before.len() {
+        // Remembered with the search they were kept by, to come back with it.
+        let then = st.kept_at.get_value();
+        st.let_go.update_value(|l| {
+            for id in before.difference(&after) {
+                l.insert(id.clone(), then.clone());
+            }
+        });
         st.selected.set(after.clone());
     }
+    st.kept_at.set_value(st.text.get_untracked());
     let focus = s
         .route
         .with_untracked(|r| r.item.clone())
@@ -514,6 +602,12 @@ fn choose(i: usize, toggle: bool, range: bool) {
         .selected
         .with_untracked(|sel| click(sel, &ids, i, st.anchor.get_untracked(), toggle, range));
     let chosen = sel.contains(&id);
+    // One row alone (a click, ↑ ↓) is a new choice: what was let go stays let go.
+    if !toggle && !range {
+        st.let_go.update_value(HashMap::clear);
+    }
+    st.kept_at
+        .set_value(st.results.with_untracked(|r| r.query.clone()));
     st.selected.set(sel);
     st.anchor.set(anchor);
     st.cursor.set(Some(i));
@@ -571,10 +665,19 @@ pub fn key(e: &web_sys::KeyboardEvent) -> bool {
                 && st.selected.with_untracked(|sel| sel.len())
                     >= st.results.with_untracked(|r| r.total)
             {
-                st.selected.set(HashSet::new());
+                clear_choice();
             } else {
                 select_all();
             }
+            true
+        }
+        "Escape" => {
+            // In the matches, Esc lets every chosen item go.
+            if !on_grid() || st.selected.with_untracked(HashSet::is_empty) {
+                return false;
+            }
+            e.prevent_default();
+            clear_choice();
             true
         }
         " " | "m" => {
@@ -883,8 +986,12 @@ fn search_bar() -> AnyView {
                             let n = r.total;
                             let chosen = st.selected.with(HashSet::len);
                             let what = if n == 1 { "1 item".to_string() } else { format!("{n} items") };
+                            let clear = (chosen > 0).then(|| view! {
+                                <button class="sm ghost clear-choice" on:click=|_| clear_choice()
+                                    title="Clear the selection (Esc in the matches)">{icon(Icon::ListX)}"Clear selection"</button>
+                            });
                             let chosen = (chosen > 0).then(|| format!(" · {chosen} chosen"));
-                            view! { <span class="muted">{what}{chosen}{r.loading.then_some(" · reading…")}</span> }.into_any()
+                            view! { <span class="muted">{what}{chosen}{r.loading.then_some(" · reading…")}</span>{clear} }.into_any()
                         }
                     }
                 }}
@@ -962,7 +1069,7 @@ fn grid() -> AnyView {
                         prop:checked=move || all_state().0 prop:indeterminate=move || all_state().1
                         on:click=move |ev| {
                             ev.stop_propagation();
-                            if all_state().0 { st.selected.set(HashSet::new()) } else { select_all() }
+                            if all_state().0 { clear_choice() } else { select_all() }
                         }/>
                 </span>
                 <span>"Key"</span>
@@ -990,10 +1097,10 @@ fn grid() -> AnyView {
             {move || {
                 let (none, empty) = shape.get();
                 if none {
-                    return empty_state(Icon::SearchView, "Search for items", "Type words from titles or keys, or a query such as type == \"…\" and press Enter. b builds a query.").into_any();
+                    return empty_state(Icon::Search, "Search for items", "Type words from titles or keys, or a query such as type == \"…\" and press Enter. b builds a query.").into_any();
                 }
                 if empty {
-                    return empty_state(Icon::SearchView, "No items match", "Try fewer words, or another query.").into_any();
+                    return empty_state(Icon::Search, "No items match", "Try fewer words, or another query.").into_any();
                 }
                 view! {
                     <div class="sgrid-rows" role="listbox" aria-multiselectable="true"
@@ -1301,7 +1408,7 @@ fn reading() -> AnyView {
             {move || {
                 let ids = read.get();
                 if ids.is_empty() {
-                    return empty_state(Icon::SearchView, "Nothing chosen", "Choose rows above to read them here: a click one alone, Ctrl or Space adds, Shift a range.").into_any();
+                    return empty_state(Icon::Search, "Nothing chosen", "Choose rows above to read them here: a click one alone, Ctrl or Space adds, Shift a range.").into_any();
                 }
                 let n = ids.len();
                 let shown: Vec<String> = ids.into_iter().take(if st.show_all.get() { usize::MAX } else { READ_MAX }).collect();
@@ -1617,6 +1724,33 @@ mod tests {
         d.title = Some("Brake old".into());
         d.obsolete = true;
         vec![a, b, c, d]
+    }
+
+    /// <tyr-item id="32a7fd7d-9229-45ed-8a57-a856a38d8d0f" type="unittest">
+    /// Items a narrower search let go come back when the box returns to the search that
+    /// had them: the same text, or words each part of its words (deleted back, or still
+    /// being typed); a query only as the same text; never an item the search does not find.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn let_go_items_come_back() {
+        assert!(returns_to("brake light", "brake light", false));
+        assert!(returns_to("Brake", "brake light", false));
+        assert!(returns_to("brake lig", "brake light", false));
+        assert!(!returns_to("brake output", "brake light", false));
+        assert!(!returns_to("", "brake light", false));
+        assert!(returns_to("type == \"a\"", "type  ==  \"a\"", true));
+        assert!(!returns_to("type", "type == \"a\"", true));
+        let let_go: HashMap<String, String> = [
+            ("a".to_string(), "brake light".to_string()),
+            ("b".to_string(), "brake light".to_string()),
+            ("c".to_string(), "pedal".to_string()),
+        ]
+        .into_iter()
+        .collect();
+        let matching: HashSet<String> = ["a", "c"].into_iter().map(String::from).collect();
+        assert_eq!(restored(&let_go, "brake", false, &matching), ["a"]);
+        assert!(restored(&let_go, "sensor", false, &matching).is_empty());
     }
 
     /// <tyr-item id="3c1e7a9b-58d2-4f60-9b14-6e2a0c8d5f31" type="unittest">

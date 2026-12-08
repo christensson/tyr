@@ -120,7 +120,7 @@ pub fn persp_icon(p: Persp) -> Icon {
     match p {
         Persp::Browse => Icon::Browse,
         Persp::Document => Icon::Document,
-        Persp::Search => Icon::SearchView,
+        Persp::Search => Icon::Search,
         Persp::Check => Icon::Check,
         Persp::Review => Icon::Review,
         Persp::Impact => Icon::Impact,
@@ -282,6 +282,19 @@ fn keys() {
             return;
         }
         if k == "Escape" {
+            let open = s.find.open.get_untracked()
+                || s.palette.get_untracked()
+                || s.help.get_untracked()
+                || s.feed.get_untracked()
+                || s.panes.drawer.get_untracked().is_some()
+                || s.search.builder.get_untracked()
+                || s.search.help.get_untracked()
+                || s.search.columns_menu.get_untracked();
+            // Nothing over the view to close: in Search, Esc lets the chosen items go.
+            if !open && !typing && s.route.with_untracked(|r| r.persp == Persp::Search) {
+                crate::search::key(&e);
+                return;
+            }
             if s.find.open.get_untracked() {
                 crate::find::close();
             }
@@ -510,8 +523,8 @@ fn TopBar() -> impl IntoView {
             </span>
             <nav class="tabs" aria-label="Perspectives">{tabs}</nav>
             <div class="spacer"></div>
-            <button class="search" on:click=move |_| s.palette.set(true) title="Search items and commands (Ctrl+K or /)" aria-label="Search">
-                {icon(Icon::Search)}<span class="search-label">"Search…"</span><kbd>"Ctrl K"</kbd>
+            <button class="search" on:click=move |_| s.palette.set(true) title="Go to an item, a document or a command (Ctrl+K or /)" aria-label="Go to">
+                {icon(Icon::GoTo)}<span class="search-label">"Go to…"</span><kbd>"Ctrl K"</kbd>
             </button>
             <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
                 title=move || {
@@ -989,7 +1002,7 @@ fn Inspector() -> impl IntoView {
             {crate::panes::close_button(Pane::Inspector)}
             {move || match shown.get() {
                 None => view! { <p class="muted pad">"Loading…"</p> }.into_any(),
-                Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to search.").into_any(),
+                Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
                 Some(Some(Err(e))) => view! { <div class="pad"><p class="error-text">{e.message}</p></div> }.into_any(),
                 Some(Some(Ok(v))) => inspector_body(v),
             }}
@@ -1445,8 +1458,8 @@ fn Palette() -> impl IntoView {
     view! {
         <Show when=move || s.palette.get()>
             <div class="overlay" on:click=move |_| s.palette.set(false)>
-                <div class="palette" role="dialog" aria-modal="true" aria-label="Search" on:click=|ev| ev.stop_propagation()>
-                    <input node_ref=input type="text" placeholder="Search items, documents or commands…" aria-label="Search"
+                <div class="palette" role="dialog" aria-modal="true" aria-label="Go to" on:click=|ev| ev.stop_propagation()>
+                    <input node_ref=input type="text" placeholder="Go to an item, a document or a command…" aria-label="Go to"
                         role="combobox" aria-expanded="true" aria-controls="palette-results" aria-autocomplete="list"
                         aria-activedescendant=move || (!results.with(Vec::is_empty)).then(|| format!("palette-{}", sel.get()))
                         prop:value=move || q.get()
@@ -1486,7 +1499,7 @@ fn Palette() -> impl IntoView {
 
 /// The app's keys, as the help lists them.
 pub const KEYS: &[(&str, &str)] = &[
-    ("Ctrl+K, /", "search items, documents and commands"),
+    ("Ctrl+K, /", "go to an item, a document or a command"),
     (
         "Ctrl+F",
         "find in the item or document shown: Enter next, Shift+Enter previous, Esc closes",
@@ -1504,8 +1517,8 @@ pub const KEYS: &[(&str, &str)] = &[
         "filter the tree (text, or a query as in tyr list); in Search, the search box",
     ),
     (
-        "Search: ↑ ↓, Space or m, Ctrl+A or *, b",
-        "the next row alone (Shift: more rows), add or take away a row, every match, build a query",
+        "Search: ↑ ↓, Space or m, Ctrl+A or *, Esc, b",
+        "the next row alone (Shift: more rows), add or take away a row, every match, let every chosen row go, build a query",
     ),
     ("s", "a diff inline or side by side (Log, Impact, Review)"),
     (

@@ -84,6 +84,11 @@ pub struct SearchView {
     pub dragging: bool,
     /// The area of the items read, as last drawn: (width, height).
     pub read_size: Cell<(u16, u16)>,
+    /// Chosen items a narrower search let go, by id, with the search that last kept them:
+    /// chosen again when the box returns to it (`query::returns_to`).
+    pub let_go: HashMap<String, String>,
+    /// The search the chosen items were last kept by.
+    pub kept_at: String,
 }
 
 impl Default for SearchView {
@@ -110,6 +115,8 @@ impl Default for SearchView {
             show_all: false,
             dragging: false,
             read_size: Cell::new((80, 20)),
+            let_go: HashMap::new(),
+            kept_at: String::new(),
         }
     }
 }
@@ -153,7 +160,12 @@ impl SearchView {
                 self.anchor = None;
                 if prune {
                     self.committed = None;
-                    self.chosen.clear();
+                    // Let go, to come back when the words do.
+                    for r in self.chosen.drain() {
+                        if let Some(it) = ws.project().items.get(r.item) {
+                            self.let_go.insert(it.id.clone(), self.kept_at.clone());
+                        }
+                    }
                 }
                 return;
             }
@@ -242,16 +254,46 @@ impl SearchView {
         self.error = None;
         self.ran = Some((mode, text.to_string()));
         self.cursor = self.cursor.min(self.matches.len().saturating_sub(1));
+        // Items let go come back with the search that had them.
+        let query = mode == QueryMode::Cel;
+        let back: Vec<String> = (self.let_go.iter())
+            .filter(|(_, then)| tyr_core::query::returns_to(text, then, query))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in back {
+            if let Some(&i) = at.get(id.as_str())
+                && self.matches.contains(&ItemRef::local(i))
+            {
+                self.let_go.remove(&id);
+                self.chosen.insert(ItemRef::local(i));
+            }
+        }
         if prune {
             self.committed = self.ran.clone();
-            self.prune();
+            self.prune(ws);
         }
     }
 
-    /// Keep chosen only the items that match.
-    pub fn prune(&mut self) {
+    /// Keep chosen only the items that match; those let go are remembered with the search
+    /// that last kept them.
+    pub fn prune(&mut self, ws: &Workspace) {
         let m: HashSet<ItemRef> = self.matches.iter().copied().collect();
+        let p = ws.project();
+        for r in self.chosen.iter().filter(|r| !m.contains(r)) {
+            if let Some(it) = p.items.get(r.item) {
+                self.let_go.insert(it.id.clone(), self.kept_at.clone());
+            }
+        }
         self.chosen.retain(|r| m.contains(r));
+        if let Some((_, t)) = &self.ran {
+            self.kept_at = t.clone();
+        }
+    }
+
+    /// No item chosen, and none let go to come back.
+    pub fn clear_choice(&mut self) {
+        self.chosen.clear();
+        self.let_go.clear();
     }
 
     /// The chosen items in the order of the matches; those no longer matched (while typing)
@@ -296,9 +338,13 @@ impl SearchView {
             }
             self.anchor = Some(i);
         } else {
-            self.chosen.clear();
+            // One row alone is a new choice: what was let go stays let go.
+            self.clear_choice();
             self.chosen.insert(r);
             self.anchor = Some(i);
+        }
+        if let Some((_, t)) = &self.ran {
+            self.kept_at = t.clone();
         }
         self.cursor = i;
     }
@@ -306,7 +352,7 @@ impl SearchView {
     /// Choose every match, or none when every one is chosen.
     pub fn choose_all(&mut self) {
         if !self.matches.is_empty() && self.matches.iter().all(|r| self.chosen.contains(r)) {
-            self.chosen.clear();
+            self.clear_choice();
         } else {
             self.chosen.extend(self.matches.iter().copied());
         }
@@ -1230,6 +1276,11 @@ impl App {
                         self.search_follow();
                     }
                     KeyCode::Char('*') => s.choose_all(),
+                    // Esc lets the chosen items go first; again, it goes back.
+                    KeyCode::Esc if !s.chosen.is_empty() => {
+                        s.clear_choice();
+                        self.status = "selection cleared".into();
+                    }
                     KeyCode::Enter => {
                         let c = s.cursor;
                         s.choose(c, false, false);

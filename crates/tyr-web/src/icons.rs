@@ -69,7 +69,8 @@ pub enum Icon {
     Undo,
     UnfoldAll,
     FoldAll,
-    SearchView,
+    ListX,
+    GoTo,
     Build,
     Columns,
     Run,
@@ -138,7 +139,8 @@ impl Icon {
         Icon::Undo,
         Icon::UnfoldAll,
         Icon::FoldAll,
-        Icon::SearchView,
+        Icon::ListX,
+        Icon::GoTo,
         Icon::Build,
         Icon::Columns,
         Icon::Run,
@@ -269,10 +271,12 @@ impl Icon {
             }
             // list-filter
             Icon::Filter => r#"<path d="M2 5h20"/> <path d="M6 12h12"/> <path d="M9 19h6"/>"#,
-            // text-search
-            Icon::SearchView => {
-                r#"<path d="M21 5H3"/> <path d="M10 12H3"/> <path d="M10 19H3"/> <circle cx="17" cy="15" r="3"/> <path d="m21 19-1.9-1.9"/>"#
+            // list-x
+            Icon::ListX => {
+                r#"<path d="M16 5H3"/> <path d="M11 12H3"/> <path d="M16 19H3"/> <path d="m15.5 9.5 5 5"/> <path d="m20.5 9.5-5 5"/>"#
             }
+            // corner-down-right
+            Icon::GoTo => r#"<path d="m15 10 5 5-5 5"/> <path d="M4 4v7a4 4 0 0 0 4 4h12"/>"#,
             // sliders-horizontal
             Icon::Build => {
                 r#"<path d="M10 5H3"/> <path d="M12 19H3"/> <path d="M14 3v4"/> <path d="M16 17v4"/> <path d="M21 12h-9"/> <path d="M21 19h-5"/> <path d="M21 5h-7"/> <path d="M8 10v4"/> <path d="M8 12H3"/>"#

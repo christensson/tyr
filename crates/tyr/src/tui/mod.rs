@@ -5768,6 +5768,42 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="988d9cb6-50e9-4a07-afd0-d16594125067" type="unittest">
+    /// Items a narrower search let go come back chosen when its words are deleted again,
+    /// and Esc in the matches lets every chosen item go (again, it goes back).
+    /// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn search_brings_back_what_it_let_go() {
+        let (_d, mut app) = example();
+        press(&mut app, KeyCode::Char('3'));
+        typed(&mut app, "brake");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('*'));
+        let all = app.search.chosen.len();
+        assert!(all > 2, "{all}");
+        press(&mut app, KeyCode::Char('f'));
+        typed(&mut app, " light");
+        press(&mut app, KeyCode::Enter);
+        let narrow = app.search.chosen.len();
+        assert!(narrow < all, "{narrow} of {all}");
+        press(&mut app, KeyCode::Char('f'));
+        for _ in 0..6 {
+            press(&mut app, KeyCode::Backspace);
+        }
+        assert_eq!(app.search.text, "brake");
+        assert_eq!(
+            app.search.chosen.len(),
+            all,
+            "the words deleted bring them back"
+        );
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Esc);
+        assert!(app.search.chosen.is_empty());
+        assert_eq!(app.status, "selection cleared");
+        assert!(app.search.let_go.is_empty());
+    }
+
     /// <tyr-item id="62cbccd0-eb16-40ff-8abd-bf3ca6d6fcff" type="unittest">
     /// Search (3) hides the tree; words match as typed, a query runs on Enter; rows are
     /// chosen with m and read below by their document's layout; a new query keeps chosen
