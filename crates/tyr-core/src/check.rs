@@ -830,6 +830,9 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         out.extend(plain_keys(project));
     }
 
+    // Cycles of one link type: reported once each, on the item whose link closes it.
+    link_cycles(project, graph, &mut out);
+
     // External projects that could not be loaded, and rules naming types they lack.
     for x in &model.externals {
         let Some(k) = w.index_of(&x.id) else { continue };
@@ -1119,6 +1122,82 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     drop_after_nested(items, &mut out);
     sort_diagnostics(&mut out);
     out
+}
+
+/// Warn `link-cycle` for each cycle among the links of one type that names the types it
+/// links (`A refines B refines A`, or a link to the item itself): a depth-first walk per
+/// link type, without recursion,
+/// in time linear in the items and links; a link back to an item still on the walk's path
+/// closes a cycle, reported on that link with the path it closes.
+fn link_cycles(project: &Project, graph: &crate::graph::Graph, out: &mut Vec<Diagnostic>) {
+    let items = &project.items;
+    let mut types: Vec<&str> = items
+        .iter()
+        .flat_map(|it| it.links.iter().map(|l| l.link_type.as_str()))
+        .collect();
+    types.sort_unstable();
+    types.dedup();
+    // A link type that names no types (`relates`, any to any) is an association, often
+    // written both ways: not a trace, so no cycle to warn about.
+    let model = &project.model;
+    types.retain(|ty| {
+        model
+            .links
+            .iter()
+            .any(|r| r.name == *ty && !(r.from.is_empty() && r.to.is_empty()))
+    });
+    // 0: not reached, 1: on the path, 2: done.
+    let mut state = vec![0u8; items.len()];
+    for ty in types {
+        state.iter_mut().for_each(|s| *s = 0);
+        for start in 0..items.len() {
+            if state[start] != 0 {
+                continue;
+            }
+            // The path: each item with the index of its next edge to follow.
+            let mut path: Vec<(usize, usize)> = vec![(start, 0)];
+            state[start] = 1;
+            while let Some(&mut (i, ref mut next)) = path.last_mut() {
+                let Some(e) = graph.outgoing[i].get(*next) else {
+                    state[i] = 2;
+                    path.pop();
+                    continue;
+                };
+                *next += 1;
+                if items[i].links[e.link].link_type != ty {
+                    continue;
+                }
+                match state[e.other] {
+                    0 => {
+                        state[e.other] = 1;
+                        path.push((e.other, 0));
+                    }
+                    1 => {
+                        let from = path.iter().position(|(k, _)| *k == e.other).unwrap_or(0);
+                        let mut names: Vec<String> = path[from..]
+                            .iter()
+                            .map(|(k, _)| crate::refs::name(project, &items[*k]))
+                            .collect();
+                        names.push(crate::refs::name(project, &items[e.other]));
+                        let it = &items[i];
+                        let l = &it.links[e.link];
+                        out.push(diag(
+                            it,
+                            l.line,
+                            l.col,
+                            Severity::Warning,
+                            Code::LinkCycle,
+                            format!(
+                                "the '{ty}' links go round in a cycle: {}",
+                                names.join(" → ")
+                            ),
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
 }
 
 /// An item missing its `</tyr-item>` swallows the next item's tags: after the `nested-item`

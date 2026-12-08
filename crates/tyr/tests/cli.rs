@@ -4723,6 +4723,70 @@ fn own_template_left_is_a_placeholder() {
     assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
 }
 
+/// <tyr-item id="36f23b7c-e3e1-45c7-9078-6bf8af9564e8" type="integrationtest">
+/// Links of one type that go round in a cycle (three items, or an item linking to itself)
+/// are a `link-cycle` warning, once per cycle with its path, in the answer of the `link`
+/// that closes it and in `check`; links of a type that names no types (`relates`) written
+/// both ways are not.
+/// <tyr-link type="verifies" target="fc356e8c-6451-4f9b-abf1-71e43cf13722"></tyr-link>
+/// </tyr-item>
+#[test]
+fn link_cycles_are_warned() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        concat!(
+            "items:\n  - name: req\n    files: [markdown]\n    fields:\n",
+            "      - {name: key, type: string, unique: true}\n",
+            "links:\n  - {name: refines, from: req, to: req, direction: up}\n",
+            "  - {name: relates, direction: down}\n"
+        ),
+    )
+    .unwrap();
+    for k in ["R-1", "R-2", "R-3", "R-4"] {
+        let r = tyr(
+            p,
+            &[
+                "create",
+                "req",
+                "reqs.md",
+                "--title",
+                k,
+                "--text",
+                "Text.",
+                "-f",
+                &format!("key={k}"),
+            ],
+        );
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    for (a, b) in [("R-1", "R-2"), ("R-2", "R-3")] {
+        let r = tyr(p, &["link", a, "refines", b]);
+        assert!(!r.stdout.contains("link-cycle"), "{}", r.stdout);
+    }
+    let r = tyr(p, &["link", "R-3", "refines", "R-1"]);
+    assert!(
+        r.stdout.contains(
+            "warning[link-cycle]: the 'refines' links go round in a cycle: R-1 → R-2 → R-3 → R-1"
+        ),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["link", "R-4", "refines", "R-4"]);
+    assert!(r.stdout.contains("cycle: R-4 → R-4"), "{}", r.stdout);
+    assert_eq!(tyr(p, &["link", "R-1", "relates", "R-4"]).code, 0);
+    assert_eq!(tyr(p, &["link", "R-4", "relates", "R-1"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert_eq!(r.stdout.matches("link-cycle").count(), 2, "{}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("warning[link-cycle]: R-3: the 'refines' links"),
+        "{}",
+        r.stdout
+    );
+}
+
 /// <tyr-item id="4729abb0-f61e-4647-b44a-e3d7a6fb1042" type="integrationtest">
 /// `create` takes a heading that starts `--text` as the title and refuses it with
 /// `--title` too; the template's placeholders left in an item are a `placeholder` warning

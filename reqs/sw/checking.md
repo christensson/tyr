@@ -271,3 +271,17 @@ Each diagnostic of `tyr check` shall name the item it is in: by key, else by sho
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="fc356e8c-6451-4f9b-abf1-71e43cf13722" type="sw-req" status="implemented">
+```
+
+### Link cycles
+
+`tyr check` shall warn (`link-cycle`) about each cycle among the links of one type whose rules name the types they link (`A refines B`, `B refines A`, or a link from an item to itself), once per cycle, on the link that closes it, naming the path by key (`A → B → A`); the write that closes it (`link`, `create`) shall answer it in its findings. A link type whose rules name no types (any to any, such as `relates`) shall not be checked for cycles.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-20</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

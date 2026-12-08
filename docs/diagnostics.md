@@ -39,6 +39,7 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `heading-in-field` | A markdown field's value holds a heading (`# …`): rendered, it would read as a heading of the document, between the item's text and its tags. Use bold text instead. |
 | `derive-failed` | A derived field's template could not be computed for an item or document, such as a division by zero or a value that does not fit the field's type (ADR 0026). |
 | `duplicate-link` | The same link is written twice on an item. |
+| `link-cycle` | Links of one type go round in a cycle (`A refines B`, `B refines A`, or a link to the item itself): reported once per cycle, on the link that closes it, with the path. A trace never ends there, and coverage counts it as met. Not for a link type whose rules name no types (`relates`, any to any), often written both ways. |
 | `unknown-link-type` | A link's type is not defined in the model. |
 | `dangling-link` | A link points to an id that no item has. |
 | `link-not-allowed` | The model does not allow this link type between these item types. |
