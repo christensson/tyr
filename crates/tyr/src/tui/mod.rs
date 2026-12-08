@@ -4169,6 +4169,65 @@ mod tests {
         assert_eq!(app.split, Split::Vertical);
     }
 
+    /// <tyr-item id="a670d58a-2049-46b8-ae87-3ae4bc5f8af2" type="unittest">
+    /// With two `refines` rules (one for coverage), the TUI's new-child picker offers
+    /// "sw_req refines" once; a new child's key is numbered like the last item of its type
+    /// in the file chosen (SW-LIGHT-2 there, not SW-BRK-3 as most sw_req items are).
+    /// <tyr-link type="verifies" target="fd63be0d-3a64-4d5c-a51d-06bae7abbf89"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn new_child_choices_once_and_keyed_by_neighbours() {
+        let (d, mut app) = example();
+        let model = d.path().join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        let rule = "  - name: verifies\n";
+        assert!(text.contains(rule));
+        let twice = "  - name: refines\n    from: sw_req\n    to: sys_req\n    direction: up\n    require_incoming: true\n    review: true\n";
+        std::fs::write(&model, text.replacen(rule, &format!("{twice}{rule}"), 1)).unwrap();
+        let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        tyr_core::api::ops::find("create")
+            .unwrap()
+            .run(
+                &mut ws,
+                serde_json::json!({"type": "sw_req", "file": "requirements/software/light.md",
+                    "title": "Light dims", "link": ["refines=SYS-BRK-1"],
+                    "fields": {"key": "SW-LIGHT-1", "asil": "B"}}),
+            )
+            .unwrap();
+        app.reload().unwrap();
+        app.handle_key(key(KeyCode::Char('/')));
+        typed(&mut app, "SYS-BRK-2");
+        app.handle_key(key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Char('c')));
+        match &app.mode {
+            Mode::Wizard(w) => match &w.prompt {
+                super::app::Prompt::Pick(p) => {
+                    let labels: Vec<&str> = p.options.iter().map(|o| o.label.as_str()).collect();
+                    let refines = labels.iter().filter(|l| l.contains("refines")).count();
+                    assert_eq!(refines, 1, "{labels:?}");
+                }
+                _ => panic!("expected a picker"),
+            },
+            _ => panic!("expected wizard, status {}", app.status),
+        }
+        typed(&mut app, "sw_req refines");
+        app.handle_key(key(KeyCode::Enter)); // type + link
+        for _ in 0..60 {
+            app.handle_key(key(KeyCode::Backspace));
+        }
+        typed(&mut app, "requirements/software/light.md");
+        app.handle_key(key(KeyCode::Enter)); // file
+        typed(&mut app, "Light test");
+        app.handle_key(key(KeyCode::Enter)); // title
+        match &app.mode {
+            Mode::Wizard(w) => match &w.prompt {
+                super::app::Prompt::Input(i) => assert_eq!(i.value, "SW-LIGHT-2"),
+                _ => panic!("expected key input"),
+            },
+            _ => panic!("expected wizard, status {}", app.status),
+        }
+    }
+
     /// <tyr-item id="1cbd176b-73b1-450c-b23b-6aa012512a9f" type="unittest">
     /// Add a link and create a child item from the TUI; the key prompt suggests the next
     /// free key for a child and for a sibling.

@@ -34,7 +34,7 @@ The TUI shall show the item's data in a pane that can be split horizontally or v
 
 ### Create and link
 
-The TUI shall add links from the focused item and create child and sibling items from templates, asking for the values the model requires.
+The TUI shall add links from the focused item and create child and sibling items from templates, asking for the values the model requires. A new child's choices of type and link type shall be offered once each, though the model has several rules of one name; its file shall be that of the focused item's last child of its type, and its key numbered like the last item of its type in the file chosen, else like that child.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-3</tyr-field>

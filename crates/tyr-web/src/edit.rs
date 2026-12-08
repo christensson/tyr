@@ -318,13 +318,26 @@ pub fn link_types_in(m: &Value, from: &str) -> Vec<(String, Vec<String>)> {
                     let f = names(&l["from"]);
                     f.is_empty() || f.iter().any(|x| x == from)
                 })
-                .map(|l| {
-                    (
+                .fold(Vec::<(String, Vec<String>)>::new(), |mut out, l| {
+                    // Rules of one name are one link type, reaching the types of all.
+                    let (name, to) = (
                         l["name"].as_str().unwrap_or("").to_string(),
                         names(&l["to"]),
-                    )
+                    );
+                    match out.iter_mut().find(|(n, _)| *n == name) {
+                        Some((_, have)) if have.is_empty() => {}
+                        Some((_, have)) if to.is_empty() => have.clear(),
+                        Some((_, have)) => {
+                            for t in to {
+                                if !have.contains(&t) {
+                                    have.push(t);
+                                }
+                            }
+                        }
+                        None => out.push((name, to)),
+                    }
+                    out
                 })
-                .collect()
         })
         .unwrap_or_default()
 }
@@ -723,6 +736,61 @@ pub fn item_actions(v: &Value) -> AnyView {
     .into_any()
 }
 
+/// The choices of a new item downstream of an item of type `ty`: each type with a link
+/// type that reaches `ty` (not one written downwards), with the link type's name, once
+/// each, though the model has several rules of that name (one for coverage, say).
+pub fn downstream_choices(m: &Value, ty: &str) -> Vec<(String, String)> {
+    let mut choices: Vec<(String, String)> = Vec::new();
+    for l in m["links"].as_array().into_iter().flatten() {
+        let reaches = l["to"]
+            .as_array()
+            .is_some_and(|t| t.iter().any(|x| x == ty));
+        if !reaches || l["direction"] == "down" {
+            continue;
+        }
+        for f in l["from"].as_array().into_iter().flatten() {
+            if let (Some(f), Some(n)) = (f.as_str(), l["name"].as_str()) {
+                let c = (f.to_string(), n.to_string());
+                if !choices.contains(&c) {
+                    choices.push(c);
+                }
+            }
+        }
+    }
+    choices
+}
+
+/// Where a new item of type `t` downstream of `parent` (an id) goes, and a key it is
+/// numbered like: the file and key of the parent's last item of that type below it (its
+/// sibling), else the first file holding that type and an item of the type there.
+pub fn downstream_place(rows: &[Row], parent: &str, t: &str) -> (String, Option<String>) {
+    let sibling = rows.iter().rfind(|r| {
+        r.ty == t
+            && r.links
+                .iter()
+                .any(|l| l.project.is_none() && l.target == parent)
+    });
+    match sibling {
+        Some(r) => {
+            let like = r.key.clone().or_else(|| {
+                rows.iter()
+                    .filter(|x| x.ty == t && x.file == r.file)
+                    .find_map(|x| x.key.clone())
+            });
+            (r.file.clone(), like)
+        }
+        None => {
+            let first = rows.iter().find(|r| r.ty == t);
+            let file = first.map(|r| r.file.clone()).unwrap_or_default();
+            let like = rows
+                .iter()
+                .filter(|r| r.ty == t && r.file == file)
+                .find_map(|r| r.key.clone());
+            (file, like)
+        }
+    }
+}
+
 fn new_item_form(
     down: bool,
     id: &str,
@@ -735,21 +803,7 @@ fn new_item_form(
     // Downstream: the types with a link type that reaches this item's type.
     let mut choices: Vec<(String, String)> = Vec::new();
     if down {
-        s.model.with_untracked(|m| {
-            for l in m["links"].as_array().into_iter().flatten() {
-                let reaches = l["to"]
-                    .as_array()
-                    .is_some_and(|t| t.iter().any(|x| x == ty));
-                if !reaches || l["direction"] == "down" {
-                    continue;
-                }
-                for f in l["from"].as_array().into_iter().flatten() {
-                    if let (Some(f), Some(n)) = (f.as_str(), l["name"].as_str()) {
-                        choices.push((f.to_string(), n.to_string()));
-                    }
-                }
-            }
-        });
+        choices = s.model.with_untracked(|m| downstream_choices(m, ty));
         if choices.is_empty() {
             return view! { <p class="muted small">"No link type in the model reaches this item's type from another."</p> }.into_any();
         }
@@ -765,16 +819,13 @@ fn new_item_form(
         .index
         .with_untracked(|i| i.find(id).and_then(|r| r.key.clone()));
     let required = move |t: &str| s.model.with_untracked(|m| required_fields_in(m, t));
+    let parent = id.to_string();
     let prefill = move |t: String| {
         let like = if !down {
             own_key.clone()
         } else {
-            s.index.with_untracked(|i| {
-                i.rows
-                    .iter()
-                    .filter(|r| r.ty == t)
-                    .find_map(|r| r.key.clone())
-            })
+            s.index
+                .with_untracked(|i| downstream_place(&i.rows, &parent, &t).1)
         };
         let key_field = s.model.with_untracked(|m| {
             (m["items"].as_array().into_iter().flatten())
@@ -790,14 +841,10 @@ fn new_item_form(
         values.set(v);
     };
     prefill(choices[0].0.clone());
+    let parent = id.to_string();
     let file_for = move |t: &str| -> String {
-        s.index.with_untracked(|i| {
-            i.rows
-                .iter()
-                .find(|r| r.ty == t)
-                .map(|r| r.file.clone())
-                .unwrap_or_default()
-        })
+        s.index
+            .with_untracked(|i| downstream_place(&i.rows, &parent, t).0)
     };
     let target_file = RwSignal::new(if down {
         file_for(&choices[0].0)
@@ -1187,6 +1234,53 @@ pub fn mark_reviewed(item: &str, target: &str, ty: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="adc395e0-0cc3-4588-8093-35f5f9961f64" type="unittest">
+    /// With two rules of one link type name (one for coverage), "New downstream" offers
+    /// each type once and "Add link" the link type once, reaching the types of both; a new
+    /// item goes to the file of the parent's last item of its type, numbered like it, else
+    /// to the first file of the type, numbered like an item there.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn create_offers_each_choice_once_by_the_neighbours() {
+        let m = json!({"links": [
+            {"name": "refines", "from": ["sw"], "to": ["stk"]},
+            {"name": "refines", "from": ["sw"], "to": ["stk", "sys"]},
+            {"name": "verifies", "from": ["test"], "to": ["sw"], "direction": "down"}
+        ]});
+        assert_eq!(
+            downstream_choices(&m, "stk"),
+            [("sw".to_string(), "refines".to_string())]
+        );
+        assert_eq!(
+            link_types_in(&m, "sw"),
+            [(
+                "refines".to_string(),
+                vec!["stk".to_string(), "sys".to_string()]
+            )]
+        );
+        let sel: crate::state::Selected = serde_json::from_value(json!({
+            "columns": ["id", "key", "type", "title", "file", "line", "end_line", "obsolete", "hash", "link_ids"],
+            "rows": [
+                ["aaaa-1", "STK-1", "stk", "Top", "stk.md", 3, 5, false, "h", []],
+                ["aaaa-2", "STK-2", "stk", "Other", "stk.md", 9, 11, false, "h", []],
+                ["bbbb-1", "SW-ARCH-1", "sw", "A", "arch.md", 1, 2, false, "h", ["refines aaaa-2"]],
+                ["bbbb-2", "SW-EXP-1", "sw", "E", "export.md", 1, 2, false, "h", ["refines aaaa-1"]],
+                ["bbbb-3", "SW-EXP-2", "sw", "F", "export.md", 4, 5, false, "h", ["refines aaaa-1"]],
+            ],
+        }))
+        .unwrap();
+        let rows = sel.into_rows();
+        assert_eq!(
+            downstream_place(&rows, "aaaa-1", "sw"),
+            ("export.md".to_string(), Some("SW-EXP-2".to_string()))
+        );
+        assert_eq!(
+            downstream_place(&rows, "aaaa-9", "sw"),
+            ("arch.md".to_string(), Some("SW-ARCH-1".to_string()))
+        );
+    }
 
     /// <tyr-item id="c7a91e3d-4b25-4f86-9d10-2e8b5f6a7c04" type="unittest">
     /// "Add link" offers the link types the model allows from the item's type (a link

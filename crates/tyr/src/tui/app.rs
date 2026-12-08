@@ -5883,12 +5883,14 @@ impl App {
                         kind => Prompt::Input(Input {
                             title: format!("{} ({})", f.name, def.name),
                             hint: kind.describe(),
-                            // A unique key: the next free one after the sibling's prefix,
-                            // else after the prefix most items of the type use.
+                            // A unique key: the next free one after the sibling's prefix
+                            // (a new child: the last item of the type in the file chosen,
+                            // else the focused item's last child of the type), else after
+                            // the prefix most items of the type use.
                             value: if f.unique {
                                 let like = match w.kind {
                                     WizardKind::Sibling => self.origin(w),
-                                    _ => None,
+                                    _ => self.child_like(&def.name, &f.name, &a[1]),
                                 };
                                 create::suggest_key(self.ws.project(), &def.name, &f.name, like)
                                     .unwrap_or_default()
@@ -5922,12 +5924,19 @@ impl App {
                 .collect();
         };
         let ot = &self.ws.item(o).item_type;
+        // Each choice once, though the model has several rules of one name (one for
+        // coverage, say).
+        let mut push = |o: Opt| {
+            if !out.iter().any(|x: &Opt| x.value == o.value) {
+                out.push(o);
+            }
+        };
         for rule in &model.links {
             match rule.direction {
                 Direction::Up if rule.allows_to(ot) => {
                     for t in &model.items {
                         if rule.allows_from(&t.name) && !rule.from.is_empty() {
-                            out.push(Opt {
+                            push(Opt {
                                 label: format!("{}  —{}→  this", t.name, rule.name),
                                 search: format!("{} {}", t.name, rule.name),
                                 value: format!("{}\t{}\tup", t.name, rule.name),
@@ -5938,7 +5947,7 @@ impl App {
                 Direction::Down if rule.allows_from(ot) => {
                     for t in &model.items {
                         if rule.allows_to(&t.name) && !rule.to.is_empty() {
-                            out.push(Opt {
+                            push(Opt {
                                 label: format!("{}  ←{}—  this", t.name, rule.name),
                                 search: format!("{} {}", t.name, rule.name),
                                 value: format!("{}\t{}\tdown", t.name, rule.name),
@@ -5950,6 +5959,24 @@ impl App {
             }
         }
         out
+    }
+
+    /// The item a new child of type `ty` is numbered like (its `field`): the last item of
+    /// the type in `file` with that field, else the last child of the type with it.
+    fn child_like(&self, ty: &str, field: &str, file: &str) -> Option<usize> {
+        let p = self.ws.project();
+        let keyed = |i: usize| p.items[i].item_type == ty && p.items[i].fields.contains_key(field);
+        (0..p.items.len())
+            .filter(|&i| keyed(i) && p.items[i].file == file)
+            .max_by_key(|&i| p.items[i].line)
+            .or_else(|| {
+                self.down
+                    .iter()
+                    .rev()
+                    .filter(|e| e.item.is_local())
+                    .map(|e| e.item.item)
+                    .find(|&i| keyed(i))
+            })
     }
 
     /// File for a new child: next to the last existing child of that type, else the focused
