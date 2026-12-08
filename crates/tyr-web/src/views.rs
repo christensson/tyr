@@ -844,8 +844,14 @@ fn doc_body(
                                 </button>
                             }
                         });
+                        // Whether the index holds the item yet: the editor needs its row. A
+                        // Memo, so that the body is built again once when it comes (an Edit
+                        // clicked before then opens), not on every revision.
+                        let id9 = id.clone();
+                        let indexed = Memo::new(move |_| s.index.with(|i| i.find(&id9).is_some()));
                         let body = move || {
                             if this.get()
+                                && indexed.get()
                                 && let Some(r) = s.index.with_untracked(|i| i.find(&id4).cloned())
                             {
                                 return view! {
@@ -855,6 +861,7 @@ fn doc_body(
                                 }.into_any();
                             }
                             if let Some(field) = field_this.get()
+                                && indexed.get()
                                 && let Some(r) = s.index.with_untracked(|i| i.find(&id4).cloned())
                             {
                                 return view! {
