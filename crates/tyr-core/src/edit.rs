@@ -321,11 +321,12 @@ impl Doc {
         Ok(&self.parsed.raw[idx])
     }
 
-    /// The comments of a source file, markers included; none in Markdown.
-    fn comments(&self) -> Vec<Range<usize>> {
+    /// The comments of a source file, markers included, and its string literals; none in
+    /// Markdown.
+    fn comments(&self) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
         match self.format.comments() {
             Some(spec) => crate::formats::comment::comment_ranges(spec, &self.text),
-            None => Vec::new(),
+            None => (Vec::new(), Vec::new()),
         }
     }
 
@@ -1138,7 +1139,9 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
         out.insert_str(at, &format!("{body}{}", doc.nl));
     } else {
         let open = anchor.open.start;
-        let ls = doc.text[..open].rfind('\n').map_or(0, |p| p + 1);
+        let ls = doc.text[..open]
+            .rfind('\n')
+            .map_or(doc.text.starts_with('\u{feff}') as usize * 3, |p| p + 1);
         let raw = doc.prefix(ls, open);
         let indent: String = raw.chars().take_while(|c| c.is_whitespace()).collect();
         let p = raw.trim();
@@ -1181,9 +1184,14 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
                     || crate::scan::short_id(id).to_string(),
                     |i| crate::graph::key_in(model, i).unwrap_or_else(|| i.short_id().to_string()),
                 );
+            let what = if doc.styles.iter().any(|s| p.starts_with(s.name())) {
+                "text"
+            } else {
+                "code"
+            };
             bail!(
                 InvalidInput,
-                "item {name}'s tag follows code on its line, so nothing goes before it in its comment; put the new item `after` it, or above code at a `line`"
+                "item {name}'s tag follows {what} on its line, so nothing goes before it in its comment; put the new item `after` it, or above code at a `line`"
             );
         };
         out.insert_str(ls, &body);
@@ -1196,7 +1204,8 @@ fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result
 
 /// The start of every line of `text` (a final newline starts no line).
 fn line_starts(text: &str) -> Vec<usize> {
-    let mut v = vec![0];
+    // The first line starts after a byte-order mark, which stays first.
+    let mut v = vec![if text.starts_with('\u{feff}') { 3 } else { 0 }];
     v.extend(
         text.match_indices('\n')
             .map(|(p, _)| p + 1)
@@ -1258,7 +1267,7 @@ fn insert_at_line(
             starts.len()
         );
     }
-    let comments = doc.comments();
+    let (comments, strings) = doc.comments();
     let ls = starts[line - 1];
     if line_at(&doc.text, ls).trim().is_empty() {
         bail!(
@@ -1272,13 +1281,36 @@ fn insert_at_line(
             "line {line} of {rel} is in a comment: give the line of the code the item is about, or put the item `before` or `after` an item of that comment"
         );
     }
-    // Above the attributes and decorators directly over the line.
+    if comment_line(&doc.text, &strings, ls) || strings.iter().any(|r| r.start < ls && ls < r.end) {
+        bail!(
+            InvalidInput,
+            "line {line} of {rel} is inside a string: give the line of the code the item is about"
+        );
+    }
+    // Above the attributes and decorators directly over the line, those of several lines
+    // (`@pytest.mark.parametrize(` … `)`) too.
+    let code = |j: usize| {
+        let l = line_at(&doc.text, starts[j]);
+        !l.trim().is_empty() && !comment_line(&doc.text, &comments, starts[j])
+    };
     let mut k = line - 1;
-    while k > 0
-        && attribute_line(line_at(&doc.text, starts[k - 1]))
-        && !comment_line(&doc.text, &comments, starts[k - 1])
-    {
-        k -= 1;
+    while k > 0 && code(k - 1) {
+        let above = line_at(&doc.text, starts[k - 1]);
+        if attribute_line(above) {
+            k -= 1;
+        } else if above.trim_start().starts_with(')') {
+            // The end of an attribute's arguments: its first line, within a few lines.
+            match (k.saturating_sub(30)..k - 1)
+                .rev()
+                .take_while(|&j| code(j))
+                .find(|&j| attribute_line(line_at(&doc.text, starts[j])))
+            {
+                Some(j) => k = j,
+                None => break,
+            }
+        } else {
+            break;
+        }
     }
     let at = starts[k];
     // An item whose comment ends directly above: the new item joins it.
@@ -1288,7 +1320,12 @@ fn insert_at_line(
         .iter()
         .filter_map(|it| it.close.as_ref().map(|c| (it, c.end)))
         .filter(|(_, end)| *end <= at)
-        .max_by_key(|(_, end)| *end);
+        .max_by_key(|(_, end)| *end)
+        // Not one in a comment after code on its line.
+        .filter(|(it, _)| {
+            let ls = doc.text[..it.open.start].rfind('\n').map_or(0, |p| p + 1);
+            comment_line(&doc.text, &comments, ls)
+        });
     if let Some((it, end)) = above {
         let between = &doc.text[end..at];
         let mut rows = between.split('\n');
@@ -1387,7 +1424,8 @@ fn join_doc_comment(
         .max_by_key(|s| s.name().len())?
         .clone();
     let any_doc = doc.styles.iter().any(CommentStyle::is_doc);
-    if any_doc && !style.is_doc() {
+    // Not a comment about something else: inner docs (`//!`, `/*!`, the module's).
+    if (any_doc && !style.is_doc()) || style.name().ends_with('!') {
         return None;
     }
     // The whole comment: a run of line comments, or the block.
@@ -1398,6 +1436,13 @@ fn join_doc_comment(
         }
     }
     let begin = starts[top].min(r.start);
+    // Nor a shebang or an encoding line.
+    if (top..k).any(|j| {
+        let l = line_at(text, starts[j]).trim_start();
+        l.starts_with("#!") || (l.starts_with('#') && l.contains("coding"))
+    }) {
+        return None;
+    }
     if doc
         .parsed
         .raw
@@ -1443,6 +1488,30 @@ fn join_doc_comment(
     Some(out)
 }
 
+/// The code on line `t` as `code_below` names it: cut before its arguments, body, type or
+/// value (at `(`, `{`, `:` but not `::`, `=`, `;`); a macro call in capitals keeps its
+/// arguments (`TEST_F(Suite, Name)`).
+fn name_of_code(t: &str) -> &str {
+    let b = t.as_bytes();
+    let at = (0..b.len()).find(|&i| match b[i] {
+        b'(' | b'{' | b'=' | b';' => true,
+        b':' => b.get(i + 1) != Some(&b':') && (i == 0 || b[i - 1] != b':'),
+        _ => false,
+    });
+    let Some(p) = at else { return t };
+    let name = t[..p].trim_end();
+    let macro_call = b[p] == b'('
+        && !name.is_empty()
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_');
+    match (macro_call, t[p..].find(')')) {
+        (true, Some(q)) => &t[..p + q + 1],
+        _ if name.is_empty() => t,
+        _ => name,
+    }
+}
+
 /// The code a source file's item `id` is about: the first line of code below its comment
 /// (and the items' comments and the attributes that follow it), cut before its arguments
 /// or body (`fn show_and_trace`); `None` in Markdown, or when a blank line or the file's
@@ -1456,7 +1525,7 @@ pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>
     let Some(close) = &it.close else {
         return Ok(None);
     };
-    let comments = doc.comments();
+    let (comments, _) = doc.comments();
     let end = comments
         .iter()
         .find(|r| r.contains(&close.start))
@@ -1468,11 +1537,8 @@ pub fn code_below(model: &Model, path: &Path, id: &str) -> Result<Option<String>
             return Ok(None);
         }
         if !comment_line(&doc.text, &comments, ls) && !attribute_line(line) {
-            let t = line.trim();
-            let cut = t
-                .find(['(', '{', ':', '=', ';'])
-                .map_or(t, |p| t[..p].trim_end());
-            let cut = if cut.is_empty() { t } else { cut };
+            let t = line.trim().trim_start_matches('\u{feff}');
+            let cut = name_of_code(t);
             let mut name: String = cut.chars().take(60).collect();
             if cut.chars().count() > 60 {
                 name.push('…');
@@ -5398,6 +5464,8 @@ mod tests {
     }
 
     /// <tyr-item id="5e7c1a40-9d23-4b8f-a6e1-3f0b8c2d7e91" type="unittest">
+    /// An item created at a line of a source file goes above that code.
+    ///
     /// An item created at a line of a source file goes above that line's attributes or
     /// decorators, in the file's comment style and indented as the code, and names the
     /// code below it; one whose comment ends right above joins that comment.
@@ -5491,10 +5559,12 @@ mod tests {
             )),
             "{t}"
         );
-        assert_eq!(below.as_deref(), Some("TEST"));
+        assert_eq!(below.as_deref(), Some("TEST(A, B)"));
     }
 
     /// <tyr-item id="f3a9c2d5-1e84-4b76-8d0c-6b2e7a4f9d31" type="unittest">
+    /// An item created before another in a source file goes into its comment.
+    ///
     /// An item created before another in a source file goes into that one's comment, above
     /// its tag with its line prefix (`///`, ` * `) and a blank comment line between them; a
     /// tag on the comment's opening line gets a comment of its own before it, and a tag
@@ -5633,6 +5703,87 @@ mod tests {
             at("e.rs", "// Plain.\nfn t() {}\n", 2),
             format!("// Plain.\n// {tag}\n// New.\n// </tyr-item>\nfn t() {{}}\n")
         );
+    }
+
+    /// <tyr-item id="7c3d9e61-2b48-4a05-8f17-e6a0b4c2d953" type="unittest">
+    /// An item created at a line handles the edges of source files.
+    ///
+    /// A byte-order mark stays first, an attribute of several lines is climbed, an item in
+    /// a comment after code is not joined, nor a module's `//!` docs or a shebang, a line
+    /// inside a string is refused, and the code below is named whole where a cut would
+    /// mislead (`void Foo::bar`, `TEST_F(Suite, Name)`).
+    /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn at_a_line_edges() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let at = |name: &str, text: &str, line| {
+            let p = d.path().join(name);
+            std::fs::write(&p, text).unwrap();
+            let new = NewItem {
+                attr_fields: vec![],
+                node_fields: vec![],
+                body: "New.".into(),
+                ..item(A, "test", vec![])
+            };
+            let place = Placement::AtLine {
+                path: p.clone(),
+                line,
+            };
+            insert_item(&m, &place, &new).map(|_| {
+                (
+                    std::fs::read_to_string(&p).unwrap(),
+                    code_below(&m, &p, A).unwrap().unwrap_or_default(),
+                )
+            })
+        };
+        let tag = format!("<tyr-item id=\"{A}\" type=\"test\">");
+        let (t, below) = at("a.rs", "\u{feff}#[test]\nfn a() {}\n", 2).unwrap();
+        assert_eq!(
+            t,
+            format!("\u{feff}// {tag}\n// New.\n// </tyr-item>\n#[test]\nfn a() {{}}\n")
+        );
+        assert_eq!(below, "fn a");
+        let (t, _) = at(
+            "b.py",
+            "@pytest.mark.parametrize(\n    \"x\", [1, 2]\n)\ndef test_x(x):\n    pass\n",
+            4,
+        )
+        .unwrap();
+        assert!(
+            t.starts_with(&format!("# {tag}\n# New.\n# </tyr-item>\n@pytest")),
+            "{t}"
+        );
+        let after_code =
+            format!("int x = 1; // <tyr-item id=\"{B}\" type=\"test\">X.</tyr-item>\nint y = 2;\n");
+        let (t, _) = at("c.cpp", &after_code, 2).unwrap();
+        assert!(
+            t.ends_with(&format!(
+                "X.</tyr-item>\n// {tag}\n// New.\n// </tyr-item>\nint y = 2;\n"
+            )),
+            "{t}"
+        );
+        let (t, _) = at("d.rs", "//! The module.\nuse std::io;\n", 2).unwrap();
+        assert!(
+            t.starts_with(&format!("//! The module.\n// {tag}\n")),
+            "{t}"
+        );
+        let (t, _) = at("e.py", "#!/usr/bin/env python3\nimport os\n", 2).unwrap();
+        assert!(
+            t.starts_with(&format!("#!/usr/bin/env python3\n# {tag}\n")),
+            "{t}"
+        );
+        let e = at("f.rs", "const S: &str = \"a\nb\";\n", 2).unwrap_err();
+        assert!(
+            e.message.contains("line 2 of f.rs is inside a string"),
+            "{}",
+            e.message
+        );
+        let (_, below) = at("g.cpp", "void Foo::bar() {}\n", 1).unwrap();
+        assert_eq!(below, "void Foo::bar");
+        let (_, below) = at("h.cpp", "TEST_F(Suite, Name) {}\n", 1).unwrap();
+        assert_eq!(below, "TEST_F(Suite, Name)");
     }
 
     /// <tyr-item id="8a2f6d13-4c7e-4b90-9e35-d1c6a7b0f428" type="unittest">

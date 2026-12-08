@@ -300,10 +300,10 @@ pub(crate) async fn point(State(app): State<App>, body: axum::body::Bytes) -> Re
     let mut list = hub.points.list.lock().unwrap_or_else(|e| e.into_inner());
     // The request with the given id, or the same places from the same asker, not answered
     // yet: the request is replaced.
-    let same = match given
-        .as_deref()
-        .and_then(|id| list.iter().position(|k| k.is(id)))
-    {
+    let same = match given.as_deref().and_then(|id| {
+        list.iter()
+            .position(|k| k.is(id) && k.req.project == project)
+    }) {
         Some(k) => list.get_mut(k),
         None => list.iter_mut().find(|k| {
             k.req.answer.waiting()

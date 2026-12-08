@@ -1254,7 +1254,7 @@ Examples:
   tyr list -t sw_req -f status=draft requirements/software/brake.md";
 
 const CREATE_HELP: &str = "\
-Without FILE and --after, the item is printed instead of written, for pasting.
+Without FILE, --after or --before, the item is printed instead of written, for pasting.
 A test above its function: write the function, then
 tyr create unittest tests/cli.rs --line 120 -l verifies=SW-12 --title \"Show and trace agree\"
 puts the item above line 120 (and its #[test]); the answer names the code below it.
@@ -1584,7 +1584,7 @@ pub struct CreateCli {
     /// With FILE, a source file: insert above the code at line N, and above the attributes
     /// or decorators over it (`#[test]`, `@pytest.mark…`). An item's comment or a doc
     /// comment that ends right above takes it at its end (after the code's description, a
-    /// blank comment line between). Not on a blank line or in a comment.
+    /// blank comment line between). Not on a blank line, in a comment or in a string.
     #[arg(long, value_name = "N", requires = "file", conflicts_with_all = ["after", "before"])]
     pub line: Option<usize>,
     /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).

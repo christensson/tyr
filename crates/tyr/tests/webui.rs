@@ -90,6 +90,8 @@ fn port_of(line: &str) -> u16 {
 }
 
 /// <tyr-item id="e2c4a7b9-31d6-4f0a-8c55-9b7d2e6f1a04" type="integrationtest">
+/// `tyr webui` serves the project and is found again by a second `tyr webui`.
+///
 /// `tyr webui --no-open --port 0` serves the project and prints a one-time login address
 /// that sets the session cookie; its registration in the runtime directory is the
 /// user's only, and its token reaches the API; a second `tyr webui` for the project
@@ -445,6 +447,8 @@ fn web_model_edits_are_checked() {
 }
 
 /// <tyr-item id="a6f2c8d4-1b39-4e70-9c5a-3d8e7b2f1c07" type="integrationtest">
+/// `tyr point` asks the running web UI, says what became of a request and refuses bad ones.
+///
 /// `tyr point` finds the running web UI by its registration and points it at places,
 /// saying how many windows are open and the request's id; `--status` says what the user
 /// did (open, never shown while no window was open; then withdrawn after `--withdraw`);

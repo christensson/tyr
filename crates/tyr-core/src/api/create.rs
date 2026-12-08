@@ -30,7 +30,8 @@ pub struct CreateArgs {
     #[serde(default, alias = "field", deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
-    /// Insert after this item, in its file.
+    /// Insert after this item, in its file; in a source file, in its comment, about the
+    /// same code.
     #[serde(default)]
     pub after: Option<String>,
     /// Insert before this item: in a source file, in its comment, above its tag.

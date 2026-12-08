@@ -791,6 +791,8 @@ mod tests {
     }
 
     /// <tyr-item id="6d1e0f7a-8b2c-4d39-a5e4-0c7b9f3d2a18" type="unittest">
+    /// The statuses of one request held by several UIs merge into one.
+    ///
     /// The statuses of one request held by several UIs merge into one: the strongest
     /// answer wins, withdrawn wins over all and stale only when every UI says so, a place
     /// is seen if any UI saw it, and the windows that showed it are summed.

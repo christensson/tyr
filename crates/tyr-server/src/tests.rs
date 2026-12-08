@@ -726,6 +726,8 @@ async fn silent_windows_are_not_counted() {
 }
 
 /// <tyr-item id="b47e2a91-3c6d-4f05-8e1a-92d0c5f7a3b6" type="unittest">
+/// A request shared with other UIs keeps the id the first UI gave it.
+///
 /// A request another UI made the id of keeps that id; the same places held under an id
 /// of this server's own take the given one as an alias, by which an answer and a status
 /// find it; a malformed id is refused. An answer given here goes to the relay once, with

@@ -194,8 +194,8 @@ check in the project that links to it, which counts the library's changes too.
 with the same arguments and that `next`; `{depth: "all"}` reads to the beginning at once.
 
 When the user follows your work in the web UI (`tyr webui`) or the terminal UI
-(`tyr tui --mcp`; every one open gets the request), point them once, at the end of a piece of work, at what needs their eyes:
-`tyr_point {message, targets}`. The message (Markdown) says what you did and why to look;
+(`tyr tui --mcp`; every one open gets the request), point them once, at the end of a
+piece of work, at what needs their eyes: `tyr_point {message, targets}`. The message (Markdown) says what you did and why to look;
 `targets` lists the places in the order to visit them, each with a `note`:
 `{kind: "item", item}`, `{kind: "document", file, line}`, `{kind: "link", item, link_type,
 target}` (a suspect link to review), `{kind: "change", item}` (its diff),
@@ -214,9 +214,9 @@ An item's `text` may start with its title as a heading one level below its secti
 (`heading: "### Brakes"`, `text: "#### Hold\n\nThe tractor shall …"`); the level is kept.
 `{after|before: KEY}` places next to an item; in a source file both write into KEY's
 comment, about KEY's code. For a new test, write the function first, then
-`tyr_create {type, file, line}` with the line of its `fn` or `def`:
-the item goes above it (and above its `#[test]` or decorators, after its doc comment); `code_below` in the answer
-names the code it is above. To refer to another item in text, write its
+`tyr_create {type, file, line}` with the line of its `fn` or `def`: the item goes above
+it (and above its `#[test]` or decorators, after its doc comment); `code_below` in the
+answer names the code it is above. To refer to another item in text, write its
 key and run `tyr_ref {from, to: [KEY]}`: the mention becomes a `<tyr-ref>` with its id and
 a link (`show: "key-title"` adds the title); `list: true` lists the items in a `<tyr-list>`
 instead, which documents show as blocks; a new list or table for a document (`from` a

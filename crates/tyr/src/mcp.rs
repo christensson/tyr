@@ -528,7 +528,20 @@ impl ServerHandler for TyrServer {
     ) -> Result<CallToolResponse, ErrorData> {
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
         let before = self.takes_project();
-        let result = match self.call(&request.name, args) {
+        // `tyr_point` asks the UIs over HTTP, perhaps this server among them: off the
+        // async workers, so that a slow UI holds up no other request.
+        #[cfg(feature = "webui")]
+        let called = if request.name == POINT {
+            let (server, name) = (self.clone(), request.name.clone());
+            tokio::task::spawn_blocking(move || server.call(&name, args))
+                .await
+                .unwrap_or_else(|e| Err(tyr_core::err!(Io, "{e}")))
+        } else {
+            self.call(&request.name, args)
+        };
+        #[cfg(not(feature = "webui"))]
+        let called = self.call(&request.name, args);
+        let result = match called {
             Ok((value, text)) => {
                 let mut r = CallToolResult::structured(value);
                 r.content = vec![ContentBlock::text(text)];

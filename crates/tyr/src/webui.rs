@@ -252,29 +252,51 @@ pub fn point(
         };
         tyr_core::Error::new(kind, message)
     };
-    // Every UI that answers: which, and its answer; the first refusal.
+    // Every UI that answers: which, and its answer; the first refusal. A request is asked
+    // of one UI at a time until one makes its id, then of the others at once; a status or
+    // a withdrawal of all at once.
     let mut answers: Vec<(String, Value)> = Vec::new();
     let mut refused = None;
-    let mut id: Option<String> = None;
-    for r in registrations(&model.root) {
-        let mut body = args.clone();
-        if let Some(id) = &id {
-            body["request"] = json!(id);
-        }
-        match ask(&r, "/api/v1/point", &body.to_string()) {
-            Reached::Answer(200, body) => {
-                let answer: Value = serde_json::from_str(&body).unwrap_or_default();
-                if asking && id.is_none() {
-                    id = answer["request"].as_str().map(str::to_string);
+    let regs = registrations(&model.root);
+    let mut rest = &regs[..];
+    let mut body = args.clone();
+    if asking {
+        while let Some((r, more)) = rest.split_first() {
+            rest = more;
+            match ask(r, "/api/v1/point", &body.to_string()) {
+                Reached::Answer(200, text) => {
+                    let answer: Value = serde_json::from_str(&text).unwrap_or_default();
+                    body["request"] = answer["request"].clone();
+                    answers.push((r.ui.clone(), answer));
+                    break;
                 }
-                answers.push((r.ui, answer));
+                // The first UI asked refuses the places: so would the others.
+                Reached::Answer(status, text) => return Err(refusal(status, &text)),
+                Reached::Gone | Reached::Silent => {}
             }
-            // The first UI asked refuses the places: so would the others.
-            Reached::Answer(status, body) if asking && answers.is_empty() => {
-                return Err(refusal(status, &body));
+        }
+    }
+    let body = body.to_string();
+    let reached: Vec<Reached> = std::thread::scope(|s| {
+        let asked: Vec<_> = rest
+            .iter()
+            .map(|r| s.spawn(|| ask(r, "/api/v1/point", &body)))
+            .collect();
+        asked
+            .into_iter()
+            .map(|h| h.join().unwrap_or(Reached::Silent))
+            .collect()
+    });
+    for (r, reached) in rest.iter().zip(reached) {
+        match reached {
+            Reached::Answer(200, text) => {
+                answers.push((
+                    r.ui.clone(),
+                    serde_json::from_str(&text).unwrap_or_default(),
+                ));
             }
-            Reached::Answer(status, body) => {
-                refused.get_or_insert_with(|| refusal(status, &body));
+            Reached::Answer(status, text) => {
+                refused.get_or_insert_with(|| refusal(status, &text));
             }
             Reached::Gone | Reached::Silent => {}
         }
@@ -311,7 +333,10 @@ pub fn point(
         };
         return Ok((json!({"request": id, "answer": answer}), text));
     }
-    let id = id.unwrap_or_default();
+    let id = answers[0].1["request"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
     let uis: Vec<Value> = answers
         .iter()
         .map(|(ui, a)| json!({"ui": ui, "windows": a["windows"].as_u64().unwrap_or(0)}))
@@ -739,6 +764,8 @@ mod tests {
     }
 
     /// <tyr-item id="a902b4c0-2f9a-4530-9600-d4541bcb5d81" type="unittest">
+    /// `tyr tui --mcp` serves MCP beside the terminal UI and gets point requests.
+    ///
     /// `tyr tui --mcp` serves MCP with its own token beside the terminal UI, registers
     /// itself so that `tyr point` reaches it and says it asked the terminal UI, passes
     /// the request on to the UI, and tells the UI at once of a change on disk. Its
@@ -835,6 +862,8 @@ mod tests {
     }
 
     /// <tyr-item id="3c0b9e52-7d41-4f8a-9e26-5a1d8c4f7b03" type="unittest">
+    /// A registration left behind by a killed UI is removed by the next reader.
+    ///
     /// A registration left behind by a UI that was killed is removed by the next reader:
     /// one whose port refuses the connection, and one whose port answers its token with
     /// 401; `tyr point` then reaches the UI that runs, and says no UI is running once that
