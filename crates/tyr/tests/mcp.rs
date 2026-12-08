@@ -325,6 +325,34 @@ fn serves_the_project_an_index_names() {
     assert!(!d.top().join("notes").exists());
 }
 
+/// <tyr-item id="858345de-8a54-4a10-bb9e-31bcdce78b26" type="integrationtest">
+/// `tyr_init` with `index` writes the index in the server's directory and a starter model
+/// in the directory it names, both in its result; the other tools then work in that
+/// project, and `tyr_init` beside the index is refused.
+/// <tyr-link type="verifies" target="ddc4291b-c8b2-4549-9795-4196bfefebf2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn init_an_index_over_mcp() {
+    let d = tempfile::tempdir().unwrap();
+    let top = real_path(d.path());
+    let mut c = Client::start(&top, false);
+    let r = c.call("tyr_init", json!({"index": "software/reqs"}));
+    assert_eq!(r["isError"], false, "{r}");
+    let s = &r["structuredContent"];
+    let model = top.join("software").join("reqs").join("tyr-model.yaml");
+    assert_eq!(s["path"], model.display().to_string(), "{r}");
+    assert_eq!(s["index"], top.join("tyr-index.yaml").display().to_string());
+    assert_eq!(s["opens"], "software/reqs");
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "sys_req", "file": "reqs/system.md", "title": "First"}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(top.join("software/reqs/reqs/system.md").is_file());
+    let r = c.call("tyr_init", json!({}));
+    assert_eq!(r["structuredContent"]["error"]["kind"], "conflict", "{r}");
+}
+
 /// <tyr-item id="c7baaa0c-b694-4b34-aa31-df770a5f865c" type="integrationtest">
 /// In a directory without a model the read-write MCP server starts, says so in its
 /// instructions, answers other tools with a message naming `init`, describes the model file

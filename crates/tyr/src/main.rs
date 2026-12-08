@@ -248,7 +248,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     };
     let f = cli.format;
     match cli.command {
-        Command::Init(InitCli { force, id }) => init(&dir, force, id),
+        Command::Init(InitCli { force, id, index }) => init(&dir, f, force, id, index),
         Command::Projects(ProjectsCli {
             action: Some(action),
             ..
@@ -1986,9 +1986,15 @@ fn query_hint(ws: &Workspace, paths: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn init(dir: &Path, force: bool, id: Option<String>) -> Result<ExitCode> {
-    let r = api::init::run(dir, &api::init::InitArgs { force, id })?;
-    out(&r.text(&Styles::PLAIN))?;
+fn init(
+    dir: &Path,
+    f: Format,
+    force: bool,
+    id: Option<String>,
+    index: Option<String>,
+) -> Result<ExitCode> {
+    let r = api::init::run(dir, &api::init::InitArgs { force, id, index })?;
+    emit(f, &r, |_| r.text(&Styles::PLAIN))?;
     Ok(ExitCode::SUCCESS)
 }
 

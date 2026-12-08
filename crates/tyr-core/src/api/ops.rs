@@ -300,7 +300,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "init",
             title: "Start a project",
-            description: "Write a starter tyr-model.yaml, commented, where there is no project yet. Change it then with `edit_model`.",
+            description: "Write a starter tyr-model.yaml, commented, where there is no project yet. Change it then with `edit_model`. With `index`, write a tyr-index.yaml here that opens a project in a directory below (with a starter model there when it has none).",
             kind: Kind::Write,
             args_schema: schema::<InitArgs>,
             result_schema: schema::<InitResult>,

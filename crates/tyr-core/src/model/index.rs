@@ -138,13 +138,14 @@ pub fn read(index: &Path) -> Result<PathBuf> {
 }
 
 /// The directory `entry` names below `dir`: a relative path with `/` or `\` between its
-/// parts, without `..`; once it exists, its real path (symbolic links followed) lies
-/// below `dir`'s.
+/// parts, without `..`, whose real path (symbolic links followed, as far as it exists)
+/// lies below `dir`'s.
 pub fn target(dir: &Path, entry: &str) -> Result<PathBuf> {
     let parts = parts(entry)?;
     let mut target = dir.to_path_buf();
     target.extend(&parts);
-    if let (Ok(real), Ok(top)) = (target.canonicalize(), dir.canonicalize())
+    let existing = target.ancestors().find(|p| p.exists());
+    if let (Some(Ok(real)), Ok(top)) = (existing.map(Path::canonicalize), dir.canonicalize())
         && !real.starts_with(&top)
     {
         bail!(
@@ -375,6 +376,8 @@ mod tests {
         {
             std::os::unix::fs::symlink(d.path().join("outside"), top.join("link")).unwrap();
             fails(&["link"], "through a symbolic link");
+            let e = target(&top, "link/new/sub").unwrap_err();
+            assert!(e.message.contains("through a symbolic link"), "{e}");
         }
     }
 

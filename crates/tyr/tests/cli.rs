@@ -1004,6 +1004,119 @@ x
     assert!(!r.stdout.contains("missing-id"));
 }
 
+/// <tyr-item id="97f005a1-42fd-49e8-8e7f-9932b6c493d0" type="integrationtest">
+/// `init --index PATH` writes the index and, where PATH holds no model, the starter model
+/// first, naming both; where it holds one, only the index. A path out, an existing index
+/// without `--force` and a model beside it are refused, and so is `init` beside an index.
+/// <tyr-link type="verifies" target="ddc4291b-c8b2-4549-9795-4196bfefebf2"></tyr-link>
+/// </tyr-item>
+#[test]
+fn init_writes_an_index() {
+    let d = example();
+    let top = d.top();
+    let r = tyr(top, &["init", "--index", "docs/reqs", "--id", "acme/docs"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = tyr(
+        top,
+        &[
+            "init",
+            "--index",
+            "docs/reqs",
+            "--force",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert_eq!(j["path"], Value::Null, "the model exists now: {j}");
+    std::fs::remove_file(top.join("tyr-index.yaml")).unwrap();
+    std::fs::remove_dir_all(top.join("docs")).unwrap();
+    let j = tyr(
+        top,
+        &[
+            "init",
+            "--index",
+            "docs/reqs",
+            "--id",
+            "acme/docs",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    let model = top.join("docs").join("reqs").join("tyr-model.yaml");
+    assert_eq!(j["path"], model.display().to_string());
+    assert_eq!(j["index"], top.join("tyr-index.yaml").display().to_string());
+    std::fs::remove_file(top.join("tyr-index.yaml")).unwrap();
+    std::fs::remove_dir_all(top.join("docs")).unwrap();
+    let r = tyr(top, &["init", "--index", "docs/reqs", "--id", "acme/docs"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stdout.lines().next().unwrap(),
+        format!(
+            "created docs/reqs/tyr-model.yaml and tyr-index.yaml in {}",
+            top.display()
+        )
+    );
+    assert!(read(top, "docs/reqs/tyr-model.yaml").contains("\nid: acme/docs\n"));
+    assert!(read(top, "tyr-index.yaml").ends_with("projects:\n  - docs/reqs\n"));
+    let r = tyr(top, &["info", "--format", "json"]);
+    assert_eq!(r.json()["project"]["id"], "acme/docs", "{}", r.stdout);
+    // A project that exists: only the index, in JSON too.
+    let r = tyr(top, &["init", "--index", "brake"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr
+            .contains("already exists (overwrite it with force)"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(top, &["init", "--index", "brake", "--force"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stdout.lines().next().unwrap(),
+        format!(
+            "created tyr-index.yaml in {}: it opens the project in brake",
+            top.display()
+        )
+    );
+    let r = tyr(
+        top,
+        &["init", "--index", "brake", "--force", "--format", "json"],
+    );
+    let j = r.json();
+    assert!(j.get("path").is_none(), "{j}");
+    assert_eq!(j["opens"], "brake");
+    assert_eq!(j["index"], top.join("tyr-index.yaml").display().to_string());
+    let r = tyr(top, &["check"]);
+    assert_eq!(r.stdout, tyr(d.path(), &["check"]).stdout);
+    for (args, why) in [
+        (
+            &["init", "--index", "../x"][..],
+            "not a path below the index",
+        ),
+        (
+            &["init"][..],
+            "holds tyr-index.yaml, which opens the project in brake",
+        ),
+        (
+            &["init", "--force"][..],
+            "start a project in another directory with `tyr -C PATH init`",
+        ),
+    ] {
+        let r = tyr(top, args);
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(r.stderr.contains(why), "{args:?}: {}", r.stderr);
+    }
+    let r = tyr(d.path(), &["init", "--index", "src"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("already holds tyr-model.yaml"),
+        "{}",
+        r.stderr
+    );
+}
+
 /// <tyr-item id="65b21a2d-7089-427c-8601-056e46ff6b26" type="integrationtest">
 /// `init` writes a model; commands without a model fail clearly.
 /// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"></tyr-link>

@@ -232,3 +232,17 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 <tyr-link type="refines" target="d73255a0-15e6-45f2-8813-152b32c31796"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="ddc4291b-c8b2-4549-9795-4196bfefebf2" type="sw-req" status="implemented">
+```
+
+### Write a project index
+
+`tyr init --index PATH` (`tyr_init` with `index` over MCP, PATH relative to the server's directory) shall write a `tyr-index.yaml` in the current directory that names PATH, a directory below it, and when PATH holds no model shall first write the starter model there as `tyr init` would (with `--id`); its answer shall name both files written (in JSON `path` and `index`, with `opens`), or only the index when PATH had a model. It shall refuse a PATH that is absolute or holds `..`, an existing index unless `--force`, and a directory that holds a model. `tyr init` beside an index shall be refused with the `tyr -C PATH init` hint.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-17</tyr-field>
+<tyr-link type="refines" target="bc10976c-f952-454c-8207-4740ee699972"/>
+</tyr-item>
+```

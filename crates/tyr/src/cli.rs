@@ -262,6 +262,11 @@ pub enum Command {
     /// Create a starter tyr-model.yaml here.
     ///
     /// In the current directory, commented, with `vcs: git` when it is in a git repository.
+    /// With --index PATH, a tyr-index.yaml instead: started here or in a directory under
+    /// here (with no nearer model), tyr opens the project in PATH, a directory below, as
+    /// `tyr -C PATH` would; a starter model is written in PATH first when it has none.
+    /// A directory holds a model or an index, not both: init beside an index is refused.
+    #[command(after_help = INIT_HELP)]
     Init(InitCli),
 
     /// Validate items against the model.
@@ -526,13 +531,24 @@ pub enum Command {
 
 #[derive(Args, Debug)]
 pub struct InitCli {
-    /// Overwrite an existing model file.
+    /// Overwrite an existing model file (with --index: an existing tyr-index.yaml).
     #[arg(long)]
     pub force: bool,
     /// The project id to write; by default one made from the directory's name.
     #[arg(long, value_name = "ID")]
     pub id: Option<String>,
+    /// Write a tyr-index.yaml here that opens the project in PATH, a directory below
+    /// (relative, without `..`); with a starter model there when it has none.
+    #[arg(long, value_name = "PATH")]
+    pub index: Option<String>,
 }
+
+const INIT_HELP: &str = concat!(
+    "Examples:\n",
+    "  tyr init                          a project here\n",
+    "  tyr init --index software/reqs    open software/reqs from here: writes\n",
+    "                                    tyr-index.yaml, and a model there if none\n",
+);
 
 #[derive(Args, Debug)]
 pub struct CheckCli {
