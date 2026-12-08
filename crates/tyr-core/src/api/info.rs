@@ -40,6 +40,9 @@ pub struct ProjectInfo {
     /// The version control it uses (`vcs:` in the model), if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vcs: Option<String>,
+    /// The tyr-index.yaml that opened it, when tyr was started above the project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<String>,
 }
 
 /// The check's result in numbers, as `tyr check` gives it for the same paths.
@@ -277,6 +280,7 @@ pub fn run(ws: &Workspace, args: &InfoArgs) -> Result<InfoResult> {
             root: model.root.display().to_string(),
             model: model_file.clone(),
             vcs: model.vcs.map(|v| v.name().to_string()),
+            index: model.index.as_ref().map(|i| i.display().to_string()),
         },
         check: CheckCounts {
             errors,

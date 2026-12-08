@@ -48,11 +48,12 @@
 
 ### Project information
 
-`tyr info` (MCP `info`) shall show what the project holds: its id, root, model file and version control; the check's result as counts of errors and warnings, as `tyr check` reports them for the same paths; the documents, per file type, with items and with only references, lists or tables, and the files scanned; items and links per type, obsolete items apart; suspect and unreviewed links when the model reviews a link type; references, lists, tables and queries (SW-TREF-7); each external project with its items, or that it is unavailable, and the links and references written here into it; each coverage rule in numbers, pointing to `tyr coverage` for the items; and the load time (SW-CHECK-6). PATHs shall limit it as `tyr list`. The command was called `tyr stats`; that name shall be gone.
+`tyr info` (MCP `info`) shall show what the project holds: its id, root, model file and version control, and the `tyr-index.yaml` that opened it, if one did (text: `via tyr-index.yaml (DIR)`; JSON: `project.index`); the check's result as counts of errors and warnings, as `tyr check` reports them for the same paths; the documents, per file type, with items and with only references, lists or tables, and the files scanned; items and links per type, obsolete items apart; suspect and unreviewed links when the model reviews a link type; references, lists, tables and queries (SW-TREF-7); each external project with its items, or that it is unavailable, and the links and references written here into it; each coverage rule in numbers, pointing to `tyr coverage` for the items; and the load time (SW-CHECK-6). PATHs shall limit it as `tyr list`. The command was called `tyr stats`; that name shall be gone.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-13</tyr-field>
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+<tyr-link type="refines" target="bc10976c-f952-454c-8207-4740ee699972"/>
 </tyr-item>
 ```
 

@@ -226,6 +226,15 @@ impl Text for InfoResult {
         if let Some(v) = &p.vcs {
             about.push(format!("vcs {v}"));
         }
+        if let Some(i) = &p.index {
+            let i = std::path::Path::new(i);
+            let name = i.file_name().unwrap_or_default().to_string_lossy();
+            let dir = i
+                .parent()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default();
+            about.push(format!("via {name} ({})", tilde(&dir)));
+        }
         out.push_str(&format!(
             "{}{}  {}\n",
             heading(s, "Project"),
