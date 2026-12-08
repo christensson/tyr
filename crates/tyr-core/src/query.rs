@@ -888,16 +888,18 @@ fn decimal_literals(src: &str) -> String {
     while i < b.len() {
         let c = b[i];
         if let Some(q) = quote {
-            out.push(c as char);
-            if c == b'\\' && i + 1 < b.len() {
-                out.push(b[i + 1] as char);
-                i += 2;
-                continue;
-            }
-            if c == q {
+            // Whole characters: a string may hold any text (`"större"`).
+            let ch = src[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+            if c == b'\\' {
+                if let Some(next) = src[i..].chars().next() {
+                    out.push(next);
+                    i += next.len_utf8();
+                }
+            } else if c == q {
                 quote = None;
             }
-            i += 1;
             continue;
         }
         if c == b'"' || c == b'\'' {
@@ -1088,6 +1090,24 @@ impl ValueExpr {
 
 #[cfg(test)]
 mod tests {
+
+    /// <tyr-item id="2daf1b07-63d3-4294-ab86-792c749201e7" type="unittest">
+    /// A hole that computes in decimals writes its whole numbers as decimals, but never
+    /// inside a string, which keeps any text as it is (`"större"`), escapes too.
+    /// <tyr-link type="verifies" target="4c852b31-a71e-4147-b69e-87542e0c14ba"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn decimal_holes_keep_their_strings() {
+        assert_eq!(
+            decimal_literals(r#"x * 2 > 3 ? "större 1" : 'mindre \' 2'"#),
+            r#"x * 2.0 > 3.0 ? "större 1" : 'mindre \' 2'"#
+        );
+        let e = ValueExpr::compile(r#"x * 2 > 3 ? "större" : "mindre""#, true).unwrap();
+        let v = e
+            .eval(&|n: &str| (n == "x").then(|| serde_json::json!(2)))
+            .unwrap();
+        assert_eq!(v, Some(serde_json::json!("större")));
+    }
     use super::*;
     use crate::model::Model;
 

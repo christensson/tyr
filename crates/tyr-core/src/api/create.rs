@@ -229,6 +229,15 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             None if fd.multiple => continue,
             None => v,
         };
+        // Checked with the others, before anything is written.
+        if fd.kind.is_long()
+            && let Some(m) = crate::edit::long_value_problem(
+                &crate::model::long_value(&v),
+                matches!(fd.kind, crate::model::FieldKind::Markdown),
+            )
+        {
+            crate::bail!(InvalidInput, "field '{k}': {m}");
+        }
         let typed = fd
             .parse(&v)
             .map_err(|e| err!(InvalidInput, "field '{k}': {e}"))?;

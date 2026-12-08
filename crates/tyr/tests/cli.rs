@@ -10013,6 +10013,30 @@ fn derived_values_read_like_stored_ones() {
     assert!(r.stdout.contains(", derived values "), "{}", r.stdout);
     let r = tyr(p, &["check"]);
     assert!(r.stdout.contains("0 errors"), "{}", r.stdout);
+    // A reference may name an item by a derived key; writing its id instead changes no
+    // review fingerprint, so a reviewed link stays as it is.
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "SW-BRK-1",
+            "--replace",
+            "within 10 ms",
+            "--with",
+            "within 10 ms, as <tyr-ref target=\"COMB-CHS-012\"/> needs",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    tyr(p, &["review", "1cb97a70", "--to", "SW-BRK-1"]);
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains("names SW-BRK-2 by key"), "{}", r.stdout);
+    tyr(p, &["check", "--fix"]);
+    assert!(
+        read(p, "requirements/software/brake-sw.md")
+            .contains("<tyr-ref target=\"53f01fb8-6050-41b0-82f1-4868135b4f67\">[SW-BRK-2]")
+    );
+    let r = tyr(p, &["check"]);
+    assert!(!r.stdout.contains("to SW-BRK-1 is suspect"), "{}", r.stdout);
 }
 
 /// <tyr-item id="c7f2a9d4-1e6b-4038-95ac-7b3e0d2f8c61" type="integrationtest">
@@ -10238,6 +10262,22 @@ fn fields_of_several_lines_are_written() {
         read(p, "requirements/overview.md")
     );
 
+    // A value that would break the tag blocks is refused before anything is written,
+    // also the other fields of the same call.
+    let file = read(p, "requirements/software/brake-sw.md");
+    for bad in ["```c\nno end", "```xml tyr\nx\n```"] {
+        let r = tyr(
+            p,
+            &["set", "SW-BRK-2", "asil=A", &format!("rationale={bad}")],
+        );
+        assert_eq!(r.code, 2, "{}", r.stderr);
+        assert!(
+            r.stderr.contains("field 'rationale': the value "),
+            "{}",
+            r.stderr
+        );
+        assert_eq!(read(p, "requirements/software/brake-sw.md"), file);
+    }
     // A heading in a Markdown value; `<tyr-` in a value.
     tyr(p, &["set", "SW-BRK-2", "rationale=## Why\n\nBecause."]);
     let r = tyr(p, &["check"]);

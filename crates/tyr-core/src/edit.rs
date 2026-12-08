@@ -4040,6 +4040,49 @@ pub fn set_field(
 /// (the block is split around it), and a text value inside the block, as code that keeps
 /// its line breaks; in a source comment, each line gets the comment's marker. The value is
 /// kept as [`crate::model::long_value`] gives it. Returns false when nothing changed.
+/// Why a value of several lines (ADR 0027) cannot be written, if it cannot: a tag in it
+/// would be read as one, and a fence line would end or open the tag blocks around it. A
+/// Markdown value may hold code blocks, each closed, but no `xml tyr` block; a text value
+/// no fence line at all. Checked before anything is written.
+pub fn long_value_problem(value: &str, markdown: bool) -> Option<String> {
+    if value.contains("<tyr-") || value.contains("</tyr-") {
+        return Some("the value holds `<tyr-`, which would be read as a tag".into());
+    }
+    let fence = |l: &str| -> Option<(char, usize, String)> {
+        let t = l.trim_start();
+        let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
+        let n = t.chars().take_while(|x| *x == c).count();
+        (n >= 3).then(|| (c, n, t[n..].trim().to_string()))
+    };
+    if !markdown {
+        return value.lines().any(|l| fence(l).is_some()).then(|| {
+            "a line of a text field cannot start with ``` or ~~~ (it would end the tag block); make the field markdown".into()
+        });
+    }
+    let mut open: Option<(char, usize)> = None;
+    for l in value.lines() {
+        let Some((c, n, info)) = fence(l) else {
+            continue;
+        };
+        match open {
+            None if info.starts_with("xml tyr") => {
+                return Some(
+                    "the value holds an ```xml tyr block, which would be read as tags".into(),
+                );
+            }
+            None => open = Some((c, n)),
+            Some((oc, on)) if c == oc && n >= on && info.is_empty() => open = None,
+            Some(_) => {}
+        }
+    }
+    open.map(|(c, n)| {
+        format!(
+            "the value opens a code block it does not close, which would swallow the tags after it; close it with a line of {}",
+            c.to_string().repeat(n)
+        )
+    })
+}
+
 pub fn set_long_field(
     model: &Model,
     path: &Path,
@@ -4051,13 +4094,11 @@ pub fn set_long_field(
     let value = value
         .map(crate::model::long_value)
         .filter(|v| !v.is_empty());
-    if let Some(v) = &value
-        && (v.contains("<tyr-") || v.contains("</tyr-"))
+    if let Some(m) = value
+        .as_deref()
+        .and_then(|v| long_value_problem(v, markdown))
     {
-        bail!(
-            InvalidInput,
-            "field '{name}': the value holds `<tyr-`, which would be read as a tag"
-        );
+        bail!(InvalidInput, "field '{name}': {m}");
     }
     let doc = Doc::load(model, path)?;
     let raw = doc.item(id)?;
@@ -4148,15 +4189,6 @@ pub fn set_long_field(
                 body.join(nl)
             ),
             (Some(_), false) => {
-                if v.lines().any(|l| {
-                    let t = l.trim_start();
-                    t.starts_with("```") || t.starts_with("~~~")
-                }) {
-                    bail!(
-                        InvalidInput,
-                        "field '{name}': a line of a text field cannot start with ``` or ~~~ in a Markdown file (it would end the tag block); make it a markdown field"
-                    );
-                }
                 format!(
                     "{open}{nl}{}{nl}{prefix}</tyr-field>{nl}{prefix}",
                     body.join(nl)

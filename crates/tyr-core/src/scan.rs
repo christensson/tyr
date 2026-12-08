@@ -999,12 +999,13 @@ impl Project {
             derive_errors: Vec::new(),
             derive_time: std::time::Duration::ZERO,
         };
-        project.resolve_ref_targets();
+        // Derived values first: a reference may name an item by a derived key.
         if project.model.derives() {
             let t = std::time::Instant::now();
             project.derive_errors = crate::derive::run(&mut project);
             project.derive_time = t.elapsed();
         }
+        project.resolve_ref_targets();
         project
     }
 

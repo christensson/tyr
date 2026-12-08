@@ -24,10 +24,12 @@ lose their form.
   GitHub and GitLab render it with the document. The parser already reads a field's body
   across lines and cuts it from the item's text.
 - **Text inside the tag.** A `text` value, and either kind in a source comment, is the
-  body of a `<tyr-field>` node, line by line, each line with the comment's prefix. A line
-  that would end the block's fence is refused.
+  body of a `<tyr-field>` node, line by line, each line with the comment's prefix.
 - **Never a tag in a value.** A value holding `<tyr-` is refused: it would be read as a
-  tag. A `<tyr-ref>` inside a field stays `misplaced-ref` for now.
+  tag. A `<tyr-ref>` inside a field stays `misplaced-ref` for now. Fences are checked the
+  same way: a Markdown value may hold code blocks, each closed, but no `xml tyr` block; a
+  text value no line starting with ```` ``` ```` or `~~~`. These are refused with the
+  other checks of `set` and `create`, before anything is written.
 - **Headings warned about.** A heading inside a Markdown value would read as one of the
   document's headings, in the outline and in anchors. `check` warns `heading-in-field`.
 - **Writing.** `set` and `create` take the value with its line breaks: in JSON and over MCP

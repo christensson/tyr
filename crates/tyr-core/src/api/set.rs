@@ -339,6 +339,15 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
             plan.push((name, None));
             continue;
         };
+        // Checked with the others, before anything is written.
+        if fd.kind.is_long()
+            && let Some(m) = crate::edit::long_value_problem(
+                &crate::model::long_value(&value),
+                matches!(fd.kind, crate::model::FieldKind::Markdown),
+            )
+        {
+            crate::bail!(InvalidInput, "field '{name}': {m}");
+        }
         let typed = fd
             .parse(&value)
             .map_err(|msg| crate::err!(InvalidInput, "field '{name}': {msg}"))?;
@@ -513,6 +522,15 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
                 .is_some_and(|c| fd.values(c).ok() == fd.values(&value).ok())
         {
             continue;
+        }
+        // Checked with the others, before anything is written.
+        if fd.kind.is_long()
+            && let Some(m) = crate::edit::long_value_problem(
+                &crate::model::long_value(&value),
+                matches!(fd.kind, crate::model::FieldKind::Markdown),
+            )
+        {
+            crate::bail!(InvalidInput, "field '{name}': {m}");
         }
         let typed = fd
             .parse(&value)
