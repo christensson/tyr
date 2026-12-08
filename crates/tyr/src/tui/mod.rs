@@ -263,8 +263,20 @@ fn event_loop(
                 *terminal = ratatui::init();
                 set_mouse(app.mouse);
                 app.status = match r {
-                    Ok(Some(v)) => app.write_field(&e, &v),
-                    Ok(None) => format!("{} {} unchanged", e.name, e.field),
+                    Ok((path, Some(v))) => match app.write_field(&e, &v) {
+                        // Refused (changed meanwhile, say): your text stays in its file.
+                        said if said.starts_with("error") => {
+                            format!("{said}; your text is kept in {}", path.display())
+                        }
+                        said => {
+                            let _ = std::fs::remove_file(&path);
+                            said
+                        }
+                    },
+                    Ok((path, None)) => {
+                        let _ = std::fs::remove_file(&path);
+                        format!("{} {} unchanged", e.name, e.field)
+                    }
                     Err(err) => format!("error: {err:#}"),
                 };
             }
@@ -283,10 +295,11 @@ fn event_loop(
     }
 }
 
-/// Edit a field's value in your editor, in a file of its own named after the item and
-/// the field (`.md` for Markdown, so the editor highlights it); the new value when it
-/// changed. An emptied file removes the field.
-fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<Option<String>> {
+/// Edit a field's value in your editor, in a file of its own in tyr's runtime directory
+/// (readable by you only), named after the item and the field (`.md` for Markdown, so the
+/// editor highlights it). Returns the file and the new value when it changed; the caller
+/// removes the file once the value is written. An emptied file removes the field.
+fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<(std::path::PathBuf, Option<String>)> {
     let safe = |s: &str| -> String {
         s.chars()
             .map(|c| {
@@ -299,9 +312,14 @@ fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<Option<String>> {
             .collect()
     };
     let ext = if e.markdown { "md" } else { "txt" };
-    let dir = std::env::temp_dir().join(format!("tyr-edit-{}", std::process::id()));
+    let dir = tyr_core::lock::runtime_dir()?.join("edit");
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{}-{}.{ext}", safe(&e.name), safe(&e.field)));
+    let path = dir.join(format!(
+        "{}-{}-{}.{ext}",
+        safe(&e.name),
+        safe(&e.field),
+        std::process::id()
+    ));
     let start = if e.value.is_empty() {
         String::new()
     } else {
@@ -309,10 +327,14 @@ fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<Option<String>> {
     };
     std::fs::write(&path, &start)?;
     let r = crate::editor::open(&path, 1, 1).and_then(|_| Ok(std::fs::read_to_string(&path)?));
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_dir(&dir);
-    let new = tyr_core::model::long_value(&r?);
-    Ok((new != e.value).then_some(new))
+    let new = match r {
+        Ok(t) => tyr_core::model::long_value(&t),
+        Err(err) => {
+            let _ = std::fs::remove_file(&path);
+            return Err(err);
+        }
+    };
+    Ok((path, (new != e.value).then_some(new)))
 }
 
 /// Ask the terminal to put `text` on the clipboard (OSC 52). Terminals that do not allow
