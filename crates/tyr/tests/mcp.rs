@@ -305,6 +305,7 @@ fn readonly_server() {
 /// An MCP server started in the directory of a `tyr-index.yaml` serves the project it
 /// names: its tools read and write that project with paths relative to its root.
 /// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
+/// <tyr-link type="verifies" target="6b4ed0c4-364e-4ac7-a293-8dd583a733a4"></tyr-link>
 /// </tyr-item>
 #[test]
 fn serves_the_project_an_index_names() {
@@ -330,6 +331,7 @@ fn serves_the_project_an_index_names() {
 /// in the directory it names, both in its result; the other tools then work in that
 /// project, and `tyr_init` beside the index is refused.
 /// <tyr-link type="verifies" target="ddc4291b-c8b2-4549-9795-4196bfefebf2"></tyr-link>
+/// <tyr-link type="verifies" target="6b4ed0c4-364e-4ac7-a293-8dd583a733a4"></tyr-link>
 /// </tyr-item>
 #[test]
 fn init_an_index_over_mcp() {

@@ -127,3 +127,17 @@ With `--files`, `tyr mcp` shall tell the assistant in its instructions to edit t
 <tyr-link type="refines" target="21281b2d-e7be-4e1c-919f-98287792a0b9"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="6b4ed0c4-364e-4ac7-a293-8dd583a733a4" type="sw-req" status="implemented">
+```
+
+### MCP server above the project
+
+An MCP server started where tyr opens a project through a `tyr-index.yaml` (or with `-C` a directory inside a project) shall serve that project, its tools taking and giving paths relative to the project root; in file mode its instructions shall name that root, not the server's directory. Where there is no project, its instructions shall offer `tyr_init` with `index` for a project in a directory below.
+
+```xml tyr
+<tyr-field name="key">SW-MCP-10</tyr-field>
+<tyr-link type="refines" target="bc10976c-f952-454c-8207-4740ee699972"/>
+</tyr-item>
+```

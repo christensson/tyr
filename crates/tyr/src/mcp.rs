@@ -71,7 +71,11 @@ impl TyrServer {
     fn instructions(&self) -> String {
         let base =
             if self.files {
-                let root = std::fs::canonicalize(&self.dir).unwrap_or_else(|_| self.dir.clone());
+                // The project's root, which the paths are relative to: below the server's
+                // directory when a tyr-index.yaml or -C led there, above it from a
+                // sub-directory.
+                let root = Model::discover(&self.dir).map_or_else(|_| self.dir.clone(), |m| m.root);
+                let root = std::fs::canonicalize(&root).unwrap_or(root);
                 let root = root.display().to_string();
                 let root = root.strip_prefix(r"\\?\").unwrap_or(&root);
                 (INSTRUCTIONS.replacen(THROUGH_TOOLS, &FILE_MODE.replace("{root}", root), 1))
@@ -462,7 +466,7 @@ const EXTERNALS: &str = "This project has externals: every tool but tyr_list als
 const GUIDE_PROMPT: &str = "tyr-guide";
 
 /// Added to the instructions where there is no model yet.
-const NO_PROJECT: &str = "There is no tyr-model.yaml here yet: call tyr_init to write a starter model, change it with tyr_edit_model (tyr_model with schema: true describes every key, with raw: true shows the file), then create items.";
+const NO_PROJECT: &str = "There is no tyr-model.yaml here yet: call tyr_init to write a starter model (with `index` for one in a directory below, opened from here), change it with tyr_edit_model (tyr_model with schema: true describes every key, with raw: true shows the file), then create items.";
 
 impl ServerHandler for TyrServer {
     fn get_info(&self) -> ServerConfig {
@@ -675,6 +679,36 @@ mod tests {
         assert!(super::INSTRUCTIONS.contains(super::THROUGH_TOOLS));
         assert!(super::INSTRUCTIONS.contains(super::WRITE_TOOLS));
         assert!(super::FILE_MODE.contains("{root}"));
+    }
+
+    /// <tyr-item id="5f2e4444-60d1-402c-a724-67cc88ab8901" type="unittest">
+    /// File mode's instructions name the project's root: the directory a
+    /// `tyr-index.yaml` names, or the project above a sub-directory, not the server's
+    /// own; without a project, the instructions offer `tyr_init` with `index`.
+    /// <tyr-link type="verifies" target="6b4ed0c4-364e-4ac7-a293-8dd583a733a4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn file_mode_names_the_project_root() {
+        let d = tempfile::tempdir().unwrap();
+        let top = d.path().canonicalize().unwrap();
+        let empty = super::TyrServer::new(&top, false, false, true).instructions();
+        assert!(
+            empty.contains("with `index` for one in a directory below"),
+            "{empty}"
+        );
+        let root = top.join("sw").join("reqs");
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+        std::fs::write(top.join("tyr-index.yaml"), "projects: [sw/reqs]\n").unwrap();
+        let root = root.display().to_string();
+        let root = root.strip_prefix(r"\\?\").unwrap_or(&root);
+        for dir in [top.clone(), top.join("sw/reqs/docs")] {
+            let text = super::TyrServer::new(&dir, false, false, true).instructions();
+            assert!(
+                text.contains(&format!("relative to the project root {root}:")),
+                "{text}"
+            );
+        }
     }
 
     /// <tyr-item id="53d4d2fa-bac3-4d0e-ba9b-a7fe0adc8d4f" type="unittest">
