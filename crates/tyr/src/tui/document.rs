@@ -300,7 +300,7 @@ fn plain_lines(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
 }
 
 /// The items of a table's rows.
-fn table_items(rows: &[Row]) -> impl Iterator<Item = ItemRef> + '_ {
+pub(super) fn table_items(rows: &[Row]) -> impl Iterator<Item = ItemRef> + '_ {
     rows.iter().filter_map(|r| match r {
         Row::Item(t) => Some(*t),
         Row::Broken(_) => None,

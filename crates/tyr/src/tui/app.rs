@@ -236,6 +236,33 @@ pub enum WizardKind {
     RefTable,
     /// Move the focused item before or after another item.
     Move,
+    /// Remove the list or table whose query shows the focused item, in Document.
+    RemoveList,
+}
+
+/// Where the open document shows an item it does not hold ([`App::shown_in_doc`]).
+#[derive(Debug, Clone)]
+struct DocShown {
+    project: usize,
+    file: String,
+    /// The line of the list or table that shows it.
+    line: usize,
+    table: bool,
+    /// Named by a reference in it (else found by its query): only that entry goes.
+    named: bool,
+}
+
+impl DocShown {
+    /// The actions menu's words for taking it out.
+    fn label(&self) -> String {
+        let l = self.line;
+        match (self.named, self.table) {
+            (true, false) => format!("take it out of this list (line {l})"),
+            (true, true) => format!("take its row out of this table (line {l})"),
+            (false, false) => format!("remove the list whose query finds it (line {l})…"),
+            (false, true) => format!("remove the table whose query finds it (line {l})…"),
+        }
+    }
 }
 
 /// One entry of the actions menu.
@@ -3699,6 +3726,109 @@ impl App {
         (suspect, unreviewed)
     }
 
+    /// Where the open document (in Document) shows `r` without holding it: named in a
+    /// list or table, or found by its query. None when the document holds it, or shows it
+    /// not at all.
+    fn shown_in_doc(&self, r: ItemRef) -> Option<DocShown> {
+        if self.perspective != Perspective::Document {
+            return None;
+        }
+        let v = self.doc.as_ref()?;
+        let snap = self.ws.snapshot();
+        let w = snap.world();
+        let p = &w.member(v.project)?.project;
+        // Whether a reference in list `li` names `r`.
+        let names = |li: usize| {
+            (p.refs.iter()).any(|rf| {
+                rf.list == Some(li)
+                    && matches!(
+                        tyr_core::refs::target_in(&w, v.project, &rf.target, rf.project.as_deref()),
+                        tyr_core::refs::Target::Found { item, .. } if item == r
+                    )
+            })
+        };
+        let shown = |li: usize, table: bool, named: bool| {
+            Some(DocShown {
+                project: v.project,
+                file: v.doc.file.clone(),
+                line: p.lists[li].line,
+                table,
+                named,
+            })
+        };
+        use tyr_core::api::document::Part;
+        for part in &v.doc.parts {
+            match part {
+                Part::Item { index } if v.project == r.project && *index == r.item => {
+                    return None;
+                }
+                Part::Listed { r: x } if v.listed_item(*x) == Some(r) => {
+                    return shown(p.refs[*x].list?, false, true);
+                }
+                Part::Found { q, item } if *item == r => {
+                    let li = p.queries[*q].list;
+                    return shown(li, false, names(li));
+                }
+                Part::Table { li, rows } if super::document::table_items(rows).any(|t| t == r) => {
+                    return shown(*li, true, names(*li));
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Take the focused item out of the open document's list or table (`space d`), as
+    /// `tyr ref FILE ITEM --remove --line N` does; a list or table its query fills is
+    /// removed whole, as `tyr ref FILE --remove --line N` does, after asking.
+    fn remove_from_doc(&mut self) {
+        let Some(shown) = self.focus.and_then(|f| self.shown_in_doc(f)) else {
+            return;
+        };
+        if !shown.named {
+            return self.start(WizardKind::RemoveList);
+        }
+        let done = self.write_lock().and_then(|_lock| self.remove_shown());
+        self.status = done.unwrap_or_else(|e| format!("{e:#}"));
+    }
+
+    /// The removal [`App::remove_from_doc`] chose, under the write lock: what it did.
+    fn remove_shown(&mut self) -> Result<String> {
+        let Some(f) = self.focus else {
+            anyhow::bail!("no item in focus");
+        };
+        let Some(shown) = self.shown_in_doc(f) else {
+            anyhow::bail!("the document no longer shows it");
+        };
+        let id = self.ws.item_ref(f).id.clone();
+        let args = tyr_core::api::reference::RefArgs {
+            from: shown.file.clone(),
+            to: if shown.named { vec![id] } else { Vec::new() },
+            remove: true,
+            line: Some(shown.line),
+            ..Default::default()
+        };
+        let r = tyr_core::api::reference::run(&mut self.ws, &args)?;
+        self.reload()?;
+        let (refs, lists) = r.removed.map_or((0, 0), |x| (x.refs, x.lists));
+        let kind = if shown.table { "table" } else { "list" };
+        let what = match (shown.named, lists) {
+            (false, _) => format!("a {kind}"),
+            (true, 0) => format!("{refs} reference{}", if refs == 1 { "" } else { "s" }),
+            (true, _) => format!("a {kind} it emptied"),
+        };
+        // The item left the document: the document stays open, as one opened while the
+        // focus is elsewhere.
+        let open = self.doc.as_ref().is_some_and(|d| d.doc.file == shown.file);
+        if (open || self.open_doc(shown.project, &shown.file))
+            && let Some(d) = &mut self.doc
+        {
+            d.shown = Some(f);
+            d.pinned = true;
+        }
+        Ok(format!("removed {what} from {}", shown.file))
+    }
+
     /// Mark the focused item's links reviewed, as `tyr review ITEM` does.
     fn review_links(&mut self) {
         let Some(id) = self.focused_id() else {
@@ -3850,6 +3980,22 @@ impl App {
             },
         ];
         let mut items = items;
+        // In Document, an item the open document lists (not holds): out of its list.
+        if let Some(shown) = self.shown_in_doc(f) {
+            let blocked = if self.ws.access() == tyr_core::api::Access::ReadOnly {
+                Some(READ_ONLY.to_string())
+            } else if shown.project != 0 {
+                Some("the document belongs to another project: change it there".to_string())
+            } else {
+                None
+            };
+            items.push(MenuItem {
+                on: None,
+                key: 'd',
+                label: shown.label(),
+                blocked,
+            });
+        }
         if long {
             items.insert(
                 1,
@@ -3999,6 +4145,7 @@ impl App {
             't' => self.start(WizardKind::RefTable),
             'm' => self.start(WizardKind::Move),
             'r' => self.review_links(),
+            'd' => self.remove_from_doc(),
             'e' => {
                 if let Some(f) = self.focus {
                     let it = self.ws.item_ref(f);
@@ -5375,7 +5522,8 @@ impl App {
                 return;
             }
             // An item of another project is not changed from here.
-            None if self.focus.is_some_and(|r| !r.is_local()) => {
+            // (Its document's list is changed: that is the document's project.)
+            None if self.focus.is_some_and(|r| !r.is_local()) && kind != WizardKind::RemoveList => {
                 self.own_focus();
                 return;
             }
@@ -5800,6 +5948,26 @@ impl App {
                 }
                 Ok(None)
             }
+            WizardKind::RemoveList => {
+                if !a.is_empty() {
+                    return Ok(None);
+                }
+                let shown = (self.focus.and_then(|f| self.shown_in_doc(f)))
+                    .ok_or_else(|| anyhow::anyhow!("the document no longer shows it"))?;
+                let kind = if shown.table { "table" } else { "list" };
+                let label = format!("yes, remove the {kind} whole, with the rows tyr wrote");
+                Ok(Some(Prompt::Pick(Picker::new(
+                    format!(
+                        "Remove the {kind} on line {} of {}?",
+                        shown.line, shown.file
+                    ),
+                    vec![Opt {
+                        search: label.clone(),
+                        label,
+                        value: "yes".into(),
+                    }],
+                ))))
+            }
             WizardKind::Child | WizardKind::Sibling => {
                 // answers: [choice, file, title, field values...] for Child,
                 //          [title, field values...] for Sibling.
@@ -6095,6 +6263,7 @@ impl App {
                     (true, n) => format!("{name} is obsolete; {n} active items still link to it"),
                 });
             }
+            WizardKind::RemoveList => return self.remove_shown(),
             WizardKind::ImpactBase => {
                 let base = Some(a[0].trim().to_string()).filter(|b| !b.is_empty());
                 return self.set_impact_base(base);
@@ -6189,7 +6358,8 @@ impl App {
             | WizardKind::RefList
             | WizardKind::RefQuery
             | WizardKind::RefTable
-            | WizardKind::Move => {
+            | WizardKind::Move
+            | WizardKind::RemoveList => {
                 unreachable!("handled above")
             }
             WizardKind::Child | WizardKind::Sibling => {

@@ -107,7 +107,7 @@ Every write of an item from the web UI shall carry the item's hash as read (`exp
 
 ### Write references, lists and tables from a builder
 
-Unless served read-only, the web UI shall offer a builder that writes, into an item or into a Markdown document's text outside items, a reference, a list or a table with one `ref` call: the items chosen by key, or a query (CEL, as `tyr list -q` takes it) whose items it finds shown while it is typed, with the order, the limit, the columns and whether the title is shown. The builder shall show the `tyr ref` command that writes the same, and say what is missing instead of writing.
+Unless served read-only, the web UI shall offer a builder that writes, into an item or into a Markdown document's text outside items, a reference, a list or a table with one `ref` call: the items chosen by key, or a query (CEL, as `tyr list -q` takes it) whose items it finds shown while it is typed, with the order, the limit, the columns and whether the title is shown, and, in a document, the heading whose section a new list or table ends (else the document's end). In the Document perspective it shall offer to remove a table whole and a list found by a query whole (after a second click), and to take an item named in a list out of it (`ref` with `remove`). The builder shall show the `tyr ref` command that writes the same, and say what is missing instead of writing.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-8</tyr-field>

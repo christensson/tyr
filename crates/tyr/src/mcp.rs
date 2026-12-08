@@ -381,7 +381,7 @@ fn text(out: &Output) -> String {
 const INSTRUCTIONS: &str = "\
 tyr manages requirements stored as <tyr-item> nodes in Markdown and source-code comments, validated against tyr-model.yaml. Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).
 
-Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; create, set, link and unlink answer with `findings`, what the write changed in the check (fix those); tyr_check once at the end.
+Order of work: tyr_model first (item types, fields, link types, coverage rules); look with tyr_list; write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; create, set, link, unlink and ref answer with `findings`, what the write changed in the check (fix those); tyr_check once at the end.
 
 - Refer to items by key (a unique field such as STK-12), id or unique id prefix.
 - tyr_create takes `items` to write several in one call (later ones may link to earlier ones), `fields` as an object, and `key: PREFIX-#` for the next free number.
@@ -397,7 +397,7 @@ Order of work: tyr_model first (item types, fields, link types, coverage rules);
 const FILE_MODE: &str = "This server runs in file mode: edit the items' files with your own file tools. Text answers give each item of this project as `file:line-end`, relative to the project root {root}: the lines of its tags (in Markdown the ```xml tyr fences lie just outside): read those lines, edit them, then call tyr_assign_ids, which gives new items their ids, turns links and references written by key into ids and rewrites what tyr writes, and tyr_check. The prompt tyr-guide describes the file format (section \"Editing files by hand\"). Use the tools where tyr is needed: tyr_review to confirm a link after reading both items (never write `reviewed=` yourself), tyr_edit_model for the model, and tyr_create when you want the next free key (`key: PREFIX-#`).";
 
 /// The writing part of the order of work, which file mode replaces with [`FILE_WRITES`].
-const WRITE_TOOLS: &str = "write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; create, set, link and unlink answer with `findings`, what the write changed in the check (fix those); tyr_check once at the end.";
+const WRITE_TOOLS: &str = "write with tyr_create, tyr_set, tyr_link, tyr_ref and tyr_edit_doc; create, set, link, unlink and ref answer with `findings`, what the write changed in the check (fix those); tyr_check once at the end.";
 
 /// The order of work's writing part in file mode.
 const FILE_WRITES: &str = "edit the files, then tyr_assign_ids and tyr_check after each change, and fix what it reports; the write tools answer with `findings`, what the write changed in the check (fix those).";

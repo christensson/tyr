@@ -32,6 +32,9 @@ pub struct Spec {
     pub by_key: bool,
     pub limit: String,
     pub columns: String,
+    /// In a document: the heading whose section a new list or table ends (`after`); empty
+    /// for the document's end.
+    pub after: String,
 }
 
 fn words(s: &str) -> Vec<String> {
@@ -76,6 +79,9 @@ pub fn ref_args(
                 if !c.is_empty() {
                     a["columns"] = json!(c);
                 }
+            }
+            if !s.after.trim().is_empty() {
+                a["after"] = json!(s.after.trim());
             }
             if !q.is_empty() {
                 a["query"] = json!(q);
@@ -136,6 +142,7 @@ pub fn ref_command(args: &Value) -> String {
         ("-q", "query"),
         ("--sort", "sort"),
         ("--show", "show"),
+        ("--after", "after"),
     ] {
         if let Some(v) = args[key].as_str() {
             c.push(format!("{flag} {}", sh(v)));
@@ -168,11 +175,15 @@ pub fn found(keys: &[String], limit: Option<usize>) -> String {
 
 /// The builder, writing into `from` (an item, or a Markdown file for its text outside
 /// items). `close` is called after a write.
+///
+/// `headings`: a document's headings, offered as where a new list or table goes (after
+/// the section of one); none for an item, where it goes at the end of its text.
 pub fn refer_form(
     from: String,
     place: String,
     expected: Option<String>,
     start: Kind,
+    headings: Vec<String>,
     close: impl Fn() + Copy + 'static,
 ) -> AnyView {
     let s = store();
@@ -327,6 +338,17 @@ pub fn refer_form(
                         </div>
                     })}
                     {(k == Kind::Table).then(|| field("Columns", |sp| sp.columns.clone(), |sp, v| sp.columns = v, "key, title, status"))}
+                    {(!headings.is_empty()).then(|| { let hs = headings.clone(); view! {
+                        <label class="field"><span>"Place"</span>
+                            <select title="Where a new list or table goes (tyr ref FILE --after HEADING)"
+                                on:change=move |ev| { let v = event_target_value(&ev); spec.update(|sp| sp.after = v); }>
+                                <option value="" selected=move || spec.with(|sp| sp.after.is_empty())>"At the end of the document"</option>
+                                {hs.into_iter().map(|h| { let h2 = h.clone(); view! {
+                                    <option value=h.clone() selected=move || spec.with(|sp| sp.after == h2)>{format!("At the end of “{h}”")}</option>
+                                } }).collect_view()}
+                            </select>
+                        </label>
+                    } })}
                 }.into_any(),
             }}
             <label class="check"><input type="checkbox" prop:checked=move || spec.with(|sp| sp.key_title)
@@ -465,6 +487,30 @@ pub fn nearest_prose(v: &Value, line: u64) -> Option<(String, Option<String>, u6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="663af2c6-72dd-45d2-9118-77d06e4bfa0f" type="unittest">
+    /// In a document, a list or table placed at the end of a heading's section is written
+    /// with `after`, and the command shows `--after`; a reference takes no place.
+    /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn builder_places_after_a_heading() {
+        let mut sp = Spec {
+            query: "asil == \"D\"".into(),
+            columns: "key, title".into(),
+            after: "Safety levels".into(),
+            ..Spec::default()
+        };
+        let a = ref_args(Kind::Table, "doc.md", None, &sp).unwrap();
+        assert_eq!(a["after"], "Safety levels");
+        assert_eq!(
+            ref_command(&a),
+            "tyr ref doc.md --columns key,title -q 'asil == \"D\"' --after 'Safety levels'"
+        );
+        sp.to = vec!["SW-1".into()];
+        let r = ref_args(Kind::Reference, "doc.md", None, &sp).unwrap();
+        assert!(r.get("after").is_none());
+    }
 
     /// <tyr-item id="cdead0c9-630b-49e2-ac97-9637b351c46d" type="unittest">
     /// The builder's choices become the `ref` arguments and the `tyr ref` command they

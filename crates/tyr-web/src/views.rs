@@ -745,6 +745,8 @@ fn doc_body(
         item: _,
     } = ed;
     let file2 = file.clone();
+    // The headings a new list or table may end the section of.
+    let headings: Vec<String> = outline.iter().map(|(_, t, _)| t.clone()).collect();
     view! {
         <div class="doc-wrap">
             <div class="doc-bar">
@@ -755,11 +757,11 @@ fn doc_body(
                 })}
                 {(editable).then(|| view! {
                     <button class="sm" on:click=move |_| referring.update(|o| *o = !*o) aria-expanded=move || referring.get().to_string()
-                        title="Write a reference, a list kept by a query, or a table at the end of the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
+                        title="Write a reference, a list kept by a query, or a table into the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
             </div>
             {doc_fields(&v, &file, declared)}
-            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write at the end of {f}"), None, crate::build::Kind::Reference, move || referring.set(false))}</div> } })}
+            {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write into {f}"), None, crate::build::Kind::Reference, headings.clone(), move || referring.set(false))}</div> } })}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
                 <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
                     class:drawer=move || crate::panes::is_drawer(Pane::Outline)>
@@ -796,7 +798,11 @@ fn doc_body(
                         }
                         if let Some(t) = p.get("table") {
                             // A `<tyr-table>`: its rows as they are now, as the TUI shows them.
-                            return view! { <div class="doc-table md" id=format!("l{line}") inner_html=table_html(t)></div> }.into_any();
+                            let remove = editable.then(|| remove_block(file.clone(), line, "table"));
+                            return view! { <div class="doc-table" id=format!("l{line}")>
+                                {remove}
+                                <div class="md" inner_html=table_html(t)></div>
+                            </div> }.into_any();
                         }
                         let it = &p["item"];
                         let name = it["item"].as_str().unwrap_or("").to_string();
@@ -836,6 +842,15 @@ fn doc_body(
                         // fields and links beside it, in the inspector. An item listed here
                         // (also written elsewhere) is edited where it is written.
                         let writable = can_write && !id.is_empty() && !listed;
+                        // A listed item: out of this list (`tyr ref FILE ITEM --remove --line N`), or,
+                        // found by its query, the list whole (`--remove --line N`).
+                        let unlist = (editable && listed && !id.is_empty()).then(|| {
+                            if p["found"].as_bool() == Some(true) {
+                                remove_block(file.clone(), line, "list")
+                            } else {
+                                remove_entry(file.clone(), line, id.clone(), name.clone())
+                            }
+                        });
                         let edit_button = writable.then(|| {
                             let (n3, id6) = (name.clone(), id.clone());
                             let focused = move || focus().as_deref() == Some(id6.as_str());
@@ -891,6 +906,7 @@ fn doc_body(
                                     <span class="key" title=tip>{label}</span>
                                     {(!id.is_empty()).then(|| marks(&id))}
                                     {edit_button}
+                                    {unlist}
                                 </div>
                                 {body}
                             </div>
@@ -899,6 +915,47 @@ fn doc_body(
                 </div>
             </div>
         </div>
+    }
+    .into_any()
+}
+
+/// A button that removes the list or table on `line` of the document `file`, whole (`tyr
+/// ref FILE --remove --line N`), after a second click.
+fn remove_block(file: String, line: u64, what: &'static str) -> AnyView {
+    let armed = RwSignal::new(false);
+    view! {
+        <span class="remove-ref">
+            {move || if armed.get() {
+                let f = file.clone();
+                view! {
+                    <button class="sm danger" on:click=move |ev| {
+                        ev.stop_propagation();
+                        armed.set(false);
+                        crate::edit::write("ref", json!({"from": f, "remove": true, "line": line}), "Removed", |_| {});
+                    }>{format!("Remove the {what}")}</button>
+                    <button class="sm" on:click=move |ev| { ev.stop_propagation(); armed.set(false) }>"Keep"</button>
+                }.into_any()
+            } else {
+                view! {
+                    <button class="sm ghost" title=format!("Remove this {what} from the document, its rows with it (tyr ref FILE --remove --line {line})")
+                        on:click=move |ev| { ev.stop_propagation(); armed.set(true) }>{icon(Icon::Trash)}{format!("Remove {what}…")}</button>
+                }.into_any()
+            }}
+        </span>
+    }
+    .into_any()
+}
+
+/// A button that takes the item `id` out of the document's list on `line` (`tyr ref FILE
+/// ITEM --remove --line N`), not out of its other lists or tables; the list goes too when
+/// it was its last entry.
+fn remove_entry(file: String, line: u64, id: String, name: String) -> AnyView {
+    view! {
+        <button class="sm ghost edit-item" title=format!("Take {name} out of this list (tyr ref FILE {name} --remove --line {line})")
+            on:click=move |ev| {
+                ev.stop_propagation();
+                crate::edit::write("ref", json!({"from": file, "to": [id], "remove": true, "line": line}), "Removed", |_| {});
+            }>{icon(Icon::X)}"Unlist"</button>
     }
     .into_any()
 }

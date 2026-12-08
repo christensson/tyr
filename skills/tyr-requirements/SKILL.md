@@ -23,11 +23,11 @@ One MCP server serves a project and the projects it links into: tools take `proj
    `tyr_doc {file}` for a document's outline with its prose.
 3. Write: `tyr_create` (several at once with `items`), `tyr_set`, `tyr_link`,
    `tyr_ref` for references in text, `tyr_edit_doc` for headings and prose between items.
-   `tyr_create`, `tyr_set`, `tyr_link` and `tyr_unlink` answer with `findings`: what the
-   write changed in the check (a missing required link, a placeholder, links that turned
-   suspect, text out of date). Fix them as you go. The other writes (`tyr_obsolete`,
-   `tyr_delete`, `tyr_move`, `tyr_ref`, `tyr_edit_doc`, `tyr_review`) answer no findings
-   yet: run `tyr_check {summary: true}` after them.
+   `tyr_create`, `tyr_set`, `tyr_link`, `tyr_unlink` and `tyr_ref` answer with
+   `findings`: what the write changed in the check (a missing required link, a
+   placeholder, links that turned suspect, text out of date). Fix them as you go. The
+   other writes (`tyr_obsolete`, `tyr_delete`, `tyr_move`, `tyr_edit_doc`, `tyr_review`)
+   answer no findings yet: run `tyr_check {summary: true}` after them.
 4. `tyr_check` (with `strict` for wording rules) once at the end, and fix what it reports.
 
 ## The model
@@ -169,8 +169,12 @@ one function: create a test without `after` (it goes at the end of the file) and
 function below it. To refer to another item in text, write its
 key and run `tyr_ref {from, to: [KEY]}`: the mention becomes a `<tyr-ref>` with its id and
 a link (`show: "key-title"` adds the title); `list: true` lists the items in a `<tyr-list>`
-instead, which documents show as blocks; a list or table for a document (`from` a file)
-goes at its end. A list can also hold
+instead, which documents show as blocks; a new list or table for a document (`from` a
+file) goes at its end, or `before`/`after` an item or a heading (after a heading: at the
+end of its section). `remove: true` takes references out again: with `to`, those naming
+the items (a mention keeps its text, a list entry goes, a list left empty too), with
+`line` too only from the list or table on that line; with `line` alone, that list or
+table, whole (`tyr_doc {outline: true}` gives its line). A list can also hold
 `<tyr-query q='type == "sw_req" && asil == "D"' sort="key"/>`: its items are those the
 query finds now. A table shows chosen columns of the items its references name and its
 queries find, one row each:

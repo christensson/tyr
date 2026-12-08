@@ -1860,6 +1860,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             table,
             columns,
             expected,
+            before,
+            after,
+            remove,
+            line,
         }) => {
             let r = tyr_core::api::reference::run(
                 ws,
@@ -1875,6 +1879,10 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                     table,
                     columns,
                     expected,
+                    before,
+                    after,
+                    remove,
+                    line,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;

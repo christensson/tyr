@@ -1149,6 +1149,13 @@ pub enum ProseEdit {
     After { id: String, text: String },
     /// Add a paragraph at the end of the file, which is created if missing.
     Append { text: String },
+    /// Insert a paragraph before a heading, or after its whole section (the heading's text,
+    /// or its line with `#`s).
+    AtHeading {
+        heading: String,
+        after: bool,
+        text: String,
+    },
 }
 
 /// Change the prose of the document `path`: the text outside its items (headings,
@@ -1267,6 +1274,20 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
                 &format!("{lead}{nl}{}{nl}", text.trim_end().replace('\n', nl)),
             );
         }
+        ProseEdit::AtHeading {
+            heading,
+            after,
+            text,
+        } => {
+            text_of(text)?;
+            let s = section_span(model, &doc, heading)?;
+            let at = if *after { s.end } else { s.start };
+            let (lead, trail) = block_around(&doc.text, at, nl);
+            out.insert_str(
+                at,
+                &format!("{lead}{}{trail}", text.trim_end().replace('\n', nl)),
+            );
+        }
         ProseEdit::Append { text } => {
             text_of(text)?;
             if !out.is_empty() && !out.ends_with('\n') {
@@ -1288,6 +1309,26 @@ pub fn edit_prose(model: &Model, path: &Path, edit: &ProseEdit) -> Result<bool> 
     }
     doc.save(&out)?;
     Ok(true)
+}
+
+/// What goes before and after a block inserted at `at` (a line's start, or the end) so
+/// that a blank line stands around it, and no more than one.
+fn block_around(text: &str, at: usize, nl: &str) -> (String, String) {
+    let lead = if at == 0 || text[..at].ends_with(&format!("{nl}{nl}")) {
+        String::new()
+    } else if text[..at].ends_with('\n') {
+        nl.to_string()
+    } else {
+        format!("{nl}{nl}")
+    };
+    let rest = &text[at..];
+    // At the end, or before a blank line: one line end.
+    let trail = if rest.trim().is_empty() || rest.starts_with(nl) {
+        nl.to_string()
+    } else {
+        format!("{nl}{nl}")
+    };
+    (lead, trail)
 }
 
 /// `text` with the blank lines around `from..to` (an edited range) cut to one: the run of
@@ -3151,14 +3192,38 @@ fn before_cr(text: &str, pos: usize) -> usize {
 /// The file is parsed again before it is written, and the edit is refused if any item's
 /// tags, fields or links, or another item's text, would change. Returns the offset of the
 /// first tag written, in the new text.
+///
+/// `at` places a new list or table in a document (`RefHost::Document`): before or after
+/// an item or a heading (after its section); `SectionTo::End` is the default, the
+/// document's end, or the host's last list or table of the kind.
 pub fn add_refs(
     model: &Model,
     path: &Path,
     host: RefHost,
     tags: &[String],
     place: RefPlace,
+    at: &SectionTo,
 ) -> Result<usize> {
     let doc = Doc::load(model, path)?;
+    let placed = match at {
+        SectionTo::End => None,
+        _ if !matches!(host, RefHost::Document) => bail!(
+            InvalidInput,
+            "`before` and `after` place a list or table in a document; in an item it goes at the end of its text"
+        ),
+        _ if matches!(place, RefPlace::Mention(_)) => bail!(
+            InvalidInput,
+            "`before` and `after` place a new list or table; a mention becomes a reference where it stands"
+        ),
+        SectionTo::Item { id, after } => {
+            let s = doc.item_span(doc.item(id)?);
+            Some(if *after { s.end } else { s.start })
+        }
+        SectionTo::Heading { text, after } => {
+            let s = section_span(model, &doc, text)?;
+            Some(if *after { s.end } else { s.start })
+        }
+    };
     let nl = doc.nl;
     let HostText {
         region,
@@ -3218,7 +3283,7 @@ pub fn add_refs(
                 .raw_lists
                 .iter()
                 .enumerate()
-                .filter(|_| new_columns.is_none())
+                .filter(|_| new_columns.is_none() && placed.is_none())
                 .rfind(|(_, l)| {
                     l.columns.is_some() == table
                         && l.item == host_index
@@ -3355,13 +3420,21 @@ pub fn add_refs(
                     } else {
                         add.push_str(&format!("{nl}{blank}{nl}{prefix}</tyr-list>"));
                     }
-                    if host_index.is_none() {
+                    if let Some(at) = placed {
+                        // A block of its own at `at`, a blank line around it.
+                        let block = add.trim_start_matches(['\r', '\n']);
+                        let first = first.unwrap_or(0) - (add.len() - block.len());
+                        let (lead, trail) = block_around(&doc.text, at, nl);
+                        edits.push((at..at, format!("{lead}{block}{trail}")));
+                        at + lead.len() + first
+                    } else if host_index.is_none() {
                         add.push_str(nl);
                         edits.push((pos..doc.text.len(), add));
+                        pos + first.unwrap_or(0)
                     } else {
                         edits.push((pos..pos, add.clone()));
+                        pos + first.unwrap_or(0)
                     }
-                    pos + first.unwrap_or(0)
                 }
             }
         }
@@ -3414,6 +3487,253 @@ pub fn add_refs(
     }
     doc.save(&out)?;
     Ok(at)
+}
+
+/// What [`remove_refs`] takes out of its host.
+pub enum RefRemove<'a> {
+    /// The references to these items, each by id with its key if it has one: a mention
+    /// keeps its text, a list's or table's entry goes, and a list or table left with no
+    /// entry and no query goes whole. With a line: only those in the list or table on
+    /// that line.
+    Targets(&'a [(String, Option<String>)], Option<usize>),
+    /// The list or table (with its queries and the rows tyr wrote) on this line (1-based):
+    /// its opening tag's, or any line up to its closing tag's.
+    Block(usize),
+}
+
+/// What [`remove_refs`] took out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Removed {
+    /// References removed, those in a list or table removed whole included.
+    pub refs: usize,
+    /// Lists and tables removed whole.
+    pub blocks: usize,
+    /// The line of the first thing removed.
+    pub line: usize,
+}
+
+/// Remove references from `host` of the file at `path`, as `what` says, keeping every other
+/// byte; the blank lines a removed line leaves are cut to one. The file is parsed again
+/// before it is written, and the edit is refused if any item's tags, fields or links, or
+/// another item's text, would change.
+pub fn remove_refs(model: &Model, path: &Path, host: RefHost, what: RefRemove) -> Result<Removed> {
+    let doc = Doc::load(model, path)?;
+    let (region, host_index) = host_region(&doc, &host, path)?;
+    let text = &doc.text;
+    let inside = |r: &Range<usize>| region.start <= r.start && r.end <= region.end;
+    let line_of = |off: usize| text[..off].matches('\n').count() + 1;
+    // The whole lines `r` stands on, with the last one's line end.
+    let lines_of = |r: Range<usize>| -> Range<usize> {
+        let start = text[..r.start].rfind('\n').map_or(0, |p| p + 1);
+        let end = doc.line_end(r.end.max(r.start));
+        start..(end + 1).min(text.len())
+    };
+    // A line with nothing but its comment marker, quote or list marker.
+    let markdown = doc.layout.markdown;
+    let empty = |t: &str| {
+        t.trim_matches(|c: char| {
+            c.is_whitespace()
+                || if markdown {
+                    ">-*+".contains(c)
+                } else {
+                    "/#*;!-+>".contains(c)
+                }
+        })
+        .is_empty()
+    };
+    let lists: Vec<(usize, &crate::parse::RawList)> = (doc.parsed.raw_lists.iter().enumerate())
+        .filter(|(_, l)| {
+            l.item == host_index && inside(&(l.open.start..l.close.end.max(l.open.end)))
+        })
+        .collect();
+    let block_of = |l: &crate::parse::RawList| lines_of(l.open.start..l.close.end.max(l.open.end));
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    let mut blocks: Vec<Range<usize>> = Vec::new();
+    let mut removed = Removed::default();
+    let list_at = |line: usize| -> Result<&crate::parse::RawList> {
+        match lists.iter().find(|(_, l)| {
+            line_of(l.open.start) <= line && line <= line_of(l.close.end.max(l.open.end))
+        }) {
+            Some((_, l)) => Ok(l),
+            None => bail!(
+                NotFound,
+                "no list or table at line {line} of {} (`tyr doc {} --outline` gives their lines)",
+                model.rel_path(path),
+                model.rel_path(path)
+            ),
+        }
+    };
+    match what {
+        RefRemove::Block(line) => {
+            blocks.push(block_of(list_at(line)?));
+        }
+        RefRemove::Targets(targets, line) => {
+            let within = match line {
+                Some(n) => Some(block_of(list_at(n)?)),
+                None => None,
+            };
+            let within = |r: &Range<usize>| {
+                within
+                    .as_ref()
+                    .is_none_or(|b| b.start <= r.start && r.end <= b.end)
+            };
+            let names = |r: &crate::parse::RawRef| {
+                let t = r.target.as_deref().unwrap_or_default();
+                targets
+                    .iter()
+                    .any(|(id, key)| id == t || key.as_deref() == Some(t))
+            };
+            let mut per_list: std::collections::BTreeMap<usize, usize> = Default::default();
+            for r in (doc.parsed.raw_refs.iter())
+                .filter(|r| r.item == host_index && inside(&r.span) && within(&r.span) && names(r))
+            {
+                match r.list {
+                    Some(li) => {
+                        let whole = lines_of(r.span.clone());
+                        let rest = format!(
+                            "{}{}",
+                            &text[whole.start..r.span.start],
+                            &text[r.span.end..whole.end]
+                        );
+                        if empty(&rest) {
+                            edits.push((whole, String::new()));
+                        } else {
+                            edits.push((r.span.clone(), String::new()));
+                        }
+                        *per_list.entry(li).or_default() += 1;
+                    }
+                    None => {
+                        // A mention keeps the text it reads as, else the target's key.
+                        let shown = r
+                            .content
+                            .as_ref()
+                            .map(|c| crate::refs::as_read(&text[c.clone()]).trim().to_string())
+                            .filter(|t| !t.is_empty())
+                            .or_else(|| {
+                                let t = r.target.as_deref().unwrap_or_default();
+                                targets
+                                    .iter()
+                                    .find(|(id, _)| id == t)
+                                    .and_then(|(_, k)| k.clone())
+                            })
+                            .unwrap_or_default();
+                        edits.push((r.span.clone(), shown));
+                    }
+                }
+                removed.refs += 1;
+            }
+            if removed.refs == 0 {
+                match line {
+                    Some(n) => bail!(
+                        NotFound,
+                        "the list or table on line {n} of {} names none of them",
+                        model.rel_path(path)
+                    ),
+                    None => bail!(NotFound, "no reference there names it"),
+                }
+            }
+            for (li, n) in per_list {
+                let children = (doc.parsed.raw_refs.iter())
+                    .filter(|r| r.list == Some(li))
+                    .count()
+                    + (doc.parsed.raw_queries.iter())
+                        .filter(|q| q.list == li)
+                        .count();
+                if n == children {
+                    blocks.push(block_of(&doc.parsed.raw_lists[li]));
+                }
+            }
+        }
+    }
+    // A whole block replaces the edits inside it; it takes the blank line after it along
+    // when one stands before it too.
+    for b in &blocks {
+        edits.retain(|(r, _)| !(b.start <= r.start && r.end <= b.end));
+        removed.refs += (doc.parsed.raw_refs.iter())
+            .filter(|r| b.start <= r.span.start && r.span.end <= b.end)
+            .count();
+    }
+    if let RefRemove::Targets(..) = what {
+        // The ones counted above, inside the blocks, were counted twice.
+        removed.refs = edits.len()
+            + blocks
+                .iter()
+                .map(|b| {
+                    (doc.parsed.raw_refs.iter())
+                        .filter(|r| b.start <= r.span.start && r.span.end <= b.end)
+                        .count()
+                })
+                .sum::<usize>();
+    }
+    removed.blocks = blocks.len();
+    for b in blocks {
+        edits.push((b, String::new()));
+    }
+    // Whole lines removed after a blank line take it along when a blank line, the host's
+    // end, or an item's links, fields or closing tag follow, so that no blank lines pile
+    // up where they were; a blank line before the next entry stays.
+    let edits: Vec<(Range<usize>, String)> = edits
+        .into_iter()
+        .map(|(r, with)| {
+            let whole_lines = with.is_empty()
+                && (r.start == 0 || text[..r.start].ends_with('\n'))
+                && (r.end == text.len() || text[..r.end].ends_with('\n'));
+            if !whole_lines || r.start == 0 {
+                return (r, with);
+            }
+            let prev = text[..r.start - 1].rfind('\n').map_or(0, |p| p + 1);
+            let next = &text[r.end..];
+            let next = &next[..next.find('\n').unwrap_or(next.len())];
+            let tag = next.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '<');
+            let next_free = r.end >= region.end
+                || empty(next)
+                || ["</tyr-", "<tyr-link", "<tyr-field"]
+                    .iter()
+                    .any(|t| tag.starts_with(t));
+            if prev >= region.start && empty(&text[prev..r.start]) && next_free {
+                (prev..r.end, with)
+            } else {
+                (r, with)
+            }
+        })
+        .collect();
+    removed.line = edits
+        .iter()
+        .map(|(r, _)| line_of(r.start))
+        .min()
+        .unwrap_or(0);
+    let out = apply_edits(text, edits);
+    let check = Doc::from_text(model, path, out.clone())?;
+    let host_id = host_index.map(|k| doc.parsed.items[k].id.clone());
+    let tags_of = |r: &RawItem| {
+        (
+            r.attrs.clone(),
+            (r.fields.iter())
+                .map(|f| (f.name.clone(), f.value.clone()))
+                .collect::<Vec<_>>(),
+            (r.links.iter())
+                .map(|l| (l.link_type.clone(), l.target.clone()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let problems = |d: &Doc| d.parsed.diagnostics.len();
+    let same = check.parsed.items.len() == doc.parsed.items.len()
+        && check.parsed.raw_refs.len() + removed.refs == doc.parsed.raw_refs.len()
+        && problems(&check) <= problems(&doc)
+        && (check.parsed.items.iter())
+            .zip(&doc.parsed.items)
+            .all(|(a, b)| a.id == b.id && (Some(&a.id) == host_id.as_ref() || a.data == b.data))
+        && (check.parsed.raw.iter())
+            .zip(&doc.parsed.raw)
+            .all(|(a, b)| tags_of(a) == tags_of(b));
+    if !same {
+        bail!(
+            InvalidInput,
+            "removing the reference there would change the file's items or tags; remove it by hand"
+        );
+    }
+    doc.save(&out)?;
+    Ok(removed)
 }
 
 // ---------------------------------------------------------------------------------------------

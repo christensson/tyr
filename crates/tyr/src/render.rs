@@ -750,6 +750,27 @@ impl Text for RefResult {
                 s.dim(&format!("in {host}"))
             );
         }
+        if let Some(r) = &self.removed {
+            let mut what = Vec::new();
+            match r.lists {
+                0 => {}
+                1 => what.push("a list or table".to_string()),
+                n => what.push(format!("{n} lists or tables")),
+            }
+            if r.refs > 0 || what.is_empty() {
+                what.push(count_of(r.refs, "reference"));
+            }
+            let mut out = format!("removed: {} from {host}\n", what.join(" with "));
+            for t in &self.to {
+                out.push_str(&format!("  {} → {}\n", s.link("ref"), t.one_line(s)));
+            }
+            out.push_str(&format!(
+                "  {}\n",
+                s.dim(&format!("at {}:{}", self.file, self.line))
+            ));
+            out.push_str(&findings_text(s, &self.findings));
+            return out;
+        }
         let mut out = format!("referred: {host}\n");
         for t in &self.to {
             out.push_str(&format!("  {} → {}\n", s.link("ref"), t.one_line(s)));
@@ -777,6 +798,7 @@ impl Text for RefResult {
                 self.line
             ))
         ));
+        out.push_str(&findings_text(s, &self.findings));
         out
     }
 }

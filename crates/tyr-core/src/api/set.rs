@@ -404,7 +404,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
 
 /// What `check --strict` reports about the document `key` (`code: message`), and the line
 /// about text out of date anywhere (a written tag moves the lines below it).
-fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
+pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
     let (_, stale) = ws.findings_each(&[], true, true)?;
     let scope = super::scope::Scope::resolve(ws, &[])?;
     let mut out: Vec<String> = Vec::new();

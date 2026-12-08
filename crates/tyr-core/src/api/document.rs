@@ -727,6 +727,9 @@ pub struct DocPart {
     /// The item is not held here: a `<tyr-ref>` in a `<tyr-list>` on this line names it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub listed: bool,
+    /// With `listed`: the `<tyr-query>` on this line finds it, no reference names it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found: bool,
     /// A `<tyr-table>` starting on this line, its rows as they are now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<DocTable>,
@@ -871,6 +874,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 text: Some(text),
                 item: None,
                 listed: false,
+                found: false,
                 table: None,
             },
             Part::Item { index } => {
@@ -880,6 +884,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     text: None,
                     item: Some(doc_item(project, it, None, args.item_text, laid(None))),
                     listed: false,
+                    found: false,
                     table: None,
                     hash: None,
                 }
@@ -904,6 +909,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                                 laid(list_name(rf.list)),
                             )),
                             listed: true,
+                            found: false,
                             table: None,
                             hash: None,
                         }
@@ -913,6 +919,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         text: Some(crate::refs::broken(&rf.target, rf.project.as_deref())),
                         item: None,
                         listed: true,
+                        found: false,
                         table: None,
                         hash: None,
                     },
@@ -934,6 +941,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                         laid(list_name(Some(project.queries[q].list))),
                     )),
                     listed: true,
+                    found: true,
                     table: None,
                     hash: None,
                 }
@@ -943,6 +951,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 text: Some(text),
                 item: None,
                 listed: true,
+                found: false,
                 table: None,
                 hash: None,
             },
@@ -983,6 +992,7 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                     text: None,
                     item: None,
                     listed: true,
+                    found: false,
                     table: Some(DocTable { columns, rows }),
                     hash: None,
                 }
@@ -1019,10 +1029,11 @@ pub struct EditDocArgs {
     /// (created if missing), or next to `before` or `after`.
     #[serde(default)]
     pub add: Option<String>,
-    /// Add the prose just before this item: a section heading, for example.
+    /// Add the prose just before this item (a section heading, for example), or before
+    /// this heading of `file` (its text, or its line with `#`s).
     #[serde(default)]
     pub before: Option<String>,
-    /// Add the prose just after this item.
+    /// Add the prose just after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
     /// Move a section of `file`: its heading (the heading's text, or its whole line with
@@ -1364,12 +1375,22 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
     if args.to.is_some() {
         bail!(InvalidInput, "`to` goes with `move`, the section to move");
     }
+    // Next to an item, or (in `file`) a heading: before it, or after its section.
+    let mut heading: Option<String> = None;
     let anchor = match (&args.before, &args.after) {
         (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
-        (Some(r), None) | (None, Some(r)) => {
-            let i = ws.resolve_own(r, "add prose next to")?;
-            Some(ws.item(i).clone())
-        }
+        (Some(r), None) | (None, Some(r)) => match ws.resolve_own(r, "add prose next to") {
+            Ok(i) => Some(ws.item(i).clone()),
+            Err(e)
+                if e.kind == crate::ErrorKind::NotFound
+                    && args.file.is_some()
+                    && args.add.is_some() =>
+            {
+                heading = Some(r.clone());
+                None
+            }
+            Err(e) => return Err(e),
+        },
         (None, None) => None,
     };
     let (path, rel) = match (&args.file, &anchor) {
@@ -1397,6 +1418,11 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
             old: old.clone(),
             new: new.clone(),
             line: args.line,
+        },
+        (None, None, Some(text), None) if heading.is_some() => ProseEdit::AtHeading {
+            heading: heading.clone().unwrap_or_default(),
+            after: args.after.is_some(),
+            text: text.clone(),
         },
         (None, None, Some(text), None) => ProseEdit::Append { text: text.clone() },
         (None, None, Some(text), Some(a)) if args.before.is_some() => ProseEdit::Before {

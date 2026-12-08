@@ -5643,6 +5643,97 @@ mod tests {
         assert!(s.contains("…"), "{s}");
     }
 
+    /// <tyr-item id="fc4ef89e-4518-4549-be67-9f25209e50c7" type="unittest">
+    /// In Document, `space` `d` on an item a list or table of the open document names takes
+    /// only that entry out; on one a list's or table's query finds, it asks, then removes
+    /// that list or table whole; each through the `ref` operation; an item the document
+    /// holds is not offered it.
+    /// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn removing_lists_from_document() {
+        let (d, mut app) = example();
+        let file = d.path().join("requirements/overview.md");
+        press(&mut app, KeyCode::Char('2'));
+        app.show_document(0, "requirements/overview.md");
+        let menu = |app: &mut super::app::App| {
+            press(app, KeyCode::Char(' '));
+            screen(app, 140, 40)
+        };
+
+        app.focus_key_for_test("SW-BRK-1");
+        let s = menu(&mut app);
+        assert!(s.contains("d  take it out of this list (line 13)"), "{s}");
+        press(&mut app, KeyCode::Char('d'));
+        assert_eq!(
+            app.status,
+            "removed 1 reference from requirements/overview.md"
+        );
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("8b8e724f"), "{text}");
+        assert!(text.contains("53f01fb8"), "{text}");
+
+        // A row a table names: only that row goes.
+        tyr_core::api::reference::run(
+            &mut app.ws,
+            &tyr_core::api::reference::RefArgs {
+                from: "requirements/overview.md".into(),
+                to: vec!["SW-BRK-1".into()],
+                table: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        app.reload().unwrap();
+        app.focus_key_for_test("SW-BRK-1");
+        let s = menu(&mut app);
+        assert!(s.contains("d  take its row out of this table (line"), "{s}");
+        press(&mut app, KeyCode::Char('d'));
+        assert_eq!(
+            app.status,
+            "removed 1 reference from requirements/overview.md"
+        );
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("8b8e724f"), "{text}");
+        assert!(text.contains("<tyr-table "), "{text}");
+
+        // A list its query fills: removed whole, after asking.
+        app.focus_key_for_test("SYS-BRK-2");
+        let s = menu(&mut app);
+        assert!(
+            s.contains("d  remove the list whose query finds it (line"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Char('d'));
+        assert!(screen(&app, 140, 40).contains("Remove the list on line"));
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("<tyr-query q='has(fields.status)")
+        );
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.status, "removed a list from requirements/overview.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("<tyr-query q='has(fields.status)"), "{text}");
+
+        app.focus_key_for_test("SYS-BRK-1");
+        assert!(menu(&mut app).contains("d  remove the table whose query finds it (line"));
+        press(&mut app, KeyCode::Char('d'));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.status, "removed a table from requirements/overview.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("<tyr-table "), "{text}");
+
+        // An item the document holds: not offered.
+        app.focus_key_for_test("SW-BRK-2");
+        app.show_document(0, "requirements/software/brake-sw.md");
+        let s = menu(&mut app);
+        assert!(
+            !s.contains("take it out") && !s.contains("remove the"),
+            "{s}"
+        );
+    }
+
     /// <tyr-item id="7d2c4b1a-9e8f-4a3b-8c5d-6e7f8a9b0c1d" type="unittest">
     /// The actions menu lists the items a query finds and adds a table of them (columns
     /// filled in with `key, title`), through the `ref` operation, saying how many items the

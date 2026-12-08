@@ -388,8 +388,12 @@ pub enum Command {
     /// last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show
     /// them as blocks. With `--query`, a `<tyr-query>` shows the items a CEL query finds,
     /// kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and
-    /// the query go into a `<tyr-table>`, a row each. A reference is not a link: it counts
-    /// for no coverage rule.
+    /// the query go into a `<tyr-table>`, a row each. A new list or table in a document goes
+    /// at its end, or `--before`/`--after` an item or a heading. `--remove` takes references
+    /// out again: those to TO (only in the list or table on line N with `--line N`), or that
+    /// list or table whole. A reference is not a
+    /// link: it counts for no coverage rule. It ends with what the write changed in
+    /// `tyr check`'s report about FROM (`findings` in JSON).
     ///
     /// Written by hand: `<tyr-ref target="KEY"/>` in the text; `tyr check --fix` writes the
     /// id and the text.
@@ -680,12 +684,13 @@ pub struct DocCli {
     /// Prose to add: at the end of the file (created if missing), or by --before/--after.
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["tree", "tui", "outline"])]
     pub add: Option<String>,
-    /// With --add: just before this item. With --move: before this item or heading.
-    #[arg(long, value_name = "ITEM", requires = "placed", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
+    /// With --add or --move: just before this item, or before this heading (its text, or
+    /// its line with #s).
+    #[arg(long, value_name = "ITEM|HEADING", requires = "placed", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
     pub before: Option<String>,
-    /// With --add: just after this item. With --move: after this item, or after the
-    /// section of this heading.
-    #[arg(long, value_name = "ITEM", requires = "placed", add = ArgValueCompleter::new(complete::items))]
+    /// With --add or --move: just after this item, or at the end of the section of this
+    /// heading.
+    #[arg(long, value_name = "ITEM|HEADING", requires = "placed", add = ArgValueCompleter::new(complete::items))]
     pub after: Option<String>,
     /// Move a section of the file: the heading (its text, or its line with #s), its prose
     /// and items, up to the next heading of the same or a higher level; --before/--after an
@@ -812,8 +817,8 @@ pub struct RefCli {
     #[arg(value_name = "FROM", add = ArgValueCompleter::new(complete::items))]
     pub from: String,
     /// The items referred to (several with --list or --table); PROJECT:ITEM for another
-    /// project's.
-    #[arg(value_name = "TO", required_unless_present = "query", add = ArgValueCompleter::new(complete::items))]
+    /// project's. With --remove, those whose references to remove.
+    #[arg(value_name = "TO", required_unless_present_any = ["query", "line"], add = ArgValueCompleter::new(complete::items))]
     pub to: Vec<String>,
     /// How the reference shows its target: key (its key, else its short id) or key-title.
     #[arg(long, value_parser = ["key", "key-title"])]
@@ -854,6 +859,23 @@ pub struct RefCli {
     /// the item changed since.
     #[arg(long, value_name = "HASH")]
     pub expected: Option<String>,
+    /// Where a new list or table goes in a document (FROM a file): before this item, or
+    /// before this heading (its text, or its line with #s). Default: the document's end.
+    #[arg(long, value_name = "ITEM|HEADING", conflicts_with_all = ["after", "mention", "remove"])]
+    pub before: Option<String>,
+    /// Where a new list or table goes in a document: after this item, or at the end of
+    /// this heading's section.
+    #[arg(long, value_name = "ITEM|HEADING", conflicts_with_all = ["mention", "remove"])]
+    pub after: Option<String>,
+    /// Remove instead: the references to TO in FROM (a mention keeps its text; an entry of
+    /// a list or table goes, and a list or table left empty goes whole), or with --line
+    /// the list or table on that line.
+    #[arg(long, conflicts_with_all = ["show", "mention", "list", "query", "table", "columns"])]
+    pub remove: bool,
+    /// With --remove: a line of the list or table to remove whole, or with TO to take only
+    /// those items out of (`tyr doc FILE --outline` gives it).
+    #[arg(long, value_name = "N", requires = "remove")]
+    pub line: Option<usize>,
 }
 
 #[derive(Args, Debug)]
@@ -1290,6 +1312,9 @@ Examples:
   tyr ref docs/overview.md -q 'status != \"approved\"' --sort key
   tyr ref docs/overview.md -q 'type == \"sys_req\"' --columns key,title,asil
   tyr ref docs/overview.md SW-BRK-9 --table   add a row to the last table
+  tyr ref docs/overview.md -q 'asil == \"D\"' --columns key,title --after 'Safety levels'
+  tyr ref SW-BRK-2 SYS-BRK-2 --remove     the reference to SYS-BRK-2 becomes plain text
+  tyr ref docs/overview.md --remove --line 27   remove the list or table on line 27
 
 `tyr show ITEM` lists the references an item writes and those that name it.";
 

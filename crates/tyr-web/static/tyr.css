@@ -412,6 +412,7 @@ body.resizing.rows, body.resizing.rows * { cursor: row-resize !important; }
 /* A <tyr-table>: its rows as they are now, behind the dashed bar of what is held elsewhere. */
 .doc-table { grid-column: 2; min-width: 0; border-left: 1px dashed var(--border); padding-left: var(--s3); margin: .4em 0; }
 .doc-table tr.obsolete { opacity: .6; }
+.doc-table > .remove-ref { float: right; display: inline-flex; gap: 4px; margin: 4px 0 0 var(--s2); }
 .doc-table tr.broken td { color: var(--err); }
 .doc-item { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: first baseline; padding: var(--s2) var(--s2) var(--s2) var(--s3); margin: 2px 0; border-radius: var(--r); scroll-margin-top: 60px; cursor: pointer; transition: background-color .12s; }
 .doc-item:hover { background: var(--hover); }

@@ -2990,7 +2990,10 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  The items a <tyr-list> names or its <tyr-query> finds have a dashed bar ╎\n",
             "  and say where they are held; a query that finds nothing says so. A\n",
             "  <tyr-table> is drawn as a table whose rows ↑ ↓ reach like items. A file\n",
-            "  with only references is in the outline with their count.",
+            "  with only references is in the outline with their count. On an item\n",
+            "  shown that way, space d takes it out of the list or table that names it,\n",
+            "  or, after asking, removes the list or table whose query finds it whole\n",
+            "  (tyr ref --remove).",
         ),
     ),
     (

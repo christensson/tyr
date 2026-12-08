@@ -731,7 +731,7 @@ pub fn item_actions(v: &Value) -> AnyView {
             }}
         </div>
         {move || creating.get().map(|down| new_item_form(down, &id, &name, &ty, &file, creating))}
-        {move || referring.get().then(|| crate::build::refer_form(n3.clone(), format!("Write into the text of {n3}"), Some(h3.clone()), crate::build::Kind::Reference, move || referring.set(false)))}
+        {move || referring.get().then(|| crate::build::refer_form(n3.clone(), format!("Write into the text of {n3}"), Some(h3.clone()), crate::build::Kind::Reference, Vec::new(), move || referring.set(false)))}
     }
     .into_any()
 }
@@ -1238,7 +1238,7 @@ pub fn text_editor(
             }}
             {move || referring.get().map(|k| crate::build::refer_form(
                 n3.get_value(), format!("Write into the text of {}", n3.get_value()), Some(base.get_untracked()), k,
-                move || referring.set(None)))}
+                Vec::new(), move || referring.set(None)))}
             {move || saved_err.get().map(|e| view! { <p class="error-text">{e}</p> })}
             <div class="form-actions">
                 <button class="primary" disabled=move || busy.get() || conflict().is_some()

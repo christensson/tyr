@@ -191,6 +191,153 @@ fn query_text_is_read_without_markup() {
     assert!(sw("data.contains(\"brake-light\")"));
 }
 
+/// <tyr-item id="67aa2cf3-54a4-4914-bc6d-c78d25a87ddc" type="integrationtest">
+/// `ref` places a new table after a heading's section and `doc --add` prose before a
+/// heading; `ref --remove` turns a mention back into its text (answering the link it made
+/// suspect), takes a list's entries out and the list with its last one, and a table by
+/// its line, leaving the file as it was before, CRLF line ends included; in a source
+/// comment too; with TO and a line, only from that list. Placing in an item is refused.
+/// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
+/// </tyr-item>
+#[test]
+fn references_placed_and_removed() {
+    let d = example();
+    let p = d.path();
+    let doc = "requirements/overview.md";
+    let ok = |args: &[&str]| {
+        let r = tyr(p, args);
+        assert_eq!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+        r
+    };
+    // CRLF line ends, kept by every write below.
+    let original = read(p, doc).replace('\n', "\r\n");
+    std::fs::write(p.join(doc), &original).unwrap();
+    let r = ok(&[
+        "ref",
+        doc,
+        "-q",
+        "asil == \"D\"",
+        "--columns",
+        "key,title",
+        "--after",
+        "Software requirements",
+    ]);
+    assert!(
+        r.stdout
+            .contains("in a table at requirements/overview.md:21"),
+        "{}",
+        r.stdout
+    );
+    let text = read(p, doc);
+    let table = text.find("<tyr-table columns=\"key, title\">").unwrap();
+    assert!(table < text.find("## Not yet approved").unwrap(), "{text}");
+    assert!(text[..table].ends_with("</tyr-list>\r\n\r\n"), "{text}");
+    assert!(!text.replace("\r\n", "").contains('\n'), "LF only: {text}");
+    ok(&[
+        "doc",
+        doc,
+        "--add",
+        "Ahead of the levels.",
+        "--before",
+        "## Safety levels",
+    ]);
+    assert!(read(p, doc).contains("Ahead of the levels.\r\n\r\n## Safety levels"));
+    ok(&[
+        "doc",
+        doc,
+        "--replace",
+        "Ahead of the levels.\r\n\r\n",
+        "--with",
+        "",
+    ]);
+    let r = ok(&["ref", doc, "--remove", "--line", "22"]);
+    assert!(
+        r.stdout
+            .starts_with("removed: a list or table from requirements/overview.md"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(read(p, doc), original);
+    // A list's entries, one by one: the last takes the list along.
+    let r = ok(&["ref", doc, "SW-BRK-1", "--remove"]);
+    assert!(
+        r.stdout
+            .starts_with("removed: 1 reference from requirements/overview.md"),
+        "{}",
+        r.stdout
+    );
+    let text = read(p, doc);
+    assert!(!text.contains("8b8e724f-75cb"), "{text}");
+    // The blank line before the next entry stays.
+    assert!(
+        text.contains("<tyr-list>\r\n\r\n- <tyr-ref target=\"53f01fb8"),
+        "{text}"
+    );
+    ok(&["ref", doc, "SW-BRK-2", "--remove"]);
+    let text = read(p, doc);
+    assert!(
+        text.contains("## Software requirements\r\n\r\n## Not yet approved"),
+        "{text}"
+    );
+    assert_eq!(text.matches("<tyr-list>").count(), 1, "{text}");
+    // A mention becomes its text; the link to SW-BRK-2 turns suspect.
+    let r = ok(&["ref", "SW-BRK-2", "SYS-BRK-2", "--remove"]);
+    assert!(r.stdout.contains("suspect-link"), "{}", r.stdout);
+    assert!(
+        read(p, "requirements/software/brake-sw.md")
+            .contains("output high, as SYS-BRK-2 requires.")
+    );
+    // In a source comment: a list added and removed leaves the file as it was.
+    let test = "tests/test_latency.cpp";
+    let before = read(p, test);
+    ok(&["ref", "1cb97a70", "SW-BRK-2", "SYS-BRK-1", "--list"]);
+    assert_ne!(read(p, test), before);
+    ok(&["ref", "1cb97a70", "SW-BRK-2", "SYS-BRK-1", "--remove"]);
+    assert_eq!(read(p, test), before);
+    // Refused: a place in an item.
+    let r = tyr(
+        p,
+        &[
+            "ref",
+            "SW-BRK-1",
+            "SYS-BRK-1",
+            "--list",
+            "--after",
+            "SW-BRK-2",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("place a list or table in a document"),
+        "{}",
+        r.stderr
+    );
+    // With a line, an item is taken out of that list only: not out of the table.
+    ok(&["ref", doc, "SW-BRK-1", "--table"]);
+    let r = ok(&["ref", doc, "SW-BRK-1", "--list"]);
+    let line = r.stdout.trim_end().rsplit(':').next().unwrap().to_string();
+    ok(&["ref", doc, "SW-BRK-1", "--remove", "--line", &line]);
+    let text = read(p, doc);
+    assert_eq!(text.matches("8b8e724f-75cb").count(), 1, "{text}");
+    assert_eq!(
+        text.matches("<tyr-list>").count(),
+        1,
+        "the query's list only: {text}"
+    );
+    let r = tyr(p, &["ref", doc, "SW-BRK-2", "--remove", "--line", "1"]);
+    assert!(
+        r.stderr.contains("no list or table at line 1"),
+        "{}",
+        r.stderr
+    );
+    let r = tyr(p, &["ref", doc, "--remove", "--line", "1"]);
+    assert!(
+        r.stderr.contains("no list or table at line 1"),
+        "{}",
+        r.stderr
+    );
+}
+
 /// <tyr-item id="1c0aa829-a68d-4594-a3d9-464bdf639f9c" type="integrationtest">
 /// `list` with type, field and link filters and with queries.
 /// <tyr-link type="verifies" target="514dd768-5f27-4bdb-8e32-e5203e941d03"></tyr-link>

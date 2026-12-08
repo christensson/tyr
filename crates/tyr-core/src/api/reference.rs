@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{ItemSummary, Workspace};
-use crate::edit::{RefHost, RefPlace};
+use crate::edit::{RefHost, RefPlace, SectionTo};
 use crate::graph::ItemRef;
 use crate::refs::Show;
 use crate::{Result, bail};
@@ -55,6 +55,23 @@ pub struct RefArgs {
     /// fields: `["key", "title", "status"]`.
     #[serde(default)]
     pub columns: Vec<String>,
+    /// Where a new list or table goes in a document (`from` a file): before this item, or
+    /// before this heading (its text, or its line with `#`s). Default: the document's end.
+    #[serde(default)]
+    pub before: Option<String>,
+    /// Where a new list or table goes in a document: after this item, or at the end of
+    /// this heading's section.
+    #[serde(default)]
+    pub after: Option<String>,
+    /// Remove instead of write. With `to`: the references to those items in `from` (a
+    /// mention keeps its text; an entry of a list or table goes, and a list or table left
+    /// empty goes whole). With `line`: the list or table on that line, whole.
+    #[serde(default)]
+    pub remove: bool,
+    /// With `remove`: a line of the list or table to remove whole, or, with `to`, to take
+    /// only those items out of (`tyr doc FILE --outline` gives it).
+    #[serde(default)]
+    pub line: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -79,6 +96,23 @@ pub struct RefResult {
     pub query: Option<QueryWritten>,
     /// False when every item was in the list already.
     pub changed: bool,
+    /// With `remove`: how many references were removed, and how many lists and tables
+    /// went whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<RefsRemoved>,
+    /// What the write changed in the check: problems of `from` (the item, or the
+    /// document) that are new, and text out of date.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
+}
+
+/// What `ref` with `remove` took out.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct RefsRemoved {
+    /// References removed (those of a list or table removed whole included).
+    pub refs: usize,
+    /// Lists and tables removed whole.
+    pub lists: usize,
 }
 
 /// A query written by `ref`.
@@ -119,6 +153,156 @@ fn query_tag(
 
 pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     ws.require_write("write references")?;
+    let (host, host_file) = host_of(ws, args)?;
+    let before = findings_of(ws, host.as_deref(), &host_file)?;
+    let mut out = if args.remove {
+        remove(ws, args)?
+    } else {
+        if args.line.is_some() {
+            bail!(
+                InvalidInput,
+                "`line` goes with `remove`: the list or table to remove"
+            );
+        }
+        write(ws, args)?
+    };
+    if out.changed {
+        out.findings = super::new_findings(&before, findings_of(ws, host.as_deref(), &host_file)?);
+    }
+    Ok(out)
+}
+
+/// The item `from` names (its id), or none for a document, and the file.
+fn host_of(ws: &Workspace, args: &RefArgs) -> Result<(Option<String>, String)> {
+    if ws.locate(&args.from).is_file() {
+        let (_, rel) = super::document::rel_file(ws, &args.from)?;
+        return Ok((None, rel));
+    }
+    match ws.resolve_own(&args.from, "write references in") {
+        Ok(i) => Ok((Some(ws.item(i).id.clone()), ws.item(i).file.clone())),
+        // `write` and `remove` say why.
+        Err(_) => Ok((None, String::new())),
+    }
+}
+
+/// What the check says about the item `id`, else about the document `file`.
+fn findings_of(ws: &Workspace, id: Option<&str>, file: &str) -> Result<Vec<String>> {
+    match id {
+        Some(id) => ws.findings(&[id], true, true),
+        None if file.is_empty() => Ok(Vec::new()),
+        None => super::set::doc_findings(ws, file),
+    }
+}
+
+/// `ref` with `remove`: the references to `to` (with `line`, in that list or table only),
+/// or the list or table on `line`.
+fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
+    if args.to.is_empty() && args.line.is_none() {
+        bail!(
+            InvalidInput,
+            "say what to remove: the items referred to (`tyr ref FROM --remove TO`) or a list or table by its line (`tyr ref FROM --remove --line N`)"
+        );
+    }
+    if args.query.is_some()
+        || args.list
+        || args.table
+        || !args.columns.is_empty()
+        || args.mention.is_some()
+        || args.show.is_some()
+        || args.before.is_some()
+        || args.after.is_some()
+    {
+        bail!(
+            InvalidInput,
+            "`remove` takes `to` or `line` only; write a reference without `remove`"
+        );
+    }
+    let as_file = ws.locate(&args.from);
+    let (path, rel, host_item) = if as_file.is_file() {
+        let (path, rel) = super::document::rel_file(ws, &args.from)?;
+        (path, rel, None)
+    } else {
+        let i = ws.resolve_own(&args.from, "remove references from")?;
+        ws.check_expected(i, args.expected.as_deref())?;
+        let it = ws.item(i);
+        (it.path.clone(), it.file.clone(), Some(i))
+    };
+    let mut targets: Vec<(String, Option<String>)> = Vec::new();
+    let mut to = Vec::new();
+    for t in &args.to {
+        let r = ws.resolve_any(t)?;
+        let snap = ws.snapshot();
+        let w = snap.world();
+        let m = w.member(r.project).expect("a resolved item");
+        targets.push((
+            w.item(r).id.clone(),
+            crate::graph::item_key(m.project, w.item(r)),
+        ));
+        to.push(ws.summary_ref(r));
+    }
+    let host_id = host_item.map(|i| ws.item(i).id.clone());
+    let host = match &host_id {
+        Some(id) => RefHost::Item(id),
+        None => RefHost::Document,
+    };
+    let what = match (args.line, targets.is_empty()) {
+        (Some(n), true) => crate::edit::RefRemove::Block(n),
+        (line, _) => crate::edit::RefRemove::Targets(&targets, line),
+    };
+    let model = ws.project().model.clone();
+    let removed = crate::edit::remove_refs(&model, &path, host, what).map_err(|e| {
+        if e.kind == crate::ErrorKind::NotFound && !args.to.is_empty() && args.line.is_none() {
+            crate::err!(
+                NotFound,
+                "{} has no reference to {} (`tyr show {}` lists what refers to it)",
+                args.from,
+                args.to.join(", "),
+                args.to[0]
+            )
+        } else {
+            e
+        }
+    })?;
+    ws.refresh()?;
+    // A table that lost a row: its rows written again.
+    if let Some(list) = crate::refs::table_fixes(&ws.snapshot().world()).get(&rel) {
+        let mine: Vec<_> = list
+            .iter()
+            .filter(|f| {
+                let l = &ws
+                    .project()
+                    .lists
+                    .iter()
+                    .filter(|l| l.file == rel)
+                    .nth(f.nth);
+                l.is_some_and(|l| l.item == host_item)
+            })
+            .cloned()
+            .collect();
+        if !mine.is_empty() {
+            crate::edit::update_tables(&model, &path, &mine)?;
+            ws.refresh()?;
+        }
+    }
+    Ok(RefResult {
+        file: rel,
+        line: removed.line,
+        from: host_item.map(|i| ws.summary(i)),
+        to,
+        list: false,
+        table: false,
+        query: None,
+        changed: true,
+        removed: Some(RefsRemoved {
+            refs: removed.refs,
+            lists: removed.blocks,
+        }),
+        findings: Vec::new(),
+    })
+}
+
+/// `ref` without `remove`: write references, a list or a table.
+fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let show = match args.show.as_deref() {
         None => Show::Key,
         Some(s) => Show::parse(s).ok_or_else(|| {
@@ -198,6 +382,38 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         let it = ws.item(i);
         (it.path.clone(), it.file.clone(), Some(i))
     };
+    // Where a new list or table goes in a document.
+    let placement = match (&args.before, &args.after) {
+        (Some(_), Some(_)) => bail!(InvalidInput, "give `before` or `after`, not both"),
+        (None, None) => SectionTo::End,
+        _ if host_item.is_some() => bail!(
+            InvalidInput,
+            "`before` and `after` place a list or table in a document (`from` a file); in an item it goes at the end of its text"
+        ),
+        _ if !(list || table) => bail!(
+            InvalidInput,
+            "`before` and `after` place a new list or table (`list`, `query` or `columns`); a mention becomes a reference where it stands"
+        ),
+        (Some(r), None) | (None, Some(r)) => {
+            let after = args.after.is_some();
+            match ws.resolve_own(r, "place a list next to") {
+                Ok(i) if ws.item(i).path == path => SectionTo::Item {
+                    id: ws.item(i).id.clone(),
+                    after,
+                },
+                Ok(i) => bail!(
+                    InvalidInput,
+                    "item {} is in {}, not in {rel}",
+                    crate::refs::name(ws.project(), ws.item(i)),
+                    ws.item(i).file
+                ),
+                Err(_) => SectionTo::Heading {
+                    text: r.clone(),
+                    after,
+                },
+            }
+        }
+    };
     let snap = ws.snapshot();
     let w = snap.world();
     let mut targets: Vec<ItemRef> = Vec::new();
@@ -211,7 +427,7 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     // A list (or table) keeps each item once: those it names or its queries find are left
     // out. The one written to is the host's last of its kind; a new table (`columns`) has
     // none yet.
-    if (list || table) && columns.is_empty() {
+    if (list || table) && columns.is_empty() && placement == SectionTo::End {
         let p = ws.project();
         let into = p
             .lists
@@ -270,6 +486,8 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             table,
             query: None,
             changed: false,
+            removed: None,
+            findings: Vec::new(),
         });
     }
     let mut tags: Vec<String> = targets
@@ -322,7 +540,7 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         None => RefPlace::List,
     };
     let model = ws.project().model.clone();
-    let at = crate::edit::add_refs(&model, &path, host, &tags, place).map_err(|e| {
+    let at = crate::edit::add_refs(&model, &path, host, &tags, place, &placement).map_err(|e| {
         if e.kind == crate::ErrorKind::NotFound && mention.is_some() {
             crate::err!(
                 NotFound,
@@ -420,5 +638,7 @@ pub fn run(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         table,
         query: query.map(|(_, q)| q),
         changed: true,
+        removed: None,
+        findings: Vec::new(),
     })
 }
