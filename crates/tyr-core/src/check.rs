@@ -13,10 +13,10 @@ use crate::scan::{Item, Project};
 /// target, a link the model does not allow): that one is retargeted or removed.
 fn review_diags(
     out: &mut Vec<Diagnostic>,
-    src: &Project,
+    (src, src_graph): (&Project, &crate::graph::Graph),
     it: &Item,
     l: &crate::scan::Link,
-    dst: &Project,
+    (dst, dst_graph): (&Project, &crate::graph::Graph),
     target: &Item,
 ) {
     if it.obsolete
@@ -25,10 +25,10 @@ fn review_diags(
     {
         return;
     }
-    let name = |p: &Project, x: &Item| {
-        crate::graph::item_key(p, x).unwrap_or_else(|| x.short_id().to_string())
-    };
-    let (from, to) = (name(src, it), name(dst, target));
+    let (from, to) = (
+        crate::graph::unique_name(src, src_graph, it),
+        crate::graph::unique_name(dst, dst_graph, target),
+    );
     if let Some(r) = &l.reviewed
         && !crate::review::is_fingerprint(r)
     {
@@ -743,7 +743,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                              exist there: remove it (`tyr unlink {} {} {}`)",
                             l.link_type,
                             l.target,
-                            crate::graph::key_or_short(project, it),
+                            crate::graph::unique_name(project, graph, it),
                             l.link_type,
                             l.target
                         ),
@@ -751,7 +751,14 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     continue;
                 };
                 let target = &m.project.items[t];
-                review_diags(&mut out, project, it, l, m.project, target);
+                review_diags(
+                    &mut out,
+                    (project, graph),
+                    it,
+                    l,
+                    (m.project, m.graph),
+                    target,
+                );
                 if model.link_text {
                     let r = ItemRef {
                         project: w.index_of(pid).unwrap_or(0),
@@ -770,10 +777,13 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                             l,
                             &format!(
                                 "{} in project '{pid}'",
-                                crate::graph::key_or_short(m.project, target)
+                                crate::graph::unique_name(m.project, m.graph, target)
                             ),
-                            &crate::graph::key_or_short(project, it),
-                            &format!("{pid}:{}", crate::graph::key_or_short(m.project, target)),
+                            &crate::graph::unique_name(project, graph, it),
+                            &format!(
+                                "{pid}:{}",
+                                crate::graph::unique_name(m.project, m.graph, target)
+                            ),
                         ),
                     ));
                 }
@@ -821,7 +831,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                              (`tyr unlink {} {} {}`)",
                             l.link_type,
                             l.target,
-                            crate::graph::key_or_short(project, it),
+                            crate::graph::unique_name(project, graph, it),
                             l.link_type,
                             l.target
                         )
@@ -830,7 +840,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 continue;
             };
             let target = &items[t];
-            review_diags(&mut out, project, it, l, project, target);
+            review_diags(&mut out, (project, graph), it, l, (project, graph), target);
             if model.link_text {
                 stale_link_text(&mut out, w, it, l, ItemRef::local(t));
             }
@@ -843,9 +853,9 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     Code::LinkToObsolete,
                     obsolete_message(
                         l,
-                        &crate::graph::key_or_short(project, target),
-                        &crate::graph::key_or_short(project, it),
-                        &crate::graph::key_or_short(project, target),
+                        &crate::graph::unique_name(project, graph, target),
+                        &crate::graph::unique_name(project, graph, it),
+                        &crate::graph::unique_name(project, graph, target),
                     ),
                 ));
             }
@@ -1007,7 +1017,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         "needs at least one outgoing {} link{}{why} (`tyr link {} {} TARGET`)",
                         c.links_quoted(),
                         to_text(&c.other_types),
-                        crate::graph::key_or_short(project, it),
+                        crate::graph::unique_name(project, graph, it),
                         c.link
                     ),
                 )
@@ -2300,6 +2310,48 @@ Wrapped.
                 "files:\n  - {{name: markdown, tags: hidden}}\n{items}"
             )),
             []
+        );
+    }
+
+    /// <tyr-item id="0e73a992-6041-4319-ad13-daba7cafc0ae" type="unittest">
+    /// A key two items share names neither: each is named by its short id, a unique key
+    /// stays the name, and a duplicate ending in a number gets the next free value.
+    /// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
+    /// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn shared_keys_are_named_by_short_id() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            "items:\n  - name: r\n    fields:\n      - {name: key, type: string, unique: true}\n",
+        )
+        .unwrap();
+        let item = |id: &str, key: &str| {
+            format!(
+                "<tyr-item id=\"{id}\" type=\"r\">\n<tyr-field name=\"key\">{key}</tyr-field>\nText.\n</tyr-item>\n\n"
+            )
+        };
+        std::fs::write(
+            d.path().join("r.md"),
+            item("11111111-1111-4111-8111-111111111111", "R-7")
+                + &item("22222222-2222-4222-8222-222222222222", "R-7")
+                + &item("33333333-3333-4333-8333-333333333333", "R-2"),
+        )
+        .unwrap();
+        let ws = Workspace::open(d.path(), Access::ReadOnly).unwrap();
+        let (p, g) = (ws.project(), ws.graph());
+        let names: Vec<String> = (p.items.iter())
+            .map(|it| crate::graph::unique_name(p, g, it))
+            .collect();
+        assert_eq!(names, ["11111111", "22222222", "R-2"]);
+        assert_eq!(
+            super::another_value(Some(p), "key", "R-7", "22222222"),
+            "the next free is R-8 (`tyr set 22222222 --field key=R-8`)"
+        );
+        assert_eq!(
+            super::another_value(Some(p), "key", "R-x", "22222222"),
+            "give one of them another value (`tyr set 22222222 --field key=VALUE`)"
         );
     }
 }

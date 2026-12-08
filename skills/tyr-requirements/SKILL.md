@@ -161,7 +161,8 @@ The tool descriptions are short; what they leave out is here.
   standing once in the text as a word of its own, becomes the reference. A new list or
   table in a document goes at its end, or `before`/`after` an item or heading.
   `remove` with `to` takes those references out (a mention keeps its text, a list entry
-  goes, an emptied list goes whole); with `line` (each list's line in `tyr_doc {file}`)
+  goes, an emptied list goes whole; a `to` no item has, by the id the reference writes,
+  for a `dangling-ref`); with `line` (each list's line in `tyr_doc {file}`)
   only in that list, or alone the whole list or table.
 - **`expected`**: every write takes the item's `hash` as last read and is refused with a
   conflict if the item changed since; give it when someone else may write meanwhile.

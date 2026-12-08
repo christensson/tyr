@@ -863,12 +863,8 @@ pub fn check_queries(
             format!("<tyr-query> has no text; `tyr check --fix` writes the {found} it finds")
         } else {
             format!(
-                "<tyr-query>'s text is out of date: it lists {} where the query finds {found} \
-                 as they are now; `tyr check --fix` rewrites it",
-                match have.len() {
-                    1 => "1 line".to_string(),
-                    n => format!("{n} lines"),
-                }
+                "<tyr-query>'s text is out of date: {}; `tyr check --fix` rewrites it",
+                query_difference(have, &lines)
             )
         };
         out.push(d(Severity::Warning, Code::StaleQuery, message));
@@ -1582,6 +1578,59 @@ pub fn state(w: &World, r: &Ref) -> State {
     }
 }
 
+/// `dangling-ref`: the target as written, the text it reads (the key it meant, often),
+/// and the command that removes it from where it is written.
+fn dangling_message(w: &World, r: &Ref) -> String {
+    let own = w.own();
+    let reads = match r.content.as_deref().map(str::trim) {
+        Some(c) if !c.is_empty() && c != r.target => format!(" (it reads \"{c}\")"),
+        _ => String::new(),
+    };
+    let from = match r.item {
+        Some(i) => crate::graph::unique_name(own.project, own.graph, &own.project.items[i]),
+        None => r.file.clone(),
+    };
+    let there = match &r.project {
+        Some(p) => format!(" in project '{p}', which does not exist there"),
+        None => ", which does not exist".to_string(),
+    };
+    format!(
+        "reference to {}{reads}{there}: point it at the item meant or remove it \
+         (`tyr ref {from} --remove {}`)",
+        r.target, r.target
+    )
+}
+
+/// Where a query's text (`have`) differs from what the query gives (`want`), line by line
+/// (1 the first line of its text): the first line that differs, missing or left over, and
+/// how many more do. The lines both start and end with are left out first, so that one
+/// item more or less is one line.
+fn query_difference(have: &[String], want: &[String]) -> String {
+    let start = (have.iter().zip(want)).take_while(|(h, w)| h == w).count();
+    let end = (have[start..].iter().rev().zip(want[start..].iter().rev()))
+        .take_while(|(h, w)| h == w)
+        .count();
+    let (h, w) = (
+        &have[start..have.len() - end],
+        &want[start..want.len() - end],
+    );
+    let differ = (0..h.len().max(w.len()))
+        .filter(|&k| h.get(k) != w.get(k))
+        .count();
+    let n = start + 1;
+    let first = match (h.first(), w.first()) {
+        (Some(h), Some(w)) => format!("line {n} reads \"{h}\" where the query gives \"{w}\""),
+        (None, Some(w)) => format!("line {n} is missing: the query gives \"{w}\""),
+        (Some(h), None) => format!("line {n} \"{h}\" is left over"),
+        (None, None) => return "its lines differ only in how they are written".into(),
+    };
+    match differ.saturating_sub(1) {
+        0 => first,
+        1 => format!("{first} (and 1 more line)"),
+        more => format!("{first} (and {more} more lines)"),
+    }
+}
+
 /// The diagnostics about the references of the opened project. Adds to `unchecked` the
 /// references into each external project that is not loaded.
 pub fn check(w: &World, out: &mut Vec<Diagnostic>, unchecked: &mut BTreeMap<String, usize>) {
@@ -1617,13 +1666,7 @@ pub fn check(w: &World, out: &mut Vec<Diagnostic>, unchecked: &mut BTreeMap<Stri
                 out.push(d(
                     Severity::Error,
                     Code::DanglingRef,
-                    match &r.project {
-                        Some(p) => format!(
-                            "reference to {} in project '{p}', which does not exist there",
-                            r.target
-                        ),
-                        None => format!("reference to {}, which does not exist", r.target),
-                    },
+                    dangling_message(w, r),
                 ));
                 continue;
             }
@@ -1631,7 +1674,7 @@ pub fn check(w: &World, out: &mut Vec<Diagnostic>, unchecked: &mut BTreeMap<Stri
         };
         let m = w.member(item.project).expect("a found target");
         let it = w.item(item);
-        let mut shown = name(m.project, it);
+        let mut shown = crate::graph::unique_name(m.project, m.graph, it);
         if item.project != 0
             && let Some(p) = m.project.model.id.as_deref()
         {
@@ -1871,6 +1914,38 @@ mod tests {
         let anchors: Vec<_> = fs.items.iter().map(|i| i.anchor.as_deref()).collect();
         assert_eq!(anchors, [Some("intro-2"), Some("uses-x-1-b-here")]);
         assert_eq!(escape_url("a b/100%(1).md"), "a%20b/100%25%281%29.md");
+    }
+
+    /// <tyr-item id="5d5e8d18-3b1a-4e0c-bab1-63284843c20a" type="unittest">
+    /// A stale query's text against what the query gives: the first line that differs,
+    /// missing or left over, and how many more do, the lines both start and end with left
+    /// out.
+    /// <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn query_differences() {
+        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            query_difference(&l(&["- A", "- B"]), &l(&["- A", "- C"])),
+            "line 2 reads \"- B\" where the query gives \"- C\""
+        );
+        assert_eq!(
+            query_difference(&l(&["- X", "- B", "- Y"]), &l(&["- A", "- B", "- C"])),
+            "line 1 reads \"- X\" where the query gives \"- A\" (and 1 more line)"
+        );
+        assert_eq!(
+            query_difference(&l(&["- A"]), &l(&["- A", "- B"])),
+            "line 2 is missing: the query gives \"- B\""
+        );
+        assert_eq!(
+            query_difference(&l(&["- A", "- B", "- C"]), &l(&["- A"])),
+            "line 2 \"- B\" is left over (and 1 more line)"
+        );
+        // One item more at the top is one line missing, not every line changed.
+        assert_eq!(
+            query_difference(&l(&["- B", "- C"]), &l(&["- A", "- B", "- C"])),
+            "line 1 is missing: the query gives \"- A\""
+        );
     }
 
     /// <tyr-item id="0c4e7a2d-91b3-4f5a-8d6e-2b7c9a1f3e58" type="unittest">

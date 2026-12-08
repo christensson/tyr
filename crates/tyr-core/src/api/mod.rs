@@ -797,6 +797,27 @@ pub struct ItemSummary {
 }
 
 impl ItemSummary {
+    /// A target no item has (a dangling link or reference), named as written: an id cut
+    /// to a short id, anything else whole.
+    pub(crate) fn missing(target: &str, project: Option<String>) -> ItemSummary {
+        ItemSummary {
+            id: target.to_string(),
+            short_id: if uuid::Uuid::parse_str(target).is_ok() {
+                crate::scan::short_id(target).to_string()
+            } else {
+                target.to_string()
+            },
+            key: None,
+            item_type: String::new(),
+            title: "(missing item)".into(),
+            file: String::new(),
+            line: 0,
+            end_line: 0,
+            obsolete: false,
+            project,
+        }
+    }
+
     pub fn new(project: &Project, it: &Item) -> ItemSummary {
         ItemSummary {
             id: it.id.clone(),

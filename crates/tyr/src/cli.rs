@@ -825,7 +825,8 @@ pub struct RefCli {
     #[arg(value_name = "FROM", add = ArgValueCompleter::new(complete::items))]
     pub from: String,
     /// The items referred to (several with --list or --table); PROJECT:ITEM for another
-    /// project's. With --remove, those whose references to remove.
+    /// project's. With --remove, those whose references to remove (a target no item has
+    /// by the id the reference writes).
     #[arg(value_name = "TO", required_unless_present_any = ["query", "line"], add = ArgValueCompleter::new(complete::items))]
     pub to: Vec<String>,
     /// How the reference shows its target: key (its key, else its short id) or key-title.

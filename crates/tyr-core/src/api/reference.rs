@@ -50,8 +50,8 @@ pub struct RefArgs {
     /// In a document: put it after this item, or at the end of this heading's section.
     #[serde(default)]
     pub after: Option<String>,
-    /// Remove instead: references to `to` in `from` (or only in the list at `line`), or
-    /// with `line` alone that list or table.
+    /// Remove instead: references to `to` (even to no item) in `from`, or only in the list
+    /// at `line`; with `line` alone that list or table.
     #[serde(default)]
     pub remove: bool,
     /// With `remove`: a line of the list or table (`doc` gives it).
@@ -219,7 +219,27 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
     let mut targets: Vec<(String, Option<String>)> = Vec::new();
     let mut to = Vec::new();
     for t in &args.to {
-        let r = ws.resolve_any(t)?;
+        let r = match ws.resolve_any(t) {
+            Ok(r) => r,
+            // A target no item has (a dangling reference): taken as written, when a
+            // reference in `from` names it so.
+            Err(e) => {
+                let canon = crate::scan::canonical_id(t);
+                let p = ws.project();
+                let written = p.refs.iter().find(|r| {
+                    r.file == rel && r.item == host_item && (r.target == canon || r.target == *t)
+                });
+                let Some(written) = written else {
+                    return Err(e);
+                };
+                targets.push((written.target.clone(), None));
+                to.push(ItemSummary::missing(
+                    &written.target,
+                    written.project.clone(),
+                ));
+                continue;
+            }
+        };
         let snap = ws.snapshot();
         let w = snap.world();
         let m = w.member(r.project).expect("a resolved item");

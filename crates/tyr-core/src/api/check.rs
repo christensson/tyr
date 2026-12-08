@@ -212,7 +212,11 @@ fn name_items(ws: &Workspace, diagnostics: &mut [crate::diagnostic::Diagnostic])
             .max_by_key(|(_, it)| it.line);
         if let Some((i, it)) = found {
             let s = ws.summary(i);
-            d.item = match (s.key, it.id.is_empty()) {
+            // A key another item shares names neither: the short id then.
+            let key = s.key.filter(|k| {
+                (ws.graph().unique_values.get(k)).is_none_or(|v| v.len() < 2) || it.id.is_empty()
+            });
+            d.item = match (key, it.id.is_empty()) {
                 (Some(k), _) => Some(k),
                 (None, false) => Some(s.short_id),
                 // An item without an id (written by hand): by its title.

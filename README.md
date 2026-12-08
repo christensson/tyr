@@ -229,7 +229,8 @@ The pedal signal is filtered as <tyr-ref target="8454cb39-8c77-495a-a5b4-a4a7184
 `--columns` write the [queries and tables](#references-in-text) below; `--after HEADING`
 places a new list or table at the end of that heading's section. `tyr ref FROM SW-BRK-3
 --remove` takes the references to `SW-BRK-3` out again (a mention keeps its text, a list
-entry goes, a list left empty too; with `--line N` only from the list or table on line N,
+entry goes, a list left empty too; a target no item has is given by the id the reference
+writes; with `--line N` only from the list or table on line N,
 which `tyr doc FILE --outline` gives), and `tyr ref FILE --remove --line N` removes that
 list or table. Or write it with the
 target alone, by id, key or short id (`<tyr-ref target="SW-BRK-3"/>`):

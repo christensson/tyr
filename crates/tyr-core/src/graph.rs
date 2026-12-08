@@ -486,3 +486,12 @@ pub fn key_in(model: &crate::model::Model, it: &Item) -> Option<String> {
 pub fn key_or_short(project: &Project, it: &Item) -> String {
     item_key(project, it).unwrap_or_else(|| it.short_id().to_string())
 }
+
+/// [`key_or_short`], but the short id when another item of the project has the same key
+/// (a duplicate that `check` reports): a name that finds one item.
+pub fn unique_name(project: &Project, graph: &Graph, it: &Item) -> String {
+    match item_key(project, it) {
+        Some(k) if graph.unique_values.get(&k).is_none_or(|v| v.len() < 2) => k,
+        _ => it.short_id().to_string(),
+    }
+}

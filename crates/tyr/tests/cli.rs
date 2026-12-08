@@ -7469,6 +7469,82 @@ fn references_are_checked_and_fixed() {
     assert!(!r.stdout.contains("misplaced"), "{}", r.stdout);
 }
 
+/// <tyr-item id="6c0ee893-9ea8-4724-8e93-3f535b281e3b" type="integrationtest">
+/// A stale query names the first line that differs and how many more do, and a dangling
+/// reference the text it reads and the `tyr ref --remove` that takes it out by its id.
+/// <tyr-link type="verifies" target="6ac45fa9-55eb-469c-aa85-c1b31141df1e"></tyr-link>
+/// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn stale_queries_and_dangling_references_say_what_differs() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/overview.md";
+    let r = tyr(p, &["set", "SW-BRK-2", "--title", "Brake light signal"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "warning[stale-query]: <tyr-query>'s text is out of date: line 1 reads \
+             \"- [SW-BRK-2: Brake light output](software/brake-sw.md#brake-light-output)\" \
+             where the query gives \"- [SW-BRK-2: Brake light signal]\
+             (software/brake-sw.md#brake-light-signal)\"; `tyr check --fix` rewrites it"
+        ),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["set", "SYS-BRK-2", "status=approved"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "where the query gives \"- [SW-BRK-2: Brake light signal]\
+             (software/brake-sw.md#brake-light-signal)\" (and 1 more line);"
+        ),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+    assert_eq!(tyr(p, &["set", "SYS-BRK-2", "status=draft"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "line 2 is missing: the query gives \"- [SYS-BRK-2: Brake light]\
+             (system/brake.md#brake-light)\""
+        ),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(tyr(p, &["check", "--fix"]).code, 0);
+
+    // A reference to an item that is gone: its text names what it meant.
+    let gone = "9c3ce621-5a1e-4c1b-9a43-0d2b6c1f7e10";
+    let text = read(p, f).replace("1cb97a70-cc5a-4ccf-91ee-d78f779ec5da", gone);
+    std::fs::write(path(p, f), text).unwrap();
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(&format!(
+            "error[dangling-ref]: reference to {gone} (it reads \
+             \"[1cb97a70](../tests/test_latency.cpp#L4)\"), which does not exist: point it at \
+             the item meant or remove it (`tyr ref {f} --remove {gone}`)"
+        )),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["ref", f, "--remove", gone]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, f);
+    assert!(
+        !text.contains(gone) && text.contains("measured by the test 1cb97a70."),
+        "{text}"
+    );
+    // A target neither an item nor a reference there names is still refused.
+    let r = tyr(p, &["ref", f, "--remove", gone]);
+    assert_ne!(r.code, 0);
+    assert!(!tyr(p, &["check"]).stdout.contains("dangling-ref"));
+}
+
 /// <tyr-item id="a8528556-d2dd-43e3-aa8f-2c588f9809c7" type="integrationtest">
 /// A file with references and no item is a document: `tyr doc` lists it with its counts
 /// (also as JSON); a reference's text, and the id `check --fix` writes for its key, leave
@@ -7622,7 +7698,7 @@ fn queries_in_lists() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     let r = tyr(p, &["check"]);
     assert!(
-        r.stdout.contains("requirements/overview.md:27:1: warning[stale-query]: <tyr-query>'s text is out of date: it lists 2 lines where the query finds 3 items as they are now; `tyr check --fix` rewrites it"),
+        r.stdout.contains("requirements/overview.md:27:1: warning[stale-query]: <tyr-query>'s text is out of date: line 1 is missing: the query gives \"- [SW-BRK-1: Pedal to actuator latency](software/brake-sw.md#pedal-to-actuator-latency)\"; `tyr check --fix` rewrites it"),
         "{}",
         r.stdout
     );
@@ -8801,8 +8877,11 @@ fn links_written_by_key() {
 }
 
 /// <tyr-item id="0af64bdd-fd8e-45d5-af64-b4768277f748" type="integrationtest">
-/// A dangling link, a duplicate key and a link to an obsolete item each name the command that fixes them, and the command pasted fixes it.
+/// A dangling link, a duplicate key and a link to an obsolete item each name the command
+/// that fixes them, the two items sharing a key by short id, and the command pasted fixes
+/// it.
 /// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
 /// </tyr-item>
 #[test]
 fn problems_name_their_remedy() {
@@ -8837,16 +8916,16 @@ fn problems_name_their_remedy() {
     let r = tyr(p, &["check"]);
     assert!(
         r.stdout.contains(&format!(
-            "error[dangling-link]: SW-BRK-1: link 'relates' points to {gone}, which does not \
-             exist: remove it (`tyr unlink SW-BRK-1 relates {gone}`)"
+            "error[dangling-link]: 8b8e724f: link 'relates' points to {gone}, which does not \
+             exist: remove it (`tyr unlink 8b8e724f relates {gone}`)"
         )),
         "{}",
         r.stdout
     );
     assert!(
         r.stdout.contains(
-            "field 'key' must be unique, but 'SW-BRK-1' is also used by 8b8e724f at \
-             requirements/software/brake-sw.md:4; "
+            "error[duplicate-unique-value]: 53f01fb8: field 'key' must be unique, but \
+             'SW-BRK-1' is also used by 8b8e724f at requirements/software/brake-sw.md:4; "
         ) && r
             .stdout
             .contains("; the next free is SW-BRK-2 (`tyr set 53f01fb8 --field key=SW-BRK-2`)"),

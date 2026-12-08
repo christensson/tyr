@@ -281,24 +281,7 @@ pub fn unlink(ws: &Workspace, args: &LinkArgs) -> Result<LinkResult> {
             if let Some(l) = from.links.iter().find(|l| l.target == canon) {
                 (
                     canon.clone(),
-                    ItemSummary {
-                        id: canon.clone(),
-                        // A target written as something other than an id is named as
-                        // written, not cut to an id's length.
-                        short_id: if uuid::Uuid::parse_str(&canon).is_ok() {
-                            crate::scan::short_id(&canon).to_string()
-                        } else {
-                            canon.clone()
-                        },
-                        key: None,
-                        item_type: String::new(),
-                        title: "(missing item)".into(),
-                        file: String::new(),
-                        line: 0,
-                        end_line: 0,
-                        obsolete: false,
-                        project: l.project.clone(),
-                    },
+                    ItemSummary::missing(&canon, l.project.clone()),
                 )
             } else {
                 return Err(e);
