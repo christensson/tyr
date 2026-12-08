@@ -23,72 +23,171 @@ pub enum Shape {
     Bool,
     /// Several values (a multiple field), of these when the field is an enum.
     Many(Vec<String>),
-    /// The item's links: the conditions on links.
+    /// A count: of a multiple field's values, of links, of links of a type.
+    Count,
+    /// A condition on links to or from other items: one comparison, a link type or an
+    /// item.
     Links,
 }
 
-/// A field (or a built-in property) conditions can be put on.
+/// The part of the field list a field is shown in, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Section {
+    /// The item's own properties and fields.
+    Item,
+    /// How many values, links.
+    Counts,
+    /// The fields of the item's document.
+    Document,
+    /// Conditions on the links between this item and others.
+    Links,
+}
+
+impl Section {
+    pub const ALL: [Section; 4] = [
+        Section::Item,
+        Section::Counts,
+        Section::Document,
+        Section::Links,
+    ];
+
+    /// The heading a UI shows over the section's fields.
+    pub fn label(self) -> &'static str {
+        match self {
+            Section::Item => "This item",
+            Section::Counts => "Counts",
+            Section::Document => "Its document",
+            Section::Links => "Other items (links)",
+        }
+    }
+}
+
+/// A field (or a built-in property, a count, a condition on links) conditions can be put
+/// on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuilderField {
+    /// What conditions name it by: the field's name, `size(F)`, `doc.F` or a function.
     pub name: String,
+    /// What a UI shows for it.
+    pub label: String,
     pub shape: Shape,
     /// A field some items lack: `is set` and `is not set` are offered.
     pub optional: bool,
+    pub section: Section,
 }
 
-/// What the builder offers: the fields, in order (built-ins first), and the link types.
+/// What the builder offers: the fields, in the order of their sections (built-ins first
+/// in each), and the link types.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Catalog {
     pub fields: Vec<BuilderField>,
     pub link_types: Vec<String>,
 }
 
-/// The name under which conditions on links are listed among the fields.
-pub const LINKS: &str = "links";
+/// The count of links of a type, the type in the condition's `link`.
+pub const LINK_COUNT: &str = "size(links of type)";
 
-/// Built-in properties first, then the model's fields (a name both have is the built-in).
+/// The count of an item's (outgoing) links.
+pub const LINKS_SIZE: &str = "size(links)";
+
+/// The conditions on links, each a function of the query language with the one comparison
+/// it makes.
+const LINK_FUNCTIONS: [(&str, Op); 5] = [
+    ("links_to", Op::LinksTo),
+    ("linked_from", Op::LinkedFrom),
+    ("reaches", Op::Reaches),
+    ("reached_by", Op::ReachedBy),
+    ("related", Op::Related),
+];
+
+/// The built-in properties a condition can name on an item.
+const BUILT_IN: [&str; 6] = ["type", "key", "title", "text", "file", "obsolete"];
+
+fn field(name: &str, label: &str, shape: Shape, section: Section) -> BuilderField {
+    BuilderField {
+        name: name.into(),
+        label: label.into(),
+        shape,
+        optional: false,
+        section,
+    }
+}
+
+/// Built-in properties first, then the model's fields (a name both have is the
+/// built-in); then the counts, the document's fields and the conditions on links.
 fn catalog(
     types: Vec<String>,
     model_fields: impl IntoIterator<Item = BuilderField>,
+    doc_fields: impl IntoIterator<Item = BuilderField>,
     link_types: Vec<String>,
 ) -> Catalog {
-    let mut fields = vec![
-        BuilderField {
-            name: "type".into(),
-            shape: Shape::Choice(types),
-            optional: false,
-        },
-        text("key"),
-        text("title"),
-        text("text"),
-        text("file"),
-        BuilderField {
-            name: "obsolete".into(),
-            shape: Shape::Bool,
-            optional: false,
-        },
-        BuilderField {
-            name: LINKS.into(),
-            shape: Shape::Links,
-            optional: false,
-        },
-    ];
+    let mut fields = vec![field("type", "type", Shape::Choice(types), Section::Item)];
+    for name in ["key", "title", "text", "file"] {
+        fields.push(field(name, name, Shape::Text, Section::Item));
+    }
+    fields.push(field("obsolete", "obsolete", Shape::Bool, Section::Item));
+    let mut counts = Vec::new();
     for f in model_fields {
-        if !fields.iter().any(|have| have.name == f.name) {
-            fields.push(f);
+        if fields.iter().any(|have| have.name == f.name) {
+            continue;
         }
+        if matches!(f.shape, Shape::Many(_)) {
+            counts.push(field(
+                &format!("size({})", f.name),
+                &format!("number of values of {}", f.name),
+                Shape::Count,
+                Section::Counts,
+            ));
+        }
+        fields.push(BuilderField {
+            section: Section::Item,
+            ..f
+        });
+    }
+    fields.extend(counts);
+    fields.push(field(
+        LINKS_SIZE,
+        "number of links",
+        Shape::Count,
+        Section::Counts,
+    ));
+    fields.push(field(
+        LINK_COUNT,
+        "number of links of type",
+        Shape::Count,
+        Section::Counts,
+    ));
+    fields.push(field(
+        "doc.key",
+        "document's key",
+        Shape::Text,
+        Section::Document,
+    ));
+    fields.push(field(
+        "doc.title",
+        "document's title",
+        Shape::Text,
+        Section::Document,
+    ));
+    for f in doc_fields {
+        let name = format!("doc.{}", f.name);
+        if fields.iter().any(|have| have.name == name) {
+            continue;
+        }
+        fields.push(BuilderField {
+            label: format!("document's {}", f.name),
+            name,
+            optional: false,
+            section: Section::Document,
+            ..f
+        });
+    }
+    for (name, op) in LINK_FUNCTIONS {
+        fields.push(field(name, op.label(), Shape::Links, Section::Links));
     }
     let mut link_types = link_types;
     link_types.dedup();
     Catalog { fields, link_types }
-}
-
-fn text(name: &str) -> BuilderField {
-    BuilderField {
-        name: name.into(),
-        shape: Shape::Text,
-        optional: false,
-    }
 }
 
 fn shape_of(kind: &str, values: Vec<String>, multiple: bool) -> Shape {
@@ -114,19 +213,28 @@ fn merge(out: &mut Vec<BuilderField>, f: BuilderField) {
     }
 }
 
+fn kind_of(kind: &FieldKind) -> (&'static str, Vec<String>) {
+    match kind {
+        FieldKind::Enum(v) => ("enum", v.clone()),
+        FieldKind::Int { .. } => ("int", Vec::new()),
+        FieldKind::Float { .. } => ("float", Vec::new()),
+        FieldKind::Bool => ("bool", Vec::new()),
+        _ => ("string", Vec::new()),
+    }
+}
+
+/// A field of the model as the builder offers it (its section set by [`catalog`]).
+fn model_field(name: &str, kind: &str, values: Vec<String>, multiple: bool) -> BuilderField {
+    field(name, name, shape_of(kind, values, multiple), Section::Item)
+}
+
 impl Catalog {
     pub fn from_model(model: &Model) -> Catalog {
         let mut fields = Vec::new();
         let types = model.items.len();
         for t in &model.items {
             for f in &t.fields {
-                let (kind, values) = match &f.kind {
-                    FieldKind::Enum(v) => ("enum", v.clone()),
-                    FieldKind::Int { .. } => ("int", Vec::new()),
-                    FieldKind::Float { .. } => ("float", Vec::new()),
-                    FieldKind::Bool => ("bool", Vec::new()),
-                    _ => ("string", Vec::new()),
-                };
+                let (kind, values) = kind_of(&f.kind);
                 let in_all = model
                     .items
                     .iter()
@@ -136,21 +244,26 @@ impl Catalog {
                 merge(
                     &mut fields,
                     BuilderField {
-                        name: f.name.clone(),
-                        shape: shape_of(kind, values, f.multiple),
                         optional: !in_all,
+                        ..model_field(&f.name, kind, values, f.multiple)
                     },
                 );
             }
         }
+        let docs = (model.documents.fields.iter()).map(|f| {
+            let (kind, values) = kind_of(&f.kind);
+            model_field(&f.name, kind, values, f.multiple)
+        });
         catalog(
             model.items.iter().map(|t| t.name.clone()).collect(),
             fields,
+            docs,
             model.links.iter().map(|l| l.name.clone()).collect(),
         )
     }
 
-    /// From the JSON `tyr model` gives (`items[].fields[]`, `links[]`), as a browser has it.
+    /// From the JSON `tyr model` gives (`items[].fields[]`, `documents.fields[]`,
+    /// `links[]`), as a browser has it.
     pub fn from_model_json(model: &Value) -> Catalog {
         let items = model["items"].as_array().cloned().unwrap_or_default();
         let strs = |v: &Value| -> Vec<String> {
@@ -158,36 +271,44 @@ impl Catalog {
                 .filter_map(|s| s.as_str().map(str::to_string))
                 .collect()
         };
+        let of_json = |f: &Value| {
+            Some(model_field(
+                f["name"].as_str()?,
+                f["type"].as_str().unwrap_or("string"),
+                strs(&f["values"]),
+                f["multiple"] == true,
+            ))
+        };
         let mut fields = Vec::new();
         for t in &items {
             for f in t["fields"].as_array().into_iter().flatten() {
-                let Some(name) = f["name"].as_str() else {
+                let Some(bf) = of_json(f) else {
                     continue;
                 };
                 let in_all = items.iter().all(|o| {
                     (o["fields"].as_array().into_iter().flatten())
-                        .any(|g| g["name"] == name && g["required"] == true)
+                        .any(|g| g["name"] == bf.name.as_str() && g["required"] == true)
                 });
                 merge(
                     &mut fields,
                     BuilderField {
-                        name: name.into(),
-                        shape: shape_of(
-                            f["type"].as_str().unwrap_or("string"),
-                            strs(&f["values"]),
-                            f["multiple"] == true,
-                        ),
                         optional: !in_all,
+                        ..bf
                     },
                 );
             }
         }
+        let docs: Vec<BuilderField> = (model["documents"]["fields"].as_array().into_iter())
+            .flatten()
+            .filter_map(of_json)
+            .collect();
         catalog(
             items
                 .iter()
                 .filter_map(|t| t["name"].as_str().map(str::to_string))
                 .collect(),
             fields,
+            docs,
             (model["links"].as_array().into_iter().flatten())
                 .filter_map(|l| l["name"].as_str().map(str::to_string))
                 .collect(),
@@ -196,6 +317,11 @@ impl Catalog {
 
     pub fn field(&self, name: &str) -> Option<&BuilderField> {
         self.fields.iter().find(|f| f.name == name)
+    }
+
+    /// The label a UI shows for the field named `name` (the name, for one it lacks).
+    pub fn label<'a>(&'a self, name: &'a str) -> &'a str {
+        self.field(name).map_or(name, |f| f.label.as_str())
     }
 }
 
@@ -224,6 +350,8 @@ pub enum Op {
     Reaches,
     /// Is reached from the item.
     ReachedBy,
+    /// Is linked directly with the item, in either direction.
+    Related,
 }
 
 /// How many values an operator takes.
@@ -253,9 +381,10 @@ impl Op {
             Op::IsSet => "is set",
             Op::NotSet => "is not set",
             Op::LinksTo => "has a link of type",
-            Op::LinkedFrom => "is linked from by type",
+            Op::LinkedFrom => "has an incoming link of type",
             Op::Reaches => "reaches item",
             Op::ReachedBy => "is reached by item",
+            Op::Related => "is linked directly with item",
         }
     }
 
@@ -276,16 +405,21 @@ pub fn ops_for(field: &BuilderField) -> Vec<Op> {
         Shape::Number => vec![Op::Is, Op::IsNot, Op::Greater, Op::Less],
         Shape::Bool => vec![Op::IsTrue, Op::IsFalse],
         Shape::Many(_) => vec![Op::Includes, Op::IsEmpty],
-        Shape::Links => vec![Op::LinksTo, Op::LinkedFrom, Op::Reaches, Op::ReachedBy],
+        Shape::Count => vec![Op::Is, Op::IsNot, Op::Greater, Op::Less],
+        Shape::Links => (LINK_FUNCTIONS.iter())
+            .filter(|(n, _)| *n == field.name)
+            .map(|(_, op)| *op)
+            .collect(),
     };
-    if field.optional && !matches!(field.shape, Shape::Many(_) | Shape::Links) {
+    if field.optional && !matches!(field.shape, Shape::Many(_) | Shape::Links | Shape::Count) {
         ops.extend([Op::IsSet, Op::NotSet]);
     }
     ops
 }
 
 /// The values a condition on the field may choose from (empty: typed freely). For links,
-/// `LinksTo` and `LinkedFrom` choose a link type; `Reaches` and `ReachedBy` name an item.
+/// `LinksTo` and `LinkedFrom` choose a link type; `Reaches`, `ReachedBy` and `Related`
+/// name an item.
 pub fn values_for<'a>(catalog: &'a Catalog, field: &'a BuilderField, op: Op) -> &'a [String] {
     match (&field.shape, op) {
         (Shape::Choice(v) | Shape::Many(v), _) => v,
@@ -295,7 +429,7 @@ pub fn values_for<'a>(catalog: &'a Catalog, field: &'a BuilderField, op: Op) -> 
 }
 
 /// One condition: `field op values`; `link` narrows `Reaches` and `ReachedBy` to a link
-/// type.
+/// type, and names the type whose links [`LINK_COUNT`] counts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Condition {
     pub field: String,
@@ -721,8 +855,32 @@ impl Builder {
     }
 }
 
-/// Whether a condition is whole: it names a value where its operator takes one.
+impl Condition {
+    /// Whether its value names an item (reaches, is reached by, is linked with).
+    pub fn names_item(&self) -> bool {
+        matches!(self.op, Op::Reaches | Op::ReachedBy | Op::Related)
+    }
+
+    /// Whether it takes a link type besides its value: `Some(false)` where the type may be
+    /// left out (any link: reaches, is reached by), `Some(true)` where it must be chosen
+    /// (the number of links of a type).
+    pub fn takes_link(&self) -> Option<bool> {
+        if self.field == LINK_COUNT {
+            Some(true)
+        } else if matches!(self.op, Op::Reaches | Op::ReachedBy) {
+            Some(false)
+        } else {
+            None
+        }
+    }
+}
+
+/// Whether a condition is whole: it names a value where its operator takes one, and the
+/// link type where it counts links of a type.
 pub fn complete(c: &Condition) -> bool {
+    if c.field == LINK_COUNT && c.link.as_deref().is_none_or(str::is_empty) {
+        return false;
+    }
     match c.op.takes() {
         Takes::Nothing => true,
         Takes::One => c.values.first().is_some_and(|v| !v.trim().is_empty()),
@@ -808,10 +966,33 @@ fn var(name: &str) -> String {
     }
 }
 
-/// A value as CEL: a number for a number field, else a string.
+/// How a query reads the value a condition is on: a field or property ([`var`]), a
+/// document's (`doc.F`, `doc["F"]`) or a count (`size(F)`, `size(links)`, the links of
+/// type `link`).
+fn expr(name: &str, link: Option<&str>) -> String {
+    if name == LINK_COUNT {
+        format!(
+            "size(links.filter(l, l.type == {}))",
+            quote(link.unwrap_or_default())
+        )
+    } else if let Some(inner) = name.strip_prefix("size(").and_then(|n| n.strip_suffix(')')) {
+        format!("size({})", expr(inner, None))
+    } else if let Some(f) = name.strip_prefix("doc.") {
+        if is_ident(f) {
+            format!("doc.{f}")
+        } else {
+            format!("doc[{}]", quote(f))
+        }
+    } else {
+        var(name)
+    }
+}
+
+/// A value as CEL: a number for a number field or a count (a whole one), else a string.
 fn literal(shape: &Shape, v: &str) -> String {
     match shape {
         Shape::Number if v.trim().parse::<f64>().is_ok() => v.trim().to_string(),
+        Shape::Count if v.trim().parse::<u64>().is_ok() => v.trim().to_string(),
         _ => quote(v),
     }
 }
@@ -822,7 +1003,7 @@ pub fn condition_cel(catalog: &Catalog, c: &Condition) -> Option<String> {
         return None;
     }
     let shape = &catalog.field(&c.field)?.shape;
-    let f = var(&c.field);
+    let f = expr(&c.field, c.link.as_deref());
     let v = || literal(shape, &c.values[0]);
     let with_link = |name: &str| match &c.link {
         Some(l) => format!("{name}({}, {})", quote(&c.values[0]), quote(l)),
@@ -856,6 +1037,7 @@ pub fn condition_cel(catalog: &Catalog, c: &Condition) -> Option<String> {
         Op::LinkedFrom => format!("linked_from({})", quote(&c.values[0])),
         Op::Reaches => with_link("reaches"),
         Op::ReachedBy => with_link("reached_by"),
+        Op::Related => format!("related({})", quote(&c.values[0])),
     })
 }
 
@@ -1044,17 +1226,52 @@ fn lex(s: &str) -> Option<Vec<Tok>> {
     Some(out)
 }
 
-/// The field a condition starts with: `name` or `fields["name"]`, and the tokens after.
-fn field_at(t: &[Tok]) -> Option<(String, &[Tok])> {
+/// The field a condition starts with: `name`, `fields["name"]`, `doc.name`,
+/// `doc["name"]` or a count `size(…)` of one, of `links` or of the links of a type; the
+/// link type that count names; and the tokens after.
+fn field_at(t: &[Tok]) -> Option<(String, Option<String>, &[Tok])> {
+    use Tok::{Name, P, Str};
     match t {
-        [
-            Tok::Name(f),
-            Tok::P("["),
-            Tok::Str(n),
-            Tok::P("]"),
-            rest @ ..,
-        ] if f == "fields" => Some((n.clone(), rest)),
-        [Tok::Name(n), rest @ ..] => Some((n.clone(), rest)),
+        [Name(s), P("("), rest @ ..] if s == "size" => {
+            if let [
+                Name(links),
+                P("."),
+                Name(filter),
+                P("("),
+                Name(l1),
+                P(","),
+                Name(l2),
+                P("."),
+                Name(ty),
+                P("=="),
+                Str(link),
+                P(")"),
+                P(")"),
+                rest @ ..,
+            ] = rest
+                && links == "links"
+                && filter == "filter"
+                && l1 == "l"
+                && l2 == "l"
+                && ty == "type"
+            {
+                return Some((LINK_COUNT.into(), Some(link.clone()), rest));
+            }
+            let (inner, None, [P(")"), rest @ ..]) = field_at(rest)? else {
+                return None;
+            };
+            (!inner.starts_with("size(")).then(|| (format!("size({inner})"), None, rest))
+        }
+        [Name(d), P("."), Name(n), rest @ ..] if d == "doc" => {
+            Some((format!("doc.{n}"), None, rest))
+        }
+        [Name(d), P("["), Str(n), P("]"), rest @ ..] if d == "doc" => {
+            Some((format!("doc.{n}"), None, rest))
+        }
+        [Name(f), P("["), Str(n), P("]"), rest @ ..] if f == "fields" => {
+            Some((n.clone(), None, rest))
+        }
+        [Name(n), rest @ ..] => Some((n.clone(), None, rest)),
         _ => None,
     }
 }
@@ -1081,28 +1298,24 @@ fn parse_condition(t: &[Tok]) -> Option<Condition> {
     // Calls of tyr's functions, `size(…) == 0`, `!(… in fields)` and `"v" in f`.
     match t {
         [Name(f), P("("), Str(v), P(")")] => {
-            let op = match f.as_str() {
-                "links_to" => Op::LinksTo,
-                "linked_from" => Op::LinkedFrom,
-                "reaches" => Op::Reaches,
-                "reached_by" => Op::ReachedBy,
-                _ => return None,
-            };
-            return Some(cond(LINKS, op, vec![v.clone()]));
+            let (name, op) = LINK_FUNCTIONS.iter().find(|(n, _)| n == f)?;
+            return Some(cond(name, *op, vec![v.clone()]));
         }
         [Name(f), P("("), Str(v), P(","), Str(l), P(")")] => {
-            let op = match f.as_str() {
-                "reaches" => Op::Reaches,
-                "reached_by" => Op::ReachedBy,
-                _ => return None,
-            };
-            let mut c = cond(LINKS, op, vec![v.clone()]);
+            let (name, op) = (LINK_FUNCTIONS.iter())
+                .find(|(n, op)| n == f && matches!(op, Op::Reaches | Op::ReachedBy))?;
+            let mut c = cond(name, *op, vec![v.clone()]);
             c.link = Some(l.clone());
             return Some(c);
         }
         [Name(s), P("("), inner @ .., P(")"), P("=="), Tok::Num(z)] if s == "size" && z == "0" => {
-            let (f, rest) = field_at(inner)?;
-            return rest.is_empty().then(|| cond(&f, Op::IsEmpty, Vec::new()));
+            // Of a multiple field: it is empty; a count of 0 reads so too (the same text).
+            if let Some((f, None, [])) = field_at(inner)
+                && !f.starts_with("size(")
+                && f != "links"
+            {
+                return Some(cond(&f, Op::IsEmpty, Vec::new()));
+            }
         }
         [Str(f), Name(i), Name(fs)] if i == "in" && fs == "fields" => {
             return Some(cond(f, Op::IsSet, Vec::new()));
@@ -1111,19 +1324,26 @@ fn parse_condition(t: &[Tok]) -> Option<Condition> {
             return Some(cond(f, Op::NotSet, Vec::new()));
         }
         [Str(v), Name(i), rest @ ..] if i == "in" => {
-            let (f, rest) = field_at(rest)?;
-            return rest
-                .is_empty()
-                .then(|| cond(&f, Op::Includes, vec![v.clone()]));
+            let (f, None, []) = field_at(rest)? else {
+                return None;
+            };
+            return Some(cond(&f, Op::Includes, vec![v.clone()]));
         }
         [P("!"), rest @ ..] => {
-            let (f, rest) = field_at(rest)?;
-            return rest.is_empty().then(|| cond(&f, Op::IsFalse, Vec::new()));
+            let (f, None, []) = field_at(rest)? else {
+                return None;
+            };
+            return Some(cond(&f, Op::IsFalse, Vec::new()));
         }
         _ => {}
     }
-    let (f, rest) = field_at(t)?;
-    let one = |op: Op, v: &Tok| Some(cond(&f, op, vec![value_of(v)?]));
+    let (f, link, rest) = field_at(t)?;
+    let one = |op: Op, v: &Tok| {
+        Some(Condition {
+            link: link.clone(),
+            ..cond(&f, op, vec![value_of(v)?])
+        })
+    };
     match rest {
         [] => Some(cond(&f, Op::IsTrue, Vec::new())),
         [P("=="), v] => one(Op::Is, v),
@@ -1379,7 +1599,7 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
         ),
     ];
     for f in &catalog.fields {
-        if ["type", "key", "title", "text", "file", "obsolete", LINKS].contains(&f.name.as_str()) {
+        if f.section != Section::Item || BUILT_IN.contains(&f.name.as_str()) {
             continue;
         }
         let what = match &f.shape {
@@ -1388,7 +1608,7 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
             Shape::Many(v) => format!("a list of {}", v.join(", ")),
             Shape::Number => "a number".to_string(),
             Shape::Bool => "true or false".to_string(),
-            Shape::Text | Shape::Links => "text".to_string(),
+            Shape::Text | Shape::Links | Shape::Count => "text".to_string(),
         };
         let what = if f.optional {
             format!("{what}; not every item has it")
@@ -1423,6 +1643,11 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
             ),
             pair("key.startsWith(\"SW-\")", "starts with"),
             pair("size(f)", "the length of a list or text"),
+            pair("size(links)", "the number of links the item writes"),
+            pair(
+                "size(links.filter(l, l.type == \"T\"))",
+                "the number of its links of type T",
+            ),
             pair("links_to(\"T\")", "has an outgoing link of type T"),
             pair("linked_from(\"T\")", "has an incoming link of type T"),
             pair(
@@ -1432,7 +1657,7 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
             pair("reached_by(\"KEY\"[, \"T\"])", "KEY leads to it"),
             pair(
                 "related(\"KEY\")",
-                "linked to KEY in either direction, at any depth",
+                "linked directly with KEY, in either direction",
             ),
         ],
     });
@@ -1465,6 +1690,24 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
             "the item writes such a link",
         ));
     }
+    if let (Some(Shape::Choice(types)), Some(l)) = (
+        catalog.field("type").map(|f| &f.shape),
+        catalog.link_types.first(),
+    ) && let Some(t) = types.first()
+    {
+        examples.push(pair(
+            &format!(
+                "type == {} && (obsolete || !linked_from({}))",
+                quote(t),
+                quote(l)
+            ),
+            "a group: and binds tighter than or",
+        ));
+        examples.push(pair(
+            &format!("size(links.filter(l, l.type == {})) > 1", quote(l)),
+            "more than one link of this type",
+        ));
+    }
     if let Some(f) = catalog.fields.iter().find(|f| f.optional) {
         examples.push(pair(
             &format!("!({} in fields)", quote(&f.name)),
@@ -1484,39 +1727,31 @@ mod tests {
     use super::*;
 
     fn sample() -> Catalog {
+        let f = |name: &str, shape: Shape, optional: bool| BuilderField {
+            optional,
+            ..field(name, name, shape, Section::Item)
+        };
         catalog(
             vec!["sys_req".into(), "sw_req".into()],
             vec![
-                BuilderField {
-                    name: "asil".into(),
-                    shape: Shape::Choice(vec!["QM".into(), "A".into(), "B".into()]),
-                    optional: false,
-                },
-                BuilderField {
-                    name: "status".into(),
-                    shape: Shape::Choice(vec!["draft".into(), "approved".into()]),
-                    optional: true,
-                },
-                BuilderField {
-                    name: "tags".into(),
-                    shape: Shape::Many(vec!["a".into(), "b".into()]),
-                    optional: true,
-                },
-                BuilderField {
-                    name: "weight".into(),
-                    shape: Shape::Number,
-                    optional: true,
-                },
-                BuilderField {
-                    name: "safety-goal".into(),
-                    shape: Shape::Text,
-                    optional: true,
-                },
-                BuilderField {
-                    name: "key".into(),
-                    shape: Shape::Text,
-                    optional: false,
-                },
+                f(
+                    "asil",
+                    Shape::Choice(vec!["QM".into(), "A".into(), "B".into()]),
+                    false,
+                ),
+                f(
+                    "status",
+                    Shape::Choice(vec!["draft".into(), "approved".into()]),
+                    true,
+                ),
+                f("tags", Shape::Many(vec!["a".into(), "b".into()]), true),
+                f("weight", Shape::Number, true),
+                f("safety-goal", Shape::Text, true),
+                f("key", Shape::Text, false),
+            ],
+            vec![
+                f("owner", Shape::Text, false),
+                f("review-board", Shape::Choice(vec!["x".into()]), false),
             ],
             vec!["refines".into(), "verifies".into()],
         )
@@ -1536,8 +1771,8 @@ mod tests {
             match (op.takes(), op) {
                 (Takes::Nothing, _) => Vec::new(),
                 (Takes::Several, _) => vs.iter().take(2).cloned().collect(),
-                (_, Op::Reaches | Op::ReachedBy) => vec!["SYS-1".into()],
-                _ if f.shape == Shape::Number => vec!["3".into()],
+                (_, Op::Reaches | Op::ReachedBy | Op::Related) => vec!["SYS-1".into()],
+                _ if matches!(f.shape, Shape::Number | Shape::Count) => vec!["3".into()],
                 _ => vec![
                     vs.first()
                         .cloned()
@@ -1552,7 +1787,7 @@ mod tests {
                     field: f.name.clone(),
                     op,
                     values: value(f, op),
-                    link: None,
+                    link: (f.name == LINK_COUNT).then(|| "verifies".into()),
                 };
                 for all in [true, false] {
                     let b = Builder::of(
@@ -1567,7 +1802,7 @@ mod tests {
             }
         }
         assert!(n > 50, "{n}");
-        let mut linked = cond(LINKS, Op::Reaches, vec!["SYS-1".into()]);
+        let mut linked = cond("reaches", Op::Reaches, vec!["SYS-1".into()]);
         linked.link = Some("refines".into());
         let b = Builder::of(true, vec![linked]);
         assert_eq!(to_cel(&cat, &b), r#"reaches("SYS-1", "refines")"#);
@@ -1590,7 +1825,8 @@ mod tests {
             r#"type == "a" &&"#,
             r#"(type == "a""#,
             r#"nosuch == "x""#,
-            r#"size(tags) > 1"#,
+            r#"size(title) > 1"#,
+            r#"size(links.filter(x, x.type == "a")) > 1"#,
         ] {
             assert_eq!(from_cel(&cat, hand), None, "{hand}");
         }
@@ -1606,8 +1842,9 @@ mod tests {
     }
 
     /// <tyr-item id="5c0a9d3e-21f4-4c09-8e6b-7b0d9b2d4e32" type="unittest">
-    /// The catalog lists the built-ins first and the model's fields after, from the model
-    /// and from its JSON alike, a field some item types lack being optional; the help
+    /// The catalog lists its fields in four sections (this item: the built-ins, then the
+    /// model's fields; counts; its document; links to other items), from the model and
+    /// from its JSON alike, a field some item types lack being optional; the help
     /// names the model's fields with their values and gives examples that compile.
     /// <tyr-link type="verifies" target="9c6847fd-eab3-46a5-8cc2-8808bc15e84c"></tyr-link>
     /// </tyr-item>
@@ -1617,10 +1854,16 @@ mod tests {
         let model = Model::load(&root.join("tyr-model.yaml")).unwrap();
         let cat = Catalog::from_model(&model);
         let names: Vec<&str> = cat.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(
-            names[..7],
-            ["type", "key", "title", "text", "file", "obsolete", LINKS]
-        );
+        assert_eq!(names[..6], BUILT_IN);
+        // In the order of their sections, each with its fields.
+        let sections: Vec<Section> = cat.fields.iter().map(|f| f.section).collect();
+        assert!(sections.is_sorted(), "{sections:?}");
+        for s in Section::ALL {
+            assert!(sections.contains(&s), "{s:?}");
+        }
+        assert!(names.contains(&"doc.owner"), "{names:?}");
+        assert_eq!(cat.label("doc.status"), "document's status");
+        assert_eq!(cat.label("linked_from"), "has an incoming link of type");
         assert!(names.contains(&"asil"), "{names:?}");
         assert!(cat.link_types.contains(&"satisfies".to_string()));
         let json = model.to_json();
@@ -1661,6 +1904,80 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="d5844fa3-a15e-46be-98b9-836ffd44b212" type="unittest">
+    /// Every condition the builder offers on the brake example, counts, the document's
+    /// fields and links included, plain and negated, is a query that runs; a count of
+    /// links of a type finds what `links_to` finds.
+    /// <tyr-link type="verifies" target="9c6847fd-eab3-46a5-8cc2-8808bc15e84c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn every_offered_condition_runs() {
+        use crate::api::{Access, Workspace, list};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake");
+        let ws = Workspace::open(&root, Access::ReadOnly).unwrap();
+        let cat = Catalog::from_model(&ws.project().model);
+        let count = |q: &str| -> usize {
+            let args = list::ListArgs {
+                query: Some(q.into()),
+                ..Default::default()
+            };
+            list::list(&ws, &args)
+                .unwrap_or_else(|e| panic!("{q}: {e}"))
+                .items
+                .len()
+        };
+        let mut n = 0;
+        for f in &cat.fields {
+            for op in ops_for(f) {
+                let vs = values_for(&cat, f, op);
+                let values = match op.takes() {
+                    Takes::Nothing => Vec::new(),
+                    Takes::Several => vs.iter().take(2).cloned().collect(),
+                    Takes::One if matches!(op, Op::Reaches | Op::ReachedBy | Op::Related) => {
+                        vec!["SYS-BRK-1".into()]
+                    }
+                    Takes::One if matches!(f.shape, Shape::Number | Shape::Count) => {
+                        vec!["1".into()]
+                    }
+                    Takes::One => vec![vs.first().cloned().unwrap_or_else(|| "a".into())],
+                };
+                let c = Condition {
+                    field: f.name.clone(),
+                    op,
+                    values,
+                    link: (f.name == LINK_COUNT).then(|| "refines".into()),
+                };
+                for not in [false, true] {
+                    let b = Builder {
+                        root: Group {
+                            not: false,
+                            rows: vec![Row {
+                                joiner: Joiner::And,
+                                node: Node::Cond {
+                                    cond: c.clone(),
+                                    not,
+                                },
+                            }],
+                        },
+                    };
+                    let cel = to_cel(&cat, &b);
+                    assert!(!cel.is_empty(), "{c:?}");
+                    count(&cel);
+                    // Read back as the same query (`!` before "is set" is "is not set").
+                    let back = from_cel(&cat, &cel).unwrap_or_else(|| panic!("{cel}"));
+                    assert_eq!(to_cel(&cat, &back), cel);
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 60, "{n}");
+        let by_type = r#"size(links.filter(l, l.type == "refines")) > 0"#;
+        assert!(count(by_type) > 0);
+        assert_eq!(count(by_type), count(r#"links_to("refines")"#));
+        assert!(from_cel(&cat, by_type).is_some());
+        assert!(count(r#"size(links) > 1"#) > 0);
+    }
+
     fn row(joiner: Joiner, node: Node) -> Row {
         Row { joiner, node }
     }
@@ -1685,7 +2002,11 @@ mod tests {
                                 row(
                                     Joiner::Or,
                                     Node::Cond {
-                                        cond: cond(LINKS, Op::LinksTo, vec!["verifies".into()]),
+                                        cond: cond(
+                                            "links_to",
+                                            Op::LinksTo,
+                                            vec!["verifies".into()],
+                                        ),
                                         not: true,
                                     },
                                 ),

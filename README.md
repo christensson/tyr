@@ -794,7 +794,7 @@ of `refines`).
 | `links` | list of `{type, target}` |
 | `doc` | the item's document: `doc.key` (its path), `doc.name`, `doc.dir`, `doc.title` and its fields (`doc.owner`) |
 | a multiple field | list of its values, `[]` when not set |
-| `x in l`, `size(l)`, `l.exists(m, …)`, `l.all(m, …)`, `filter`, `map` | list tests, for multiple fields and `links` |
+| `x in l`, `size(l)`, `l.exists(m, …)`, `l.all(m, …)`, `filter`, `map` | list tests, for multiple fields and `links`: `size(links.filter(l, l.type == "verifies")) > 1` counts the links of one type |
 | `reaches(item[, link])` | a path of outgoing links leads to item |
 | `reached_by(item[, link])` | item has a path of outgoing links to this one |
 | `related(item)` | a direct link to or from item |

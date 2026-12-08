@@ -1593,7 +1593,7 @@ fn condition_row(catalog: StoredValue<Catalog>, b: RwSignal<Builder>, k: usize) 
             let c = catalog.with_value(|cat| new_condition(cat, &name));
             set(Box::new(move |x| *x = c));
         }>
-            {cat.fields.iter().map(|f| { let sel = f.name == c.field; view! { <option value=f.name.clone() selected=sel>{f.name.clone()}</option> } }).collect_view()}
+            {cat.fields.iter().map(|f| { let sel = f.name == c.field; view! { <option value=f.name.clone() selected=sel>{f.label.clone()}</option> } }).collect_view()}
         </select>
     };
     let op_select = view! {
@@ -1630,7 +1630,7 @@ fn condition_row(catalog: StoredValue<Catalog>, b: RwSignal<Builder>, k: usize) 
             }.into_any()
         }
         Takes::One => {
-            let item = matches!(c.op, Op::Reaches | Op::ReachedBy);
+            let item = c.names_item();
             let cur = c.values.first().cloned().unwrap_or_default();
             let placeholder = if item { "item key" } else if field.shape == Shape::Number { "number" } else { "text" };
             view! {
@@ -1640,15 +1640,16 @@ fn condition_row(catalog: StoredValue<Catalog>, b: RwSignal<Builder>, k: usize) 
             }.into_any()
         }
     };
-    let link = matches!(c.op, Op::Reaches | Op::ReachedBy).then(|| {
+    let link = c.takes_link().map(|required| {
         let cur = c.link.clone().unwrap_or_default();
+        let (label, any, along) = if required { ("Link type", "choose…", "") } else { ("Along links of type", "along any link", "along ") };
         view! {
-            <select aria-label="Along links of type" on:change=move |ev| {
+            <select aria-label=label on:change=move |ev| {
                 let v = event_target_value(&ev);
                 set(Box::new(move |x| x.link = (!v.is_empty()).then_some(v)));
             }>
-                <option value="" selected=cur.is_empty()>"along any link"</option>
-                {cat.link_types.iter().map(|t| { let sel = *t == cur; view! { <option value=t.clone() selected=sel>{format!("along {t}")}</option> } }).collect_view()}
+                <option value="" selected=cur.is_empty() disabled=required>{any}</option>
+                {cat.link_types.iter().map(|t| { let sel = *t == cur; view! { <option value=t.clone() selected=sel>{format!("{along}{t}")}</option> } }).collect_view()}
             </select>
         }
     });
@@ -1682,6 +1683,7 @@ fn ops_all() -> Vec<Op> {
         Op::LinkedFrom,
         Op::Reaches,
         Op::ReachedBy,
+        Op::Related,
     ]
 }
 

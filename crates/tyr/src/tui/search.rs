@@ -464,7 +464,7 @@ impl BuilderPopup {
         if c.op.takes() != Takes::Nothing {
             n += 1;
         }
-        if matches!(c.op, qb::Op::Reaches | qb::Op::ReachedBy) {
+        if c.takes_link().is_some() {
             n += 1;
         }
         n
@@ -487,7 +487,7 @@ impl BuilderPopup {
             0 => Picker::new(
                 "Field",
                 (self.catalog.fields.iter())
-                    .map(|f| opt(&f.name, f.name.clone()))
+                    .map(|f| opt(&f.name, f.label.clone()))
                     .collect(),
             ),
             1 => Picker::new(
@@ -498,7 +498,7 @@ impl BuilderPopup {
             ),
             2 => {
                 let values = qb::values_for(&self.catalog, &field, c.op);
-                if matches!(c.op, qb::Op::Reaches | qb::Op::ReachedBy) {
+                if c.names_item() {
                     Picker::new("Item", self.items.clone())
                 } else if values.is_empty() {
                     self.sub = Some(Sub::Text(c.values.first().cloned().unwrap_or_default()));
@@ -515,7 +515,9 @@ impl BuilderPopup {
             }
             _ => Picker::new(
                 "Link type",
-                std::iter::once(opt("", "any link type".into()))
+                (c.takes_link() == Some(false))
+                    .then(|| opt("", "any link type".into()))
+                    .into_iter()
                     .chain(self.catalog.link_types.iter().map(|l| opt(l, l.clone())))
                     .collect(),
             ),
@@ -1050,12 +1052,18 @@ pub fn draw_builder(f: &mut Frame, area: Rect, b: &BuilderPopup) {
         } else {
             c.values.join(", ")
         };
-        let link = c.link.clone().unwrap_or_else(|| "any link type".into());
-        let mut cells = vec![c.field.clone(), c.op.label().to_string()];
+        let link = c.link.clone().unwrap_or_else(|| match c.takes_link() {
+            Some(true) => "(choose)".into(),
+            _ => "any link type".into(),
+        });
+        let mut cells = vec![
+            b.catalog.label(&c.field).to_string(),
+            c.op.label().to_string(),
+        ];
         if c.op.takes() != Takes::Nothing {
             cells.push(value);
         }
-        if matches!(c.op, qb::Op::Reaches | qb::Op::ReachedBy) {
+        if c.takes_link().is_some() {
             cells.push(link);
         }
         let mut spans = vec![Span::styled(
