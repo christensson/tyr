@@ -574,6 +574,9 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
    empty, so that the columns line up. */
 .activity .mark { width: 14px; }
 .activity li.new .summary { font-weight: 600; }
+/* A new row naming no item is opened (seen) by a click too. */
+.activity li.inert.new { cursor: pointer; }
+/* The feed takes the focus to hold the keys; the ring belongs to its controls. */
 .feed:focus { outline: none; }
 .feed-new { margin-left: var(--s2); font-size: var(--t-sm); font-weight: 400; color: var(--muted); }
 .feed-foot { margin: 0; padding: var(--s2) var(--s4); font-size: var(--t-sm); color: var(--muted); }

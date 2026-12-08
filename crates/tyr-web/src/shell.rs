@@ -1596,7 +1596,10 @@ pub const KEYS: &[(&str, &str)] = &[
         "open or close the tree, the item pane, the outline (Document)",
     ),
     ("y, Y", "copy the item's key, its id"),
-    ("a", "activity: changes by you, agents and on disk"),
+    (
+        "a",
+        "activity: the last 100 changes by you, agents and on disk since the page opened; those by an agent or on disk in bold until opened or marked seen; Clear empties it",
+    ),
     (
         "e",
         "edit the item's text (Browse, Document); Ctrl+Enter saves",
@@ -1629,7 +1632,7 @@ fn Help() -> impl IntoView {
                         <li><span class="mark err">{icon(Icon::Error)}</span>"an error"</li>
                         <li><span class="mark warn">{icon(Icon::Warning)}</span>"a warning or a missing link"</li>
                         <li><span class="mark fresh">{icon(Icon::Changed)}</span>"changed by an agent or on disk since you looked"</li>
-                        <li><span class="mark fresh">{icon(Icon::Changed)}</span><b>"Bold"</b>"in Activity: a change by an agent or on disk not opened yet"</li>
+                        <li><span class="mark fresh">{icon(Icon::Changed)}</span><b>"Bold"</b>" in Activity: a change by an agent or on disk not opened yet"</li>
                     </ul>
                     <p class="muted">"Every view has its own address: copy it to share or bookmark it."</p>
                 </div>
@@ -1655,6 +1658,7 @@ fn Feed() -> impl IntoView {
                 .with(|v| v.iter().filter(|a| unseen(a, &p, f)).count())
         })
     });
+    let nothing_to_mark = Memo::new(move |_| new.get() == 0 && s.fresh.with(HashSet::is_empty));
     // Cleared by the user, rather than empty since the page opened.
     let cleared = RwSignal::new(false);
     let close: NodeRef<leptos::html::Button> = NodeRef::new();
@@ -1670,58 +1674,70 @@ fn Feed() -> impl IntoView {
         <Show when=move || s.feed.get()>
             <div class="feed" role="dialog" aria-label="Activity" tabindex="-1" node_ref=feed_box>
                 <div class="feed-head">
-                    <h2>"Activity"{move || (new.get() > 0).then(|| view! { <span class="feed-new">{format!("{} new", new.get())}</span> })}</h2>
+                    <h2>"Activity"{move || (new.get() > 0).then(|| view! { " " <span class="feed-new">{format!("{} new", new.get())}</span> })}</h2>
                     <button class="sm ghost" on:click=move |_| s.mark_all_seen()
-                        disabled=move || new.get() == 0 && s.fresh.with(HashSet::is_empty)
+                        disabled=move || nothing_to_mark.get()
                         title="Mark every change seen: the rows and the items' marks">{icon(Icon::Eye)}"Mark all seen"</button>
                     <button class="sm ghost" on:click=clear disabled=move || s.activity.with(Vec::is_empty)
                         title="Empty the list (the ● marks stay)">{icon(Icon::ListX)}"Clear"</button>
                     <button class="icon sm feed-close" node_ref=close on:click=move |_| s.feed.set(false) aria-label="Close" title="Close (Esc)">{icon(Icon::X)}</button>
                 </div>
-                {move || if s.activity.with(Vec::is_empty) {
-                    if cleared.get() {
-                        let n = s.fresh.with(HashSet::len);
-                        let still = match n {
-                            0 => String::new(),
-                            1 => " 1 item is still marked ●: the Changed filter lists it.".to_string(),
-                            n => format!(" {n} items are still marked ●: the Changed filter lists them."),
-                        };
-                        empty_state(Icon::ListX, "Cleared", format!("New changes show here.{still}")).into_any()
-                    } else {
-                        empty_state(Icon::Activity, "Nothing yet", "Changes by agents (MCP), on disk and here are listed as they happen.").into_any()
-                    }
+                <Show when=move || !s.activity.with(Vec::is_empty) fallback=move || if cleared.get() {
+                    let still = match s.fresh.with(HashSet::len) {
+                        0 => String::new(),
+                        1 => " 1 item is still marked ●: the Changed filter lists it.".to_string(),
+                        n => format!(" {n} items are still marked ●: the Changed filter lists them."),
+                    };
+                    empty_state(Icon::ListX, "Cleared", format!("New changes show here.{still}")).into_any()
                 } else {
-                    view! { <ul class="activity">{s.activity.get().into_iter().map(|a| {
-                        let (src, i) = match a.source { Source::Mcp => ("agent", Icon::Bot), Source::Disk => ("disk", Icon::Disk), Source::Web => ("you", Icon::User) };
-                        let n = a.n;
-                        let inert = a.items.is_empty();
-                        let time = a.time.clone();
-                        let a = StoredValue::new(a);
-                        // New: by others and not opened yet (bold, a leading ●).
-                        let is_new = Memo::new(move |_| {
-                            let p = s.route.with(|r| r.project.clone());
-                            s.fresh.with(|f| a.with_value(|a| unseen(a, &p, f)))
-                        });
-                        let summary = move || s.index.with(|i| a.with_value(|a| a.summary(i)));
-                        // The whole row goes to the (first) item it changed, and is seen.
-                        view! {
-                            <li class:inert=inert class:new=move || is_new.get() on:click=move |_| if selecting() { s.open_activity(n); }>
-                                {move || if is_new.get() {
-                                    view! { <span class="mark fresh" title="New: not opened yet">{icon(Icon::Changed)}</span> }.into_any()
-                                } else {
-                                    view! { <span class="mark"></span> }.into_any()
-                                }}
-                                <span class=format!("src {src}") title=format!("Changed by {src}")>{icon(i)}{src}</span>
-                                <a class="summary" href="#" on:click=|ev| ev.prevent_default()
-                                    aria-label=move || if is_new.get() { format!("New: {}", summary()) } else { summary() }>{summary}</a>
-                                <span class="time">{time}</span>
-                            </li>
-                        }
-                    }).collect_view()}</ul>
-                    <p class="feed-foot">{format!("The last {ACTIVITY_KEPT} changes since this page opened")}</p> }.into_any()
-                }}
+                    empty_state(Icon::Activity, "Nothing yet", "Changes by agents (MCP), on disk and here are listed as they happen.").into_any()
+                }>
+                    // Rows by their number: a row opened or a new change leaves the others
+                    // (and the keyboard's focus) in place.
+                    <ul class="activity"><For each=move || s.activity.get() key=|a| a.n children=move |a| activity_row(a)/></ul>
+                    <p class="feed-foot">{format!("The last {ACTIVITY_KEPT} changes since this page opened")}</p>
+                </Show>
             </div>
         </Show>
+    }
+}
+
+/// A row of the activity: new (bold, a leading ●) while by others and not opened yet.
+fn activity_row(a: crate::state::Activity) -> impl IntoView {
+    let s = store();
+    let (src, i) = match a.source {
+        Source::Mcp => ("agent", Icon::Bot),
+        Source::Disk => ("disk", Icon::Disk),
+        Source::Web => ("you", Icon::User),
+    };
+    let n = a.n;
+    let inert = a.items.is_empty();
+    let time = a.time.clone();
+    let is_new = Memo::new(move |_| {
+        let p = s.route.with(|r| r.project.clone());
+        s.fresh.with(|f| {
+            s.activity.with(|v| {
+                v.iter()
+                    .find(|x| x.n == n)
+                    .is_some_and(|x| unseen(x, &p, f))
+            })
+        })
+    });
+    let a = StoredValue::new(a);
+    let summary = move || s.index.with(|i| a.with_value(|a| a.summary(i)));
+    // The whole row goes to the (first) item it changed, and is seen.
+    view! {
+        <li class:inert=inert class:new=move || is_new.get() on:click=move |_| if selecting() { s.open_activity(n); }>
+            {move || if is_new.get() {
+                view! { <span class="mark fresh" title="New: not opened yet">{icon(Icon::Changed)}</span> }.into_any()
+            } else {
+                view! { <span class="mark"></span> }.into_any()
+            }}
+            <span class=format!("src {src}") title=format!("Changed by {src}")>{icon(i)}{src}</span>
+            <a class="summary" href="#" on:click=|ev| ev.prevent_default()
+                aria-label=move || if is_new.get() { format!("New: {}", summary()) } else { summary() }>{summary}</a>
+            <span class="time">{time}</span>
+        </li>
     }
 }
 
@@ -2288,8 +2304,8 @@ mod tests {
     }
 
     /// <tyr-item id="541eaa2b-b175-46bd-aa2a-2eb91be551fd" type="unittest">
-    /// An activity row not opened yet is bold with a leading mark, and a seen row keeps
-    /// the mark's cell, so that the columns line up; the new state is also in its name.
+    /// The style sheet bolds a new activity row's summary and keeps the mark's cell in
+    /// every row, so that the columns line up; a new row's name starts with "New:".
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
     /// </tyr-item>
     #[test]

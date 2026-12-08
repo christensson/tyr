@@ -559,6 +559,16 @@ pub fn unseen(a: &Activity, project: &str, fresh: &HashSet<String>) -> bool {
         && (a.items.is_empty() || a.items.iter().any(|i| fresh.contains(i)))
 }
 
+/// Settle the rows no longer new on `project` (their items looked at elsewhere, say) as
+/// seen, so that a later change marking one of their items again leaves them seen.
+pub fn settle(rows: &mut [Activity], project: &str, fresh: &HashSet<String>) {
+    for a in rows {
+        if !a.seen && !unseen(a, project, fresh) {
+            a.seen = true;
+        }
+    }
+}
+
 /// Take the marks off items that are gone; whether any was marked.
 pub fn forget(fresh: &mut HashSet<String>, gone: &[String]) -> bool {
     let n = fresh.len();
@@ -1217,12 +1227,19 @@ impl Store {
 
     /// Open activity row `n`: it is seen, and its first item, if any, is focused.
     pub fn open_activity(&self, n: u64) {
-        let first = self.activity.try_update(|v| {
-            let a = v.iter_mut().find(|a| a.n == n)?;
-            a.seen = true;
-            a.items.first().cloned()
-        });
-        if let Some(Some(i)) = first {
+        let Some((seen, first)) = self.activity.with_untracked(|v| {
+            (v.iter().find(|a| a.n == n)).map(|a| (a.seen, a.items.first().cloned()))
+        }) else {
+            return;
+        };
+        if !seen {
+            self.activity.update(|v| {
+                if let Some(a) = v.iter_mut().find(|a| a.n == n) {
+                    a.seen = true;
+                }
+            });
+        }
+        if let Some(i) = first {
             self.focus(&i);
         }
     }
@@ -1477,8 +1494,9 @@ impl Store {
             Ok((d, r)) if r == rev => d.files(),
             _ => Vec::new(),
         };
-        // Items gone meanwhile (a revision missed) keep no mark.
-        if same {
+        // Items gone meanwhile (a revision missed) keep no mark, nor do the items of the
+        // project shown before (another project's ids are not in this one's index).
+        {
             let lost = s.index.with_untracked(|old| gone(old, &idx));
             if !lost.is_empty()
                 && s.fresh
@@ -1729,7 +1747,11 @@ impl Store {
                 let n = self.next();
                 let mut all = items.added.clone();
                 all.extend(items.changed.iter().cloned());
+                let shown = self.project();
                 self.activity.update(|a| {
+                    // Before this change marks its items: an older row whose items were
+                    // looked at stays seen.
+                    self.fresh.with_untracked(|f| settle(a, &shown, f));
                     a.insert(
                         0,
                         Activity {
@@ -2247,7 +2269,7 @@ mod tests {
     /// <tyr-item id="dc4d683b-8cf8-42e5-a33a-1e366ab1a13f" type="unittest">
     /// An activity row is new while it is another's change to this project, not opened,
     /// and an item of it is still marked (or it names none); the user's own rows and
-    /// another project's are never new.
+    /// another project's are never new, and a row once no longer new stays so.
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2278,6 +2300,12 @@ mod tests {
         let disk = activity(Source::Disk, "p", &[], false);
         assert!(unseen(&disk, "p", &none));
         assert!(!unseen(&Activity { seen: true, ..disk }, "p", &none));
+        // Its items looked at, the row is settled as seen: marked again by a later
+        // change, it stays seen.
+        let mut rows = vec![agent.clone(), activity(Source::Disk, "p", &[], false)];
+        settle(&mut rows, "p", &none);
+        assert!(rows[0].seen && !rows[1].seen);
+        assert!(!unseen(&rows[0], "p", &fresh));
     }
 
     /// <tyr-item id="f0119c3f-64a9-4ec4-909f-2a41a9877ad6" type="unittest">
