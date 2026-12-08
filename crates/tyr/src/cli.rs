@@ -549,7 +549,8 @@ pub struct CheckCli {
     /// the model hold: one of `required_words` (e.g. shall), none of `forbidden_words`, a
     /// paragraph starting with each of `required_paragraphs` (e.g. Acceptance:), and with
     /// `one_requirement` one sentence holding a required word. Text in alerts
-    /// (> [!NOTE]) and code does not count.
+    /// (> [!NOTE]) and code does not count. A note names the item types without wording
+    /// rules, whose text it does not check; `tyr model` shows each type's rules.
     #[arg(long)]
     pub strict: bool,
     /// Fail when an external project is not available, instead of warning that links

@@ -83,6 +83,9 @@ impl Model {
             }
             s.push('\n');
             describe_fields(&mut s, &i.fields);
+            if let Some(w) = wording(i) {
+                s.push_str(&format!("    wording (--strict): {w}\n"));
+            }
         }
         let d = &m.documents;
         if !d.fields.is_empty() {
@@ -206,6 +209,10 @@ impl Model {
                     ("title", Value::Null),
                     ("template", Value::Null),
                     ("paths", json!([])),
+                    ("required_words", json!([])),
+                    ("forbidden_words", json!([])),
+                    ("required_paragraphs", json!([])),
+                    ("one_requirement", json!(false)),
                 ],
             );
             for f in o
@@ -259,7 +266,6 @@ impl Model {
                     ("require_incoming", json!(false)),
                     ("require_outgoing", json!(false)),
                     ("review", json!(false)),
-                    ("direction", json!("up")),
                 ],
             );
         }
@@ -312,6 +318,10 @@ impl Model {
                 "paths": i.paths,
                 "template": i.template.as_ref().map(|t| self.rel_path(t)),
                 "fields": i.fields.iter().map(field_json).collect::<Vec<_>>(),
+                "required_words": i.required_words,
+                "forbidden_words": i.forbidden_words,
+                "required_paragraphs": i.required_paragraphs,
+                "one_requirement": i.one_requirement,
             })).collect::<Vec<_>>(),
             "documents": {
                 "type": DOC_TYPE,
@@ -337,6 +347,25 @@ impl Model {
             })).collect::<Vec<_>>(),
         })
     }
+}
+
+/// An item type's wording rules, which `check --strict` applies, in one line; `None`
+/// without any.
+pub fn wording(i: &ItemType) -> Option<String> {
+    let mut parts = Vec::new();
+    if !i.required_words.is_empty() {
+        parts.push(format!("one of {}", i.required_words.join(", ")));
+    }
+    if !i.forbidden_words.is_empty() {
+        parts.push(format!("not {}", i.forbidden_words.join(", ")));
+    }
+    if !i.required_paragraphs.is_empty() {
+        parts.push(format!("paragraphs {}", i.required_paragraphs.join(", ")));
+    }
+    if i.one_requirement {
+        parts.push("one requirement".to_string());
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 /// One line per field: its name, type and flags.

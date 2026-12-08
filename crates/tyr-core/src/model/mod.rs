@@ -785,7 +785,7 @@ impl LayoutChoice {
 }
 
 mod changes;
-mod describe;
+pub mod describe;
 mod raw;
 mod starter;
 mod validate;
@@ -1789,8 +1789,8 @@ items:
     }
 
     /// <tyr-item id="c7e1a9d3-4b6f-4e28-9a05-2d8f3b7c1e94" type="unittest">
-    /// The model's JSON leaves out keys at their default and names the built-in file types
-    /// no item type uses in `other_files` only; what is set stays.
+    /// The model's JSON leaves out keys at their default (but a link's direction) and names
+    /// the built-in file types no item type uses in `other_files` only; what is set stays.
     /// <tyr-link type="verifies" target="a344d500-84f2-4726-95b0-42d107391ea1"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1826,7 +1826,8 @@ items:
         let l = &j["links"][0];
         assert_eq!(l["require_incoming"], "warn");
         assert!(l.get("require_outgoing").is_none() && l.get("review").is_none());
-        assert!(l.get("direction").is_none() && j.get("externals").is_none());
+        // A link's direction is always given: its default is not obvious.
+        assert!(l["direction"] == "up" && j.get("externals").is_none());
     }
 
     /// <tyr-item id="78b0a5e9-2ebd-469b-9ba6-0191fb0745af" type="unittest">
@@ -1970,5 +1971,33 @@ items:
         assert_eq!(f.apply(Remove, Some("T1, X"), "X"), Ok(Some("T1".into())));
         assert!(f.apply(Add, Some("T1, X"), "T2").is_err());
         assert!(p.parse("T7, X").is_err());
+    }
+
+    /// <tyr-item id="4e6e9297-9975-40ba-9c39-2096ad0ae5e2" type="unittest">
+    /// The model describes an item type's wording rules in one line, those set only, and
+    /// none for a type without any; its JSON gives them and every link's direction.
+    /// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn wording_rules_described() {
+        let m = load(concat!(
+            "items:\n  - name: a\n    required_words: [shall]\n    one_requirement: true\n",
+            "  - name: b\n    forbidden_words: [easily]\n  - name: c\n",
+            "links:\n  - {name: r, from: a, to: c}\n",
+        ))
+        .unwrap();
+        let w = |n: &str| describe::wording(m.item_type(n).unwrap());
+        assert_eq!(w("a").as_deref(), Some("one of shall; one requirement"));
+        assert_eq!(w("b").as_deref(), Some("not easily"));
+        assert_eq!(w("c"), None);
+        assert!(
+            m.describe()
+                .contains("    wording (--strict): not easily\n")
+        );
+        let j = m.to_json();
+        assert_eq!(j["items"][0]["one_requirement"], true);
+        assert!(j["items"][0].get("forbidden_words").is_none());
+        assert!(j["items"][2].get("required_words").is_none());
+        assert_eq!(j["links"][0]["direction"], "up");
     }
 }

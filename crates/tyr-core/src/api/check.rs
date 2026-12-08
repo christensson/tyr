@@ -17,7 +17,8 @@ pub struct CheckArgs {
     #[serde(skip)]
     #[schemars(skip)]
     pub fix: bool,
-    /// Also apply the wording rules (titles, the types' word and paragraph rules).
+    /// Also apply the wording rules (titles, the types' word and paragraph rules); `notes`
+    /// names the types that have none.
     #[serde(default)]
     pub strict: bool,
     /// Only diagnostics in these files, directories or globs (model errors always).
@@ -113,6 +114,9 @@ pub struct CheckResult {
     /// With suspect links and version control: where to see what lies further downstream.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// With `strict`: what it could not check, such as item types without wording rules.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// How many diagnostics of one code, severity and link rule, with the first few.
@@ -198,6 +202,29 @@ fn summarise(diagnostics: Vec<Diagnostic>) -> Vec<CodeCount> {
     }
     out.sort_by_key(|c| (c.severity != Severity::Error, std::cmp::Reverse(c.count)));
     out
+}
+
+/// With `--strict`: the item types in `scope` with items but no wording rules, whose text
+/// it does not check, named so that a clean check is not read as text checked.
+fn unworded(ws: &Workspace, scope: &Scope) -> Option<String> {
+    let p = ws.project();
+    let names: Vec<&str> = (p.model.items.iter())
+        .filter(|t| crate::model::describe::wording(t).is_none())
+        .filter(|t| {
+            (p.items.iter())
+                .any(|it| it.item_type == t.name && !it.obsolete && scope.contains(&it.file))
+        })
+        .map(|t| t.name.as_str())
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "no wording rules for {}: --strict checks only that {} items have titles (`tyr model \
+         --schema` describes required_words and the rest)",
+        names.join(", "),
+        if names.len() == 1 { "its" } else { "their" }
+    ))
 }
 
 /// Name the item each diagnostic is in, so that a reader need not open the file to see it.
@@ -666,6 +693,11 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         .count();
     let warnings = diagnostics.len() - errors;
     let hint = suspect_hint(&diagnostics);
+    let notes = if args.strict {
+        unworded(ws, &scope).into_iter().collect()
+    } else {
+        Vec::new()
+    };
     let (diagnostics, summary) = if args.summary {
         (None, Some(summarise(diagnostics)))
     } else {
@@ -700,6 +732,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
         fixed,
         scope: (!scope.is_all()).then(|| scope.labels().to_vec()),
         hint,
+        notes,
     })
 }
 /// What `check` adds when links are suspect: a suspect link shows the first step down from

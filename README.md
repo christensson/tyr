@@ -438,6 +438,8 @@ items:
     forbidden_words: [easily, quickly, as appropriate] # optional: --strict refuses them
     required_paragraphs: ["Acceptance:"]  # optional: --strict wants a paragraph starting so
     one_requirement: true                 # optional: --strict wants one sentence with a required word
+                                          # (`tyr model` shows each type's rules; check --strict
+                                          #  notes the types with none)
     fields:
       - name: key
         type: sw_key

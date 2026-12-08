@@ -1363,6 +1363,95 @@ fn check_wording_rules() {
     );
 }
 
+/// <tyr-item id="2b11e93c-c829-4fcc-923b-c0f47763ba60" type="integrationtest">
+/// `tyr model` shows an item type's wording rules in its text and JSON and every link
+/// type's direction, and `check --strict` notes the item types it found no rules for.
+/// <tyr-link type="verifies" target="693c78c2-335f-498c-b2c8-ce229464651c"></tyr-link>
+/// <tyr-link type="verifies" target="0a68948b-f4c7-4631-8b42-6d8af300eff8"></tyr-link>
+/// </tyr-item>
+#[test]
+fn wording_rules_are_shown() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(p, &["check", "--strict"]);
+    assert!(
+        r.stdout.contains(
+            "note: no wording rules for sys_req, sw_req, test, note: --strict checks only that \
+             their items have titles (`tyr model --schema` describes required_words and the \
+             rest)\n"
+        ),
+        "{}",
+        r.stdout
+    );
+    let model = path(p, "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model).unwrap().replace(
+        "    template: templates/sw_req.md.j2\n",
+        concat!(
+            "    template: templates/sw_req.md.j2\n    required_words: [shall, should]\n",
+            "    forbidden_words: [easily, quickly]\n",
+            "    required_paragraphs: [\"Acceptance:\"]\n    one_requirement: true\n",
+        ),
+    );
+    std::fs::write(&model, m).unwrap();
+    let text = tyr(p, &["model"]).stdout;
+    assert!(
+        text.contains(
+            "    wording (--strict): one of shall, should; not easily, quickly; paragraphs \
+             Acceptance:; one requirement\n"
+        ) && text.matches("wording (--strict)").count() == 1,
+        "{text}"
+    );
+    let j = tyr(p, &["model", "--format", "json"]).json();
+    let sw = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == "sw_req");
+    let sw = sw.unwrap();
+    assert_eq!(sw["required_words"], json!(["shall", "should"]));
+    assert_eq!(sw["forbidden_words"], json!(["easily", "quickly"]));
+    assert_eq!(sw["required_paragraphs"], json!(["Acceptance:"]));
+    assert_eq!(sw["one_requirement"], true);
+    let sys = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == "sys_req");
+    assert!(sys.unwrap().get("required_words").is_none(), "{j}");
+    let dirs: Vec<(&str, &str)> = (j["links"].as_array().unwrap().iter())
+        .map(|l| {
+            (
+                l["name"].as_str().unwrap(),
+                l["direction"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        dirs,
+        [
+            ("satisfies", "up"),
+            ("refines", "up"),
+            ("verifies", "up"),
+            ("relates", "down")
+        ]
+    );
+    let j = tyr(p, &["check", "--strict", "--format", "json"]).json();
+    let notes = j["notes"].as_array().unwrap();
+    assert!(
+        notes[0]
+            .as_str()
+            .unwrap()
+            .starts_with("no wording rules for sys_req, test, note:"),
+        "{j}"
+    );
+    assert!(
+        tyr(p, &["check", "--format", "json"])
+            .json()
+            .get("notes")
+            .is_none()
+    );
+}
+
 /// <tyr-item id="20815c54-1266-4ad1-8030-0a9e7075e8fa" type="integrationtest">
 /// Keys written as plain text: not looked for by default; with `plain_keys: warn` each in
 /// a document's prose or an item's text is a warning naming `tyr ref`, or how to write one

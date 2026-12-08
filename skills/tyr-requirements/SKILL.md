@@ -87,7 +87,8 @@ One MCP server serves a project and the projects it links into: tools take `proj
   `required_words: [shall]`, `forbidden_words: [easily, quickly, as appropriate]`,
   `required_paragraphs: ["Acceptance:"]` (a paragraph or list item starting so) and
   `one_requirement: true` (one sentence with a required word; the required paragraphs,
-  and a list right after one ending in `:`, left out).
+  and a list right after one ending in `:`, left out). `tyr_model` shows them per type;
+  without any, `tyr_check {strict: true}` checks only titles and its `notes` say so.
 - `line_width` (model-wide, or per file type) wraps the opening tags' attributes and
   fits tables in source comments; tyr never rewraps your prose.
 - Name the source: a stakeholder, a clause, an interview. Mark what you could not confirm
