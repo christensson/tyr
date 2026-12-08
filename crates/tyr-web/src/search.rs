@@ -1067,7 +1067,7 @@ fn search_bar() -> AnyView {
                                     title="Clear the selection (Esc in the matches)">{icon(Icon::ListX)}"Clear selection"</button>
                             });
                             let chosen = (chosen > 0).then(|| format!(" · {chosen} chosen"));
-                            view! { <span class="muted">{what}{chosen}{r.loading.then(|| view! { " · "<span class="loading">{crate::icons::spinner()}"reading…"</span> })}</span>{clear} }.into_any()
+                            view! { <span class="muted">{what}{chosen}{r.loading.then(|| view! { <span class="loading">"\u{a0}·"{crate::icons::spinner()}"reading…"</span> })}</span>{clear} }.into_any()
                         }
                     }
                 }}
@@ -1130,7 +1130,7 @@ fn grid() -> AnyView {
     // Redrawn only when the rows' shape changes, not each time a page arrives.
     let shape = Memo::new(move |_| {
         st.results
-            .with(|r| (r.mode.is_none(), r.ids.is_empty() && !r.loading))
+            .with(|r| (r.mode.is_none(), r.ids.is_empty(), r.loading))
     });
     view! {
         <div class="sgrid" id="search-results" tabindex="0" node_ref=scroller role="group"
@@ -1171,9 +1171,13 @@ fn grid() -> AnyView {
                 </span>
             </div>
             {move || {
-                let (none, empty) = shape.get();
+                let (none, empty, loading) = shape.get();
                 if none {
                     return empty_state(Icon::Search, "Search for items", "Type words from titles, keys or text, or a query such as type == \"…\" and press Enter. b builds a query.").into_any();
+                }
+                // Nothing in titles or keys yet: the text may still hold the words.
+                if empty && loading {
+                    return view! { <p class="muted pad">{crate::shell::loading("Searching…")}</p> }.into_any();
                 }
                 if empty {
                     return empty_state(Icon::Search, "No items match", "Try fewer words, or another query.").into_any();

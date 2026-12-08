@@ -68,8 +68,8 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   toolbars; `.icon` square. Kinds: default (bordered), `.primary`, `.danger`,
   `.danger-ghost`, `.ghost` (no border until hovered). An icon leads the text. While a
   button's write is on its way (Save, Create, Write, Mark reviewed, Fix what tyr can, the
-  model's Check and Save), it is disabled and `aria-busy`, and the loading icon leads its
-  text, in place of its icon if it has one.
+  model's Check and Save), it refuses a second click and is `aria-busy`, and the
+  loading icon leads its text, in place of its icon if it has one.
 - One segmented control, `.seg`, with `.active` (and `aria-pressed` or `aria-selected`).
 - Inputs 30 px high; the focus ring is the accent with a soft halo.
 
@@ -249,9 +249,11 @@ loader).
   Nothing is said to be absent before it is read: the empty tree says "Reading items…"
   while the project is read (`Store::reading`), and Check and the check chip say
   "Checking" until the check is read for the project (`Store::checked`), not "No
-  problems" or "Checked". Search's words say "· reading…" with the icon until the
-  server has answered which items' text holds them. In-memory work (the palette, Ctrl+F,
-  the tree filter, word matching) shows none.
+  problems" or "Checked"; a read or check that failed says why instead (`Wait`,
+  `tree_note`, `check_note`). Search's words say "· reading…" with the icon until the
+  server has answered which items' text holds them; meanwhile, when no title or key
+  matches, the matches say "Searching…" rather than "No items match". In-memory work
+  (the palette, Ctrl+F, the tree filter, word matching) shows none.
 - **Search reads only what it shows.** Words are matched in the index as typed (a few ms
   for 5000 items: no request); a query runs on Enter, as `list` with `select: ["id"]`,
   200 at a time, the next page read as the rows in view near the end. The added columns

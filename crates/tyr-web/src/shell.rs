@@ -14,7 +14,7 @@ use crate::api;
 use crate::icons::{Icon, icon};
 use crate::md;
 use crate::panes::{Pane, Splitter};
-use crate::state::{Index, Persp, Row, natural, store};
+use crate::state::{Index, Persp, Row, Wait, natural, store};
 use crate::tree::{Folds, NavKind, NavRow, Shown, nav_rows, path_to};
 use crate::views;
 
@@ -119,6 +119,53 @@ pub fn empty_state(i: Icon, what: &'static str, hint: impl Into<String>) -> impl
 /// shows only after `--spin-delay` (CSS), so that a quick read does not flash.
 pub fn loading(what: &'static str) -> impl IntoView {
     view! { <span class="loading" role="status">{crate::icons::spinner()}{what}</span> }
+}
+
+/// What a view says in place of what it waits for.
+#[derive(Debug, PartialEq)]
+pub enum Note {
+    Loading(&'static str),
+    Failed(String),
+    Said(&'static str),
+}
+
+/// A [`Note`] drawn: the loading icon and words, an error, or plain words.
+pub fn note_view(n: Note) -> AnyView {
+    match n {
+        Note::Loading(w) => loading(w).into_any(),
+        Note::Failed(e) => view! { <span class="error-text">{e}</span> }.into_any(),
+        Note::Said(t) => t.into_any(),
+    }
+}
+
+/// What the empty tree says: that it is reading, that it failed, or that there is
+/// nothing (to match), never "No items yet." before the items are read.
+pub fn tree_note(filtered: bool, w: &Wait) -> Note {
+    match (filtered, w) {
+        (true, _) => Note::Said("Nothing matches the filter."),
+        (false, Wait::Reading) => Note::Loading("Reading items…"),
+        (false, Wait::Failed(e)) => Note::Failed(e.clone()),
+        (false, Wait::Done) => Note::Said("No items yet."),
+    }
+}
+
+/// What Check says in place of the problems until the check is read; `None` once it
+/// is, when the problems (or "No problems") show.
+pub fn check_note(w: &Wait) -> Option<Note> {
+    match w {
+        Wait::Reading => Some(Note::Loading("Checking…")),
+        Wait::Failed(e) => Some(Note::Failed(e.clone())),
+        Wait::Done => None,
+    }
+}
+
+/// The check chip's name: the counts once the check is read, else what it waits for.
+pub fn check_chip_title(w: &Wait, errors: usize, warnings: usize) -> String {
+    match w {
+        Wait::Done => check_title(errors, warnings),
+        Wait::Reading => "The check: checking…".into(),
+        Wait::Failed(e) => e.clone(),
+    }
 }
 
 /// [`loading`] as a paragraph of its own, where a view's content will be.
@@ -473,6 +520,8 @@ pub fn scroll_to_focus() {
 #[component]
 fn TopBar() -> impl IntoView {
     let s = store();
+    // Not the route: focusing an item does not draw the chip again.
+    let wait = Memo::new(move |_| s.check_wait());
     let top: NodeRef<leptos::html::Header> = NodeRef::new();
     crate::topbar::watched(top);
     let projects = move || {
@@ -549,11 +598,13 @@ fn TopBar() -> impl IntoView {
                 {icon(Icon::GoTo)}<span class="search-label">"Go to…"</span><kbd>"Ctrl K"</kbd>
             </button>
             <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
-                title=move || if s.is_checked() { let c = s.counts.get(); check_title(c.errors, c.warnings) } else { "The check: checking…".to_string() }
-                aria-label=move || if s.is_checked() { let c = s.counts.get(); check_title(c.errors, c.warnings) } else { "The check: checking…".to_string() }>
+                title=move || { let c = s.counts.get(); check_chip_title(&wait.get(), c.errors, c.warnings) }
+                aria-label=move || { let c = s.counts.get(); check_chip_title(&wait.get(), c.errors, c.warnings) }>
                 {move || {
-                    if !s.is_checked() {
-                        return view! { <span class="loading">{crate::icons::spinner()}<span class="chip-label">"Checking"</span></span> }.into_any();
+                    match wait.get() {
+                        Wait::Reading => return view! { <span class="loading">{crate::icons::spinner()}<span class="chip-label">"Checking"</span></span> }.into_any(),
+                        Wait::Failed(_) => return view! { <span class="err">{icon(Icon::Error)}<span class="chip-label">"Not checked"</span></span> }.into_any(),
+                        Wait::Done => {}
                     }
                     let c = s.counts.get();
                     if c.errors + c.warnings == 0 {
@@ -960,11 +1011,7 @@ fn Navigator() -> impl IntoView {
                         <div aria-hidden="true" style=format!("height:{below}px")></div>
                     }
                 }}
-                {move || rows.with(Vec::is_empty).then(|| view! { <p class="muted pad">{move || match (s.filter.with(String::is_empty), s.reading.get()) {
-                    (true, true) => loading("Reading items…").into_any(),
-                    (true, false) => "No items yet.".into_any(),
-                    (false, _) => "Nothing matches the filter.".into_any(),
-                }}</p> })}
+                {move || rows.with(Vec::is_empty).then(|| view! { <p class="muted pad">{move || note_view(tree_note(!s.filter.with(String::is_empty), &s.reading.get()))}</p> })}
             </div>
         </aside>
     }
@@ -2041,34 +2088,57 @@ mod tests {
         assert!(!page.contains("<script>") && page.matches("<script").count() == 1);
         let boot = include_str!("../static/boot.js");
         assert!(boot.contains(".catch(") && boot.contains("tyr could not start: "));
+        assert!(boot.contains("run `tyr webui` again") && body.contains("<noscript>"));
         assert!(include_str!("shell.rs").contains(r#"get_element_by_id("boot")"#));
     }
 
     /// <tyr-item id="ad0014a6-0085-4b6b-a7c6-f60fa1b204c6" type="unittest">
-    /// Before the check is read, Check and the check chip say it is checking rather than
-    /// "No problems" or "Checked"; while the project is read, the empty tree says
-    /// "Reading items…" rather than "No items yet.".
+    /// Nothing is said to be absent before it is read: while the project is read the
+    /// empty tree says "Reading items…", and Check and the check chip say they are
+    /// checking until the check has come; a read or check that failed says why instead,
+    /// never "No items yet.", "No problems" or a count.
     /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
     /// </tyr-item>
     #[test]
     fn nothing_found_waits_for_the_read() {
+        let failed = Wait::Failed("The items could not be read: gone".into());
+        assert_eq!(
+            tree_note(false, &Wait::Reading),
+            Note::Loading("Reading items…")
+        );
+        assert_eq!(
+            tree_note(false, &failed),
+            Note::Failed("The items could not be read: gone".into())
+        );
+        assert_eq!(tree_note(false, &Wait::Done), Note::Said("No items yet."));
+        assert_eq!(
+            tree_note(true, &Wait::Done),
+            Note::Said("Nothing matches the filter.")
+        );
+        assert_eq!(check_note(&Wait::Reading), Some(Note::Loading("Checking…")));
+        assert!(matches!(check_note(&failed), Some(Note::Failed(_))));
+        assert_eq!(check_note(&Wait::Done), None);
+        assert_eq!(
+            check_chip_title(&Wait::Reading, 0, 0),
+            "The check: checking…"
+        );
+        assert_eq!(
+            check_chip_title(&failed, 0, 0),
+            "The items could not be read: gone"
+        );
+        assert_eq!(
+            check_chip_title(&Wait::Done, 1, 2),
+            "The check: 1 error, 2 warnings"
+        );
+        // Check and the chip ask before they count; the tree asks before it says none.
         let views = include_str!("views.rs");
         let at = |src: &str, s: &str| src.find(s).unwrap_or_else(|| panic!("no {s}"));
-        let checking = at(
-            views,
-            r#"if !s.is_checked() {
-                    return crate::shell::loading_block("Checking…");"#,
-        );
-        assert!(checking < at(views, r#""No problems there now""#));
-        assert!(checking < at(views, r#""No problems", "The check"#));
+        let asks = at(views, "crate::shell::check_note(&wait.get())");
+        assert!(asks < at(views, r#""No problems", "The check"#));
         let shell = include_str!("shell.rs");
         let chip = &shell[at(shell, r#"class="chip-btn check-chip""#)..];
-        assert!(at(chip, "if !s.is_checked()") < at(chip, r#""Checked""#));
-        assert!(shell.contains(r#"(true, true) => loading("Reading items…")"#));
-        let state = include_str!("state.rs");
-        let read = &state[at(state, "s.reading.set(true);")..];
-        assert!(read.starts_with("s.reading.set(true);\n                    s.read_all(&project).await;\n                    s.reading.set(false);"));
-        assert!(state.contains("s.checked.set(Some(p));"));
+        assert!(at(chip, "match wait.get()") < at(chip, r#""Checked""#));
+        assert!(shell.contains("note_view(tree_note("));
     }
 
     /// <tyr-item id="3c5d2ce7-a3b4-4c63-9ae9-21d96997d7e7" type="unittest">

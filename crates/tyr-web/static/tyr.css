@@ -202,6 +202,7 @@ label.check input { margin: 0; accent-color: var(--accent); }
 .loading { display: inline-flex; align-items: center; gap: 6px; animation: tyr-appear .15s ease-out var(--spin-delay) both; }
 svg.spin { width: 1em; height: 1em; vertical-align: -.125em; animation: tyr-appear .15s ease-out var(--spin-delay) both, tyr-spin var(--spin-time) var(--spin-ease) infinite; }
 button svg.spin { width: 16px; height: 16px; }
+button[aria-busy="true"] { cursor: progress; }
 /* The page's own loader (index.html), from the first paint until the server has answered. */
 .boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s3); color: var(--muted); animation: tyr-appear .15s ease-out var(--spin-delay) both; }
 .boot > svg.spin { width: var(--spin-lg); height: var(--spin-lg); }

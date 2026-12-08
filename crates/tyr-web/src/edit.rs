@@ -1021,7 +1021,7 @@ fn new_item_form(
                 }).collect_view()
             }}
             <div class="form-actions">
-                <button type="submit" class="primary" disabled=move || busy.get() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Create"</button>
+                <button type="submit" class="primary" aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Create"</button>
                 <button type="button" on:click=move |_| open.set(None)>"Cancel"</button>
             </div>
         </form>

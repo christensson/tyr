@@ -769,6 +769,17 @@ pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     natural_key(a).cmp(&natural_key(b))
 }
 
+/// How far a read the user waits for has come: until it is done, a view says it is
+/// reading or that it failed, never that nothing was found.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum Wait {
+    /// Not read yet, or being read.
+    #[default]
+    Reading,
+    Done,
+    Failed(String),
+}
+
 #[derive(Clone, Copy)]
 pub struct Store {
     pub hello: RwSignal<Option<Hello>>,
@@ -828,11 +839,11 @@ pub struct Store {
     pub review: RwSignal<Option<Result<Value, api::ApiError>>>,
     /// What is to be read again, and whether a read is on its way.
     queue: StoredValue<Queue>,
-    /// The whole project is being read: the tree, still empty, says so.
-    pub reading: RwSignal<bool>,
-    /// The project whose check has been read (`counts`, `diags`): until then the check
-    /// chip and Check say it is checking, not that nothing was found.
-    pub checked: RwSignal<Option<String>>,
+    /// The last read of the whole project: the tree, while empty, says so.
+    pub reading: RwSignal<Wait>,
+    /// The check (`counts`, `diags`) and the project it is of: until it is done the check
+    /// chip and Check say it is checking, or that it failed.
+    pub checked: RwSignal<(String, Wait)>,
     /// The latest check asked for: an older answer coming later is dropped.
     check_asked: StoredValue<u64>,
     /// The project the index holds.
@@ -1032,8 +1043,8 @@ impl Store {
             asking: StoredValue::new(HashSet::new()),
             review: RwSignal::new(None),
             queue: StoredValue::new(Queue::default()),
-            reading: RwSignal::new(false),
-            checked: RwSignal::new(None),
+            reading: RwSignal::new(Wait::Done),
+            checked: RwSignal::new((String::new(), Wait::Reading)),
             check_asked: StoredValue::new(0),
             index_of: StoredValue::new(String::new()),
             docs: StoredValue::new_local(Vec::new()),
@@ -1052,10 +1063,12 @@ impl Store {
         self.route.with_untracked(|r| r.project.clone())
     }
 
-    /// The check of the project shown has been read (tracked).
-    pub fn is_checked(&self) -> bool {
+    /// How far the check of the project shown has come (tracked: wrap it in a `Memo`,
+    /// it reads the route).
+    pub fn check_wait(&self) -> Wait {
         let p = self.route.with(|r| r.project.clone());
-        self.checked.with(|c| c.as_deref() == Some(p.as_str()))
+        self.checked
+            .with(|(of, w)| if *of == p { w.clone() } else { Wait::Reading })
     }
 
     /// The served project the route names.
@@ -1303,9 +1316,14 @@ impl Store {
                 }
                 let project = s.project();
                 if full {
-                    s.reading.set(true);
+                    s.reading.set(Wait::Reading);
                     s.read_all(&project).await;
-                    s.reading.set(false);
+                    // A failure stays said until the next read.
+                    s.reading.update(|w| {
+                        if *w == Wait::Reading {
+                            *w = Wait::Done;
+                        }
+                    });
                     // What came before the revision read is in it.
                     let rev = s.index.with_untracked(|i| i.revision);
                     s.queue.update_value(|q| {
@@ -1380,6 +1398,12 @@ impl Store {
             Err(e) => {
                 // The model may have changed unseen (a field asked for gone): read it again.
                 s.model_for.set_value(String::new());
+                if s.project() == project {
+                    // Nor is the check read: both say why.
+                    let why = format!("The items could not be read: {}", e.message);
+                    s.reading.set(Wait::Failed(why.clone()));
+                    s.checked.set((project.to_string(), Wait::Failed(why)));
+                }
                 s.toast(e.message, true);
                 return;
             }
@@ -1559,22 +1583,29 @@ impl Store {
         s.check_asked.set_value(n);
         let p = project.to_string();
         spawn_local(async move {
-            if let Ok((c, _)) = api::op_as::<Checked>(&p, "check", json!({})).await
-                && s.project() == p
-                && s.check_asked.get_value() == n
-            {
-                let errors = c
-                    .diagnostics
-                    .iter()
-                    .filter(|x| x.severity == "error")
-                    .count();
-                s.counts.set(CheckCounts {
-                    errors,
-                    warnings: c.diagnostics.len() - errors,
-                });
-                s.diags.set(c.diagnostics);
-                s.checked.set(Some(p));
+            let answer = api::op_as::<Checked>(&p, "check", json!({})).await;
+            if s.project() != p || s.check_asked.get_value() != n {
+                return;
             }
+            let c = match answer {
+                Ok((c, _)) => c,
+                Err(e) => {
+                    let why = format!("The check could not be read: {}", e.message);
+                    s.checked.set((p, Wait::Failed(why)));
+                    return;
+                }
+            };
+            let errors = c
+                .diagnostics
+                .iter()
+                .filter(|x| x.severity == "error")
+                .count();
+            s.counts.set(CheckCounts {
+                errors,
+                warnings: c.diagnostics.len() - errors,
+            });
+            s.diags.set(c.diagnostics);
+            s.checked.set((p, Wait::Done));
         });
         if s.served().is_some_and(|p| p.review) {
             let p = project.to_string();

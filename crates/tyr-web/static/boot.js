@@ -9,6 +9,6 @@ import("/tyr-web.js")
     const boot = document.getElementById("boot");
     if (boot) {
       boot.classList.add("failed");
-      boot.textContent = "tyr could not start: " + e;
+      boot.textContent = "tyr could not start: " + e + ". Reload the page, or run `tyr webui` again.";
     }
   });

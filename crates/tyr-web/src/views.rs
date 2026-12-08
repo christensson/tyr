@@ -268,7 +268,7 @@ fn browse() -> AnyView {
                                     {ext.iter().map(|(k, l)| {
                                         // Where it is comes with the item pane's answer.
                                         let what = if failed() { "In another project, or missing" } else { "Loading…" };
-                                        view! { <div class="card ext inert" title=what><div class="card-head"><span class="key">{k.clone()}</span><span class="ltype">{l.clone()}</span>{icon(Icon::External)}</div><div class="card-title muted">{if failed() { what.into_any() } else { crate::shell::loading(what).into_any() }}</div></div> }
+                                        view! { <div class="card ext inert" title=what><div class="card-head"><span class="key">{k.clone()}</span><span class="ltype">{l.clone()}</span>{icon(Icon::External)}</div><div class="card-title muted">{(!failed()).then(crate::icons::spinner)}{what}</div></div> }
                                     }).collect_view()}
                                     {none.then(|| view! { <p class="muted">"Nothing above it."</p> })}
                                 }.into_any()
@@ -1014,6 +1014,8 @@ fn doc_item_id(it: &Value) -> String {
 
 fn check() -> AnyView {
     let s = store();
+    // Not the route: a row chosen does not draw the list again.
+    let wait = Memo::new(move |_| s.check_wait());
     let tab = RwSignal::new(false);
     // Only the problems in an item (by id) or a file, as an agent pointed at them.
     let only = RwSignal::new(None::<(Option<String>, Option<String>, String)>);
@@ -1046,8 +1048,8 @@ fn check() -> AnyView {
                 {crate::edit::writable().then(|| {
                     let busy = RwSignal::new(false);
                     view! {
-                        <button disabled=move || busy.get() aria-busy=move || busy.get().to_string()
-                            on:click=move |_| { busy.set(true); crate::edit::write("assign_ids", json!({}), "Fixed what tyr can fix", move |_| { busy.try_set(false); }) }
+                        <button aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
+                            on:click=move |_| { if busy.get_untracked() { return; } busy.set(true); crate::edit::write("assign_ids", json!({}), "Fixed what tyr can fix", move |_| { busy.try_set(false); }) }
                             title="Write the text tyr keeps (references, lists, queries, tables): tyr check --fix">
                             {move || if busy.get() { crate::icons::spinner().into_any() } else { icon(Icon::Tick).into_any() }}"Fix what tyr can"</button>
                     }
@@ -1065,8 +1067,8 @@ fn check() -> AnyView {
                     _ => crate::shell::loading_block("Loading…"),
                 }
             } else {
-                if !s.is_checked() {
-                    return crate::shell::loading_block("Checking…");
+                if let Some(n) = crate::shell::check_note(&wait.get()) {
+                    return view! { <p class="muted">{crate::shell::note_view(n)}</p> }.into_any();
                 }
                 let mut d = s.diags.get();
                 if let Some((item, file, label)) = only.get() {
@@ -1651,7 +1653,7 @@ fn review() -> AnyView {
                             <div class="rcard-head">
                                 <h3 class="rcard-what">{review_heading(&l)}</h3>
                                 {l["reviewed_version"]["summary"].as_str().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
-                                {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" disabled=move || busy.get() aria-busy=move || busy.get().to_string()
+                                {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
                                     on:click=move |_| { if busy.get_untracked() { return; } busy.set(true); crate::edit::mark_reviewed(&i, &t, &ty, move || { busy.try_set(false); }) }
                                     title="The link still holds: tyr review ITEM --to TARGET (R)">{move || busy.get().then(crate::icons::spinner)}"Mark reviewed (R)"</button> })}
                             </div>
