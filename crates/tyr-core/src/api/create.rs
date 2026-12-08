@@ -33,7 +33,7 @@ pub struct CreateArgs {
     /// Insert after this item, in its file.
     #[serde(default)]
     pub after: Option<String>,
-    /// Insert before this item (Markdown only).
+    /// Insert before this item: in a source file, in its comment, above its tag.
     #[serde(default)]
     pub before: Option<String>,
     /// With `file`, a source file: insert above the code at this line (1-based) and its

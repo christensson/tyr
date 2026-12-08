@@ -767,6 +767,48 @@ fn create_at_a_line() {
     assert_eq!(v["code_below"], "pub fn apply", "{}", r.stdout);
 }
 
+/// <tyr-item id="0d7e3b96-5a21-4c8f-b4e0-9f6a2c1d8e53" type="integrationtest">
+/// `create --before` in a Rust file puts the new test into the other one's comment, above
+/// its tag, about the same function.
+/// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_before_in_a_source_file() {
+    let d = example();
+    let p = d.path();
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "test",
+            "--before",
+            "a40ea637",
+            "-l",
+            "verifies=SW-BRK-2",
+            "--title",
+            "Light goes off again.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("  src/lib.rs:10, above `fn light_on_while_braking`"),
+        "{}",
+        r.stdout
+    );
+    let text = read(p, "src/lib.rs");
+    assert!(
+        text.contains("    /// Light goes off again.\n")
+            && text.contains(concat!(
+                "    /// </tyr-item>\n    ///\n",
+                "    /// <tyr-item id=\"a40ea637-768d-40ac-9d46-af6af887a459\" type=\"test\">\n"
+            )),
+        "{text}"
+    );
+    let r = tyr(p, &["check", "--strict"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+}
+
 /// <tyr-item id="815041b2-4d62-4f69-8bd0-2cc86750373c" type="integrationtest">
 /// Broken files give `file:line:col` diagnostics; `--fix` assigns ids.
 /// <tyr-link type="verifies" target="4501c9cd-14c4-4059-952f-e9c84516d537"></tyr-link>

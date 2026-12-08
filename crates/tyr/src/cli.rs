@@ -1578,7 +1578,7 @@ pub struct CreateCli {
     /// code.
     #[arg(long, value_name = "ITEM", add = ArgValueCompleter::new(complete::items))]
     pub after: Option<String>,
-    /// Insert before this item, in its file (Markdown).
+    /// Insert before this item, in its file; in a source file, in its comment, above its tag.
     #[arg(long, value_name = "ITEM", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
     pub before: Option<String>,
     /// With FILE, a source file: insert above the code at line N, and above the attributes

@@ -212,9 +212,9 @@ under them. Write a new one in one call:
 writes the title, the introduction, each `heading` before its item, and the items in order.
 An item's `text` may start with its title as a heading one level below its section's
 (`heading: "### Brakes"`, `text: "#### Hold\n\nThe tractor shall …"`); the level is kept.
-`{after|before: KEY}` places next to an item. In a source file `before` is refused and
-`after: KEY` writes into KEY's comment, about KEY's code. For a new test, write the
-function first, then `tyr_create {type, file, line}` with the line of its `fn` or `def`:
+`{after|before: KEY}` places next to an item; in a source file both write into KEY's
+comment, about KEY's code. For a new test, write the function first, then
+`tyr_create {type, file, line}` with the line of its `fn` or `def`:
 the item goes above it (and above its `#[test]` or decorators); `code_below` in the answer
 names the code it is above. To refer to another item in text, write its
 key and run `tyr_ref {from, to: [KEY]}`: the mention becomes a `<tyr-ref>` with its id and

@@ -730,7 +730,7 @@ pub enum Placement {
     Append(PathBuf),
     /// Insert after the item with this id, in `path`.
     After { path: PathBuf, id: String },
-    /// Insert before the item with this id, in `path` (a Markdown file).
+    /// Insert before the item with this id, in `path`: in a source file, in its comment.
     Before { path: PathBuf, id: String },
     /// Insert above the code at `line` (1-based) of the source file `path`.
     AtLine { path: PathBuf, line: usize },
@@ -1123,21 +1123,71 @@ pub fn insert_item(
     }
 }
 
-/// Insert `item` before the item `id` of the Markdown file `path`, separated by a blank line.
+/// Insert `item` before the item `id` of `path`: in Markdown separated by a blank line;
+/// in a source file directly above `id`'s open tag, in its comment, a blank comment line
+/// between them. When the tag shares the comment's opening line (`/** <tyr-item`), the new
+/// item is a comment of its own before that one; after code on its line it is refused.
 fn insert_before(model: &Model, path: &Path, id: &str, item: &NewItem) -> Result<(PathBuf, usize)> {
     let doc = Doc::load(model, path)?;
-    if !doc.layout.markdown {
-        bail!(
-            InvalidInput,
-            "an item can be put before another only in a Markdown file; put it after the item before"
-        );
-    }
     let anchor = doc.item(id)?;
-    let at = doc.item_span(anchor).start;
-    let lines = item_lines(&doc.layout, doc.tags, item, doc.line_width);
-    let (body, _) = comment_block(&lines, "", None, doc.nl);
     let mut out = doc.text.clone();
-    out.insert_str(at, &format!("{body}{}", doc.nl));
+    if doc.layout.markdown {
+        let at = doc.item_span(anchor).start;
+        let lines = item_lines(&doc.layout, doc.tags, item, doc.line_width);
+        let (body, _) = comment_block(&lines, "", None, doc.nl);
+        out.insert_str(at, &format!("{body}{}", doc.nl));
+    } else {
+        let open = anchor.open.start;
+        let ls = doc.text[..open].rfind('\n').map_or(0, |p| p + 1);
+        let raw = doc.prefix(ls, open);
+        let indent: String = raw.chars().take_while(|c| c.is_whitespace()).collect();
+        let p = raw.trim();
+        let opener = doc.styles.iter().find(|s| match s {
+            CommentStyle::Block { open, .. } => p == open,
+            CommentStyle::Line { .. } => false,
+        });
+        let in_comment = p.is_empty()
+            || p == "*"
+            || doc
+                .styles
+                .iter()
+                .any(|s| matches!(s, CommentStyle::Line { marker } if marker == p));
+        let body = if let Some(style) = opener {
+            // The tag opens its comment: the new item gets a comment of its own.
+            let lines = item_lines(
+                &doc.layout,
+                doc.tags,
+                item,
+                avail(doc.line_width, &indent, Some(style)),
+            );
+            comment_block(&lines, &indent, Some(style), doc.nl).0
+        } else if in_comment {
+            let prefix = doc.lines().continuation_prefix(open);
+            let mut lines = item_lines(
+                &doc.layout,
+                doc.tags,
+                item,
+                avail(doc.line_width, &prefix, None),
+            );
+            lines.push(String::new());
+            join_lines(&lines, &prefix, doc.nl)
+        } else {
+            let name = doc
+                .parsed
+                .items
+                .iter()
+                .find(|i| i.id == canonical_id(id))
+                .map_or_else(
+                    || crate::scan::short_id(id).to_string(),
+                    |i| crate::graph::key_in(model, i).unwrap_or_else(|| i.short_id().to_string()),
+                );
+            bail!(
+                InvalidInput,
+                "item {name}'s tag follows code on its line, so nothing goes before it in its comment; put the new item `after` it, or above code at a `line`"
+            );
+        };
+        out.insert_str(ls, &body);
+    }
     let check = Doc::from_text(model, path, out.clone())?;
     let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
     doc.save(&out)?;
@@ -1219,7 +1269,7 @@ fn insert_at_line(
     if comment_line(&doc.text, &comments, ls) {
         bail!(
             InvalidInput,
-            "line {line} of {rel} is in a comment: give the line of the code the item is about, or put the item `after` an item of that comment"
+            "line {line} of {rel} is in a comment: give the line of the code the item is about, or put the item `before` or `after` an item of that comment"
         );
     }
     // Above the attributes and decorators directly over the line.
@@ -5349,6 +5399,82 @@ mod tests {
             "{t}"
         );
         assert_eq!(below.as_deref(), Some("TEST"));
+    }
+
+    /// <tyr-item id="f3a9c2d5-1e84-4b76-8d0c-6b2e7a4f9d31" type="unittest">
+    /// An item created before another in a source file goes into that one's comment, above
+    /// its tag with its line prefix (`///`, ` * `) and a blank comment line between them; a
+    /// tag on the comment's opening line gets a comment of its own before it, and a tag
+    /// after code on its line is refused.
+    /// <tyr-link type="verifies" target="b8b7eb2e-4dae-42e7-a7e1-2965cbbcc65c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn before_in_source_files() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let new = |id| NewItem {
+            attr_fields: vec![],
+            node_fields: vec![],
+            body: "New.".into(),
+            ..item(id, "test", vec![])
+        };
+        let before = |p: &PathBuf, anchor: &str, id| {
+            insert_item(
+                &m,
+                &Placement::Before {
+                    path: p.clone(),
+                    id: anchor.into(),
+                },
+                &new(id),
+            )
+            .map(|_| std::fs::read_to_string(p).unwrap())
+        };
+        let rs = d.path().join("t.rs");
+        std::fs::write(
+            &rs,
+            format!("mod t {{\n    /// <tyr-item id=\"{A}\" type=\"test\">\n    /// Old.\n    /// </tyr-item>\n    fn old() {{}}\n}}\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            before(&rs, A, B).unwrap(),
+            format!(
+                "mod t {{\n    /// <tyr-item id=\"{B}\" type=\"test\">\n    /// New.\n    /// </tyr-item>\n    ///\n    /// <tyr-item id=\"{A}\" type=\"test\">\n    /// Old.\n    /// </tyr-item>\n    fn old() {{}}\n}}\n"
+            )
+        );
+        let cpp = d.path().join("t.cpp");
+        std::fs::write(
+            &cpp,
+            format!("/**\n * <tyr-item id=\"{A}\" type=\"test\">\n * Star.\n * </tyr-item>\n */\nvoid s();\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            before(&cpp, A, B).unwrap(),
+            format!(
+                "/**\n * <tyr-item id=\"{B}\" type=\"test\">\n * New.\n * </tyr-item>\n *\n * <tyr-item id=\"{A}\" type=\"test\">\n * Star.\n * </tyr-item>\n */\nvoid s();\n"
+            )
+        );
+        std::fs::write(
+            &cpp,
+            format!("/** <tyr-item id=\"{A}\" type=\"test\">\n * Opener.\n * </tyr-item>\n */\nvoid o();\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            before(&cpp, A, B).unwrap(),
+            format!(
+                "/**\n * <tyr-item id=\"{B}\" type=\"test\">\n * New.\n * </tyr-item>\n */\n/** <tyr-item id=\"{A}\" type=\"test\">\n * Opener.\n * </tyr-item>\n */\nvoid o();\n"
+            )
+        );
+        std::fs::write(
+            &cpp,
+            format!("int x = 1; // <tyr-item id=\"{A}\" type=\"test\">X.</tyr-item>\n"),
+        )
+        .unwrap();
+        let e = before(&cpp, A, B).unwrap_err();
+        assert!(
+            e.message.contains("follows code on its line"),
+            "{}",
+            e.message
+        );
     }
 
     /// <tyr-item id="8a2f6d13-4c7e-4b90-9e35-d1c6a7b0f428" type="unittest">
