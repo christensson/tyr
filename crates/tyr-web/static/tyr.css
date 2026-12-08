@@ -409,6 +409,10 @@ body.resizing.rows, body.resizing.rows * { cursor: row-resize !important; }
    or 30% of the document),
    the same for every item: the items share the document's columns (subgrid). */
 .prose { grid-column: 2; }
+/* A <tyr-table>: its rows as they are now, behind the dashed bar of what is held elsewhere. */
+.doc-table { grid-column: 2; min-width: 0; border-left: 1px dashed var(--border); padding-left: var(--s3); margin: .4em 0; }
+.doc-table tr.obsolete { opacity: .6; }
+.doc-table tr.broken td { color: var(--err); }
 .doc-item { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: first baseline; padding: var(--s2) var(--s2) var(--s2) var(--s3); margin: 2px 0; border-radius: var(--r); scroll-margin-top: 60px; cursor: pointer; transition: background-color .12s; }
 .doc-item:hover { background: var(--hover); }
 .doc-item.focused { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
@@ -618,7 +622,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
   .hsplit { display: none; }
   .review-cards { gap: var(--s3); }
   .doc { grid-template-columns: minmax(0, 1fr); }
-  .prose, .doc-item { grid-column: 1; }
+  .prose, .doc-item, .doc-table { grid-column: 1; }
   .doc-item { grid-template-columns: minmax(0, 1fr); }
   .margin { flex-direction: row; justify-content: flex-start; }
   .laid-line.before { grid-column: 1; }

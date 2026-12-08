@@ -94,6 +94,10 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   from its rail, such a pane is a drawer over the perspective (shadow, Esc or a click
   outside closes it). Focus moves to the rail when a pane closes, and to its close button
   when it opens.
+- Document shows a `<tyr-table>` as its rows are now (`doc`'s `table`), in the text
+  column behind a dashed bar (`.doc-table`): a heading per column, the key cell a link to
+  its item, an obsolete row dimmed, a broken reference's row in the error colour; "No
+  item matches the table" when it has no rows, as in the TUI.
 - Document: the margin is a column every item shares (subgrid), as wide as the widest of
   its left values (the key, by default), at most 240 px or 30 % of the document; longer
   ones are cut with their full text in a tooltip, which also names the item's type. An

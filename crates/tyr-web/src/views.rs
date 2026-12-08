@@ -794,6 +794,10 @@ fn doc_body(
                                 </div>
                             }.into_any();
                         }
+                        if let Some(t) = p.get("table") {
+                            // A `<tyr-table>`: its rows as they are now, as the TUI shows them.
+                            return view! { <div class="doc-table md" id=format!("l{line}") inner_html=table_html(t)></div> }.into_any();
+                        }
                         let it = &p["item"];
                         let name = it["item"].as_str().unwrap_or("").to_string();
                         let ty = it["type"].as_str().unwrap_or("").to_string();
@@ -1849,9 +1853,98 @@ fn log() -> AnyView {
     .into_any()
 }
 
+/// A document's `<tyr-table>` as HTML, from `doc`'s `table` (its columns and rows): a
+/// heading per column, a row per item, its key (or else first) cell a link to the item, a
+/// broken reference's row marked; a note where no item matches or the columns are not
+/// valid, as in the TUI.
+fn table_html(t: &Value) -> String {
+    use crate::md::escape;
+    let columns: Vec<&str> = t["columns"]
+        .as_array()
+        .map(|c| c.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let rows = t["rows"].as_array().cloned().unwrap_or_default();
+    let note = |n: &str| format!("<p class=\"muted\">{}</p>", escape(n));
+    if columns.is_empty() {
+        return note("A table without valid columns (see tyr check)");
+    }
+    if rows.is_empty() {
+        return note("No item matches the table");
+    }
+    let link = columns
+        .iter()
+        .position(|c| *c == "key")
+        .or_else(|| columns.iter().position(|c| *c == "id"))
+        .unwrap_or(0);
+    let mut out = String::from("<div class=\"table-wrap\"><table><thead><tr>");
+    for c in &columns {
+        out.push_str(&format!("<th>{}</th>", escape(&tyr_core::refs::heading(c))));
+    }
+    out.push_str("</tr></thead><tbody>");
+    for r in &rows {
+        let item = r["item"]["item"].as_str();
+        match (item, r["text"].as_str()) {
+            (None, Some(target)) => out.push_str(&format!(
+                "<tr class=\"broken\" title=\"{}\">",
+                escape(&format!("A reference to {target}, which does not exist"))
+            )),
+            _ if r["item"]["obsolete"].as_bool() == Some(true) => {
+                out.push_str("<tr class=\"obsolete\">")
+            }
+            _ => out.push_str("<tr>"),
+        }
+        let cells = r["cells"].as_array().cloned().unwrap_or_default();
+        for k in 0..columns.len() {
+            let c = escape(cells.get(k).and_then(Value::as_str).unwrap_or(""));
+            match item {
+                Some(i) if k == link && r["item"]["project"].is_null() => out.push_str(&format!(
+                    "<td><a class=\"ref\" href=\"?item={}\" data-item=\"{}\">{c}</a></td>",
+                    escape(&crate::state::encode(i)),
+                    escape(i)
+                )),
+                _ => out.push_str(&format!("<td>{c}</td>")),
+            }
+        }
+        out.push_str("</tr>");
+    }
+    out.push_str("</tbody></table></div>");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="dec51c42-cc0f-403d-812c-d055c220334e" type="unittest">
+    /// A table part of `doc` is drawn as a table: a heading per column, each row's cells,
+    /// the key cell a link to its item (not for another project's item), a broken
+    /// reference's row marked, its text escaped; and a note when no row or no valid column.
+    /// <tyr-link type="verifies" target="5ed62838-ec45-43da-8ea4-27a9af1d722d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn document_tables_show_their_rows() {
+        let t = json!({
+            "columns": ["key", "title", "safety_level"],
+            "rows": [
+                {"item": {"item": "SYS-BRK-1", "type": "sys_req", "title": "Stop"},
+                 "cells": ["SYS-BRK-1", "Stop <fast>", "ASIL-D"]},
+                {"item": {"item": "CUS-1", "type": "c", "title": "C", "project": "customer"},
+                 "cells": ["CUS-1", "C", ""]},
+                {"text": "9c3ce621", "cells": ["9c3ce621", "", ""]},
+            ]
+        });
+        let html = table_html(&t);
+        assert!(
+            html.contains("<th>Key</th><th>Title</th><th>Safety level</th>"),
+            "{html}"
+        );
+        assert!(html.contains("data-item=\"SYS-BRK-1\">SYS-BRK-1</a></td><td>Stop &lt;fast&gt;</td><td>ASIL-D</td>"), "{html}");
+        assert!(html.contains("<td>CUS-1</td>"), "{html}");
+        assert!(html.contains("<tr class=\"broken\""), "{html}");
+        let none = table_html(&json!({"columns": ["key"], "rows": []}));
+        assert!(none.contains("No item matches the table"));
+        assert!(table_html(&json!({"columns": [], "rows": []})).contains("without valid columns"));
+    }
 
     /// <tyr-item id="0f4bec86-6521-481c-8868-a8bb03060e6a" type="unittest">
     /// The Document view takes an item's id from `doc`'s answer, not from the index that
