@@ -1342,6 +1342,27 @@ fn diff_panel_with(
     .into_any()
 }
 
+/// Impact's changed items in groups, as the TUI shows them: added, modified, removed, then
+/// those whose links' review fingerprints alone changed; each with its heading and count.
+pub fn impact_groups(changed: &[Value]) -> Vec<(String, Vec<Value>)> {
+    [
+        ("added", "Added"),
+        ("modified", "Modified"),
+        ("removed", "Removed"),
+        ("reviewed", "Reviewed"),
+    ]
+    .into_iter()
+    .map(|(g, title)| {
+        let list: Vec<Value> = changed
+            .iter()
+            .filter(|c| c["change"] == g)
+            .cloned()
+            .collect();
+        (format!("{title} ({})", list.len()), list)
+    })
+    .collect()
+}
+
 /// The row a list perspective chooses, given each row's item (`ids`), the row chosen
 /// (when still listed) and the focused item: the chosen row while it is the focused item's
 /// or the focused item has none; else the focused item's first row; else the first row,
@@ -1666,14 +1687,12 @@ fn impact() -> AnyView {
                         let changed = v["changed"].as_array().cloned().unwrap_or_default();
                         let affected = v["affected"].as_array().cloned().unwrap_or_default();
                         let notes = v["notes"].as_array().cloned().unwrap_or_default();
-                        let groups = ["added", "modified", "removed"];
                         view! {
                             <h2>{format!("Impact: changes since {}", v["base"].as_str().unwrap_or("HEAD"))}</h2>
                             {changed.is_empty().then(|| view! { <p class="muted">"No item changed."</p> })}
-                            {groups.into_iter().map(|g| {
-                                let list: Vec<Value> = changed.iter().filter(|c| c["change"] == g).cloned().collect();
+                            {impact_groups(&changed).into_iter().map(|(title, list)| {
                                 (!list.is_empty()).then(|| view! {
-                                    <h3>{format!("{}{} ({})", g[..1].to_uppercase(), &g[1..], list.len())}</h3>
+                                    <h3>{title}</h3>
                                     <ul class="queue">{list.into_iter().map(|c| {
                                         let id = c["item"]["id"].as_str().unwrap_or("").to_string();
                                         let id2 = id.clone();
@@ -2178,6 +2197,33 @@ mod tests {
                 "home"
             ),
             Place::Unavailable("lib".into())
+        );
+    }
+
+    /// <tyr-item id="d8264947-1ce9-46ad-8feb-113bd800a508" type="unittest">
+    /// Impact groups its changed items as the TUI does: added, modified, removed, then
+    /// reviewed, each heading with its count.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn impact_groups_follow_the_tui() {
+        let changed = [
+            json!({"change": "reviewed", "item": {"id": "a"}}),
+            json!({"change": "modified", "item": {"id": "b"}}),
+            json!({"change": "reviewed", "item": {"id": "c"}}),
+        ];
+        let groups: Vec<(String, usize)> = impact_groups(&changed)
+            .into_iter()
+            .map(|(t, l)| (t, l.len()))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                ("Added (0)".to_string(), 0),
+                ("Modified (1)".to_string(), 1),
+                ("Removed (0)".to_string(), 0),
+                ("Reviewed (2)".to_string(), 2),
+            ]
         );
     }
 

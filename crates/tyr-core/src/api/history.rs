@@ -37,6 +37,10 @@ pub enum Change {
     Modified,
     /// Only in the base version; `item` shows where it was.
     Removed,
+    /// Only the review fingerprints of its links changed (`tyr review`): in the same
+    /// file, its lines are the same once their `reviewed="…"` are left out. It affects
+    /// nothing downstream.
+    Reviewed,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -225,6 +229,13 @@ pub(super) fn item_lines<'t>(text: &'t str, it: &Item) -> impl Iterator<Item = &
         .take(it.end_line.saturating_sub(it.line) + 1)
 }
 
+/// Whether item `b` of `before` and `it` of `now` differ only in their links' review
+/// fingerprints.
+fn reviewed_only(before: &str, b: &Item, now: &str, it: &Item) -> bool {
+    let strip = |text, x| item_lines(text, x).map(crate::review::without_reviewed);
+    strip(before, b).eq(strip(now, it))
+}
+
 pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let project = ws.project();
     let model = &project.model;
@@ -357,10 +368,15 @@ fn classify_external(
             Some((b, bv))
                 if b.file != it.file || !item_lines(&bv.text, b).eq(item_lines(&v.text, it)) =>
             {
-                (
-                    Change::Modified,
-                    crate::review::fingerprint(model, b) != crate::review::fingerprint(model, it),
-                )
+                if b.file == it.file && reviewed_only(&bv.text, b, &v.text, it) {
+                    (Change::Reviewed, false)
+                } else {
+                    (
+                        Change::Modified,
+                        crate::review::fingerprint(model, b)
+                            != crate::review::fingerprint(model, it),
+                    )
+                }
             }
             Some(_) => continue,
         };
@@ -516,11 +532,15 @@ fn classify(
             Some((b, bv))
                 if b.file != it.file || !item_lines(&bv.text, b).eq(item_lines(&v.text, it)) =>
             {
-                (
-                    Change::Modified,
-                    crate::review::fingerprint(&project.model, b)
-                        != crate::review::fingerprint(&project.model, it),
-                )
+                if b.file == it.file && reviewed_only(&bv.text, b, &v.text, it) {
+                    (Change::Reviewed, false)
+                } else {
+                    (
+                        Change::Modified,
+                        crate::review::fingerprint(&project.model, b)
+                            != crate::review::fingerprint(&project.model, it),
+                    )
+                }
             }
             Some(_) => continue,
         };

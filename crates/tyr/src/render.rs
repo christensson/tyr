@@ -1725,14 +1725,17 @@ impl Text for ImpactResult {
     }
 }
 
-/// `  added     ITEM  file:line`, for `impact` and the project log.
+/// `  added     ITEM  file:line`, for `impact` and the project log (`reviewed` for an item
+/// whose links' review fingerprints alone changed).
 fn changed_line(c: &ChangedItem, s: &Styles) -> String {
     let what = match c.change {
         Change::Added => s.ok("added   "),
         Change::Modified => s.warn("modified"),
         Change::Removed => s.err("removed "),
+        Change::Reviewed => s.dim("reviewed"),
     };
-    let quiet = if c.affects {
+    // A review never affects anything: its word says so already.
+    let quiet = if c.affects || c.change == Change::Reviewed {
         String::new()
     } else {
         format!("  {}", s.dim("(affects nothing downstream)"))

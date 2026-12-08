@@ -169,7 +169,8 @@ The tool descriptions are short; what they leave out is here.
   conflict if the item changed since; give it when someone else may write meanwhile.
 - **History**: `tyr_log` reads `depth` commits (default 1000, `"all"`) and lists `limit`
   (default 20); `next` in the answer continues it. `tyr_impact` leaves out changes only to
-  fields marked `suspect: false`. `tyr_review {list: true}` gives a suspect link's
+  fields marked `suspect: false`, and lists an item whose links were only reviewed as
+  `reviewed`. `tyr_review {list: true}` gives a suspect link's
   `reviewed_version`: `tyr_diff {item: target, base: that commit}` shows what changed.
 - **`tyr_move`** keeps ids and fingerprints; into or out of a source file the item is
   written again in its comment style. It is refused where the model does not allow the

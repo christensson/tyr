@@ -178,6 +178,15 @@ pub fn link_review(
     })
 }
 
+/// `line` without its `reviewed="…"` attributes: what an item's line is apart from the
+/// fingerprints `tyr review` writes.
+pub fn without_reviewed(line: &str) -> std::borrow::Cow<'_, str> {
+    static REVIEWED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\s+reviewed\s*=\s*("[^"]*"|'[^']*')"#).expect("valid regex")
+    });
+    REVIEWED.replace_all(line, "")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

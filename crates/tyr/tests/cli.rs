@@ -2158,6 +2158,50 @@ fn impact_and_log_with_git() {
     assert!(r.stderr.contains("unknown revision 'nope'"), "{}", r.stderr);
 }
 
+/// <tyr-item id="e1e92c70-0b45-4e66-8695-d3b560239064" type="integrationtest">
+/// A review alone is not a change of the item: `impact` and `log` list it as reviewed,
+/// affecting nothing, in text and JSON.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// <tyr-link type="verifies" target="06f582b8-bc8f-4e29-963b-3ce5fba1cb67"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_review_shows_as_reviewed() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    let sw = read(p, "requirements/software/brake-sw.md").replace(
+        "the brake software shall command the actuator",
+        "the brake software shall command the brake actuator",
+    );
+    std::fs::write(p.join("requirements/software/brake-sw.md"), sw).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    let r = tyr(p, &["review", "1cb97a70", "--to", "SW-BRK-1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    let r = tyr(p, &["impact"]);
+    assert!(
+        r.stdout.contains("  reviewed  1cb97a70")
+            && r.stdout.contains("tests/test_latency.cpp:")
+            && !r.stdout.contains("modified")
+            && !r.stdout.contains("affects nothing"),
+        "{}",
+        r.stdout
+    );
+    let j = tyr(p, &["impact", "--format", "json"]).json();
+    assert_eq!(j["changed"][0]["change"], "reviewed", "{j}");
+    assert_eq!(j["changed"][0]["affects"], false, "{j}");
+    assert_eq!(j["affected"], json!([]), "{j}");
+    let r = tyr(p, &["log"]);
+    assert!(r.stdout.contains("  reviewed  1cb97a70"), "{}", r.stdout);
+}
+
 /// <tyr-item id="c435613b-767e-446e-92c6-fadd75a7eb09" type="integrationtest">
 /// `tyr diff` in a git repository: one item, paths and the whole project; the working
 /// tree, one commit and two revisions; the three layouts; only some parts or fields;

@@ -955,7 +955,7 @@ like items; a file with only references is in the outline with their count,
   target's log with the reviewed version marked, and the diff takes the Log's keys. `Space`
   opens the actions for the item, as everywhere.
 - **`6` Impact** (only with `vcs:` in the model): the items added, modified and removed since
-  a version (`b` picks it from a list of commits, or lets you type one; by default the last
+  a version, then those only reviewed (`b` picks it from a list of commits, or lets you type one; by default the last
   commit), then the items affected downstream of them, as `tyr impact` lists them. `d` shows
   what changed in the selected item, in the Log.
 - **`7` Log** (only with `vcs:` in the model): the history and what changed, in
@@ -1113,7 +1113,9 @@ tyr diff SW-FMT-1 --tui      # the same in the terminal UI's Log perspective
 tyr log reqs/sw --tui        # browse the commits under reqs/sw and what each changed
 ```
 
-An item is modified when a changed line is inside it or it moved to another file. Affected
+An item is modified when a changed line is inside it or it moved to another file; one whose
+lines differ only in the review fingerprints `tyr review` wrote is listed as `reviewed` and
+affects nothing. Affected
 items are everything downstream of the changed ones (the direction `tyr trace` shows), plus
 items that link to a removed one. tyr runs the `git` program found on `PATH` (`git.exe` on
 Windows) and never commits. Other version control systems can be added behind the same

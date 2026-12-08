@@ -3587,6 +3587,40 @@ mod tests {
         assert!(screen(&app, 160, 30).contains("no commits yet"));
     }
 
+    /// <tyr-item id="34e62ab4-168e-4491-bcb8-fe8317caa20c" type="unittest">
+    /// Impact lists an item whose link was only reviewed in a Reviewed group after the
+    /// changed ones, and does not mark it changed in the lists.
+    /// <tyr-link type="verifies" target="dc67c49e-2d0c-435c-a4af-e4bf91b135c5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn impact_groups_reviews() {
+        let Some((d, mut app)) = with_history() else {
+            return;
+        };
+        let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let args = tyr_core::api::review::ReviewArgs {
+            items: vec!["SW-BRK-1".into()],
+            to: Some("SYS-BRK-1".into()),
+            ..Default::default()
+        };
+        tyr_core::api::review::run(&mut ws, &args).unwrap();
+        app.reload().unwrap();
+        app.handle_key(key(KeyCode::Char('6')));
+        let s = screen(&app, 160, 30);
+        let modified = s.find("Modified").expect("a Modified group");
+        let reviewed = s.find("Reviewed").unwrap_or_else(|| panic!("{s}"));
+        assert!(modified < reviewed, "{s}");
+        assert!(s[reviewed..].contains("SW-BRK-1"), "{s}");
+        let r = app.impact.as_ref().unwrap();
+        let sw = app
+            .ws
+            .project()
+            .items
+            .iter()
+            .find(|it| it.title.starts_with("Pedal"));
+        assert!(!r.changed.contains(&sw.unwrap().id), "{s}");
+    }
+
     /// <tyr-item id="18e80b7f-a5fc-4f62-b6f3-c31be122ec78" type="unittest">
     /// Quick filters: f offers a query, types and statuses with counts, items with a
     /// problem and items changed; each filters the tree, which says by what; the filter is

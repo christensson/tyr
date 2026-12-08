@@ -66,6 +66,7 @@ impl Impact {
             (Change::Added, "Added"),
             (Change::Modified, "Modified"),
             (Change::Removed, "Removed"),
+            (Change::Reviewed, "Reviewed"),
         ] {
             let items: Vec<_> = res.changed.iter().filter(|c| c.change == change).collect();
             if items.is_empty() {
@@ -76,7 +77,8 @@ impl Impact {
                 count: items.len(),
             });
             for c in items {
-                if change != Change::Removed {
+                // Reviewed items did not change: not marked so in the lists.
+                if change != Change::Removed && change != Change::Reviewed {
                     r.changed.insert(c.item.id.clone());
                 }
                 r.rows.push(Row::Item {
