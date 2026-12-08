@@ -2071,6 +2071,44 @@ mod tests {
         assert!(state.contains("s.checked.set(Some(p));"));
     }
 
+    /// <tyr-item id="3c5d2ce7-a3b4-4c63-9ae9-21d96997d7e7" type="unittest">
+    /// A button that writes (Save, Create, Write, Check and Save of the model, Mark
+    /// reviewed, Fix what tyr can) shows the loading icon and is marked busy while its
+    /// write is on its way.
+    /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn writes_show_they_are_busy() {
+        let files = [
+            ("edit.rs", include_str!("edit.rs"), &["Save", "Create"][..]),
+            (
+                "build.rs",
+                include_str!("build.rs"),
+                &["Write", "Save (Ctrl+Enter)"],
+            ),
+            ("model.rs", include_str!("model.rs"), &["Check", "Save"]),
+            (
+                "views.rs",
+                include_str!("views.rs"),
+                &["Mark reviewed (R)", "Fix what tyr can"],
+            ),
+        ];
+        for (name, src, labels) in files {
+            for label in labels {
+                let end = format!("\"{label}\"</button>");
+                let found: Vec<_> = src.match_indices(&end).map(|(i, _)| i).collect();
+                assert!(!found.is_empty(), "{name}: no {label}");
+                for i in found {
+                    let button = &src[src[..i].rfind("<button").unwrap()..i];
+                    assert!(
+                        button.contains("aria-busy=") && button.contains("spinner"),
+                        "{name}: {label} does not show it is busy: {button}"
+                    );
+                }
+            }
+        }
+    }
+
     /// <tyr-item id="9c6f3712-af28-4f1c-bedd-32dd4034a190" type="unittest">
     /// The document's margin is a column the items share (a subgrid), as wide as its
     /// widest left value (the key) up to a limit, and what is in it is cut, not spilled.

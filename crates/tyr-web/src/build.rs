@@ -362,7 +362,7 @@ pub fn refer_form(
                 on:change=move |ev| { let c = event_target_checked(&ev); spec.update(|sp| sp.key_title = c); }/>"show the title too"</label>
             <p class="cmd small"><code>{move || match args.get() { Ok(a) => ref_command(&a), Err(e) => e.to_string() }}</code></p>
             <div class="form-actions">
-                <button type="submit" class="primary" prop:disabled=move || busy.get() || args.with(Result::is_err)>"Write"</button>
+                <button type="submit" class="primary" prop:disabled=move || busy.get() || args.with(Result::is_err) aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Write"</button>
                 <button type="button" on:click=move |_| close()>"Cancel"</button>
             </div>
         </form>
@@ -466,7 +466,7 @@ pub fn prose_editor(
                 }></textarea>
             {move || armed.get().then(|| view! { <p class="notice" role="status">"Press Escape again to drop your changes."</p> })}
             <div class="form-actions">
-                <button class="primary" prop:disabled=move || busy.get() on:click=move |_| save()>"Save (Ctrl+Enter)"</button>
+                <button class="primary" prop:disabled=move || busy.get() aria-busy=move || busy.get().to_string() on:click=move |_| save()>{move || busy.get().then(crate::icons::spinner)}"Save (Ctrl+Enter)"</button>
                 <button on:click=move |_| close()>"Cancel"</button>
                 <span class="muted small">"tyr doc FILE --replace: changes this text where it stands"</span>
             </div>

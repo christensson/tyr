@@ -525,7 +525,7 @@ pub fn fields_editor(v: &Value) -> AnyView {
                             </p>
                         })}
                         <div class="form-actions">
-                            <button type="submit" class="primary" disabled=move || busy.get()>"Save"</button>
+                            <button type="submit" class="primary" disabled=move || busy.get() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
                             <button type="button" on:click=move |_| editing.set(false)>"Cancel"</button>
                         </div>
                     </form>
@@ -915,6 +915,7 @@ fn new_item_form(
         choices.push((ty.to_string(), String::new()));
     }
     let pick = RwSignal::new(0usize);
+    let busy = RwSignal::new(false);
     let title = RwSignal::new(String::new());
     let text = RwSignal::new(String::new());
     // The required fields of the type chosen, and what is typed for them: the key as the
@@ -962,6 +963,9 @@ fn new_item_form(
     view! {
         <form class="edit-form" on:submit=move |ev| {
             ev.prevent_default();
+            if busy.get_untracked() {
+                return;
+            }
             let (t, link) = choices2[pick.get_untracked()].clone();
             let fields: serde_json::Map<String, Value> = values
                 .get_untracked()
@@ -975,7 +979,9 @@ fn new_item_form(
                 Place::After
             };
             let args = create_args(&t, &title.get_untracked(), fields, &text.get_untracked(), &id, place);
+            busy.set(true);
             write("create", args, "Created", move |r| {
+                busy.try_set(false);
                 if let Ok(v) = r {
                     open.set(None);
                     // By key where it has one: the index may not hold the new item yet.
@@ -1015,7 +1021,7 @@ fn new_item_form(
                 }).collect_view()
             }}
             <div class="form-actions">
-                <button type="submit" class="primary">"Create"</button>
+                <button type="submit" class="primary" disabled=move || busy.get() aria-busy=move || busy.get().to_string()>{move || busy.get().then(crate::icons::spinner)}"Create"</button>
                 <button type="button" on:click=move |_| open.set(None)>"Cancel"</button>
             </div>
         </form>
@@ -1379,9 +1385,9 @@ pub fn text_editor(
                 Vec::new(), move || referring.set(None)))}
             {move || saved_err.get().map(|e| view! { <p class="error-text">{e}</p> })}
             <div class="form-actions">
-                <button class="primary" disabled=move || busy.get() || conflict().is_some()
+                <button class="primary" disabled=move || busy.get() || conflict().is_some() aria-busy=move || busy.get().to_string()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
-                    title=save_tip>"Save"</button>
+                    title=save_tip>{move || busy.get().then(crate::icons::spinner)}"Save"</button>
                 <button on:click=move |_| { drop_draft(&project, &id); close(); }>"Cancel"</button>
                 <span class="muted small">"Ctrl+Enter saves. Refused if the item changed meanwhile."</span>
             </div>
@@ -1391,12 +1397,12 @@ pub fn text_editor(
 }
 
 /// Mark a link reviewed (tyr review ITEM --to TARGET --link TYPE).
-pub fn mark_reviewed(item: &str, target: &str, ty: &str) {
+pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce() + 'static) {
     write(
         "review",
         json!({"items": [item], "to": target, "link": ty}),
         "Marked reviewed",
-        |_| {},
+        |_| then(),
     );
 }
 

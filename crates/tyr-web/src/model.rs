@@ -157,6 +157,8 @@ pub fn model() -> AnyView {
     // The file changed since the draft started: its text and hash, for Keep mine / Use theirs.
     let theirs = RwSignal::new(None::<(String, String)>);
     let busy = RwSignal::new(false);
+    // What is busy: saving (Save), else checking (Check).
+    let saving = RwSignal::new(false);
     let fetch_raw = move |then: Box<dyn FnOnce(String, String)>| {
         let p = s.project();
         spawn_local(async move {
@@ -185,6 +187,7 @@ pub fn model() -> AnyView {
         }
         let p = s.project();
         busy.set(true);
+        saving.set(write);
         let args = json!({"content": text, "expected": hash, "check": !write});
         if write {
             spawn_local(async move {
@@ -330,10 +333,10 @@ pub fn model() -> AnyView {
                                 }
                             })}
                             <div class="actions">
-                                <button prop:disabled=move || busy.get() on:click=move |_| run(false)
-                                    title="Validate without writing: tyr model --check">"Check"</button>
-                                <button class="primary" prop:disabled=move || busy.get() on:click=move |_| run(true)
-                                    title="Write it when it is a valid model (Ctrl+Enter)">"Save"</button>
+                                <button prop:disabled=move || busy.get() aria-busy=move || (busy.get() && !saving.get()).to_string() on:click=move |_| run(false)
+                                    title="Validate without writing: tyr model --check">{move || (busy.get() && !saving.get()).then(crate::icons::spinner)}"Check"</button>
+                                <button class="primary" prop:disabled=move || busy.get() aria-busy=move || (busy.get() && saving.get()).to_string() on:click=move |_| run(true)
+                                    title="Write it when it is a valid model (Ctrl+Enter)">{move || (busy.get() && saving.get()).then(crate::icons::spinner)}"Save"</button>
                                 <button on:click=move |_| draft.set(None) title="Esc">"Cancel"</button>
                             </div>
                             <p class="muted">"It is written only when the whole file is a valid model, and refused when the file changed since you opened it."</p>

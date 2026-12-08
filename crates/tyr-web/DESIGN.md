@@ -66,7 +66,10 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
 
 - Buttons: one base, 30 px high (`--h`); `.sm` 26 px (`--h-sm`) in the inspector and
   toolbars; `.icon` square. Kinds: default (bordered), `.primary`, `.danger`,
-  `.danger-ghost`, `.ghost` (no border until hovered). An icon leads the text.
+  `.danger-ghost`, `.ghost` (no border until hovered). An icon leads the text. While a
+  button's write is on its way (Save, Create, Write, Mark reviewed, Fix what tyr can, the
+  model's Check and Save), it is disabled and `aria-busy`, and the loading icon leads its
+  text, in place of its icon if it has one.
 - One segmented control, `.seg`, with `.active` (and `aria-pressed` or `aria-selected`).
 - Inputs 30 px high; the focus ring is the accent with a soft halo.
 
