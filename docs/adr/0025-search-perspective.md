@@ -37,7 +37,12 @@ and words from a title could only find one item at a time (`/`).
 - **The chosen items are an intersection.** A new search keeps chosen the items it still
   finds and no others, so that narrowing a search keeps what was picked. Words typed into
   a query on their way to being CEL would otherwise drop everything: pruning waits until
-  the search is run or the box left (TUI) or typing rests (web UI, 700 ms).
+  the search is run or the box left (TUI) or typing rests (web UI, 700 ms). What a
+  narrower search let go is remembered with that search and chosen again when the box
+  returns to it, the same text or words that are each part of its words
+  (`query::returns_to`), so that typing a word and deleting it again loses nothing.
+  Choosing a single row, Clear selection (Esc in the grid) or another project forgets
+  them.
 - **The items are read as Document draws them.** Each chosen item is laid out by its own
   document's layout (`list --select laid` for the web UI, `lay_item` in the TUI) with the
   same drawing as Document (`views::laid_body`, `document::lay_one`), so an item looks the

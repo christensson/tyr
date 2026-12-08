@@ -34,7 +34,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `model/` (yaml, schema, validation, starter), `formats/` (Markdown, comment lexer),
   `scan.rs` `parse.rs` (files → items; `scan::Document`, the built-in `tyr-doc` items,
   ADR 0024), `graph.rs` (links, up/down), `check.rs`
-  `diagnostic.rs`, `query.rs` (CEL; `classify` words or a query, `words_match`),
+  `diagnostic.rs`, `query.rs` (CEL; `classify` words or a query, `words_match`,
+  `returns_to`: a search's let-go choices come back),
   `query_builder.rs` (the Search builder: fields, CEL out and back, help; ADR 0025), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`,
   `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
   end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `edit.rs` `template.rs`, `review.rs`
@@ -50,8 +51,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (the Search perspective: paged grid, choosing, reading view, builder), `panes.rs` (pane widths, open/closed, rails,
   drawers), `tree.rs` (the navigator's rows and folds), `find.rs` (Ctrl+F), `topbar.rs` (the
   bar giving way by measure), `edit.rs` `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text
-  editor), `md.rs` (escaping Markdown renderer), `static/` (page, CSS); `DESIGN.md` holds
-  the tokens, layout and behaviour. The item pane shows the focused item (the address's);
+  editor; a list is nested `rich::Item`s, an edited paragraph keeps its line breaks),
+  `md.rs` (escaping Markdown renderer), `static/` (page, CSS); `DESIGN.md` holds the tokens,
+  layout and behaviour. The item pane shows the focused item (the address's);
   choosing a list row about an item focuses it (`views::row_for`, DESIGN.md). Its native
   tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
 - `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, discovery file), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
@@ -148,11 +150,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   does not render Markdown.
 - `info`/`coverage` limited to paths show rules on external types as 0/0 (100%).
 - Ideas not started: trace matrix report, baselines, ReqIF/CSV, JUnit import.
-- Found in UI testing (2026-12), not fixed: the web text editor reflows an edited
-  paragraph's line breaks and escapes a typed `- ` (`\-`) instead of starting a list; the
-  web item pane's header does not say obsolete; a `float` field's placeholder looks like a
-  value; TUI Search has no item pane under 110 columns and lays out its reading view on
-  every draw; the TUI does not page Search's matches (in-process, judged fast enough).
+- Found in UI testing (2026-12), not fixed: the TUI does not page Search's matches
+  (in-process, judged fast enough); TUI Search has no item pane under 110 columns (its
+  reading view shows the chosen items whole; judged enough).
 - Idea (trial finding 20): a status that a text change resets, opt-in on the status
   field: record the item's fingerprint when the status is set, and `check` warns
   `changed-since-status` when the text changed after.

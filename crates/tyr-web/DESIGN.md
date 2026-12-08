@@ -72,9 +72,10 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
 ## Layout
 
 - Header 48 px: the brand (back to the overview), project, perspectives (icon, name,
-  count), search, the check chip, Live / Offline with the count of unseen changes, theme,
+  count), Go to (Lucide `corner-down-right`, the palette: Search has the magnifier), the
+  check chip, Live / Offline with the count of unseen changes, theme,
   help. The bar measures what it needs (`topbar.rs`, a ResizeObserver) rather than using
-  fixed widths: short of room, the search and chips lose their words, then the tabs show
+  fixed widths: short of room, Go to and the chips lose their words, then the tabs show
   only their icons (named in their tooltip and accessible name), then the project select
   narrows with an ellipsis. Words come back only when they fit with 24 px to spare, so
   nothing flickers at the edge, and no label is ever clipped.
@@ -118,14 +119,18 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   perspective does not scroll, each part does. The box (mono, a Lucide `search` inside, the
   Text / CEL chip at its right end that switches how it is read) is followed by Run (a
   query only), Build and the help; a line under it says how many match and how many are
-  chosen, or the query's error, or "Press Enter to run the query". Build and the help open
-  as panels floating over the parts below (`.search-panel`), not pushing them down; Esc
-  closes them. The matches are a grid (`.sgrid`): a column of boxes (the header's box
-  chooses every match, mixed when some are), Key (130 px, mono), Title (serif, the rest),
-  then the added columns (150 px each, × in the header removes one) and a Lucide
+  chosen, or the query's error, or "Press Enter to run the query"; while some are chosen,
+  Clear selection (Lucide `list-x`, as Esc in the grid) follows the count. Build and
+  the help open as panels floating over the parts below (`.search-panel`), not pushing
+  them down; Esc closes them. The matches are a grid (`.sgrid`): a column of boxes (the
+  header's box chooses every match, mixed when some are), Key (130 px, mono), Title
+  (serif, the rest), then the added columns (150 px each, × in the header removes one) and a Lucide
   `columns-3` button listing what can be added. Rows are 30 px and only those in view
   (and 20 beyond) are drawn; a chosen row has the accent's soft background, the focused
-  item a 3 px accent edge, the keyboard's row a dashed outline. A `ShareSplitter` gives
+  item a 3 px accent edge, the keyboard's row a dashed outline. Rows a narrower search
+  let go are remembered with it and chosen again when the box returns to it (the same
+  words, or parts of them: `query::returns_to`); a single click or Clear selection
+  forgets them. A `ShareSplitter` gives
   the grid 15–85 % of the height, 35 % at first (`tyr-h-search`). The chosen items below
   are Document's items (`.doc-item`, the margin, `laid_body`), by each item's own
   document's layout, in the order of the matches; the focused one is marked as in
