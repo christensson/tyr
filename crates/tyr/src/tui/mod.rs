@@ -469,8 +469,9 @@ mod tests {
         assert!(app.status.contains("127.0.0.1:1/mcp"), "{}", app.status);
         assert!(!app.status.contains("secret"), "{}", app.status);
         app.handle_key(key(KeyCode::Char('P')));
+        // The server first, the projects after it.
         assert!(
-            app.status.contains("MCP at http://127.0.0.1:1/mcp"),
+            app.status.starts_with("MCP at http://127.0.0.1:1/mcp"),
             "{}",
             app.status
         );
@@ -5795,7 +5796,8 @@ mod tests {
     /// <tyr-item id="7d2c4b1a-9e8f-4a3b-8c5d-6e7f8a9b0c1d" type="unittest">
     /// The actions menu lists the items a query finds and adds a table of them (columns
     /// filled in with `key, title`), through the `ref` operation, saying how many items the
-    /// query finds and where; nothing is then stale.
+    /// query finds and where; nothing is then stale. The query's example names the model's
+    /// first item type.
     /// <tyr-link type="verifies" target="8253e961-a1c9-41a1-b6ce-8d28bc137833"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -5804,6 +5806,14 @@ mod tests {
         app.focus_key_for_test("SW-BRK-2");
         press(&mut app, KeyCode::Char(' '));
         press(&mut app, KeyCode::Char('w'));
+        // The example names the model's first item type.
+        let Mode::Wizard(w) = &app.mode else {
+            panic!("no wizard: {}", app.status)
+        };
+        let super::app::Prompt::Input(i) = &w.prompt else {
+            panic!("not an input")
+        };
+        assert!(i.hint.ends_with("type == \"sys_req\""), "{}", i.hint);
         typed(&mut app, "type == \"sys_req\"");
         press(&mut app, KeyCode::Enter);
         assert!(

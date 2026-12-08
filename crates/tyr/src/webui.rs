@@ -464,14 +464,15 @@ pub fn tui_server(
                         .to_string(),
                     )?;
                 }
+                // Where `tyr point` goes first: what the user most needs of the line.
                 let about = format!(
-                    "MCP{} at http://127.0.0.1:{port}/mcp, token {token}{}",
-                    if readonly { " (read-only)" } else { "" },
+                    "{}MCP{} at http://127.0.0.1:{port}/mcp, token {token}",
                     if taken {
-                        "; `tyr point` goes to the web UI open for this project"
+                        "`tyr point` goes to the web UI open for this project, not here; "
                     } else {
                         ""
-                    }
+                    },
+                    if readonly { " (read-only)" } else { "" },
                 );
                 anyhow::Ok((server, about))
             };
@@ -601,7 +602,8 @@ mod tests {
     /// `tyr tui --mcp` serves MCP with its own token beside the terminal UI, registers
     /// itself so that `tyr point` reaches it and says it asked the terminal UI, passes
     /// the request on to the UI, and tells the UI at once of a change on disk. A UI of
-    /// another process still open keeps the requests, and its file is left in place.
+    /// another process still open keeps the requests, which the line about the server says
+    /// first, and its file is left in place.
     /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -682,10 +684,9 @@ mod tests {
         std::fs::write(&discovery, &other).unwrap();
         let second = tui_server(&dir, true, false, false, None).unwrap();
         assert!(
-            second.about.starts_with("MCP (read-only) at")
-                && second
-                    .about
-                    .ends_with("goes to the web UI open for this project"),
+            second.about.starts_with(
+                "`tyr point` goes to the web UI open for this project, not here; MCP (read-only) at"
+            ),
             "{}",
             second.about
         );

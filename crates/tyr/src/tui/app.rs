@@ -4893,8 +4893,9 @@ impl App {
     /// `--mcp`, where its MCP endpoint is.
     fn projects_status(&self) -> String {
         let line = self.projects_line();
+        // The MCP endpoint, and where `tyr point` goes, first: the projects are in the tree.
         match &self.mcp {
-            Some(m) => format!("{line}; {m}"),
+            Some(m) => format!("{m}; {line}"),
             None => line,
         }
     }
@@ -5743,9 +5744,12 @@ impl App {
                 }
             }
             WizardKind::RefQuery | WizardKind::RefTable => {
+                // The example names a type the model has.
+                let first = self.ws.project().model.items.first();
+                let example = first.map_or("sw_req", |t| t.name.as_str());
                 let query = Prompt::Input(Input {
                     title: "Items where".into(),
-                    hint: "a CEL query, as `tyr list -q` takes it: type == \"sw_req\"".into(),
+                    hint: format!("a CEL query, as `tyr list -q` takes it: type == \"{example}\""),
                     value: String::new(),
                 });
                 Ok(match (&w.kind, a.len()) {
