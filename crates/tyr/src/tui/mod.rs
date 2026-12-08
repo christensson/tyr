@@ -6538,8 +6538,8 @@ mod tests {
 
     /// <tyr-item id="98f42a35-3c2e-4edf-8ce8-1aa4f2f3435e" type="unittest">
     /// The builder (b) offers the model's fields and values and writes the query into the
-    /// search box, which then runs; opened on words it starts with a title condition for
-    /// each; a click chooses a row (with Ctrl, one more), and the
+    /// search box, which then runs; opened on words it starts with a group for each, any
+    /// of the title, key and text holding it; a click chooses a row (with Ctrl, one more), and the
     /// line between the matches and the items read moves with + and a drag. A query typed
     /// but not run is run neither by adding a column nor by a rescan.
     /// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
@@ -6585,9 +6585,11 @@ mod tests {
         match &app.mode {
             Mode::Builder(b) => {
                 assert!(!b.by_hand);
+                // A group for each word: any of title, key and text holding it.
                 assert_eq!(b.b.root.rows.len(), 2);
-                assert_eq!(b.condition(&[0]).unwrap().field, "title");
-                assert_eq!(b.condition(&[1]).unwrap().values, ["pedal"]);
+                assert_eq!(b.condition(&[0, 0]).unwrap().field, "title");
+                assert_eq!(b.condition(&[0, 2]).unwrap().field, "text");
+                assert_eq!(b.condition(&[1, 0]).unwrap().values, ["pedal"]);
             }
             _ => panic!("no builder"),
         }

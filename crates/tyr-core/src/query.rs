@@ -85,7 +85,7 @@ pub const FUNCTIONS: [&str; 5] = [
     "linked_from",
 ];
 
-/// How a search box reads what was typed: nothing, words for titles and keys
+/// How a search box reads what was typed: nothing, words for titles, keys and text
 /// (`list`'s `search`), or a CEL query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryMode {
@@ -148,13 +148,38 @@ pub fn returns_to(now: &str, then: &str, query: bool) -> bool {
 }
 
 /// Whether every one of `words` (from [`search_words`]) occurs in the title or the key, in
-/// any case: what `list`'s `search` and the search views match.
+/// any case: what the web UI matches as it is typed, in the index it holds.
 pub fn words_match(words: &[String], key: Option<&str>, title: &str) -> bool {
     let title = title.to_lowercase();
     let key = key.map(str::to_lowercase).unwrap_or_default();
     words
         .iter()
         .all(|w| title.contains(w.as_str()) || key.contains(w.as_str()))
+}
+
+/// How well `words` (from [`search_words`]) match an item, in any case: `Some(0)` when
+/// every word occurs in the title or the key, `Some(1)` when every word occurs in the
+/// title, the key or the text as read (`text`, called only then), `None` otherwise. What
+/// `list`'s `search` and the search views match, the first rank listed first.
+pub fn words_rank(
+    words: &[String],
+    key: Option<&str>,
+    title: &str,
+    text: impl FnOnce() -> String,
+) -> Option<u8> {
+    let title = title.to_lowercase();
+    let key = key.map(str::to_lowercase).unwrap_or_default();
+    let missing: Vec<&String> = (words.iter())
+        .filter(|w| !title.contains(w.as_str()) && !key.contains(w.as_str()))
+        .collect();
+    if missing.is_empty() {
+        return Some(0);
+    }
+    let text = text().to_lowercase();
+    missing
+        .iter()
+        .all(|w| text.contains(w.as_str()))
+        .then_some(1)
 }
 
 impl Query {
@@ -1148,8 +1173,9 @@ mod tests {
 
     /// <tyr-item id="8e3f1c52-6a7d-4b09-b1e4-9c2d5a7f3e10" type="unittest">
     /// What is typed in a search box is read as words unless it has an operator, a quote,
-    /// a call or a negation, or is `obsolete`; words match title or key in any case, every
-    /// word.
+    /// a call or a negation, or is `obsolete`; words match title, key or text in any case,
+    /// every word, those all in the title or key ranked first, the text read only when
+    /// they are not.
     /// <tyr-link type="verifies" target="a5e954e1-4558-4af6-8578-3abbad9956e8"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1183,6 +1209,14 @@ mod tests {
         assert!(!words_match(&w, Some("R-1"), "Brake system"));
         assert!(words_match(&search_words("r-1"), Some("R-1"), "x"));
         assert!(words_match(&[], None, "anything"));
+        let no_text = || -> String { panic!("the text is read only when needed") };
+        assert_eq!(
+            words_rank(&w, Some("R-1"), "Brake latency", no_text),
+            Some(0)
+        );
+        let text = || "The latency of the pedal".to_string();
+        assert_eq!(words_rank(&w, Some("R-1"), "Brake system", text), Some(1));
+        assert_eq!(words_rank(&w, Some("R-1"), "Pedal", text), None);
     }
 
     fn run(p: &Project, q: &str) -> Result<Vec<String>> {

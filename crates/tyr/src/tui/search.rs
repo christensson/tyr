@@ -474,7 +474,7 @@ fn draw_box(f: &mut Frame, app: &App, area: Rect) {
             faint,
         )
     } else {
-        Span::styled(" words from titles or keys, or a query ", faint)
+        Span::styled(" words from titles, keys or text, or a query ", faint)
     };
     let title = Line::from(vec![Span::raw(" Search "), said]);
     let b = super::ui::block(title, active);
@@ -505,7 +505,7 @@ fn draw_grid(f: &mut Frame, app: &App, area: Rect) {
     let faint = Style::new().fg(Color::DarkGray);
     if s.ran.is_none() || s.matches.is_empty() {
         let note = if s.ran.is_none() {
-            "Type words from titles or keys, or a query such as type == \"…\" and press Enter. b builds a query, ? helps."
+            "Type words from titles, keys or text, or a query such as type == \"…\" and press Enter. b builds a query, ? helps."
         } else {
             "No items match: try fewer words, or another query."
         };

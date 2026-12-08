@@ -18,7 +18,8 @@ and words from a title could only find one item at a time (`/`).
   since the matches are the list to move through.
 - **Words or a query, told apart by the core.** `tyr_core::query::classify` reads the box:
   CEL when it holds an operator, a quote, a call or `!name`, else words. Words must each
-  occur in the title or key, case-insensitive (`query::words_match`, also `list --search`);
+  occur in the title or key, case-insensitive (`query::words_match`, also `list --search`;
+  since then also in the text, ranked after: `query::words_rank`);
   a query is CEL as `tyr list` takes it. A chip shows which, and switches it for text the
   rule reads wrongly.
 - **Live where it stays fast, submitted where it would not.** Words are matched as typed:

@@ -1400,26 +1400,50 @@ fn parse_condition(t: &[Tok]) -> Option<Condition> {
     }
 }
 
-/// The builder for words typed in the search box (not a query): each word a condition
-/// that the title contains it, or for a word shaped like a key (letters, a dash, a digit:
-/// `SW-12`) that the key does, all of them to hold, as the words find them. `None` for
-/// a query.
+/// The builder for words typed in the search box (not a query), finding what the words
+/// find: for each word a group of "Any of" the title, the key and the text containing it
+/// (the key first for a word shaped like one: letters, a dash, a digit, `SW-12`), all of
+/// them to hold; one word's group is the whole query. `None` for a query.
 pub fn from_words(text: &str) -> Option<Builder> {
     if crate::query::classify(text) == crate::query::QueryMode::Cel {
         return None;
     }
-    Some(Builder::of(
-        true,
-        text.split_whitespace()
-            .map(|w| {
-                let keyish = w.contains('-')
-                    && w.chars().any(|c| c.is_ascii_alphabetic())
-                    && w.chars().any(|c| c.is_ascii_digit());
-                let field = if keyish { "key" } else { "title" };
-                cond(field, Op::Contains, vec![w.to_string()])
-            })
-            .collect(),
-    ))
+    let mut groups: Vec<Group> = text
+        .split_whitespace()
+        .map(|w| {
+            let keyish = w.contains('-')
+                && w.chars().any(|c| c.is_ascii_alphabetic())
+                && w.chars().any(|c| c.is_ascii_digit());
+            let fields: [&str; 3] = if keyish {
+                ["key", "title", "text"]
+            } else {
+                ["title", "key", "text"]
+            };
+            Group {
+                not: false,
+                rows: (fields.iter())
+                    .map(|f| Row {
+                        joiner: Joiner::Or,
+                        node: Node::cond(cond(f, Op::Contains, vec![w.to_string()])),
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+    if groups.len() == 1 {
+        return groups.pop().map(|root| Builder { root });
+    }
+    Some(Builder {
+        root: Group {
+            not: false,
+            rows: (groups.into_iter())
+                .map(|g| Row {
+                    joiner: Joiner::And,
+                    node: Node::Group(g),
+                })
+                .collect(),
+        },
+    })
 }
 
 /// How deep [`from_cel`] reads parentheses before it gives up (the UIs offer
@@ -1596,7 +1620,7 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
         lines: vec![
             pair(
                 "brake pedal",
-                "words: items whose title or key holds every word, in any case",
+                "words: items whose title, key or text holds every word, in any case",
             ),
             pair(
                 "type == \"…\"",
@@ -1905,9 +1929,9 @@ mod tests {
         }
     }
     /// <tyr-item id="1276b943-04a9-4f55-8813-e464254d0628" type="unittest">
-    /// Words typed in the search box start the builder as conditions that the title
-    /// contains each word (the key, for a word shaped like one), all to hold; a query does
-    /// not.
+    /// Words typed in the search box start the builder as a group for each word, any of
+    /// the title, the key and the text containing it (the key first, for a word shaped like
+    /// one), all of them to hold, read back as the same tree; a query does not.
     /// <tyr-link type="verifies" target="9c6847fd-eab3-46a5-8cc2-8808bc15e84c"></tyr-link>
     /// <tyr-link type="verifies" target="4c7b272e-8e63-428a-b8c7-128e7b2c13c8"></tyr-link>
     /// </tyr-item>
@@ -1917,16 +1941,26 @@ mod tests {
         let b = from_words("brake  pedal").unwrap();
         assert_eq!(
             to_cel(&cat, &b),
-            r#"title.matches("(?i)brake") && title.matches("(?i)pedal")"#
+            concat!(
+                r#"(title.matches("(?i)brake") || key.matches("(?i)brake") || text.matches("(?i)brake"))"#,
+                r#" && (title.matches("(?i)pedal") || key.matches("(?i)pedal") || text.matches("(?i)pedal"))"#
+            )
         );
-        assert_eq!(from_cel(&cat, &to_cel(&cat, &b)), Some(b));
+        assert_eq!(from_cel(&cat, &to_cel(&cat, &b)), Some(b.clone()));
+        assert_eq!(b.group(&[0]).unwrap().quantifier(), Quantifier::Any);
         assert_eq!(from_words("type == \"sw_req\""), None);
-        // A key among the words: found by the key, as the words find it.
+        // One word: its group is the whole query.
+        let one = from_words("pedal").unwrap();
+        assert_eq!(one.root.quantifier(), Quantifier::Any);
+        assert_eq!(from_cel(&cat, &to_cel(&cat, &one)), Some(one));
+        // A key among the words: the key first.
         let k = from_words("SW-12 pedal").unwrap();
-        assert_eq!(
-            to_cel(&cat, &k),
-            r#"key.matches("(?i)SW\\-12") && title.matches("(?i)pedal")"#
+        assert!(
+            to_cel(&cat, &k).starts_with(r#"(key.matches("(?i)SW\\-12") || title"#),
+            "{}",
+            to_cel(&cat, &k)
         );
+        crate::query::Query::compile(&to_cel(&cat, &k)).unwrap();
     }
 
     /// <tyr-item id="d5844fa3-a15e-46be-98b9-836ffd44b212" type="unittest">

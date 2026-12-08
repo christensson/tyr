@@ -3433,7 +3433,8 @@ fn list_answers_sized_to_the_question() {
 
 /// <tyr-item id="4f2b9c71-0d3e-4a86-b5c2-7e1f9a3d6b58" type="integrationtest">
 /// `list --offset` skips matches before `--limit` and says how many matched; `--search`
-/// keeps the items, or documents, whose title or key holds every word in any case, with
+/// keeps the items whose title, key or text holds every word in any case (those with
+/// every word in the title or key first), or the documents whose title or key does, with
 /// the other filters.
 /// <tyr-link type="verifies" target="dedc7ed9-94a7-48dd-b650-da1a4b98e3d6"></tyr-link>
 /// </tyr-item>
@@ -3454,7 +3455,13 @@ fn list_pages_and_words() {
     assert_eq!(keys(&["--offset", "99"]), Vec::<String>::new());
     let j = tyr(p, &["list", "--offset", "1", "--format", "json"]).json();
     assert_eq!(j["count"], all.len(), "{j}");
-    assert_eq!(keys(&["--search", "PEDAL brake"]), ["SYS-BRK-1"]);
+    // Every word in the title first; then those with a word only in the text.
+    assert_eq!(
+        keys(&["--search", "PEDAL brake"]),
+        ["SYS-BRK-1", "SW-BRK-1", "SYS-BRK-2"]
+    );
+    let text_only = keys(&["-s", "rationale"]);
+    assert!(!text_only.is_empty());
     assert_eq!(keys(&["-s", "sw-brk-1"]), ["SW-BRK-1"]);
     assert!(keys(&["-s", "brake", "-t", "sys_req"]).len() < keys(&["-s", "brake"]).len());
     assert_eq!(keys(&["-s", "no such words"]), Vec::<String>::new());

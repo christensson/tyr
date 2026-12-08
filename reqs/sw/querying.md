@@ -104,7 +104,7 @@ The `doc` operation and `tyr doc FILE --outline` shall give a file as a document
 
 ### Pages and words
 
-`list` shall take `offset` (`--offset N`) to skip that many matches before `limit`, so that a front end reads a long answer a page at a time, saying how many matched whenever the list is cut; and `search` (`--search WORDS`, `-s`) to keep only the items, or documents, whose title or key holds every one of the words, in any case, together with every other filter.
+`list` shall take `offset` (`--offset N`) to skip that many matches before `limit`, so that a front end reads a long answer a page at a time, saying how many matched whenever the list is cut; and `search` (`--search WORDS`, `-s`) to keep only the items whose title, key or text as read holds every one of the words, in any case, those with every word in the title or key first and the rest after, each in project order (the text read only for an item its title and key do not match), or the documents whose title or key holds them, together with every other filter.
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-8</tyr-field>

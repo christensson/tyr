@@ -1,8 +1,9 @@
-//! The Search perspective: a search box (words for titles and keys, or a CEL query, told
+//! The Search perspective: a search box (words for titles, keys and text, or a CEL query, told
 //! apart by `tyr_core::query::classify`), the matches in a list with columns of one's
 //! choice and several chosen at once, and below it the chosen items, read as Document
 //! shows them. Words are matched here, in the index the app already holds, as they are
-//! typed; a query is run by the server on Enter, a page at a time (`list` with `offset`
+//! typed (titles and keys; the server adds the items whose text holds them, after those,
+//! once typing rests); a query is run by the server on Enter, a page at a time (`list` with `offset`
 //! and `limit`). The list draws only the rows in view. Only what is shown is read: the
 //! added columns for the rows in view, the text and the placed values for the items read.
 
@@ -31,6 +32,8 @@ pub const READ_MAX: usize = 50;
 const OVERSCAN: usize = 20;
 /// How long typing rests before the chosen items no longer matched are dropped (ms).
 const PRUNE_MS: i32 = 700;
+/// How long typing rests before the server is asked which items' text holds the words.
+const TEXT_MS: i32 = 200;
 /// The next page is read when the rows in view come this near the end of those read.
 const NEAR_END: usize = 50;
 /// The columns the index has: shown without reading anything.
@@ -116,6 +119,8 @@ pub struct SearchState {
     asking: StoredValue<HashSet<String>>,
     /// Pruning the chosen items waits for typing to rest.
     pruning: StoredValue<u64>,
+    /// The words' request for the items whose text holds them, debounced.
+    texting: StoredValue<u64>,
     /// Bumped when items were read, so that one changed meanwhile is read again.
     read_again: RwSignal<u64>,
     /// Chosen items a narrower search let go, with the search they were last kept by:
@@ -140,6 +145,7 @@ impl SearchState {
             values: RwSignal::new(HashMap::new()),
             laid: RwSignal::new(HashMap::new()),
             pruning: StoredValue::new(0),
+            texting: StoredValue::new(0),
             read_again: RwSignal::new(0),
             let_go: StoredValue::new(HashMap::new()),
             kept_at: StoredValue::new(String::new()),
@@ -366,23 +372,49 @@ pub fn run() {
             let text_now = text.clone();
             st.results.set(Results {
                 mode: Some(QueryMode::Text),
-                query: text,
+                query: text.clone(),
                 total: ids.len(),
                 ids,
                 error: None,
                 loading: false,
             });
-            // Kept chosen while typing: dropped only when the words rest.
+            api::perf::painted("search words drawn", t0);
+            // The items whose text holds the words too, after those, asked of the server
+            // once typing rests (the index holds no text).
+            let project = s.project();
+            later(TEXT_MS, st.texting, move || {
+                spawn_local(async move {
+                    let st = state();
+                    let a = json!({"search": text, "select": ["id"]});
+                    let answer = api::read(&project, "list", a).await;
+                    if st.seq.get_value() != seq {
+                        return;
+                    }
+                    if let Ok(v) = answer {
+                        let ids = ids_of(&v);
+                        let all: HashSet<String> = ids.iter().cloned().collect();
+                        restore(&all, false);
+                        st.results.update(|r| {
+                            r.total = ids.len();
+                            r.ids = ids;
+                        });
+                    }
+                });
+            });
+            // Kept chosen while typing: dropped only when the words rest, by what they
+            // find then (the text's matches too, once answered).
             later(PRUNE_MS, st.pruning, move || {
                 // Not when the box has become a query meanwhile.
                 let st = state();
                 if st.text.with_untracked(|t| *t == text_now)
                     && mode_of(&text_now, st.forced.get_untracked()) == QueryMode::Text
                 {
-                    prune(&set);
+                    let found: HashSet<String> = st
+                        .results
+                        .with_untracked(|r| r.ids.iter().cloned().collect());
+                    prune(&found);
                 }
             });
-            api::perf::painted("search words drawn", t0);
         }
         QueryMode::Cel => {
             // Checked here first: a query that does not compile is not sent.
@@ -941,7 +973,7 @@ fn search_bar() -> AnyView {
                 {icon(Icon::Search)}
                 <input id="search-input" type="search" autocomplete="off" spellcheck="false"
                     list="search-recent"
-                    placeholder="Words from titles or keys, or a query: type == \"…\" (Enter runs it)"
+                    placeholder="Words from titles, keys or text, or a query: type == \"…\" (Enter runs it)"
                     aria-label="Search: words or a query"
                     aria-describedby="search-said"
                     prop:value=move || st.text.get()
@@ -1097,7 +1129,7 @@ fn grid() -> AnyView {
             {move || {
                 let (none, empty) = shape.get();
                 if none {
-                    return empty_state(Icon::Search, "Search for items", "Type words from titles or keys, or a query such as type == \"…\" and press Enter. b builds a query.").into_any();
+                    return empty_state(Icon::Search, "Search for items", "Type words from titles, keys or text, or a query such as type == \"…\" and press Enter. b builds a query.").into_any();
                 }
                 if empty {
                     return empty_state(Icon::Search, "No items match", "Try fewer words, or another query.").into_any();

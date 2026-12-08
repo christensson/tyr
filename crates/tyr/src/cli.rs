@@ -1249,7 +1249,7 @@ Examples:
   tyr list -q 'has(fields.priority) && priority >= 3'
   tyr list -q 'data.contains(\"brake\")'
   tyr list -q 'reaches(\"REQ-SYS-1\", \"refines\")'
-  tyr list -s 'brake pedal'                    title or key holds both words
+  tyr list -s 'brake pedal'                    title, key or text holds both words
   tyr list --select key,title --offset 200 --limit 200   the second page of 200
   tyr list -t sw_req -f status=draft requirements/software/brake.md";
 
@@ -1419,7 +1419,8 @@ pub struct ListCli {
     /// Skip the first N matching items (with --limit, a page).
     #[arg(long, value_name = "N")]
     pub offset: Option<usize>,
-    /// Only items whose title or key holds every one of these words, in any case.
+    /// Only items whose title, key or text holds every one of these words, in any case;
+    /// those with every word in the title or key first.
     #[arg(short = 's', long, value_name = "WORDS")]
     pub search: Option<String>,
     /// The global --project: list that project's items, seen from here.

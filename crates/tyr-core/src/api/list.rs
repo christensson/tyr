@@ -1,6 +1,6 @@
 //! Read commands: `tyr list`, `tyr show`, `tyr trace`.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::{Result, bail};
 use serde::{Deserialize, Serialize};
@@ -56,7 +56,7 @@ pub struct ListArgs {
     /// Skip this many first (a page, with `limit`).
     #[serde(default)]
     pub offset: Option<usize>,
-    /// Only items whose title or key holds every one of these words.
+    /// Only items whose title, key or text holds every one of these words; title and key first.
     #[serde(default)]
     pub search: Option<String>,
 }
@@ -342,6 +342,8 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
         project: k,
         item: i,
     };
+    // Words: found in the title or key first, then those found in the text too.
+    let mut rank: HashMap<usize, u8> = HashMap::new();
     let mut candidates: Vec<usize> = (0..p.items.len())
         .filter(|&i| {
             let it = &p.items[i];
@@ -351,13 +353,24 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Result<ListResult> {
                 && fields_match(&it.fields, &fields)
                 && linked.is_none_or(|l| w.edges(at(i)).iter().any(|e| e.other == l))
                 && (words.is_empty()
-                    || crate::query::words_match(
+                    || crate::query::words_rank(
                         &words,
                         crate::graph::item_key(p, it).as_deref(),
                         &it.title,
-                    ))
+                        || crate::refs::as_read(&it.data).into_owned(),
+                    )
+                    .inspect(|&r| {
+                        if r > 0 {
+                            rank.insert(i, r);
+                        }
+                    })
+                    .is_some())
         })
         .collect();
+    if !rank.is_empty() {
+        // Stable: in project order within each rank.
+        candidates.sort_by_key(|i| rank.get(i).copied().unwrap_or(0));
+    }
     if let Some(q) = query {
         let snap = ws.snapshot();
         let graph = match k {
