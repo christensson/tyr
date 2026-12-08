@@ -460,6 +460,15 @@ fn document() -> AnyView {
         store().field_edit.set(None);
         ed.referring.set(false);
     });
+    // Whether the project may be written, and whether its model declares fields for
+    // documents: known once the server's hello and the model have come, which may be after
+    // the document. Read below, so that the body is built again then; Memos, so that only
+    // a change of them does that, not every revision.
+    let can_write = Memo::new(move |_| crate::edit::writable());
+    let doc_declared = Memo::new(move |_| {
+        s.model
+            .with(|m| !crate::edit::type_fields_in(m, crate::edit::DOC_TYPE).is_empty())
+    });
     // A document shown before and not changed since is not read again.
     let doc = LocalResource::new(move || {
         let (p, file) = place.get();
@@ -517,11 +526,13 @@ fn document() -> AnyView {
                 Some(Some(Err(e))) => view! { <p class="pad error-text">{e.message}</p> }.into_any(),
                 Some(Some(Ok(v))) => {
                     let t0 = api::perf::now();
-                    // Built untracked: only a document read again builds it again. Its parts
-                    // read what they show in their own closures; a signal read here, such
-                    // as the project's revision behind `writable`, would take an open
-                    // editor away on every change.
-                    let body = untrack(|| doc_body(v, items_only, ed, version, shown_rev));
+                    // Built untracked: only a document read again, or the project becoming
+                    // writable or its model coming, builds it again. Its parts read what
+                    // they show in their own closures; a signal read here, such as the
+                    // project's revision behind `writable`, would take an open editor away
+                    // on every change.
+                    let (writable, declared) = (can_write.get(), doc_declared.get());
+                    let body = untrack(|| doc_body(v, items_only, ed, version, shown_rev, writable, declared));
                     api::perf::painted("document built and drawn", t0);
                     body
                 }
@@ -644,8 +655,9 @@ pub(crate) fn laid_body(html: String, laid: &Laid, obsolete: bool, id: &str) -> 
 
 /// The document's own id, layout and fields, below its bar: the fields editable as an
 /// item's when the model declares fields for documents. Nothing when it has none of them.
-fn doc_fields(v: &Value, file: &str) -> AnyView {
-    let declared = !crate::edit::type_fields(crate::edit::DOC_TYPE).is_empty();
+/// The document's id, layout and fields; `declared`: the model declares fields for
+/// documents.
+fn doc_fields(v: &Value, file: &str, declared: bool) -> AnyView {
     let id = v["id"].as_str().map(str::to_string);
     let layout = v["layout"].as_str().map(str::to_string);
     // Fields the model does not declare are reported by check, not shown here.
@@ -695,6 +707,8 @@ fn doc_body(
     ed: DocEdit,
     version: Memo<u64>,
     shown_rev: Memo<u64>,
+    can_write: bool,
+    declared: bool,
 ) -> AnyView {
     let s = store();
     let file = v["file"].as_str().unwrap_or("").to_string();
@@ -723,7 +737,7 @@ fn doc_body(
             .and_then(|i| s.index.with(|x| x.find(&i).map(|r| r.id.clone())))
     };
     let code_file = !file.ends_with(".md") && !file.ends_with(".markdown");
-    let editable = !code_file && crate::edit::writable();
+    let editable = !code_file && can_write;
     let DocEdit {
         editing,
         referring,
@@ -744,7 +758,7 @@ fn doc_body(
                         title="Write a reference, a list kept by a query, or a table at the end of the document (tyr ref FILE)">{icon(Icon::Reference)}"Insert reference…"</button>
                 })}
             </div>
-            {doc_fields(&v, &file)}
+            {doc_fields(&v, &file, declared)}
             {move || referring.get().then(|| { let f = file2.clone(); view! { <div class="pad">{crate::build::refer_form(f.clone(), format!("Write at the end of {f}"), None, crate::build::Kind::Reference, move || referring.set(false))}</div> } })}
             <div class="doc-grid" style=crate::panes::style(&[Pane::Outline])>
                 <nav class="outline" id="outline" aria-label="Outline" class:closed=move || !crate::panes::is_open(Pane::Outline)
@@ -782,13 +796,14 @@ fn doc_body(
                         }
                         let it = &p["item"];
                         let name = it["item"].as_str().unwrap_or("").to_string();
-                        let row = s.index.with_untracked(|i| i.find(&name).cloned());
                         let ty = it["type"].as_str().unwrap_or("").to_string();
                         let obsolete = it["obsolete"].as_bool().unwrap_or(false);
                         let listed = p["listed"].as_bool().unwrap_or(false);
                         // The text with its own heading, at its level, as the TUI shows it.
                         let html = markdown(it["text"].as_str().unwrap_or(""), false);
-                        let id = row.as_ref().map(|r| r.id.clone()).unwrap_or_default();
+                        // Its id as `doc` gives it, so that its buttons do not wait for the
+                        // index; none for another project's item.
+                        let id = doc_item_id(it);
                         // The values the document's layout places, as `doc` gives them.
                         // The margin is empty, as in the TUI, when the layout places the id
                         // elsewhere and nothing on the left; the key when `doc` gives none.
@@ -816,7 +831,7 @@ fn doc_body(
                         // The text is edited in place, as in Browse (`text_editor`); the
                         // fields and links beside it, in the inspector. An item listed here
                         // (also written elsewhere) is edited where it is written.
-                        let writable = crate::edit::writable() && row.is_some() && !listed;
+                        let writable = can_write && !id.is_empty() && !listed;
                         let edit_button = writable.then(|| {
                             let (n3, id6) = (name.clone(), id.clone());
                             let focused = move || focus().as_deref() == Some(id6.as_str());
@@ -875,6 +890,15 @@ fn doc_body(
         </div>
     }
     .into_any()
+}
+
+/// The id of an item of `doc`'s answer (`item_text` gives it), or empty for an item of
+/// another project: this project's operations do not write it.
+fn doc_item_id(it: &Value) -> String {
+    match (it.get("project"), it["id"].as_str()) {
+        (None, Some(id)) => id.to_string(),
+        _ => String::new(),
+    }
 }
 
 fn check() -> AnyView {
@@ -1821,6 +1845,21 @@ fn log() -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="0f4bec86-6521-481c-8868-a8bb03060e6a" type="unittest">
+    /// The Document view takes an item's id from `doc`'s answer, not from the index that
+    /// may not have come yet, and none for an item of another project, which it does not
+    /// edit.
+    /// <tyr-link type="verifies" target="5ed62838-ec45-43da-8ea4-27a9af1d722d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn document_items_are_edited_by_the_id_doc_gives() {
+        let id = "8b8e724f-0000-4000-8000-000000000000";
+        assert_eq!(doc_item_id(&json!({"item": "SW-1", "id": id})), id);
+        let other = json!({"item": "CUS-1", "id": id, "project": "customer"});
+        assert_eq!(doc_item_id(&other), "");
+        assert_eq!(doc_item_id(&json!({"item": "SW-1"})), "");
+    }
 
     /// <tyr-item id="6168aeae-c294-4570-aeb2-55a20ff10511" type="unittest">
     /// Side by side, an unchanged line stands on both sides and a run of removed lines

@@ -686,7 +686,7 @@ pub struct DocArgs {
     /// references, lists or a `<tyr-doc>` tag), and their counts.
     #[serde(default)]
     pub file: Option<String>,
-    /// With `file`: give each item's text too, so that the document reads as a reader
+    /// With `file`: give each item's id and text too, so that the document reads as a reader
     /// sees it, prose and items in order, and the values each item's layout places
     /// (`placed`).
     #[serde(default)]
@@ -758,6 +758,9 @@ pub struct DocRow {
 pub struct DocItem {
     /// Its key, or else its short id.
     pub item: String,
+    /// With `item_text`: its full id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     /// The external project it is in, for an item listed from another project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
@@ -804,7 +807,7 @@ pub struct DocValue {
 }
 
 /// What `it` shows in a document: its key or short id, title and type; with `text` also its
-/// text, and with `placed` the values the layout chosen there places (by the document's
+/// full id and text, and with `placed` the values the layout chosen there places (by the document's
 /// project's model, also for an item of another project a list shows).
 fn doc_item(
     project: &Project,
@@ -815,6 +818,7 @@ fn doc_item(
 ) -> DocItem {
     DocItem {
         item: crate::graph::key_or_short(project, it),
+        id: text.then(|| it.id.clone()),
         project: external,
         item_type: it.item_type.clone(),
         title: it.title.clone(),

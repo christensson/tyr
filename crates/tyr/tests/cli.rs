@@ -2669,7 +2669,7 @@ fn set_title_and_text() {
 /// A document built with tyr alone: `doc --add` starts a new file with its title and
 /// introduction, items are created in it, headings go in before items, `create --before`
 /// places an item, `doc --replace` changes prose but not item text, `doc --outline` shows
-/// prose and items in order, and `delete` removes an item but not one that is linked to.
+/// prose and items in order (`--item-text` with each item's id and text), and `delete` removes an item but not one that is linked to.
 /// <tyr-link type="verifies" target="6d14081b-caec-4ea3-b2c8-ed3a6ce15e1d"></tyr-link>
 /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
 /// <tyr-link type="verifies" target="5a9f887f-320a-47e1-ab19-8af46625a5ef"></tyr-link>
@@ -2752,16 +2752,25 @@ fn documents_with_tyr_alone() {
             .starts_with("# System requirements\n\nWhat the system shall do, from power on")
     );
     assert!(j["parts"][1]["item"].get("text").is_none());
+    assert!(j["parts"][1]["item"].get("id").is_none(), "{j}");
     let j = tyr(p, &["doc", f, "--outline"]);
     assert!(
         j.stdout.contains("[") && j.stdout.contains("Power on"),
         "{}",
         j.stdout
     );
-    // With --item-text: the items' text too, in order with the prose.
+    // With --item-text: the items' ids and text too, in order with the prose.
     let j = tyr(p, &["doc", f, "--item-text", "--format", "json"]).json();
     let text = j["parts"][1]["item"]["text"].as_str().unwrap_or_default();
     assert!(text.contains("Power on"), "{j}");
+    for part in j["parts"].as_array().unwrap() {
+        if let Some(id) = part["item"].get("id") {
+            let shown = tyr(p, &["show", id.as_str().unwrap(), "--format", "json"]).json();
+            assert_eq!(shown["id"], *id, "{shown}");
+        } else {
+            assert!(part.get("item").is_none(), "{part}");
+        }
+    }
     assert!(
         tyr(p, &["doc", f, "--item-text"])
             .stdout

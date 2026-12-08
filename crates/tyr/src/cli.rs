@@ -312,7 +312,7 @@ pub enum Command {
     /// many items (and references and lists) each holds; `--tree` shows them as a tree of their
     /// directories. For a file: its items as `tyr show FILE --use-layout` shows them, without
     /// headings and prose; `--outline` gives its prose with its items' keys and titles, and
-    /// `--item-text` adds the items' text and, in JSON, the values their layout places (the `doc` operation). `--containing ITEM` lists the
+    /// `--item-text` adds the items' text and, in JSON, their ids and the values their layout places (the `doc` operation). `--containing ITEM` lists the
     /// document holding an item, and those that only refer to it; `--tui` opens a document in
     /// the terminal UI's Document perspective.
     Doc(DocCli),
@@ -666,8 +666,8 @@ pub struct DocCli {
     #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered"])]
     pub outline: bool,
     /// For a file: the outline with each item's text, prose and items in file order, and in
-    /// JSON the values each item's layout places (the `item_text` argument of the `doc`
-    /// operation).
+    /// JSON each item's id and the values its layout places (the `item_text` argument of
+    /// the `doc` operation).
     #[arg(long, conflicts_with_all = ["tree", "tui", "plain", "rendered", "add", "replace", "from"])]
     pub item_text: bool,
     /// Prose of the file to replace (outside every item); it must occur once. With --add,
