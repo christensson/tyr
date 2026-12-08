@@ -107,7 +107,7 @@ tyr shall compare the two versions of an item itself, not through the version co
 
 ### The diff command
 
-`tyr diff` shall take an item or paths as `tyr log` does, `--base`, `--head` and `-c` for the versions, `--only` for parts and `--field` for fields, `-U` for context lines and `-w` to ignore whitespace. `--style` shall choose how the text is laid out: `unified` (the default), `side-by-side` with the old text left and the new right, wrapped to the terminal's width, or `words` as one running text with removed and added words marked, by colour or, without colour, by `[-…-]` and `{+…+}`. Fields and links shall be listed before the text in every style. `--format json` shall give the whole result, and `--exit-code` shall make the command exit with 1 when something differs. The operation shall also be an MCP read tool.
+`tyr diff` shall take an item or paths as `tyr log` does, `--base`, `--head` and `-c` for the versions, `--only` for parts and `--field` for fields, `-U` for context lines and `-w` to ignore whitespace. `--style` shall choose how the text is laid out: `unified` (the default), `side-by-side` with the old text left and the new right, wrapped to the terminal's width, or `words` as one running text with removed and added words marked, by colour or, without colour, by `[-…-]` and `{+…+}`. Fields and links shall be listed before the text in every style. `--format json` shall give the whole result, and `--exit-code` shall make the command exit with 1 when something differs. A version given in place of the item (`tyr diff HEAD~1`) shall be refused with the `tyr diff --base` that compares with it. The operation shall also be an MCP read tool.
 
 ```xml tyr
 <tyr-field name="key">SW-VCS-8</tyr-field>

@@ -392,6 +392,14 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         (Some(i), _) => vec![ws.item(i).id.clone()],
         (None, Some(r)) => match find(ws, &before, &now, r) {
             Some(id) => vec![id],
+            // A version given where the item goes (`tyr diff HEAD~1`): say where it goes.
+            None if vcs.show(r).is_ok() => bail!(
+                NotFound,
+                "no item '{r}' in the project, nor among the items changed between {} and {}; \
+                 '{r}' is a version: compare with it by `tyr diff --base {r}`",
+                base.label,
+                head.label
+            ),
             None => bail!(
                 NotFound,
                 "no item '{r}' in the project, nor among the items changed between {} and {}",

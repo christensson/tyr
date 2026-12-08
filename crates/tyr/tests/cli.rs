@@ -2073,8 +2073,9 @@ fn impact_and_log_with_git() {
 /// `tyr diff` in a git repository: one item, paths and the whole project; the working
 /// tree, one commit and two revisions; the three layouts; only some parts or fields;
 /// ignoring whitespace; JSON; the exit code on request; the hint for an item with no
-/// uncommitted change; an item that has been removed; refused without version control
-/// and for an item of another project.
+/// uncommitted change; an item that has been removed; refused without version control,
+/// for an item of another project, and for a version given as the item (pointed to
+/// `--base`).
 /// <tyr-link type="verifies" target="f28bf03f-7084-4752-b655-a668bdcb5d8c"></tyr-link>
 /// <tyr-link type="verifies" target="21aa8bf9-9dff-470c-9cf1-7958608f14f0"></tyr-link>
 /// <tyr-link type="verifies" target="47989c3a-cdf9-4316-aca3-aabdcbbd5112"></tyr-link>
@@ -2289,7 +2290,20 @@ fn diff_with_git() {
     );
     let r = tyr(p, &["diff", "NOPE-1"]);
     assert_eq!(r.code, 2);
-    assert!(r.stderr.contains("no item 'NOPE-1'"), "{}", r.stderr);
+    assert!(
+        r.stderr.contains("no item 'NOPE-1'") && !r.stderr.contains("is a version"),
+        "{}",
+        r.stderr
+    );
+    // A version where the item goes: pointed to --base.
+    let r = tyr(p, &["diff", "HEAD~1"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr
+            .contains("; 'HEAD~1' is a version: compare with it by `tyr diff --base HEAD~1`"),
+        "{}",
+        r.stderr
+    );
     let r = tyr(p, &["diff", "SYS-BRK-1", "--field", "nope"]);
     assert!(r.stderr.contains("no field 'nope'"), "{}", r.stderr);
     assert_ne!(tyr(p, &["diff", "-c", "HEAD", "--base", "HEAD"]).code, 0);
