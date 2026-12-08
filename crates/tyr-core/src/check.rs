@@ -232,10 +232,35 @@ fn markdown_heading(text: &str) -> Option<&str> {
     None
 }
 
+/// `link-to-obsolete`: the link `l` of `from` to `shown` (the target as the message names
+/// it; `to` as a command does) and its remedy.
+fn obsolete_message(l: &crate::scan::Link, shown: &str, from: &str, to: &str) -> String {
+    format!(
+        "'{}' link to {shown}, which is obsolete (`tyr unlink {from} {} {to}`, or link the \
+         item that replaced it)",
+        l.link_type, l.link_type
+    )
+}
+
+/// The remedy for a unique value given twice: a value ending in a number gets the next
+/// free one of its prefix in `numbered`, any other a placeholder; `name` names the item.
+fn another_value(numbered: Option<&Project>, field: &str, value: &str, name: &str) -> String {
+    let prefix = value.trim_end_matches(|c: char| c.is_ascii_digit());
+    match numbered.filter(|_| prefix.len() < value.len()) {
+        Some(p) => {
+            let next = crate::api::create::next_free(p, field, prefix);
+            format!("the next free is {next} (`tyr set {name} --field {field}={next}`)")
+        }
+        None => format!("give one of them another value (`tyr set {name} --field {field}=VALUE`)"),
+    }
+}
+
 /// Check the fields written on one item or document of type `def` in `file` (its tag at
 /// `line`, `col`): unknown, duplicated, invalid, repeated and non-unique values, and with
 /// `required` the required ones missing. `unique_seen` holds where each unique value was
-/// first given.
+/// first given (`location`: "by 8b8e724f at file:line" or "at file:line"). `name` is how a
+/// command names the subject (an item's short id, a document's path); `numbered` is the
+/// project whose numbers give the next free value of a duplicate (items only).
 #[allow(clippy::too_many_arguments)]
 fn check_fields(
     def: &crate::model::ItemType,
@@ -243,7 +268,7 @@ fn check_fields(
     (line, col): (usize, usize),
     raw_fields: &[crate::scan::RawFieldValue],
     fields: &std::collections::BTreeMap<String, serde_json::Value>,
-    location: String,
+    (location, name, numbered): (String, &str, Option<&Project>),
     required: bool,
     unique_seen: &mut HashMap<(String, String), String>,
     out: &mut Vec<Diagnostic>,
@@ -367,8 +392,9 @@ fn check_fields(
                             e,
                             Code::DuplicateUniqueValue,
                             format!(
-                                "field '{}' must be unique, but '{v}' is also used at {}",
-                                f.name, first
+                                "field '{}' must be unique, but '{v}' is also used {first}; {}",
+                                f.name,
+                                another_value(numbered, &f.name, &v, name)
                             ),
                         )),
                         None => {
@@ -392,7 +418,7 @@ fn check_fields(
                 e,
                 Code::DuplicateUniqueValue,
                 format!(
-                    "derived field '{}' must be unique, but '{v}' is also used at {first}",
+                    "derived field '{}' must be unique, but '{v}' is also used {first}",
                     fd.name
                 ),
             )),
@@ -533,7 +559,7 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
             (doc.line, doc.col),
             &doc.raw_fields,
             &doc.fields,
-            format!("{}:{}", doc.key, doc.line),
+            (format!("at {}:{}", doc.key, doc.line), &doc.key, None),
             model.documents.allows_path(&doc.key),
             &mut doc_unique,
             &mut out,
@@ -606,7 +632,11 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
             (it.line, it.col),
             &it.raw_fields,
             &it.fields,
-            it.location(),
+            (
+                format!("by {} at {}", it.short_id(), it.location()),
+                it.short_id(),
+                Some(project),
+            ),
             true,
             &mut unique_seen,
             &mut out,
@@ -710,8 +740,12 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         Code::DanglingLink,
                         format!(
                             "link '{}' points to {} in project '{pid}', which does not \
-                             exist there",
-                            l.link_type, l.target
+                             exist there: remove it (`tyr unlink {} {} {}`)",
+                            l.link_type,
+                            l.target,
+                            crate::graph::key_or_short(project, it),
+                            l.link_type,
+                            l.target
                         ),
                     ));
                     continue;
@@ -732,11 +766,14 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         l.col,
                         Severity::Warning,
                         Code::LinkToObsolete,
-                        format!(
-                            "'{}' link to {} in project '{pid}', which is obsolete",
-                            l.link_type,
-                            crate::graph::item_key(m.project, target)
-                                .unwrap_or_else(|| target.short_id().to_string())
+                        obsolete_message(
+                            l,
+                            &format!(
+                                "{} in project '{pid}'",
+                                crate::graph::key_or_short(m.project, target)
+                            ),
+                            &crate::graph::key_or_short(project, it),
+                            &format!("{pid}:{}", crate::graph::key_or_short(m.project, target)),
                         ),
                     ));
                 }
@@ -780,8 +817,13 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                         )
                     } else {
                         format!(
-                            "link '{}' points to {}, which does not exist",
-                            l.link_type, l.target
+                            "link '{}' points to {}, which does not exist: remove it \
+                             (`tyr unlink {} {} {}`)",
+                            l.link_type,
+                            l.target,
+                            crate::graph::key_or_short(project, it),
+                            l.link_type,
+                            l.target
                         )
                     },
                 ));
@@ -799,11 +841,11 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                     l.col,
                     Severity::Warning,
                     Code::LinkToObsolete,
-                    format!(
-                        "'{}' link to {}, which is obsolete",
-                        l.link_type,
-                        crate::graph::item_key(project, target)
-                            .unwrap_or_else(|| target.short_id().to_string())
+                    obsolete_message(
+                        l,
+                        &crate::graph::key_or_short(project, target),
+                        &crate::graph::key_or_short(project, it),
+                        &crate::graph::key_or_short(project, target),
                     ),
                 ));
             }
@@ -962,9 +1004,11 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
                 (
                     Code::MissingOutgoingLink,
                     format!(
-                        "needs at least one outgoing {} link{}{why}",
+                        "needs at least one outgoing {} link{}{why} (`tyr link {} {} TARGET`)",
                         c.links_quoted(),
-                        to_text(&c.other_types)
+                        to_text(&c.other_types),
+                        crate::graph::key_or_short(project, it),
+                        c.link
                     ),
                 )
             };

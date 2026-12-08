@@ -5289,8 +5289,8 @@ fn writes_report_the_check() {
     let d = example();
     let p = d.path();
     let new = "requirements/software/new.md";
-    let missing =
-        "error[missing-outgoing-link]: needs at least one outgoing 'refines' link to sys_req";
+    let missing = "error[missing-outgoing-link]: needs at least one outgoing 'refines' link to \
+         sys_req (`tyr link SW-BRK-3 refines TARGET`)";
     let r = tyr(
         p,
         &[
@@ -8800,6 +8800,102 @@ fn links_written_by_key() {
     );
 }
 
+/// <tyr-item id="0af64bdd-fd8e-45d5-af64-b4768277f748" type="integrationtest">
+/// A dangling link, a duplicate key and a link to an obsolete item each name the command that fixes them, and the command pasted fixes it.
+/// <tyr-link type="verifies" target="758dc8c9-0259-4352-8f5f-27d3e95f270f"></tyr-link>
+/// </tyr-item>
+#[test]
+fn problems_name_their_remedy() {
+    let d = example();
+    let p = d.path();
+    let f = "requirements/software/brake-sw.md";
+    let gone = "9c3ce621-5a1e-4c1b-9a43-0d2b6c1f7e10";
+    let text = read(p, f).replacen(
+        "<tyr-field name=\"key\">SW-BRK-1</tyr-field>\n",
+        &format!(
+            "<tyr-field name=\"key\">SW-BRK-1</tyr-field>\n\
+             <tyr-link type=\"relates\" target=\"{gone}\"/>\n"
+        ),
+        1,
+    );
+    let text = text.replacen(
+        "<tyr-field name=\"key\">SW-BRK-2</tyr-field>",
+        "<tyr-field name=\"key\">SW-BRK-1</tyr-field>",
+        1,
+    );
+    std::fs::write(path(p, f), text).unwrap();
+    // The command between the backticks after `before` in `out`.
+    let command = |out: &str, before: &str| -> Vec<String> {
+        let at = out
+            .find(before)
+            .unwrap_or_else(|| panic!("{before}: {out}"));
+        let rest = &out[at..];
+        let start = rest.find("(`tyr ").unwrap() + 6;
+        let end = start + rest[start..].find('`').unwrap();
+        rest[start..end].split(' ').map(String::from).collect()
+    };
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(&format!(
+            "error[dangling-link]: SW-BRK-1: link 'relates' points to {gone}, which does not \
+             exist: remove it (`tyr unlink SW-BRK-1 relates {gone}`)"
+        )),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains(
+            "field 'key' must be unique, but 'SW-BRK-1' is also used by 8b8e724f at \
+             requirements/software/brake-sw.md:4; "
+        ) && r
+            .stdout
+            .contains("; the next free is SW-BRK-2 (`tyr set 53f01fb8 --field key=SW-BRK-2`)"),
+        "{}",
+        r.stdout
+    );
+    // Both pasted: the key first, so that SW-BRK-1 names one item again.
+    let set = command(&r.stdout, "error[duplicate-unique-value]");
+    let set: Vec<&str> = set.iter().map(String::as_str).collect();
+    assert_eq!(tyr(p, &set).code, 0);
+    let r = tyr(p, &["check"]);
+    let unlink = command(&r.stdout, "error[dangling-link]");
+    assert_eq!(
+        unlink[..3],
+        ["unlink", "SW-BRK-1", "relates"],
+        "{}",
+        r.stdout
+    );
+    let unlink: Vec<&str> = unlink.iter().map(String::as_str).collect();
+    assert_eq!(tyr(p, &unlink).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        !r.stdout.contains("dangling-link") && !r.stdout.contains("duplicate-unique-value"),
+        "{}",
+        r.stdout
+    );
+
+    // A link to an obsolete item: unlink it, or link the item that replaced it.
+    assert_eq!(tyr(p, &["obsolete", "SW-BRK-1"]).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "warning[link-to-obsolete]: 224333b9: 'relates' link to SW-BRK-1, which is obsolete \
+             (`tyr unlink 224333b9 relates SW-BRK-1`, or link the item that replaced it)"
+        ),
+        "{}",
+        r.stdout
+    );
+    let unlink = command(&r.stdout, "warning[link-to-obsolete]: 224333b9");
+    let unlink: Vec<&str> = unlink.iter().map(String::as_str).collect();
+    assert_eq!(tyr(p, &unlink).code, 0);
+    let r = tyr(p, &["check"]);
+    assert!(
+        !r.stdout.contains("224333b9: 'relates' link"),
+        "{}",
+        r.stdout
+    );
+}
+
 /// <tyr-item id="5b7e2d64-0c3a-4f0e-8d7b-6a1e9c2f4b83" type="integrationtest">
 /// With `link_text: true`, links without their target's key as text are `stale-link-text`
 /// warnings, `check --fix` writes the keys (in Markdown and in comments) without making any
@@ -10573,7 +10669,7 @@ fn derived_fields_are_never_written() {
     tyr(p, &["set", "SW-BRK-2", "sequence=7"]);
     let r = tyr(p, &["check"]);
     assert!(
-        r.stdout.contains("error[duplicate-unique-value]: SW-BRK-2: derived field 'ref' must be unique, but 'COMB-BRK-007' is also used at"),
+        r.stdout.contains("error[duplicate-unique-value]: SW-BRK-2: derived field 'ref' must be unique, but 'COMB-BRK-007' is also used by 8b8e724f at"),
         "{}",
         r.stdout
     );

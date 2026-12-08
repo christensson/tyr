@@ -285,3 +285,17 @@ Each diagnostic of `tyr check` shall name the item it is in: by key, else by sho
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="758dc8c9-0259-4352-8f5f-27d3e95f270f" type="sw-req" status="implemented">
+```
+
+### A problem names its remedy
+
+A diagnostic about something a command can change shall end with that command in backticks, written for the item it is about: `dangling-link` the `tyr unlink` that removes the link (with the missing target's id), `link-to-obsolete` the `tyr unlink` of the link, or linking the item that replaced the target, `missing-outgoing-link` the `tyr link` that the rule asks for (with `TARGET` to fill in), and `duplicate-unique-value` the other item by short id and `tyr set` on this item by short id, since the shared value names neither, with the next free value when the value ends in a number.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-21</tyr-field>
+<tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
+</tyr-item>
+```

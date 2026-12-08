@@ -2408,7 +2408,7 @@ mod tests {
         assert_eq!(
             app.status,
             "removed refines SYS-BRK-1 · error[missing-outgoing-link]: needs at least one \
-             outgoing 'refines' link to sys_req"
+             outgoing 'refines' link to sys_req (`tyr link SW-BRK-1 refines TARGET`)"
         );
         assert!(
             app.up
@@ -2435,6 +2435,7 @@ mod tests {
             app.status,
             "SW-BRK-1 is obsolete; 2 active items still link to it · \
              warning[link-to-obsolete]: 'relates' link to SW-BRK-1, which is obsolete \
+             (`tyr unlink 224333b9 relates SW-BRK-1`, or link the item that replaced it) \
              (+2 more: 4 Check)"
         );
         assert!(app.ws.item_ref(app.focus.unwrap()).obsolete);
@@ -2451,7 +2452,8 @@ mod tests {
         assert_eq!(
             app.status,
             "SW-BRK-1 is active again · error[missing-outgoing-link]: needs at least one \
-             outgoing 'refines' link to sys_req (+2 more: 4 Check)"
+             outgoing 'refines' link to sys_req (`tyr link SW-BRK-1 refines TARGET`) \
+             (+2 more: 4 Check)"
         );
 
         // Copy the key, the id; open in the editor.
