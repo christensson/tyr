@@ -1550,12 +1550,13 @@ Notes for coding agents are in [AGENTS.md](AGENTS.md), with skills in `.claude/s
 `docs/agent-trials/` measures how agents fare with it.
 
 ```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --check
+cargo xtask verify                          # fmt, clippy, test, check --strict, coverage
+cargo xtask verify --web --full             # also the web UI and CI's feature matrix
 cargo build -p tyr --no-default-features   # CLI only
 ```
 
-CI runs these, with `--locked`, on Linux, macOS and Windows. tyr's own requirements are tyr items under
+`cargo xtask verify` runs clippy and the tests with and without default features in
+parallel, the latter in `target/slim`, and prints one line per step. CI runs the same
+cargo commands, with `--locked`, on Linux, macOS and Windows. tyr's own requirements are tyr items under
 `reqs/`, and every test is an item that verifies one: `tyr check` and `tyr coverage` must stay at
 100 % coverage.

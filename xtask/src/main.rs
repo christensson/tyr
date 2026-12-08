@@ -1,4 +1,9 @@
-//! Build tasks: `cargo xtask web` builds the browser app (`crates/tyr-web`) for wasm32,
+//! Build tasks.
+//!
+//! `cargo xtask verify [--web] [--full]` runs the checks of every change in one command
+//! (see `verify.rs`).
+//!
+//! `cargo xtask web` builds the browser app (`crates/tyr-web`) for wasm32,
 //! runs `wasm-bindgen` on it and writes the result with the app's static files into
 //! `crates/tyr-server/assets`, which `tyr-server` embeds.
 //!
@@ -9,14 +14,22 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod verify;
+
+const USAGE: &str = "usage:
+  cargo xtask web [--dev]
+  builds the web UI into crates/tyr-server/assets
+";
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("web") => web(args.iter().any(|a| a == "--dev")),
-        _ => Err(
-            "usage: cargo xtask web [--dev]\n  builds the web UI into crates/tyr-server/assets"
-                .into(),
-        ),
+        Some("verify") => match verify_options(&args[1..]) {
+            Some(opts) => verify::verify(root(), opts),
+            None => Err(usage()),
+        },
+        _ => Err(usage()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -25,6 +38,25 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn usage() -> String {
+    format!("{USAGE}  {}", verify::usage())
+}
+
+fn verify_options(args: &[String]) -> Option<verify::Options> {
+    let mut opts = verify::Options {
+        web: false,
+        full: false,
+    };
+    for a in args {
+        match a.as_str() {
+            "--web" => opts.web = true,
+            "--full" => opts.full = true,
+            _ => return None,
+        }
+    }
+    Some(opts)
 }
 
 fn root() -> PathBuf {

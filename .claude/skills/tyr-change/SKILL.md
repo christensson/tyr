@@ -28,11 +28,15 @@ description: How to make a change in the tyr repository from plan to report — 
 
 ## 3. Verify
 ```sh
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --no-default-features -- -D warnings
-cargo test && cargo test --no-default-features
-cargo build && target/debug/tyr check --strict && target/debug/tyr coverage --summary
+cargo xtask verify          # add --web for a web change, --full before a merge
 ```
+One command, one line per step: `cargo fmt --check`; clippy (`-D warnings`) and test with
+default features, and in parallel without them (`target/slim`, so `target/debug/tyr`
+stays the full build); then `tyr check --strict` and coverage at 100 %. `--web` adds the
+browser app (fmt, test, clippy native and wasm32, `xtask web`, the 4 MB budget, tyr
+rebuilt with it); `--full` CI's feature matrix, tyr-core for wasm32 and its dependency
+rule. A failing step shows the end of its output; all of it is in `target/verify/`.
+Rerun one test with `cargo test -p tyr --bin tyr NAME` or `--test cli NAME`.
 For a write or a TUI change, try it on a copy, never on `examples/`:
 ```sh
 S=/path/to/scratch/ex; mkdir -p $S; cp -r examples/brake examples/brake-customer-reqs $S/
@@ -45,14 +49,7 @@ $X kill-server
 ```
 Look at 160, 100 and 70 columns: keys whole, titles cut with `…`, footer ends `? help`.
 
-For a web UI change, also:
-```sh
-(cd crates/tyr-web && cargo fmt --check && cargo test \
-  && cargo clippy --all-targets -- -D warnings \
-  && cargo clippy --target wasm32-unknown-unknown -- -D warnings)
-cargo xtask web && cargo build   # the app is embedded: rebuild tyr after it
-```
-Then serve a git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` set to
+For a web UI change, `cargo xtask verify --web` builds the app into tyr. Then serve a git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` set to
 a scratch directory) and open the one-time address it prints, in a headless Chrome driven
 over CDP or the Chrome extension; after a restart, open its new address (the old cookie
 is gone). Try the flows end to end (create, link, delete, review), not only the view. Check the change at 1440, 1150, 900 and 700 px: no

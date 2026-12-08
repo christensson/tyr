@@ -1,0 +1,566 @@
+//! `cargo xtask verify`: the checks every change runs, in one command with quiet output.
+//!
+//! Lanes run in parallel, each with a target directory of its own, so that the build
+//! without default features never overwrites `target/debug/tyr`:
+//! - `fmt`: `cargo fmt --check`;
+//! - default: clippy and test with the default features in the usual target directory;
+//! - slim: clippy and test with `--no-default-features` in `<target>/slim` (the tests of
+//!   `tyr` only: `tyr-core` and `tyr-server` have no features);
+//! - web (`--web`): the browser app's fmt, test, clippy (native and wasm32) and wasm build.
+//!
+//! Then, one after another: with `--web` `cargo xtask web`, the 4 MB size budget and tyr
+//! rebuilt with the app; `tyr check --strict` and `tyr coverage` (100 %) on the
+//! repository; with `--full` the dependency rule of `tyr-core` and `tyr-server`.
+//! `--full` also adds CI's feature matrix (slim lane) and tyr-core built for wasm32
+//! (default lane).
+//!
+//! One line per step; a failing step's output is shown trimmed to its end, the whole of
+//! it is in `<target>/verify/<step>.log`.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// The lines of a failing step's output shown.
+const TAIL: usize = 60;
+/// CI's budget for the browser app's wasm, in bytes.
+const WASM_BUDGET: u64 = 4_000_000;
+/// Crates `tyr-core` must not depend on (ADR 0003; CI checks the same).
+const NOT_IN_CORE: &[&str] = &[
+    "clap",
+    "clap_complete",
+    "ratatui",
+    "crossterm",
+    "rmcp",
+    "tokio",
+    "axum",
+    "notify",
+    "leptos",
+    "web-sys",
+    "wasm-bindgen",
+];
+/// Crates `tyr-server` must not depend on.
+const NOT_IN_SERVER: &[&str] = &["leptos", "web-sys", "ratatui", "clap"];
+
+pub struct Options {
+    pub web: bool,
+    pub full: bool,
+}
+
+pub fn usage() -> &'static str {
+    "cargo xtask verify [--web] [--full]\n  \
+     fmt, clippy and test with and without default features (in parallel), then\n  \
+     `tyr check --strict` and `tyr coverage` on the repository\n  \
+     --web   also the browser app: fmt, test, clippy native and wasm32, `xtask web`,\n          \
+     the 4 MB size budget and tyr rebuilt with it\n  \
+     --full  also CI's feature matrix, tyr-core for wasm32 and its dependency rule"
+}
+
+/// What a step does: a command, or a check in this process.
+enum Action {
+    Cmd(Command),
+    Check(Box<dyn FnOnce() -> Result<String, String> + Send>),
+}
+
+struct Step {
+    name: String,
+    action: Action,
+}
+
+/// The result of a step that ran.
+struct Done {
+    name: String,
+    ok: bool,
+    time: Duration,
+    output: String,
+}
+
+/// Where the steps' results go, in the order they end.
+struct Report {
+    log_dir: PathBuf,
+    done: Mutex<Vec<Done>>,
+    skipped: Mutex<usize>,
+    width: usize,
+}
+
+impl Report {
+    fn line(&self, status: &str, name: &str, time: Option<Duration>) {
+        let line = match time {
+            Some(t) => format!(
+                "{status:<8}{name:<w$}{:>7.1}s",
+                t.as_secs_f64(),
+                w = self.width
+            ),
+            None => format!("{status:<8}{name}"),
+        };
+        println!("{line}");
+    }
+
+    fn skip(&self, name: &str) {
+        self.line("skipped", name, None);
+        *self.skipped.lock().unwrap() += 1;
+    }
+
+    fn record(&self, d: Done) {
+        self.line(if d.ok { "ok" } else { "FAILED" }, &d.name, Some(d.time));
+        let _ = std::fs::write(self.log_dir.join(log_name(&d.name)), &d.output);
+        self.done.lock().unwrap().push(d);
+    }
+
+    /// Runs `steps` in order, stopping at the first failure. Returns whether all passed.
+    fn lane(&self, steps: Vec<Step>) -> bool {
+        let mut steps = steps.into_iter();
+        for step in steps.by_ref() {
+            let d = run_step(step);
+            let ok = d.ok;
+            self.record(d);
+            if !ok {
+                for rest in steps {
+                    self.skip(&rest.name);
+                }
+                return false;
+            }
+        }
+        true
+    }
+}
+
+fn log_name(step: &str) -> String {
+    let words: Vec<&str> = step
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    format!("{}.log", words.join("-"))
+}
+
+fn run_step(step: Step) -> Done {
+    let start = Instant::now();
+    let (ok, output) = match step.action {
+        Action::Cmd(mut cmd) => match cmd.output() {
+            Ok(o) => {
+                let mut text = String::from_utf8_lossy(&o.stdout).into_owned();
+                text += &String::from_utf8_lossy(&o.stderr);
+                (o.status.success(), text)
+            }
+            Err(e) => (false, format!("cannot run {cmd:?}: {e}")),
+        },
+        Action::Check(f) => match f() {
+            Ok(text) => (true, text),
+            Err(text) => (false, text),
+        },
+    };
+    Done {
+        name: step.name,
+        ok,
+        time: start.elapsed(),
+        output,
+    }
+}
+
+/// The repository's paths and the commands run in them.
+struct Env {
+    root: PathBuf,
+    cargo: OsString,
+    target: PathBuf,
+    slim: PathBuf,
+    runtime: PathBuf,
+}
+
+impl Env {
+    fn new(root: PathBuf) -> Env {
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map(|t| root.join(t))
+            .unwrap_or_else(|| root.join("target"));
+        // `.cargo/config.toml` sets it for every command cargo runs, this one too.
+        let runtime = std::env::var_os("TYR_RUNTIME_DIR")
+            .map(|t| root.join(t))
+            .unwrap_or_else(|| target.join("tyr-runtime"));
+        Env {
+            slim: target.join("slim"),
+            root,
+            cargo,
+            target,
+            runtime,
+        }
+    }
+
+    /// `cargo ARGS` in `dir`.
+    fn cargo(&self, dir: &Path, args: &[&str]) -> Command {
+        let mut c = Command::new(&self.cargo);
+        // Plain text for the logs and the tail shown.
+        c.current_dir(dir)
+            .args(args)
+            .env("CARGO_TERM_COLOR", "never");
+        c
+    }
+
+    fn step(name: &str, cmd: Command) -> Step {
+        Step {
+            name: name.into(),
+            action: Action::Cmd(cmd),
+        }
+    }
+
+    fn check(name: &str, f: impl FnOnce() -> Result<String, String> + Send + 'static) -> Step {
+        Step {
+            name: name.into(),
+            action: Action::Check(Box::new(f)),
+        }
+    }
+
+    /// clippy and test with the default features, in the usual target directory.
+    fn default_lane(&self, full: bool) -> Vec<Step> {
+        let r = &self.root;
+        let mut steps = vec![
+            Env::step(
+                "clippy",
+                self.cargo(
+                    r,
+                    &[
+                        "clippy",
+                        "--all-targets",
+                        "--locked",
+                        "--",
+                        "-D",
+                        "warnings",
+                    ],
+                ),
+            ),
+            Env::step("test", self.cargo(r, &["test", "--locked"])),
+        ];
+        if full {
+            steps.push(Env::step(
+                "tyr-core for wasm32",
+                self.cargo(
+                    r,
+                    &[
+                        "build",
+                        "-p",
+                        "tyr-core",
+                        "--target",
+                        "wasm32-unknown-unknown",
+                        "--locked",
+                    ],
+                ),
+            ));
+        }
+        steps
+    }
+
+    /// clippy and test without default features, in a target directory of their own and
+    /// with a runtime directory of their own (lock and registry files of the test copies).
+    fn slim_lane(&self, full: bool) -> Vec<Step> {
+        let slim = |args: &[&str]| {
+            let mut c = self.cargo(&self.root, args);
+            c.arg("--target-dir")
+                .arg(&self.slim)
+                .env("TYR_RUNTIME_DIR", self.runtime.join("slim"));
+            c
+        };
+        let mut clippy = slim(&[
+            "clippy",
+            "--all-targets",
+            "--no-default-features",
+            "--locked",
+        ]);
+        clippy.args(["--", "-D", "warnings"]);
+        let mut steps = vec![
+            Env::step("clippy --no-default-features", clippy),
+            Env::step(
+                "test --no-default-features",
+                // Only tyr has features: the other crates' tests would run again unchanged.
+                slim(&["test", "-p", "tyr", "--no-default-features", "--locked"]),
+            ),
+        ];
+        if full {
+            for f in ["mcp", "mcp-http", "tui", "webui"] {
+                let mut c = slim(&[
+                    "clippy",
+                    "-p",
+                    "tyr",
+                    "--all-targets",
+                    "--no-default-features",
+                    "--features",
+                    f,
+                    "--locked",
+                ]);
+                c.args(["--", "-D", "warnings"]);
+                steps.push(Env::step(&format!("clippy --features {f}"), c));
+            }
+        }
+        steps
+    }
+
+    /// The browser app's own checks and its release wasm build (which `xtask web` then
+    /// finds done).
+    fn web_lane(&self) -> Vec<Step> {
+        let w = self.root.join("crates/tyr-web");
+        let wasm = "wasm32-unknown-unknown";
+        vec![
+            Env::step(
+                "web: fmt",
+                self.cargo(&w, &["fmt", "--check", "--", "--color", "never"]),
+            ),
+            Env::step("web: test", self.cargo(&w, &["test", "--locked"])),
+            Env::step(
+                "web: clippy",
+                self.cargo(
+                    &w,
+                    &[
+                        "clippy",
+                        "--all-targets",
+                        "--locked",
+                        "--",
+                        "-D",
+                        "warnings",
+                    ],
+                ),
+            ),
+            Env::step(
+                "web: clippy wasm32",
+                self.cargo(
+                    &w,
+                    &[
+                        "clippy", "--target", wasm, "--locked", "--", "-D", "warnings",
+                    ],
+                ),
+            ),
+            Env::step(
+                "web: wasm build",
+                self.cargo(&w, &["build", "--locked", "--target", wasm, "--release"]),
+            ),
+        ]
+    }
+
+    /// `cargo xtask web`, the size budget, and tyr built with the app.
+    fn web_tail(&self) -> Vec<Step> {
+        let mut web = Command::new(std::env::current_exe().unwrap_or_else(|_| "xtask".into()));
+        web.current_dir(&self.root).arg("web");
+        let bg = self.root.join("crates/tyr-server/assets/tyr-web_bg.wasm");
+        let mut build = self.cargo(&self.root, &["build", "--locked"]);
+        build.env("TYR_REQUIRE_WEB", "1");
+        vec![
+            Env::step("xtask web", web),
+            Env::check("wasm size (4 MB)", move || {
+                let size = std::fs::metadata(&bg)
+                    .map_err(|e| format!("{}: {e}", bg.display()))?
+                    .len();
+                let line = format!("tyr-web_bg.wasm: {size} bytes, budget {WASM_BUDGET}");
+                if size < WASM_BUDGET {
+                    Ok(line)
+                } else {
+                    Err(line)
+                }
+            }),
+            Env::step("build with the web UI", build),
+        ]
+    }
+
+    /// `tyr check --strict` and `tyr coverage` on the repository itself.
+    fn repo_steps(&self) -> Vec<Step> {
+        let tyr = |args: &[&str]| {
+            let mut c = self.cargo(&self.root, &["run", "-q", "--locked", "--bin", "tyr", "--"]);
+            c.args(args);
+            c
+        };
+        let coverage = tyr(&["coverage", "--summary", "--format", "json"]);
+        vec![
+            Env::step("tyr check --strict", tyr(&["check", "--strict"])),
+            Env::check("tyr coverage", move || coverage_complete(coverage)),
+        ]
+    }
+
+    /// The dependency rule CI checks with `cargo tree`.
+    fn dependency_steps(&self) -> Vec<Step> {
+        let mut steps = Vec::new();
+        for (krate, banned) in [("tyr-core", NOT_IN_CORE), ("tyr-server", NOT_IN_SERVER)] {
+            let tree = self.cargo(
+                &self.root,
+                &["tree", "-p", krate, "-e", "normal", "--prefix", "none"],
+            );
+            steps.push(Env::check(&format!("{krate} dependencies"), move || {
+                no_banned(tree, krate, banned)
+            }));
+        }
+        steps
+    }
+}
+
+/// Runs `tyr coverage --format json` and fails unless every rule covers all its items.
+fn coverage_complete(mut cmd: Command) -> Result<String, String> {
+    let o = cmd
+        .output()
+        .map_err(|e| format!("cannot run {cmd:?}: {e}"))?;
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    if !o.status.success() {
+        return Err(out + &String::from_utf8_lossy(&o.stderr));
+    }
+    // No JSON parser (std only): every rule has `"covered": N` then `"total": M`.
+    let (mut rules, mut gaps) = (0, Vec::new());
+    let mut rest = out.as_str();
+    while let Some(i) = rest.find("\"covered\":") {
+        rest = &rest[i + "\"covered\":".len()..];
+        let covered = leading_number(rest);
+        let j = rest
+            .find("\"total\":")
+            .ok_or("no \"total\" after \"covered\"")?;
+        let total = leading_number(&rest[j + "\"total\":".len()..]);
+        rules += 1;
+        if covered != total {
+            gaps.push(format!("a rule covers {covered:?} of {total:?}"));
+        }
+    }
+    if rules == 0 {
+        return Err(format!("no coverage rules in the output:\n{out}"));
+    }
+    if gaps.is_empty() {
+        Ok(format!("{rules} rules at 100 %"))
+    } else {
+        Err(format!(
+            "{}\nrun `cargo run -q -- coverage` for the gaps",
+            gaps.join("\n")
+        ))
+    }
+}
+
+fn leading_number(s: &str) -> Option<u64> {
+    let s = s.trim_start();
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    s[..end].parse().ok()
+}
+
+fn no_banned(mut tree: Command, krate: &str, banned: &[&str]) -> Result<String, String> {
+    let o = tree
+        .output()
+        .map_err(|e| format!("cannot run {tree:?}: {e}"))?;
+    let out = String::from_utf8_lossy(&o.stdout);
+    if !o.status.success() {
+        return Err(out.into_owned() + &String::from_utf8_lossy(&o.stderr));
+    }
+    let found: Vec<&str> = out
+        .lines()
+        .filter(|l| {
+            l.split_whitespace()
+                .next()
+                .is_some_and(|name| banned.contains(&name))
+        })
+        .collect();
+    if found.is_empty() {
+        Ok(format!(
+            "{} dependencies, none of {banned:?}",
+            out.lines().count()
+        ))
+    } else {
+        Err(format!("{krate} must not depend on:\n{}", found.join("\n")))
+    }
+}
+
+/// The last `n` lines of `text` without cargo's progress lines, saying how many were left
+/// out.
+fn tail(text: &str, n: usize) -> String {
+    let progress = [
+        "Compiling ",
+        "Checking ",
+        "Blocking waiting",
+        "Fresh ",
+        "Downloaded ",
+    ];
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|l| !progress.iter().any(|p| l.trim_start().starts_with(p)))
+        .collect();
+    if lines.len() <= n {
+        return lines.join("\n");
+    }
+    format!(
+        "[{} lines before]\n{}",
+        lines.len() - n,
+        lines[lines.len() - n..].join("\n")
+    )
+}
+
+pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
+    let start = Instant::now();
+    let env = Env::new(root);
+    let log_dir = env.target.join("verify");
+    std::fs::create_dir_all(&log_dir)
+        .map_err(|e| format!("cannot create {}: {e}", log_dir.display()))?;
+    let report = Report {
+        log_dir,
+        done: Mutex::new(Vec::new()),
+        skipped: Mutex::new(0),
+        width: 32,
+    };
+
+    let fmt = vec![Env::step(
+        "fmt",
+        env.cargo(&env.root, &["fmt", "--check", "--", "--color", "never"]),
+    )];
+    let lanes = [
+        fmt,
+        env.default_lane(opts.full),
+        env.slim_lane(opts.full),
+        if opts.web { env.web_lane() } else { Vec::new() },
+    ];
+    let passed: Vec<bool> = std::thread::scope(|s| {
+        let handles: Vec<_> = lanes
+            .into_iter()
+            .map(|steps| s.spawn(|| report.lane(steps)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or(false))
+            .collect()
+    });
+
+    // The web lane's wasm build is what `xtask web` needs; without it, its tail is skipped.
+    if opts.web {
+        if passed[3] {
+            report.lane(env.web_tail());
+        } else {
+            for s in env.web_tail() {
+                report.skip(&s.name);
+            }
+        }
+    }
+    for step in env.repo_steps() {
+        report.record(run_step(step));
+    }
+    if opts.full {
+        for step in env.dependency_steps() {
+            report.record(run_step(step));
+        }
+    }
+
+    let done = report.done.into_inner().unwrap();
+    let skipped = report.skipped.into_inner().unwrap();
+    let failed: Vec<&Done> = done.iter().filter(|d| !d.ok).collect();
+    for d in &failed {
+        println!("\n---- {} ----", d.name);
+        println!("{}", tail(&d.output, TAIL));
+        println!(
+            "(all of it: {})",
+            report.log_dir.join(log_name(&d.name)).display()
+        );
+    }
+    let total = start.elapsed().as_secs_f64();
+    if failed.is_empty() {
+        println!("verify: all {} steps ok in {total:.0}s", done.len());
+        Ok(())
+    } else {
+        let names: Vec<&str> = failed.iter().map(|d| d.name.as_str()).collect();
+        let skipped = match skipped {
+            0 => String::new(),
+            n => format!(" ({n} skipped)"),
+        };
+        Err(format!(
+            "verify: {} of {} steps failed{skipped} in {total:.0}s: {}",
+            failed.len(),
+            done.len(),
+            names.join(", ")
+        ))
+    }
+}
