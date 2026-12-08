@@ -1582,8 +1582,9 @@ pub struct CreateCli {
     #[arg(long, value_name = "ITEM", conflicts_with = "after", add = ArgValueCompleter::new(complete::items))]
     pub before: Option<String>,
     /// With FILE, a source file: insert above the code at line N, and above the attributes
-    /// or decorators over it (`#[test]`, `@pytest.mark…`); an item's comment that ends right
-    /// above takes it at its end. Not on a blank line or in a comment.
+    /// or decorators over it (`#[test]`, `@pytest.mark…`). An item's comment or a doc
+    /// comment that ends right above takes it at its end (after the code's description, a
+    /// blank comment line between). Not on a blank line or in a comment.
     #[arg(long, value_name = "N", requires = "file", conflicts_with_all = ["after", "before"])]
     pub line: Option<usize>,
     /// Link from the new item: LINKTYPE=ITEM, or ITEM when only one link type fits (repeatable).

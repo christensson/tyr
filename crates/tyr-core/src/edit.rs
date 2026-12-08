@@ -1322,6 +1322,12 @@ fn insert_at_line(
             );
         }
     }
+    if let Some(out) = join_doc_comment(&doc, &comments, &starts, k, item) {
+        let check = Doc::from_text(model, path, out.clone())?;
+        let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
+        doc.save(&out)?;
+        return Ok((path.to_path_buf(), line));
+    }
     let indent: String = line_at(&doc.text, at)
         .chars()
         .take_while(|c| c.is_whitespace())
@@ -1348,6 +1354,93 @@ fn insert_at_line(
     let line = open_line(&out, written(model, &check, item, parse_problems(&doc))?);
     doc.save(&out)?;
     Ok((path.to_path_buf(), line))
+}
+
+/// The text with `item` joined to the end of the documentation comment holding no item
+/// that ends directly above line `k` (0-based) of `starts`: in its style, after a blank
+/// comment line, so that the code's description keeps its summary and the item is a
+/// paragraph of its own. A format without documentation comments (`#`) counts every
+/// comment as one. `None` when no such comment is there.
+fn join_doc_comment(
+    doc: &Doc,
+    comments: &[Range<usize>],
+    starts: &[usize],
+    k: usize,
+    item: &NewItem,
+) -> Option<String> {
+    let text = &doc.text;
+    if k == 0 || !comment_line(text, comments, starts[k - 1]) {
+        return None;
+    }
+    let first = |ls: usize| {
+        let l = line_at(text, ls);
+        ls + (l.len() - l.trim_start().len())
+    };
+    let r = comments
+        .iter()
+        .find(|r| r.contains(&first(starts[k - 1])))?;
+    // The comment's style: the longest marker or opener it starts with.
+    let style = doc
+        .styles
+        .iter()
+        .filter(|s| text[r.start..].starts_with(s.name()))
+        .max_by_key(|s| s.name().len())?
+        .clone();
+    let any_doc = doc.styles.iter().any(CommentStyle::is_doc);
+    if any_doc && !style.is_doc() {
+        return None;
+    }
+    // The whole comment: a run of line comments, or the block.
+    let mut top = k - 1;
+    if matches!(style, CommentStyle::Line { .. }) {
+        while top > 0 && comment_line(text, comments, starts[top - 1]) {
+            top -= 1;
+        }
+    }
+    let begin = starts[top].min(r.start);
+    if doc
+        .parsed
+        .raw
+        .iter()
+        .any(|it| begin <= it.open.start && it.open.start < starts[k])
+    {
+        return None;
+    }
+    let bl = text[..begin].rfind('\n').map_or(0, |p| p + 1);
+    let indent: String = line_at(text, bl)
+        .chars()
+        .take_while(|c| c.is_whitespace())
+        .collect();
+    let prefix = line_prefix(&indent, Some(&style));
+    let mut lines = vec![String::new()];
+    lines.extend(item_lines(
+        &doc.layout,
+        doc.tags,
+        item,
+        avail(doc.line_width, &prefix, None),
+    ));
+    let body = join_lines(&lines, &prefix, doc.nl);
+    let mut out = text.clone();
+    match &style {
+        CommentStyle::Line { .. } => out.insert_str(starts[k], &body),
+        CommentStyle::Block { close, star, .. } => {
+            let c = r.end.checked_sub(close.len())?;
+            let cls = text[..c].rfind('\n').map_or(0, |p| p + 1);
+            if text[cls..c].trim().is_empty() {
+                out.insert_str(cls, &body);
+            } else {
+                // The closer ends a line of text: it goes on a line of its own.
+                let end = text[..c].trim_end().len();
+                let tail = if *star {
+                    format!("{indent} ")
+                } else {
+                    indent.clone()
+                };
+                out.replace_range(end..c, &format!("{}{body}{tail}", doc.nl));
+            }
+        }
+    }
+    Some(out)
 }
 
 /// The code a source file's item `id` is about: the first line of code below its comment
@@ -5474,6 +5567,71 @@ mod tests {
             e.message.contains("follows code on its line"),
             "{}",
             e.message
+        );
+    }
+
+    /// <tyr-item id="4b0e7c29-d6a3-4f18-9c55-2a8e1f7d3b60" type="unittest">
+    /// An item created at a line below a documentation comment joins it after a blank comment line.
+    ///
+    /// Rust `///` above `#[test]` in a file without items, C++ `/** */` closed on its own
+    /// line and on the description's, and Python `#` above a decorator all keep the
+    /// description first; a plain `//` comment in Rust is not joined.
+    /// <tyr-link type="verifies" target="96f67ea5-0300-4a08-94fb-11d39b8cf848"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn at_a_line_below_a_doc_comment() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let at = |name: &str, text: &str, line| {
+            let p = d.path().join(name);
+            std::fs::write(&p, text).unwrap();
+            let new = NewItem {
+                attr_fields: vec![],
+                node_fields: vec![],
+                body: "New.".into(),
+                ..item(A, "test", vec![])
+            };
+            let place = Placement::AtLine {
+                path: p.clone(),
+                line,
+            };
+            insert_item(&m, &place, &new).unwrap();
+            std::fs::read_to_string(&p).unwrap()
+        };
+        let tag = format!("<tyr-item id=\"{A}\" type=\"test\">");
+        assert_eq!(
+            at(
+                "a.rs",
+                "/// Applies.\n///\n/// More.\n#[test]\nfn t() {}\n",
+                5
+            ),
+            format!(
+                "/// Applies.\n///\n/// More.\n///\n/// {tag}\n/// New.\n/// </tyr-item>\n#[test]\nfn t() {{}}\n"
+            )
+        );
+        assert_eq!(
+            at("b.cpp", "  /**\n   * Helps.\n   */\n  void g();\n", 4),
+            format!(
+                "  /**\n   * Helps.\n   *\n   * {tag}\n   * New.\n   * </tyr-item>\n   */\n  void g();\n"
+            )
+        );
+        assert_eq!(
+            at("c.cpp", "/** Helps. */\nint h();\n", 2),
+            format!("/** Helps.\n *\n * {tag}\n * New.\n * </tyr-item>\n */\nint h();\n")
+        );
+        assert_eq!(
+            at(
+                "d.py",
+                "# Slow.\n@pytest.mark.slow\ndef test_x():\n    pass\n",
+                3
+            ),
+            format!(
+                "# Slow.\n#\n# {tag}\n# New.\n# </tyr-item>\n@pytest.mark.slow\ndef test_x():\n    pass\n"
+            )
+        );
+        assert_eq!(
+            at("e.rs", "// Plain.\nfn t() {}\n", 2),
+            format!("// Plain.\n// {tag}\n// New.\n// </tyr-item>\nfn t() {{}}\n")
         );
     }
 

@@ -37,7 +37,7 @@ pub struct CreateArgs {
     #[serde(default)]
     pub before: Option<String>,
     /// With `file`, a source file: insert above the code at this line (1-based) and its
-    /// attributes; joins an item comment ending right above.
+    /// attributes; joins an item or doc comment ending right above.
     #[serde(default)]
     pub line: Option<usize>,
     /// Links from the new item: `linktype=item`, or `item` when one link type fits.

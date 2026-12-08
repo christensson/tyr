@@ -215,7 +215,7 @@ An item's `text` may start with its title as a heading one level below its secti
 `{after|before: KEY}` places next to an item; in a source file both write into KEY's
 comment, about KEY's code. For a new test, write the function first, then
 `tyr_create {type, file, line}` with the line of its `fn` or `def`:
-the item goes above it (and above its `#[test]` or decorators); `code_below` in the answer
+the item goes above it (and above its `#[test]` or decorators, after its doc comment); `code_below` in the answer
 names the code it is above. To refer to another item in text, write its
 key and run `tyr_ref {from, to: [KEY]}`: the mention becomes a `<tyr-ref>` with its id and
 a link (`show: "key-title"` adds the title); `list: true` lists the items in a `<tyr-list>`
