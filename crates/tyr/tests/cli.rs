@@ -8487,7 +8487,7 @@ fn references_written_where_they_belong() {
 /// ASCII grid in a source comment, records when it does not fit `line_width`; an unknown
 /// column is reported; `write_results: false` on a file type keeps its tables empty and
 /// `model` shows it; the text is not in the fingerprint; `info` counts tables and `doc`
-/// gives the rows; a value starting with `>` or quoting a tag is written as text and
+/// gives the rows, `named` where a reference names one; a value starting with `>` or quoting a tag is written as text and
 /// converges; `doc --add` writes a table as prose.
 /// <tyr-link type="verifies" target="ae6c8a00-bc5a-4c45-b5a0-180950d9008e"></tyr-link>
 /// <tyr-link type="verifies" target="1a733861-d0f6-4399-8c09-bbd3fdc0cf65"></tyr-link>
@@ -8591,6 +8591,9 @@ fn tables_in_documents() {
         .clone();
     assert_eq!(t["columns"], serde_json::json!(["key", "title", "asil"]));
     assert_eq!(t["rows"][2]["item"]["item"], "SYS-BRK-2");
+    // The row a reference names is marked: removing the table takes that reference along.
+    assert_eq!(t["rows"][0]["named"], true);
+    assert!(t["rows"][2].get("named").is_none());
     assert_eq!(
         t["rows"][2]["cells"],
         serde_json::json!(["SYS-BRK-2", "Brake light", "B"])

@@ -752,6 +752,10 @@ pub struct DocRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     pub cells: Vec<String>,
+    /// A `<tyr-ref>` of the table names it, written in the file (taken out with `ref`'s
+    /// `remove` and the item, and removed with the table); not one its query finds.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub named: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
@@ -956,10 +960,12 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                 let l = &project.lists[li];
                 let columns = l.columns.clone().unwrap_or_default();
                 let cells = crate::refs::table_cells(&world, &columns, &rows);
+                let named = crate::refs::table_named(&world, 0, li);
                 let rows = rows
                     .iter()
                     .zip(cells)
-                    .map(|(r, cells)| match r {
+                    .zip(named.into_iter().chain(std::iter::repeat(false)))
+                    .map(|((r, cells), named)| match r {
                         crate::refs::Row::Item(item) => {
                             let m = world.member(item.project).expect("a found item");
                             let external = (item.project != 0)
@@ -975,12 +981,14 @@ pub fn run_doc(ws: &crate::api::Workspace, args: &DocArgs) -> Result<DocResult> 
                                 )),
                                 text: None,
                                 cells,
+                                named,
                             }
                         }
                         crate::refs::Row::Broken(b) => DocRow {
                             item: None,
                             text: Some(b.clone()),
                             cells,
+                            named,
                         },
                     })
                     .collect();

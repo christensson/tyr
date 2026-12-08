@@ -747,6 +747,7 @@ fn doc_body(
     let file2 = file.clone();
     // The headings a new list or table may end the section of.
     let headings: Vec<String> = outline.iter().map(|(_, t, _)| t.clone()).collect();
+    let written = written_by_line(&parts);
     view! {
         <div class="doc-wrap">
             <div class="doc-bar">
@@ -797,11 +798,20 @@ fn doc_body(
                             }.into_any();
                         }
                         if let Some(t) = p.get("table") {
-                            // A `<tyr-table>`: its rows as they are now, as the TUI shows them.
-                            let remove = editable.then(|| remove_block(file.clone(), line, "table"));
+                            // A `<tyr-table>`: its rows as they are now, as the TUI shows them;
+                            // a row a reference names can be taken out alone (Unlist).
+                            let named = named_rows(t);
+                            let remove = editable.then(|| remove_block(file.clone(), line, "table", named.len()));
+                            let unlist = (editable && named.iter().any(|(id, _)| !id.is_empty())).then(|| {
+                                let rows = named.iter().filter(|(id, _)| !id.is_empty()).map(|(id, name)| view! {
+                                    <span class="named-row"><bdi>{name.clone()}</bdi>{remove_entry(file.clone(), line, id.clone(), name.clone())}</span>
+                                }).collect_view();
+                                view! { <div class="named-rows" title="Rows a reference names: take one out of the table alone">{rows}</div> }
+                            });
                             return view! { <div class="doc-table" id=format!("l{line}")>
                                 {remove}
                                 <div class="md" inner_html=table_html(t)></div>
+                                {unlist}
                             </div> }.into_any();
                         }
                         let it = &p["item"];
@@ -846,7 +856,7 @@ fn doc_body(
                         // found by its query, the list whole (`--remove --line N`).
                         let unlist = (editable && listed && !id.is_empty()).then(|| {
                             if p["found"].as_bool() == Some(true) {
-                                remove_block(file.clone(), line, "list")
+                                remove_block(file.clone(), line, "list", written.get(&line).copied().unwrap_or(0))
                             } else {
                                 remove_entry(file.clone(), line, id.clone(), name.clone())
                             }
@@ -921,8 +931,9 @@ fn doc_body(
 
 /// A button that removes the list or table on `line` of the document `file`, whole (`tyr
 /// ref FILE --remove --line N`), after a second click.
-fn remove_block(file: String, line: u64, what: &'static str) -> AnyView {
+fn remove_block(file: String, line: u64, what: &'static str, written: usize) -> AnyView {
     let armed = RwSignal::new(false);
+    let confirm = capitalized(&tyr_core::refs::removal(what, written));
     view! {
         <span class="remove-ref">
             {move || if armed.get() {
@@ -932,7 +943,7 @@ fn remove_block(file: String, line: u64, what: &'static str) -> AnyView {
                         ev.stop_propagation();
                         armed.set(false);
                         crate::edit::write("ref", json!({"from": f, "remove": true, "line": line}), "Removed", |_| {});
-                    }>{format!("Remove the {what}")}</button>
+                    }>{confirm.clone()}</button>
                     <button class="sm" on:click=move |ev| { ev.stop_propagation(); armed.set(false) }>"Keep"</button>
                 }.into_any()
             } else {
@@ -944,6 +955,38 @@ fn remove_block(file: String, line: u64, what: &'static str) -> AnyView {
         </span>
     }
     .into_any()
+}
+
+/// The words with their first letter in capitals.
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// The rows of a table (as `doc` gives it) that a reference names: each item's id (empty
+/// for an item of another project or none) and name.
+pub fn named_rows(t: &Value) -> Vec<(String, String)> {
+    (t["rows"].as_array().into_iter().flatten())
+        .filter(|r| r["named"] == true)
+        .map(|r| {
+            let it = &r["item"];
+            let name = (it["item"].as_str().or(r["text"].as_str())).unwrap_or("");
+            (doc_item_id(it), name.to_string())
+        })
+        .collect()
+}
+
+/// For each list's line, how many of its entries a reference names (`listed`, not
+/// `found`): the written references removing the list takes along.
+pub fn written_by_line(parts: &[Value]) -> std::collections::HashMap<u64, usize> {
+    let mut m = std::collections::HashMap::new();
+    for p in parts {
+        if p["listed"] == true && p["found"] != true && p.get("table").is_none() {
+            *m.entry(p["line"].as_u64().unwrap_or(0)).or_insert(0) += 1;
+        }
+    }
+    m
 }
 
 /// A button that takes the item `id` out of the document's list on `line` (`tyr ref FILE
@@ -2253,6 +2296,39 @@ mod tests {
         assert_eq!(row_for(&ids, None, Some("d"), Some(1)), Some((2, false)));
         // Nothing chosen before: the first.
         assert_eq!(row_for(&ids, None, Some("b"), None), Some((0, true)));
+    }
+
+    /// <tyr-item id="0f31dc04-1c8b-448f-b05f-5c3bfe0971b3" type="unittest">
+    /// Removing a table or list says how many written references go with it, counted from
+    /// the rows a reference names; those rows can be taken out alone.
+    /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_removal_names_its_written_references() {
+        let t = json!({"rows": [
+            {"item": {"item": "SW-1", "id": "aaaa"}, "named": true},
+            {"item": {"item": "SW-2", "id": "bbbb"}},
+            {"text": "GONE-1", "named": true},
+        ]});
+        let named = named_rows(&t);
+        assert_eq!(
+            named,
+            [
+                ("aaaa".to_string(), "SW-1".to_string()),
+                (String::new(), "GONE-1".to_string())
+            ]
+        );
+        assert_eq!(
+            capitalized(&tyr_core::refs::removal("table", named.len())),
+            "Remove the table and its 2 written references"
+        );
+        let parts = [
+            json!({"line": 5, "listed": true, "item": {}}),
+            json!({"line": 5, "listed": true, "found": true, "item": {}}),
+            json!({"line": 9, "listed": true, "item": {}}),
+        ];
+        let w = written_by_line(&parts);
+        assert_eq!((w[&5], w[&9]), (1, 1));
     }
 
     /// <tyr-item id="e8a51f3c-2d94-4b7a-a6c0-91f4b3d8e215" type="unittest">

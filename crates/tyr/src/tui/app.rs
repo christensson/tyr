@@ -264,6 +264,8 @@ struct DocShown {
     table: bool,
     /// Named by a reference in it (else found by its query): only that entry goes.
     named: bool,
+    /// The references written in it, which removing it whole takes along.
+    written: usize,
 }
 
 impl DocShown {
@@ -3771,6 +3773,7 @@ impl App {
                 line: p.lists[li].line,
                 table,
                 named,
+                written: tyr_core::refs::written_in(p, li),
             })
         };
         use tyr_core::api::document::Part;
@@ -5983,7 +5986,7 @@ impl App {
                 let shown = (self.focus.and_then(|f| self.shown_in_doc(f)))
                     .ok_or_else(|| anyhow::anyhow!("the document no longer shows it"))?;
                 let kind = if shown.table { "table" } else { "list" };
-                let label = format!("yes, remove the {kind} whole, with the rows tyr wrote");
+                let label = format!("yes, {}", tyr_core::refs::removal(kind, shown.written));
                 Ok(Some(Prompt::Pick(Picker::new(
                     format!(
                         "Remove the {kind} on line {} of {}?",

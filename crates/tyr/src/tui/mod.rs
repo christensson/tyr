@@ -5741,9 +5741,9 @@ mod tests {
 
     /// <tyr-item id="fc4ef89e-4518-4549-be67-9f25209e50c7" type="unittest">
     /// In Document, `space` `d` on an item a list or table of the open document names takes
-    /// only that entry out; on one a list's or table's query finds, it asks, then removes
-    /// that list or table whole; each through the `ref` operation; an item the document
-    /// holds is not offered it.
+    /// only that entry out; on one a list's or table's query finds, it asks, naming the
+    /// written references that go with it, then removes that list or table whole; each
+    /// through the `ref` operation; an item the document holds is not offered it.
     /// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -5812,9 +5812,26 @@ mod tests {
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(!text.contains("<tyr-query q='has(fields.status)"), "{text}");
 
+        // The table with a row a reference names: the prompt says it goes too.
+        tyr_core::api::reference::run(
+            &mut app.ws,
+            &tyr_core::api::reference::RefArgs {
+                from: "requirements/overview.md".into(),
+                to: vec!["SW-BRK-2".into()],
+                table: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        app.reload().unwrap();
         app.focus_key_for_test("SYS-BRK-1");
         assert!(menu(&mut app).contains("d  remove the table whose query finds it (line"));
         press(&mut app, KeyCode::Char('d'));
+        let s = screen(&app, 140, 40);
+        assert!(
+            s.contains("yes, remove the table and its 1 written reference"),
+            "{s}"
+        );
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.status, "removed a table from requirements/overview.md");
         let text = std::fs::read_to_string(&file).unwrap();

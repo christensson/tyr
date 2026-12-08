@@ -936,6 +936,54 @@ pub fn table_rows(w: &World, k: usize, li: usize) -> Vec<Row> {
     rows
 }
 
+/// For each row of [`table_rows`]: whether a `<tyr-ref>` of the table names it (written
+/// in the file, and removed with the table), rather than one of its queries finding it.
+pub fn table_named(w: &World, k: usize, li: usize) -> Vec<bool> {
+    let Some(m) = w.member(k) else {
+        return Vec::new();
+    };
+    let p = m.project;
+    let mut named = Vec::new();
+    for c in children(p, li) {
+        match c {
+            Child::Ref(r) => {
+                let x = &p.refs[r];
+                if !matches!(
+                    target_in(w, k, &x.target, x.project.as_deref()),
+                    Target::Missing
+                ) {
+                    named.push(true);
+                }
+            }
+            Child::Query(q) => {
+                let x = &p.queries[q];
+                if x.valid
+                    && let Ok(found) = query_rows(w, k, &x.spec)
+                {
+                    named.extend(found.iter().map(|_| false));
+                }
+            }
+        }
+    }
+    named
+}
+
+/// How many `<tyr-ref>` list `li` of `project` holds: the references written in its file,
+/// which removing it whole takes along.
+pub fn written_in(project: &Project, li: usize) -> usize {
+    project.refs.iter().filter(|r| r.list == Some(li)).count()
+}
+
+/// The words for removing a list or table whole (`kind`) that holds `written` references:
+/// what goes with it, as the web UI's button and the TUI's prompt say it.
+pub fn removal(kind: &str, written: usize) -> String {
+    match written {
+        0 => format!("remove the {kind}"),
+        1 => format!("remove the {kind} and its 1 written reference"),
+        n => format!("remove the {kind} and its {n} written references"),
+    }
+}
+
 /// What is wrong with a table's columns, if anything: none given, or one that is neither
 /// a name `tyr list --select` takes nor a field of the model.
 pub fn column_problem(model: &crate::model::Model, columns: &[String]) -> Option<String> {
@@ -1914,6 +1962,24 @@ mod tests {
         let anchors: Vec<_> = fs.items.iter().map(|i| i.anchor.as_deref()).collect();
         assert_eq!(anchors, [Some("intro-2"), Some("uses-x-1-b-here")]);
         assert_eq!(escape_url("a b/100%(1).md"), "a%20b/100%25%281%29.md");
+    }
+
+    /// <tyr-item id="309c12bd-7ce7-4815-86dc-bf12cd622323" type="unittest">
+    /// Removing a list or table whole names the written references it takes along, and a
+    /// table's rows say which of them a reference names.
+    /// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_removal_names_the_written_references() {
+        assert_eq!(removal("list", 0), "remove the list");
+        assert_eq!(
+            removal("table", 1),
+            "remove the table and its 1 written reference"
+        );
+        assert_eq!(
+            removal("table", 3),
+            "remove the table and its 3 written references"
+        );
     }
 
     /// <tyr-item id="5d5e8d18-3b1a-4e0c-bab1-63284843c20a" type="unittest">

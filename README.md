@@ -1339,8 +1339,9 @@ is opened again.
 table with `tyr ref`: pick items by key or give a query, whose items show while you type,
 and the form shows the command it runs; in a document it also asks where a new list or
 table goes (at the end, or at the end of a heading's section). In Document, **Remove** on a
-table or a list a query fills removes it (after a second click), and **Unlist** on an item a
-list names takes it out (`tyr ref FILE --remove`). In the Document perspective, **Edit** in an item's
+table or a list a query fills removes it (after a second click, which names the written
+references that go with it), and **Unlist** on an item a list names, or on a table's row a
+reference names, takes it out alone (`tyr ref FILE --remove`). In the Document perspective, **Edit** in an item's
 margin edits its text in place, as **Edit text** does in Browse (its fields and links in the
 item pane beside it), and **Edit** on the text between items changes it in place (`tyr doc FILE --replace`); while you edit, the document
 waits with changes made meanwhile, and a save based on text an agent changed is refused and
