@@ -118,8 +118,9 @@ fn list_marker(l: &str) -> Option<(Marker, &str)> {
 }
 
 /// A list's items as lines: depth, numbered, the item's lines (its marker taken off).
-/// An item is nested when its marker stands at or after the content of the item above
-/// (`- a` then `  - b`). `None` for what the editor does not keep as a list: an item of
+/// An item is nested when its marker stands at or after the content of the item above,
+/// counted as its marker and one space (`- a` then `  - b`; `1.  a` then `   - b`), as
+/// the viewer nests it. `None` for what the editor does not keep as a list: an item of
 /// another kind beside one (another bullet or delimiter: a new list, in Markdown), a tab,
 /// a marker indented further than its place allows.
 fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
@@ -141,7 +142,9 @@ fn list_shape(src: &str) -> Option<Vec<(usize, bool, Vec<&str>)>> {
             items.last_mut()?.2.push(l);
             continue;
         };
-        let (kind, width) = (m.kind, m.width);
+        // The content column for nesting: the marker and one space, also when more spaces
+        // follow it (the viewer nests anything indented past a marker).
+        let (kind, width) = (m.kind, t.find(' ').map_or(m.width, |k| k + 1));
         loop {
             match open.last() {
                 None => break,
@@ -808,7 +811,8 @@ pub fn write_block(e: &Edited, like: Option<&str>) -> String {
             };
             let start = head.filter(Marker::ordered).map_or(1, |m| m.start as usize);
             // Each item under the content of the one it is nested in, numbered within its
-            // own list; a depth past the one above is taken as one deeper.
+            // own list; a depth past the one above is taken as one deeper. A nested list
+            // takes the top list's bullet or delimiter (its nesting is what is kept).
             let mut cols: Vec<usize> = Vec::new();
             let mut num: Vec<usize> = Vec::new();
             let mut out = Vec::new();
@@ -1447,8 +1451,8 @@ mod tests {
     /// for byte: a change of bullet character or delimiter after a blank line is a new
     /// list, without one the list stays source, a list written again reads back the same
     /// under its own bullet, delimiter and first number, an item starting at 1 ends a
-    /// paragraph (another number does not), and lists nest under the content of the item
-    /// above.
+    /// paragraph (another number does not), and a list indented under an item nests in
+    /// it, as the viewer nests it (also with more than one space after the marker).
     /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1517,6 +1521,21 @@ mod tests {
                     assert_eq!(kind(&w), kind(&b.src), "{text}");
                 }
             }
+        }
+        // More than one space after a marker: nested in the editor as in the viewer.
+        for (src, html) in [
+            (
+                "-   Check the value\n  - Check the limit",
+                "<ul><li><p>Check the value</p><ul><li>Check the limit</li></ul></li></ul>",
+            ),
+            (
+                "1.  Step one\n   - Check the value",
+                "<ol><li><p>Step one</p><ul><li>Check the value</li></ul></li></ol>",
+            ),
+        ] {
+            let depths: Vec<usize> = list_items(src).unwrap().iter().map(|i| i.depth).collect();
+            assert_eq!(depths, [0, 1], "{src}");
+            assert_eq!(md::render(src, &(), false), html);
         }
         // A number in running text stays text; the first number is kept.
         assert_eq!(blocks("Check the value in\n2026. Then stop.").0.len(), 1);

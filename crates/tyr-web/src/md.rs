@@ -375,7 +375,8 @@ fn blocks(lines: &[&str], r: &dyn Resolve, out: &mut String) {
             continue;
         }
         if let Some((m, rest)) = list_marker(l)
-            && (para.is_empty() || m.interrupts(rest))
+            && (para.is_empty()
+                || (m.interrupts(rest) && !l[..m.indent].contains('\t') && m.indent <= 3))
         {
             flush(&mut para, out);
             i = list(lines, i, r, out);
@@ -822,7 +823,8 @@ mod tests {
     /// Lists are read as CommonMark reads them: a change of bullet character or number
     /// delimiter starts a new list (with or without a blank line between), a numbered list
     /// keeps its first number, a numbered item starting at 1 ends a paragraph, and lists
-    /// nest under the content of the item above, three deep, also under a tab.
+    /// nest in the item they are indented under, three deep, also under a tab; a line
+    /// indented four spaces or a tab does not end a paragraph.
     /// <tyr-link type="verifies" target="31a3708f-56db-43ba-a54a-816b9f210fea"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -889,6 +891,10 @@ mod tests {
         assert_eq!(
             md("Check the value in\n2026. Then stop.\n"),
             "<p>Check the value in 2026. Then stop.</p>"
+        );
+        assert_eq!(
+            md("Check the value\n    1. Step one\n"),
+            "<p>Check the value 1. Step one</p>"
         );
     }
 }
