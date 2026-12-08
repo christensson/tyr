@@ -1021,7 +1021,8 @@ x
 /// <tyr-item id="97f005a1-42fd-49e8-8e7f-9932b6c493d0" type="integrationtest">
 /// `init --index PATH` writes the index and, where PATH holds no model, the starter model
 /// first, naming both; where it holds one, only the index. A path out, an existing index
-/// without `--force` and a model beside it are refused, and so is `init` beside an index.
+/// without `--force`, a model beside it and a directory inside a project are refused,
+/// and so is `init` beside an index.
 /// <tyr-link type="verifies" target="ddc4291b-c8b2-4549-9795-4196bfefebf2"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -1129,6 +1130,18 @@ fn init_writes_an_index() {
         "{}",
         r.stderr
     );
+    // Inside a project an index would hide it from the directories under it.
+    let r = tyr(
+        &d.path().join("requirements"),
+        &["init", "--index", "sub/p"],
+    );
+    assert_eq!(r.code, 2);
+    assert!(
+        r.stderr.contains("is inside the project at"),
+        "{}",
+        r.stderr
+    );
+    assert!(!d.path().join("requirements/tyr-index.yaml").exists());
 }
 
 /// <tyr-item id="65b21a2d-7089-427c-8601-056e46ff6b26" type="integrationtest">

@@ -58,9 +58,24 @@ pub fn model_in(dir: &Path) -> Result<Option<PathBuf>> {
     }
 }
 
-/// Walk up from `start` to the first directory holding a model file or an index, and
-/// return the model file it opens. A directory holding both is an error.
+/// [`locate_plain`], and where no model is found, the error names projects found below
+/// ([`projects_below`]) with the commands that open them: for an error that is shown.
 pub fn locate(start: &Path) -> Result<Found> {
+    locate_plain(start).map_err(|e| match e.kind {
+        crate::ErrorKind::NotFound => {
+            let start = std::path::absolute(start).unwrap_or_else(|_| start.to_path_buf());
+            let mut msg = e.message;
+            msg.push_str(&below_hint(&start, &projects_below(&start)));
+            err!(Model, "{msg}")
+        }
+        _ => e,
+    })
+}
+
+/// Walk up from `start` to the first directory holding a model file or an index, and
+/// return the model file it opens. A directory holding both is an error; finding none is
+/// a `NotFound` error without looking below (for a caller that drops it).
+pub fn locate_plain(start: &Path) -> Result<Found> {
     let start = std::path::absolute(start)
         .map_err(|e| err!(Io, "cannot resolve {}: {e}", start.display()))?;
     let mut dir = Some(start.as_path());
@@ -68,11 +83,11 @@ pub fn locate(start: &Path) -> Result<Found> {
         let model = model_in(d)?;
         let index = d.join(INDEX_NAME);
         match (model, index.is_file()) {
-            (Some(_), true) => bail!(
+            (Some(m), true) => bail!(
                 Model,
                 "both {} and {INDEX_NAME} exist in {}; keep only one: a directory holds a \
                  project or names one below it",
-                MODEL_NAMES[0],
+                m.file_name().unwrap_or_default().to_string_lossy(),
                 d.display()
             ),
             (Some(m), false) => {
@@ -91,13 +106,35 @@ pub fn locate(start: &Path) -> Result<Found> {
             (None, false) => dir = d.parent(),
         }
     }
-    let mut msg = format!(
+    bail!(
+        NotFound,
         "no {} found in {} or any parent directory (`init` creates one)",
         MODEL_NAMES[0],
         start.display()
-    );
-    msg.push_str(&below_hint(&projects_below(&start)));
-    Err(err!(Model, "{msg}"))
+    )
+}
+
+/// `path` as a command typed where the program runs takes it: relative to the working
+/// directory when below it, else whole; quoted when it holds a space.
+fn typed(path: &Path) -> String {
+    let cwd = std::env::current_dir().ok();
+    let p = match cwd.as_deref().and_then(|c| path.strip_prefix(c).ok()) {
+        Some(r) if !r.as_os_str().is_empty() => r
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/"),
+        _ => path.display().to_string(),
+    };
+    quoted(&p)
+}
+
+fn quoted(p: &str) -> String {
+    if p.contains(char::is_whitespace) {
+        format!("\"{p}\"")
+    } else {
+        p.to_string()
+    }
 }
 
 /// Read the index file `index` and return the directory of the project it names.
@@ -129,9 +166,17 @@ pub fn read(index: &Path) -> Result<PathBuf> {
     if model_in(&target)?.is_none() {
         bail!(
             Model,
-            "{} names {entry}, which holds no {} (`tyr -C {entry} init` starts one)",
+            "{} names {entry}, which holds no {} (`tyr -C {} init` starts one)",
             index.display(),
-            MODEL_NAMES[0]
+            MODEL_NAMES[0],
+            typed(&target)
+        );
+    }
+    if target.join(INDEX_NAME).is_file() {
+        bail!(
+            Model,
+            "{} names {entry}, which holds both a model and {INDEX_NAME}; keep only the model",
+            index.display()
         );
     }
     Ok(target)
@@ -144,8 +189,17 @@ pub fn target(dir: &Path, entry: &str) -> Result<PathBuf> {
     let parts = parts(entry)?;
     let mut target = dir.to_path_buf();
     target.extend(&parts);
-    let existing = target.ancestors().find(|p| p.exists());
-    if let (Some(Ok(real)), Ok(top)) = (existing.map(Path::canonicalize), dir.canonicalize())
+    // The nearest part that is there, a symbolic link that leads nowhere too.
+    let existing = target.ancestors().find(|p| p.symlink_metadata().is_ok());
+    let real = existing.map(Path::canonicalize);
+    if matches!(real, Some(Err(_))) {
+        bail!(
+            Model,
+            "'{entry}' leads through a symbolic link that cannot be followed; the project \
+             must lie below the index"
+        );
+    }
+    if let (Some(Ok(real)), Ok(top)) = (real, dir.canonicalize())
         && !real.starts_with(&top)
     {
         bail!(
@@ -235,32 +289,26 @@ pub fn projects_below(start: &Path) -> Vec<String> {
     found.into_iter().take(BELOW_MAX).map(|(_, p)| p).collect()
 }
 
-/// The sentences the no-model error adds about the projects found below.
-fn below_hint(projects: &[String]) -> String {
-    let quote = |p: &str| {
-        if p.contains(char::is_whitespace) {
-            format!("\"{p}\"")
-        } else {
-            p.to_string()
-        }
+/// The sentences the no-model error adds about the projects found below `start`.
+fn below_hint(start: &Path, projects: &[String]) -> String {
+    let Some(first) = projects.first() else {
+        return String::new();
     };
-    match projects {
-        [] => String::new(),
-        [one] => {
-            let p = quote(one);
-            format!(
-                ". A project lies below, in {one}: open it with `tyr -C {p} check`, or \
-                 write {INDEX_NAME} to open it from here with `tyr init --index {p}`"
-            )
-        }
-        many => {
-            let p = quote(&many[0]);
-            format!(
-                ". Projects lie below, in {}: open one with `tyr -C {p} check`, or write \
-                 {INDEX_NAME} to open one from here with `tyr init --index {p}`",
-                many.join(", ")
-            )
-        }
+    let list: Vec<String> = projects.iter().map(|p| quoted(p)).collect();
+    let c = typed(&start.join(first));
+    let p = quoted(first);
+    if projects.len() == 1 {
+        format!(
+            ". A project lies below, in {}: open it with `tyr -C {c} check`, or write \
+             {INDEX_NAME} to open it from here with `tyr init --index {p}`",
+            list[0]
+        )
+    } else {
+        format!(
+            ". Projects lie below, in {}: open one with `tyr -C {c} check`, or write \
+             {INDEX_NAME} to open one from here with `tyr init --index {p}`",
+            list.join(", ")
+        )
     }
 }
 
@@ -317,8 +365,9 @@ mod tests {
 
     /// <tyr-item id="a43f9f56-3159-4500-bd9d-a87da691aa08" type="unittest">
     /// An index entry must be a relative path below the index, with `/` or `\`: `..`, an
-    /// absolute path, a drive, a symbolic link out, a directory without a model (so no
-    /// chain of indexes), none or two entries and an unknown key are refused.
+    /// absolute path, a drive, a symbolic link out or leading nowhere, a directory without
+    /// a model (so no chain of indexes) or with an index too, none or two entries and an
+    /// unknown key are refused.
     /// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -357,9 +406,11 @@ mod tests {
             assert!(e.message.contains(text), "{entries:?}: {e}");
         };
         fails(&["../outside"], "not a path below the index");
+        // The command names the directory as typed where the program runs.
+        let sw = typed(&top.join("sw"));
         fails(
             &["sw"],
-            "holds no tyr-model.yaml (`tyr -C sw init` starts one)",
+            &format!("holds no tyr-model.yaml (`tyr -C {sw} init` starts one)"),
         );
         fails(&["missing"], "holds no tyr-model.yaml");
         fails(&[], "names no project");
@@ -378,14 +429,22 @@ mod tests {
             fails(&["link"], "through a symbolic link");
             let e = target(&top, "link/new/sub").unwrap_err();
             assert!(e.message.contains("through a symbolic link"), "{e}");
+            // A link that leads nowhere yet.
+            std::os::unix::fs::symlink(d.path().join("not-yet"), top.join("dangling")).unwrap();
+            let e = target(&top, "dangling/sub").unwrap_err();
+            assert!(e.message.contains("cannot be followed"), "{e}");
         }
+        // The target holds an index beside its model.
+        index(&top.join("sw/reqs"), &["x"]);
+        fails(&["sw/reqs"], "holds both a model and tyr-index.yaml");
     }
 
     /// <tyr-item id="daf3ccc1-6b45-462c-a27e-637aa1d2d92f" type="unittest">
     /// Without a model, the error names up to three projects at most three directories
     /// below, the shallowest first, skipping what `.gitignore` excludes, hidden
     /// directories, `target`, `node_modules` and a project's own sub-directories, with the
-    /// `tyr -C` and `tyr init --index` commands for the first.
+    /// `tyr -C` and `tyr init --index` commands for the first (paths as typed where the
+    /// program runs); a caller that drops the error does not look.
     /// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -408,22 +467,32 @@ mod tests {
         write(&top.join(".gitignore"), "/ignored/\n");
         assert_eq!(projects_below(top), ["sw/reqs"]);
         let e = locate(top).unwrap_err();
+        assert_eq!(e.kind, crate::ErrorKind::Model);
+        let c = typed(&top.join("sw/reqs"));
         assert!(
-            e.message.contains(
+            e.message.contains(&format!(
                 "(`init` creates one). A project lies below, in sw/reqs: open it with \
-                 `tyr -C sw/reqs check`, or write tyr-index.yaml to open it from here with \
+                 `tyr -C {c} check`, or write tyr-index.yaml to open it from here with \
                  `tyr init --index sw/reqs`"
-            ),
+            )),
             "{e}"
         );
+        // A caller that drops the error does not look below.
+        let e = locate_plain(top).unwrap_err();
+        assert!(e.message.ends_with("(`init` creates one)"), "{e}");
         for p in ["a/b/c", "m", "n/o", "q"] {
             write(&top.join(p).join(".tyr-model.yaml"), MODEL);
         }
         assert_eq!(projects_below(top), ["m", "q", "n/o"]);
         let e = locate(top).unwrap_err();
-        assert!(
-            e.message
-                .contains("Projects lie below, in m, q, n/o: open one with `tyr -C m check`")
+        let c = typed(&top.join("m"));
+        assert!(e.message.contains(&format!(
+            "Projects lie below, in m, q, n/o: open one with `tyr -C {c} check`"
+        )));
+        write(&top.join("a b/tyr-model.yaml"), MODEL);
+        assert_eq!(
+            below_hint(top, &["a b".into()])[..33],
+            *". A project lies below, in \"a b\":"
         );
     }
 

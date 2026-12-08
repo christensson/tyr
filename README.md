@@ -376,9 +376,10 @@ project when several match.
 ## The model: `tyr-model.yaml`
 
 tyr walks up from the current directory to the first `tyr-model.yaml` (or
-`.tyr-model.yaml`). That directory is the project root: everything below it is scanned,
-except hidden files, paths in `.gitignore` and `.tyrignore` files, and subdirectories that
-contain their own model (a separate project).
+`.tyr-model.yaml`, or a `tyr-index.yaml` naming one below, see below). The model's
+directory is the project root: everything below it is scanned, except hidden files, paths
+in `.gitignore` and `.tyrignore` files, and subdirectories that contain their own model (a
+separate project).
 
 When the project lies in a sub-directory of the repository, a `tyr-index.yaml` at the
 repository's top names it, so that tyr, `tyr tui`, `tyr webui` and `tyr mcp` started there,
@@ -709,7 +710,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr init [--id ID] [--force] [--index PATH]` | Create a starter tyr-model.yaml here. Commented, with `vcs: git` when the directory is in a git repository; the project id is `--id` or made from the directory's name. `--force` overwrites an existing model file. `--index PATH` writes a [tyr-index.yaml](#the-model-tyr-modelyaml) here instead, which opens the project in PATH, a directory below, with a starter model there when it has none (`--force` then overwrites the index); init beside an index is refused. |
+| `tyr init [--id ID] [--force] [--index PATH]` | Create a starter tyr-model.yaml here. Commented, with `vcs: git` when the directory is in a git repository; the project id is `--id` or made from the directory's name. `--force` overwrites an existing model file. `--index PATH` writes a [tyr-index.yaml](#the-model-tyr-modelyaml) here instead, which opens the project in PATH, a directory below, with a starter model there when it has none (`--force` then overwrites the index); init beside an index, and `--index` inside a project, are refused. |
 | `tyr config [--init]` | Show your tyr-config.yml and the settings in use: where it is, the editor tyr uses, and whether the TUI starts with the mouse on. `--init` writes a commented one. |
 | `tyr completions SHELL` | Print a shell script for tab completion. See [Tab completion](#tab-completion). |
 

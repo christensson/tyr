@@ -31,7 +31,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 
 ## Map
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation),
-  `model/` (yaml, schema, validation, starter; `index`: tyr-index.yaml, ADR 0029), `formats/` (Markdown, comment lexer),
+  `model/` (yaml, schema, validation, starter; `index`: tyr-index.yaml, ADR 0029),
+  `formats/` (Markdown, comment lexer),
   `scan.rs` `parse.rs` (files → items; `scan::Document`, the built-in `tyr-doc` items,
   ADR 0024), `derive.rs` (derived fields: `{CEL}` holes, computed once per scan into
   `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs`

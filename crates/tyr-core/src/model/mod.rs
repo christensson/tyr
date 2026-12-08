@@ -875,7 +875,21 @@ impl Model {
     /// Load the project tyr opens from `start` ([`Model::find`]), remembering the index
     /// that named it.
     pub fn discover(start: &Path) -> Result<Model> {
-        let found = index::locate(start)?;
+        Model::load_found(index::locate(start)?)
+    }
+
+    /// [`Model::find`] for a caller that drops the error: without looking below for
+    /// projects to name ([`index::locate_plain`]).
+    pub fn find_plain(start: &Path) -> Result<PathBuf> {
+        Ok(index::locate_plain(start)?.model_file)
+    }
+
+    /// [`Model::discover`] for a caller that drops the error ([`Model::find_plain`]).
+    pub fn discover_plain(start: &Path) -> Result<Model> {
+        Model::load_found(index::locate_plain(start)?)
+    }
+
+    fn load_found(found: index::Found) -> Result<Model> {
         let mut model = Model::load(&found.model_file)?;
         model.index = found.via_index;
         Ok(model)

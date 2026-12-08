@@ -220,7 +220,7 @@ pub fn served(dir: &Path, locations: Locations, name: &str) -> Result<Served> {
 fn target_file(cwd: &Path, locations: &Locations, local: bool) -> Result<PathBuf> {
     if local {
         // Beside the model of the project here, else in the directory itself.
-        let dir = match Model::find(cwd) {
+        let dir = match Model::find_plain(cwd) {
             Ok(m) => m.parent().map(Path::to_path_buf).unwrap_or_default(),
             Err(_) => cwd.to_path_buf(),
         };

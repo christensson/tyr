@@ -85,7 +85,7 @@ fn ws() -> Option<Workspace> {
 }
 
 fn model() -> Option<Model> {
-    Model::discover(&start_dir(&typed_words())).ok()
+    Model::discover_plain(&start_dir(&typed_words())).ok()
 }
 
 fn cand(value: impl Into<String>, help: impl Into<String>) -> CompletionCandidate {

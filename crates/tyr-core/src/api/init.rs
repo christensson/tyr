@@ -117,6 +117,16 @@ fn with_index(dir: &Path, entry: &str, args: &InitArgs) -> Result<InitResult> {
             m.file_name().unwrap_or_default().to_string_lossy()
         );
     }
+    // An index inside a project would hide that project from the directories under it.
+    if let Ok(m) = Model::find_file(dir) {
+        bail!(
+            Conflict,
+            "{} is inside the project at {}: an index here would open another project from \
+             its directories; write the index at the top of the repository, above the project",
+            dir.display(),
+            m.parent().unwrap_or(dir).display()
+        );
+    }
     let bad = |e: crate::Error| crate::err!(InvalidInput, "{}", e.message);
     let parts = index::parts(entry).map_err(bad)?;
     let target = index::target(dir, entry).map_err(bad)?;

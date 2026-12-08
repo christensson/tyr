@@ -74,7 +74,8 @@ impl TyrServer {
                 // The project's root, which the paths are relative to: below the server's
                 // directory when a tyr-index.yaml or -C led there, above it from a
                 // sub-directory.
-                let root = Model::discover(&self.dir).map_or_else(|_| self.dir.clone(), |m| m.root);
+                let root =
+                    Model::discover_plain(&self.dir).map_or_else(|_| self.dir.clone(), |m| m.root);
                 let root = std::fs::canonicalize(&root).unwrap_or(root);
                 let root = root.display().to_string();
                 let root = root.strip_prefix(r"\\?\").unwrap_or(&root);
@@ -85,7 +86,7 @@ impl TyrServer {
             };
         if self.access == Access::ReadOnly {
             format!("{base} This server is read-only: only the read tools are offered.")
-        } else if Model::discover(&self.dir).is_err() {
+        } else if Model::discover_plain(&self.dir).is_err() {
             format!("{base} {NO_PROJECT}")
         } else if self.has_externals() {
             let write = if self.write_externals {
@@ -101,13 +102,13 @@ impl TyrServer {
 
     /// Whether the opened project links into others, so that tools take `project`.
     fn has_externals(&self) -> bool {
-        Model::discover(&self.dir).is_ok_and(|m| !m.externals.is_empty())
+        Model::discover_plain(&self.dir).is_ok_and(|m| !m.externals.is_empty())
     }
 
     /// Whether tools offer `project`: when the project has externals, and where there is no
     /// project yet, since the model being written may name some.
     fn takes_project(&self) -> bool {
-        Model::discover(&self.dir).map_or(true, |m| !m.externals.is_empty())
+        Model::discover_plain(&self.dir).map_or(true, |m| !m.externals.is_empty())
     }
 
     fn tools(&self) -> Vec<Tool> {

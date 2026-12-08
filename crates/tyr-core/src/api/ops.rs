@@ -157,7 +157,7 @@ impl Operation {
         let _lock = if self.kind == Kind::Read {
             None
         } else {
-            let root = crate::model::Model::find(dir)
+            let root = crate::model::Model::find_plain(dir)
                 .ok()
                 .and_then(|m| m.parent().map(Path::to_path_buf))
                 .unwrap_or_else(|| dir.to_path_buf());

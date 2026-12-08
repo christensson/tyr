@@ -671,7 +671,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             ..
         }) if replace.is_some() || content.is_some() || from.is_some() || check => {
             let content = text_or_stdin(content, "the model")?;
-            let _lock = match Model::find(&dir) {
+            let _lock = match Model::find_plain(&dir) {
                 Ok(m) if !check => Some(tyr_core::lock::WriteLock::acquire(
                     m.parent().unwrap_or(&dir),
                 )?),

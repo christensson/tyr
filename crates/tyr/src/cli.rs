@@ -143,7 +143,8 @@ pub enum ProjectsAction {
 )]
 pub struct Cli {
     /// Run as if tyr was started in DIR. A relative path argument not found there is
-    /// looked up in the directory tyr was started in.
+    /// looked up in the directory tyr was started in, and a new file goes under the first
+    /// of the two where its folder exists in the project.
     #[arg(short = 'C', value_name = "DIR", global = true, value_hint = ValueHint::DirPath)]
     pub dir: Option<PathBuf>,
 

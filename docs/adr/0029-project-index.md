@@ -44,9 +44,12 @@ so only discovery needed to change.
 - **init.** `tyr init` beside an index is refused with the `tyr -C PATH init` hint.
   `tyr init --index PATH` (`tyr_init {index}`) writes the index, after a starter model in
   PATH when it has none (both named in the answer); an existing index needs `--force`, and
-  a directory holding a model is refused.
+  a directory holding a model is refused, as is one inside a project (the index would
+  open another project from that project's directories).
 - **The no-model error** names up to three projects found at most three directories
-  below, with `tyr -C PATH` and `tyr init --index PATH`. The walk uses the `ignore` crate
+  below, with `tyr -C PATH` (the path as typed where the program runs) and
+  `tyr init --index PATH`. Callers that drop the error (MCP's instructions, the write
+  lock) use `locate_plain`, which does not look below. The walk uses the `ignore` crate
   the scan uses, so `.gitignore` is honoured with or without git, and skips hidden
   directories, `target` and `node_modules`, and the inside of a project.
 - **One project, no version key.** A second entry is an error ("keep one, or use
