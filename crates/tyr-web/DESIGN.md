@@ -169,6 +169,21 @@ Side by side segment or `s` and kept in `tyr-diff-side`, always inline under 760
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.
+  A field of several lines (`text`, `markdown`, ADR 0027) is the exception: below its name
+  across the item pane (`dt.long`, `dd.long` span both columns), cut to `LONG_LINES` (8)
+  with a fade (`mask-image`) and Show all / Show less; below the item's text in Browse and
+  where the layout places it in Document and Search, as a block under its name in small
+  capitals (`field_blocks`), Markdown in the text's serif. Its Edit opens the text editor
+  for the field (`text_editor` with `field`), in place in Document, else in Browse
+  (`Store::field_edit`); the rich editor then offers no references.
+- **Derived values are marked, never edited.** A derived field (ADR 0026) carries Lucide
+  `sigma` after its name, its template as the tooltip on name and value; the field form
+  leaves it out and names the derived fields under the inputs. Without a value it shows
+  "—" and the item's fields it needs (`edit::needs`).
+- **An open editor outlives changes.** Document builds its body untracked: only a document
+  read again builds it again, so a change elsewhere (the project's revision in `hello`)
+  leaves an open editor and its unsaved text alone. A restored draft is never replaced by
+  the item's text: it differs from what is on disk, and the banner asks.
 - **Find marks, it does not change the page.** Ctrl+F in Browse and Document opens a bar
   over the view's top right (`find.rs`); matches are painted with the CSS Custom
   Highlight API (`::highlight(tyr-find)` in `--warn-soft`, the current one in the accent),

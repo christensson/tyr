@@ -804,6 +804,9 @@ pub struct Store {
     pub diff_side: RwSignal<Option<bool>>,
     /// The diff shown last was wide enough to show side by side.
     pub diff_wide: RwSignal<bool>,
+    /// A field of several lines edited in the main pane: the item's id and the field's name
+    /// (ADR 0027). Browse and Document show the editor where the item is.
+    pub field_edit: RwSignal<Option<(String, String)>>,
     /// The panes beside the perspective: their widths, and whether they are open.
     pub panes: crate::panes::Panes,
     /// Items' text and fields, by id, as `show` last gave them ([`Store::detail`]).
@@ -1007,6 +1010,7 @@ impl Store {
                 _ => None,
             }),
             diff_wide: RwSignal::new(false),
+            field_edit: RwSignal::new(None),
             panes: crate::panes::Panes::load(),
             details: RwSignal::new(HashMap::new()),
             asking: StoredValue::new(HashSet::new()),

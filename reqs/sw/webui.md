@@ -426,3 +426,18 @@ The web UI shall show the text of a diff (Log, Impact, Review) inline or side by
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="cfcae4ef-91bc-4c34-a123-8003d1dfecdf" type="sw-req" status="implemented">
+```
+
+### Derived and multi-line fields in the web UI
+
+The web UI shall mark a derived field in the item pane with a sigma icon and its template as the tooltip, never offer it in the field form (the form names the derived fields as never set), and show a derived field without a value as a dash saying which of the item's fields it needs. A field of several lines shall be shown below its name across the item pane, Markdown drawn as the item's text is and plain text with its line breaks, cut to 8 lines with Show all and Show less when it is taller. The field form shall give it a text box of several lines; a Markdown field shall also have an Edit that opens the text editor of the item's text (Rich text or Markdown, drafts, Compare, Keep mine, Use theirs, Ctrl+Enter) for the field in the main pane: in place in Document, else in Browse. A change to the item that leaves the field as it was shall not ask to choose. Browse shall show the fields of several lines below the item's text, and Document and Search those the layout places before or after the text as blocks under their names, each Markdown one with its own Edit. The Model perspective shall show a derived field's template.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-31</tyr-field>
+<tyr-link type="refines" target="324e8fac-eb01-4a84-8867-5f94dacf38a1"/>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

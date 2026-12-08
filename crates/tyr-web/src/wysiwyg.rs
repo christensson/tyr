@@ -865,7 +865,8 @@ pub type Builder = StoredValue<Box<dyn Fn(crate::build::Kind)>, LocalStorage>;
 
 /// The rich editor of `text`. `changed` gets the Markdown after each change; `save` runs
 /// on Ctrl+Enter; `builder` opens the reference builder (`list` or `table`) when the text
-/// has no unsaved changes.
+/// has no unsaved changes. Without `builder` (a field's value, ADR 0027) it offers no
+/// references at all: a field holds none.
 pub fn rich_editor(
     text: RwSignal<String>,
     label_text: String,
@@ -874,6 +875,7 @@ pub fn rich_editor(
     builder: Option<Builder>,
 ) -> AnyView {
     let s = store();
+    let refs = builder.is_some();
     let root = NodeRef::<leptos::html::Div>::new();
     // The Markdown the editor shows, and what follows its last block.
     let shown = StoredValue::new(String::new());
@@ -996,6 +998,7 @@ pub fn rich_editor(
         BLOCK_MENU
             .iter()
             .filter(|(_, l)| l.to_lowercase().contains(&q))
+            .filter(|(w, _)| refs || !matches!(*w, "ref" | "list" | "items-table"))
             .copied()
             .collect::<Vec<_>>()
     });
@@ -1110,7 +1113,9 @@ pub fn rich_editor(
                 return;
             }
         }
-        if ctrl && ev.key().eq_ignore_ascii_case("k") {
+        if !refs && (ev.key() == "@" || ctrl && ev.key().eq_ignore_ascii_case("k")) {
+            // Typed as it is: a field holds no references.
+        } else if ctrl && ev.key().eq_ignore_ascii_case("k") {
             ev.prevent_default();
             ev.stop_propagation();
             open(Popup::Picker { at: false });
@@ -1268,7 +1273,7 @@ pub fn rich_editor(
             emit();
             let md = shown.get_value();
             render(&md);
-        } else if let Ok(Some(pk)) = t.closest("span.pk") {
+        } else if refs && let Ok(Some(pk)) = t.closest("span.pk") {
             let key = pk.get_attribute("data-key").unwrap_or_default();
             if let Ok(Some(old)) = r.query_selector("span.pk[data-pending]") {
                 let _ = old.remove_attribute("data-pending");
@@ -1369,7 +1374,7 @@ pub fn rich_editor(
                 {tool("insertOrderedList", Icon::ListOrdered, "", "Numbered list")}
                 {tool("quote", Icon::Quote, "", "Quote")}
                 <span class="sep" aria-hidden="true"></span>
-                {tool("ref", Icon::Reference, "Reference", "Insert a reference to an item (Ctrl+K)")}
+                {refs.then(|| tool("ref", Icon::Reference, "Reference", "Insert a reference to an item (Ctrl+K)"))}
                 <span class="muted small hint">"Type / on an empty line for more"</span>
             </div>
             <div class="rich md" node_ref=root contenteditable="true" role="textbox" aria-multiline="true"

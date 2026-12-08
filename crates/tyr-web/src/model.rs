@@ -65,7 +65,10 @@ pub fn rows(m: &Value) -> (Vec<TypeRow>, Vec<LinkRow>) {
                     let mut s = f["name"].as_str().unwrap_or("?").to_string();
                     let ty = f["type"].as_str().unwrap_or("");
                     let values = list(&f["values"]);
-                    if !values.is_empty() {
+                    if let Some(d) = f["derive"].as_str() {
+                        // Computed, never written (ADR 0026).
+                        s.push_str(&format!(" = {d}"));
+                    } else if !values.is_empty() {
                         s.push_str(&format!(": {}", values.join(" | ")));
                     } else if let Some(r) = f["regex"].as_str() {
                         s.push_str(&format!(": {r}"));

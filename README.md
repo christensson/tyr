@@ -1337,6 +1337,16 @@ as it is, as a block whose Markdown you edit with **Edit source**, a block you l
 alone keeps its bytes, and a paragraph you edit keeps its line breaks. When an agent changed the item while you edited, **Compare** shows
 word by word what it changed and what you changed from the text you both started from.
 
+In the item pane a [derived field](#the-model-tyr-modelyaml) carries a Σ, its template as
+the tooltip; it is not in the field form, and without a value it says which field it needs
+(`— needs sequence`). A field of [several lines](#the-model-tyr-modelyaml) is shown below
+its name, Markdown as the text is drawn, cut to 8 lines with **Show all**; the field form
+gives it a box of several lines, and a Markdown field's **Edit** opens the editor above for
+it (in place in Document, else in Browse), with the same drafts, **Compare**, **Keep
+mine** and **Use theirs**, but no references. A change to the item that leaves the field
+as it was asks nothing. Browse shows such fields below the item's text, and Document and
+Search those the layout places before or after the text, each under its name.
+
 An assistant can point you at what it did with `tyr_point` (or `tyr point` on the command
 line): every open window shows a card with its message and the places, in order (an item,
 a document, a link to review, an item's changes, the problems in a file). **Start** and

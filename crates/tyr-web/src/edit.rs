@@ -11,7 +11,7 @@ use tyr_core::model::WebLink;
 
 use crate::api::{self, ApiError};
 use crate::icons::{Icon, icon};
-use crate::state::{Row, save, saved, store};
+use crate::state::{Persp, Route, Row, save, saved, store};
 
 /// Whether the current project can be written.
 pub fn writable() -> bool {
@@ -108,38 +108,160 @@ pub fn placeholder(ty: &str) -> String {
     }
 }
 
-/// The model's fields of an item type: name, type, allowed values, several values.
-pub fn type_fields(ty: &str) -> Vec<(String, String, Vec<String>, bool)> {
-    store().model.with_untracked(|m| {
-        // A document's fields are declared under `documents:`.
-        let def = if ty == DOC_TYPE {
-            Some(&m["documents"])
-        } else {
-            m["items"]
-                .as_array()
-                .and_then(|a| a.iter().find(|t| t["name"] == ty))
-        };
-        def.and_then(|t| t["fields"].as_array())
-            .map(|f| {
-                f.iter()
-                    .map(|f| {
-                        (
-                            f["name"].as_str().unwrap_or("").to_string(),
-                            f["type"].as_str().unwrap_or("").to_string(),
-                            f["values"]
-                                .as_array()
-                                .map(|v| {
-                                    v.iter()
-                                        .filter_map(|x| x.as_str().map(str::to_string))
-                                        .collect()
-                                })
-                                .unwrap_or_default(),
-                            f["multiple"].as_bool().unwrap_or(false),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+/// A field of an item type as the model declares it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FieldSpec {
+    pub name: String,
+    /// Its kind (`int`, `text`, …), or the name of a field type.
+    pub ty: String,
+    /// The values to choose from, for an enum.
+    pub values: Vec<String>,
+    pub multiple: bool,
+    /// The template a derived field is computed by (ADR 0026): never written.
+    pub derive: Option<String>,
+}
+
+impl FieldSpec {
+    /// Whether it holds several lines (ADR 0027).
+    pub fn long(&self) -> bool {
+        self.ty == "text" || self.ty == "markdown"
+    }
+}
+
+/// The model's fields of an item type, or of documents ([`DOC_TYPE`]).
+pub fn type_fields(ty: &str) -> Vec<FieldSpec> {
+    store().model.with_untracked(|m| type_fields_in(m, ty))
+}
+
+/// The same, read from the model as `tyr model` gives it.
+pub fn type_fields_in(m: &Value, ty: &str) -> Vec<FieldSpec> {
+    // A document's fields are declared under `documents:`.
+    let def = if ty == DOC_TYPE {
+        Some(&m["documents"])
+    } else {
+        (m["items"].as_array()).and_then(|a| a.iter().find(|t| t["name"] == ty))
+    };
+    (def.and_then(|t| t["fields"].as_array())
+        .into_iter()
+        .flatten())
+    .map(|f| FieldSpec {
+        name: f["name"].as_str().unwrap_or("").to_string(),
+        ty: f["type"].as_str().unwrap_or("").to_string(),
+        values: (f["values"].as_array().into_iter().flatten())
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect(),
+        multiple: f["multiple"].as_bool().unwrap_or(false),
+        derive: f["derive"].as_str().map(str::to_string),
+    })
+    .collect()
+}
+
+/// The fields a derived field's template reads that the item lacks (`fields` are the
+/// item's values): why it has no value. Its document's fields (`doc.NAME`) are not named.
+pub fn needs(
+    derive: &str,
+    specs: &[FieldSpec],
+    fields: &serde_json::Map<String, Value>,
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut depth = 0usize;
+    let mut word = String::new();
+    let mut after_dot = false;
+    let mut flush = |word: &mut String, after_dot: bool| {
+        if !word.is_empty()
+            && !after_dot
+            && specs.iter().any(|f| f.name == *word)
+            && !fields.contains_key(word.as_str())
+            && !out.contains(word)
+        {
+            out.push(word.clone());
+        }
+        word.clear();
+    };
+    for c in derive.chars() {
+        if depth > 0 && (c.is_alphanumeric() || c == '_') {
+            if word.is_empty() && c.is_ascii_digit() {
+                continue;
+            }
+            word.push(c);
+            continue;
+        }
+        flush(&mut word, after_dot);
+        after_dot = c == '.';
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    flush(&mut word, after_dot);
+    out
+}
+
+/// Whether a value of several lines is shown cut to its first lines, with "Show all".
+pub fn tall(text: &str) -> bool {
+    text.lines().count() > LONG_LINES || text.len() > LONG_LINES * 80
+}
+
+/// How many lines of a long value the item pane shows before "Show all".
+pub const LONG_LINES: usize = 8;
+
+/// A value of several lines: Markdown drawn as the item's text is, plain text with its
+/// line breaks; cut to its first lines with "Show all" when it is tall.
+pub fn long_view(kind: &str, v: &Value) -> AnyView {
+    let t = value_text(v);
+    let tall = tall(&t);
+    let open = RwSignal::new(false);
+    let cut = move || tall && !open.get();
+    let body = if kind == "markdown" {
+        let html = crate::shell::markdown(&t, false);
+        view! { <div class="md long-value" class:clamped=cut inner_html=html></div> }.into_any()
+    } else {
+        view! { <div class="long-value plain" class:clamped=cut>{t.clone()}</div> }.into_any()
+    };
+    view! {
+        {body}
+        {tall.then(|| view! {
+            <button class="sm ghost show-all" aria-expanded=move || open.get().to_string()
+                on:click=move |ev| { ev.stop_propagation(); open.update(|o| *o = !*o); }>
+                {move || if open.get() { "Show less" } else { "Show all" }}
+            </button>
+        })}
+    }
+    .into_any()
+}
+
+/// Open the editor of a Markdown field in the main pane: where the item is in Browse and
+/// Document, else in Browse.
+pub fn open_field_editor(id: &str, field: &str) {
+    let s = store();
+    s.field_edit.set(Some((id.to_string(), field.to_string())));
+    let r = s.route.get_untracked();
+    if !matches!(r.persp, Persp::Browse | Persp::Document) {
+        // Named as addresses name items: by key, else short id.
+        let name = (s.index.with_untracked(|x| x.find(id).map(|r| r.name())))
+            .unwrap_or_else(|| id.to_string());
+        s.go(Route {
+            persp: Persp::Browse,
+            item: Some(name),
+            file: None,
+            q: None,
+            ..r
+        });
+    }
+}
+
+/// The button that opens [`open_field_editor`], for a writable project.
+pub fn edit_field_button(id: &str, field: &str) -> Option<AnyView> {
+    (writable() && !id.is_empty()).then(|| {
+        let (id, f) = (id.to_string(), field.to_string());
+        view! {
+            <button class="sm ghost edit-field" title=format!("Edit {f} with the text editor (tyr set ITEM {f}=…)")
+                on:click=move |ev| { ev.stop_propagation(); open_field_editor(&id, &f); }>
+                {icon(Icon::Pencil)}"Edit"
+            </button>
+        }
+        .into_any()
     })
 }
 
@@ -257,28 +379,45 @@ pub fn fields_editor(v: &Value) -> AnyView {
     let current = v["fields"].as_object().cloned().unwrap_or_default();
     let editing = RwSignal::new(false);
     let busy = RwSignal::new(false);
-    let shown: Vec<(String, Value)> = current
+    let model = type_fields(&ty);
+    let spec = |k: &str| model.iter().find(|f| f.name == k).cloned();
+    // The values, then the derived fields without one, which say what they need.
+    let mut shown: Vec<(String, Option<Value>, Option<FieldSpec>)> = current
         .iter()
         .filter(|(k, _)| k.as_str() != "key")
-        .map(|(k, v)| (k.clone(), v.clone()))
+        .map(|(k, v)| (k.clone(), Some(v.clone()), spec(k)))
         .collect();
-    let model = type_fields(&ty);
-    let values: Vec<(String, String, Vec<String>, RwSignal<String>)> = model
+    for f in model
         .iter()
-        .map(|(n, t, vals, _)| {
-            let cur = current.get(n).map(value_text).unwrap_or_default();
-            (n.clone(), t.clone(), vals.clone(), RwSignal::new(cur))
+        .filter(|f| f.derive.is_some() && f.name != "key")
+    {
+        if !current.contains_key(&f.name) {
+            shown.push((f.name.clone(), None, Some(f.clone())));
+        }
+    }
+    let derived: Vec<FieldSpec> = model
+        .iter()
+        .filter(|f| f.derive.is_some())
+        .cloned()
+        .collect();
+    let values: Vec<(FieldSpec, RwSignal<String>)> = model
+        .iter()
+        .filter(|f| f.derive.is_none())
+        .map(|f| {
+            let cur = current.get(&f.name).map(value_text).unwrap_or_default();
+            (f.clone(), RwSignal::new(cur))
         })
         .collect();
     let title_sig = RwSignal::new(title.clone());
     let values2 = values.clone();
+    let current2 = current.clone();
     let save_fields = move || {
         let mut pairs = Vec::new();
-        for (n, _, _, sig) in &values2 {
+        for (f, sig) in &values2 {
             let new = sig.get_untracked();
-            let old = current.get(n).map(value_text).unwrap_or_default();
+            let old = current2.get(&f.name).map(value_text).unwrap_or_default();
             if new != old {
-                pairs.push(format!("{n}={new}"));
+                pairs.push(format!("{}={new}", f.name));
             }
         }
         let new_title = title_sig.get_untracked();
@@ -306,6 +445,11 @@ pub fn fields_editor(v: &Value) -> AnyView {
         });
     };
     let save_fields = StoredValue::new(save_fields);
+    let id = if is_doc {
+        String::new()
+    } else {
+        v["id"].as_str().unwrap_or("").to_string()
+    };
     view! {
         <section>
             <h3>"Fields"
@@ -317,21 +461,34 @@ pub fn fields_editor(v: &Value) -> AnyView {
                 view! {
                     <form class="edit-form" on:submit=move |ev| { ev.prevent_default(); save_fields.with_value(|f| f()); }>
                         {(!is_doc).then(|| view! { <label>"title"<input type="text" prop:value=move || title_sig.get() on:input=move |ev| title_sig.set(event_target_value(&ev))/></label> })}
-                        {values.iter().filter(|(n, ..)| n != "key").map(|(n, t, vals, sig)| {
+                        {values.iter().filter(|(f, _)| f.name != "key").map(|(f, sig)| {
                             let sig = *sig;
-                            let widget = if !vals.is_empty() {
-                                let vals = vals.clone();
+                            let widget = if !f.values.is_empty() {
+                                let vals = f.values.clone();
                                 view! {
                                     <select prop:value=move || sig.get() on:change=move |ev| sig.set(event_target_value(&ev))>
                                         <option value="">"—"</option>
                                         {vals.into_iter().map(|v| { let v2 = v.clone(); view! { <option value=v selected=move || sig.get() == v2>{v.clone()}</option> } }).collect_view()}
                                     </select>
                                 }.into_any()
+                            } else if f.long() {
+                                // As tall as its text, within reason; Markdown is also
+                                // edited with the text editor ("Edit" beside the value).
+                                let rows = move || sig.with(|t| t.lines().count() + 1).clamp(3, 12).to_string();
+                                view! { <textarea class="long" rows=rows spellcheck="true"
+                                    placeholder=if f.ty == "markdown" { "Markdown, over several lines" } else { "Text, over several lines" }
+                                    prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))></textarea> }.into_any()
                             } else {
-                                view! { <input type="text" placeholder=placeholder(t) prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))/> }.into_any()
+                                view! { <input type="text" placeholder=placeholder(&f.ty) prop:value=move || sig.get() on:input=move |ev| sig.set(event_target_value(&ev))/> }.into_any()
                             };
-                            view! { <label>{n.clone()}{widget}</label> }
+                            view! { <label>{f.name.clone()}{widget}</label> }
                         }).collect_view()}
+                        {(!derived.is_empty()).then(|| view! {
+                            <p class="muted small derived-note">
+                                {icon(Icon::Sigma)}"Derived, never set: "
+                                {derived.iter().map(|f| view! { <span class="derived-name" title=format!("Derived: {}", f.derive.clone().unwrap_or_default())>{f.name.clone()}</span> }).collect_view()}
+                            </p>
+                        })}
                         <div class="form-actions">
                             <button type="submit" class="primary" disabled=move || busy.get()>"Save"</button>
                             <button type="button" on:click=move |_| editing.set(false)>"Cancel"</button>
@@ -341,11 +498,56 @@ pub fn fields_editor(v: &Value) -> AnyView {
             } else if shown.is_empty() {
                 view! { <p class="muted">"No fields."</p> }.into_any()
             } else {
-                view! { <dl class="fields">{shown.iter().map(|(k, v)| view! { <dt>{k.clone()}</dt><dd>{field_view(v)}</dd> }).collect_view()}</dl> }.into_any()
+                view! { <dl class="fields">{shown.iter().map(|(k, v, f)| field_row(k, v.as_ref(), f.as_ref(), &model, &current, &id)).collect_view()}</dl> }.into_any()
             }}
         </section>
     }
     .into_any()
+}
+
+/// A field in the item pane: a derived one marked with its template, one of several lines
+/// below its name across the pane.
+fn field_row(
+    name: &str,
+    v: Option<&Value>,
+    spec: Option<&FieldSpec>,
+    model: &[FieldSpec],
+    fields: &serde_json::Map<String, Value>,
+    id: &str,
+) -> AnyView {
+    if let Some(src) = spec.and_then(|f| f.derive.clone()) {
+        let tip = format!("Derived: {src}");
+        let value = match v {
+            Some(v) => field_view(v),
+            None => {
+                let n = needs(&src, model, fields);
+                let why = if n.is_empty() {
+                    "no value".to_string()
+                } else {
+                    format!("needs {}", n.join(", "))
+                };
+                view! { <span class="muted">"— "<span class="small">{why}</span></span> }.into_any()
+            }
+        };
+        return view! {
+            <dt class="derived" title=tip.clone()>{name.to_string()}<span class="derived-mark" aria-label="derived">{icon(Icon::Sigma)}</span></dt>
+            <dd class="derived" title=tip>{value}</dd>
+        }
+        .into_any();
+    }
+    match (spec.filter(|f| f.long()), v) {
+        (Some(f), Some(v)) => {
+            let edit = (f.ty == "markdown")
+                .then(|| edit_field_button(id, name))
+                .flatten();
+            view! {
+                <dt class="long">{name.to_string()}{edit}</dt>
+                <dd class="long">{long_view(&f.ty, v)}</dd>
+            }
+            .into_any()
+        }
+        _ => view! { <dt>{name.to_string()}</dt><dd>{v.map(field_view)}</dd> }.into_any(),
+    }
 }
 
 /// Remove a link (tyr unlink), from the item that writes it.
@@ -697,7 +899,11 @@ pub fn drop_draft(project: &str, id: &str) {
 
 /// [`text_editor`] once the item's text is read (at once when it has been): built once,
 /// with "Loading…" until then.
-pub fn text_editor_read(row: &Row, close: impl Fn() + Copy + Send + Sync + 'static) -> AnyView {
+pub fn text_editor_read(
+    row: &Row,
+    field: Option<String>,
+    close: impl Fn() + Copy + Send + Sync + 'static,
+) -> AnyView {
     let s = store();
     let row = row.clone();
     let id = row.id.clone();
@@ -712,43 +918,68 @@ pub fn text_editor_read(row: &Row, close: impl Fn() + Copy + Send + Sync + 'stat
     (move || match ready.get() {
         true => start
             .get_untracked()
-            .map(|d| text_editor(&row, d, close))
+            .map(|d| text_editor(&row, field.clone(), d, close))
             .unwrap_or_else(|| ().into_any()),
         false => view! { <p class="muted">"Loading…"</p> }.into_any(),
     })
     .into_any()
 }
 
+/// What the editor edits in an item's detail: its text, or a field's value.
+fn edited(d: &crate::state::Detail, field: Option<&str>) -> String {
+    match field {
+        Some(f) => d.fields.get(f).map(value_text).unwrap_or_default(),
+        None => d.data.clone(),
+    }
+}
+
 /// The plain-mode text editor of an item: its text as written (the data view: without
-/// comment markers), saved with `tyr set --text` and the hash it started from. When the
-/// item changes meanwhile, a banner offers to compare, keep mine or use theirs.
+/// comment markers), saved with `tyr set --text` and the hash it started from; or, with
+/// `field`, a Markdown field's value, saved with `tyr set NAME=…` (ADR 0027). When the
+/// item changes meanwhile, a banner offers to compare, keep mine or use theirs; a change
+/// that leaves the field as it was is taken in silently.
 pub fn text_editor(
     row: &Row,
+    field: Option<String>,
     start: crate::state::Detail,
     close: impl Fn() + Copy + 'static,
 ) -> AnyView {
     let s = store();
     let project = s.project();
-    let id = row.id.clone();
+    let item_id = row.id.clone();
+    // A field's draft is kept apart from the text's.
+    let id = match &field {
+        Some(f) => format!("{item_id}:{f}"),
+        None => item_id.clone(),
+    };
     let name = row.name();
+    let fd = StoredValue::new(field.clone());
+    let pick = move |d: &crate::state::Detail| fd.with_value(|f| edited(d, f.as_deref()));
+    let start_text = pick(&start);
+    let label = match &field {
+        Some(f) => format!("{f} of {name}"),
+        None => format!("Text of {name}"),
+    };
     let (base, text, restored) = match load_draft(&project, &id) {
-        Some((b, t)) if t != start.data => (b, t, true),
-        _ => (start.hash.clone(), start.data.clone(), false),
+        Some((b, t)) if t != start_text => (b, t, true),
+        _ => (start.hash.clone(), start_text.clone(), false),
     };
     // The rich editor unless the user chose Markdown; text with CR is edited as written.
     let rich =
         RwSignal::new(saved("tyr-editor").as_deref() != Some("plain") && !text.contains('\r'));
     let referring = RwSignal::new(None::<crate::build::Kind>);
     // Where the draft started, for the three-way compare (unknown for a restored draft).
-    let started = RwSignal::new((!restored).then(|| start.data.clone()));
+    let started = RwSignal::new((!restored).then(|| start_text.clone()));
     let file = row.file.clone();
-    let orig = RwSignal::new(text.clone());
+    // The text as it was on disk: a restored draft differs from it, and is not replaced
+    // when the item changes (the banner asks instead).
+    let orig = RwSignal::new(start_text.clone());
     let base = RwSignal::new(base);
     let text = RwSignal::new(text);
     let compare = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let saved_err = RwSignal::new(None::<String>);
-    let (i0, i1) = (id.clone(), id.clone());
+    let (i0, i1) = (item_id.clone(), item_id.clone());
     // Whether the item is still there, by its hash in the index.
     let now = Memo::new(move |_| {
         let i = i0.clone();
@@ -763,12 +994,17 @@ pub fn text_editor(
     Effect::new(move |_| {
         if let Some(r) = theirs.get()
             && r.hash != base.get_untracked()
-            && text.get_untracked() == orig.get_untracked()
         {
-            text.set(r.data.clone());
-            orig.set(r.data.clone());
-            started.set(Some(r.data.clone()));
-            base.set(r.hash.clone());
+            let now = pick(&r);
+            if text.get_untracked() == orig.get_untracked() {
+                text.set(now.clone());
+                orig.set(now.clone());
+                started.set(Some(now));
+                base.set(r.hash.clone());
+            } else if fd.with_value(Option::is_some) && orig.get_untracked() == now {
+                // The item changed elsewhere, the field did not: nothing to choose.
+                base.set(r.hash.clone());
+            }
         }
     });
     // A draft follows its base (Keep mine, Use theirs), so a reload offers the same choice.
@@ -784,7 +1020,7 @@ pub fn text_editor(
         (_, Some(r)) if r.hash != base.get() => Some(Some(r)),
         _ => None,
     };
-    let (p2, i2) = (project.clone(), id.clone());
+    let (p2, i2, item2) = (project.clone(), id.clone(), item_id.clone());
     let do_save = move |expected: String| {
         let (p, i) = (p2.clone(), i2.clone());
         let f2 = file.clone();
@@ -793,38 +1029,48 @@ pub fn text_editor(
         // may be gone when the answer comes.
         let bare =
             |t: &str| t.matches("<tyr-ref").count() as i64 - t.matches("</tyr-ref>").count() as i64;
-        let fix_refs = bare(&text.get_untracked()) > bare(&orig.get_untracked());
+        let fix_refs = fd.with_value(Option::is_none)
+            && bare(&text.get_untracked()) > bare(&orig.get_untracked());
         busy.set(true);
-        write(
-            "set",
-            json!({"item": i, "text": text.get_untracked(), "expected": expected}),
-            "Saved",
-            move |r| {
-                busy.set(false);
-                match r {
-                    Ok(_) => {
-                        drop_draft(&p, &i);
-                        if fix_refs {
-                            write(
-                                "assign_ids",
-                                json!({"paths": [f2.clone()]}),
-                                "References written",
-                                |_| {},
-                            );
-                        }
-                        close();
+        let args = match fd.get_value() {
+            Some(f) => {
+                json!({"item": item2.clone(), "fields": [format!("{f}={}", text.get_untracked())], "expected": expected})
+            }
+            None => {
+                json!({"item": item2.clone(), "text": text.get_untracked(), "expected": expected})
+            }
+        };
+        write("set", args, "Saved", move |r| {
+            busy.set(false);
+            match r {
+                Ok(_) => {
+                    drop_draft(&p, &i);
+                    if fix_refs {
+                        write(
+                            "assign_ids",
+                            json!({"paths": [f2.clone()]}),
+                            "References written",
+                            |_| {},
+                        );
                     }
-                    Err(e) if e.kind == "conflict" => saved_err.set(Some(e.message)),
-                    Err(e) => saved_err.set(Some(e.message)),
+                    close();
                 }
-            },
-        );
+                Err(e) if e.kind == "conflict" => saved_err.set(Some(e.message)),
+                Err(e) => saved_err.set(Some(e.message)),
+            }
+        });
     };
     let do_save = StoredValue::new_local(do_save);
     let pid = StoredValue::new((project.clone(), id.clone()));
     let n3 = StoredValue::new(name.clone());
     let n4 = StoredValue::new(name.clone());
     let n2 = name.clone();
+    let lb = StoredValue::new(label);
+    let save_tip = if field.is_some() {
+        "Save (Ctrl+Enter): tyr set NAME=…, refused if the item changed meanwhile"
+    } else {
+        "Save (Ctrl+Enter): tyr set --text, refused if the item changed meanwhile"
+    };
     view! {
         <div class="text-editor">
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
@@ -844,7 +1090,7 @@ pub fn text_editor(
                             <div class="form-actions">
                                 <button on:click=move |_| compare.update(|c| *c = !*c)>{move || if compare.get() { "Hide compare" } else { "Compare" }}</button>
                                 <button on:click=move |_| base.set(r2.hash.clone()) title="Save yours over theirs">"Keep mine"</button>
-                                <button on:click=move |_| { text.set(r3.data.clone()); base.set(r3.hash.clone()); } title="Drop yours and take theirs">"Use theirs"</button>
+                                <button on:click=move |_| { text.set(pick(&r3)); base.set(r3.hash.clone()); } title="Drop yours and take theirs">"Use theirs"</button>
                             </div>
                         </div>
                     }.into_any()
@@ -854,12 +1100,12 @@ pub fn text_editor(
                 // Each side compared with where both started; without it, yours with theirs.
                 let (left, right) = match started.get() {
                     Some(from) => (
-                        ("They changed", crate::wdiff::html(&crate::wdiff::diff(&from, &r.data))),
+                        ("They changed", crate::wdiff::html(&crate::wdiff::diff(&from, &pick(&r)))),
                         ("You changed", crate::wdiff::html(&crate::wdiff::diff(&from, &text.get()))),
                     ),
                     None => (
-                        ("Theirs (now on disk)", crate::md::escape(&r.data)),
-                        ("Yours, compared with theirs", crate::wdiff::html(&crate::wdiff::diff(&r.data, &text.get()))),
+                        ("Theirs (now on disk)", crate::md::escape(&pick(&r))),
+                        ("Yours, compared with theirs", crate::wdiff::html(&crate::wdiff::diff(&pick(&r), &text.get()))),
                     ),
                 };
                 view! {
@@ -886,17 +1132,18 @@ pub fn text_editor(
                 let pid = pid;
                 crate::wysiwyg::rich_editor(
                     text,
-                    format!("Text of {}", n3.get_value()),
+                    lb.get_value(),
                     move |md| {
                         pid.with_value(|(p, i)| store_draft(p, i, &base.get_untracked(), &md));
                         text.set(md);
                     },
                     move || if conflict().is_none() && !busy.get_untracked() { do_save.with_value(|f| f(base.get_untracked())); },
-                    Some(StoredValue::new_local(Box::new(move |k| referring.set(Some(k))) as Box<dyn Fn(crate::build::Kind)>)),
+                    // References are written into an item's text, not into a field.
+                    fd.with_value(Option::is_none).then(|| StoredValue::new_local(Box::new(move |k| referring.set(Some(k))) as Box<dyn Fn(crate::build::Kind)>)),
                 )
             } else {
                 view! {
-                    <textarea class="plain" spellcheck="true" aria-label=format!("Text of {}", n3.get_value())
+                    <textarea class="plain" spellcheck="true" aria-label=lb.get_value()
                         prop:value=move || text.get()
                         on:input=move |ev| {
                             let t = event_target_value(&ev);
@@ -918,7 +1165,7 @@ pub fn text_editor(
             <div class="form-actions">
                 <button class="primary" disabled=move || busy.get() || conflict().is_some()
                     on:click=move |_| do_save.with_value(|f| f(base.get_untracked()))
-                    title="Save (Ctrl+Enter): tyr set --text, refused if the item changed meanwhile">"Save"</button>
+                    title=save_tip>"Save"</button>
                 <button on:click=move |_| { drop_draft(&project, &id); close(); }>"Cancel"</button>
                 <span class="muted small">"Ctrl+Enter saves. Refused if the item changed meanwhile."</span>
             </div>
@@ -981,6 +1228,49 @@ mod tests {
             told("create", &keyed, "Created"),
             ("Created SW-3 at a.md:4".to_string(), false)
         );
+    }
+
+    /// <tyr-item id="04277171-dfca-4061-aed5-7bb1f533aaeb" type="unittest">
+    /// The item pane knows a derived field by its template and a field of several lines by
+    /// its kind; a derived field without a value names the item's fields it needs (not its
+    /// document's), and a value taller than 8 lines is cut, with Show all.
+    /// <tyr-link type="verifies" target="cfcae4ef-91bc-4c34-a123-8003d1dfecdf"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn derived_and_long_fields_in_the_item_pane() {
+        let m = json!({"items": [{"name": "req", "fields": [
+            {"name": "sequence", "type": "int"},
+            {"name": "weight", "type": "float"},
+            {"name": "ref", "derive": "BRK-{doc.domain}-{pad(sequence, 3)}-{weight * 2}"},
+            {"name": "rationale", "type": "markdown"},
+            {"name": "notes", "type": "text"}
+        ]}], "documents": {"fields": [{"name": "domain", "type": "string"}]}});
+        let f = type_fields_in(&m, "req");
+        assert_eq!(f.len(), 5);
+        assert_eq!(
+            f[2].derive.as_deref(),
+            Some("BRK-{doc.domain}-{pad(sequence, 3)}-{weight * 2}")
+        );
+        assert!(f[3].long() && f[4].long() && !f[0].long());
+        assert_eq!(type_fields_in(&m, DOC_TYPE)[0].name, "domain");
+        let src = f[2].derive.clone().unwrap();
+        let none = serde_json::Map::new();
+        assert_eq!(needs(&src, &f, &none), ["sequence", "weight"]);
+        let mut some = serde_json::Map::new();
+        some.insert("sequence".into(), json!(7));
+        assert_eq!(needs(&src, &f, &some), ["weight"]);
+        // `BRK` and `domain` outside a hole or after `doc.` are not fields of the item.
+        assert!(needs("{doc.sequence}", &f, &none).is_empty());
+        assert!(!tall("one\ntwo"));
+        assert!(tall(&"line\n".repeat(9)));
+        assert!(tall(&"word ".repeat(200)));
+        // The Model perspective shows how a derived field is computed.
+        let (types, _) = crate::model::rows(&m);
+        assert_eq!(
+            types[0].fields[2],
+            "ref = BRK-{doc.domain}-{pad(sequence, 3)}-{weight * 2}"
+        );
+        assert_eq!(types[0].fields[3], "rationale: markdown");
     }
 
     /// <tyr-item id="97ce5a30-8e08-4477-96dd-f328c73f403a" type="unittest">

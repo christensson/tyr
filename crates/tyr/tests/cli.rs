@@ -10190,6 +10190,26 @@ fn fields_of_several_lines_are_written() {
         "{}",
         r.stdout
     );
+    // `doc` names the kind of a value of several lines, which the UIs draw as a block.
+    let j = tyr(
+        p,
+        &[
+            "doc",
+            "requirements/software/brake-sw.md",
+            "--item-text",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    let after = (j["parts"].as_array().unwrap().iter())
+        .find_map(|x| {
+            (x["item"]["item"] == "SW-BRK-2").then(|| x["item"]["placed"]["after"].clone())
+        })
+        .unwrap();
+    assert_eq!(after[1]["name"], "rationale");
+    assert_eq!(after[1]["kind"], "markdown");
+    assert!(after[0].get("kind").is_none(), "{after}");
     tyr(
         p,
         &[

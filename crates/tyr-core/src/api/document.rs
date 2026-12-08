@@ -175,9 +175,17 @@ pub fn lay_item_named(model: &Model, choice: &LayoutChoice, it: &Item) -> DocLai
         names
             .iter()
             .filter_map(|n| {
+                let kind = (model.item_type(&it.item_type))
+                    .and_then(|t| t.field(n))
+                    .and_then(|f| match f.kind {
+                        crate::model::FieldKind::Text => Some("text".to_string()),
+                        crate::model::FieldKind::Markdown => Some("markdown".to_string()),
+                        _ => None,
+                    });
                 Some(DocValue {
                     name: n.clone(),
                     value: layout_value(model, it, n)?,
+                    kind,
                 })
             })
             .collect::<Vec<_>>()
@@ -187,6 +195,7 @@ pub fn lay_item_named(model: &Model, choice: &LayoutChoice, it: &Item) -> DocLai
         left.push(DocValue {
             name: "id".into(),
             value: Value::from(it.short_id()),
+            kind: None,
         });
     }
     DocLaid {
@@ -789,6 +798,9 @@ pub struct DocLaid {
 pub struct DocValue {
     pub name: String,
     pub value: Value,
+    /// `text` or `markdown` for a value of several lines (ADR 0027): drawn as a block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 /// What `it` shows in a document: its key or short id, title and type; with `text` also its

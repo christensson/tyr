@@ -166,6 +166,21 @@ fn browse() -> AnyView {
     view! {
         {move || {
             let item = s.route.with(|r| r.item.clone());
+            let focused_id = item.as_deref().and_then(|i| s.index.with_untracked(|x| x.find(i).map(|r| r.id.clone())));
+            // A Markdown field edited with the text editor, as the text is (ADR 0027).
+            if let Some((fid, field)) = s.field_edit.get()
+                && focused_id.as_deref() == Some(fid.as_str())
+                && let Some(row) = s.index.with_untracked(|x| x.find(&fid).cloned())
+            {
+                return view! {
+                    <div class="browse">
+                        <article class="item-page">
+                            <div class="item-meta"><span class="key">{row.name()}</span><span class="type">{row.ty.clone()}</span><span class="muted">{format!("Editing {field}")}</span></div>
+                            {crate::edit::text_editor_read(&row, Some(field.clone()), move || s.field_edit.set(None))}
+                        </article>
+                    </div>
+                }.into_any();
+            }
             // The editor is built once: changes to the project reach it through its own
             // signals (the conflict banner), not by building it again.
             if let Some(eid) = editing.get()
@@ -177,7 +192,7 @@ fn browse() -> AnyView {
                     <div class="browse">
                         <article class="item-page">
                             <div class="item-meta"><span class="key">{row.name()}</span><span class="type">{row.ty.clone()}</span><span class="muted">"Editing the text as written"</span></div>
-                            {crate::edit::text_editor_read(&row, move || editing.set(None))}
+                            {crate::edit::text_editor_read(&row, None, move || editing.set(None))}
                         </article>
                     </div>
                 }.into_any();
@@ -299,7 +314,14 @@ fn browse() -> AnyView {
 fn item_body(row: &Row) -> AnyView {
     let s = store();
     let id = row.id.clone();
+    let id2 = row.id.clone();
     let detail = Memo::new(move |_| s.detail(&id));
+    let specs = crate::edit::type_fields(&row.ty);
+    let long: Vec<(String, String)> = (specs.iter())
+        .filter(|f| f.long())
+        .map(|f| (f.name.clone(), f.ty.clone()))
+        .collect();
+    let long2 = long.clone();
     view! {
         <div class="item-meta">
             <span class="key">{row.name()}</span>
@@ -309,6 +331,7 @@ fn item_body(row: &Row) -> AnyView {
             {move || detail.with(|d| d.as_ref().map(|d| {
                 (d.fields.iter())
                     .filter(|(k, v)| *k != "key" && !(*k == "status" && v.is_string()))
+                    .filter(|(k, _)| !long.iter().any(|(n, _)| n == *k))
                     .map(|(k, v)| view! { <span class="field"><span class="muted">{k.clone()}</span>{crate::edit::field_view(v)}</span> })
                     .collect_view()
             }))}
@@ -318,8 +341,41 @@ fn item_body(row: &Row) -> AnyView {
             Some(html) => view! { <div class="md" on:click=follow_refs inner_html=html></div> }.into_any(),
             None => view! { <p class="muted">"Loading…"</p> }.into_any(),
         }}
+        {move || detail.with(|d| d.as_ref().map(|d| {
+            let values: Vec<(String, Value, Option<String>)> = (long2.iter())
+                .filter_map(|(n, k)| Some((n.clone(), d.fields.get(n)?.clone(), Some(k.clone()))))
+                .collect();
+            field_blocks(&values, &id2)
+        }))}
     }
     .into_any()
+}
+
+/// Values of several lines below an item's text, each under its name: Markdown drawn as the
+/// text is, plain text with its line breaks, and an Edit for Markdown (ADR 0027).
+pub(crate) fn field_blocks(values: &[(String, Value, Option<String>)], id: &str) -> AnyView {
+    values
+        .iter()
+        .filter_map(|(n, v, k)| Some((n, v, k.as_deref()?)))
+        .map(|(n, v, kind)| {
+            let edit = (kind == "markdown")
+                .then(|| crate::edit::edit_field_button(id, n))
+                .flatten();
+            let text = crate::edit::value_text(v);
+            let body = if kind == "markdown" {
+                view! { <div class="md" inner_html=markdown(&text, false)></div> }.into_any()
+            } else {
+                view! { <div class="plain">{text}</div> }.into_any()
+            };
+            view! {
+                <section class="field-block">
+                    <h4 class="laid-name">{n.clone()}{edit}</h4>
+                    {body}
+                </section>
+            }
+        })
+        .collect_view()
+        .into_any()
 }
 
 fn overview() -> AnyView {
@@ -401,6 +457,7 @@ fn document() -> AnyView {
         place.track();
         ed.editing.set(None);
         ed.item.set(None);
+        store().field_edit.set(None);
         ed.referring.set(false);
     });
     // A document shown before and not changed since is not read again.
@@ -460,7 +517,11 @@ fn document() -> AnyView {
                 Some(Some(Err(e))) => view! { <p class="pad error-text">{e.message}</p> }.into_any(),
                 Some(Some(Ok(v))) => {
                     let t0 = api::perf::now();
-                    let body = doc_body(v, items_only, ed, version, shown_rev);
+                    // Built untracked: only a document read again builds it again. Its parts
+                    // read what they show in their own closures; a signal read here, such
+                    // as the project's revision behind `writable`, would take an open
+                    // editor away on every change.
+                    let body = untrack(|| doc_body(v, items_only, ed, version, shown_rev));
                     api::perf::painted("document built and drawn", t0);
                     body
                 }
@@ -476,8 +537,9 @@ fn document() -> AnyView {
 pub(crate) struct Laid {
     pub left: Vec<(String, Value)>,
     pub right: Vec<(String, Value)>,
-    pub before: Vec<(String, Value)>,
-    pub after: Vec<(String, Value)>,
+    /// With the kind of a value of several lines (`text`, `markdown`): a block.
+    pub before: Vec<(String, Value, Option<String>)>,
+    pub after: Vec<(String, Value, Option<String>)>,
 }
 
 impl From<&Value> for Laid {
@@ -496,11 +558,22 @@ impl From<&Value> for Laid {
                 })
                 .unwrap_or_default()
         };
+        let blocks = |p: &str| -> Vec<(String, Value, Option<String>)> {
+            (v[p].as_array().into_iter().flatten())
+                .map(|x| {
+                    (
+                        x["name"].as_str().unwrap_or("").to_string(),
+                        x["value"].clone(),
+                        x["kind"].as_str().map(str::to_string),
+                    )
+                })
+                .collect()
+        };
         Laid {
             left: place("left"),
             right: place("right"),
-            before: place("before"),
-            after: place("after"),
+            before: blocks("before"),
+            after: blocks("after"),
         }
     }
 }
@@ -517,16 +590,28 @@ fn laid_value(name: &str, v: &Value) -> AnyView {
     }
 }
 
-/// A line of values by name before or after an item's text: `asil D · latency_ms 10`.
-/// `place` is its class: `before` or `after`.
-pub(crate) fn laid_line(values: &[(String, Value)], place: &'static str) -> Option<AnyView> {
+/// A line of values by name before or after an item's text: `asil D · latency_ms 10`;
+/// values of several lines below it, as blocks ([`field_blocks`]). `place` is its class:
+/// `before` or `after`; `id` the item's, for the blocks' Edit.
+pub(crate) fn laid_line(
+    values: &[(String, Value, Option<String>)],
+    place: &'static str,
+    id: &str,
+) -> Option<AnyView> {
+    let (blocks, line): (Vec<_>, Vec<_>) =
+        values.iter().cloned().partition(|(_, _, k)| k.is_some());
     (!values.is_empty()).then(|| {
         view! {
-            <div class=format!("laid-line {place}")>
-                {values.iter().map(|(n, v)| view! {
-                    <span class="laid-pair"><span class="laid-name">{n.clone()}</span>" "{crate::edit::field_view(v)}</span>
-                }).collect_view()}
-            </div>
+            {(!line.is_empty()).then(|| view! {
+                <div class=format!("laid-line {place}")>
+                    {line.iter().map(|(n, v, _)| view! {
+                        <span class="laid-pair"><span class="laid-name">{n.clone()}</span>" "{crate::edit::field_view(v)}</span>
+                    }).collect_view()}
+                </div>
+            })}
+            {(!blocks.is_empty()).then(|| view! {
+                <div class=format!("laid-blocks {place}")>{field_blocks(&blocks, id)}</div>
+            })}
         }
         .into_any()
     })
@@ -534,7 +619,7 @@ pub(crate) fn laid_line(values: &[(String, Value)], place: &'static str) -> Opti
 
 /// An item's body in a document (and in Search): the values placed at its right edge, its
 /// text and the line of values after it.
-pub(crate) fn laid_body(html: String, laid: &Laid, obsolete: bool) -> AnyView {
+pub(crate) fn laid_body(html: String, laid: &Laid, obsolete: bool, id: &str) -> AnyView {
     let right = (!laid.right.is_empty() || obsolete).then(|| {
         view! {
             <div class="laid-right">
@@ -551,7 +636,7 @@ pub(crate) fn laid_body(html: String, laid: &Laid, obsolete: bool) -> AnyView {
             } else {
                 view! { <div class="md" inner_html=html></div> }.into_any()
             }}
-            {laid_line(&laid.after, "after")}
+            {laid_line(&laid.after, "after", id)}
         </div>
     }
     .into_any()
@@ -600,6 +685,7 @@ impl DocEdit {
         self.editing.with(Option::is_some)
             || self.referring.get()
             || self.item.with(Option::is_some)
+            || store().field_edit.with(Option::is_some)
     }
 }
 
@@ -723,6 +809,10 @@ fn doc_body(
                         // Whether this item is the one edited: only its own body is built
                         // again when an editor opens or closes.
                         let this = Memo::new(move |_| item_edit.with(|e| e.as_deref() == Some(id5.as_str())));
+                        // A field of this item edited in place (ADR 0027).
+                        let id8 = id.clone();
+                        let field_this = Memo::new(move |_| s.field_edit.with(|e| e.as_ref().filter(|(i, _)| *i == id8).map(|(_, f)| f.clone())));
+                        let id7 = id.clone();
                         // The text is edited in place, as in Browse (`text_editor`); the
                         // fields and links beside it, in the inspector. An item listed here
                         // (also written elsewhere) is edited where it is written.
@@ -745,11 +835,20 @@ fn doc_body(
                             {
                                 return view! {
                                     <div class="doc-item-body editing">
-                                        {crate::edit::text_editor_read(&r, move || item_edit.set(None))}
+                                        {crate::edit::text_editor_read(&r, None, move || item_edit.set(None))}
                                     </div>
                                 }.into_any();
                             }
-                            laid_body(html.clone(), &laid, obsolete)
+                            if let Some(field) = field_this.get()
+                                && let Some(r) = s.index.with_untracked(|i| i.find(&id4).cloned())
+                            {
+                                return view! {
+                                    <div class="doc-item-body editing">
+                                        {crate::edit::text_editor_read(&r, Some(field), move || s.field_edit.set(None))}
+                                    </div>
+                                }.into_any();
+                            }
+                            laid_body(html.clone(), &laid, obsolete, &id7)
                         };
                         // Anywhere on the item selects it; references in its text follow
                         // their target instead (`follow_refs` above).
@@ -761,7 +860,7 @@ fn doc_body(
                                         .is_some_and(|e| e.closest("a, button, [data-item], .doc-item-body.editing").ok().flatten().is_some());
                                     if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
                                 }>
-                                {laid_line(&before, "before")}
+                                {laid_line(&before, "before", &id)}
                                 <div class="margin">
                                     <span class="key" title=tip>{label}</span>
                                     {(!id.is_empty()).then(|| marks(&id))}
@@ -1762,7 +1861,12 @@ mod tests {
         }));
         assert_eq!(l.left, [("key".to_string(), json!("SW-1"))]);
         assert_eq!(l.right.len(), 2);
-        assert_eq!(l.after, [("asil".to_string(), json!("D"))]);
+        assert_eq!(l.after, [("asil".to_string(), json!("D"), None)]);
+        // A value of several lines keeps its kind: it is drawn as a block.
+        let l = Laid::from(
+            &json!({"after": [{"name": "rationale", "value": "a\nb", "kind": "markdown"}]}),
+        );
+        assert_eq!(l.after[0].2.as_deref(), Some("markdown"));
         assert!(l.before.is_empty());
         assert_eq!(Laid::from(&Value::Null), Laid::default());
         let css = include_str!("../static/tyr.css");

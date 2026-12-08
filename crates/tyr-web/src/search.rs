@@ -1450,6 +1450,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     let tip = format!("{name} · {} · {}:{}", row.ty, row.file, row.line);
     let obsolete = row.obsolete;
     let n2 = name.clone();
+    let (id5, id6) = (id.clone(), id.clone());
     view! {
         <div class="doc-item" id=format!("read-{id}") class:focused=move || focus.get().as_deref() == Some(id4.as_str())
             class:obsolete=obsolete
@@ -1458,7 +1459,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                     .is_some_and(|e| e.closest("a, button, [data-item]").ok().flatten().is_some());
                 if !on_link && selecting() { crate::shell::focus_in_place(&n2) }
             }>
-            {move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, "before"))}
+            {move || laid.get().and_then(|v| laid_line(&Laid::from(&v).before, "before", &id5))}
             <div class="margin">
                 <span class="key" title=tip>{move || match laid.get() {
                     Some(v) => {
@@ -1471,7 +1472,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                 {marks(&id)}
             </div>
             {move || match read.get() {
-                Some(r) => laid_body(markdown(&r.text, false), &Laid::from(&r.laid), obsolete),
+                Some(r) => laid_body(markdown(&r.text, false), &Laid::from(&r.laid), obsolete, &id6),
                 None => view! { <div class="doc-item-body"><p class="muted">"Loading…"</p></div> }.into_any(),
             }}
         </div>
