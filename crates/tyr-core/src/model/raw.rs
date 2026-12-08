@@ -183,7 +183,8 @@ pub(super) struct RawFieldType {
     /// The name fields use to refer to it; required under `field_types`, left out inline.
     pub(super) name: Option<String>,
     /// The kind of value: `string`, `int`, `float`, `bool`, `url` (`title <https://…>`),
-    /// `enum` (with `values`) or `pattern` (with `regex`). A field holds one value, or
+    /// `text` (several lines), `markdown` (several lines of Markdown), `enum` (with
+    /// `values`) or `pattern` (with `regex`). A field holds one value, or
     /// several with `multiple: true` on the field.
     #[serde(rename = "type")]
     pub(super) kind: String,

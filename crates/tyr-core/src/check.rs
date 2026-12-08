@@ -205,6 +205,33 @@ fn diag(it: &Item, line: usize, col: usize, sev: Severity, code: Code, msg: Stri
     }
 }
 
+/// The first ATX heading (`# …`) of Markdown `text`, outside code fences.
+fn markdown_heading(text: &str) -> Option<&str> {
+    let mut fence: Option<&str> = None;
+    for line in text.lines() {
+        let t = line.trim_start();
+        if let Some(f) = fence {
+            if t.starts_with(f) {
+                fence = None;
+            }
+            continue;
+        }
+        if t.starts_with("```") {
+            fence = Some("```");
+            continue;
+        }
+        if t.starts_with("~~~") {
+            fence = Some("~~~");
+            continue;
+        }
+        let hashes = t.chars().take_while(|c| *c == '#').count();
+        if (1..=6).contains(&hashes) && t[hashes..].starts_with(' ') {
+            return Some(t);
+        }
+    }
+    None
+}
+
 /// Check the fields written on one item or document of type `def` in `file` (its tag at
 /// `line`, `col`): unknown, duplicated, invalid, repeated and non-unique values, and with
 /// `required` the required ones missing. `unique_seen` holds where each unique value was
@@ -289,6 +316,20 @@ fn check_fields(
                 ),
             )),
             Some(fd) => {
+                if matches!(fd.kind, crate::model::FieldKind::Markdown)
+                    && let Some(h) = markdown_heading(&f.value)
+                {
+                    out.push(d(
+                        f.line,
+                        f.col,
+                        Severity::Warning,
+                        Code::HeadingInField,
+                        format!(
+                            "field '{}' holds the heading '{h}', which renders as a heading of the document; use bold text",
+                            f.name
+                        ),
+                    ));
+                }
                 if let Err(mut msg) = fd.parse(&f.value) {
                     // Several values in a field that holds one.
                     let parts: Vec<&str> = f.value.split(',').map(str::trim).collect();

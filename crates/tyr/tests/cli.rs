@@ -10100,3 +10100,191 @@ fn derived_fields_are_never_written() {
         r.stdout
     );
 }
+
+/// <tyr-item id="5d9c2e7a-b4f1-4a36-8e0c-6f2a1b9d4c85" type="integrationtest">
+/// Fields of several lines are written with the item's closing tags: a Markdown value
+/// between two tag blocks, from standard input; a text value inside the block, from a
+/// file; each line of a value in a source comment with its marker. `show` prints them as
+/// blocks, `check` warns of a heading in a Markdown value, `create` sets one, a value with
+/// `<tyr-` is refused, and removing the fields leaves the file as it was.
+/// <tyr-link type="verifies" target="9f34370f-20fb-4bce-9466-6effe82bd3b6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn fields_of_several_lines_are_written() {
+    let ex = example();
+    let p = ex.path();
+    let model = path(p, "tyr-model.yaml");
+    let m = std::fs::read_to_string(&model)
+        .unwrap()
+        .replace(
+            "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+            "      - {name: latency_ms, type: {type: float, min: 0}}\n      - {name: rationale, type: markdown}\n      - {name: notes, type: text}\n",
+        )
+        .replace(
+            "  - name: test\n    files: [cpp, py, rust]\n",
+            "  - name: test\n    files: [cpp, py, rust]\n    fields:\n      - {name: steps, type: markdown}\n",
+        );
+    std::fs::write(&model, m).unwrap();
+    let f = "requirements/software/brake-sw.md";
+    let original = read(p, f);
+
+    let r = tyr_stdin(
+        p,
+        &["set", "SW-BRK-2", "rationale=@-"],
+        "Follow the **actuator**:\n\n- drivers behind react\n- a held pedal is not enough\n",
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("  rationale: + Follow the **actuator**: … (4 lines)"),
+        "{}",
+        r.stdout
+    );
+    let notes = p.join("notes.txt");
+    std::fs::write(&notes, "one\n  two\nthree\n").unwrap();
+    let r = tyr(
+        p,
+        &["set", "SW-BRK-2", &format!("notes=@{}", notes.display())],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let text = read(p, f);
+    assert!(
+        text.contains(concat!(
+            "```xml tyr\n<tyr-field name=\"rationale\">\n```\n\n",
+            "Follow the **actuator**:\n\n- drivers behind react\n- a held pedal is not enough\n\n",
+            "```xml tyr\n</tyr-field>\n<tyr-field name=\"notes\">\none\n  two\nthree\n</tyr-field>\n",
+            "<tyr-field name=\"key\">SW-BRK-2</tyr-field>\n",
+        )),
+        "{text}"
+    );
+    let j = tyr(p, &["show", "SW-BRK-2", "--format", "json"]).json();
+    assert_eq!(
+        j["fields"]["rationale"],
+        json!("Follow the **actuator**:\n\n- drivers behind react\n- a held pedal is not enough")
+    );
+    assert!(
+        !j["data"].as_str().unwrap().contains("actuator**"),
+        "not the item's text"
+    );
+    let r = tyr(p, &["show", "SW-BRK-2"]);
+    assert!(
+        r.stdout
+            .contains("  notes:\n      one\n        two\n      three\n"),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["check"]);
+    assert!(r.stdout.contains(" 0 errors, "), "{}", r.stdout);
+    // In the document view, under the item's text; in a table, its first 80 characters.
+    let m = read(p, "tyr-model.yaml").replace(
+        "after: [asil, latency_ms] # on a line below the text",
+        "after: [asil, rationale]",
+    );
+    std::fs::write(&model, m).unwrap();
+    let r = tyr(p, &["show", "SW-BRK-2", "--use-layout", "--plain"]);
+    assert!(
+        r.stdout.contains("▌ asil B\n")
+            && r.stdout.contains("▌ rationale\n")
+            && r.stdout.contains("▌   Follow the **actuator**:\n")
+            && r.stdout.contains("▌   - drivers behind react\n"),
+        "{}",
+        r.stdout
+    );
+    tyr(
+        p,
+        &[
+            "set",
+            "SW-BRK-2",
+            &format!("rationale={}\n\nmore", "word ".repeat(30)),
+        ],
+    );
+    let r = tyr(
+        p,
+        &[
+            "ref",
+            "requirements/overview.md",
+            "--query",
+            "key == \"SW-BRK-2\"",
+            "--columns",
+            "key,rationale",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    tyr(p, &["check", "--fix"]);
+    let cut = format!(" | {}… |\n", "word ".repeat(16).trim_end());
+    assert!(
+        read(p, "requirements/overview.md").contains(&cut),
+        "{}",
+        read(p, "requirements/overview.md")
+    );
+
+    // A heading in a Markdown value; `<tyr-` in a value.
+    tyr(p, &["set", "SW-BRK-2", "rationale=## Why\n\nBecause."]);
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(
+            "warning[heading-in-field]: SW-BRK-2: field 'rationale' holds the heading '## Why'"
+        ),
+        "{}",
+        r.stdout
+    );
+    let r = tyr(p, &["set", "SW-BRK-2", "notes=see <tyr-ref target=\"x\"/>"]);
+    assert!(r.stderr.contains("the value holds `<tyr-`"), "{}", r.stderr);
+
+    // Removed: the file is as it was.
+    let r = tyr(p, &["set", "SW-BRK-2", "rationale=", "notes="]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(read(p, f), original);
+
+    // In a source comment, every line with its marker.
+    let t = "tests/test_light.py";
+    let r = tyr(
+        p,
+        &[
+            "set",
+            "4a31d54d",
+            "steps=1. Press the pedal\n2. Read the light",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        read(p, t).contains(concat!(
+            "    # <tyr-field name=\"steps\">\n    # 1. Press the pedal\n    # 2. Read the light\n",
+            "    # </tyr-field>\n    # <tyr-link type=\"verifies\"",
+        )),
+        "{}",
+        read(p, t)
+    );
+
+    // Created with one.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            f,
+            "--title",
+            "Hazard lights",
+            "-f",
+            "asil=A",
+            "-f",
+            "key=SW-BRK-9",
+            "-f",
+            "rationale=First line.\n\nSecond paragraph.",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let j = tyr(p, &["show", "SW-BRK-9", "--format", "json"]).json();
+    assert_eq!(
+        j["fields"]["rationale"],
+        json!("First line.\n\nSecond paragraph.")
+    );
+    // Only the links the new item lacks, once the table is written again.
+    tyr(p, &["check", "--fix"]);
+    let r = tyr(p, &["check"]);
+    let other: Vec<&str> = (r.stdout.lines())
+        .filter(|l| l.contains("error[") || l.contains("warning["))
+        .filter(|l| !l.contains("-link]: SW-BRK-9: needs at least one"))
+        .collect();
+    assert!(other.is_empty(), "{}", r.stdout);
+}

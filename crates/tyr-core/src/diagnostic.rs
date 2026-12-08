@@ -86,6 +86,7 @@ codes! {
     MissingField = "missing-field": "A required field is missing.",
     RepeatedValue = "repeated-value": "A multiple field gives the same value more than once.",
     WrittenDerivedField = "written-derived-field": "A field the model derives from others (`derive:`) is written in the file. Its value is computed, so the written one is ignored; remove it.",
+    HeadingInField = "heading-in-field": "A markdown field's value holds a heading (`# …`): rendered, it would read as a heading of the document, between the item's text and its tags. Use bold text instead.",
     DeriveFailed = "derive-failed": "A derived field's template could not be computed for an item or document, such as a division by zero or a value that does not fit the field's type (ADR 0026).",
     // Links
     DuplicateLink = "duplicate-link": "The same link is written twice on an item.",

@@ -193,6 +193,10 @@ pub enum FieldKind {
     Pattern(Regex),
     /// A link to a web page: `title <https://…>`, `[title](https://…)` or a bare address.
     Url,
+    /// Plain text of several lines, kept as written (ADR 0027).
+    Text,
+    /// Markdown of several lines, rendered where it is shown (ADR 0027).
+    Markdown,
 }
 
 /// A link to a web page, as a `url` field holds it.
@@ -277,8 +281,12 @@ impl WebLink {
 impl FieldKind {
     /// Validate a raw text value and convert it to a typed JSON value.
     pub fn parse(&self, raw: &str) -> Result<Value, String> {
+        if self.is_long() {
+            return Ok(Value::String(long_value(raw)));
+        }
         let raw = raw.trim();
         match self {
+            FieldKind::Text | FieldKind::Markdown => unreachable!("handled above"),
             FieldKind::String => Ok(Value::String(raw.to_string())),
             FieldKind::Int { min, max } => {
                 let v: i64 = raw
@@ -340,7 +348,14 @@ impl FieldKind {
             FieldKind::Enum(v) => format!("enum [{}]", v.join(", ")),
             FieldKind::Pattern(re) => format!("pattern {}", pattern_source(re)),
             FieldKind::Url => "url (title <https://…>, [title](https://…) or https://…)".into(),
+            FieldKind::Text => "text (several lines)".into(),
+            FieldKind::Markdown => "markdown (several lines)".into(),
         }
+    }
+
+    /// A value of several lines: `text` or `markdown` (ADR 0027).
+    pub fn is_long(&self) -> bool {
+        matches!(self, FieldKind::Text | FieldKind::Markdown)
     }
 
     fn to_json(&self) -> Value {
@@ -352,8 +367,17 @@ impl FieldKind {
             FieldKind::Enum(v) => json!({"type": "enum", "values": v}),
             FieldKind::Pattern(re) => json!({"type": "pattern", "regex": pattern_source(re)}),
             FieldKind::Url => json!({"type": "url"}),
+            FieldKind::Text => json!({"type": "text"}),
+            FieldKind::Markdown => json!({"type": "markdown"}),
         }
     }
+}
+
+/// A value of several lines as tyr keeps it: line endings as `\n`, no space at the end of
+/// a line, no blank lines at either end or two in a row, and no indentation all lines
+/// share; what a `<tyr-field>` reads back as.
+pub fn long_value(v: &str) -> String {
+    crate::formats::clean_block(&v.replace("\r\n", "\n"))
 }
 
 fn range_text<T: std::fmt::Display>(min: &Option<T>, max: &Option<T>) -> String {
@@ -459,6 +483,10 @@ impl FieldDef {
                 "it holds one value: give {}=VALUE (+= and -= are for multiple fields)",
                 self.name
             ));
+        }
+        if self.kind.is_long() {
+            let v = long_value(given);
+            return Ok((!v.is_empty()).then_some(v));
         }
         if !self.multiple {
             let v = given.trim();
@@ -1026,6 +1054,63 @@ mod tests {
 
     fn load(text: &str) -> Result<Model> {
         Model::from_str(text, Path::new("/proj"), Path::new("/proj/tyr-model.yaml"))
+    }
+
+    /// <tyr-item id="e2b7c4a9-3f1d-4c68-a05e-9d8b6f2e1c47" type="unittest">
+    /// `text` and `markdown` fields keep a value's line breaks, without trailing space,
+    /// blank lines at the ends or shared indentation; the model refuses one that is unique,
+    /// a document's, or placed in a layout's margin.
+    /// <tyr-link type="verifies" target="facde0d9-ebe5-428a-b4e6-bf24f666afb5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn fields_of_several_lines() {
+        let m = load(concat!(
+            "items:\n  - name: a\n    fields:\n",
+            "      - {name: why, type: markdown}\n",
+            "      - {name: notes, type: text}\n",
+            "layouts:\n  - name: x\n    items:\n      a: {after: [why, notes]}\n",
+        ))
+        .unwrap();
+        let t = m.item_type("a").unwrap();
+        let why = t.field("why").unwrap();
+        assert_eq!(why.kind.describe(), "markdown (several lines)");
+        assert_eq!(
+            why.parse("\r\n\n    first   \r\n\n\n      - indented\n    last\n\n")
+                .unwrap(),
+            serde_json::json!("first\n\n  - indented\nlast")
+        );
+        assert_eq!(
+            why.apply(FieldOp::Set, None, "  \n \n").unwrap(),
+            None,
+            "a value of blank lines removes the field"
+        );
+        assert_eq!(
+            t.field("notes").unwrap().kind.describe(),
+            "text (several lines)"
+        );
+
+        let err = |text: &str| load(text).unwrap_err().to_string();
+        let e = err(
+            "items:\n  - name: a\n    fields:\n      - {name: why, type: text, unique: true}\n",
+        );
+        assert!(
+            e.contains("a text field holds several lines; it cannot be unique"),
+            "{e}"
+        );
+        let e =
+            err("items:\n  - name: a\ndocuments:\n  fields:\n    - {name: why, type: markdown}\n");
+        assert!(
+            e.contains("documents field 'why': a document's fields are attributes"),
+            "{e}"
+        );
+        let e = err(concat!(
+            "items:\n  - name: a\n    fields:\n      - {name: why, type: markdown}\n",
+            "layouts:\n  - name: x\n    items:\n      a: {right: [why]}\n",
+        ));
+        assert!(
+            e.contains("right: 'why' holds several lines: place it before or after the text"),
+            "{e}"
+        );
     }
 
     /// <tyr-item id="f8bbafdb-c634-4b7b-9a89-b0b729c31f65" type="unittest">

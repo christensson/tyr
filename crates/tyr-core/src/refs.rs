@@ -990,14 +990,26 @@ pub fn cell(w: &World, t: ItemRef, column: &str) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         }
-        f => it
-            .fields
-            .get(f)
-            .map(crate::graph::value_text)
-            .unwrap_or_default(),
+        f => {
+            let v = (it.fields.get(f))
+                .map(crate::graph::value_text)
+                .unwrap_or_default();
+            // A value of several lines is cut to a cell's length (ADR 0027).
+            if v.contains('\n') {
+                let flat = v.split_whitespace().collect::<Vec<_>>().join(" ");
+                return match flat.char_indices().nth(LONG_CELL) {
+                    Some((at, _)) => format!("{}…", flat[..at].trim_end()),
+                    None => flat,
+                };
+            }
+            v
+        }
     };
     v.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+/// The characters a value of several lines keeps in a table's cell.
+pub const LONG_CELL: usize = 80;
 
 /// The cells of `rows` for `columns`: plain text, a broken reference in the first column.
 pub fn table_cells(w: &World, columns: &[String], rows: &[Row]) -> Vec<Vec<String>> {

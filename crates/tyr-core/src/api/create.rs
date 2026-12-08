@@ -368,9 +368,15 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
             ),
         }
     }
+    // Fields of several lines are set once the item is written, in their place (ADR 0027);
+    // an item only printed holds them as nodes.
+    let long = |k: &String| def.field(k).is_some_and(|f| f.kind.is_long());
+    let (long_fields, fields): (Vec<_>, Vec<_>) = fields
+        .into_iter()
+        .partition(|(k, _)| long(k) && placement.is_some());
     let (node_fields, attr_fields): (Vec<_>, Vec<_>) = fields
         .into_iter()
-        .partition(|(k, _)| def.field(k).is_some_and(|f| f.show));
+        .partition(|(k, _)| def.field(k).is_some_and(|f| f.show || f.kind.is_long()));
     let item = NewItem {
         id: id.clone(),
         item_type: &def.name,
@@ -412,6 +418,12 @@ pub fn run(ws: &Workspace, args: &CreateArgs) -> Result<CreateResult> {
                 )?;
             }
             let (p, line) = edit::insert_item(model, &pl, &item)?;
+            for (k, v) in &long_fields {
+                let markdown = def
+                    .field(k)
+                    .is_some_and(|f| matches!(f.kind, crate::model::FieldKind::Markdown));
+                edit::set_long_field(model, &p, &id, k, Some(v), markdown)?;
+            }
             if let Some(h) = &args.heading {
                 let h = h.trim();
                 let text = if h.starts_with('#') {

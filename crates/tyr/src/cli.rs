@@ -403,7 +403,7 @@ pub enum Command {
 
     /// Change fields of an item: NAME=VALUE, and its title or text.
     ///
-    /// An empty value removes the field. Values are checked against the model before anything is written; the field keeps
+    /// An empty value removes the field; a field of several lines (`text`, `markdown`) also takes NAME=@FILE, or NAME=@- for standard input (`@@` writes a literal `@`). Values are checked against the model before anything is written; the field keeps
     /// the way it is written, and the rest of the file stays as it is. It ends with what the write changed in `tyr check`'s report about the items it touched (`findings` in JSON).
     #[command(after_help = SET_HELP)]
     Set(SetCli),
@@ -1522,7 +1522,8 @@ pub struct CreateCli {
     pub title: Option<String>,
     /// Field value (repeatable); a multiple field takes NAME=A,B. A value ending in `#`
     /// takes the next free number: `key=SW-ARCH-#` gives SW-ARCH-8 when SW-ARCH-7 is the
-    /// highest in use.
+    /// highest in use. A `text` or `markdown` field also takes NAME=@FILE, or NAME=@- for
+    /// standard input.
     #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_create))]
     pub field: Vec<String>,
     /// The item's text below the title, instead of the template's placeholder. Starting

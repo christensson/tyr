@@ -4033,6 +4033,164 @@ pub fn set_field(
     Ok(true)
 }
 
+/// Set (or with `None` remove) the field `name` of item `id`, a `text` or `markdown` field
+/// (`markdown`: its value is Markdown), whose value may hold several lines (ADR 0027). It is
+/// always written as a `<tyr-field>` node with the item's other closing tags: in a
+/// Markdown tag block, a Markdown value goes between two blocks, as Markdown that renders
+/// (the block is split around it), and a text value inside the block, as code that keeps
+/// its line breaks; in a source comment, each line gets the comment's marker. The value is
+/// kept as [`crate::model::long_value`] gives it. Returns false when nothing changed.
+pub fn set_long_field(
+    model: &Model,
+    path: &Path,
+    id: &str,
+    name: &str,
+    value: Option<&str>,
+    markdown: bool,
+) -> Result<bool> {
+    let value = value
+        .map(crate::model::long_value)
+        .filter(|v| !v.is_empty());
+    if let Some(v) = &value
+        && (v.contains("<tyr-") || v.contains("</tyr-"))
+    {
+        bail!(
+            InvalidInput,
+            "field '{name}': the value holds `<tyr-`, which would be read as a tag"
+        );
+    }
+    let doc = Doc::load(model, path)?;
+    let raw = doc.item(id)?;
+    let attr_now = raw.attr(name).map(str::to_string);
+    let field = raw.fields.iter().find(|f| f.name.as_deref() == Some(name));
+    let current = attr_now
+        .clone()
+        .or_else(|| field.map(|f| crate::model::long_value(&f.value)));
+    if current == value {
+        return Ok(false);
+    }
+    // What is written now goes first: an attribute, or a node wherever it is.
+    let mut out = doc.text.clone();
+    if attr_now.is_some() {
+        let (attrs, _) = crate::parse::attr_spans(&doc.scan_view, raw.open.clone())
+            .ok_or_else(|| err!(Internal, "internal error: cannot read the opening tag"))?;
+        if let Some(a) = attrs.iter().find(|a| a.name == name) {
+            let start = doc.scan_view[..a.span.start].trim_end().len();
+            out.replace_range(start..a.span.end, "");
+        }
+    } else if let Some(f) = field {
+        remove_node(&doc, &mut out, f.span.clone());
+    }
+    if let Some(v) = &value {
+        let now = Doc::from_text(model, path, out.clone())?;
+        let raw = now.item(id)?;
+        let close = (raw.close.clone())
+            .filter(|c| c.start < c.end)
+            .ok_or_else(|| {
+                err!(
+                    NotAllowed,
+                    "item {} has no body to hold <tyr-field>; give it </tyr-item> first",
+                    crate::scan::short_id(id)
+                )
+            })?;
+        let mut tags: Vec<Range<usize>> = (raw.fields.iter().map(|f| f.span.clone()))
+            .chain(raw.links.iter().map(|l| l.span.clone()))
+            .filter(|r| r.end <= close.start)
+            .collect();
+        tags.sort_by_key(|r| r.start);
+        // Before the first of the closing tags: those in the close tag's block, else those
+        // with nothing but space between them and it.
+        let block = now.block_at(close.start);
+        let mut at = close.start;
+        for r in tags.iter().rev() {
+            let between = &now.scan_view[r.end..at];
+            let together = match &block {
+                Some(b) => b.contains(&r.start),
+                None => between.trim().is_empty() && !now.text[r.end..at].contains("```"),
+            };
+            if !together {
+                break;
+            }
+            at = r.start;
+        }
+        let nl = now.nl;
+        let prefix = now.lines().continuation_prefix(at);
+        let bare = prefix.trim_end().to_string();
+        let comment = now.style_at(at).is_some();
+        let line = |l: &str| {
+            if l.is_empty() {
+                bare.clone()
+            } else {
+                format!("{prefix}{l}")
+            }
+        };
+        let body: Vec<String> = v.lines().map(line).collect();
+        let open = format!("<tyr-field name=\"{}\">", escape_attr(name));
+        let insert = match (&block, markdown && !comment) {
+            (Some(b), true) => {
+                // Close the block, write the value as Markdown, open a block again for the
+                // rest of the tags, with the same fence.
+                let fence_line = now.text[now.fence_open_start(b.start)..b.start]
+                    .trim_end_matches(['\n', '\r'])
+                    .trim_start()
+                    .to_string();
+                let marker: String = fence_line
+                    .chars()
+                    .take_while(|c| *c == '`' || *c == '~')
+                    .collect();
+                format!(
+                    "{open}{nl}{prefix}{marker}{nl}{bare}{nl}{}{nl}{bare}{nl}{prefix}{fence_line}{nl}{prefix}</tyr-field>{nl}{prefix}",
+                    body.join(nl)
+                )
+            }
+            (None, true) => format!(
+                "{open}{nl}{bare}{nl}{}{nl}{bare}{nl}{prefix}</tyr-field>{nl}{prefix}",
+                body.join(nl)
+            ),
+            (Some(_), false) => {
+                if v.lines().any(|l| {
+                    let t = l.trim_start();
+                    t.starts_with("```") || t.starts_with("~~~")
+                }) {
+                    bail!(
+                        InvalidInput,
+                        "field '{name}': a line of a text field cannot start with ``` or ~~~ in a Markdown file (it would end the tag block); make it a markdown field"
+                    );
+                }
+                format!(
+                    "{open}{nl}{}{nl}{prefix}</tyr-field>{nl}{prefix}",
+                    body.join(nl)
+                )
+            }
+            (None, false) => format!(
+                "{open}{nl}{}{nl}{prefix}</tyr-field>{nl}{prefix}",
+                body.join(nl)
+            ),
+        };
+        out.insert_str(at, &insert);
+    }
+    let check = Doc::from_text(model, path, out.clone())?;
+    let back = check.item(id)?;
+    let now = back
+        .fields
+        .iter()
+        .find(|f| f.name.as_deref() == Some(name))
+        .map(|f| crate::model::long_value(&f.value));
+    if now != value
+        || back.attr(name).is_some()
+        || check.parsed.items.len() != doc.parsed.items.len()
+    {
+        bail!(
+            Internal,
+            "setting field '{name}' of {} would change {} unexpectedly",
+            crate::scan::short_id(id),
+            path.display()
+        );
+    }
+    doc.save(&out)?;
+    Ok(true)
+}
+
 /// Set (or with `None` remove) the field `name` of the document `path` (its own field,
 /// an attribute of its `<tyr-doc>`). Without a tag one is written: in Markdown, in the
 /// file type's tag style, below the first heading or at the top; in a source file, in a

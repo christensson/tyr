@@ -164,6 +164,8 @@ fn build_fields(
                     "string" => FieldKind::String,
                     "bool" => FieldKind::Bool,
                     "url" => FieldKind::Url,
+                    "text" => FieldKind::Text,
+                    "markdown" => FieldKind::Markdown,
                     "int" => FieldKind::Int {
                         min: None,
                         max: None,
@@ -203,6 +205,13 @@ fn build_fields(
                     "{fwhat}: a unique field holds one value; it cannot be multiple"
                 );
             }
+        }
+        if kind.is_long() && f.unique {
+            bail!(
+                Model,
+                "{fwhat}: a {} field holds several lines; it cannot be unique",
+                kind.describe().split(' ').next().unwrap_or("text")
+            );
         }
         if f.name == "key" && !f.unique {
             bail!(
@@ -254,13 +263,15 @@ fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
     };
     let has_range = raw.min.is_some() || raw.max.is_some();
     let kind = match raw.kind.as_str() {
-        "string" | "bool" | "url" => {
+        "string" | "bool" | "url" | "text" | "markdown" => {
             no(raw.values.is_some(), "values")?;
             no(has_range, "min/max")?;
             no(raw.regex.is_some(), "regex")?;
             match raw.kind.as_str() {
                 "string" => FieldKind::String,
                 "url" => FieldKind::Url,
+                "text" => FieldKind::Text,
+                "markdown" => FieldKind::Markdown,
                 _ => FieldKind::Bool,
             }
         }
@@ -315,7 +326,7 @@ fn build_kind(raw: &RawFieldType, what: &str) -> Result<FieldKind> {
         }
         other => bail!(
             Model,
-            "{what}: unknown type '{other}' (expected string, int, float, bool, url, enum or pattern)"
+            "{what}: unknown type '{other}' (expected string, int, float, bool, url, text, markdown, enum or pattern)"
         ),
     };
     Ok(kind)
@@ -755,6 +766,13 @@ impl Model {
             let r: Result<()> = (|| {
                 let what = "documents";
                 let fields = build_fields(d.fields, what, &named)?;
+                if let Some(f) = fields.iter().find(|f| f.kind.is_long()) {
+                    bail!(
+                        Model,
+                        "{what} field '{}': a document's fields are attributes of its <tyr-doc/>, one line each; text and markdown fields are for items",
+                        f.name
+                    );
+                }
                 if let Some(f) = fields
                     .iter()
                     .find(|f| DOC_FIELDS.contains(&f.name.as_str()))
@@ -958,6 +976,16 @@ impl Model {
                                         format!("'{ty}'")
                                     },
                                     LAYOUT_PROPERTIES.join(", ")
+                                );
+                            }
+                            if matches!(place, "left" | "right")
+                                && types
+                                    .iter()
+                                    .any(|t| t.field(n).is_some_and(|f| f.kind.is_long()))
+                            {
+                                bail!(
+                                    Model,
+                                    "{what}: {ty}: {place}: '{n}' holds several lines: place it before or after the text"
                                 );
                             }
                         }

@@ -359,3 +359,17 @@ For a link type with `review: true`, `tyr link`, `tyr create` and `tyr review` s
 <tyr-link type="refines" target="324e8fac-eb01-4a84-8867-5f94dacf38a1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="9f34370f-20fb-4bce-9466-6effe82bd3b6" type="sw-req" status="implemented">
+```
+
+### Write fields of several lines
+
+`set` and `create` shall write a `text` or `markdown` field as a `<tyr-field>` node with the item's closing tags, every other byte kept: in a Markdown tag block a `markdown` value shall go between two blocks, as Markdown that renders, and a `text` value inside the block; in a source comment each line shall get the comment's marker. A value holding `<tyr-` shall be refused, and in a Markdown file a `text` line starting with a fence. Removing the field shall leave the file as it was before it was set. On the command line `NAME=@FILE` and `NAME=@-` shall read the value of such a field from a file or standard input. `check` shall warn `heading-in-field` for a heading in a `markdown` value. `show` shall print such a value as a block under its name, the document view under the item's text, and a table cell its first 80 characters.
+
+```xml tyr
+<tyr-field name="key">SW-EDIT-18</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

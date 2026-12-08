@@ -452,6 +452,8 @@ items:
       - name: market
         type: {type: enum, values: [eu, uk, us]}
         multiple: true                    # several values: market="eu, uk" (see below)
+      - name: rationale
+        type: markdown                    # several lines, formatted; or text (see "Several lines")
       - name: sequence
         type: int
       - name: ref                         # computed, never written (see "Derived fields")
@@ -533,6 +535,35 @@ instead, and `tyr check` reports one written in a file (`written-derived-field`;
 --fix` removes it) and one that cannot be computed (`derive-failed`, such as a division by
 zero). They are not part of review fingerprints: a change to a document's `domain` changes
 every key derived from it, but makes no link suspect.
+
+**Several lines.** A field of type `text` holds plain text of several lines, one of type
+`markdown` formatted text, such as a rationale with a list (ADR 0027). Neither can be
+`unique`, `multiple`, a document's field, or placed `left` or `right` in a layout. `tyr set
+ITEM rationale=@why.md` reads the value from a file, `rationale=@-` from standard input; over
+MCP and in JSON the value holds its line breaks (`\n`). In a Markdown file, a `markdown`
+value is written between two tag blocks, below the item's text, so that code hosts render it:
+
+````markdown
+```xml tyr
+<tyr-field name="rationale">
+```
+
+Follow the **actuator**:
+
+- drivers behind react
+
+```xml tyr
+</tyr-field>
+<tyr-field name="key">SW-BRK-2</tyr-field>
+</tyr-item>
+```
+````
+
+A `text` value, and either kind in a source comment, is written inside the tag, line by
+line. A heading in a Markdown value would read as a heading of the document, so `tyr check`
+warns about it (`heading-in-field`): use bold text instead. `tyr show` prints the value as
+a block under its name, as the Document perspective does under the item's text when a
+layout places it `before` or `after`; a table cell holds its first 80 characters.
 
 **Links.** A field of type `url` points to a web page, such as the standard an item follows.
 Write it as `title <address>`, as a Markdown link `[title](address)`, or as the address
@@ -678,7 +709,7 @@ entry starts with the command's summary from the help.
 | Command | Does |
 |---|---|
 | `tyr create TYPE [FILE] [--title T] [--text T] [-f NAME=VALUE]… [--after\|--before ITEM] [-l [LINKTYPE=]ITEM]… [--heading T] [--doc-title T] [--intro T] [--edit] [--from FILE]` | Create an item from its type's template, appended to FILE (created if missing) or inserted after ITEM (or, in Markdown, before it). Without FILE and `--after`, the item is printed for pasting. `--text` gives the text below the title, or with a heading first (`#### Title`) the title too, at that heading's level (`-` reads standard input). A value ending in `#` takes the next free number (`-f key=SW-ARCH-#`). `--heading` writes a section heading before the item; for a new FILE, `--doc-title` and `--intro` start the document. `--edit` then opens it in your editor. `--from` creates several items from a JSON list (`-`: standard input), each with its own title, text, fields and links; later ones may link to earlier ones. |
-| `tyr set ITEM [NAME=VALUE…] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the text (in Markdown a title written as a heading stays unless TEXT starts with a heading; with `--title`, the text below the new title); the changed lines are shown. `-f NAME=VALUE` is the same as NAME=VALUE. Values are checked against the model first, and the field keeps the way it is written. ITEM may also be a document's path, to set the [document's fields](#the-model-tyr-modelyaml). |
+| `tyr set ITEM [NAME=VALUE…] [-f NAME=VALUE]… [--title T] [--replace OLD --with NEW] [--from FILE\|-] [--text TEXT\|-]` | Change fields of an item: NAME=VALUE, and its title or text. An empty value removes the field; a field of [several lines](#the-model-tyr-modelyaml) also takes NAME=@FILE, or NAME=@- for standard input (`@@` writes a literal `@`); a [multiple field](#the-model-tyr-modelyaml) also takes `NAME+=VALUE` to add values and `NAME-=VALUE` to remove them; `--title` and `--replace OLD --with NEW` change the words, `--from FILE\|-` applies a JSON list of such replacements (all or nothing), `--text TEXT\|-` replaces the text (in Markdown a title written as a heading stays unless TEXT starts with a heading; with `--title`, the text below the new title); the changed lines are shown. `-f NAME=VALUE` is the same as NAME=VALUE. Values are checked against the model first, and the field keeps the way it is written. ITEM may also be a document's path, to set the [document's fields](#the-model-tyr-modelyaml). |
 | `tyr link FROM [LINKTYPE] TO [--unreviewed]` | Add a link: FROM [LINKTYPE] TO. The link is written into FROM. For a link type with `review: true` it records the target as reviewed; `--unreviewed` leaves that out, for a link brought in from another tool where it needed a review (no effect for other types, nor on an existing link). A link to an obsolete item records no fingerprint, as `tyr review` does not review one. |
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N]] [--table] [--columns C,…]` | Refer to items in text: FROM TO…. Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as `tyr check --fix` writes it. By default TO's key (or `--mention TEXT`), where it stands once in the text as a word of its own, becomes the reference. With `--list`, the items are added to the last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show them as blocks. With `--query`, a `<tyr-query>` shows the items a CEL query finds, kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and the query go into a `<tyr-table>`, a row each. A reference is not a link: it counts for no coverage rule. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |

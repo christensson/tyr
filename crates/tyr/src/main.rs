@@ -46,6 +46,45 @@ fn text_or_stdin(text: Option<String>, what: &str) -> Result<Option<String>> {
     }
 }
 
+/// `NAME=@FILE` and `NAME=@-` for a text or markdown field (one of several lines, ADR
+/// 0027): the value read from the file or standard input. `NAME=@@…` writes a value that
+/// starts with `@`. Other fields keep a value starting with `@` as it is.
+fn long_values(ws: &Workspace, fields: Vec<String>) -> Result<Vec<String>> {
+    let model = &ws.project().model;
+    let long = |n: &str| (model.items.iter()).any(|t| t.field(n).is_some_and(|f| f.kind.is_long()));
+    let mut stdin_used = false;
+    fields
+        .into_iter()
+        .map(|pair| {
+            let Some((name, value)) = pair.split_once('=') else {
+                return Ok(pair);
+            };
+            if !long(name.trim()) {
+                return Ok(pair);
+            }
+            let Some(src) = value.strip_prefix('@') else {
+                return Ok(pair);
+            };
+            let text = if src.starts_with('@') {
+                src.to_string()
+            } else if src == "-" {
+                if stdin_used {
+                    bail!("only one field can read standard input (`{name}=@-`)");
+                }
+                stdin_used = true;
+                let mut t = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
+                    .with_context(|| format!("cannot read field '{name}' from standard input"))?;
+                t
+            } else {
+                std::fs::read_to_string(src)
+                    .with_context(|| format!("cannot read {src} for field '{name}'"))?
+            };
+            Ok(format!("{name}={text}"))
+        })
+        .collect()
+}
+
 /// A batch for `--from`: a JSON list, from a file or `-` for standard input.
 fn read_json_list<T: serde::de::DeserializeOwned>(from: &str) -> Result<Vec<T>> {
     let json = if from == "-" {
@@ -1526,6 +1565,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             expected,
         }) => {
             fields.extend(field);
+            let fields = long_values(ws, fields)?;
             let r = set::run(
                 ws,
                 &set::SetArgs {
@@ -1764,7 +1804,7 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
                 item_type: a.item_type,
                 file: a.file,
                 title: a.title,
-                fields: a.field,
+                fields: long_values(ws, a.field)?,
                 after: a.after,
                 before: a.before,
                 link: a.link,

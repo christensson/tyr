@@ -866,9 +866,11 @@ fn field_query(model: &crate::model::Model, name: &str, want: Option<&str>) -> R
         let mut out: Vec<String> = vec![cel_string(w)];
         for d in &defs {
             let lit = match &d.kind {
-                FieldKind::String | FieldKind::Enum(_) | FieldKind::Pattern(_) => {
-                    Some(cel_string(w))
-                }
+                FieldKind::String
+                | FieldKind::Enum(_)
+                | FieldKind::Pattern(_)
+                | FieldKind::Text
+                | FieldKind::Markdown => Some(cel_string(w)),
                 FieldKind::Int { .. } => w
                     .parse::<i64>()
                     .ok()

@@ -216,3 +216,17 @@ A field of an item type or of documents shall be derived when the model gives it
 <tyr-link type="refines" target="324e8fac-eb01-4a84-8867-5f94dacf38a1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="facde0d9-ebe5-428a-b4e6-bf24f666afb5" type="sw-req" status="implemented">
+```
+
+### Fields of several lines
+
+The model shall offer the field types `text` (plain text of several lines) and `markdown` (Markdown of several lines). Their values shall keep their line breaks, without space at the ends of lines, blank lines at either end or the indentation all lines share. The model shall refuse such a field that is `unique` or a document's field, and a layout that places one in `left` or `right`.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-16</tyr-field>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

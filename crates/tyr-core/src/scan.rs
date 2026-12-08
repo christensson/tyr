@@ -704,13 +704,14 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
                 .iter()
                 .filter(|t| t.end > pos && t.start < block.end)
                 .min_by_key(|t| t.start);
-            let gap_end = next.map_or(block.end, |t| t.start.max(pos));
-            if let Some(o) = text[pos..gap_end].find(|c: char| !c.is_whitespace()) {
+            // A field of several lines may run on past the block (ADR 0027).
+            let gap_end = next.map_or(block.end, |t| t.start.max(pos)).min(block.end);
+            if let Some(o) = text[pos..gap_end.max(pos)].find(|c: char| !c.is_whitespace()) {
                 break Some(pos + o);
             }
             match next {
-                Some(t) => pos = t.end.max(pos),
-                None => break None,
+                Some(t) if t.end < block.end => pos = t.end.max(pos),
+                _ => break None,
             }
         };
         if let Some(o) = stray {

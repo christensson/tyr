@@ -980,8 +980,17 @@ impl Text for SetResult {
             return format!("unchanged: {}\n", self.item.one_line(s));
         }
         let mut out = format!("changed: {}\n", self.item.one_line(s));
+        // A value of several lines reads as its first line and how many there are.
+        let short = |v: &String| -> String {
+            let n = v.lines().count();
+            if n <= 1 {
+                return v.clone();
+            }
+            format!("{} … ({n} lines)", v.lines().next().unwrap_or(""))
+        };
         for c in &self.changed {
-            let line = match (&c.old, &c.new) {
+            let (old, new) = (c.old.as_ref().map(short), c.new.as_ref().map(short));
+            let line = match (&old, &new) {
                 (Some(o), Some(n)) => {
                     // A multiple field also names what it gained and lost, as diff does.
                     let delta: Vec<String> = c
@@ -1452,6 +1461,14 @@ impl ShowText for ShowResult {
                     _ => value_text(v),
                 };
                 let l = label(k);
+                if value.contains('\n') {
+                    // A value of several lines: a block under its name (ADR 0027).
+                    out.push_str(&format!("  {l}\n"));
+                    for line in value.lines() {
+                        out.push_str(&format!("      {line}\n").replace("      \n", "\n"));
+                    }
+                    continue;
+                }
                 out.push_str(&format!("  {l}{} {value}\n", " ".repeat(w - l.len())));
             }
         }
@@ -2284,9 +2301,25 @@ pub fn layout_text(items: &[LayoutItem], s: &Styles, mode: TextMode, width: usiz
                 };
                 out.push_str(&format!("{pad}{bar} {}\n", s.dim(&place)));
             }
-            if !it.before.is_empty() {
-                out.push_str(&format!("{pad}{bar} {}\n", s.dim(&named(&it.before))));
-            }
+            // One-line values on one line; a value of several lines as a block under its
+            // name (ADR 0027).
+            let placed = |vals: &[NamedValue], out: &mut String| {
+                let (long, short): (Vec<&NamedValue>, Vec<&NamedValue>) = vals
+                    .iter()
+                    .partition(|v| v.value.as_str().is_some_and(|t| t.contains('\n')));
+                if !short.is_empty() {
+                    let short: Vec<NamedValue> = short.into_iter().cloned().collect();
+                    out.push_str(&format!("{pad}{bar} {}\n", s.dim(&named(&short))));
+                }
+                for v in long {
+                    out.push_str(&format!("{pad}{bar} {}\n", s.dim(&v.name)));
+                    for line in v.value.as_str().unwrap_or("").lines() {
+                        out.push_str(format!("{pad}{bar}   {line}").trim_end());
+                        out.push('\n');
+                    }
+                }
+            };
+            placed(&it.before, &mut out);
             let mut right: Vec<(String, usize)> = it.right.iter().map(value).collect();
             if it.summary.obsolete {
                 right.push(("obsolete".into(), 8));
@@ -2334,9 +2367,7 @@ pub fn layout_text(items: &[LayoutItem], s: &Styles, mode: TextMode, width: usiz
                 out.push_str(row.trim_end());
                 out.push('\n');
             }
-            if !it.after.is_empty() {
-                out.push_str(&format!("{pad}{bar} {}\n", s.dim(&named(&it.after))));
-            }
+            placed(&it.after, &mut out);
         }
         k = end;
     }

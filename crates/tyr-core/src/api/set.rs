@@ -19,7 +19,8 @@ pub struct SetArgs {
     pub item: String,
     /// `name=value` pairs, or an object `{"name": value}` as `create` takes; an empty value
     /// removes the field. A multiple field takes `name=a,b` (or a list) for all its values,
-    /// `name+=c` to add values and `name-=a` to remove them.
+    /// `name+=c` to add values and `name-=a` to remove them. A `text` or `markdown` field
+    /// takes several lines, separated by `\n`.
     #[serde(default, deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
@@ -629,14 +630,25 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
             .iter()
             .find(|f| f.name == name)
             .map(|f| f.value.trim().to_string());
-        let done = crate::edit::set_field(
-            &ws.project().model,
-            &path,
-            &it.id,
-            &name,
-            value.as_deref(),
-            show,
-        )?;
+        let long = def.field(&name).map(|f| &f.kind).filter(|k| k.is_long());
+        let done = match long {
+            Some(k) => crate::edit::set_long_field(
+                &ws.project().model,
+                &path,
+                &it.id,
+                &name,
+                value.as_deref(),
+                matches!(k, crate::model::FieldKind::Markdown),
+            )?,
+            None => crate::edit::set_field(
+                &ws.project().model,
+                &path,
+                &it.id,
+                &name,
+                value.as_deref(),
+                show,
+            )?,
+        };
         if done {
             let (mut added, mut removed) = (Vec::new(), Vec::new());
             if let Some(fd) = def.field(&name).filter(|f| f.multiple) {
