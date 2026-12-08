@@ -243,7 +243,10 @@ loader).
   `--spin-lg` and "Loading tyr…" from the first paint, before the app's code has come;
   the app draws nothing until the server has answered `hello`, then removes it, so it is
   one loader throughout; when the code cannot be loaded, `boot.js` puts why in its place.
-  Search's words say "· reading…" with the icon until the
+  Nothing is said to be absent before it is read: the empty tree says "Reading items…"
+  while the project is read (`Store::reading`), and Check and the check chip say
+  "Checking" until the check is read for the project (`Store::checked`), not "No
+  problems" or "Checked". Search's words say "· reading…" with the icon until the
   server has answered which items' text holds them. In-memory work (the palette, Ctrl+F,
   the tree filter, word matching) shows none.
 - **Search reads only what it shows.** Words are matched in the index as typed (a few ms

@@ -828,6 +828,11 @@ pub struct Store {
     pub review: RwSignal<Option<Result<Value, api::ApiError>>>,
     /// What is to be read again, and whether a read is on its way.
     queue: StoredValue<Queue>,
+    /// The whole project is being read: the tree, still empty, says so.
+    pub reading: RwSignal<bool>,
+    /// The project whose check has been read (`counts`, `diags`): until then the check
+    /// chip and Check say it is checking, not that nothing was found.
+    pub checked: RwSignal<Option<String>>,
     /// The latest check asked for: an older answer coming later is dropped.
     check_asked: StoredValue<u64>,
     /// The project the index holds.
@@ -1027,6 +1032,8 @@ impl Store {
             asking: StoredValue::new(HashSet::new()),
             review: RwSignal::new(None),
             queue: StoredValue::new(Queue::default()),
+            reading: RwSignal::new(false),
+            checked: RwSignal::new(None),
             check_asked: StoredValue::new(0),
             index_of: StoredValue::new(String::new()),
             docs: StoredValue::new_local(Vec::new()),
@@ -1043,6 +1050,12 @@ impl Store {
 
     pub fn project(&self) -> String {
         self.route.with_untracked(|r| r.project.clone())
+    }
+
+    /// The check of the project shown has been read (tracked).
+    pub fn is_checked(&self) -> bool {
+        let p = self.route.with(|r| r.project.clone());
+        self.checked.with(|c| c.as_deref() == Some(p.as_str()))
     }
 
     /// The served project the route names.
@@ -1290,7 +1303,9 @@ impl Store {
                 }
                 let project = s.project();
                 if full {
+                    s.reading.set(true);
                     s.read_all(&project).await;
+                    s.reading.set(false);
                     // What came before the revision read is in it.
                     let rev = s.index.with_untracked(|i| i.revision);
                     s.queue.update_value(|q| {
@@ -1558,6 +1573,7 @@ impl Store {
                     warnings: c.diagnostics.len() - errors,
                 });
                 s.diags.set(c.diagnostics);
+                s.checked.set(Some(p));
             }
         });
         if s.served().is_some_and(|p| p.review) {

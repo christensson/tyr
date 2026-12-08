@@ -1060,6 +1060,9 @@ fn check() -> AnyView {
                     _ => crate::shell::loading_block("Loading…"),
                 }
             } else {
+                if !s.is_checked() {
+                    return crate::shell::loading_block("Checking…");
+                }
                 let mut d = s.diags.get();
                 if let Some((item, file, label)) = only.get() {
                     d.retain(|x| match (&item, &file) {

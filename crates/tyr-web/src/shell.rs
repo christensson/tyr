@@ -549,9 +549,12 @@ fn TopBar() -> impl IntoView {
                 {icon(Icon::GoTo)}<span class="search-label">"Go to…"</span><kbd>"Ctrl K"</kbd>
             </button>
             <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
-                title=move || { let c = s.counts.get(); check_title(c.errors, c.warnings) }
-                aria-label=move || { let c = s.counts.get(); check_title(c.errors, c.warnings) }>
+                title=move || if s.is_checked() { let c = s.counts.get(); check_title(c.errors, c.warnings) } else { "The check: checking…".to_string() }
+                aria-label=move || if s.is_checked() { let c = s.counts.get(); check_title(c.errors, c.warnings) } else { "The check: checking…".to_string() }>
                 {move || {
+                    if !s.is_checked() {
+                        return view! { <span class="loading">{crate::icons::spinner()}<span class="chip-label">"Checking"</span></span> }.into_any();
+                    }
                     let c = s.counts.get();
                     if c.errors + c.warnings == 0 {
                         view! { <span class="ok">{icon(Icon::Ok)}<span class="chip-label">"Checked"</span></span> }.into_any()
@@ -957,7 +960,11 @@ fn Navigator() -> impl IntoView {
                         <div aria-hidden="true" style=format!("height:{below}px")></div>
                     }
                 }}
-                {move || rows.with(Vec::is_empty).then(|| view! { <p class="muted pad">{move || if s.filter.with(|f| f.is_empty()) { "No items yet." } else { "Nothing matches the filter." }}</p> })}
+                {move || rows.with(Vec::is_empty).then(|| view! { <p class="muted pad">{move || match (s.filter.with(String::is_empty), s.reading.get()) {
+                    (true, true) => loading("Reading items…").into_any(),
+                    (true, false) => "No items yet.".into_any(),
+                    (false, _) => "Nothing matches the filter.".into_any(),
+                }}</p> })}
             </div>
         </aside>
     }
@@ -2035,6 +2042,33 @@ mod tests {
         let boot = include_str!("../static/boot.js");
         assert!(boot.contains(".catch(") && boot.contains("tyr could not start: "));
         assert!(include_str!("shell.rs").contains(r#"get_element_by_id("boot")"#));
+    }
+
+    /// <tyr-item id="ad0014a6-0085-4b6b-a7c6-f60fa1b204c6" type="unittest">
+    /// Before the check is read, Check and the check chip say it is checking rather than
+    /// "No problems" or "Checked"; while the project is read, the empty tree says
+    /// "Reading items…" rather than "No items yet.".
+    /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn nothing_found_waits_for_the_read() {
+        let views = include_str!("views.rs");
+        let at = |src: &str, s: &str| src.find(s).unwrap_or_else(|| panic!("no {s}"));
+        let checking = at(
+            views,
+            r#"if !s.is_checked() {
+                    return crate::shell::loading_block("Checking…");"#,
+        );
+        assert!(checking < at(views, r#""No problems there now""#));
+        assert!(checking < at(views, r#""No problems", "The check"#));
+        let shell = include_str!("shell.rs");
+        let chip = &shell[at(shell, r#"class="chip-btn check-chip""#)..];
+        assert!(at(chip, "if !s.is_checked()") < at(chip, r#""Checked""#));
+        assert!(shell.contains(r#"(true, true) => loading("Reading items…")"#));
+        let state = include_str!("state.rs");
+        let read = &state[at(state, "s.reading.set(true);")..];
+        assert!(read.starts_with("s.reading.set(true);\n                    s.read_all(&project).await;\n                    s.reading.set(false);"));
+        assert!(state.contains("s.checked.set(Some(p));"));
     }
 
     /// <tyr-item id="9c6f3712-af28-4f1c-bedd-32dd4034a190" type="unittest">
