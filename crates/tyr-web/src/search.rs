@@ -398,7 +398,8 @@ pub fn run() {
                 total: ids.len(),
                 ids,
                 error: None,
-                loading: false,
+                // Until the server says which items' text holds the words.
+                loading: true,
             });
             api::perf::painted("search words drawn", t0);
             // The items whose text holds the words too, after those, asked of the server
@@ -412,7 +413,11 @@ pub fn run() {
                     let a = json!({"search": text, "select": ["id"]});
                     let answer = api::read(&project, "list", a).await;
                     // Not for another search, nor another project.
-                    if st.seq.get_value() != seq || store().project() != project {
+                    if st.seq.get_value() != seq {
+                        return;
+                    }
+                    st.results.update(|r| r.loading = false);
+                    if store().project() != project {
                         return;
                     }
                     let (answer, failed) = match answer {
@@ -1062,7 +1067,7 @@ fn search_bar() -> AnyView {
                                     title="Clear the selection (Esc in the matches)">{icon(Icon::ListX)}"Clear selection"</button>
                             });
                             let chosen = (chosen > 0).then(|| format!(" · {chosen} chosen"));
-                            view! { <span class="muted">{what}{chosen}{r.loading.then_some(" · reading…")}</span>{clear} }.into_any()
+                            view! { <span class="muted">{what}{chosen}{r.loading.then(|| view! { " · "<span class="loading">{crate::icons::spinner()}"reading…"</span> })}</span>{clear} }.into_any()
                         }
                     }
                 }}
@@ -1544,7 +1549,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
             </div>
             {move || match read.get() {
                 Some(r) => laid_body(markdown(&r.text, false), &Laid::from(&r.laid), obsolete, &id6),
-                None => view! { <div class="doc-item-body"><p class="muted">"Loading…"</p></div> }.into_any(),
+                None => view! { <div class="doc-item-body">{crate::shell::loading_block("Loading…")}</div> }.into_any(),
             }}
         </div>
     }

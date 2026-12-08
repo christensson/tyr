@@ -115,6 +115,17 @@ pub fn empty_state(i: Icon, what: &'static str, hint: impl Into<String>) -> impl
     }
 }
 
+/// A wait the user sees: the loading icon and what is read, announced as a status. It
+/// shows only after `--spin-delay` (CSS), so that a quick read does not flash.
+pub fn loading(what: &'static str) -> impl IntoView {
+    view! { <span class="loading" role="status">{crate::icons::spinner()}{what}</span> }
+}
+
+/// [`loading`] as a paragraph of its own, where a view's content will be.
+pub fn loading_block(what: &'static str) -> AnyView {
+    view! { <p class="muted">{loading(what)}</p> }.into_any()
+}
+
 /// The icon of a perspective, on its tab and in the palette.
 pub fn persp_icon(p: Persp) -> Icon {
     match p {
@@ -995,7 +1006,7 @@ fn Inspector() -> impl IntoView {
             {crate::panes::rail(Pane::Inspector)}
             {crate::panes::close_button(Pane::Inspector)}
             {move || match shown.get() {
-                None => view! { <p class="muted pad">"Loading…"</p> }.into_any(),
+                None => view! { <p class="muted pad">{loading("Loading…")}</p> }.into_any(),
                 Some(None) => empty_state(Icon::Browse, "No item selected", "Click one in the tree, or press Ctrl K to go to one.").into_any(),
                 Some(Some(Err(e))) => view! { <div class="pad"><p class="error-text">{e.message}</p></div> }.into_any(),
                 Some(Some(Ok(v))) => inspector_body(v),
@@ -1946,6 +1957,53 @@ mod tests {
             .collect::<String>();
         assert!(narrow.contains(".split { grid-template-columns: minmax(0, 1fr); }"));
         assert!(!narrow.contains("grid-template-columns: 1fr;"));
+    }
+
+    /// <tyr-item id="cd9a91a3-e17b-4c5c-8359-d92baf591d0a" type="unittest">
+    /// The loading icon shows only after a delay and turns at the chosen pace; under
+    /// reduced motion it pulses and does not turn; the views say what they read in the
+    /// TUI's words, as a status.
+    /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn loading_waits_and_spins_still_when_asked() {
+        let css = include_str!("../static/tyr.css");
+        assert!(css.contains("--spin-delay: 200ms; --spin-time: .9s; --spin-ease: linear;"));
+        for k in ["tyr-appear", "tyr-spin", "tyr-pulse"] {
+            assert!(css.contains(&format!("@keyframes {k} ")), "{k}");
+        }
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.trim_start().starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule(".loading").contains("var(--spin-delay) both"));
+        let spin = rule("svg.spin");
+        assert!(
+            spin.contains("var(--spin-delay) both") && spin.contains("tyr-spin var(--spin-time)")
+        );
+        let still = css
+            .split("@media (prefers-reduced-motion: reduce) {")
+            .nth(1)
+            .and_then(|b| b.split("\n}").next())
+            .expect("a block for reduced motion");
+        assert!(still.contains("svg.spin") && still.contains("tyr-pulse"));
+        assert!(
+            !still.contains("tyr-spin"),
+            "it still turns under reduced motion"
+        );
+        let shell = include_str!("shell.rs");
+        assert!(shell.contains(
+            r#"<span class="loading" role="status">{crate::icons::spinner()}{what}</span>"#
+        ));
+        assert!(include_str!("icons.rs").contains("inner_html=Icon::Loading.body()"));
+        let views = include_str!("views.rs");
+        for words in ["Comparing…", "Reading links to review…", "Reading history…"] {
+            assert!(
+                views.contains(&format!("loading_block(\"{words}\")")),
+                "{words}"
+            );
+        }
     }
 
     /// <tyr-item id="9c6f3712-af28-4f1c-bedd-32dd4034a190" type="unittest">

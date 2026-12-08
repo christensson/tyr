@@ -52,7 +52,8 @@ SVG shapes in `src/icons.rs` (`Icon`, `icon()`), drawn at 16 px (14 in small con
 a 1.75 stroke in the colour of the text. An icon is decoration (`aria-hidden`): its control
 is named by its text, or by `aria-label` and `title` when the icon stands alone. Glyphs are
 not used as icons. To add one: copy its shape from the release's `icons/NAME.svg` into
-`icons.rs` with a name for what it means here.
+`icons.rs` with a name for what it means here. The one icon that moves is `loader-circle`
+(`Icon::Loading`, `spinner()`), the loading icon.
 
 ## Space, radius, shadow
 
@@ -181,7 +182,10 @@ removed run beside the added run after it, `.dl.none` filling the shorter side; 
 at first when the diff is at least 900 px wide, chosen with the Inline | Side by side
 segment or `s` and kept in `tyr-diff-side`, always inline under 760 px), framed blocks for
 `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty states (`empty_state`: an icon, what is
-empty, what to do).
+empty, what to do), and loading (`loading`, `loading_block`: the loading icon at the text's
+size, then what is read, a `role="status"`; `--spin-*` tokens: shown after `--spin-delay`
+200 ms, a turn in `--spin-time` .9 s, `--spin-ease` linear, `--spin-lg` 32 px for the big
+loader).
 
 ## Behaviour
 
@@ -231,6 +235,13 @@ empty, what to do).
   queue, never overlap. A document read is kept (eight) and read again only when a change
   concerns it (`concerns`). The tree's children and roots are computed once per index:
   nothing walks every item per item. `?perf` (or local storage `tyr-perf`) logs timings.
+- **A wait says what it waits for.** While a view reads what it will show, the loading icon
+  and its words stand in its place, the TUI's words where it has them ("Comparing…",
+  "Reading links to review…", "Reading history…"), else "Loading…". Nothing shows for
+  the first 200 ms, so a quick read does not flash; the icon turns, or pulses under
+  `prefers-reduced-motion`. Search's words say "· reading…" with the icon until the
+  server has answered which items' text holds them. In-memory work (the palette, Ctrl+F,
+  the tree filter, word matching) shows none.
 - **Search reads only what it shows.** Words are matched in the index as typed (a few ms
   for 5000 items: no request); a query runs on Enter, as `list` with `select: ["id"]`,
   200 at a time, the next page read as the rows in view near the end. The added columns

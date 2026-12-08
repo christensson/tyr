@@ -1072,7 +1072,7 @@ pub fn text_editor_read(
             .get_untracked()
             .map(|d| text_editor(&row, field.clone(), d, close))
             .unwrap_or_else(|| ().into_any()),
-        false => view! { <p class="muted">"Loading…"</p> }.into_any(),
+        false => crate::shell::loading_block("Loading…"),
     })
     .into_any()
 }

@@ -242,7 +242,7 @@ pub fn model() -> AnyView {
             <div>
                 <h2>"Model"</h2>
                 {move || match structured.get() {
-                    None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                    None => crate::shell::loading_block("Loading…"),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                     Some(Ok(m)) => {
                         let (types, links) = rows(&m);
@@ -343,7 +343,7 @@ pub fn model() -> AnyView {
                     match raw.get() {
                         Some(Ok(v)) => view! { <pre class="source">{v["text"].as_str().unwrap_or("").to_string()}</pre> }.into_any(),
                         Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
-                        None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                        None => crate::shell::loading_block("Loading…"),
                     }
                 }}
             </div>

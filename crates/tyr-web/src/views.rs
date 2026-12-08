@@ -268,7 +268,7 @@ fn browse() -> AnyView {
                                     {ext.iter().map(|(k, l)| {
                                         // Where it is comes with the item pane's answer.
                                         let what = if failed() { "In another project, or missing" } else { "Loading…" };
-                                        view! { <div class="card ext inert" title=what><div class="card-head"><span class="key">{k.clone()}</span><span class="ltype">{l.clone()}</span>{icon(Icon::External)}</div><div class="card-title muted">{what}</div></div> }
+                                        view! { <div class="card ext inert" title=what><div class="card-head"><span class="key">{k.clone()}</span><span class="ltype">{l.clone()}</span>{icon(Icon::External)}</div><div class="card-title muted">{if failed() { what.into_any() } else { crate::shell::loading(what).into_any() }}</div></div> }
                                     }).collect_view()}
                                     {none.then(|| view! { <p class="muted">"Nothing above it."</p> })}
                                 }.into_any()
@@ -339,7 +339,7 @@ fn item_body(row: &Row) -> AnyView {
         <h1 class="item-title">{row.title()}</h1>
         {move || match detail.with(|d| d.as_ref().map(|d| markdown(&d.data, true))) {
             Some(html) => view! { <div class="md" on:click=follow_refs inner_html=html></div> }.into_any(),
-            None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+            None => crate::shell::loading_block("Loading…"),
         }}
         {move || detail.with(|d| d.as_ref().map(|d| {
             let values: Vec<(String, Value, Option<String>)> = (long2.iter())
@@ -503,7 +503,7 @@ fn document() -> AnyView {
     view! {
         <div class="document">
             {move || match doc.get() {
-                None => view! { <p class="muted pad">"Loading…"</p> }.into_any(),
+                None => view! { <p class="muted pad">{crate::shell::loading("Loading…")}</p> }.into_any(),
                 Some(None) => {
                     let files: Vec<String> = s.index.with(|i| i.files());
                     view! {
@@ -1057,7 +1057,7 @@ fn check() -> AnyView {
                 match coverage.get() {
                     Some(Some(Ok(v))) => coverage_view(v),
                     Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
-                    _ => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                    _ => crate::shell::loading_block("Loading…"),
                 }
             } else {
                 let mut d = s.diags.get();
@@ -1392,7 +1392,7 @@ fn diff_panel_with(
                 }
                 Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                 Some(None) => empty_state(Icon::Review, "No change chosen", "Choose one in the list to see what changed, word by word.").into_any(),
-                None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                None => crate::shell::loading_block("Comparing…"),
             }}
         </div>
     }
@@ -1569,7 +1569,7 @@ fn review() -> AnyView {
         <div class="split review-split">
             <div class="pad list-pane">
                 {move || match list.get() {
-                    None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                    None => crate::shell::loading_block("Reading links to review…"),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                     Some(Ok(v)) => {
                         let links = v["links"].as_array().cloned().unwrap_or_default();
@@ -1748,7 +1748,7 @@ fn impact() -> AnyView {
                     <button type="submit" class="sm">"Compare"</button>
                 </form>
                 {move || match res.get() {
-                    None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                    None => crate::shell::loading_block("Loading…"),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                     Some(Ok(v)) => {
                         let changed = v["changed"].as_array().cloned().unwrap_or_default();
@@ -1961,7 +1961,7 @@ fn log() -> AnyView {
         <div class="split">
             <div class="pad list-pane">
                 {move || match res.get() {
-                    None => view! { <p class="muted">"Loading…"</p> }.into_any(),
+                    None => crate::shell::loading_block("Reading history…"),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                     Some(Ok(_)) => {
                         let commits = pages.with(|p| p.commits.clone());
@@ -1994,7 +1994,8 @@ fn log() -> AnyView {
                             </ul>
                             <div class="log-more">
                                 {move || pages.with(|p| p.next.is_some()).then(|| view! {
-                                    <button class="sm" on:click=show_older disabled=move || reading.get()>
+                                    <button class="sm" on:click=show_older disabled=move || reading.get() aria-busy=move || reading.get().to_string()>
+                                        {move || reading.get().then(crate::icons::spinner)}
                                         {move || if reading.get() { "Reading older history…" } else { "Show older history" }}
                                     </button>
                                 })}

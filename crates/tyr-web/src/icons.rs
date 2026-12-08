@@ -78,6 +78,7 @@ pub enum Icon {
     Sigma,
     Grip,
     Ellipsis,
+    Loading,
 }
 
 impl Icon {
@@ -151,6 +152,7 @@ impl Icon {
         Icon::Sigma,
         Icon::Grip,
         Icon::Ellipsis,
+        Icon::Loading,
     ];
 
     /// The SVG elements inside the 24×24 view box.
@@ -301,6 +303,8 @@ impl Icon {
             Icon::Ellipsis => {
                 r#"<circle cx="12" cy="12" r="1"/> <circle cx="19" cy="12" r="1"/> <circle cx="5" cy="12" r="1"/>"#
             }
+            // loader-circle: turned by the CSS (`.spin`)
+            Icon::Loading => r#"<path d="M21 12a9 9 0 1 1-6.219-8.56"/>"#,
             Icon::SideBySide => {
                 r#"<rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M12 3v18"/>"#
             }
@@ -413,6 +417,24 @@ pub fn icon(i: Icon) -> impl IntoView {
             aria-hidden="true"
             focusable="false"
             inner_html=i.body()
+        ></svg>
+    }
+}
+
+/// The loading icon, turning (a pulse under reduced motion) once a short wait has passed.
+pub fn spinner() -> impl IntoView {
+    view! {
+        <svg
+            class="i spin"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            focusable="false"
+            inner_html=Icon::Loading.body()
         ></svg>
     }
 }

@@ -36,6 +36,8 @@
   --r-sm: 4px; --r: 6px; --r-lg: 10px;
   /* Controls: default and small height. */
   --h: 30px; --h-sm: 26px;
+  /* Loading: shown after a wait, turning at a steady pace; the big loader's size. */
+  --spin-delay: 200ms; --spin-time: .9s; --spin-ease: linear; --spin-lg: 32px;
   color-scheme: light;
 }
 
@@ -191,6 +193,18 @@ label.check input { margin: 0; accent-color: var(--accent); }
 .empty > svg.i { width: 28px; height: 28px; stroke-width: 1.5; margin-bottom: var(--s2); opacity: .8; }
 .empty p { margin: 0; max-width: 320px; }
 .empty .empty-what { color: var(--text); font-weight: 600; }
+
+/* Loading: nothing for --spin-delay, so that a quick read does not flash; then the
+   loader-circle turns, or pulses under reduced motion. */
+@keyframes tyr-appear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tyr-spin { to { transform: rotate(360deg); } }
+@keyframes tyr-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.loading { display: inline-flex; align-items: center; gap: 6px; animation: tyr-appear .15s ease-out var(--spin-delay) both; }
+svg.spin { width: 1em; height: 1em; vertical-align: -.125em; animation: tyr-appear .15s ease-out var(--spin-delay) both, tyr-spin var(--spin-time) var(--spin-ease) infinite; }
+button svg.spin { width: 16px; height: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  svg.spin { animation: tyr-appear .15s ease-out var(--spin-delay) both, tyr-pulse 1.6s ease-in-out var(--spin-delay) infinite; }
+}
 
 /* Navigator */
 .nav-head { padding: var(--s3) var(--s3) var(--s2); border-bottom: 1px solid var(--border); display: grid; gap: var(--s2); }
