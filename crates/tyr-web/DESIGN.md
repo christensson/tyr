@@ -234,9 +234,11 @@ Side by side segment or `s` and kept in `tyr-diff-side`, always inline under 760
   200 at a time, the next page read as the rows in view near the end. The added columns
   are read for the rows in view, after they stop moving (100 ms), cached by hash; the
   chosen items' text and placed values in one `list` (`select: [id, hash, laid, text]`),
-  not a `show` each. An answer to an older search is dropped (a sequence number). The
-  chosen items no longer matched are let go only when typing rests (700 ms), so that
-  typing a query word by word does not lose them; under 760 px the parts stack in 85vh,
+  not a `show` each. An answer to an older search is dropped (a sequence number), and
+  one for words after the box was switched to CEL. The chosen items no longer matched
+  are let go only when typing rests (700 ms), so that typing a query word by word does
+  not lose them; for words only after the server's answer for the text, and never when
+  that request fails (the status then says the matches are of titles and keys only); under 760 px the parts stack in 85vh,
   the matches keeping their share.
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too. A deleted
   item gives the focus to the item before it in its file (`Index::beside`), never to an

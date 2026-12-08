@@ -569,45 +569,67 @@ fn menu_up(below: f64, above: f64, need: f64) -> bool {
     need > below && need <= above
 }
 
-/// Once the menu of the row `k` is drawn, measures it against the builder's visible part
-/// and opens it upward when it fits only there; when it fits neither way it stays below,
-/// scrolled into view as far as it goes. Runs before the menu's first item takes the keys.
+/// Once the menu of the row `k` is drawn, opens it upward when it fits only there
+/// (`measure`): in a microtask after the one that draws it, so before the page is
+/// painted and before the menu's first item takes the keys; else after the draw.
 fn place(k: &str, up: RwSignal<bool>) {
     let k = k.to_string();
-    set_timeout(
-        move || {
-            let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
-                return;
-            };
-            let find = |sel: &str| doc.query_selector(sel).ok().flatten();
-            let (Some(btn), Some(menu), Some(panel)) = (
-                find(&format!(".builder [data-k=\"{k}/menu\"]")),
-                find(&format!(".builder [data-k=\"{k}/m0\"]")).and_then(|m| m.parent_element()),
-                find(".builder"),
-            ) else {
-                return;
-            };
-            let height = web_sys::window()
-                .and_then(|w| w.inner_height().ok())
-                .and_then(|h| h.as_f64())
-                .unwrap_or(f64::MAX);
-            let (b, p) = (
-                btn.get_bounding_client_rect(),
-                panel.get_bounding_client_rect(),
+    leptos::task::spawn_local(async move {
+        if !measure(&k, up) {
+            set_timeout(
+                move || {
+                    measure(&k, up);
+                },
+                std::time::Duration::from_millis(0),
             );
-            let below = p.bottom().min(height) - b.bottom();
-            let above = b.top() - p.top().max(0.0);
-            let need = menu.get_bounding_client_rect().height() + 2.0;
-            if menu_up(below, above, need) {
-                up.set(true);
-            } else if need > below {
-                let o = web_sys::ScrollIntoViewOptions::new();
-                o.set_block(web_sys::ScrollLogicalPosition::Nearest);
-                menu.scroll_into_view_with_scroll_into_view_options(&o);
-            }
-        },
-        std::time::Duration::from_millis(0),
+        }
+    });
+}
+
+/// Measures the open menu of the row `k` against the part of the builder in view and
+/// opens it upward when it fits only there; when it fits neither way it stays below,
+/// scrolled into view as far as it goes. False when the menu is not drawn yet.
+fn measure(k: &str, up: RwSignal<bool>) -> bool {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return true;
+    };
+    let find = |sel: &str| doc.query_selector(sel).ok().flatten();
+    let (Some(btn), Some(menu), Some(panel)) = (
+        find(&format!(".builder [data-k=\"{k}/menu\"]")),
+        find(&format!(".builder [data-k=\"{k}/m0\"]")).and_then(|m| m.parent_element()),
+        find(".builder"),
+    ) else {
+        return false;
+    };
+    // The part of the panel in view: within the main area (which scrolls under 760 px)
+    // and the window.
+    let height = web_sys::window()
+        .and_then(|w| w.inner_height().ok())
+        .and_then(|h| h.as_f64())
+        .unwrap_or(f64::MAX);
+    let (top, bottom) = doc
+        .get_element_by_id("main")
+        .map(|m| m.get_bounding_client_rect())
+        .map_or((0.0, height), |m| {
+            (m.top().max(0.0), m.bottom().min(height))
+        });
+    let (b, p) = (
+        btn.get_bounding_client_rect(),
+        panel.get_bounding_client_rect(),
     );
+    let below = p.bottom().min(bottom) - b.bottom();
+    let above = b.top() - p.top().max(top);
+    let need = menu.get_bounding_client_rect().height() + 2.0;
+    if menu_up(below, above, need) {
+        // At once too, so that the menu is never laid out below first.
+        let _ = menu.class_list().add_1("up");
+        up.set(true);
+    } else if need > below {
+        let o = web_sys::ScrollIntoViewOptions::new();
+        o.set_block(web_sys::ScrollLogicalPosition::Nearest);
+        menu.scroll_into_view_with_scroll_into_view_options(&o);
+    }
+    true
 }
 
 /// A condition: the not chip, field, link type where it must be chosen, comparison,

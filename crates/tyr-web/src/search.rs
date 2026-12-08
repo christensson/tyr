@@ -410,15 +410,27 @@ pub fn run() {
                 spawn_local(async move {
                     let st = state();
                     let a = json!({"search": text, "select": ["id"]});
-                    let answer = api::read(&project, "list", a)
-                        .await
-                        .ok()
-                        .map(|v| ids_of(&v));
-                    if st.seq.get_value() != seq {
+                    let answer = api::read(&project, "list", a).await;
+                    // Not for another search, nor another project.
+                    if st.seq.get_value() != seq || store().project() != project {
                         return;
                     }
+                    let (answer, failed) = match answer {
+                        Ok(v) => (Some(ids_of(&v)), None),
+                        Err(e) => (None, Some(e.message)),
+                    };
                     let Some(all) = kept_by_words(&text, words_now().as_deref(), answer.as_deref())
                     else {
+                        // The matches are those of titles and keys only: said so.
+                        if let Some(e) = failed
+                            && words_now().as_deref() == Some(text.as_str())
+                        {
+                            st.results.update(|r| {
+                                r.error = Some(format!(
+                                    "Titles and keys only: the text could not be searched ({e})"
+                                ))
+                            });
+                        }
                         return;
                     };
                     restore(&all, false);
@@ -428,9 +440,10 @@ pub fn run() {
                         r.ids = ids.clone();
                     });
                     // Kept chosen while typing: dropped only when the words rest.
+                    let project2 = project.clone();
                     later(PRUNE_MS - TEXT_MS, st.pruning, move || {
                         let st = state();
-                        if st.seq.get_value() != seq {
+                        if st.seq.get_value() != seq || store().project() != project2 {
                             return;
                         }
                         if let Some(found) =

@@ -784,7 +784,7 @@ pub fn draw(f: &mut Frame, area: Rect, b: &BuilderPopup) {
     }
     lines.push(Line::default());
     lines.push(Line::styled(
-        "↑↓ ←→ move  Enter change  + add  g group  w wrap  n not  J K move  > v into the group above, below  < out  d delete  Tab all/any/none  Esc cancel",
+        "↑↓ ←→ move  Enter change  + add  g group  w wrap  n not  J K move  > v into the group above / below  < out  d delete  Tab all/any/none  Esc cancel",
         faint,
     ));
     // Each line's rows once wrapped.
