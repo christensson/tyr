@@ -4418,7 +4418,8 @@ mod tests {
 
     /// <tyr-item id="6a01be12-b671-4039-b314-290d880b9054" type="unittest">
     /// A line of a field too long for the item pane continues under its indent at 70
-    /// columns, and an indent wider than half the width is cut to half.
+    /// columns, an indent wider than half the width is cut to half, and every row keeps
+    /// the line's style.
     /// <tyr-link type="verifies" target="d06dae5f-4f77-4eb9-ae8a-f84a76a2dbe9"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -4461,6 +4462,11 @@ mod tests {
         let rows = ui::wrap_line(ratatui::text::Line::raw("    abcdefgh"), 6);
         let rows: Vec<String> = rows.iter().map(|l| l.to_string()).collect();
         assert_eq!(rows, ["    ab", "   cde", "   fgh"]);
+
+        // Every row keeps the line's own style.
+        let red = ratatui::style::Style::new().fg(ratatui::style::Color::Red);
+        let rows = ui::wrap_line(ratatui::text::Line::styled("✗ one two three", red), 8);
+        assert!(rows.len() > 1 && rows.iter().all(|l| l.style == red));
     }
 
     fn tree_labels(app: &App) -> Vec<String> {

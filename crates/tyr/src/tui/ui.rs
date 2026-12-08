@@ -1351,7 +1351,10 @@ pub(super) fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>>
             text.push(c);
         }
         spans.push(Span::styled(text, style));
-        out.push(Line::from(spans));
+        // Each row keeps the line's own style (a finding's colour, a faint note).
+        let mut row = Line::from(spans).style(line.style);
+        row.alignment = line.alignment;
+        out.push(row);
         start = end;
     }
     out
