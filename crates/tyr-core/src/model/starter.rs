@@ -54,7 +54,8 @@ vcs: none
 #                            # and fit tables in comments (any file type; default: the
 #                            # model's line_width, else never wrap)
 
-# Reusable field types: string, int, float, bool, enum, pattern.
+# Reusable field types: string, int, float, bool, enum, pattern; text and markdown hold
+# several lines.
 field_types:
   - name: status
     type: enum
@@ -84,6 +85,8 @@ items:
       - name: status
         type: status
         # suspect: false     # with reviewed links: a change here does not make them suspect
+      # - name: rationale
+      #   type: markdown     # several lines, formatted; written below the item's text
   - name: sw_req
     files: [markdown]
     required_words: [shall, should, must]
@@ -96,6 +99,8 @@ items:
         type: status
       - name: priority
         type: priority
+      # - name: label        # computed from the item's other fields, never written; a
+      #   derive: '{key} P{priority}'  # document's fields are doc.NAME (see `tyr model`)
   - name: test
     files: [cpp, py, js, ts, rust]
 

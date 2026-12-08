@@ -33,12 +33,14 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation),
   `model/` (yaml, schema, validation, starter), `formats/` (Markdown, comment lexer),
   `scan.rs` `parse.rs` (files → items; `scan::Document`, the built-in `tyr-doc` items,
-  ADR 0024), `graph.rs` (links, up/down), `check.rs`
+  ADR 0024), `derive.rs` (derived fields: `{CEL}` holes, computed once per scan into
+  `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs`
   `diagnostic.rs`, `query.rs` (CEL; `classify` words or a query, `words_match`,
   `returns_to`: a search's let-go choices come back),
   `query_builder.rs` (the Search builder: fields, CEL out and back, help; ADR 0025), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`,
   `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
-  end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `edit.rs` `template.rs`, `review.rs`
+  end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `edit.rs` (`set_long_field`: values of several lines, Markdown between tag blocks;
+  ADR 0027) `template.rs`, `review.rs`
   (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),

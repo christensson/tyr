@@ -43,7 +43,15 @@ One MCP server serves a project and the projects it links into: tools take `proj
   fixed prefix (`STK-\d+`) may be left out altogether. The name `key` makes it the item's
   name everywhere (references, tables, `select: ["key"]`); an item without one goes by its
   short id.
-- **Rationale and source** as fields, not prose, when you will want to list them.
+- **Rationale and source** as fields, not prose, when you will want to list them. A
+  rationale of several lines, with a list or emphasis, is a `type: markdown` field (`text`
+  for plain lines): give it with line breaks (`\n`) in `tyr_set {fields: […]}`, and no
+  heading inside it.
+- **Derived fields** are computed, never written: `derive: 'BRK-{doc.domain}-{pad(sequence, 3)}'`
+  or `derive: '{weight * 2 + margin}'` in the model. Set the fields they read (here
+  `sequence`, or the document's `domain`), never the derived one; queries, `select` and
+  layouts read it like any field. Use one for a key made of other values instead of
+  writing that key by hand.
 - **Rules of one name**: several link rules may share a name (`refines` from each level
   to the one above). What may be linked is their union, and a coverage requirement counts
   a link of its name under any of them. Put the requirement on the rule whose items need
@@ -209,7 +217,9 @@ The controller shall command the actuator within 10 ms of a pedal press.
   comments: `<tyr-link …></tyr-link>`.
 - Fields are attributes of `<tyr-item>` (`asil="D"`) or `<tyr-field name="…">value</tyr-field>`;
   `obsolete="true"` retires an item. The first heading (or line) is the title. A field
-  with `multiple: true` holds its values separated by commas: `market="eu, uk"`.
+  with `multiple: true` holds its values separated by commas: `market="eu, uk"`. A
+  `markdown` field in a Markdown file stands between two tag blocks after the text; write
+  it with `tyr_set` rather than by hand. A derived field is never written.
 - Where to edit: `tyr show KEY` (`tyr_show`) gives the item's place. An MCP server started
   with `--files` gives it as `file:line-end`, the lines from the opening to the closing
   tag; in Markdown the ```` ```xml tyr ```` fences lie just outside them. Read those lines,
