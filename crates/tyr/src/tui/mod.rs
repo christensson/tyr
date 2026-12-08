@@ -256,6 +256,18 @@ fn event_loop(
             }
             // Read at the top of the loop, after drawing.
             Action::Load => {}
+            Action::EditField(e) => {
+                set_mouse(false);
+                ratatui::restore();
+                let r = edit_in_editor(&e);
+                *terminal = ratatui::init();
+                set_mouse(app.mouse);
+                app.status = match r {
+                    Ok(Some(v)) => app.write_field(&e, &v),
+                    Ok(None) => format!("{} {} unchanged", e.name, e.field),
+                    Err(err) => format!("error: {err:#}"),
+                };
+            }
             Action::Edit(path, line, col) => {
                 set_mouse(false);
                 ratatui::restore();
@@ -269,6 +281,38 @@ fn event_loop(
             }
         }
     }
+}
+
+/// Edit a field's value in your editor, in a file of its own named after the item and
+/// the field (`.md` for Markdown, so the editor highlights it); the new value when it
+/// changed. An emptied file removes the field.
+fn edit_in_editor(e: &app::FieldEdit) -> anyhow::Result<Option<String>> {
+    let safe = |s: &str| -> String {
+        s.chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    };
+    let ext = if e.markdown { "md" } else { "txt" };
+    let dir = std::env::temp_dir().join(format!("tyr-edit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("{}-{}.{ext}", safe(&e.name), safe(&e.field)));
+    let start = if e.value.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", e.value)
+    };
+    std::fs::write(&path, &start)?;
+    let r = crate::editor::open(&path, 1, 1).and_then(|_| Ok(std::fs::read_to_string(&path)?));
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    let new = tyr_core::model::long_value(&r?);
+    Ok((new != e.value).then_some(new))
 }
 
 /// Ask the terminal to put `text` on the clipboard (OSC 52). Terminals that do not allow
@@ -4257,6 +4301,97 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// <tyr-item id="d9ac1fae-42f6-4544-8055-c0080d69d2c1" type="unittest">
+    /// The item pane shows a derived value as `name = value` and a value of several lines
+    /// by its first 4 lines and how many more; space v reads them whole; the set-field
+    /// picker marks a derived field and refuses it, and hands a field of several lines to
+    /// your editor with the item's hash, writing what comes back; Document draws one the
+    /// layout places after the text as a block.
+    /// <tyr-link type="verifies" target="d06dae5f-4f77-4eb9-ae8a-f84a76a2dbe9"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn derived_and_long_fields_in_the_terminal() {
+        let (d, _) = example();
+        let model = d.path().join("tyr-model.yaml");
+        let m = std::fs::read_to_string(&model).unwrap();
+        let m = m
+            .replace(
+                "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+                concat!(
+                    "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+                    "      - {name: budget_ms, type: float, derive: '{latency_ms * 2}'}\n",
+                    "      - {name: rationale, type: markdown}\n",
+                ),
+            )
+            .replace("after: [asil, latency_ms]", "after: [asil, rationale]");
+        std::fs::write(&model, m).unwrap();
+        let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let value = "Why **this**:\n\n- one\n- two\n- three\n- four\n- five";
+        tyr_core::api::set::run(
+            &mut ws,
+            &tyr_core::api::set::SetArgs {
+                item: "SW-BRK-1".into(),
+                fields: vec![format!("rationale={value}")],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut app = App::new(ws, Some("SW-BRK-1")).unwrap();
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("budget_ms = 20.0"), "{s}");
+        assert!(s.contains("rationale:"), "{s}");
+        assert!(s.contains("  Why **this**:"), "{s}");
+        assert!(s.contains("… 3 more lines (space v reads)"), "{s}");
+        assert!(!s.contains("- five"), "{s}");
+
+        // Read whole.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('v')));
+        assert!(matches!(app.mode, Mode::Reader(_)));
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("fields of several lines") && s.contains("five"),
+            "{s}"
+        );
+        app.handle_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Browse));
+
+        // A derived field is not set.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('s')));
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("budget_ms      (derived)"), "{s}");
+        assert!(s.contains("(in your editor)"), "{s}");
+        typed(&mut app, "budget");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.status.contains("is derived"), "{}", app.status);
+
+        // One of several lines goes to your editor, and what comes back is written.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('s')));
+        typed(&mut app, "rationale");
+        let e = match app.handle_key(key(KeyCode::Enter)) {
+            Action::EditField(e) => e,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((e.field.as_str(), e.markdown), ("rationale", true));
+        assert_eq!(e.value, value);
+        let said = app.write_field(&e, "Shorter.\n\nNow two paragraphs.");
+        assert!(
+            said.contains("rationale: Why **this**: … (7 lines) → Shorter. … (3 lines)"),
+            "{said}"
+        );
+        // The same edit again is refused: the item changed since it started.
+        let again = app.write_field(&e, "Other.");
+        assert!(again.contains("changed"), "{again}");
+
+        // Document: a block under its name, after the text.
+        app.set_perspective(app::Perspective::Document);
+        let s = screen(&app, 160, 60);
+        assert!(s.contains("▌ rationale"), "{s}");
+        assert!(s.contains("▌   Now two paragraphs."), "{s}");
     }
 
     fn tree_labels(app: &App) -> Vec<String> {

@@ -555,3 +555,18 @@ The TUI shall have a Search perspective, third after Browse and Document (key 3,
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="d06dae5f-4f77-4eb9-ae8a-f84a76a2dbe9" type="sw-req" status="implemented">
+```
+
+### Derived and multi-line fields in the terminal UI
+
+The terminal UI shall show a derived field in the item pane as `name = value`, list it in the set-field picker as derived, and refuse to set it with the message naming the fields to set instead. It shall show a field of several lines in the item pane below its name, its first 4 lines and then how many more lines there are with the key that reads them. Space v shall open the focused item's fields of several lines whole, Markdown drawn as Document draws text, scrolled with j, k, PgUp and PgDn and closed with Esc. Setting a field of several lines shall open your editor on a file of its own holding the value (`.md` for Markdown), write the edited value with the item's hash from when the edit started, so that a change made meanwhile is refused, leave the field as it was when the file is unchanged and remove it when the file is emptied. Document shall show a field of several lines that the layout places before or after the text as a block under its name, Markdown rendered at the text's width.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-39</tyr-field>
+<tyr-link type="refines" target="324e8fac-eb01-4a84-8867-5f94dacf38a1"/>
+<tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```

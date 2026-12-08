@@ -304,7 +304,34 @@ pub enum Mode {
     Builder(Box<super::search::BuilderPopup>),
     /// The columns of Search's grid, a checklist.
     Columns(Picker),
+    /// The focused item's fields of several lines, read whole (space v).
+    Reader(Reader),
     Help,
+}
+
+/// The fields of several lines of an item, read whole (ADR 0027): the item pane shows
+/// their first lines only.
+#[derive(Debug, Clone)]
+pub struct Reader {
+    /// The item, as the title names it.
+    pub name: String,
+    /// Each field: name, value, whether it is Markdown.
+    pub fields: Vec<(String, String, bool)>,
+    pub scroll: u16,
+    /// The last line it can scroll to, written by the drawing.
+    pub max: std::rc::Rc<std::cell::Cell<u16>>,
+}
+
+/// A field of several lines to edit in your editor (ADR 0027): the item, its hash when
+/// the edit started (a change meanwhile is refused), the field and its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldEdit {
+    pub item: String,
+    pub name: String,
+    pub hash: String,
+    pub field: String,
+    pub markdown: bool,
+    pub value: String,
 }
 
 /// Something the event loop must do outside the app.
@@ -321,6 +348,8 @@ pub enum Action {
     Copy(String),
     /// Open a web address in the browser.
     Open(String),
+    /// Edit a field's value in your editor, then write it (`set`).
+    EditField(FieldEdit),
     /// Turn the terminal's mouse capture on or off.
     Mouse(bool),
 }
@@ -981,6 +1010,7 @@ impl App {
                 Action::None
             }
             Mode::Actions(m) => self.actions_key(m, key),
+            Mode::Reader(r) => self.reader_key(r, key),
             Mode::View(m) => self.view_key(m, key),
             Mode::Requests(mut p) => match key.code {
                 KeyCode::Esc => Action::None,
@@ -1113,6 +1143,10 @@ impl App {
                         match answer {
                             Some(a) => {
                                 w.answers.push(a);
+                                // A field of several lines is written in your editor.
+                                if let Some(e) = self.long_field_edit(&w) {
+                                    return Action::EditField(e);
+                                }
                                 self.advance(w);
                             }
                             None => self.mode = Mode::Wizard(w),
@@ -3741,6 +3775,9 @@ impl App {
             "mark obsolete"
         };
         let w = |b: Option<String>| blocked.clone().or(b);
+        // Only for a type with fields of several lines (ADR 0027).
+        let long = (self.ws.project().model.item_type(&it.item_type))
+            .is_some_and(|d| d.fields.iter().any(|f| f.kind.is_long()));
         let items = vec![
             MenuItem {
                 on: None,
@@ -3812,8 +3849,22 @@ impl App {
                 blocked: w(None),
             },
         ];
-        // Only when the model reviews links.
         let mut items = items;
+        if long {
+            items.insert(
+                1,
+                MenuItem {
+                    on: None,
+                    key: 'v',
+                    label: "read its fields of several lines".into(),
+                    blocked: self
+                        .long_values(f)
+                        .is_empty()
+                        .then(|| "it has no field of several lines with a value".to_string()),
+                },
+            );
+        }
+        // Only when the model reviews links.
         if self.reviews_links() {
             let (suspect, unreviewed) = self.link_reviews(f);
             let mut counts = Vec::new();
@@ -3935,6 +3986,7 @@ impl App {
         }
         match c {
             'u' => return self.open_link(),
+            'v' => self.open_reader(),
             's' => self.start(WizardKind::SetField),
             'a' => self.start(WizardKind::Link),
             'x' => self.start(WizardKind::Unlink),
@@ -5193,6 +5245,122 @@ impl App {
     // -----------------------------------------------------------------------------------------
     // Wizards
 
+    /// The focused item's fields of several lines that have a value: name, value, Markdown.
+    pub fn long_values(&self, i: tyr_core::graph::ItemRef) -> Vec<(String, String, bool)> {
+        let it = self.ws.item_ref(i);
+        let snap = self.ws.snapshot();
+        let world = snap.world();
+        let project = world.member(i.project).unwrap_or(world.own()).project;
+        let Some(def) = project.model.item_type(&it.item_type) else {
+            return Vec::new();
+        };
+        (def.fields.iter())
+            .filter(|f| f.kind.is_long())
+            .filter_map(|f| {
+                let v = it.fields.get(&f.name)?.as_str()?.to_string();
+                Some((f.name.clone(), v, matches!(f.kind, FieldKind::Markdown)))
+            })
+            .collect()
+    }
+
+    /// Read the focused item's fields of several lines whole.
+    fn open_reader(&mut self) {
+        let Some(f) = self.focus else { return };
+        let sum = self.ws.summary_ref(f);
+        self.mode = Mode::Reader(Reader {
+            name: sum.key.clone().unwrap_or(sum.short_id.clone()),
+            fields: self.long_values(f),
+            scroll: 0,
+            max: Default::default(),
+        });
+    }
+
+    fn reader_key(&mut self, mut r: Reader, key: KeyEvent) -> Action {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let by: Option<i32> = match key.code {
+            KeyCode::Up | KeyCode::Char('k') if !ctrl => Some(-1),
+            KeyCode::Down | KeyCode::Char('j') if !ctrl => Some(1),
+            KeyCode::PageUp => Some(-10),
+            KeyCode::PageDown | KeyCode::Char(' ') => Some(10),
+            KeyCode::Char('u') if ctrl => Some(-10),
+            KeyCode::Char('d') if ctrl => Some(10),
+            KeyCode::Home | KeyCode::Char('g') => Some(-100_000),
+            KeyCode::End | KeyCode::Char('G') => Some(100_000),
+            _ => None,
+        };
+        match (by, key.code) {
+            (Some(by), _) => {
+                let max = i32::from(r.max.get());
+                r.scroll = (i32::from(r.scroll) + by).clamp(0, max) as u16;
+            }
+            (None, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('v')) => {
+                return Action::None;
+            }
+            _ => {}
+        }
+        self.mode = Mode::Reader(r);
+        Action::None
+    }
+
+    /// When the set-field wizard has chosen a field of several lines of an item: the edit
+    /// in your editor, instead of a prompt.
+    fn long_field_edit(&self, w: &Wizard) -> Option<FieldEdit> {
+        if w.kind != WizardKind::SetField || w.answers.len() != 1 {
+            return None;
+        }
+        let o = self.origin(w)?;
+        let it = &self.ws.project().items[o];
+        let f = (self.ws.project().model.item_type(&it.item_type))?
+            .field(&w.answers[0])
+            .filter(|f| f.kind.is_long() && f.derive.is_none())?;
+        let value = (it.raw_fields.iter())
+            .find(|r| r.name == f.name)
+            .map(|r| tyr_core::model::long_value(&r.value))
+            .unwrap_or_default();
+        Some(FieldEdit {
+            item: it.id.clone(),
+            name: item_key(self.ws.project(), it).unwrap_or(it.short_id().to_string()),
+            hash: it.hash(),
+            field: f.name.clone(),
+            markdown: matches!(f.kind, FieldKind::Markdown),
+            value,
+        })
+    }
+
+    /// Write a field edited in your editor; the status says what changed.
+    pub fn write_field(&mut self, e: &FieldEdit, value: &str) -> String {
+        let done = self.write_lock().and_then(|_lock| {
+            let r = set::run(
+                &mut self.ws,
+                &set::SetArgs {
+                    item: e.item.clone(),
+                    fields: vec![format!("{}={value}", e.field)],
+                    expected: Some(e.hash.clone()),
+                    ..Default::default()
+                },
+            )?;
+            self.reload()?;
+            Ok(r)
+        });
+        match done {
+            Ok(r) => match r.changed.first() {
+                None => format!("{} {} unchanged", e.name, e.field),
+                Some(c) => format!(
+                    "{} {}: {} → {}",
+                    e.name,
+                    c.name,
+                    c.old
+                        .as_deref()
+                        .map_or("(not set)".into(), crate::render::first_line_of),
+                    c.new
+                        .as_deref()
+                        .map_or("(removed)".into(), crate::render::first_line_of),
+                ),
+            },
+            Err(err) => format!("error: {err:#}"),
+        }
+    }
+
     fn start(&mut self, kind: WizardKind) {
         if self.ws.access() == tyr_core::api::Access::ReadOnly {
             self.status = READ_ONLY.into();
@@ -5463,9 +5631,21 @@ impl App {
                         def.fields
                             .iter()
                             .map(|f| {
-                                let now = current(&f.name).unwrap_or_else(|| "(not set)".into());
+                                if f.derive.is_some() {
+                                    // Computed: choosing it says what to set instead.
+                                    return opt(format!("{:<14} (derived)", f.name), &f.name);
+                                }
+                                let now = current(&f.name).map_or_else(
+                                    || "(not set)".into(),
+                                    |v| crate::render::first_line_of(&v),
+                                );
                                 let req = if f.required { "  required" } else { "" };
-                                opt(format!("{:<14} {now}{req}", f.name), &f.name)
+                                let long = if f.kind.is_long() {
+                                    "  (in your editor)"
+                                } else {
+                                    ""
+                                };
+                                opt(format!("{:<14} {now}{req}{long}", f.name), &f.name)
                             })
                             .collect(),
                     )))),
@@ -5473,6 +5653,7 @@ impl App {
                         let f = def
                             .field(&a[0])
                             .ok_or_else(|| anyhow::anyhow!("no field {}", a[0]))?;
+                        tyr_core::derive::refuse_write(f)?;
                         let now = current(&f.name);
                         let title = format!(
                             "{} of {name}: {} → ?",

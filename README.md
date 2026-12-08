@@ -990,12 +990,19 @@ external projects it links into. With version control it notices a commit, check
 too, and reads the Log, Impact and Review again.
 
 **`space`** opens the actions for the focused item: set a field (from its allowed values,
-ticked in a checklist for a multiple field),
+ticked in a checklist for a multiple field; a field of [several lines](#the-model-tyr-modelyaml)
+in your editor, in a file of its own, `.md` for Markdown, which an emptied file removes; a
+[derived field](#the-model-tyr-modelyaml) is not set, and choosing one says what to set
+instead), read its fields of several lines whole (`space` `v`),
 add or remove a link, new child or sibling, mark obsolete or bring back, move it before or
 after another item (as `tyr move` does), refer to an item
 its text mentions, list one in it, list the items a query finds or add a table of them (as
 `tyr ref` does), review its links
 (see [Reviewed links](#the-model-tyr-modelyaml)), open in your editor, copy its key or id. What cannot be done says why. `tyr tui --readonly` changes no file.
+
+The item pane shows a derived value as `ref = BRK-CHS-007` and a value of several lines by
+its first 4 lines, then how many more there are; Document shows one the layout places before
+or after the text as a block under its name.
 
 Linked items of [external projects](#several-projects) appear marked `↗` and with their
 project id. You can walk to them, find them in the search, link to them where the model
@@ -1058,6 +1065,7 @@ window manager takes for itself.
 | `d` | the Log perspective on the focused item's uncommitted changes, else its last commit (needs `vcs:`); in Impact the selected item, in Review the target |
 | `z o` / `z m` / `z R` `z M` / `z c` / `z i` | show obsolete items / tree by trace or files / unfold the whole tree, fold it around the focused item / in Check: coverage of each rule or the problems / in Document: items only |
 | in the Log | `m` mark a version, `J` `K` move the mark, `<` `>` (or `,` `.`) older and newer, `z a` this item or all items, `Tab` next pane, `Enter` from the log to the diff, `t` hide the log, `Esc` remove your mark, else back; in the diff `n` `N` next and previous change, `s` inline or side by side, `v` text rendered or plain, `z f` `z l` `z x` hide fields, links, text, `z w` ignore whitespace, `z W` compare by words |
+| `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query, `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns, `z a` read every chosen item |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |

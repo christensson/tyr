@@ -974,20 +974,23 @@ impl Text for InitResult {
     }
 }
 
+/// A value of several lines as its first line and how many there are (ADR 0027); a
+/// value of one line as it is.
+pub fn first_line_of(v: &str) -> String {
+    let n = v.lines().count();
+    if n <= 1 {
+        return v.to_string();
+    }
+    format!("{} … ({n} lines)", v.lines().next().unwrap_or(""))
+}
+
 impl Text for SetResult {
     fn text(&self, s: &Styles) -> String {
         if self.changed.is_empty() && !self.text_changed {
             return format!("unchanged: {}\n", self.item.one_line(s));
         }
         let mut out = format!("changed: {}\n", self.item.one_line(s));
-        // A value of several lines reads as its first line and how many there are.
-        let short = |v: &String| -> String {
-            let n = v.lines().count();
-            if n <= 1 {
-                return v.clone();
-            }
-            format!("{} … ({n} lines)", v.lines().next().unwrap_or(""))
-        };
+        let short = |v: &String| first_line_of(v);
         for c in &self.changed {
             let (old, new) = (c.old.as_ref().map(short), c.new.as_ref().map(short));
             let line = match (&old, &new) {

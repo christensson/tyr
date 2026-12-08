@@ -442,7 +442,43 @@ pub fn lay_one(
             Span::styled(at.clone(), dim),
         ]));
     }
-    let before = named_all(&laid.before);
+    // Values of several lines are blocks under their names, not part of the line of
+    // values (ADR 0027).
+    let def =
+        (w.member(r.project).map(|m| &m.project.model)).and_then(|m| m.item_type(&it.item_type));
+    let kind = |n: &str| {
+        def.and_then(|d| d.field(n))
+            .filter(|f| f.kind.is_long())
+            .map(|f| matches!(f.kind, tyr_core::model::FieldKind::Markdown))
+    };
+    let split = |vs: &[(String, serde_json::Value)]| {
+        let (long, short): (Vec<_>, Vec<_>) =
+            vs.iter().cloned().partition(|(n, _)| kind(n).is_some());
+        (short, long)
+    };
+    let blocks = |out: &mut Laid, vs: &[(String, serde_json::Value)]| {
+        for (n, v) in vs {
+            out.lines.push(Line::from(vec![
+                pad(),
+                bar.clone(),
+                Span::styled(n.clone(), dim.add_modifier(Modifier::BOLD)),
+            ]));
+            let text = v.as_str().unwrap_or("").to_string();
+            let width = body_width.saturating_sub(2).max(10);
+            let rows = if s.rendered && kind(n) == Some(true) {
+                super::markdown::render(&text, width)
+            } else {
+                plain_lines(&text, width, Style::new())
+            };
+            for l in rows {
+                let mut spans = vec![pad(), bar.clone(), Span::raw("  ")];
+                spans.extend(l.spans);
+                out.lines.push(Line::from(spans));
+            }
+        }
+    };
+    let (before_line, before_blocks) = split(&laid.before);
+    let before = named_all(&before_line);
     if !before.is_empty() {
         out.lines.push(Line::from(vec![
             pad(),
@@ -450,6 +486,7 @@ pub fn lay_one(
             Span::styled(before.join(" · "), dim),
         ]));
     }
+    blocks(out, &before_blocks);
     let right = bare_all(&laid.right).join(" · ");
     let mut right_w = right.chars().count();
     if it.obsolete {
@@ -511,7 +548,8 @@ pub fn lay_one(
         }
         out.lines.push(Line::from(spans));
     }
-    let after = named_all(&laid.after);
+    let (after_line, after_blocks) = split(&laid.after);
+    let after = named_all(&after_line);
     if !after.is_empty() {
         out.lines.push(Line::from(vec![
             pad(),
@@ -519,6 +557,7 @@ pub fn lay_one(
             Span::styled(after.join(" · "), dim),
         ]));
     }
+    blocks(out, &after_blocks);
     out.items.push((r, start, out.lines.len() - 1));
     out.lines.push(Line::default());
 }

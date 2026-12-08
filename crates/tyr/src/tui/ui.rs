@@ -107,6 +107,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
     match &app.mode {
         Mode::Browse | Mode::Find(_) => {}
         Mode::Help => draw_help(f, app, area),
+        Mode::Reader(r) => draw_reader(f, r, area),
         Mode::Actions(m) => draw_actions(f, area, m),
         Mode::View(m) => draw_actions(f, area, m),
         Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) | Mode::Requests(p) => {
@@ -1100,6 +1101,9 @@ fn doc_lines(app: &App, k: usize, path: &str) -> Vec<Line<'static>> {
 
 /// What the item pane says about item `i`: key, type and status, title, fields, and what
 /// check finds in it; with the lines that hold a web link, and its address.
+/// How many lines of a value of several lines the item pane shows (ADR 0027).
+const LONG_SHOWN: usize = 4;
+
 fn item_lines(
     app: &App,
     i: tyr_core::graph::ItemRef,
@@ -1177,6 +1181,32 @@ fn item_lines(
                 ),
             ];
             lines.push(Line::from(spans));
+            continue;
+        }
+        let fd = def.and_then(|d| d.field(k));
+        // A derived value reads `name = value`: computed, never set (ADR 0026).
+        if fd.is_some_and(|f| f.derive.is_some()) {
+            lines.push(Line::from(vec![
+                Span::styled(format!("{k} = "), faint),
+                Span::raw(value_text(v)),
+            ]));
+            continue;
+        }
+        // A value of several lines: its first lines below its name, then how many more
+        // there are and where they are read (ADR 0027).
+        if fd.is_some_and(|f| f.kind.is_long()) {
+            let text = value_text(v);
+            let all: Vec<&str> = text.lines().collect();
+            lines.push(Line::styled(format!("{k}:"), faint));
+            for l in all.iter().take(LONG_SHOWN) {
+                lines.push(Line::raw(format!("  {l}")));
+            }
+            if all.len() > LONG_SHOWN {
+                lines.push(Line::styled(
+                    format!("  … {} more lines (space v reads)", all.len() - LONG_SHOWN),
+                    faint,
+                ));
+            }
             continue;
         }
         lines.push(Line::from(vec![
@@ -2914,7 +2944,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
     (
         "Actions (space)",
         concat!(
-            "  space         actions for the focused item: set a field, add or remove a\n",
+            "  space         actions for the focused item: set a field (one of several\n",
+            "                lines in your editor; a derived one, ref = …, is never set),\n",
+            "                read its fields of several lines whole (v), add or remove a\n",
             "                link, new child or sibling, mark obsolete or bring back, move\n",
             "                it before or after another item, refer to an item the text\n",
             "                mentions or list one, list or tabulate\n",
@@ -3046,6 +3078,51 @@ pub fn help_text(first: &str) -> String {
     }
     out.push_str("↑ ↓ j k scroll this help, g G to the top / end; esc, q or ? closes it");
     out
+}
+
+/// The focused item's fields of several lines, whole (space v): each under its name,
+/// Markdown drawn as Document draws text, plain text with its line breaks.
+fn draw_reader(f: &mut Frame, r: &super::app::Reader, area: Rect) {
+    // As tall as the values, within the screen.
+    let wide = popup(area, 96, 3);
+    let width = usize::from(wide.width.saturating_sub(4)).max(10);
+    let lines = reader_lines(&r.fields, width);
+    let tall = (lines.len() as u16 + 2).min(area.height.saturating_sub(4));
+    let pop = popup(area, 96, tall);
+    f.render_widget(Clear, pop);
+    let max = (lines.len() as u16).saturating_sub(pop.height.saturating_sub(2));
+    r.max.set(max);
+    let title = format!(" {} · fields of several lines (j k, esc) ", r.name);
+    f.render_widget(
+        Paragraph::new(lines)
+            .scroll((r.scroll.min(max), 0))
+            .block(block(title, true).padding(ratatui::widgets::Padding::horizontal(1))),
+        pop,
+    );
+}
+
+/// The lines [`draw_reader`] shows, at `width`.
+pub(super) fn reader_lines(fields: &[(String, String, bool)], width: usize) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    for (k, (name, value, markdown)) in fields.iter().enumerate() {
+        if k > 0 {
+            lines.push(Line::raw(""));
+        }
+        lines.push(Line::styled(
+            name.clone(),
+            Style::new()
+                .fg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        ));
+        if *markdown {
+            lines.extend(super::markdown::render(value, width));
+        } else {
+            for l in value.lines() {
+                lines.extend(wrap_line(Line::raw(l.to_string()), width));
+            }
+        }
+    }
+    lines
 }
 
 fn draw_help(f: &mut Frame, app: &App, area: Rect) {
