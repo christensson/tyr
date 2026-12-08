@@ -175,11 +175,13 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
 
 Rows (tree), cards (Browse lanes), chips (keys that focus their item), status pills
 (`s-approved`, `s-draft`, `s-review`), segment buttons, diffs (lines with the changed words
-marked, the marks inline in one text span `.dt` beside the sign, wrapping with it; inline, or side by side in a two-column grid, `.hunk.side`, an unchanged line on
-both sides and a removed run beside the added run after it, `.dl.none` filling the shorter
-side; side by side at first when the diff is at least 900 px wide, chosen with the Inline |
-Side by side segment or `s` and kept in `tyr-diff-side`, always inline under 760 px), framed blocks for `<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty states
-(`empty_state`: an icon, what is empty, what to do).
+marked, the marks inline in one text span `.dt` beside the sign, wrapping with it; inline,
+or side by side in a two-column grid, `.hunk.side`, an unchanged line on both sides and a
+removed run beside the added run after it, `.dl.none` filling the shorter side; side by side
+at first when the diff is at least 900 px wide, chosen with the Inline | Side by side
+segment or `s` and kept in `tyr-diff-side`, always inline under 760 px), framed blocks for
+`<tyr-list>`, `<tyr-query>` and `<tyr-table>`, empty states (`empty_state`: an icon, what is
+empty, what to do).
 
 ## Behaviour
 

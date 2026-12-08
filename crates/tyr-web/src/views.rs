@@ -1165,11 +1165,11 @@ pub fn pair_rows(ops: &[&str]) -> Vec<(Option<usize>, Option<usize>)> {
 }
 
 /// A line of a diff's text as runs of words, each with whether it changed: the line's
-/// segments when it changed, else its text as one unchanged run.
+/// segments when it changed and has any, else its text as one unchanged run.
 fn line_segments(l: &Value) -> Vec<(String, bool)> {
     let op = l["op"].as_str().unwrap_or("equal");
     match l["segments"].as_array() {
-        Some(segs) if op != "equal" => segs
+        Some(segs) if op != "equal" && !segs.is_empty() => segs
             .iter()
             .map(|sg| {
                 (
@@ -1185,11 +1185,7 @@ fn line_segments(l: &Value) -> Vec<(String, bool)> {
 /// A line of a diff's text: its words, the changed ones marked, in one span beside the
 /// sign, so that the marks stay inline and wrap with the text.
 fn diff_line(l: &Value) -> AnyView {
-    let segs = line_segments(l);
-    if let [(t, false)] = segs.as_slice() {
-        return view! { <span class="dt">{t.clone()}</span> }.into_any();
-    }
-    let runs = segs
+    let runs = line_segments(l)
         .into_iter()
         .map(|(t, changed)| {
             if changed {
@@ -2210,7 +2206,8 @@ mod tests {
 
     /// <tyr-item id="991b031b-6ddb-4ef0-a7c9-973a929ac354" type="unittest">
     /// A diff line's runs keep the line's order and say which changed: a change at the end
-    /// of a long line, several changes in one line, and an unchanged line as one run.
+    /// of a long line, several changes in one line, and an unchanged line, or a changed one
+    /// without segments, as its text in one run.
     /// <tyr-link type="verifies" target="ad2e29f1-5c63-4741-b20a-9c0929f9b23a"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2242,6 +2239,9 @@ mod tests {
             json!({"op": "equal", "text": "same", "segments": [{"changed": true, "text": "x"}]});
         assert_eq!(line_segments(&line), [("same".to_string(), false)]);
         assert_eq!(line_segments(&json!({})), [(String::new(), false)]);
+        // A changed line without segments keeps its text.
+        let line = json!({"op": "insert", "text": "x", "segments": []});
+        assert_eq!(line_segments(&line), [("x".to_string(), false)]);
     }
 
     /// <tyr-item id="204faf18-6607-47bc-96c7-125152497bfd" type="unittest">
@@ -2260,8 +2260,12 @@ mod tests {
         let dt = rule(".dl > .dt");
         assert!(dt.contains("min-width: 0"), "{dt}");
         assert!(dt.contains("flex: 1"), "{dt}");
-        let views = include_str!("views.rs");
-        assert!(views.contains("<span class=\"dt\">{runs}</span>"));
+        // Nothing makes the text span's children boxes of their own.
+        for l in css.lines() {
+            if l.starts_with(".dt ") || l.starts_with(".dl > .dt >") {
+                assert!(!l.contains("display:"), "{l}");
+            }
+        }
         // A rule whose selector ends in the element `mark` (not the class `.mark`).
         for l in css.lines() {
             let Some((sel, body)) = l.split_once('{') else {
