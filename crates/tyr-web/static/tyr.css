@@ -795,6 +795,7 @@ button.qb-not[aria-pressed="true"] { background: var(--accent-soft); color: var(
 .condition input.qb-num { width: 7em; }
 .qb-menu-at { position: relative; height: var(--h); display: flex; align-items: center; }
 .qb-menu { position: absolute; right: 0; top: calc(100% + 2px); z-index: 5; display: grid; min-width: 220px; padding: var(--s1); border: 1px solid var(--border); border-radius: var(--r); background: var(--panel); box-shadow: var(--shadow); }
+.qb-menu.up { top: auto; bottom: calc(100% + 2px); }
 .qb-menu button { justify-content: flex-start; text-align: left; color: var(--text); }
 .qb-words { margin: var(--s3) 0 0; font-size: var(--t-ui); }
 .qb-note code { overflow-wrap: anywhere; }

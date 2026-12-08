@@ -504,6 +504,8 @@ fn row_menu(ctx: Ctx, path: Path, k: String) -> AnyView {
     let open = move || ctx.menu.with(|m| m.as_ref() == Some(&p1));
     let open2 = open.clone();
     let k1 = k.clone();
+    // The menu opens above the button when there is no room for it below.
+    let up = RwSignal::new(false);
     view! {
         <span class="qb-menu-at">
             <button class="icon xs ghost qb-menu-btn" aria-label="Move or remove" title="Move or remove"
@@ -511,8 +513,10 @@ fn row_menu(ctx: Ctx, path: Path, k: String) -> AnyView {
                 on:click=move |_| {
                     let p = p2.clone();
                     let was = ctx.menu.with_untracked(|m| m.as_ref() == Some(&p));
+                    up.set(false);
                     ctx.menu.set((!was).then_some(p));
                     if !was {
+                        place(&k1, up);
                         ctx.focus.set_value(Some(format!("{k1}/m0")));
                         refocus(ctx.focus);
                     }
@@ -524,7 +528,7 @@ fn row_menu(ctx: Ctx, path: Path, k: String) -> AnyView {
                     let n = moves.len();
                     let kb = k.clone();
                     view! {
-                        <div class="qb-menu" role="menu"
+                        <div class="qb-menu" class:up=move || up.get() role="menu"
                             on:keydown=move |ev: web_sys::KeyboardEvent| {
                                 let key = ev.key();
                                 if key == "Escape" {
@@ -557,6 +561,53 @@ fn row_menu(ctx: Ctx, path: Path, k: String) -> AnyView {
         </span>
     }
     .into_any()
+}
+
+/// Whether a menu opens upward: only when it needs more room than there is below its
+/// button and fits above it (pixels of the builder's visible part).
+fn menu_up(below: f64, above: f64, need: f64) -> bool {
+    need > below && need <= above
+}
+
+/// Once the menu of the row `k` is drawn, measures it against the builder's visible part
+/// and opens it upward when it fits only there; when it fits neither way it stays below,
+/// scrolled into view as far as it goes. Runs before the menu's first item takes the keys.
+fn place(k: &str, up: RwSignal<bool>) {
+    let k = k.to_string();
+    set_timeout(
+        move || {
+            let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+                return;
+            };
+            let find = |sel: &str| doc.query_selector(sel).ok().flatten();
+            let (Some(btn), Some(menu), Some(panel)) = (
+                find(&format!(".builder [data-k=\"{k}/menu\"]")),
+                find(&format!(".builder [data-k=\"{k}/m0\"]")).and_then(|m| m.parent_element()),
+                find(".builder"),
+            ) else {
+                return;
+            };
+            let height = web_sys::window()
+                .and_then(|w| w.inner_height().ok())
+                .and_then(|h| h.as_f64())
+                .unwrap_or(f64::MAX);
+            let (b, p) = (
+                btn.get_bounding_client_rect(),
+                panel.get_bounding_client_rect(),
+            );
+            let below = p.bottom().min(height) - b.bottom();
+            let above = b.top() - p.top().max(0.0);
+            let need = menu.get_bounding_client_rect().height() + 2.0;
+            if menu_up(below, above, need) {
+                up.set(true);
+            } else if need > below {
+                let o = web_sys::ScrollIntoViewOptions::new();
+                o.set_block(web_sys::ScrollLogicalPosition::Nearest);
+                menu.scroll_into_view_with_scroll_into_view_options(&o);
+            }
+        },
+        std::time::Duration::from_millis(0),
+    );
 }
 
 /// A condition: the not chip, field, link type where it must be chosen, comparison,
@@ -775,6 +826,29 @@ mod tests {
         assert_eq!(
             qb::to_cel(&c, &d),
             r#"asil == "B" && type == "req" && (asil == "A")"#
+        );
+    }
+
+    /// <tyr-item id="09287783-75ec-4036-8624-845ff97ed364" type="unittest">
+    /// A row's menu opens above its button only when it needs more room than there is
+    /// below and fits above, else below (also when it fits neither way), and the rule
+    /// that opens it upward is in the style sheet.
+    /// <tyr-link type="verifies" target="4c7b272e-8e63-428a-b8c7-128e7b2c13c8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn row_menu_opens_above_without_room_below() {
+        assert!(!menu_up(300.0, 0.0, 200.0));
+        assert!(!menu_up(200.0, 400.0, 200.0));
+        assert!(menu_up(80.0, 400.0, 200.0));
+        assert!(!menu_up(80.0, 150.0, 200.0));
+        let css = include_str!("../static/tyr.css");
+        let rule = css
+            .lines()
+            .find(|l| l.starts_with(".qb-menu.up {"))
+            .expect("a rule for the menu opened upward");
+        assert!(
+            rule.contains("top: auto") && rule.contains("bottom: calc(100% + 2px)"),
+            "{rule}"
         );
     }
 

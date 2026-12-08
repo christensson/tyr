@@ -156,7 +156,9 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   the joiner ("where" on the first row, else an and/or select), the body, and ⋯ (Lucide
   `ellipsis`) opening a menu of the moves it can make (up, down, into the group above or
   below, out of the group, wrap in a new group, remove); ↑ ↓ move in the menu, Esc closes
-  it and gives the keys back to ⋯, not closing the panel. A condition is a `not` chip
+  it and gives the keys back to ⋯, not closing the panel. The menu opens below ⋯, or
+  above it (`.qb-menu.up`) when the builder's visible part has no room for it below but
+  has above; when it fits neither way it opens below, scrolled into view. A condition is a `not` chip
   (mono, `aria-pressed`; on: accent soft, the condition's controls dashed), the field
   (`<optgroup>`s This item, Counts, Its document, Other items (links)), the link type
   where a count needs one, the comparison (left out where a field has one), the value,
