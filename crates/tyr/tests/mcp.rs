@@ -1582,3 +1582,27 @@ fn tool_list_kept_small() {
         }
     }
 }
+
+/// <tyr-item id="0ae4c04c-faf1-4fab-99a2-0441488f1824" type="integrationtest">
+/// `tyr_review {}` lists the links to review, as `tyr review` without arguments does,
+/// and marks nothing.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_without_items_lists() {
+    let d = example();
+    let sys = d.path().join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&sys).unwrap();
+    std::fs::write(
+        &sys,
+        text.replacen("when the driver presses", "once the driver presses", 1),
+    )
+    .unwrap();
+    let mut c = Client::start(d.path(), false);
+    let r = c.call("tyr_review", json!({}));
+    assert_ne!(r["isError"], true, "{r}");
+    let v = &r["structuredContent"];
+    assert_eq!(v["reviewed"], false, "{r}");
+    assert_eq!(v["links"][0]["state"], "suspect", "{r}");
+    assert_eq!(v["links"][0]["target"]["key"], "SYS-BRK-1", "{r}");
+}

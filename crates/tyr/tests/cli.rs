@@ -171,6 +171,7 @@ fn finds_model_from_subdirectory() {
 /// <tyr-item id="6d6555b4-9353-4f4a-9a7b-03e00287df44" type="integrationtest">
 /// A query's `text` reads as the reader sees it: a reference's target id and a link's
 /// address do not match it, its key does; `data`, the text as written, matches them all.
+/// `check` warns about a `<tyr-query>` looking for `<tyr-` in `text`, not in `data`.
 /// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -189,6 +190,29 @@ fn query_text_is_read_without_markup() {
     assert!(sw("text.contains(\"as SYS-BRK-2 requires\")"));
     assert!(sw("data.contains(\"90d90628\")"));
     assert!(sw("data.contains(\"brake-light\")"));
+
+    // A `<tyr-query>` looking for a tag in `text` finds nothing: check says to use `data`.
+    let f = d.path().join("requirements/tags.md");
+    std::fs::write(
+        &f,
+        "# Tags\n\n<tyr-list>\n<tyr-query q='text.contains(\"<tyr-ref\")'></tyr-query>\n</tyr-list>\n",
+    )
+    .unwrap();
+    let r = tyr(d.path(), &["check", "requirements/tags.md"]);
+    assert!(
+        r.stdout.contains("warning[invalid-query]")
+            && r.stdout.contains("looks for `<tyr-` in `text`")
+            && r.stdout.contains("use `data`"),
+        "{}",
+        r.stdout
+    );
+    std::fs::write(
+        &f,
+        "# Tags\n\n<tyr-list>\n<tyr-query q='data.contains(\"<tyr-ref\")'></tyr-query>\n</tyr-list>\n",
+    )
+    .unwrap();
+    let r = tyr(d.path(), &["check", "requirements/tags.md"]);
+    assert!(!r.stdout.contains("invalid-query"), "{}", r.stdout);
 }
 
 /// <tyr-item id="67aa2cf3-54a4-4914-bc6d-c78d25a87ddc" type="integrationtest">
@@ -196,7 +220,8 @@ fn query_text_is_read_without_markup() {
 /// heading; `ref --remove` turns a mention back into its text (answering the link it made
 /// suspect), takes a list's entries out and the list with its last one, and a table by
 /// its line, leaving the file as it was before, CRLF line ends included; in a source
-/// comment too; with TO and a line, only from that list. Placing in an item is refused.
+/// comment too; with TO and a line, only from that list, each answer naming the list or
+/// table on the line. Placing in an item is refused.
 /// <tyr-link type="verifies" target="e427d6c5-85fc-4684-9705-9caccbfe95c7"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -253,7 +278,7 @@ fn references_placed_and_removed() {
     let r = ok(&["ref", doc, "--remove", "--line", "22"]);
     assert!(
         r.stdout
-            .starts_with("removed: a list or table from requirements/overview.md"),
+            .starts_with("removed: the <tyr-table> at line 20 (query `asil == \"D\"`) from requirements/overview.md"),
         "{}",
         r.stdout
     );
@@ -316,7 +341,13 @@ fn references_placed_and_removed() {
     ok(&["ref", doc, "SW-BRK-1", "--table"]);
     let r = ok(&["ref", doc, "SW-BRK-1", "--list"]);
     let line = r.stdout.trim_end().rsplit(':').next().unwrap().to_string();
-    ok(&["ref", doc, "SW-BRK-1", "--remove", "--line", &line]);
+    let r = ok(&["ref", doc, "SW-BRK-1", "--remove", "--line", &line]);
+    assert!(
+        r.stdout
+            .contains("in the <tyr-list> at line 18 (query `has(fields.status)"),
+        "{}",
+        r.stdout
+    );
     let text = read(p, doc);
     assert_eq!(text.matches("8b8e724f-75cb").count(), 1, "{text}");
     assert_eq!(
@@ -3024,7 +3055,8 @@ fn a_document_on_the_command_line() {
 
 /// <tyr-item id="5f3b8d2e-9a1c-4e7b-8d6f-2c4a0e9b7d31" type="integrationtest">
 /// `check --summary` counts the diagnostics per code and link rule with the first three and
-/// the keys of all, keeping totals and exit status, and `coverage --summary` gives coverage without the uncovered items.
+/// the keys of the first 20 items, then how many more, keeping totals and exit status, and
+/// `coverage --summary` gives coverage without the uncovered items.
 /// <tyr-link type="verifies" target="ce20e746-d2fa-4c42-b096-04a33011d54e"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -3037,7 +3069,7 @@ fn check_and_coverage_in_brief() {
     )
     .unwrap();
     let mut text = String::new();
-    for n in 1..=5 {
+    for n in 1..=25 {
         text.push_str(&format!(
             "<tyr-item id=\"{n:08x}-0000-4000-8000-000000000000\" type=\"req\">\nReq {n}\n</tyr-item>\n\n"
         ));
@@ -3060,21 +3092,23 @@ fn check_and_coverage_in_brief() {
         .iter()
         .find(|c| c["rule"].as_str().unwrap().contains("'verifies'"))
         .unwrap();
-    assert_eq!(missing["count"], 5, "{j}");
+    assert_eq!(missing["count"], 25, "{j}");
     assert_eq!(missing["examples"].as_array().unwrap().len(), 3);
-    assert_eq!(missing["items"].as_array().unwrap().len(), 5, "{j}");
+    assert_eq!(missing["items"].as_array().unwrap().len(), 20, "{j}");
+    assert_eq!(missing["items_more"], 5, "{j}");
     let text = tyr(p, &["check", "--summary"]).stdout;
     assert!(
-        text.contains("and 2 more: 00000004, 00000005")
-            && text.contains("5 needs at least one incoming 'implements' link"),
+        text.contains("and 22 more: 00000004, 00000005")
+            && text.contains("00000014, and 5 more items (`tyr check`)")
+            && text.contains("25 needs at least one incoming 'implements' link"),
         "{text}"
     );
 
     let j = tyr(p, &["coverage", "--summary", "--format", "json"]).json();
-    assert_eq!(j["rules"][0]["total"], 5, "{j}");
+    assert_eq!(j["rules"][0]["total"], 25, "{j}");
     assert!(j["rules"][0].get("uncovered").is_none(), "{j}");
     let j = tyr(p, &["cov", "--format", "json"]).json();
-    assert_eq!(j["rules"][0]["uncovered"].as_array().unwrap().len(), 5);
+    assert_eq!(j["rules"][0]["uncovered"].as_array().unwrap().len(), 25);
 }
 
 /// <tyr-item id="7a1c4e8f-2b6d-4c9a-b3e5-8d0f1a6c2e47" type="integrationtest">
@@ -9937,13 +9971,14 @@ fn log_goes_on_where_it_stopped() {
 /// `<tyr-doc>` (added below a heading, after front matter, and in a source file), checks
 /// uniqueness among documents and tells what the write changed, `tyr check` reports
 /// unknown, invalid and missing ones and bad ids, `tyr list --type tyr-doc` lists,
-/// selects, filters and queries documents, a query of items sees `doc`, and `tyr show`
-/// and `tyr doc` name the fields (also of a document without items).
+/// selects, filters, counts (`1 item`) and queries documents, a query of items sees
+/// `doc`, and `tyr show` and `tyr doc` name the fields (also of a document without items).
 /// <tyr-link type="verifies" target="20770f89-fb25-44a2-94f9-9e8cddede19d"></tyr-link>
 /// <tyr-link type="verifies" target="07c34bad-d990-4338-913a-ce915300d82f"></tyr-link>
 /// <tyr-link type="verifies" target="caa36905-40d6-4f87-8f99-8dde42ceb3e5"></tyr-link>
 /// <tyr-link type="verifies" target="bbbdefa5-8f88-4a56-b7b0-9cd1e274008d"></tyr-link>
 /// <tyr-link type="verifies" target="c8834e29-f366-454a-916d-da304297b361"></tyr-link>
+/// <tyr-link type="verifies" target="3933be23-2291-4da6-a465-58662a06b0be"></tyr-link>
 /// </tyr-item>
 #[test]
 fn documents_with_fields() {
@@ -10096,7 +10131,8 @@ fn documents_with_fields() {
             "--count",
         ],
     );
-    assert_eq!(r.stdout, "1 items\n");
+    // One item: said in the singular.
+    assert_eq!(r.stdout, "1 item\n");
     let r = tyr(
         p,
         &["list", "-q", "doc.owner == \"ana\"", "--select", "key"],

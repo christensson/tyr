@@ -58,10 +58,18 @@ fn private_dir(dir: &Path) -> Result<()> {
         }
         let meta = std::fs::symlink_metadata(dir)
             .with_context(|| format!("cannot read {}", dir.display()))?;
-        if !meta.is_dir() || meta.permissions().mode() & 0o022 != 0 {
+        if !meta.is_dir() {
             return Err(err!(
                 Io,
-                "{} is not a private directory (a link, or writable by others)",
+                "{} is not a private directory (a link, or not a directory); set `TYR_RUNTIME_DIR` to one",
+                dir.display()
+            ));
+        }
+        if meta.permissions().mode() & 0o022 != 0 {
+            return Err(err!(
+                Io,
+                "{} is not a private directory (writable by others): `chmod 700 {}` makes it one",
+                dir.display(),
                 dir.display()
             ));
         }
@@ -146,6 +154,25 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// <tyr-item id="ef0976c8-8d0e-4cc3-b24f-8e8fcf149acc" type="unittest">
+    /// A runtime directory others can write is refused with the `chmod 700` command that
+    /// makes it private; a private one is taken.
+    /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
+    /// </tyr-item>
+    #[cfg(unix)]
+    #[test]
+    fn open_runtime_directory_refused_with_the_fix() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("rt");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let e = private_dir(&dir).unwrap_err().to_string();
+        assert!(e.contains(&format!("`chmod 700 {}`", dir.display())), "{e}");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        private_dir(&dir).unwrap();
+    }
 
     /// <tyr-item id="7f0b4f1e-3c55-4d43-9a3b-2d4b8f6c1e01" type="unittest">
     /// Two threads that take the write lock of the same project never hold it at once.

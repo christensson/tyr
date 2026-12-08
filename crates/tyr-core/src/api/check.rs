@@ -126,11 +126,19 @@ pub struct CodeCount {
     pub rule: Option<String>,
     pub count: usize,
     pub examples: Vec<Diagnostic>,
-    /// Every item the diagnostics are about, each once, by key (`PROJECT:KEY` for another
-    /// project's), when there are more diagnostics than the examples.
+    /// The items the diagnostics are about, each once, by key (`PROJECT:KEY` for another
+    /// project's), when there are more diagnostics than the examples: the first
+    /// [`SUMMARY_KEYS`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<String>,
+    /// How many more items there are than `items` names (`check` without `summary` lists
+    /// them).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub items_more: usize,
 }
+
+/// How many items a code's summary names at most.
+pub const SUMMARY_KEYS: usize = 20;
 
 /// The rule a missing-link diagnostic reports: its message from "needs" on.
 fn rule_of(d: &Diagnostic) -> Option<String> {
@@ -146,7 +154,7 @@ fn rule_of(d: &Diagnostic) -> Option<String> {
 }
 
 /// Diagnostics as counts per code, severity and link rule, most first, keeping the first
-/// three of each and the keys of all.
+/// three of each and the keys of the first [`SUMMARY_KEYS`] items.
 fn summarise(diagnostics: Vec<Diagnostic>) -> Vec<CodeCount> {
     let mut out: Vec<CodeCount> = Vec::new();
     for d in diagnostics {
@@ -164,6 +172,7 @@ fn summarise(diagnostics: Vec<Diagnostic>) -> Vec<CodeCount> {
                     count: 0,
                     examples: Vec::new(),
                     items: Vec::new(),
+                    items_more: 0,
                 });
                 out.last_mut().expect("pushed")
             }
@@ -181,6 +190,10 @@ fn summarise(diagnostics: Vec<Diagnostic>) -> Vec<CodeCount> {
     for c in &mut out {
         if c.count <= c.examples.len() {
             c.items.clear();
+        }
+        if c.items.len() > SUMMARY_KEYS {
+            c.items_more = c.items.len() - SUMMARY_KEYS;
+            c.items.truncate(SUMMARY_KEYS);
         }
     }
     out.sort_by_key(|c| (c.severity != Severity::Error, std::cmp::Reverse(c.count)));

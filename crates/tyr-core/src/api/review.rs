@@ -19,7 +19,7 @@ use crate::{Result, bail};
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
 pub struct ReviewArgs {
-    /// Items and paths whose links to mark reviewed (`.`: all); required unless `list`.
+    /// Items and paths whose links to mark reviewed (`.`: all). Without: list them.
     #[serde(default)]
     pub items: Vec<String>,
     /// Only links of this reviewed type.
@@ -117,13 +117,9 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             reviewed.join(", ")
         );
     }
-    if !args.list {
-        if args.items.is_empty() {
-            bail!(
-                InvalidInput,
-                "name the items whose links to mark reviewed (ITEM|PATH, `.` for the whole project)"
-            );
-        }
+    // Without items nothing is marked: the links are listed, as `tyr review` does.
+    let list = args.list || args.items.is_empty();
+    if !list {
         ws.require_write("mark links reviewed")?;
     }
     let items = items(ws, &args.items)?;
@@ -147,7 +143,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
     for p in &pending {
         let link = &ws.item(p.item).links[p.link];
         let reviewed_version = match &link.reviewed {
-            Some(recorded) if args.list && p.state == LinkReview::Suspect => {
+            Some(recorded) if list && p.state == LinkReview::Suspect => {
                 let key = (p.target, recorded.clone());
                 match found.get(&key) {
                     Some(v) => v.clone(),
@@ -169,7 +165,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             reviewed_version,
         });
     }
-    if args.list || pending.is_empty() {
+    if list || pending.is_empty() {
         return Ok(ReviewResult {
             links,
             skipped,

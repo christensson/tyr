@@ -192,7 +192,7 @@ Every diagnostic shall carry a stable code (such as `dangling-link`) that script
 
 ### Check and coverage in brief
 
-`check` with `summary` (`tyr check --summary`) shall give the diagnostics as counts per code, severity and, for a missing link, the link rule it reports, errors first and then by count, each with its first three diagnostics and the keys of all its items, in place of the full list, which is then left out, with the same totals and exit status. `coverage` with `summary` (`tyr coverage --summary`) shall give each rule's coverage as numbers without listing the uncovered items.
+`check` with `summary` (`tyr check --summary`) shall give the diagnostics as counts per code, severity and, for a missing link, the link rule it reports, errors first and then by count, each with its first three diagnostics and the keys of its first 20 items, then how many more there are (`and N more items (`tyr check`)`), in place of the full list, which is then left out, with the same totals and exit status. `coverage` with `summary` (`tyr coverage --summary`) shall give each rule's coverage as numbers without listing the uncovered items.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-10</tyr-field>

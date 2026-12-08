@@ -544,7 +544,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "review",
             title: "Review links",
-            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing each target's fingerprint; `list` lists them instead, a suspect one with `reviewed_version` to give `diff` as `base`. Links to obsolete items or not allowed come back in `skipped`.",
+            description: "Mark the suspect or unreviewed links of `items` reviewed (`.`: all), writing each target's fingerprint; without `items`, or with `list`, list them instead, a suspect one with `reviewed_version` to give `diff` as `base`. Links to obsolete items or not allowed come back in `skipped`.",
             kind: Kind::Write,
             args_schema: schema::<ReviewArgs>,
             result_schema: schema::<ReviewResult>,

@@ -119,7 +119,7 @@ A full listing costs about 1 kB per item. Ask for the shape of the answer instea
 | Coverage per rule | `tyr_coverage {summary: true}` (numbers only); `rules`, `types` narrow it |
 | Which items lack a link? | `tyr_coverage {rules: ["verifies"]}` |
 | What does the project hold? | `tyr_info`: documents, items, links, references, externals, check and coverage in numbers |
-| What does check report, in short? | `tyr_check {summary: true}` (counts per code and link rule, three examples and every key) |
+| What does check report, in short? | `tyr_check {summary: true}` (counts per code and link rule, three examples and up to 20 keys) |
 
 `matches` takes a regex over the text, so one call finds several words:
 `text.matches("(?i)brake|trailer")`.
@@ -133,7 +133,7 @@ item text in order (and each item's id and layout values, `placed`), with `tyr_d
 The tool descriptions are short; what they leave out is here.
 
 - **Queries** (`tyr_list {query}`, `<tyr-query>`): CEL over each item's `id`, `type`, `key`
-  (else the short id), `title`, `text`, `file`, `line`, `obsolete`, `fields` (a map),
+  (else the short id), `title`, `text` (as read; `data`: as written, with tags), `file`, `line`, `obsolete`, `fields` (a map),
   `links` (`{type, target}`), `doc` (its document: `key`, `name`, `dir`, `title`, its
   fields as `doc.owner`) and each field by name. A multiple field is a list (`"uk" in
   market`, `size(market) > 1`; unset: `[]`). Functions: `reaches(item[, link])`,

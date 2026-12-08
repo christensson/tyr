@@ -170,6 +170,11 @@ impl Query {
         })
     }
 
+    /// Whether the query reads the variable `name` (such as `text`).
+    pub fn reads(&self, name: &str) -> bool {
+        self.program.references().has_variable(name)
+    }
+
     pub fn source(&self) -> &str {
         &self.source
     }

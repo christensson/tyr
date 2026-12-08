@@ -101,6 +101,29 @@ pub(crate) struct App {
     mcp_url: Option<String>,
 }
 
+/// Ctrl+C, or on Unix SIGTERM.
+async fn stopped() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
 impl Server {
     /// Open the projects and bind the port. `mcp`, when given, is mounted at `/mcp`
     /// behind its own bearer token (`mcp_token`).
@@ -204,13 +227,12 @@ impl Server {
         )
     }
 
-    /// Serve until Ctrl+C. Watches the projects' files meanwhile.
+    /// Serve until Ctrl+C, or on Unix until SIGTERM (`kill`): either way the caller then
+    /// removes its discovery file. Watches the projects' files meanwhile.
     pub async fn run(self) -> Result<(), String> {
         watch::start(self.hub.clone());
         axum::serve(self.listener, self.router)
-            .with_graceful_shutdown(async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
+            .with_graceful_shutdown(stopped())
             .await
             .map_err(|e| e.to_string())
     }

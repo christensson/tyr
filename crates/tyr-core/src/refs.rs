@@ -829,6 +829,20 @@ pub fn check_queries(
                 continue;
             }
         };
+        // `text` is the text as read, without tyr's tags: looking for one there finds
+        // nothing, which the query's rows would not show.
+        if q.spec.q.contains("<tyr-")
+            && crate::query::Query::compile(&q.spec.q).is_ok_and(|c| c.reads("text"))
+        {
+            out.push(d(
+                Severity::Warning,
+                Code::InvalidQuery,
+                format!(
+                    "<tyr-query q='{}'> looks for `<tyr-` in `text`, which holds the text without tyr's tags: use `data`, the text as written",
+                    q.spec.q
+                ),
+            ));
+        }
         let lines = query_lines(w, q, &rows);
         let have = q.content.as_deref().unwrap_or_default();
         if have == lines.as_slice() {
@@ -1252,8 +1266,9 @@ pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
             format!("<tyr-table> has no text; `tyr check --fix` writes its {n}")
         } else {
             format!(
-                "<tyr-table>'s text is out of date: its {n} are not written as they are now; \
-                 `tyr check --fix` rewrites all text after its last child"
+                "<tyr-table>'s text is out of date: its {n} {} not written as they are now; \
+                 `tyr check --fix` rewrites all text after its last child",
+                if rows.len() == 1 { "is" } else { "are" }
             )
         };
         out.push(Diagnostic {

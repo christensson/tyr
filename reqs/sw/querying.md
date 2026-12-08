@@ -20,7 +20,7 @@
 
 ### Query language
 
-`tyr list` shall accept a CEL expression over each item's properties, fields and links, the item text as read as `text` (a reference as its text, without tags, ids or link addresses) and as written as `data`, string tests including regular expressions (`matches`), and functions for transitive and direct relations; a misspelt name or a query that cannot be evaluated shall be an error that lists the variables and functions there are.
+`tyr list` shall accept a CEL expression over each item's properties, fields and links, the item text as read as `text` (a reference as its text, without tags, ids or link addresses) and as written as `data`, string tests including regular expressions (`matches`), and functions for transitive and direct relations; a misspelt name or a query that cannot be evaluated shall be an error that lists the variables and functions there are. `check` shall warn (`invalid-query`) about a `<tyr-query>` that looks for a tyr tag in `text`, which never holds one, and say to use `data`.
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-2</tyr-field>
@@ -89,7 +89,7 @@ The `doc` operation and `tyr doc FILE --outline` shall give a file as a document
 
 ### Answers sized to the question
 
-`list` shall answer with no more than was asked: `select` (`--select`) shall give only the named properties or fields of each item (among them its outgoing links as `type KEY`, as `link_ids` the same naming each target by its whole id, as `linked_from` its incoming ones as `KEY type`, from other projects too, its `hash` and its `end_line`), as column names once and one array of values per item; `count` (`--count`) only the number of matches; `group_by` (`--group-by`) the number of matches per combination of the named fields' values (or `type`), largest first, and with several fields grouped by the first: its values by their total, largest first, each with its combinations by count; and `limit` (`--limit`) at most that many items, with the number that matched. A name that is neither a property nor a field of the model shall be refused, naming what is allowed.
+`list` shall answer with no more than was asked: `select` (`--select`) shall give only the named properties or fields of each item (among them its outgoing links as `type KEY`, as `link_ids` the same naming each target by its whole id, as `linked_from` its incoming ones as `KEY type`, from other projects too, its `hash` and its `end_line`), as column names once and one array of values per item; `count` (`--count`) only the number of matches (in text `1 item`, `2 items`); `group_by` (`--group-by`) the number of matches per combination of the named fields' values (or `type`), largest first, and with several fields grouped by the first: its values by their total, largest first, each with its combinations by count; and `limit` (`--limit`) at most that many items, with the number that matched. A name that is neither a property nor a field of the model shall be refused, naming what is allowed.
 
 ```xml tyr
 <tyr-field name="key">SW-LIST-5</tyr-field>

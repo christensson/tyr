@@ -98,6 +98,10 @@ pub struct RefsRemoved {
     pub refs: usize,
     /// Lists and tables removed whole.
     pub lists: usize,
+    /// With `line`: the list or table there, by its tag, line and query (`<tyr-table>`
+    /// at line 12 (query `type == "sw_req"`)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<String>,
 }
 
 /// A query written by `ref`.
@@ -230,6 +234,28 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         Some(id) => RefHost::Item(id),
         None => RefHost::Document,
     };
+    // The list or table `line` names, said in the answer: which one was touched.
+    let block = args.line.and_then(|n| {
+        let p = ws.project();
+        let (li, l) = p
+            .lists
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.file == rel && l.line <= n && n <= l.end_line)
+            .max_by_key(|(_, l)| l.line)?;
+        let tag = if l.columns.is_some() {
+            "<tyr-table>"
+        } else {
+            "<tyr-list>"
+        };
+        let query = p
+            .queries
+            .iter()
+            .find(|q| q.list == li)
+            .map(|q| format!(" (query `{}`)", q.spec.q))
+            .unwrap_or_default();
+        Some(format!("{tag} at line {}{query}", l.line))
+    });
     let what = match (args.line, targets.is_empty()) {
         (Some(n), true) => crate::edit::RefRemove::Block(n),
         (line, _) => crate::edit::RefRemove::Targets(&targets, line),
@@ -281,6 +307,7 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         removed: Some(RefsRemoved {
             refs: removed.refs,
             lists: removed.blocks,
+            block,
         }),
         findings: Vec::new(),
     })

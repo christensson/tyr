@@ -93,7 +93,8 @@ fn port_of(line: &str) -> u16 {
 /// `tyr webui --no-open --port 0` serves the project and prints a one-time login address
 /// that sets the session cookie; the discovery file in the runtime directory is the
 /// user's only, and its token reaches the API; a second `tyr webui` for the project
-/// opens the running server with a new address instead of starting one.
+/// opens the running server with a new address instead of starting one; stopped with
+/// SIGTERM it removes the discovery file.
 /// <tyr-link type="verifies" target="5ded177a-0d27-44d4-8ba6-7502ce45ff48"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -165,6 +166,17 @@ fn webui_serves_and_is_found_again() {
         "{:?}",
         again.lines
     );
+
+    // Stopped with SIGTERM (`kill`), the server removes its discovery file as on Ctrl+C.
+    #[cfg(unix)]
+    {
+        let mut s = s;
+        let pid = s.child.id().to_string();
+        let killed = Command::new("kill").args(["-TERM", &pid]).status().unwrap();
+        assert!(killed.success());
+        s.child.wait().unwrap();
+        assert!(!file.exists(), "{}", file.display());
+    }
 }
 
 /// <tyr-item id="f5a8c3d1-62b0-4e97-a1d4-0c3e7b9f2a05" type="integrationtest">

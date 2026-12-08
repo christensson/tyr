@@ -234,11 +234,12 @@ impl Text for InfoResult {
         ));
         if let Some(sc) = &self.scope {
             out.push_str(&format!(
-                "{}{} ({} of {} items)\n",
+                "{}{} ({} of {} item{})\n",
                 heading(s, "Scope"),
                 sc.paths.join(", "),
                 sc.items,
-                sc.items_total
+                sc.items_total,
+                plural(sc.items_total)
             ));
         }
         let c = &self.check;
@@ -433,11 +434,12 @@ impl Text for CoverageResult {
         let mut out = String::new();
         if let Some(sc) = &self.scope {
             out.push_str(&format!(
-                "{} {} ({} of {} items)\n",
+                "{} {} ({} of {} item{})\n",
                 s.bold("Scope"),
                 sc.paths.join(", "),
                 sc.items,
-                sc.items_total
+                sc.items_total,
+                plural(sc.items_total)
             ));
         }
         if !self.rules.is_empty() {
@@ -654,10 +656,18 @@ impl Text for CheckResult {
                     .map(String::as_str)
                     .collect();
                 let more = format!("and {} more", c.count - c.examples.len());
+                // Past the keys named: how many more items, and where all are.
+                let left = match c.items_more {
+                    0 => String::new(),
+                    n => format!(
+                        ", {}",
+                        s.dim(&s.cmd(&format!("and {n} more item{} (`tyr check`)", plural(n))))
+                    ),
+                };
                 if rest.is_empty() {
                     out.push_str(&format!("  {}\n", s.dim(&more)));
                 } else {
-                    out.push_str(&format!("  {}: {}\n", s.dim(&more), rest.join(", ")));
+                    out.push_str(&format!("  {}: {}{left}\n", s.dim(&more), rest.join(", ")));
                 }
             }
         }
@@ -752,15 +762,20 @@ impl Text for RefResult {
         }
         if let Some(r) = &self.removed {
             let mut what = Vec::new();
-            match r.lists {
-                0 => {}
-                1 => what.push("a list or table".to_string()),
-                n => what.push(format!("{n} lists or tables")),
+            match (r.lists, &r.block) {
+                (0, _) => {}
+                (1, Some(b)) => what.push(format!("the {b}")),
+                (1, None) => what.push("a list or table".to_string()),
+                (n, _) => what.push(format!("{n} lists or tables")),
             }
             if r.refs > 0 || what.is_empty() {
                 what.push(count_of(r.refs, "reference"));
             }
             let mut out = format!("removed: {} from {host}\n", what.join(" with "));
+            // Entries taken out of one list: which one.
+            if let (0, Some(b)) = (r.lists, &r.block) {
+                out.push_str(&format!("  {}\n", s.dim(&format!("in the {b}"))));
+            }
             for t in &self.to {
                 out.push_str(&format!("  {} → {}\n", s.link("ref"), t.one_line(s)));
             }
@@ -826,7 +841,12 @@ impl Text for DocResult {
         let mut out = String::new();
         if let Some(docs) = &self.documents {
             for d in docs {
-                out.push_str(&format!("{}  {} items\n", d.file, d.items));
+                out.push_str(&format!(
+                    "{}  {} item{}\n",
+                    d.file,
+                    d.items,
+                    plural(d.items)
+                ));
             }
             return out;
         }
@@ -1213,14 +1233,14 @@ impl Text for ListResult {
                 out.push('\n');
             }
             if let Some(n) = self.count {
-                out.push_str(&s.dim(&format!("{} of {n} items\n", rows.len())));
+                out.push_str(&s.dim(&format!("{} of {n} item{}\n", rows.len(), plural(n))));
             }
             return out;
         }
         if self.items.is_empty()
             && let Some(n) = self.count
         {
-            return format!("{n} items\n");
+            return format!("{n} item{}\n", plural(n));
         }
         if self.items.is_empty()
             && let Some(paths) = &self.scope
@@ -1302,7 +1322,7 @@ impl Text for ListResult {
             out.push('\n');
         }
         if let Some(n) = self.count {
-            out.push_str(&s.dim(&format!("{} of {n} items\n", self.items.len())));
+            out.push_str(&s.dim(&format!("{} of {n} item{}\n", self.items.len(), plural(n))));
         }
         out
     }
