@@ -1003,6 +1003,44 @@ pub fn text_editor_read(
     .into_any()
 }
 
+/// What the editor does when the item changed while it is open ([`on_change`]).
+#[derive(Debug, PartialEq)]
+enum Follow {
+    /// Nothing typed: take theirs.
+    Take,
+    /// Theirs left the edited text as it was: only the hash moves.
+    Rebase,
+    /// Both changed different lines: the merge, with how many of their lines it took.
+    Merged(tyr_core::diff::Merged),
+    /// Both changed the same lines, or where the draft started is not known: the user
+    /// chooses.
+    Ask,
+}
+
+/// How to follow a change of the item: `text` is the typed text, `orig` the text on
+/// disk it was opened on, `started` where the typing started (None for a restored draft,
+/// whose start is not known), `now` the text on disk now. A restored draft of the item's
+/// text is never rebased or merged: what it started from is not known.
+fn on_change(text: &str, orig: &str, started: Option<&str>, now: &str, field: bool) -> Follow {
+    if text == orig {
+        return Follow::Take;
+    }
+    if now == orig && (started.is_some() || field) {
+        return Follow::Rebase;
+    }
+    match started.map(|from| tyr_core::diff::merge(from, text, now)) {
+        Some(Ok(m)) => Follow::Merged(m),
+        _ => Follow::Ask,
+    }
+}
+
+/// How many of their lines Keep mine drops: their changes since the typing started, or,
+/// for a restored draft, the lines where theirs differs from mine.
+fn dropped(started: Option<&str>, mine: &str, theirs: &str) -> usize {
+    let from = started.unwrap_or(mine);
+    tyr_core::diff::merge(from, from, theirs).map_or(0, |m| m.theirs_lines)
+}
+
 /// What the editor edits in an item's detail: its text, or a field's value.
 fn edited(d: &crate::state::Detail, field: Option<&str>) -> String {
     match field {
@@ -1015,7 +1053,8 @@ fn edited(d: &crate::state::Detail, field: Option<&str>) -> String {
 /// comment markers), saved with `tyr set --text` and the hash it started from; or, with
 /// `field`, a Markdown field's value, saved with `tyr set NAME=…` (ADR 0027). When the
 /// item changes meanwhile, a banner offers to compare, keep mine or use theirs; a change
-/// that leaves the field as it was is taken in silently.
+/// that leaves the edited text as it was is taken in silently, and one to other lines than
+/// those typed in is merged into the typed text ([`on_change`]).
 pub fn text_editor(
     row: &Row,
     field: Option<String>,
@@ -1068,20 +1107,37 @@ pub fn text_editor(
         now.get()?;
         s.detail(&i1)
     });
-    // Not edited yet: follow the item as it changes.
+    // Their change taken into the typed text: how many of their lines.
+    let merged = RwSignal::new(None::<usize>);
+    // The item changed: followed, taken in or merged when nothing needs choosing.
     Effect::new(move |_| {
         if let Some(r) = theirs.get()
             && r.hash != base.get_untracked()
         {
             let now = pick(&r);
-            if text.get_untracked() == orig.get_untracked() {
-                text.set(now.clone());
-                orig.set(now.clone());
-                started.set(Some(now));
-                base.set(r.hash.clone());
-            } else if fd.with_value(Option::is_some) && orig.get_untracked() == now {
-                // The item changed elsewhere, the field did not: nothing to choose.
-                base.set(r.hash.clone());
+            let follow = started.with_untracked(|from| {
+                on_change(
+                    &text.get_untracked(),
+                    &orig.get_untracked(),
+                    from.as_deref(),
+                    &now,
+                    fd.with_value(Option::is_some),
+                )
+            });
+            match follow {
+                Follow::Take | Follow::Merged(_) => {
+                    if let Follow::Merged(m) = follow {
+                        text.set(m.text);
+                        merged.set(Some(m.theirs_lines));
+                    } else {
+                        text.set(now.clone());
+                    }
+                    orig.set(now.clone());
+                    started.set(Some(now));
+                    base.set(r.hash.clone());
+                }
+                Follow::Rebase => base.set(r.hash.clone()),
+                Follow::Ask => {}
             }
         }
     });
@@ -1152,6 +1208,12 @@ pub fn text_editor(
     view! {
         <div class="text-editor">
             {restored.then(|| view! { <p class="notice">"Your unsaved text from before is back."</p> })}
+            {move || merged.get().map(|n| view! {
+                <p class="notice">{format!(
+                    "Merged their change ({n} line{}) into your text: Save writes both.",
+                    if n == 1 { "" } else { "s" }
+                )}</p>
+            })}
             {move || conflict().map(|c| match c {
                 None => view! {
                     <div class="banner err">
@@ -1161,13 +1223,15 @@ pub fn text_editor(
                 }.into_any(),
                 Some(r) => {
                     let (r2, r3) = (r.clone(), r.clone());
+                    let n = dropped(started.get().as_deref(), &text.get(), &pick(&r));
+                    let drops = format!("Keep mine drops their change of {n} line{}.", if n == 1 { "" } else { "s" });
                     view! {
                         <div class="banner">
                             <strong>{format!("{} changed outside this window.", n4.get_value())}</strong>
-                            " Compare your text with theirs, then keep one."
+                            " Compare your text with theirs, then keep one. " {drops.clone()}
                             <div class="form-actions">
                                 <button on:click=move |_| compare.update(|c| *c = !*c)>{move || if compare.get() { "Hide compare" } else { "Compare" }}</button>
-                                <button on:click=move |_| base.set(r2.hash.clone()) title="Save yours over theirs">"Keep mine"</button>
+                                <button on:click=move |_| base.set(r2.hash.clone()) title=format!("Save yours over theirs. {drops}")>"Keep mine"</button>
                                 <button on:click=move |_| { text.set(pick(&r3)); base.set(r3.hash.clone()); } title="Drop yours and take theirs">"Use theirs"</button>
                             </div>
                         </div>
@@ -1265,6 +1329,41 @@ pub fn mark_reviewed(item: &str, target: &str, ty: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="7ea6cbc3-6c21-41db-85f9-6eb4c5a4441b" type="unittest">
+    /// When the item changes while its text is edited, the editor takes theirs if nothing
+    /// was typed, only moves the hash if theirs left the text as it was, merges a change of
+    /// other lines (their title with my body), and asks on the same lines or for a restored
+    /// draft; Keep mine counts the lines of theirs it drops.
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_change_meanwhile_is_merged_when_it_can_be() {
+        let orig = "### Title\n\nBody.\n";
+        let mine = "### Title\n\nBody, mine.\n";
+        let title = "### Their title\n\nBody.\n";
+        let body = "### Title\n\nBody, theirs.\n";
+        assert_eq!(
+            on_change(orig, orig, Some(orig), title, false),
+            Follow::Take
+        );
+        assert_eq!(
+            on_change(mine, orig, Some(orig), orig, false),
+            Follow::Rebase
+        );
+        let Follow::Merged(m) = on_change(mine, orig, Some(orig), title, false) else {
+            panic!("not merged")
+        };
+        assert_eq!(m.text, "### Their title\n\nBody, mine.\n");
+        assert_eq!(m.theirs_lines, 1);
+        assert_eq!(on_change(mine, orig, Some(orig), body, false), Follow::Ask);
+        // A restored draft: where it started is not known.
+        assert_eq!(on_change(mine, orig, None, title, false), Follow::Ask);
+        assert_eq!(on_change(mine, orig, None, orig, false), Follow::Ask);
+        assert_eq!(on_change(mine, orig, None, orig, true), Follow::Rebase);
+        assert_eq!(dropped(Some(orig), mine, body), 1);
+        assert_eq!(dropped(None, mine, title), 2);
+    }
 
     /// <tyr-item id="adc395e0-0cc3-4588-8093-35f5f9961f64" type="unittest">
     /// With two rules of one link type name (one for coverage), "New downstream" offers

@@ -78,7 +78,7 @@ Unless served read-only, the web UI shall edit items through the operations the 
 
 ### Never overwrite another writer's change
 
-Every write of an item from the web UI shall carry the item's hash as read (`expected`), so that a change made meanwhile by an agent, the command line or another window is refused instead of overwritten. The text being edited shall be kept as a draft in the browser until saved or cancelled, and restored when the item is opened again; when the item changes while it is edited, the editor shall follow the change if nothing was typed, and else show who changed it with Compare (both texts side by side), Keep mine (save over theirs) and Use theirs, or, if it was deleted, keep the text for copying.
+Every write of an item from the web UI shall carry the item's hash as read (`expected`), so that a change made meanwhile by an agent, the command line or another window is refused instead of overwritten. The text being edited shall be kept as a draft in the browser until saved or cancelled, and restored when the item is opened again; when the item changes while it is edited, the editor shall follow the change if nothing was typed; take it in silently if it left the edited text as it was; merge it into the typed text by lines when the two changed different lines, saying so with how many lines of theirs it took; and else show who changed it with Compare (both texts side by side), Keep mine (save over theirs, saying how many of their changed lines it drops) and Use theirs, or, if it was deleted, keep the text for copying.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-6</tyr-field>

@@ -1310,8 +1310,11 @@ which asks first), new items after or downstream of an item (asking for the titl
 its type requires, the key offered as the next free number), obsolete, delete, review, and
 **Fix what tyr can** (`tyr check --fix`). A notice names what each write did, as a warning
 when the check now finds something about the item. Each write sends the item's hash as read, so a change an agent made meanwhile is
-never overwritten: the editor shows who changed the item, with **Compare**, **Keep mine**
-and **Use theirs**. Text not yet saved is kept in the browser and comes back when the item
+never overwritten. A change to other lines than yours (their new title while you edit the
+body) is merged into your text, with a notice saying so; a change that left the text as it
+was is taken in silently. Where both changed the same lines the editor shows who changed
+the item, with **Compare**, **Keep mine** (saying how many of their lines it drops) and
+**Use theirs**. Text not yet saved is kept in the browser and comes back when the item
 is opened again.
 
 **Insert reference…** (on an item, or on a document's bar) writes a reference, a list or a

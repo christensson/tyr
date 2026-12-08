@@ -299,6 +299,106 @@ pub fn words(old: &str, new: &str) -> Vec<Words> {
     out
 }
 
+/// A three-way merge of two edits of one text: what [`merge`] gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Merged {
+    pub text: String,
+    /// How many lines of `base` theirs changed (deleted, replaced, or inserted at), as
+    /// taken into the merge.
+    pub theirs_lines: usize,
+}
+
+/// Where two edits of one text touch the same lines, so that they cannot be merged: the
+/// first such line of the base (1-based).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Conflict {
+    pub line: usize,
+}
+
+/// A run of changed lines of one side: base lines `from..to` become `with`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Change<'a> {
+    from: usize,
+    to: usize,
+    with: Vec<&'a str>,
+}
+
+fn changes<'a>(base: &[&str], side: &[&'a str]) -> Vec<Change<'a>> {
+    let mut out: Vec<Change<'a>> = Vec::new();
+    for op in capture_diff_slices(Algorithm::Myers, base, side) {
+        if op.tag() == DiffTag::Equal {
+            continue;
+        }
+        let (old, new) = (op.old_range(), op.new_range());
+        match out.last_mut() {
+            // Next to the last change (a delete followed by an insert): one change.
+            Some(c) if c.to == old.start => {
+                c.to = old.end;
+                c.with.extend_from_slice(&side[new]);
+            }
+            _ => out.push(Change {
+                from: old.start,
+                to: old.end,
+                with: side[new].to_vec(),
+            }),
+        }
+    }
+    out
+}
+
+/// The lines of `text`, each with its line end (CR LF kept).
+fn lines_of(text: &str) -> Vec<&str> {
+    text.split_inclusive('\n').collect()
+}
+
+/// Merge `mine` and `theirs`, two edits of `base`, by lines: each side's changes are kept
+/// where the other side left the lines as they were. Changes of both sides to the same
+/// lines, or to lines next to each other, are a [`Conflict`], unless they are the same.
+pub fn merge(base: &str, mine: &str, theirs: &str) -> Result<Merged, Conflict> {
+    let b = lines_of(base);
+    let (m, t) = (lines_of(mine), lines_of(theirs));
+    let mut all: Vec<(bool, Change)> = (changes(&b, &m).into_iter().map(|c| (false, c)))
+        .chain(changes(&b, &t).into_iter().map(|c| (true, c)))
+        .collect();
+    all.sort_by_key(|(theirs, c)| (c.from, c.to, *theirs));
+    let mut out = String::new();
+    let mut at = 0;
+    let mut theirs_lines = 0;
+    let mut i = 0;
+    while i < all.len() {
+        // The changes that touch each other: this one and those starting before its end.
+        let mut j = i + 1;
+        let mut end = all[i].1.to;
+        while j < all.len() && all[j].1.from <= end {
+            end = end.max(all[j].1.to);
+            j += 1;
+        }
+        let group = &all[i..j];
+        let one = match group {
+            [(_, c)] => c,
+            // Both sides made the same change.
+            [(false, a), (true, b)] if a == b => a,
+            _ => {
+                return Err(Conflict {
+                    line: group[0].1.from + 1,
+                });
+            }
+        };
+        if group.iter().any(|(theirs, _)| *theirs) {
+            theirs_lines += (one.to - one.from).max(1);
+        }
+        out.extend(b[at..one.from].iter().copied());
+        out.extend(one.with.iter().copied());
+        at = one.to;
+        i = j;
+    }
+    out.extend(b[at..].iter().copied());
+    Ok(Merged {
+        text: out,
+        theirs_lines,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,5 +526,40 @@ mod tests {
         assert_eq!((same[0].op, same[0].text.as_str()), (Op::Equal, "a\nb c\n"));
         assert!(words("", "").is_empty());
         assert_eq!(words("", "x")[0].op, Op::Insert);
+    }
+
+    /// <tyr-item id="f86d646d-414b-4682-9e26-ced96eeba4eb" type="unittest">
+    /// Two edits of one text merge by lines: a title change and a body change both stay,
+    /// the same change on both sides is taken once, CR LF line ends are kept, and changes
+    /// to the same or neighbouring lines are a conflict at the first such line.
+    /// <tyr-link type="verifies" target="b83aaa98-f91c-4af6-bb1f-dcf77872eab5"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn three_way_merge() {
+        let base = "### Title\n\nFirst line.\nSecond line.\nThird line.\n";
+        let theirs = "### New title\n\nFirst line.\nSecond line.\nThird line.\n";
+        let mine = "### Title\n\nFirst line.\nSecond line.\nThird line, longer.\nFourth.\n";
+        let m = merge(base, mine, theirs).unwrap();
+        assert_eq!(
+            m.text,
+            "### New title\n\nFirst line.\nSecond line.\nThird line, longer.\nFourth.\n"
+        );
+        assert_eq!(m.theirs_lines, 1);
+        // Nothing of theirs changed: mine as it is.
+        assert_eq!(merge(base, mine, base).unwrap().text, mine);
+        assert_eq!(merge(base, mine, base).unwrap().theirs_lines, 0);
+        // The same change on both sides.
+        assert_eq!(merge(base, theirs, theirs).unwrap().text, theirs);
+        // Neighbouring lines: a conflict, at the first line either side changed.
+        let next = "### Title\n\nFirst line.\nSecond line, theirs.\nThird line.\n";
+        assert_eq!(merge(base, mine, next), Err(Conflict { line: 4 }));
+        // The same line changed apart.
+        let other = "### Title\n\nFirst line.\nSecond line.\nThird, theirs.\n";
+        assert_eq!(merge(base, mine, other), Err(Conflict { line: 5 }));
+        // CR LF kept, a line inserted by theirs at the end and one changed by mine.
+        let crlf = "a\r\nb\r\nc\r\n";
+        let m = merge(crlf, "A\r\nb\r\nc\r\n", "a\r\nb\r\nc\r\nd\r\n").unwrap();
+        assert_eq!(m.text, "A\r\nb\r\nc\r\nd\r\n");
+        assert_eq!(m.theirs_lines, 1);
     }
 }
