@@ -699,7 +699,11 @@ pub fn help(catalog: &Catalog) -> Vec<HelpSection> {
     let mut vars = vec![
         pair("type", "the item type"),
         pair("key", "the key, else the short id"),
-        pair("title, text", "the title and the text"),
+        pair(
+            "title, text",
+            "the title and the text as read (references by their text)",
+        ),
+        pair("data", "the text as written, tags and all"),
         pair("file, line", "where the item is written"),
         pair(
             "obsolete",

@@ -1200,7 +1200,9 @@ Query language (CEL, https://cel.dev). Per item:
   links_to(link)              has an outgoing link of this type
   linked_from(link)           has an incoming link of this type, also one written in
                               another loaded project (with --project)
-  text, doc                   the item's text; its document (doc.title, its fields)
+  text, data                  the item's text as read (references as their text, no
+                              tags, ids or link addresses); as written
+  doc                         its document (doc.title, its fields)
 An item for which the query cannot be evaluated (e.g. it lacks a field) does not match.
 
 PATH limits the list to items in those files or directories, relative to the current

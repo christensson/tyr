@@ -1736,6 +1736,24 @@ pub fn without_tags(data: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Text as a reader sees it, for the CEL `text`: [`without_tags`], and each Markdown link
+/// as its label (`[SW-1](sw.md#latency)` reads `SW-1`), outside code.
+pub fn as_read(data: &str) -> std::borrow::Cow<'_, str> {
+    static LINK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\[([^\]\n]*)\]\([^)\s]*(?:\s+"[^"\n]*")?\)"#).expect("valid regex")
+    });
+    let data = without_tags(data);
+    if !data.contains("](") {
+        return data;
+    }
+    match outside_code(&data, &LINK, |t, c| {
+        t[c.get(1).expect("label").range()].to_string()
+    }) {
+        std::borrow::Cow::Borrowed(_) => data,
+        std::borrow::Cow::Owned(s) => std::borrow::Cow::Owned(s),
+    }
+}
+
 /// Text with every reference, query and table left out, tags and content: what stays the
 /// same when `tyr check --fix` rewrites references.
 pub fn without_refs(data: &str) -> std::borrow::Cow<'_, str> {

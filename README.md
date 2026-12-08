@@ -780,7 +780,7 @@ of `refines`).
 
 | Name | Value |
 |---|---|
-| `id`, `type`, `file`, `title`, `text`, `key` | strings (`key` is the item's field `key`, else its first unique field, else its short id; `data` is another name for `text`) |
+| `id`, `type`, `file`, `title`, `text`, `key` | strings (`key` is the item's field `key`, else its first unique field, else its short id; `text` reads as the reader sees it: a reference as its text, without tags, ids or link addresses; `data` is the text as written) |
 | `line` | int |
 | `obsolete` | bool; a query that uses it also sees obsolete items |
 | `fields` | map of all fields; each field is also a variable of its own, typed by the model |

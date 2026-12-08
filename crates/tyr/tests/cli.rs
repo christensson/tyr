@@ -168,6 +168,29 @@ fn finds_model_from_subdirectory() {
     assert!(r.stdout.contains("Brake light"));
 }
 
+/// <tyr-item id="6d6555b4-9353-4f4a-9a7b-03e00287df44" type="integrationtest">
+/// A query's `text` reads as the reader sees it: a reference's target id and a link's
+/// address do not match it, its key does; `data`, the text as written, matches them all.
+/// <tyr-link type="verifies" target="5030f2fc-fe59-4d6b-941c-d3370283eb4d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn query_text_is_read_without_markup() {
+    let d = example();
+    let keys = |q: &str| -> Vec<String> {
+        let r = tyr(d.path(), &["list", "-q", q, "--select", "key"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.stdout.lines().map(str::to_string).collect()
+    };
+    // SW-BRK-2 refers to SYS-BRK-2 (id 90d90628…) through `../system/brake.md#brake-light`.
+    let sw = |q: &str| keys(q).contains(&"SW-BRK-2".to_string());
+    assert!(!sw("text.contains(\"90d90628\")"));
+    assert!(!sw("text.contains(\"brake-light\")"));
+    assert!(!sw("text.contains(\"tyr-ref\")"));
+    assert!(sw("text.contains(\"as SYS-BRK-2 requires\")"));
+    assert!(sw("data.contains(\"90d90628\")"));
+    assert!(sw("data.contains(\"brake-light\")"));
+}
+
 /// <tyr-item id="1c0aa829-a68d-4594-a3d9-464bdf639f9c" type="integrationtest">
 /// `list` with type, field and link filters and with queries.
 /// <tyr-link type="verifies" target="514dd768-5f27-4bdb-8e32-e5203e941d03"></tyr-link>

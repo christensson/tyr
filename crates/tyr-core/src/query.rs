@@ -212,6 +212,8 @@ impl Query {
         let docs: Vec<Value> = (project.docs.iter())
             .map(|d| doc_map(d, &project.model.documents))
             .collect();
+        // `text` as read costs a pass over every item's text: only when the query reads it.
+        let reads_text = self.program.references().has_variable("text");
         let mut out = Vec::new();
         let mut first_error: Option<String> = None;
         let mut errors = 0;
@@ -223,7 +225,11 @@ impl Query {
             ctx.add_variable_from_value("file", it.file.clone());
             ctx.add_variable_from_value("line", it.line as i64);
             ctx.add_variable_from_value("title", it.title.clone());
-            ctx.add_variable_from_value("text", it.data.clone());
+            // As read: references as their text, without tags, ids or link addresses;
+            // `data` is the text as written.
+            if reads_text {
+                ctx.add_variable_from_value("text", crate::refs::as_read(&it.data).into_owned());
+            }
             ctx.add_variable_from_value("data", it.data.clone());
             ctx.add_variable_from_value("obsolete", it.obsolete);
             ctx.add_variable_from_value("key", key_or_short(project, it));
