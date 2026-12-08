@@ -421,12 +421,19 @@ impl Hub {
         };
         let Some(mut ws) = ws else {
             // An external that was unavailable at start: try again on every tick.
-            if unavailable
-                && !p.dir.as_os_str().is_empty()
-                && let Ok(ws) = Workspace::open_with(&p.dir, p.access, self.locations.clone())
-            {
+            if !unavailable || p.dir.as_os_str().is_empty() {
+                return;
+            }
+            // Taken before the files are read: a file written while they are read has a
+            // later time, which is forgotten (`None`) so that the next tick reads it again.
+            // A time can lag the clock by the file system's granularity: 2 s of margin.
+            let start = SystemTime::now() - std::time::Duration::from_secs(2);
+            if let Ok(ws) = Workspace::open_with(&p.dir, p.access, self.locations.clone()) {
                 let ws = ws.at_root();
-                let disk = disk_state(&ws);
+                read();
+                let disk = (disk_state(&ws).into_iter())
+                    .map(|(path, t)| (path, t.filter(|t| *t < start)))
+                    .collect();
                 self.publish(p, ws, Disk::Read(disk), Source::Disk, "");
             }
             return;

@@ -376,6 +376,56 @@ async fn a_write_during_a_rescan_is_read_later() {
     assert!(rx.try_recv().is_err(), "read twice");
 }
 
+/// <tyr-item id="90cb8236-8f2b-4d0b-9e3d-fa0ba933f365" type="unittest">
+/// An external project unavailable at the start is opened once it is back, and a file of
+/// it written while it is being read is read on the next rescan.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_while_an_external_reopens_is_read_later() {
+    let (d, root) = example();
+    let lib = d.path().join("brake-customer-reqs");
+    let away = d.path().join("away");
+    std::fs::rename(&lib, &away).unwrap();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let ext = hub.project("brake-customer-reqs").unwrap();
+    assert!(ext.workspace().is_err());
+    std::fs::rename(&away, &lib).unwrap();
+    let mut rx = hub.events.subscribe();
+    let f = lib.join("requirements/customer.md");
+    let write = || {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let text = std::fs::read_to_string(&f).unwrap();
+        std::fs::write(&f, text.replacen("150 ms", "120 ms", 1)).unwrap();
+    };
+    hub.rescan_one(&ext, Source::Disk, &write);
+    assert!(ext.workspace().is_ok(), "not opened again");
+    while rx.try_recv().is_ok() {}
+    hub.rescan(Source::Disk).await;
+    let mut changed = 0;
+    while let Ok(ev) = rx.try_recv() {
+        if let Event::Changed { project, items, .. } = ev
+            && project == ext.id
+        {
+            changed += items.changed.len();
+        }
+    }
+    assert_eq!(changed, 1, "the write while it was read was not read");
+    hub.rescan(Source::Disk).await;
+    while let Ok(ev) = rx.try_recv() {
+        if let Event::Changed { project, .. } = ev {
+            assert_ne!(project, ext.id, "read twice");
+        }
+    }
+}
+
 /// <tyr-item id="2b03e4b3-f61f-4249-bd49-bd44a8a9fd5f" type="unittest">
 /// A write that changes no item (a document's prose) is sent as
 /// `changed` from the window that wrote it, with its file, and the next rescan sends
