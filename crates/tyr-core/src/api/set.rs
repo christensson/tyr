@@ -71,9 +71,11 @@ pub struct SetResult {
     /// The item as it is now.
     pub item: ItemSummary,
     /// The fields that changed; a field given its current value is not listed. A changed
-    /// title is listed as `title`.
+    /// title is listed as `title`, a changed text as `text` (without old and new: `lines`
+    /// gives them).
     pub changed: Vec<FieldChange>,
-    /// Whether `replace`, `edits` or `text` changed the item's text.
+    /// Whether `replace`, `edits` or `text` changed the item's text; kept for
+    /// compatibility, as `changed` lists `text` then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_changed: bool,
     /// The lines of the text that changed: `- ` before a removed line, `+ ` before an added
@@ -84,6 +86,31 @@ pub struct SetResult {
     /// to it that are suspect.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
+}
+
+/// A `replace` that found nothing in the text of `it`: named by key, and when the words
+/// are in one of its fields, that field and how to change it (`replace` changes text only).
+fn not_in_text(ws: &Workspace, it: &crate::scan::Item, old: &str, e: crate::Error) -> crate::Error {
+    if e.kind != crate::ErrorKind::NotFound
+        || !e
+            .message
+            .starts_with("the text to replace is not in the text of")
+    {
+        return e;
+    }
+    let name = crate::graph::unique_name(ws.project(), ws.graph(), it);
+    let old = old.trim();
+    let field = (it.raw_fields.iter()).find(|f| !old.is_empty() && f.value.contains(old));
+    match field {
+        Some(f) => crate::err!(
+            NotFound,
+            "the text to replace is not in the text of {name}; it is in field '{}', which \
+             `replace` does not change (`tyr set {name} --field {}=VALUE`)",
+            f.name,
+            f.name
+        ),
+        None => crate::err!(NotFound, "the text to replace is not in the text of {name}"),
+    }
 }
 
 /// Names that are not fields of the model: set by other commands.
@@ -312,7 +339,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
                 names.join(", ")
             );
         };
-        crate::derive::refuse_write(fd)?;
+        crate::derive::refuse_doc_write(fd)?;
         let current = (raw_fields.iter())
             .find(|f| f.name == name)
             .map(|f| f.value.trim().to_string());
@@ -589,6 +616,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
     }
     if let Some((old, new)) = edits.first() {
         crate::edit::replace_text(model, &path, &it.id, old, new, false, true).map_err(|e| {
+            let e = not_in_text(ws, &it, old, e);
             if args.text.is_some() {
                 crate::Error::new(
                     e.kind,
@@ -625,6 +653,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
                 if let Some(b) = &before {
                     crate::edit::write_atomic(&path, b)?;
                 }
+                let e = not_in_text(ws, &it, old, e);
                 return Err(crate::Error::new(
                     e.kind,
                     format!("{}: {}; nothing was changed", names[n], e.message),
@@ -674,6 +703,15 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
                 removed,
             });
         }
+    }
+    if text_changed {
+        changed.push(FieldChange {
+            name: "text".into(),
+            old: None,
+            new: None,
+            added: Vec::new(),
+            removed: Vec::new(),
+        });
     }
     if !changed.is_empty() || text_changed {
         ws.refresh()?;

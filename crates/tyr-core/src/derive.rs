@@ -421,8 +421,19 @@ fn cannot(e: String) -> String {
     format!("cannot be computed: {e}")
 }
 
-/// Refuse a write to a derived field, saying what to set instead.
+/// Refuse a write to an item's derived field, saying what to set instead: every input but
+/// the item's built-in values (a field named `key` or `name` is the item's own field).
 pub fn refuse_write(fd: &FieldDef) -> crate::Result<()> {
+    refuse(fd, false)
+}
+
+/// [`refuse_write`] for a document's own derived field, whose built-in values (`key`,
+/// `name`, `dir`) are the document's path.
+pub fn refuse_doc_write(fd: &FieldDef) -> crate::Result<()> {
+    refuse(fd, true)
+}
+
+fn refuse(fd: &FieldDef, on_doc: bool) -> crate::Result<()> {
     let Some(d) = &fd.derive else {
         return Ok(());
     };
@@ -434,7 +445,9 @@ pub fn refuse_write(fd: &FieldDef) -> crate::Result<()> {
             if !DOC_NAMES.contains(&n) {
                 instead.push(format!("the document's {n}"));
             }
-        } else if !ITEM_NAMES.contains(&dep.as_str()) && !DOC_NAMES.contains(&dep.as_str()) {
+        } else if !ITEM_NAMES.contains(&dep.as_str())
+            && !(on_doc && DOC_NAMES.contains(&dep.as_str()))
+        {
             instead.push(dep.clone());
         }
     }
@@ -895,5 +908,37 @@ mod tests {
         assert!(e.contains("a '}' without its '{'"), "{e}");
         let e = bad("      - {name: a}\n");
         assert!(e.contains("field 'a': give it a type"), "{e}");
+    }
+
+    /// <tyr-item id="6160dc0d-917e-4004-b4d7-b49f1db7f549" type="unittest">
+    /// A refused write to a derived field names every input to set: an item's own `key`
+    /// too, which only a document's derived field reads as its path.
+    /// <tyr-link type="verifies" target="9286a9e8-96a3-4909-a4e0-a84845168d3f"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn refused_writes_name_every_input() {
+        let m = Model::from_str(
+            concat!(
+                "items:\n  - name: req\n    fields:\n",
+                "      - {name: key, type: string, unique: true}\n",
+                "      - {name: asil, type: string}\n",
+                "      - {name: label, derive: '{key}-{asil}-{title}'}\n",
+                "documents:\n  fields:\n    - {name: code, derive: '{key}-{name}'}\n",
+            ),
+            std::path::Path::new("/p"),
+            std::path::Path::new("/p/tyr-model.yaml"),
+        )
+        .unwrap();
+        let label = m.item_type("req").unwrap().field("label").unwrap();
+        assert_eq!(
+            super::refuse_write(label).unwrap_err().message,
+            "field 'label' is derived ({key}-{asil}-{title}), never written; set asil or key \
+             instead"
+        );
+        let code = m.documents.field("code").unwrap();
+        assert_eq!(
+            super::refuse_doc_write(code).unwrap_err().message,
+            "field 'code' is derived ({key}-{name}), never written"
+        );
     }
 }

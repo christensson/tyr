@@ -2849,8 +2849,9 @@ fn set_fields() {
 /// <tyr-item id="b63ec81d-d76a-4cad-aea9-e7c204a16acd" type="integrationtest">
 /// `tyr set` changes an item's title and a piece of its text, in Markdown and in a source
 /// comment (a line break given without the comment marker, and one added with it), keeps the
-/// rest of the file, and refuses text that is missing, ambiguous or touches a tag, a title
-/// with a field as its source, and an incomplete pair, without writing anything.
+/// rest of the file, lists `text` among the changed fields, and refuses text that is
+/// missing (naming the field that holds it), ambiguous or touches a tag, a title with a
+/// field as its source, and an incomplete pair, without writing anything.
 /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -2877,6 +2878,7 @@ fn set_title_and_text() {
     .json();
     assert_eq!(j["changed"][0]["name"], "title");
     assert_eq!(j["changed"][0]["new"], "Brake when the pedal is pressed");
+    assert_eq!(j["changed"][1], json!({"name": "text"}), "{j}");
     assert_eq!(j["text_changed"], true);
     let after = read(p, sys);
     assert!(
@@ -2943,6 +2945,18 @@ fn set_title_and_text() {
         (
             &["set", "SYS-BRK-1", "--replace", "e", "--with", "x"],
             "occurs",
+        ),
+        (
+            &[
+                "set",
+                "SYS-BRK-1",
+                "--replace",
+                "functional safety",
+                "--with",
+                "x",
+            ],
+            "the text to replace is not in the text of SYS-BRK-1; it is in field 'standard', \
+             which `replace` does not change (`tyr set SYS-BRK-1 --field standard=VALUE`)",
         ),
         (
             &["set", "4a31d54d", "--replace", "verifies", "--with", "x"],
