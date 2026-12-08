@@ -2,8 +2,8 @@
 //! `tyr_core::query_builder` as a tree of rows, a group a header with its quantifier and
 //! its rows indented under `│ ├ └` guides, each row its joiner, `not`, field, comparison
 //! and value. Everything is done by keys: Tab the group's quantifier, `n` not, `+` a
-//! condition, `g` a group, `w` wrap, `J` `K` move, `>` into the group above, `<` out,
-//! `d` remove. The query is shown in plain words and as CEL.
+//! condition, `g` a group, `w` wrap, `J` `K` move, `>` into the group above, `v` into the
+//! one below, `<` out, `d` remove. The query is shown in plain words and as CEL.
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -462,16 +462,12 @@ impl BuilderPopup {
             }
             KeyCode::Char('>') => {
                 if let Some(p) = &path {
-                    let (&i, up) = p.split_last().expect("a row's path");
-                    let above = i
-                        .checked_sub(1)
-                        .and_then(|s| self.b.node(&[up, &[s]].concat()))
-                        .is_some_and(|n| matches!(n, Node::Group(_)));
-                    match self.b.move_into(p, true) {
-                        Some(to) => self.go_to(&to, self.slot),
-                        None if above => self.note = Some(limit()),
-                        None => self.note = Some("No group just above this row".into()),
-                    }
+                    self.into(p, true);
+                }
+            }
+            KeyCode::Char('v') => {
+                if let Some(p) = &path {
+                    self.into(p, false);
                 }
             }
             KeyCode::Char('<') => {
@@ -510,6 +506,22 @@ impl BuilderPopup {
         }
         self.fit_slot();
         Built::Open
+    }
+
+    /// `>` the row into the group just above it (as its last row), `v` into the one just
+    /// below (as its first); a note when there is none or it would go too deep.
+    fn into(&mut self, p: &[usize], above: bool) {
+        let (&i, up) = p.split_last().expect("a row's path");
+        let beside = if above { i.checked_sub(1) } else { Some(i + 1) };
+        let group = beside
+            .and_then(|s| self.b.node(&[up, &[s]].concat()))
+            .is_some_and(|n| matches!(n, Node::Group(_)));
+        match self.b.move_into(p, above) {
+            Some(to) => self.go_to(&to, self.slot),
+            None if group => self.note = Some(limit()),
+            None if above => self.note = Some("No group just above this row".into()),
+            None => self.note = Some("No group just below this row".into()),
+        }
     }
 
     /// `+` a condition, `g` a group with one: after the row in its group, at the end of
@@ -772,7 +784,7 @@ pub fn draw(f: &mut Frame, area: Rect, b: &BuilderPopup) {
     }
     lines.push(Line::default());
     lines.push(Line::styled(
-        "↑↓ ←→ move  Enter change  + add  g group  w wrap  n not  J K move  > into the group above  < out  d delete  Tab all/any/none  Esc cancel",
+        "↑↓ ←→ move  Enter change  + add  g group  w wrap  n not  J K move  > v into the group above, below  < out  d delete  Tab all/any/none  Esc cancel",
         faint,
     ));
     // Each line's rows once wrapped.

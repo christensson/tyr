@@ -6450,7 +6450,8 @@ mod tests {
     /// The builder builds `type is sys_req and (asil is D or not (has a link of type
     /// verifies))` by keys alone (g a group, + a condition, n not, Tab the group's
     /// quantifier), applies it with the matches `tyr list` finds, and draws the same tree
-    /// when opened on it again; < and > move a row out of its group and back in, J and K
+    /// when opened on it again; < and > move a row out of its group and back in, v into
+    /// the group below as its first row (on the last row it says there is none), J and K
     /// within it, w wraps it, keeping the query whole; the field picker shows its
     /// sections as headers that cannot be chosen, and every line fits 70 columns.
     /// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
@@ -6554,6 +6555,32 @@ mod tests {
             r#"type == "sys_req" && (asil == "D" || (!(links_to("verifies"))))"#
         );
         press(&mut app, KeyCode::Char('<'));
+        assert_eq!(cel_of(&app), want);
+        // v: the last row has no group below it; the first row goes into the group
+        // below as its first row, and < and K take it back.
+        press(&mut app, KeyCode::Char('v'));
+        assert_eq!(
+            popup(&app).note.as_deref(),
+            Some("No group just below this row")
+        );
+        assert_eq!(cel_of(&app), want);
+        for _ in 0..4 {
+            press(&mut app, KeyCode::Up);
+        }
+        press(&mut app, KeyCode::Char('v'));
+        assert_eq!(
+            cel_of(&app),
+            r#"(type == "sys_req" || asil == "D" || !(links_to("verifies")))"#
+        );
+        for w in [160, 70] {
+            let s = screen(&app, w, 40);
+            assert!(s.contains("v into the group"), "{w}: {s}");
+            for l in s.lines() {
+                assert!(l.chars().count() <= w as usize, "{w}: {l}");
+            }
+        }
+        press(&mut app, KeyCode::Char('<'));
+        press(&mut app, KeyCode::Char('K'));
         assert_eq!(cel_of(&app), want);
         // A group with rows is removed only by d twice.
         let mut b = popup(&app);
