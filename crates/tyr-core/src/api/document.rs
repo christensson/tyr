@@ -1073,8 +1073,9 @@ pub struct EditDocResult {
     /// With `move`: files the section left empty, which were removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files_removed: Vec<String>,
-    /// With `move`: what it changed in the check, such as references to the section's
-    /// items now out of date (`check --fix` rewrites them).
+    /// What the edit changed in the check about the document (with `move`, about the
+    /// section's items), one line each as `check` prints it without the place, such as
+    /// references out of date (`check --fix` rewrites them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
 }
@@ -1448,9 +1449,16 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         ),
         (_, None) => {}
     }
+    let before = if path.exists() {
+        crate::api::set::doc_findings(ws, &rel)?
+    } else {
+        Vec::new()
+    };
     let changed = crate::edit::edit_prose(&ws.project().model, &path, &edit)?;
+    let mut findings = Vec::new();
     if changed {
         ws.refresh()?;
+        findings = crate::api::new_findings(&before, crate::api::set::doc_findings(ws, &rel)?);
     }
     Ok(EditDocResult {
         file: rel,
@@ -1458,6 +1466,6 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
         edits: None,
         files: Vec::new(),
         files_removed: Vec::new(),
-        findings: Vec::new(),
+        findings,
     })
 }

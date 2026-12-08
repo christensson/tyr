@@ -314,7 +314,9 @@ pub enum Command {
     /// headings and prose; `--outline` gives its prose with its items' keys and titles, and
     /// `--item-text` adds the items' text and, in JSON, their ids and the values their layout places (the `doc` operation). `--containing ITEM` lists the
     /// document holding an item, and those that only refer to it; `--tui` opens a document in
-    /// the terminal UI's Document perspective.
+    /// the terminal UI's Document perspective. An edit (--replace, --add, --move, --from)
+    /// ends with what it changed in `tyr check`'s report about the document (`findings` in
+    /// JSON).
     Doc(DocCli),
 
     /// Open an item in your editor, then check its file.
@@ -415,9 +417,11 @@ pub enum Command {
     /// Delete items that nothing else links to.
     ///
     /// For samples or drafts that were never released: their tags and text are removed from
-    /// their Markdown files, all or nothing. Links between the items deleted together do not
-    /// count. A released item is retired with `tyr obsolete` instead, so that its key and
-    /// history stay.
+    /// their Markdown files, all or nothing. Links and references between the items deleted
+    /// together do not count. An item that a reference, list or table names is refused,
+    /// saying where, unless --force. A released item is retired with `tyr obsolete` instead,
+    /// so that its key and history stay. It ends with what the write changed in `tyr check`'s
+    /// report about the items around (`findings` in JSON).
     Delete(DeleteCli),
 
     /// Move items next to another item or into a file.
@@ -436,7 +440,9 @@ pub enum Command {
     ///
     /// An obsolete item keeps its id, key and links, so references and history stay
     /// valid, but it is left out of listings, info and coverage by default. It is still
-    /// checked. In the file, it is the attribute `obsolete="true"` on the item's tag.
+    /// checked. In the file, it is the attribute `obsolete="true"` on the item's tag. It
+    /// ends with what the write changed in `tyr check`'s report about the item and the items
+    /// around it, such as references to it (`findings` in JSON).
     Obsolete(ObsoleteCli),
 
     /// Mark links reviewed after their targets changed.
@@ -448,7 +454,8 @@ pub enum Command {
     /// the files and directories given (`.` for all). Without ITEM|PATH, or with --list, it
     /// lists the links to review and changes nothing. A link the model does not allow, or
     /// one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be
-    /// removed or retargeted.
+    /// removed or retargeted. Marking ends with what the write changed in `tyr check`'s
+    /// report about the items reviewed (`findings` in JSON).
     #[command(after_help = REVIEW_HELP)]
     Review(ReviewCli),
 
@@ -937,6 +944,10 @@ pub struct DeleteCli {
     /// refuse the change if any changed since.
     #[arg(long, value_name = "HASH", value_delimiter = ',')]
     pub expected: Vec<String>,
+    /// Delete even when references, lists or tables name the items: they then dangle
+    /// (`dangling-ref` in the answer). Links still refuse.
+    #[arg(long)]
+    pub force: bool,
 }
 
 #[derive(Args, Debug)]

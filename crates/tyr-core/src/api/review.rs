@@ -80,6 +80,10 @@ pub struct ReviewResult {
     pub skipped: Vec<ReviewSkip>,
     /// Whether the links were marked reviewed (false with `list`).
     pub reviewed: bool,
+    /// Once marked: what the write changed in the check about the items reviewed, one line
+    /// each as `check` prints it without the place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
 }
 
 /// The hint for a model without a reviewed link type.
@@ -171,6 +175,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             links,
             skipped,
             reviewed: false,
+            findings: Vec::new(),
         });
     }
     // One edit per item, with the fingerprints of all its links.
@@ -183,11 +188,17 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             None => by_item.push((p.item, vec![value])),
         }
     }
+    let ids: Vec<String> = by_item
+        .iter()
+        .map(|(i, _)| ws.item(*i).id.clone())
+        .collect();
+    let before = ws.findings_around(&ids, &[])?;
     for (i, values) in &by_item {
         let it = ws.item(*i);
         crate::edit::set_links_reviewed(&ws.project().model, &it.path, &it.id, values)?;
     }
     ws.refresh()?;
+    let findings = super::new_findings(&before, ws.findings_around(&ids, &[])?);
     let links = links
         .into_iter()
         .map(|l| ReviewLink {
@@ -200,6 +211,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         links,
         skipped,
         reviewed: true,
+        findings,
     })
 }
 

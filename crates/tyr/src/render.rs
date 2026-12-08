@@ -932,6 +932,7 @@ impl Text for DeleteResult {
         for f in &self.files_removed {
             out.push_str(&format!("removed {f}, which held nothing else\n"));
         }
+        out.push_str(&findings_text(s, &self.findings));
         out
     }
 }
@@ -1072,6 +1073,7 @@ impl Text for ObsoleteResult {
                 out.push_str(&format!("  {}\n", l.one_line(s)));
             }
         }
+        out.push_str(&findings_text(s, &self.findings));
         out
     }
 }
@@ -1162,6 +1164,7 @@ impl Text for ReviewResult {
                 parts.join(", ")
             ));
         }
+        out.push_str(&findings_text(s, &self.findings));
         out
     }
 }

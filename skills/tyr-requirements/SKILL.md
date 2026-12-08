@@ -23,11 +23,11 @@ One MCP server serves a project and the projects it links into: tools take `proj
    `tyr_doc {file}` for a document's outline with its prose.
 3. Write: `tyr_create` (several at once with `items`), `tyr_set`, `tyr_link`,
    `tyr_ref` for references in text, `tyr_edit_doc` for headings and prose between items.
-   `tyr_create`, `tyr_set`, `tyr_link`, `tyr_unlink` and `tyr_ref` answer with
-   `findings`: what the write changed in the check (a missing required link, a
-   placeholder, links that turned suspect, text out of date). Fix them as you go. The
-   other writes (`tyr_obsolete`, `tyr_delete`, `tyr_move`, `tyr_edit_doc`, `tyr_review`)
-   answer no findings yet: run `tyr_check {summary: true}` after them.
+   Every write answers with `findings`: what it changed in the check (a missing required
+   link, a placeholder, links that turned suspect, a reference to an obsolete item, text
+   out of date). Fix them as you go. `tyr_delete` refuses an item that a reference, list
+   or table names; remove those with `tyr_ref {remove}` first (`force` deletes anyway and
+   leaves them dangling).
 4. `tyr_check` (with `strict` for wording rules) once at the end, and fix what it reports.
 
 ## The model

@@ -503,7 +503,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "obsolete",
             title: "Mark obsolete",
-            description: "Retire an item without deleting it (`obsolete=\"true\"` on its tag), or make it active again with `undo`. Obsolete items keep their id, key and links, are left out of list, trace, info and coverage by default, and are still checked. Returns the active items that still link to it.",
+            description: "Retire an item without deleting it (`obsolete=\"true\"` on its tag), or make it active again with `undo`. Obsolete items keep their id, key and links, are left out of list, trace, info and coverage by default, and are still checked. Returns the active items that still link to it, and `findings`: what the write changed in the check about the item and the items and documents around it (references to it, links either way).",
             kind: Kind::Write,
             args_schema: schema::<ObsoleteArgs>,
             result_schema: schema::<ObsoleteResult>,
@@ -512,7 +512,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "delete",
             title: "Delete items",
-            description: "Remove items from their Markdown files, tags and text: for samples or drafts that were never released. `items` is one or a list, deleted all or nothing in any order. Refused while an item not deleted with them links to one (the linking items are named). A released item is retired with `obsolete` instead.",
+            description: "Remove items from their Markdown files, tags and text: for samples or drafts that were never released. `items` is one or a list, deleted all or nothing in any order. Refused while an item not deleted with them links to one (the linking items are named), or a reference, list or table names one (the places are named; `force` deletes anyway, leaving them dangling). A released item is retired with `obsolete` instead. Answers with `findings`: what the write changed in the check about the items and documents around.",
             kind: Kind::Destructive,
             args_schema: schema::<DeleteArgs>,
             result_schema: schema::<DeleteResult>,

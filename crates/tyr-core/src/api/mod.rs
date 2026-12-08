@@ -341,6 +341,60 @@ impl Workspace {
         Ok(out)
     }
 
+    /// The items and documents around item `i` of this project, whose check a write to it
+    /// can change: the items it links to and that link to it (of this project), and the
+    /// items and documents whose references name it; `i` itself left out. As ids and
+    /// document paths for [`Workspace::findings_around`].
+    pub(crate) fn neighbours(&self, i: usize) -> (Vec<String>, Vec<String>) {
+        let snap = self.snapshot();
+        let w = snap.world();
+        let me = ItemRef::local(i);
+        let mut ids: Vec<String> = Vec::new();
+        let mut files: Vec<String> = Vec::new();
+        let mut add = |id: &str| {
+            if !id.is_empty() && !ids.iter().any(|x| x == id) {
+                ids.push(id.to_string());
+            }
+        };
+        for e in w.edges(me) {
+            if e.other.is_local() && e.other != me {
+                add(&self.item(e.other.item).id);
+            }
+        }
+        for r in crate::refs::referrers(&w, me) {
+            match r.item {
+                Some(j) if j != i => add(&self.item(j).id),
+                Some(_) => {}
+                None => {
+                    if !files.contains(&r.file) {
+                        files.push(r.file.clone());
+                    }
+                }
+            }
+        }
+        (ids, files)
+    }
+
+    /// [`Workspace::findings`] about the items `ids` (`missing-incoming-link` included),
+    /// with what the check reports in the documents `files`: what a write that changed
+    /// their neighbour answers ([`Workspace::neighbours`]).
+    pub(crate) fn findings_around(&self, ids: &[String], files: &[String]) -> Result<Vec<String>> {
+        if ids.is_empty() && files.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let mut out = self.findings(&ids, false, true)?;
+        for f in files {
+            // Text out of date is counted in one line already.
+            for line in set::doc_findings(self, f)? {
+                if !line.starts_with("warning[stale-") && !out.contains(&line) {
+                    out.push(line);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// [`Workspace::findings`] for each id apart, from one check, and the line about text
     /// out of date anywhere.
     pub(crate) fn findings_each(

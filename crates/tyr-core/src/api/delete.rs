@@ -4,8 +4,10 @@
 //! A released item is retired with `obsolete` instead, so that its key is not handed out
 //! again and its history stays readable. `delete` refuses an item that any item of a loaded
 //! project links to, unless that item is deleted in the same call, and says which, since
-//! those links would then lead nowhere. Several items are deleted all or nothing, in
-//! whatever order: links between them do not count.
+//! those links would then lead nowhere. It refuses as well an item that a reference, a
+//! list or a table of the project names, saying where, unless `force`: those then dangle,
+//! and the answer's findings say so. Several items are deleted all or nothing, in
+//! whatever order: links and references between them do not count.
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +26,10 @@ pub struct DeleteArgs {
     /// order: the write is refused with a conflict if any changed since (ADR 0022).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expected: Vec<String>,
+    /// Delete even when references, lists or tables name the items: they then dangle
+    /// (`dangling-ref` in the answer's findings). Links still refuse.
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -33,6 +39,11 @@ pub struct DeleteResult {
     /// Files that held nothing else and were removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files_removed: Vec<String>,
+    /// What the write changed in the check about the items and documents around the
+    /// deleted ones (linked to them, or naming them in a reference), one line each as
+    /// `check` prints it without the place: a `dangling-ref` with `force`, a coverage gap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
 }
 
 pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
@@ -84,6 +95,61 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             refused.join("; ")
         );
     }
+    let ids: Vec<&str> = set.iter().map(|&i| ws.item(i).id.as_str()).collect();
+    if !args.force {
+        let mut named: Vec<String> = Vec::new();
+        let mut removes: Vec<String> = Vec::new();
+        for &i in &set {
+            let me = name(ws.summary(i));
+            let mut at: Vec<String> = Vec::new();
+            for r in crate::refs::referrers(&w, ItemRef::local(i)) {
+                if r.item.is_some_and(|j| set.contains(&j)) {
+                    continue;
+                }
+                let place = format!("{}:{}", r.file, r.line);
+                if !at.contains(&place) {
+                    at.push(place);
+                }
+                let from = match r.item {
+                    Some(j) => name(ws.summary(j)),
+                    None => r.file.clone(),
+                };
+                let cmd = format!("`tyr ref {from} --remove {me}`");
+                if !removes.contains(&cmd) {
+                    removes.push(cmd);
+                }
+            }
+            if !at.is_empty() {
+                named.push(format!("{me} is named at {}", at.join(", ")));
+            }
+        }
+        if !named.is_empty() {
+            bail!(
+                NotAllowed,
+                "{}: remove those references first ({}), or delete anyway, leaving them dangling (`tyr delete {} --force`)",
+                named.join("; "),
+                removes.join(", "),
+                args.items.join(" ")
+            );
+        }
+    }
+    // The items and documents around the deleted ones, whose check the write changes.
+    let mut around: Vec<String> = Vec::new();
+    let mut files: Vec<String> = Vec::new();
+    for &i in &set {
+        let (n, f) = ws.neighbours(i);
+        for x in n {
+            if !ids.contains(&x.as_str()) && !around.contains(&x) {
+                around.push(x);
+            }
+        }
+        for x in f {
+            if !files.contains(&x) {
+                files.push(x);
+            }
+        }
+    }
+    let before = ws.findings_around(&around, &files)?;
     let deleted: Vec<ItemSummary> = set.iter().map(|&i| ws.summary(i)).collect();
     let targets: Vec<(std::path::PathBuf, String, String)> = set
         .iter()
@@ -119,9 +185,13 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
         }
     }
     ws.refresh()?;
+    // A document the deletion removed has nothing left to report.
+    files.retain(|f| !files_removed.contains(f));
+    let findings = super::new_findings(&before, ws.findings_around(&around, &files)?);
     Ok(DeleteResult {
         deleted,
         files_removed,
+        findings,
     })
 }
 

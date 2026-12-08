@@ -18,13 +18,15 @@ pub fn writable() -> bool {
     store().served().is_some_and(|p| !p.readonly)
 }
 
-/// What a write's answer says, for its notice: the item it wrote and what the check now
-/// finds about it (`findings`).
+/// What a write's answer says, for its notice: the item it wrote and the first line of what
+/// the check now finds about it (`findings`), with how many more, as the TUI's status line.
 fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
     let item = v["item"]["key"]
         .as_str()
         .or(v["item"]["short_id"].as_str())
         .or(v["from"]["key"].as_str())
+        .or(v["deleted"][0]["key"].as_str())
+        .or(v["deleted"][0]["short_id"].as_str())
         .unwrap_or("");
     // `review`: the link marked, as `tyr review` names it.
     let link = v["links"].as_array().filter(|l| l.len() == 1).map(|l| {
@@ -62,8 +64,10 @@ fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
     } else {
         format!("{done}: {item}")
     };
-    if !findings.is_empty() {
-        t.push_str(&format!(" — check: {}", findings.join("; ")));
+    match findings.as_slice() {
+        [] => {}
+        [one] => t.push_str(&format!(" — check: {one}")),
+        [one, more @ ..] => t.push_str(&format!(" — check: {one} (+{} more: Check)", more.len())),
     }
     let _ = name;
     (t, !findings.is_empty())
@@ -694,6 +698,9 @@ pub fn item_actions(v: &Value) -> AnyView {
         .index
         .with_untracked(|i| i.find(&id).is_some_and(|r| r.obsolete));
     let confirm = RwSignal::new(false);
+    // The references that name it dangle once it is deleted: the confirm says where, and
+    // the delete then goes through (`force`).
+    let (ask, force) = delete_question(v);
     let creating = RwSignal::new(None::<bool>);
     let referring = RwSignal::new(false);
     let (id1, id2, h1, h2) = (id.clone(), id.clone(), hash.clone(), hash.clone());
@@ -709,11 +716,11 @@ pub fn item_actions(v: &Value) -> AnyView {
             {move || if confirm.get() {
                 let (id, h) = (id2.clone(), h2.clone());
                 view! {
-                    <span class="confirm">"Delete it from its file?"
+                    <span class="confirm">{ask.clone()}
                         <button class="sm danger" on:click=move |_| {
                             // The focus goes beside the item, not to an address that names nothing.
                             let next = s.index.with_untracked(|i| i.beside(&id));
-                            write("delete", json!({"items": [id], "expected": [h]}), "Deleted", move |r| {
+                            write("delete", json!({"items": [id], "expected": [h], "force": force}), "Deleted", move |r| {
                                 if r.is_ok() {
                                     match &next {
                                         Some(k) => store().focus_row(k),
@@ -734,6 +741,55 @@ pub fn item_actions(v: &Value) -> AnyView {
         {move || referring.get().then(|| crate::build::refer_form(n3.clone(), format!("Write into the text of {n3}"), Some(h3.clone()), crate::build::Kind::Reference, Vec::new(), move || referring.set(false)))}
     }
     .into_any()
+}
+
+/// The delete confirm's question for the item `show` gave as `v`, and whether the delete
+/// must be forced: the places of the references, lists and tables that name it, which then
+/// dangle, and the queries whose lists show it, which then leave it out.
+pub fn delete_question(v: &Value) -> (String, bool) {
+    let place = |x: &Value| {
+        let at = format!(
+            "{}:{}",
+            x["file"].as_str().unwrap_or(""),
+            x["line"].as_u64().unwrap_or(0)
+        );
+        match x["item"]["key"].as_str().or(x["item"]["short_id"].as_str()) {
+            Some(k) => format!("{at} ({k})"),
+            None => at,
+        }
+    };
+    let mut named: Vec<String> = Vec::new();
+    for x in v["referenced_by"].as_array().into_iter().flatten() {
+        let p = place(x);
+        if !named.contains(&p) {
+            named.push(p);
+        }
+    }
+    let listed: Vec<String> = (v["listed_by"].as_array().into_iter().flatten())
+        .map(place)
+        .collect();
+    let mut q = if named.is_empty() {
+        "Delete it from its file?".to_string()
+    } else {
+        format!(
+            "Delete it? Named at {}; {} then dangle.",
+            named.join(", "),
+            if named.len() == 1 {
+                "that reference would"
+            } else {
+                "those references would"
+            }
+        )
+    };
+    if !listed.is_empty() {
+        q.push_str(&format!(
+            " The quer{} at {} then leave{} it out.",
+            if listed.len() == 1 { "y" } else { "ies" },
+            listed.join(", "),
+            if listed.len() == 1 { "s" } else { "" }
+        ));
+    }
+    (q, !named.is_empty())
 }
 
 /// The choices of a new item downstream of an item of type `ty`: each type with a link
@@ -1449,7 +1505,8 @@ mod tests {
     /// <tyr-item id="c7a91e3d-4b25-4f86-9d10-2e8b5f6a7c04" type="unittest">
     /// "Add link" offers the link types the model allows from the item's type (a link
     /// type without `from` allows every type), and a write's notice names the item, or
-    /// where a new item went, and what the check now finds about it.
+    /// where a new item went, and the first line of what the check now finds about it,
+    /// with how many more, for every write.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1470,6 +1527,16 @@ mod tests {
             told("set", &set, "Saved"),
             ("Saved: SW-1 — check: SW-1 lacks a link".to_string(), true)
         );
+        // Every write the same way: the first finding, and how many more.
+        let deleted = json!({"deleted": [{"key": "SW-2"}],
+            "findings": ["error[dangling-ref]: …", "warning[stale]: …"]});
+        assert_eq!(
+            told("delete", &deleted, "Deleted"),
+            (
+                "Deleted: SW-2 — check: error[dangling-ref]: … (+1 more: Check)".to_string(),
+                true
+            )
+        );
         let reviewed = json!({"links": [{"item": {"short_id": "1cb97a70"}, "type": "verifies",
             "target": {"key": "SW-1", "short_id": "8b8e"}}], "reviewed": true});
         assert_eq!(
@@ -1485,6 +1552,33 @@ mod tests {
         assert_eq!(
             told("create", &keyed, "Created"),
             ("Created SW-3 at a.md:4".to_string(), false)
+        );
+    }
+
+    /// <tyr-item id="a6ff38f8-1545-4814-8caf-2186b0ea9f56" type="unittest">
+    /// The delete confirm names the places of the references that name the item, which
+    /// then dangle (the delete is then forced), and the queries that leave it out; an item
+    /// nothing names is asked about plainly and not forced.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn delete_confirm_names_references() {
+        assert_eq!(
+            delete_question(&json!({"key": "SW-1"})),
+            ("Delete it from its file?".to_string(), false)
+        );
+        let v = json!({"referenced_by": [
+            {"file": "a.md", "line": 3, "item": null},
+            {"file": "b.md", "line": 9, "item": {"key": "SW-2"}}
+        ], "listed_by": [{"file": "a.md", "line": 12, "item": null, "q": "true"}]});
+        assert_eq!(
+            delete_question(&v),
+            (
+                "Delete it? Named at a.md:3, b.md:9 (SW-2); those references would then \
+                 dangle. The query at a.md:12 then leaves it out."
+                    .to_string(),
+                true
+            )
         );
     }
 

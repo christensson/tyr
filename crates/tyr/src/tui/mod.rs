@@ -2277,8 +2277,10 @@ mod tests {
     /// by the arrows; setting a field from its allowed values, from an input, and removing
     /// it; removing one of the item's own links; marking it obsolete and back; copying its
     /// key and id; actions that cannot be used dimmed with the reason, for an external
-    /// item and in a read-only session, which also refuses the direct keys.
+    /// item and in a read-only session, which also refuses the direct keys. Each write's
+    /// status line adds the first line of what it changed in the check, and how many more.
     /// <tyr-link type="verifies" target="784e5b2c-87d1-4ba7-a040-c5989f594105"></tyr-link>
+    /// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
     /// </tyr-item>
     #[test]
     fn actions_menu() {
@@ -2319,7 +2321,12 @@ mod tests {
         let s = screen(&app, 120, 40);
         assert!(s.contains("status of SW-BRK-1: approved → ?"), "{s}");
         answer(&mut app, "review");
-        assert_eq!(app.status, "SW-BRK-1 status: approved → review");
+        // With what the write changed in the check: the overview's query lists it no more.
+        assert_eq!(
+            app.status,
+            "SW-BRK-1 status: approved → review · warning[stale]: 1 reference, list or table \
+             is out of date (`tyr check --fix`)"
+        );
         assert!(
             std::fs::read_to_string(&sw)
                 .unwrap()
@@ -2330,7 +2337,11 @@ mod tests {
         app.handle_key(key(KeyCode::Char('s')));
         answer(&mut app, "latency");
         answer(&mut app, "12");
-        assert_eq!(app.status, "SW-BRK-1 latency_ms: 10 → 12");
+        assert_eq!(
+            app.status,
+            "SW-BRK-1 latency_ms: 10 → 12 · warning[suspect-link]: the link from 1cb97a70 to \
+             SW-BRK-1 is suspect now (`tyr review 1cb97a70 --to SW-BRK-1` once it is checked)"
+        );
         app.handle_key(key(KeyCode::Char(' ')));
         app.handle_key(key(KeyCode::Char('s')));
         answer(&mut app, "latency");
@@ -2356,7 +2367,11 @@ mod tests {
             "{s}"
         );
         app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.status, "removed refines SYS-BRK-1");
+        assert_eq!(
+            app.status,
+            "removed refines SYS-BRK-1 · error[missing-outgoing-link]: needs at least one \
+             outgoing 'refines' link to sys_req"
+        );
         assert!(
             app.up
                 .iter()
@@ -2380,7 +2395,9 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(
             app.status,
-            "SW-BRK-1 is obsolete; 2 active items still link to it"
+            "SW-BRK-1 is obsolete; 2 active items still link to it · \
+             warning[link-to-obsolete]: 'relates' link to SW-BRK-1, which is obsolete \
+             (+2 more: 4 Check)"
         );
         assert!(app.ws.item_ref(app.focus.unwrap()).obsolete);
         app.handle_key(key(KeyCode::Char(' ')));
@@ -2392,7 +2409,12 @@ mod tests {
         );
         app.handle_key(key(KeyCode::Char('o')));
         app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.status, "SW-BRK-1 is active again");
+        // Active again, it needs the link removed above.
+        assert_eq!(
+            app.status,
+            "SW-BRK-1 is active again · error[missing-outgoing-link]: needs at least one \
+             outgoing 'refines' link to sys_req (+2 more: 4 Check)"
+        );
 
         // Copy the key, the id; open in the editor.
         app.handle_key(key(KeyCode::Char(' ')));
@@ -5821,7 +5843,9 @@ mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             app.status,
-            "referred to CUS-BRK-2 at requirements/software/brake-sw.md:25"
+            "referred to CUS-BRK-2 at requirements/software/brake-sw.md:25 · \
+             warning[suspect-link]: the link from 1cb97a70 to SW-BRK-1 is suspect now \
+             (`tyr review 1cb97a70 --to SW-BRK-1` once it is checked)"
         );
         let sw =
             std::fs::read_to_string(d.path().join("requirements/software/brake-sw.md")).unwrap();

@@ -45,6 +45,16 @@ const BASE_COMMITS: usize = 100;
 
 /// Why nothing can be changed in this session.
 const READ_ONLY: &str = "read-only session (started with --readonly)";
+
+/// A write's status line with what it changed in the check (`findings`): the first line as
+/// `check` prints it, and how many more there are, which the Check perspective (4) lists.
+pub fn with_findings(done: String, findings: &[String]) -> String {
+    match findings {
+        [] => done,
+        [one] => format!("{done} · {one}"),
+        [one, more @ ..] => format!("{done} · {one} (+{} more: 4 Check)", more.len()),
+    }
+}
 /// Marks a search option that is a document (its path follows), not an item's id.
 const DOC_OPT: &str = "\u{1}doc:";
 
@@ -2436,11 +2446,14 @@ impl App {
             super::review::name(&l.target)
         );
         self.status = match done.and_then(|d| self.reload().map(|()| d)) {
-            Ok(d) => match before.saturating_sub(d.links.len()) {
-                0 => format!("reviewed {what}; nothing left to review"),
-                1 => format!("reviewed {what}; 1 left"),
-                n => format!("reviewed {what}; {n} left"),
-            },
+            Ok(d) => with_findings(
+                match before.saturating_sub(d.links.len()) {
+                    0 => format!("reviewed {what}; nothing left to review"),
+                    1 => format!("reviewed {what}; 1 left"),
+                    n => format!("reviewed {what}; {n} left"),
+                },
+                &d.findings,
+            ),
             Err(e) => format!("{what}: {e:#}"),
         };
         Action::Load
@@ -3826,7 +3839,10 @@ impl App {
             d.shown = Some(f);
             d.pinned = true;
         }
-        Ok(format!("removed {what} from {}", shown.file))
+        Ok(with_findings(
+            format!("removed {what} from {}", shown.file),
+            &r.findings,
+        ))
     }
 
     /// Mark the focused item's links reviewed, as `tyr review ITEM` does.
@@ -3851,7 +3867,7 @@ impl App {
                     1 => format!("reviewed 1 link of {name}"),
                     n => format!("reviewed {n} links of {name}"),
                 };
-                match r.skipped.first() {
+                let told = match r.skipped.first() {
                     // As `tyr review` says it: the link is retargeted or removed instead.
                     Some(k) => format!(
                         "{done}; not reviewed: {} → {}: {}{}",
@@ -3864,7 +3880,8 @@ impl App {
                         }
                     ),
                     None => done,
-                }
+                };
+                with_findings(told, &r.findings)
             }
             Err(e) => format!("{e:#}"),
         };
@@ -5492,16 +5509,19 @@ impl App {
         match done {
             Ok(r) => match r.changed.first() {
                 None => format!("{} {} unchanged", e.name, e.field),
-                Some(c) => format!(
-                    "{} {}: {} → {}",
-                    e.name,
-                    c.name,
-                    c.old
-                        .as_deref()
-                        .map_or("(not set)".into(), crate::render::first_line_of),
-                    c.new
-                        .as_deref()
-                        .map_or("(removed)".into(), crate::render::first_line_of),
+                Some(c) => with_findings(
+                    format!(
+                        "{} {}: {} → {}",
+                        e.name,
+                        c.name,
+                        c.old
+                            .as_deref()
+                            .map_or("(not set)".into(), crate::render::first_line_of),
+                        c.new
+                            .as_deref()
+                            .map_or("(removed)".into(), crate::render::first_line_of),
+                    ),
+                    &r.findings,
                 ),
             },
             Err(err) => format!("error: {err:#}"),
@@ -6186,12 +6206,15 @@ impl App {
                 self.reload()?;
                 return Ok(match r.changed.first() {
                     None => format!("{} unchanged", a[0]),
-                    Some(c) => format!(
-                        "{} {}: {} → {}",
-                        r.item.key.as_deref().unwrap_or(&r.item.short_id),
-                        c.name,
-                        c.old.as_deref().unwrap_or("(not set)"),
-                        c.new.as_deref().unwrap_or("(removed)")
+                    Some(c) => with_findings(
+                        format!(
+                            "{} {}: {} → {}",
+                            r.item.key.as_deref().unwrap_or(&r.item.short_id),
+                            c.name,
+                            c.old.as_deref().unwrap_or("(not set)"),
+                            c.new.as_deref().unwrap_or("(removed)")
+                        ),
+                        &r.findings,
                     ),
                 });
             }
@@ -6203,16 +6226,19 @@ impl App {
                         from: w.origin.clone(),
                         link_type: (!lt.is_empty()).then(|| lt.to_string()),
                         to: to.to_string(),
-                        quiet: true,
+                        quiet: false,
                         unreviewed: false,
                         expected: None,
                     },
                 )?;
                 self.reload()?;
-                return Ok(format!(
-                    "removed {} {}",
-                    r.link_types.join(","),
-                    r.to.key.unwrap_or(r.to.short_id)
+                return Ok(with_findings(
+                    format!(
+                        "removed {} {}",
+                        r.link_types.join(","),
+                        r.to.key.unwrap_or(r.to.short_id)
+                    ),
+                    &r.findings,
                 ));
             }
             WizardKind::Move => {
@@ -6237,11 +6263,14 @@ impl App {
                     .first()
                     .ok_or_else(|| anyhow::anyhow!("item not found"))?;
                 self.focus_id(&m.id, false);
-                return Ok(format!(
-                    "moved {} to {}:{}",
-                    m.key.clone().unwrap_or(m.short_id.clone()),
-                    m.file,
-                    m.line
+                return Ok(with_findings(
+                    format!(
+                        "moved {} to {}:{}",
+                        m.key.clone().unwrap_or(m.short_id.clone()),
+                        m.file,
+                        m.line
+                    ),
+                    &r.findings,
                 ));
             }
             WizardKind::Obsolete => {
@@ -6256,12 +6285,13 @@ impl App {
                 )?;
                 self.reload()?;
                 let name = r.item.key.unwrap_or(r.item.short_id);
-                return Ok(match (r.obsolete, r.linked_from.len()) {
+                let done = match (r.obsolete, r.linked_from.len()) {
                     (false, _) => format!("{name} is active again"),
                     (true, 0) => format!("{name} is obsolete"),
                     (true, 1) => format!("{name} is obsolete; 1 active item still links to it"),
                     (true, n) => format!("{name} is obsolete; {n} active items still link to it"),
-                });
+                };
+                return Ok(with_findings(done, &r.findings));
             }
             WizardKind::RemoveList => return self.remove_shown(),
             WizardKind::ImpactBase => {
@@ -6287,12 +6317,15 @@ impl App {
                 self.reload()?;
                 let found = r.query.map_or(0, |q| q.found);
                 // A table is always new; a list may be one the item already has.
-                return Ok(format!(
-                    "{} the {found} item{} the query finds at {}:{}",
-                    if table { "wrote a table of" } else { "listed" },
-                    if found == 1 { "" } else { "s" },
-                    r.file,
-                    r.line
+                return Ok(with_findings(
+                    format!(
+                        "{} the {found} item{} the query finds at {}:{}",
+                        if table { "wrote a table of" } else { "listed" },
+                        if found == 1 { "" } else { "s" },
+                        r.file,
+                        r.line
+                    ),
+                    &r.findings,
                 ));
             }
             WizardKind::RefMention | WizardKind::RefList => {
@@ -6311,7 +6344,7 @@ impl App {
                     r.to.iter()
                         .map(|t| t.key.clone().unwrap_or(t.short_id.clone()))
                         .collect();
-                return Ok(match (r.changed, list) {
+                let done = match (r.changed, list) {
                     (false, _) => format!("already listed: {}", names.join(", ")),
                     (true, true) => format!(
                         "listed {} in a list at {}:{}",
@@ -6322,7 +6355,8 @@ impl App {
                     (true, false) => {
                         format!("referred to {} at {}:{}", names.join(", "), r.file, r.line)
                     }
-                });
+                };
+                return Ok(with_findings(done, &r.findings));
             }
             _ => {}
         }
@@ -6333,21 +6367,24 @@ impl App {
                     from: w.origin.clone(),
                     link_type: a.get(1).cloned(),
                     to: a[0].clone(),
-                    quiet: true,
+                    quiet: false,
                     unreviewed: false,
                     expected: None,
                 };
                 let r = link::link(&self.ws, &args)?;
                 self.reload()?;
-                Ok(format!(
-                    "{} {} {}",
-                    if r.changed {
-                        "linked"
-                    } else {
-                        "already linked:"
-                    },
-                    r.link_types.join(","),
-                    r.to.key.unwrap_or(r.to.short_id)
+                Ok(with_findings(
+                    format!(
+                        "{} {} {}",
+                        if r.changed {
+                            "linked"
+                        } else {
+                            "already linked:"
+                        },
+                        r.link_types.join(","),
+                        r.to.key.unwrap_or(r.to.short_id)
+                    ),
+                    &r.findings,
                 ))
             }
             WizardKind::SetField
@@ -6436,29 +6473,38 @@ impl App {
                     args.fields.push(format!("{}={v}", f.name));
                 }
                 let r = create::run(&self.ws, &args)?;
+                let mut findings = r.findings.clone();
                 if let Some(lt) = link_down {
                     self.ws.refresh()?;
-                    link::link(
+                    let l = link::link(
                         &self.ws,
                         &LinkArgs {
                             from: w.origin.clone(),
                             link_type: Some(lt),
                             to: r.id.clone(),
-                            quiet: true,
+                            quiet: false,
                             unreviewed: false,
                             expected: None,
                         },
                     )?;
+                    for f in l.findings {
+                        if !findings.contains(&f) {
+                            findings.push(f);
+                        }
+                    }
                 }
                 self.reload()?;
                 self.focus_id(&r.id, true);
-                Ok(format!(
-                    "created {} in {}:{}",
-                    r.key
-                        .clone()
-                        .unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string()),
-                    r.file.unwrap_or_default(),
-                    r.line.unwrap_or(0)
+                Ok(with_findings(
+                    format!(
+                        "created {} in {}:{}",
+                        r.key
+                            .clone()
+                            .unwrap_or_else(|| tyr_core::scan::short_id(&r.id).to_string()),
+                        r.file.unwrap_or_default(),
+                        r.line.unwrap_or(0)
+                    ),
+                    &findings,
                 ))
             }
         }

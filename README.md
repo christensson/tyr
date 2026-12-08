@@ -719,15 +719,17 @@ entry starts with the command's summary from the help.
 | `tyr ref FROM [TO…] [--show key\|key-title] [--mention TEXT] [--list] [-q QUERY [--sort file\|key] [--limit N]] [--table] [--columns C,…] [--before\|--after ITEM\|HEADING] [--remove] [--line N]` | Refer to items in text: FROM TO…. Writes a `<tyr-ref>` into the text of FROM, an item or a Markdown document's file (its text outside items), with the reference's text as `tyr check --fix` writes it. By default TO's key (or `--mention TEXT`), where it stands once in the text as a word of its own, becomes the reference. With `--list`, the items are added to the last `<tyr-list>` in FROM, or a new one at the end of its text, where documents show them as blocks. With `--query`, a `<tyr-query>` shows the items a CEL query finds, kept up to date by `tyr check --fix`; with `--table` or `--columns`, the items and the query go into a `<tyr-table>`, a row each. A new list or table in a document goes at its end, or `--before`/`--after` an item or a heading. `--remove` takes references out again: those to TO (only in the list or table on line N with `--line N`), or that list or table whole. A reference is not a link: it counts for no coverage rule. |
 | `tyr unlink FROM [LINKTYPE] TO` | Remove a link: FROM [LINKTYPE] TO. Without LINKTYPE, links of every type are removed. |
 | `tyr obsolete ITEM [--undo]` | Retire an item, or bring it back. Lists the active items that still link to it. |
-| `tyr delete ITEM…` | Delete items that nothing else links to: samples or drafts that were never released. Several go all or nothing, in any order; refused, naming them, while other items link in. |
+| `tyr delete ITEM… [--force]` | Delete items that nothing else links to: samples or drafts that were never released. Several go all or nothing, in any order; refused, naming them, while other items link in, and naming the places while a reference, list or table names one (`--force` deletes anyway, leaving those dangling). |
 | `tyr move ITEM… (--before ITEM\|--after ITEM\|--to FILE)` | Move items next to another item or into a file: next to an item in the same file or another, or at the end of FILE (created if missing). Several keep the order given. Ids, fields, links and text stay, so links to them and review fingerprints stay current; into or out of a source file an item is written in that file's comment style; in a source file it goes after an item or at the end, not before one. Refused where the item type's files or paths forbid the destination; all or nothing; a file left empty is removed. References now out of date are reported (`tyr check --fix` rewrites them). In the TUI: `m` in the actions menu. |
 | `tyr review [ITEM\|PATH…] [--link TYPE] [--to ITEM] [--list] [--tui]` | Mark links reviewed after their targets changed: writes each target's current fingerprint on the links of reviewed types (`review: true` in the model). Without ITEM\|PATH, or with `--list`, it lists the suspect and unreviewed links and changes nothing. A link the model does not allow, or one to an obsolete item, is not reviewed: it is listed under `not reviewed:`, to be removed or retargeted. `--tui` opens them in the terminal UI's Review perspective: all, or with `--list ITEM\|PATH` an item focused or the tree limited to the paths. |
 | `tyr edit ITEM` | Open an item in your editor, then check its file. |
 
-`create`, `set`, `link` and `unlink` end with what the write changed in `check`'s report
-about the items it touched, one line each as `check` prints it: a missing required link,
-a placeholder, links that turned suspect, references out of date (`findings` in JSON). A
-new item's missing incoming link is left out: the item that links to it may come next.
+Every write ends with what it changed in `check`'s report about the items it touched, one
+line each as `check` prints it: a missing required link, a placeholder, links that turned
+suspect, references out of date (`findings` in JSON). `obsolete` and `delete` look at the
+items and documents around too (links either way, references to the item), `doc` edits at
+the document. A new item's missing incoming link is left out: the item that links to it
+may come next. The terminal UI's status line shows the first of them.
 
 **History (needs vcs: git in the model)**
 
@@ -1307,7 +1309,8 @@ it still finds. The address keeps the search, so it can be bookmarked or shared.
 Unless started with `--readonly`, it edits as the command line does: fields and title
 (**Edit** beside Fields), the text as written (**Edit text**), links (**Add link**, and ×,
 which asks first), new items after or downstream of an item (asking for the title, the text and the fields
-its type requires, the key offered as the next free number), obsolete, delete, review, and
+its type requires, the key offered as the next free number), obsolete, delete (the confirm
+lists the references, lists and tables that name the item, which then dangle), review, and
 **Fix what tyr can** (`tyr check --fix`). A notice names what each write did, as a warning
 when the check now finds something about the item. Each write sends the item's hash as read, so a change an agent made meanwhile is
 never overwritten. A change to other lines than yours (their new title while you edit the

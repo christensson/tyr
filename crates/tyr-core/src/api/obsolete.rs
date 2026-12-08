@@ -32,6 +32,11 @@ pub struct ObsoleteResult {
     pub changed: bool,
     /// Active items that link to it, which `check` now warns about.
     pub linked_from: Vec<ItemSummary>,
+    /// What the write changed in the check about the item and the items and documents
+    /// around it (linked either way, or naming it in a reference), one line each as
+    /// `check` prints it without the place: a `ref-to-obsolete` or a coverage gap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
 }
 
 pub fn run(ws: &mut Workspace, args: &ObsoleteArgs) -> Result<ObsoleteResult> {
@@ -46,9 +51,14 @@ pub fn run(ws: &mut Workspace, args: &ObsoleteArgs) -> Result<ObsoleteResult> {
         );
     }
     let (id, path) = (it.id.clone(), it.path.clone());
+    let (mut ids, files) = ws.neighbours(i);
+    ids.insert(0, id.clone());
+    let before = ws.findings_around(&ids, &files)?;
     let changed = crate::edit::set_obsolete(&ws.project().model, &path, &id, !args.undo)?;
+    let mut findings = Vec::new();
     if changed {
         ws.refresh()?;
+        findings = super::new_findings(&before, ws.findings_around(&ids, &files)?);
     }
     let i = ws.resolve(&id)?;
     let linked_from = if args.undo {
@@ -65,5 +75,6 @@ pub fn run(ws: &mut Workspace, args: &ObsoleteArgs) -> Result<ObsoleteResult> {
         obsolete: ws.item(i).obsolete,
         changed,
         linked_from,
+        findings,
     })
 }

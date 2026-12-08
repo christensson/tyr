@@ -1584,12 +1584,17 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             )?;
             emit(f, &r, |s| r.text(s))?;
         }
-        Command::Delete(DeleteCli { item, expected }) => {
+        Command::Delete(DeleteCli {
+            item,
+            expected,
+            force,
+        }) => {
             let r = api::delete::run(
                 ws,
                 &api::delete::DeleteArgs {
                     items: item,
                     expected,
+                    force,
                 },
             )?;
             emit(f, &r, |s| r.text(s))?;

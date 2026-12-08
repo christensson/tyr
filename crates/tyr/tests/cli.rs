@@ -10666,3 +10666,86 @@ fn fields_of_several_lines_are_written() {
         .collect();
     assert!(other.is_empty(), "{}", r.stdout);
 }
+
+/// <tyr-item id="7ac2fd0b-b130-438b-87fa-1ad68097a034" type="integrationtest">
+/// `obsolete`, `delete` and `doc --replace` answer what they changed in the check: a
+/// reference to the item now obsolete, the reference a forced delete left dangling, a
+/// reference written by key; `delete` without `--force` is refused, naming the reference
+/// and the command that removes it.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
+/// </tyr-item>
+#[test]
+fn every_write_answers_findings() {
+    let d = example();
+    let p = d.path();
+    // SYS-BRK-2 is named in overview.md and in SW-BRK-2's text, and linked from SW-BRK-2.
+    let j = tyr(p, &["obsolete", "SYS-BRK-2", "--format", "json"]).json();
+    let f = j["findings"].to_string();
+    assert!(f.contains("warning[ref-to-obsolete]"), "{j}");
+    assert!(f.contains("warning[link-to-obsolete]"), "{j}");
+    let r = tyr(p, &["obsolete", "SYS-BRK-2", "--undo"]);
+    assert!(!r.stdout.contains("warning["), "{}", r.stdout);
+
+    // An item a list names: refused, naming the place, then forced.
+    let r = tyr(
+        p,
+        &[
+            "create",
+            "sw_req",
+            "requirements/software/brake-sw.md",
+            "--title",
+            "Temp",
+            "-f",
+            "key=SW-BRK-#",
+            "-f",
+            "asil=B",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(
+        p,
+        &["ref", "requirements/overview.md", "SW-BRK-3", "--list"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["delete", "SW-BRK-3"]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains("SW-BRK-3 is named at requirements/overview.md:")
+            && r.stderr
+                .contains("`tyr ref requirements/overview.md --remove SW-BRK-3`")
+            && r.stderr.contains("`tyr delete SW-BRK-3 --force`"),
+        "{}",
+        r.stderr
+    );
+    assert!(read(p, "requirements/software/brake-sw.md").contains("Temp"));
+    let r = tyr(p, &["delete", "SW-BRK-3", "--force"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("deleted: SW-BRK-3"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("  error[dangling-ref]: reference to "),
+        "{}",
+        r.stdout
+    );
+
+    // Prose: a reference written by key.
+    let j = tyr(
+        p,
+        &[
+            "doc",
+            "requirements/overview.md",
+            "--replace",
+            "The latency is measured",
+            "--with",
+            "See <tyr-ref target=\"SW-BRK-1\"/>. The latency is measured",
+            "--format",
+            "json",
+        ],
+    )
+    .json();
+    assert!(
+        j["findings"].to_string().contains("warning[stale-ref]"),
+        "{j}"
+    );
+}
