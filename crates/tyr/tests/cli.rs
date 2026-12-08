@@ -201,6 +201,54 @@ fn index_opens_the_project_below() {
     );
 }
 
+/// <tyr-item id="c8540660-ea02-4b1b-8be4-6ac409e797d6" type="integrationtest">
+/// `create` puts a new file under the first base where its folder exists inside the
+/// project: from an index's directory a path relative to the project and one relative
+/// to the top both land in the project, as with `-C`; a folder found nowhere is made
+/// under the project.
+/// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
+/// <tyr-link type="verifies" target="ee4189ca-9c06-4259-a743-3780a580ef75"></tyr-link>
+/// </tyr-item>
+#[test]
+fn create_finds_the_folder_of_a_new_file() {
+    let d = example();
+    let top = d.top();
+    let create = |dir: &std::path::Path, args: &[&str], file: &str| {
+        let mut all = args.to_vec();
+        all.extend([
+            "create",
+            "sys_req",
+            file,
+            "--title",
+            "New",
+            "-f",
+            "key=SYS-BRK-#",
+        ]);
+        all.extend(["-f", "asil=QM"]);
+        let r = tyr(dir, &all);
+        assert_eq!(r.code, 0, "{all:?}: {}", r.stderr);
+        assert!(r.stdout.contains("requirements/system/"), "{}", r.stdout);
+    };
+    // With -C, from the top: the path from the top, as before the path from the project.
+    create(top, &["-C", "brake"], "brake/requirements/system/c1.md");
+    create(top, &["-C", "brake"], "requirements/system/c2.md");
+    std::fs::write(top.join("tyr-index.yaml"), "projects: [brake]\n").unwrap();
+    create(top, &[], "requirements/system/i1.md");
+    create(top, &[], "brake/requirements/system/i2.md");
+    for f in ["c1", "c2", "i1", "i2"] {
+        assert!(
+            d.path()
+                .join(format!("requirements/system/{f}.md"))
+                .is_file(),
+            "{f}"
+        );
+    }
+    assert!(!d.path().join("brake").exists());
+    let r = tyr(top, &["create", "note", "notes/n.md", "--title", "N"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(d.path().join("notes/n.md").is_file());
+}
+
 /// <tyr-item id="aedea2bb-12d3-4311-802f-82ca1ea00ca9" type="integrationtest">
 /// The model is found from a subdirectory and items resolve by key.
 /// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"></tyr-link>

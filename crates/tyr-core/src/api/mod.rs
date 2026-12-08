@@ -367,14 +367,22 @@ impl Workspace {
         out
     }
 
-    /// Where the path argument `raw` is: under the first base where it exists, else under
+    /// Where the path argument `raw` is: under the first base where it exists; for a new
+    /// file, under the first base where its folder exists inside the project; else under
     /// [`Workspace::cwd`]. An absolute path is taken as it is.
     pub fn locate(&self, raw: impl AsRef<Path>) -> PathBuf {
         let raw = raw.as_ref();
-        self.bases()
+        let candidates: Vec<PathBuf> = self.bases().into_iter().map(|b| b.join(raw)).collect();
+        if let Some(p) = candidates.iter().find(|p| p.exists()) {
+            return p.clone();
+        }
+        let root = crate::edit::normalize(&self.project().model.root);
+        candidates
             .into_iter()
-            .map(|b| b.join(raw))
-            .find(|p| p.exists())
+            .find(|p| {
+                let p = crate::edit::normalize(p);
+                p.starts_with(&root) && p.parent().is_some_and(Path::is_dir)
+            })
             .unwrap_or_else(|| self.cwd.join(raw))
     }
 
