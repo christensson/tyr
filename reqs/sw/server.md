@@ -37,7 +37,7 @@ The server shall listen on loopback unless told another address together with th
 
 ### Changes as events
 
-The server shall send each change of a served project on the WebSocket `/api/v1/events` as `changed` with the project, its new revision, where it came from (the web, MCP or the disk), the files that changed and the items added, changed and removed, and the check's counts; it shall watch the directories the scan reads and poll every 2 s, send nothing for a rescan that finds the files as tyr last wrote them, raise the revision of every project that loads a changed file, send `vcs` when the version control's state changes, and try an external project that was unavailable again on every poll.
+The server shall send each change of a served project on the WebSocket `/api/v1/events` as `changed` with the project, its new revision, where it came from (the web, MCP or the disk), the files that changed and the items added, changed and removed, and the check's counts; it shall watch the directories the scan reads and poll every 2 s, send a write it made as coming from its window or MCP, with the files it wrote, also when no item changed, and nothing for a rescan that finds the files as tyr last wrote them, read again on the next poll a file changed while the server was reading the files, raise the revision of every project that loads a changed file, send `vcs` when the version control's state changes, and try an external project that was unavailable again on every poll.
 
 ```xml tyr
 <tyr-field name="key">SW-SRV-3</tyr-field>

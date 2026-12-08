@@ -20,6 +20,14 @@ use tyr_core::resolver::Locations;
 
 type DiskState = Vec<(PathBuf, Option<SystemTime>)>;
 
+/// The file times a workspace given to `Hub::publish` was read at.
+enum Disk {
+    /// Taken before the files were read.
+    Read(DiskState),
+    /// The workspace was written: the times from before the write, and the files it wrote.
+    Wrote(DiskState, Vec<std::path::PathBuf>),
+}
+
 /// A served project.
 pub struct Project {
     /// The id used in paths: the model's id, `_` for an opened project without one.
@@ -283,11 +291,15 @@ impl Hub {
             Err(e) => return (Err(e), p.revision()),
         };
         let done = tokio::task::spawn_blocking(move || {
-            let out = op.run(&mut ws, args).map(|o| o.to_json());
-            (out, ws)
+            // The files as they were before the write: a file the write did not change
+            // keeps this time, so that another program's write landing meanwhile is read
+            // on the next tick.
+            let before = disk_state(&ws);
+            let (out, written) = tyr_core::edit::recording_writes(|| op.run(&mut ws, args));
+            (out.map(|o| o.to_json()), ws, (before, written))
         })
         .await;
-        let (out, ws) = match done {
+        let (out, ws, before) = match done {
             Ok(r) => r,
             Err(e) => {
                 return (
@@ -301,20 +313,53 @@ impl Hub {
         }
         let hub = self.clone();
         let actor = actor.to_string();
-        let rev = tokio::task::spawn_blocking(move || hub.publish(&p, ws, source, &actor))
-            .await
-            .unwrap_or(revision);
+        let rev = tokio::task::spawn_blocking(move || {
+            hub.publish(&p, ws, Disk::Wrote(before.0, before.1), source, &actor)
+        })
+        .await
+        .unwrap_or(revision);
         (out, rev)
     }
 
     /// Make `ws` the project's current workspace; when it differs from the last one, raise
     /// the revision and send `changed`. Returns the revision.
-    fn publish(&self, p: &Project, ws: Workspace, source: Source, actor: &str) -> u64 {
-        let disk = disk_state(&ws);
+    ///
+    /// `disk` says which file times `ws` was read at, which the next rescan compares with
+    /// (`Disk`). A time taken after the files were read would hide a write landing between
+    /// the two for good.
+    fn publish(&self, p: &Project, ws: Workspace, disk: Disk, source: Source, actor: &str) -> u64 {
         let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
         let delta = match &s.ws {
             Some(old) => Delta::between(old.snapshot(), ws.snapshot()),
             None => Delta::default(),
+        };
+        let disk = match disk {
+            Disk::Read(d) => d,
+            Disk::Wrote(before, written) => {
+                // A file the write wrote is taken as read now; any other file that changed
+                // meanwhile keeps its time from before, to be read again.
+                // By name first: a path is resolved only when a written one has its name.
+                let canon: Vec<_> = written
+                    .iter()
+                    .filter_map(|w| w.canonicalize().ok())
+                    .collect();
+                let wrote = |path: &std::path::Path| {
+                    written.iter().any(|w| w == path)
+                        || (written.iter().any(|w| w.file_name() == path.file_name())
+                            && path.canonicalize().is_ok_and(|c| canon.contains(&c)))
+                };
+                disk_state(&ws)
+                    .into_iter()
+                    .map(|(path, t)| {
+                        if wrote(&path) {
+                            (path, t)
+                        } else {
+                            let old = before.iter().find(|(q, _)| *q == path);
+                            (path, old.and_then(|(_, u)| *u))
+                        }
+                    })
+                    .collect()
+            }
         };
         let mut files: Vec<String> = changed_files(&s.disk, &disk, &ws.project().model.root);
         for f in &delta.files {
@@ -354,13 +399,14 @@ impl Hub {
         let hub = self.clone();
         let _ = tokio::task::spawn_blocking(move || {
             for p in &hub.projects {
-                hub.rescan_one(p, source);
+                hub.rescan_one(p, source, &|| {});
             }
         })
         .await;
     }
 
-    fn rescan_one(&self, p: &Project, source: Source) {
+    /// Rescan one project; `read` runs after its files were read (a test writes there).
+    pub(crate) fn rescan_one(&self, p: &Project, source: Source, read: &dyn Fn()) {
         let (ws, disk, vcs_disk, unavailable) = {
             let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
             (
@@ -376,7 +422,9 @@ impl Hub {
                 && !p.dir.as_os_str().is_empty()
                 && let Ok(ws) = Workspace::open_with(&p.dir, p.access, self.locations.clone())
             {
-                self.publish(p, ws.at_root(), Source::Disk, "");
+                let ws = ws.at_root();
+                let disk = disk_state(&ws);
+                self.publish(p, ws, Disk::Read(disk), Source::Disk, "");
             }
             return;
         };
@@ -389,18 +437,22 @@ impl Hub {
                 });
             }
         }
-        if disk_state(&ws) == disk {
+        // Taken before the files are read: a write landing while they are read then
+        // differs on the next tick and is read then.
+        let now = disk_state(&ws);
+        if now == disk {
             return;
         }
         if ws.refresh().is_err() {
             // A model being edited may be invalid for a moment: keep the last snapshot.
             return;
         }
+        read();
         let actor = match source {
             Source::Mcp => "the agent (MCP)",
             _ => "",
         };
-        self.publish(p, ws, source, actor);
+        self.publish(p, ws, Disk::Read(now), source, actor);
     }
 
     /// Record the files and version-control state of every project as they are now, so

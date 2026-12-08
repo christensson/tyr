@@ -592,9 +592,28 @@ pub fn line_ending(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
+thread_local! {
+    static WRITTEN: std::cell::RefCell<Option<Vec<std::path::PathBuf>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f`, and give the files it wrote with [`write_atomic`] on this thread: a server
+/// tells its own writes from another program's by them.
+pub fn recording_writes<T>(f: impl FnOnce() -> T) -> (T, Vec<std::path::PathBuf>) {
+    let outer = WRITTEN.with(|w| w.borrow_mut().replace(Vec::new()));
+    let out = f();
+    let written = WRITTEN.with(|w| std::mem::replace(&mut *w.borrow_mut(), outer));
+    (out, written.unwrap_or_default())
+}
+
 /// Write via a temporary file in the same directory and a rename, which replaces the target
 /// on Windows as well as on Unix.
 pub fn write_atomic(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
+    WRITTEN.with(|w| {
+        if let Some(w) = w.borrow_mut().as_mut() {
+            w.push(path.to_path_buf());
+        }
+    });
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())

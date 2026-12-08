@@ -335,6 +335,81 @@ async fn changes_become_events() {
     assert_eq!(projects.len(), 2, "{projects:?}");
 }
 
+/// <tyr-item id="2d487cdb-f908-4f9d-9d6a-840fca63f5e4" type="unittest">
+/// A file written while a rescan reads the files is read on the next rescan, which sends
+/// `changed` with it, and the rescan after that sends nothing.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_during_a_rescan_is_read_later() {
+    let (_d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let mut rx = hub.events.subscribe();
+    let f = root.join("requirements/software/brake-sw.md");
+    let edit = |from: &str, to: &str| {
+        // Times may not move within one tick: wait a little.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(text.contains(from));
+        std::fs::write(&f, text.replacen(from, to, 1)).unwrap();
+    };
+    // A first write is seen; the second lands after the rescan read the files.
+    edit("<tyr-item", "Some prose.\n\n<tyr-item");
+    let h = hub.clone();
+    let home = hub.home();
+    let second = || edit("Some prose.", "Other prose.");
+    h.rescan_one(&home, Source::Disk, &second);
+    assert!(matches!(rx.try_recv(), Ok(Event::Changed { .. })));
+    hub.rescan(Source::Disk).await;
+    let Ok(Event::Changed { files, .. }) = rx.try_recv() else {
+        panic!("the write during the rescan was not read")
+    };
+    assert_eq!(files, vec!["requirements/software/brake-sw.md".to_string()]);
+    hub.rescan(Source::Disk).await;
+    assert!(rx.try_recv().is_err(), "read twice");
+}
+
+/// <tyr-item id="2b03e4b3-f61f-4249-bd49-bd44a8a9fd5f" type="unittest">
+/// A write that changes no item (a document's prose) is sent as
+/// `changed` from the window that wrote it, with its file, and the next rescan sends
+/// nothing.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_without_items_is_no_disk_change() {
+    let (_d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let mut rx = hub.events.subscribe();
+    let id = hub.home().id.clone();
+    let args = serde_json::json!({"file": "requirements/overview.md", "replace": "holds no requirement of its own", "with": "holds no requirements"});
+    let (out, _) = hub.run(&id, "edit_doc", args, Source::Web, "web").await;
+    out.unwrap();
+    let Ok(Event::Changed { files, source, .. }) = rx.try_recv() else {
+        panic!("the write was not sent")
+    };
+    assert_eq!(source, Source::Web);
+    assert_eq!(files, vec!["requirements/overview.md".to_string()]);
+    hub.rescan(Source::Disk).await;
+    assert!(
+        rx.try_recv().is_err(),
+        "the write came back as a change on disk"
+    );
+}
+
 /// <tyr-item id="e90baa8f-a4cb-4ac0-8044-04bef6dc571d" type="unittest">
 /// A request to point the user at places is kept by the server: its status counts the
 /// windows it was shown in (none before a window opens, then the one that opens later
