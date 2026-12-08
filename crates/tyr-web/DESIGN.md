@@ -268,6 +268,14 @@ loader).
 - **Removing asks.** The × of a link asks "Unlink?" in place; deleting an item asks too. A deleted
   item gives the focus to the item before it in its file (`Index::beside`), never to an
   address that names nothing; a new item is focused by the key the answer gives.
+- **Activity says what is new.** A row of a change by an agent or on disk is new until
+  it is opened (a click: it focuses its first item) or "Mark all seen", and while one of
+  its items is still marked ● (a row naming no item stays new until opened): its summary
+  is in weight 600 after a leading ●, and screen readers hear "New: …"; a seen row keeps
+  the ●'s cell empty, so that the columns line up. The user's own rows and another
+  project's are never new. The header counts them ("N new"); "Mark all seen" clears the
+  rows and the items' marks, and is disabled with nothing to mark. A removed item loses
+  its mark. The feed takes the focus when it opens; Esc closes it.
 - **A write tells what it did.** A notice names the item (or the link reviewed) by key; when
   the check finds something about it, the notice is a warning (`--warn-soft`, the warning
   icon), not an error: the write went through. Errors stay for writes refused.

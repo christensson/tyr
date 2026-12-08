@@ -535,6 +535,35 @@ pub struct Activity {
     pub removed: Vec<String>,
     pub files: Vec<String>,
     pub items: Vec<String>,
+    /// Opened, or never new: the user's own change, or another project's.
+    pub seen: bool,
+}
+
+/// The activity kept: the newest changes since the page opened.
+pub const ACTIVITY_KEPT: usize = 100;
+
+/// The ids of `old`'s items that `new` lacks.
+pub fn gone(old: &Index, new: &Index) -> Vec<String> {
+    (old.rows.iter())
+        .filter(|r| !r.id.is_empty() && !new.by_id.contains_key(&r.id))
+        .map(|r| r.id.clone())
+        .collect()
+}
+
+/// Whether row `a` is new on `project`: a change by others not opened yet, some of whose
+/// items are still marked ● (`fresh`), or that names no item.
+pub fn unseen(a: &Activity, project: &str, fresh: &HashSet<String>) -> bool {
+    !a.seen
+        && a.source != Source::Web
+        && a.project == project
+        && (a.items.is_empty() || a.items.iter().any(|i| fresh.contains(i)))
+}
+
+/// Take the marks off items that are gone; whether any was marked.
+pub fn forget(fresh: &mut HashSet<String>, gone: &[String]) -> bool {
+    let n = fresh.len();
+    fresh.retain(|id| !gone.contains(id));
+    fresh.len() != n
 }
 
 impl Activity {
@@ -1186,6 +1215,27 @@ impl Store {
         self.go_replace(self.focus_route(item));
     }
 
+    /// Open activity row `n`: it is seen, and its first item, if any, is focused.
+    pub fn open_activity(&self, n: u64) {
+        let first = self.activity.try_update(|v| {
+            let a = v.iter_mut().find(|a| a.n == n)?;
+            a.seen = true;
+            a.items.first().cloned()
+        });
+        if let Some(Some(i)) = first {
+            self.focus(&i);
+        }
+    }
+
+    /// Mark every change seen: the items' marks and the activity's rows.
+    pub fn mark_all_seen(&self) {
+        self.fresh.set(HashSet::new());
+        if self.activity.with_untracked(|v| v.iter().any(|a| !a.seen)) {
+            self.activity
+                .update(|v| v.iter_mut().for_each(|a| a.seen = true));
+        }
+    }
+
     fn seen(&self, item: &str) {
         self.fresh.update(|f| {
             if let Some(row) = self.index.with_untracked(|i| i.find(item).cloned()) {
@@ -1427,6 +1477,18 @@ impl Store {
             Ok((d, r)) if r == rev => d.files(),
             _ => Vec::new(),
         };
+        // Items gone meanwhile (a revision missed) keep no mark.
+        if same {
+            let lost = s.index.with_untracked(|old| gone(old, &idx));
+            if !lost.is_empty()
+                && s.fresh
+                    .with_untracked(|f| lost.iter().any(|g| f.contains(g)))
+            {
+                s.fresh.update(|f| {
+                    forget(f, &lost);
+                });
+            }
+        }
         s.index.set(idx);
         s.index_of.set_value(project.to_string());
         // An item named by id before the index was in (a row chosen on entering a list):
@@ -1681,10 +1743,20 @@ impl Store {
                             removed: removed.clone(),
                             files: files.clone(),
                             items: all.clone(),
+                            seen: !mine || source == Source::Web,
                         },
                     );
-                    a.truncate(100);
+                    a.truncate(ACTIVITY_KEPT);
                 });
+                // Removed items keep no mark, whoever removed them.
+                if self
+                    .fresh
+                    .with_untracked(|f| items.removed.iter().any(|id| f.contains(id)))
+                {
+                    self.fresh.update(|f| {
+                        forget(f, &items.removed);
+                    });
+                }
                 if mine {
                     if source != Source::Web {
                         self.fresh.update(|f| f.extend(all.iter().cloned()));
@@ -2154,5 +2226,83 @@ mod tests {
             "added SW-3; changed SW-1, SW-2"
         );
         assert_eq!(describe(&[], &[], &[], &s(&["a.md"])), "changed a.md");
+    }
+
+    fn activity(source: Source, project: &str, items: &[&str], seen: bool) -> Activity {
+        Activity {
+            n: 1,
+            time: "12:00".into(),
+            source,
+            actor: String::new(),
+            project: project.into(),
+            added: Vec::new(),
+            changed: Vec::new(),
+            removed: Vec::new(),
+            files: vec!["a.md".into()],
+            items: items.iter().map(|s| s.to_string()).collect(),
+            seen,
+        }
+    }
+
+    /// <tyr-item id="dc4d683b-8cf8-42e5-a33a-1e366ab1a13f" type="unittest">
+    /// An activity row is new while it is another's change to this project, not opened,
+    /// and an item of it is still marked (or it names none); the user's own rows and
+    /// another project's are never new.
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn activity_rows_are_new_until_opened() {
+        let fresh: HashSet<String> = ["a".to_string()].into();
+        let none = HashSet::new();
+        let agent = activity(Source::Mcp, "p", &["a", "b"], false);
+        assert!(unseen(&agent, "p", &fresh));
+        // Its items looked at elsewhere (the tree): no longer new.
+        assert!(!unseen(&agent, "p", &none));
+        // Opened.
+        assert!(!unseen(
+            &Activity {
+                seen: true,
+                ..agent.clone()
+            },
+            "p",
+            &fresh
+        ));
+        // Another project's, the user's own.
+        assert!(!unseen(&agent, "q", &fresh));
+        assert!(!unseen(
+            &activity(Source::Web, "p", &["a"], false),
+            "p",
+            &fresh
+        ));
+        // A change naming no item (a file, removed items) is new until opened.
+        let disk = activity(Source::Disk, "p", &[], false);
+        assert!(unseen(&disk, "p", &none));
+        assert!(!unseen(&Activity { seen: true, ..disk }, "p", &none));
+    }
+
+    /// <tyr-item id="f0119c3f-64a9-4ec4-909f-2a41a9877ad6" type="unittest">
+    /// Removed items lose their mark of a change: those a change names, and those a
+    /// project read again no longer has.
+    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn removed_items_lose_their_mark() {
+        let mut fresh: HashSet<String> = ["a".to_string(), "b".to_string()].into();
+        assert!(forget(&mut fresh, &["a".to_string(), "x".to_string()]));
+        assert_eq!(fresh, ["b".to_string()].into());
+        assert!(!forget(&mut fresh, &["x".to_string()]));
+        let old = Index::new(
+            vec![
+                row("a", "SW-1", &[]),
+                row("b", "SW-2", &[]),
+                row("c", "", &[]),
+            ],
+            Default::default(),
+            1,
+        );
+        let new = Index::new(vec![row("c", "", &[])], Default::default(), 2);
+        assert_eq!(gone(&old, &new), ["a", "b"]);
+        assert!(forget(&mut fresh, &gone(&old, &new)));
+        assert!(fresh.is_empty());
     }
 }

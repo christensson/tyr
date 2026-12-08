@@ -36,7 +36,7 @@ The web UI shall show the served project as the TUI does, from the same operatio
 
 ### Follow changes live
 
-The web UI shall follow the project over the server's event stream: a change by an agent (MCP), on disk or in another window shall update every view without reloading the page (a model change also the perspectives it turns on or off: Review with a `review: true` link type, Impact and Log with `vcs:`), show a notice saying who changed which items, and mark the changed items ● until the user looks at them; an activity list (a) shall keep the changes with their source and time. A dropped connection shall be shown as Offline and, once back, the project read again.
+The web UI shall follow the project over the server's event stream: a change by an agent (MCP), on disk or in another window shall update every view without reloading the page (a model change also the perspectives it turns on or off: Review with a `review: true` link type, Impact and Log with `vcs:`). A change by an agent or on disk shall show a notice saying who changed which items and mark them ● until the user looks at them; an item removed loses its mark. An activity list (a) shall keep the changes with their source and time, a change by an agent or on disk shown as new (bold, ●) until the user opens its row or marks all seen. A dropped connection shall be shown as Offline and, once back, the project read again.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-3</tyr-field>

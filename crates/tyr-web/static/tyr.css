@@ -570,6 +570,12 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .activity li:hover { background: var(--hover); }
 .activity li.inert { cursor: default; }
 .activity .summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+/* A row not opened yet: a leading ● and its summary in bold; a seen row keeps the cell
+   empty, so that the columns line up. */
+.activity .mark { width: 14px; }
+.activity li.new .summary { font-weight: 600; }
+.feed:focus { outline: none; }
+.feed-new { margin-left: var(--s2); font-size: var(--t-sm); font-weight: 400; color: var(--muted); }
 .src { font: var(--t-xs)/18px var(--mono); border-radius: var(--r-sm); padding: 0 5px; flex: none; display: inline-flex; gap: 3px; align-items: center; }
 .src svg.i { width: 12px; height: 12px; }
 .src.agent { background: var(--accent-soft); color: var(--accent); }
