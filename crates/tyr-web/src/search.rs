@@ -954,7 +954,7 @@ fn search_bar() -> AnyView {
                     title="Read as words or as a query: click to switch">
                     {move || match mode.get() {
                         QueryMode::Cel => "CEL",
-                        _ => "Text",
+                        _ => "Words",
                     }}
                 </button>
             </div>
@@ -1486,7 +1486,9 @@ fn builder() -> AnyView {
     let st = state();
     let catalog = StoredValue::new(s.model.with_untracked(Catalog::from_model_json));
     let text = st.text.get_untracked();
-    let start = catalog.with_value(|c| qb::from_cel(c, &text));
+    // Words typed in the box: each a condition on the title; a query the builder wrote:
+    // its conditions; any other query was written by hand.
+    let start = qb::from_words(&text).or_else(|| catalog.with_value(|c| qb::from_cel(c, &text)));
     let by_hand = start.is_none();
     let mut b = start.unwrap_or_default();
     if b.conditions.is_empty() {

@@ -638,6 +638,21 @@ fn parse_condition(t: &[Tok]) -> Option<Condition> {
     }
 }
 
+/// The builder for words typed in the search box (not a query): each word a condition
+/// that the title contains it, all of them to hold. `None` for a query.
+pub fn from_words(text: &str) -> Option<Builder> {
+    if crate::query::classify(text) == crate::query::QueryMode::Cel {
+        return None;
+    }
+    Some(Builder {
+        all: true,
+        conditions: text
+            .split_whitespace()
+            .map(|w| cond("title", Op::Contains, vec![w.to_string()]))
+            .collect(),
+    })
+}
+
 /// The builder that writes `text`, when it is a query the builder writes (exactly, spaces
 /// aside); `None` for any other query, which the builder then does not show.
 pub fn from_cel(catalog: &Catalog, text: &str) -> Option<Builder> {
@@ -975,5 +990,22 @@ mod tests {
         for (q, _) in examples {
             crate::query::Query::compile(q).unwrap_or_else(|e| panic!("{q}: {e}"));
         }
+    }
+    /// <tyr-item id="1276b943-04a9-4f55-8813-e464254d0628" type="unittest">
+    /// Words typed in the search box start the builder as conditions that the title
+    /// contains each word, all to hold; a query does not.
+    /// <tyr-link type="verifies" target="9c6847fd-eab3-46a5-8cc2-8808bc15e84c"></tyr-link>
+    /// <tyr-link type="verifies" target="4c7b272e-8e63-428a-b8c7-128e7b2c13c8"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn words_start_the_builder() {
+        let cat = sample();
+        let b = from_words("brake  pedal").unwrap();
+        assert_eq!(
+            to_cel(&cat, &b),
+            r#"title.matches("(?i)brake") && title.matches("(?i)pedal")"#
+        );
+        assert_eq!(from_cel(&cat, &to_cel(&cat, &b)), Some(b));
+        assert_eq!(from_words("type == \"sw_req\""), None);
     }
 }

@@ -432,11 +432,9 @@ pub enum Built {
 
 impl BuilderPopup {
     pub fn new(catalog: Catalog, text: &str, items: Vec<Opt>) -> BuilderPopup {
-        let parsed = if text.trim().is_empty() {
-            Some(Builder::default())
-        } else {
-            qb::from_cel(&catalog, text)
-        };
+        // Words: each a condition on the title; a query: its conditions, if the builder
+        // wrote it.
+        let parsed = qb::from_words(text).or_else(|| qb::from_cel(&catalog, text));
         let by_hand = parsed.is_none();
         let mut b = parsed.unwrap_or_default();
         if b.conditions.is_empty() {
@@ -704,7 +702,7 @@ fn draw_box(f: &mut Frame, app: &App, area: Rect) {
     let mode = s.mode();
     let chip = match mode {
         QueryMode::Cel => " CEL ",
-        _ => " Text ",
+        _ => " Words ",
     };
     let faint = Style::new().fg(Color::DarkGray);
     let said = if let Some(e) = &s.error {
@@ -1399,11 +1397,8 @@ impl App {
                 }
             })
             .collect();
-        let text = if self.search.mode() == QueryMode::Cel {
-            self.search.text.clone()
-        } else {
-            String::new()
-        };
+        // Words start it as title conditions, a query as its conditions.
+        let text = self.search.text.clone();
         self.mode = Mode::Builder(Box::new(BuilderPopup::new(catalog, &text, items)));
     }
 

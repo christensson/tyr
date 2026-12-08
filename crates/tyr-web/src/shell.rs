@@ -527,14 +527,8 @@ fn TopBar() -> impl IntoView {
                 {icon(Icon::GoTo)}<span class="search-label">"Go to…"</span><kbd>"Ctrl K"</kbd>
             </button>
             <button class="chip-btn check-chip" on:click=move |_| s.persp(Persp::Check)
-                title=move || {
-                    let c = s.counts.get();
-                    format!("The check: {} errors, {} warnings", c.errors, c.warnings)
-                }
-                aria-label=move || {
-                    let c = s.counts.get();
-                    format!("The check: {} errors, {} warnings", c.errors, c.warnings)
-                }>
+                title=move || { let c = s.counts.get(); check_title(c.errors, c.warnings) }
+                aria-label=move || { let c = s.counts.get(); check_title(c.errors, c.warnings) }>
                 {move || {
                     let c = s.counts.get();
                     if c.errors + c.warnings == 0 {
@@ -1730,6 +1724,16 @@ fn Toasts() -> impl IntoView {
     }
 }
 
+/// The check chip's title: "The check: 1 error, 2 warnings".
+pub fn check_title(errors: usize, warnings: usize) -> String {
+    let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
+    format!(
+        "The check: {}, {}",
+        n(errors, "error"),
+        n(warnings, "warning")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1739,6 +1743,16 @@ mod tests {
     /// ends: a few dozen of 6000 wherever it is scrolled.
     /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
     /// </tyr-item>
+    /// <tyr-item id="a2fb4a67-7882-4fe5-8a45-97b469c59323" type="unittest">
+    /// The check chip's name gives the counts in words, one in the singular.
+    /// <tyr-link type="verifies" target="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn check_chip_named_in_words() {
+        assert_eq!(check_title(1, 1), "The check: 1 error, 1 warning");
+        assert_eq!(check_title(0, 2), "The check: 0 errors, 2 warnings");
+    }
+
     #[test]
     fn tree_builds_the_rows_in_view() {
         assert_eq!(in_view(6000, 0, 900), (0, 94));

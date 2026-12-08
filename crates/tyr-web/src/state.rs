@@ -570,6 +570,9 @@ pub struct Index {
     pub by_key: HashMap<String, usize>,
     /// Link types whose target is downstream (`direction: down`).
     pub down_types: HashSet<String>,
+    /// The model's item types in order: the trace tree's roots come by it, then in file
+    /// order, as in the TUI.
+    pub types: Vec<String>,
     pub revision: u64,
     /// Every document's path, sorted: also those without items (`doc`).
     pub docs: Vec<String>,
@@ -596,6 +599,7 @@ impl Index {
             by_id,
             by_key,
             down_types,
+            types: Vec::new(),
             revision,
             docs: Vec::new(),
             kids: Vec::new(),
@@ -629,6 +633,7 @@ impl Index {
             revision,
         );
         idx.docs = self.docs.clone();
+        idx.types = self.types.clone();
         idx
     }
 
@@ -704,26 +709,32 @@ impl Index {
         !self.has_up.get(i).copied().unwrap_or(false)
     }
 
+    /// Each item's children in the trace tree, by link type and then in file order (the
+    /// rows' order), as the TUI shows them.
     fn compute_children(&self) -> Vec<Vec<usize>> {
-        let mut ch = vec![Vec::new(); self.rows.len()];
+        let mut ch: Vec<Vec<(&str, usize)>> = vec![Vec::new(); self.rows.len()];
         for (i, r) in self.rows.iter().enumerate() {
             for l in &r.links {
                 let Some(&t) = self.by_id.get(&l.target) else {
                     continue;
                 };
                 if self.down_types.contains(&l.ty) {
-                    ch[i].push(t);
+                    ch[i].push((&l.ty, t));
                 } else {
-                    ch[t].push(i);
+                    ch[t].push((&l.ty, i));
                 }
             }
         }
-        let names: Vec<NaturalKey> = self.rows.iter().map(|r| natural_key(&r.name())).collect();
-        for c in &mut ch {
-            c.sort_by(|a, b| names[*a].cmp(&names[*b]));
-            c.dedup();
-        }
-        ch
+        ch.into_iter()
+            .map(|mut c| {
+                c.sort();
+                let mut seen = HashSet::new();
+                c.into_iter()
+                    .map(|(_, k)| k)
+                    .filter(|k| seen.insert(*k))
+                    .collect()
+            })
+            .collect()
     }
 }
 
@@ -1349,6 +1360,11 @@ impl Store {
         }
         let t1 = api::perf::now();
         let mut idx = Index::new(rows.into_rows(), down, rev);
+        idx.types = s.model.with_untracked(|m| {
+            (m["items"].as_array().into_iter().flatten())
+                .filter_map(|t| t["name"].as_str().map(str::to_string))
+                .collect()
+        });
         // Every document, also one without items (the tree by files lists it), read at
         // the same revision; else for now only the items' files (a change is on its way).
         idx.docs = match docs {
@@ -1879,7 +1895,8 @@ mod tests {
     /// the perspective, a document's file and the focused item, and is read back the
     /// same; `item/KEY` (as `tyr webui KEY` opens it) is Browse on the item. The trace
     /// tree puts an item under the item it refines and above one that a `direction:
-    /// down` link reaches, in natural order (SW-2 before SW-10).
+    /// down` link reaches, by link type and then in file order (SW-10 before SW-2 when
+    /// the file has it so).
     /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1926,7 +1943,8 @@ mod tests {
         );
         let ch = idx.children();
         let names = |v: &[usize]| v.iter().map(|&i| idx.rows[i].name()).collect::<Vec<_>>();
-        assert_eq!(names(&ch[0]), ["SW-2", "SW-10"]);
+        // In file order, as the TUI and `tyr list` give them: not sorted by name.
+        assert_eq!(names(&ch[0]), ["SW-10", "SW-2"]);
         assert_eq!(names(&ch[3]), ["SW-2"]);
         assert_eq!(names(&idx.up(&idx.rows[2])), ["SYS-1", "NOTE-1"]);
         assert!(idx.up(&idx.rows[0]).is_empty());

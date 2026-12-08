@@ -44,6 +44,24 @@ fn told(name: &str, v: &Value, done: &str) -> (String, bool) {
             n(&l[0]["target"])
         )
     });
+    // `link` and `unlink`: the link written or removed, as `tyr link` names it.
+    let n = |x: &Value| {
+        x["key"]
+            .as_str()
+            .or(x["short_id"].as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let link = link.or_else(|| {
+        let types = v["link_types"].as_array()?;
+        let types: Vec<&str> = types.iter().filter_map(Value::as_str).collect();
+        Some(format!(
+            "{} {} {}",
+            n(&v["from"]),
+            types.join(", "),
+            n(&v["to"])
+        ))
+    });
     let item = link.as_deref().unwrap_or(item);
     let findings: Vec<String> = v["findings"]
         .as_array()
@@ -1504,8 +1522,8 @@ mod tests {
 
     /// <tyr-item id="c7a91e3d-4b25-4f86-9d10-2e8b5f6a7c04" type="unittest">
     /// "Add link" offers the link types the model allows from the item's type (a link
-    /// type without `from` allows every type), and a write's notice names the item, or
-    /// where a new item went, and the first line of what the check now finds about it,
+    /// type without `from` allows every type), and a write's notice names the item, the
+    /// link with its type and target, or where a new item went, and the first line of what the check now finds about it,
     /// with how many more, for every write.
     /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
     /// </tyr-item>
@@ -1542,6 +1560,12 @@ mod tests {
         assert_eq!(
             told("review", &reviewed, "Marked reviewed"),
             ("Marked reviewed: 1cb97a70 verifies SW-1".to_string(), false)
+        );
+        let linked = json!({"from": {"key": "TEST-1"}, "link_types": ["verifies"],
+            "to": {"key": "SW-1"}, "changed": true});
+        assert_eq!(
+            told("link", &linked, "Linked"),
+            ("Linked: TEST-1 verifies SW-1".to_string(), false)
         );
         let created = json!({"id": "7bb0", "file": "src/lib.rs", "line": 12});
         assert_eq!(

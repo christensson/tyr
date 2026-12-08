@@ -926,7 +926,7 @@ like items; a file with only references is in the outline with their count,
   selected in the document is the focused item when you switch back.
 - **`3` Search:** items found by words or a query, several chosen and read together. The
   search box on top reads words (each must occur in the title or key, matched as you type)
-  or a CEL query (run with `Enter`); its chip says Text or CEL and `Ctrl+T` switches it,
+  or a CEL query (run with `Enter`); its chip says Words or CEL and `Ctrl+T` switches it,
   `↑` recalls earlier queries. Below are the matches, Key and Title and the columns `z c`
   adds: `↑` `↓` move and focus the row's item, `m` chooses a row, `Shift+↑` `↓` (`J` `K`)
   choose the rows on the way, `*` every match, `Enter` that row alone; a click chooses one,
@@ -1355,7 +1355,8 @@ a valid model, refused when the file changed since you opened it, with **Keep mi
 browser remembers your choice). As rich text, paragraphs, headings, lists and quotes are
 edited as they look; type `# `, `## `, `- `, `1. ` or `> ` at the start of a line to make
 that block, `/` on an empty line for a block menu, and Ctrl+K or `@` to insert a reference
-to an item (written with its text when you save). Ctrl+B and Ctrl+I mark bold and
+to an item (written with its text when you save; Ctrl+K on selected text, such as a key,
+searches for it). Ctrl+B and Ctrl+I mark bold and
 italic. In a list, Tab nests an item and Shift+Tab moves it out; Enter on an empty item or
 Backspace at an item's start moves it out too, and at the top level ends the list with a
 paragraph. What it cannot show as written (tables, code blocks, HTML, footnotes) stays

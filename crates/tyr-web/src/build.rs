@@ -154,6 +154,13 @@ pub fn ref_command(args: &Value) -> String {
     c.join(" ")
 }
 
+/// The query box's example: a query for the model's first item type, so that it runs as
+/// written.
+pub fn query_example(model: &Value) -> String {
+    let t = model["items"][0]["name"].as_str().unwrap_or("sw_req");
+    format!("CEL, as tyr list -q: type == \"{t}\"")
+}
+
 /// What the query preview says: how many items the query finds, the first few, and how
 /// many of them a limit keeps (the order is the list's own).
 pub fn found(keys: &[String], limit: Option<usize>) -> String {
@@ -279,7 +286,7 @@ pub fn refer_form(
     let field = move |label: &'static str,
                       get: fn(&Spec) -> String,
                       set: fn(&mut Spec, String),
-                      ph: &'static str| {
+                      ph: String| {
         view! {
             <label class="field"><span>{label}</span>
                 <input type="text" placeholder=ph prop:value=move || spec.with(get)
@@ -320,9 +327,9 @@ pub fn refer_form(
             </div>
             {move || match kind.get() {
                 Kind::Reference => field("Mention", |sp| sp.mention.clone(), |sp, v| sp.mention = v,
-                    "Text that becomes the reference (default: its key)").into_any(),
+                    "Text that becomes the reference (default: its key)".into()).into_any(),
                 k => view! {
-                    {field("Query", |sp| sp.query.clone(), |sp, v| sp.query = v, "CEL, as tyr list -q: type == \"sw_req\"")}
+                    {field("Query", |sp| sp.query.clone(), |sp, v| sp.query = v, s.model.with_untracked(query_example))}
                     {move || preview.get().map(|p| match p {
                         Ok(keys) => {
                             let limit = spec.with(|sp| sp.limit.trim().parse::<usize>().ok());
@@ -334,10 +341,10 @@ pub fn refer_form(
                         <div class="form-actions">
                             <label class="check"><input type="checkbox" prop:checked=move || spec.with(|sp| sp.by_key)
                                 on:change=move |ev| { let c = event_target_checked(&ev); spec.update(|sp| sp.by_key = c); }/>"order by key"</label>
-                            {field("Limit", |sp| sp.limit.clone(), |sp, v| sp.limit = v, "all")}
+                            {field("Limit", |sp| sp.limit.clone(), |sp, v| sp.limit = v, "all".into())}
                         </div>
                     })}
-                    {(k == Kind::Table).then(|| field("Columns", |sp| sp.columns.clone(), |sp, v| sp.columns = v, "key, title, status"))}
+                    {(k == Kind::Table).then(|| field("Columns", |sp| sp.columns.clone(), |sp, v| sp.columns = v, "key, title, status".into()))}
                     {(!headings.is_empty()).then(|| { let hs = headings.clone(); view! {
                         <label class="field"><span>"Place"</span>
                             <select title="Where a new list or table goes (tyr ref FILE --after HEADING)"
@@ -515,7 +522,8 @@ mod tests {
     /// <tyr-item id="cdead0c9-630b-49e2-ac97-9637b351c46d" type="unittest">
     /// The builder's choices become the `ref` arguments and the `tyr ref` command they
     /// stand for; what is missing is said instead; the query's preview says what a limit
-    /// keeps; a refused prose edit offers the prose nearest to where it was.
+    /// keeps, and its example names the model's first item type; a refused prose edit offers
+    /// the prose nearest to where it was.
     /// <tyr-link type="verifies" target="a0f4f068-acc1-4971-9247-dcebd3d1561e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -550,6 +558,12 @@ mod tests {
         );
         l.limit = "five".into();
         assert!(ref_args(Kind::List, "doc.md", None, &l).is_err());
+        // The query's example names the model's first item type.
+        let m = json!({"items": [{"name": "stk-req"}, {"name": "sw-req"}]});
+        assert_eq!(
+            query_example(&m),
+            "CEL, as tyr list -q: type == \"stk-req\""
+        );
         assert_eq!(
             ref_args(Kind::List, "doc.md", None, &sp(&[], " ")),
             Err("Choose items, or give a query")

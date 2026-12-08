@@ -143,14 +143,17 @@ pub fn groups(idx: &Index, files: bool) -> Vec<String> {
         .collect()
 }
 
-/// The trace tree's roots: items with nothing above them, in natural order of their names.
+/// The trace tree's roots: items with nothing above them, by the model's order of their
+/// types and then in file order (the rows' order), as in the TUI.
 fn roots(idx: &Index) -> Vec<usize> {
-    let mut roots: Vec<(crate::state::NaturalKey, usize)> = (0..idx.rows.len())
-        .filter(|&i| idx.is_root(i))
-        .map(|i| (crate::state::natural_key(&idx.rows[i].name()), i))
-        .collect();
-    roots.sort();
-    roots.into_iter().map(|(_, i)| i).collect()
+    let ty = |i: usize| {
+        (idx.types.iter())
+            .position(|t| *t == idx.rows[i].ty)
+            .unwrap_or(usize::MAX)
+    };
+    let mut roots: Vec<usize> = (0..idx.rows.len()).filter(|&i| idx.is_root(i)).collect();
+    roots.sort_by_key(|&i| (ty(i), i));
+    roots
 }
 
 /// Where item `id` is in a layout: each group from the top down with its row that leads
@@ -430,6 +433,35 @@ mod tests {
             visible: &all,
         };
         names(&nav_rows(idx, &shown, folds))
+    }
+
+    /// <tyr-item id="cd1f6130-8328-4e92-a345-1101043ec703" type="unittest">
+    /// The trace tree's roots come by the model's order of their types, then in file
+    /// order, not by name, as in the TUI: STK-24 before STK-23 when the file has it so.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn roots_in_type_then_file_order() {
+        let typed = |id: &str, ty: &str, line: usize| {
+            let mut r = Row::test(id, id, "a.md", line, &[]);
+            r.ty = ty.into();
+            r
+        };
+        let mut idx = Index::new(
+            vec![
+                typed("SW-1", "sw", 1),
+                typed("STK-24", "stk", 2),
+                typed("STK-23", "stk", 3),
+            ],
+            Default::default(),
+            1,
+        );
+        idx.types = vec!["stk".into(), "sw".into()];
+        let names: Vec<String> = roots(&idx)
+            .iter()
+            .map(|&i| idx.rows[i].id.clone())
+            .collect();
+        assert_eq!(names, ["STK-24", "STK-23", "SW-1"]);
     }
 
     /// <tyr-item id="3b7e1c94-6d2a-4f58-8e03-a95c4d1b7f62" type="unittest">

@@ -121,7 +121,7 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   list and each card scroll on their own; the perspective does not scroll.
 - Search: the search box over the matches over the chosen items, as Review the
   perspective does not scroll, each part does. The box (mono, a Lucide `search` inside, the
-  Text / CEL chip at its right end that switches how it is read) is followed by Run (a
+  Words / CEL chip at its right end that switches how it is read) is followed by Run (a
   query only), Build and the help; a line under it says how many match and how many are
   chosen, or the query's error, or "Press Enter to run the query"; while some are chosen,
   Clear selection (Lucide `list-x`, as Esc in the grid) follows the count. Build and

@@ -6394,7 +6394,8 @@ mod tests {
 
     /// <tyr-item id="98f42a35-3c2e-4edf-8ce8-1aa4f2f3435e" type="unittest">
     /// The builder (b) offers the model's fields and values and writes the query into the
-    /// search box, which then runs; a click chooses a row (with Ctrl, one more), and the
+    /// search box, which then runs; opened on words it starts with a title condition for
+    /// each; a click chooses a row (with Ctrl, one more), and the
     /// line between the matches and the items read moves with + and a drag. A query typed
     /// but not run is run neither by adding a column nor by a rescan.
     /// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
@@ -6433,6 +6434,22 @@ mod tests {
             _ => panic!("no builder"),
         }
         press(&mut app, KeyCode::Esc);
+        // On words, a condition on the title for each.
+        let query = std::mem::replace(&mut app.search.text, "brake pedal".into());
+        let forced = app.search.forced.take();
+        press(&mut app, KeyCode::Char('b'));
+        match &app.mode {
+            Mode::Builder(b) => {
+                assert!(!b.by_hand);
+                let c = &b.b.conditions;
+                assert_eq!((c.len(), c[0].field.as_str()), (2, "title"));
+                assert_eq!(c[1].values, ["pedal"]);
+            }
+            _ => panic!("no builder"),
+        }
+        press(&mut app, KeyCode::Esc);
+        app.search.text = query;
+        app.search.forced = forced;
         // Clicks on the rows.
         let s = screen(&app, 160, 40);
         let row = |k: &str| {

@@ -931,7 +931,15 @@ pub fn rich_editor(
         let (x, y) = at.map_or((8.0, 8.0), |a| {
             (a.left() - rect.left(), a.bottom() - rect.top() + 4.0)
         });
-        query.set(String::new());
+        // Ctrl+K on selected text (a key, words of a title): the picker searches for it.
+        let selected = match p {
+            Popup::Picker { at: false } => saved_range()
+                .filter(|x| !x.collapsed())
+                .map(|x| String::from(x.to_string()).trim().to_string())
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        query.set(selected);
         chosen.set(0);
         popup.set(Some((p, x.max(0.0), y.max(0.0))));
         // Typing goes to the popup's field.
@@ -974,24 +982,7 @@ pub fn rich_editor(
     };
     let matches = Memo::new(move |_| {
         let q = query.get();
-        let mut v: Vec<(i32, String, String, String)> = s.index.with(|i| {
-            i.rows
-                .iter()
-                .filter(|r| !r.obsolete)
-                .filter_map(|r| {
-                    let hay = format!("{} {}", r.name(), r.title());
-                    let score = if q.is_empty() {
-                        Some(0)
-                    } else {
-                        crate::shell::fuzzy(&q, &hay)
-                    };
-                    score.map(|sc| (sc, r.id.clone(), r.name(), r.title()))
-                })
-                .collect()
-        });
-        v.sort_by_key(|x| std::cmp::Reverse(x.0));
-        v.truncate(8);
-        v
+        s.index.with(|i| picked(&i.rows, &q))
     });
     let menu = Memo::new(move |_| {
         let q = query.get().to_lowercase();
@@ -1444,9 +1435,49 @@ pub fn rich_editor(
     .into_any()
 }
 
+/// The item picker's first eight choices for `q`: the best matches of key and title, or
+/// with nothing typed the items with keys first (in file order), which a reference
+/// names readably.
+fn picked(rows: &[crate::state::Row], q: &str) -> Vec<(i32, String, String, String)> {
+    let mut v: Vec<(i32, String, String, String)> = (rows.iter())
+        .filter(|r| !r.obsolete)
+        .filter_map(|r| {
+            let score = if q.is_empty() {
+                Some(i32::from(r.key.is_some()))
+            } else {
+                crate::shell::fuzzy(q, &format!("{} {}", r.name(), r.title()))
+            };
+            score.map(|sc| (sc, r.id.clone(), r.name(), r.title()))
+        })
+        .collect();
+    v.sort_by_key(|x| std::cmp::Reverse(x.0));
+    v.truncate(8);
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="d40998f0-f389-4691-a734-f0ed6c8f141f" type="unittest">
+    /// The reference picker offers, with nothing typed, the items with keys first; typed
+    /// text (such as the selection Ctrl+K starts with) finds the item by key or title.
+    /// <tyr-link type="verifies" target="9c81582d-9ad6-49a8-a8b2-9796a012f478"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn picker_offers_keyed_items_first() {
+        let mut test = crate::state::Row::test("7bb0a1c2-0000", "x", "t.rs", 1, &[]);
+        test.key = None;
+        let rows = vec![
+            test,
+            crate::state::Row::test("s5", "STK-5", "s.md", 1, &[]),
+            crate::state::Row::test("s6", "STK-6", "s.md", 2, &[]),
+        ];
+        let ids =
+            |v: Vec<(i32, String, String, String)>| v.into_iter().map(|x| x.1).collect::<Vec<_>>();
+        assert_eq!(ids(picked(&rows, "")), ["s5", "s6", "7bb0a1c2-0000"]);
+        assert_eq!(ids(picked(&rows, "STK-6"))[0], "s6");
+    }
 
     /// <tyr-item id="a2b7eac8-d0ae-46f8-9641-f0ca808ac017" type="unittest">
     /// A nested list is shown with each sublist inside the item above it, and items read
