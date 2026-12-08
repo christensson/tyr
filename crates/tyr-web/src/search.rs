@@ -380,7 +380,8 @@ pub fn run() {
             });
             api::perf::painted("search words drawn", t0);
             // The items whose text holds the words too, after those, asked of the server
-            // once typing rests (the index holds no text).
+            // once typing rests (the index holds no text). The chosen items no longer found
+            // are let go only after its answer, by all the words find.
             let project = s.project();
             later(TEXT_MS, st.texting, move || {
                 spawn_local(async move {
@@ -399,21 +400,21 @@ pub fn run() {
                             r.ids = ids;
                         });
                     }
+                    // Kept chosen while typing: dropped only when the words rest.
+                    later(PRUNE_MS - TEXT_MS, st.pruning, move || {
+                        // Not when the box has changed meanwhile.
+                        let st = state();
+                        if st.seq.get_value() == seq
+                            && st.text.with_untracked(|t| *t == text_now)
+                            && mode_of(&text_now, st.forced.get_untracked()) == QueryMode::Text
+                        {
+                            let found: HashSet<String> = st
+                                .results
+                                .with_untracked(|r| r.ids.iter().cloned().collect());
+                            prune(&found);
+                        }
+                    });
                 });
-            });
-            // Kept chosen while typing: dropped only when the words rest, by what they
-            // find then (the text's matches too, once answered).
-            later(PRUNE_MS, st.pruning, move || {
-                // Not when the box has become a query meanwhile.
-                let st = state();
-                if st.text.with_untracked(|t| *t == text_now)
-                    && mode_of(&text_now, st.forced.get_untracked()) == QueryMode::Text
-                {
-                    let found: HashSet<String> = st
-                        .results
-                        .with_untracked(|r| r.ids.iter().cloned().collect());
-                    prune(&found);
-                }
             });
         }
         QueryMode::Cel => {

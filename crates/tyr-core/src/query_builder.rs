@@ -774,7 +774,8 @@ impl Builder {
     }
 
     /// Moves the row at `path` into the group at `group`, at `index` there (paths as they
-    /// are before the move), joined as that group's last row. `None`, and nothing moved,
+    /// are before the move), joined as that group's last row (within its own group, by its
+    /// own joiner, as [`Builder::shift`] keeps it). `None`, and nothing moved,
     /// for a group within the row itself or deeper than [`MAX_DEPTH`]. The new path.
     pub fn move_to(&mut self, path: &[usize], group: &[usize], index: usize) -> Option<Path> {
         if path.is_empty() || group.starts_with(path) || self.group(group).is_none() {
@@ -796,7 +797,13 @@ impl Builder {
         let row = self.remove(path)?;
         let g = self.group_mut(&target)?;
         let index = index.min(g.rows.len());
-        let joiner = g.next_joiner();
+        // Within its group a row keeps its joiner, as when moved by keys; into another it
+        // is joined as that group's last row.
+        let joiner = if target == up {
+            row.joiner
+        } else {
+            g.next_joiner()
+        };
         g.rows.insert(
             index,
             Row {
@@ -1074,7 +1081,6 @@ pub fn to_cel(catalog: &Catalog, b: &Builder) -> String {
 struct Words {
     and: &'static str,
     or: &'static str,
-    not_cond: &'static str,
     not_group: &'static str,
     /// Parentheses around a run of `and` in a group that mixes the two.
     runs: bool,
@@ -1084,14 +1090,12 @@ impl Words {
     const CEL: Words = Words {
         and: " && ",
         or: " || ",
-        not_cond: "!(",
         not_group: "!(",
         runs: false,
     };
     const PLAIN: Words = Words {
         and: " and ",
         or: " or ",
-        not_cond: "not: ",
         not_group: "not (",
         runs: true,
     };
@@ -1104,33 +1108,31 @@ fn group_text(
     cond: &dyn Fn(&Condition) -> Option<String>,
     w: &Words,
 ) -> Option<String> {
-    let parts: Vec<(Joiner, String)> = (g.rows.iter())
-        .filter_map(|r| {
-            let text = match &r.node {
-                Node::Cond { cond: c, not } => {
-                    let t = cond(c)?;
-                    if *not {
-                        let close = if w.not_cond.ends_with('(') { ")" } else { "" };
-                        format!("{}{t}{close}", w.not_cond)
-                    } else {
-                        t
-                    }
-                }
-                Node::Group(inner) => group_text(inner, false, cond, w)?,
-            };
-            Some((r.joiner, text))
-        })
-        .collect();
-    if parts.is_empty() {
-        return None;
-    }
-    // Runs of and, for the parentheses the plain words put around them.
-    let mut runs: Vec<Vec<&str>> = Vec::new();
-    for (i, (j, t)) in parts.iter().enumerate() {
-        match runs.last_mut() {
-            Some(run) if i > 0 && *j == Joiner::And => run.push(t),
-            _ => runs.push(vec![t]),
+    // Runs of and over every row as the tree shows them, then the incomplete rows and
+    // empty groups left out of their run, so that one never changes the and/or of the
+    // others; a run left empty is left out.
+    let mut runs: Vec<Vec<String>> = Vec::new();
+    for (i, r) in g.rows.iter().enumerate() {
+        if i == 0 || r.joiner == Joiner::Or {
+            runs.push(Vec::new());
         }
+        let text = match &r.node {
+            Node::Cond { cond: c, not } => cond(c).map(|t| {
+                if *not {
+                    format!("{}{t})", w.not_group)
+                } else {
+                    t
+                }
+            }),
+            Node::Group(inner) => group_text(inner, false, cond, w),
+        };
+        if let (Some(t), Some(run)) = (text, runs.last_mut()) {
+            run.push(t);
+        }
+    }
+    runs.retain(|r| !r.is_empty());
+    if runs.is_empty() {
+        return None;
     }
     let several = runs.len() > 1;
     let text = runs
@@ -1155,7 +1157,7 @@ fn group_text(
 }
 
 /// The query in plain words, the parentheses where CEL's precedence puts them: "type is
-/// sys_req and (status is draft or not: has a link of type verifies)". Empty without a
+/// sys_req and (status is draft or not (has a link of type verifies))". Empty without a
 /// whole condition.
 pub fn describe(catalog: &Catalog, b: &Builder) -> String {
     group_text(
@@ -1281,6 +1283,10 @@ fn field_at(t: &[Tok]) -> Option<(String, Option<String>, &[Tok])> {
                 && ty == "type"
             {
                 return Some((LINK_COUNT.into(), Some(link.clone()), rest));
+            }
+            // One size( only: not read again, so that a deep nesting cannot overflow.
+            if matches!(rest, [Name(s), P("("), ..] if s == "size") {
+                return None;
             }
             let (inner, None, [P(")"), rest @ ..]) = field_at(rest)? else {
                 return None;
@@ -1590,6 +1596,24 @@ pub fn from_cel(catalog: &Catalog, text: &str) -> Option<Builder> {
         },
         Err(rows) => Group { not: false, rows },
     };
+    // Parentheses around the whole query, however many, are the root itself.
+    while !root.not
+        && let [
+            Row {
+                node: Node::Group(_),
+                ..
+            },
+        ] = root.rows.as_slice()
+    {
+        let Some(Row {
+            node: Node::Group(g),
+            ..
+        }) = root.rows.pop()
+        else {
+            break;
+        };
+        root = g;
+    }
     root.tidy();
     Some(Builder { root })
 }
@@ -1808,7 +1832,8 @@ mod tests {
 
     /// <tyr-item id="0b5d81e9-5f0f-4b8c-9f71-2a4a0f2d6c11" type="unittest">
     /// Every operator the builder offers for every kind of field writes a query that reads
-    /// back as the same conditions, joined by all or any; a query written by hand is not
+    /// back as the same conditions, joined by all or any; a query with a condition the
+    /// builder does not write so (an unknown function or field, another spelling) is not
     /// read back.
     /// <tyr-link type="verifies" target="9c6847fd-eab3-46a5-8cc2-8808bc15e84c"></tyr-link>
     /// </tyr-item>
@@ -2098,7 +2123,7 @@ mod tests {
         assert!(!rewrites(&cat, &b, &cel));
         assert_eq!(
             describe(&cat, &b),
-            "type is sys_req and (status is draft or not: has a link of type verifies)"
+            "type is sys_req and (status is draft or not (has a link of type verifies))"
         );
         assert_eq!(b.group(&[1]).unwrap().quantifier(), Quantifier::Any);
         // Every quantifier of the inner group, and of the root, round trips.
@@ -2123,8 +2148,34 @@ mod tests {
         );
         assert_eq!(
             describe(&cat, &none),
-            "type is sys_req and not (status is draft or not: has a link of type verifies)"
+            "type is sys_req and not (status is draft or not (has a link of type verifies))"
         );
+        // An incomplete row is left out of its own run: the and/or of the others stays.
+        let row = |j, v: &str| Row {
+            joiner: j,
+            node: Node::cond(cond(
+                "status",
+                Op::Is,
+                (!v.is_empty()).then(|| v.to_string()).into_iter().collect(),
+            )),
+        };
+        let gap = Builder {
+            root: Group {
+                not: false,
+                rows: vec![
+                    row(Joiner::Or, "draft"),
+                    row(Joiner::Or, ""),
+                    row(Joiner::And, "ok"),
+                ],
+            },
+        };
+        assert_eq!(to_cel(&cat, &gap), r#"status == "draft" || status == "ok""#);
+        // Parentheses around the whole query, however many, read as the root; a deep
+        // nesting of size( is refused, not followed.
+        let twice = from_cel(&cat, r#"((status == "draft" || status == "ok"))"#).unwrap();
+        assert_eq!(from_cel(&cat, &to_cel(&cat, &twice)), Some(twice));
+        let deep = format!("{}links{} > 1", "size(".repeat(20000), ")".repeat(20000));
+        assert_eq!(from_cel(&cat, &deep), None);
         // Precedence: and binds tighter, in one group that mixes the two.
         let typed = r#"type == "sys_req" && asil == "A" || obsolete"#;
         let mixed = from_cel(&cat, typed).unwrap();
@@ -2292,5 +2343,24 @@ mod tests {
             to_cel(&cat, &d),
             r#"asil == "B" && obsolete && asil == "A""#
         );
+        // Within its own group, a drag moves a row as J and K do, joiner and all.
+        let row = |j, v: &str| Row {
+            joiner: j,
+            node: Node::cond(cond("status", Op::Is, vec![v.to_string()])),
+        };
+        let mixed = Builder {
+            root: Group {
+                not: false,
+                rows: vec![
+                    row(Joiner::And, "a"),
+                    row(Joiner::And, "b"),
+                    row(Joiner::Or, "c"),
+                ],
+            },
+        };
+        let (mut dragged, mut keyed) = (mixed.clone(), mixed);
+        assert_eq!(dragged.move_to(&[1], &[], 3), Some(vec![2]));
+        assert_eq!(keyed.shift(&[1], 1), Some(vec![2]));
+        assert_eq!(to_cel(&cat, &dragged), to_cel(&cat, &keyed));
     }
 }

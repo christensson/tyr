@@ -87,7 +87,7 @@ pub enum Built {
 
 impl BuilderPopup {
     pub fn new(catalog: Catalog, text: &str, items: Vec<Opt>) -> BuilderPopup {
-        // Words: a condition for each; a query of the builder's parts: its tree.
+        // Words: a group for each; a query of the builder's parts: its tree.
         let parsed = qb::from_words(text).or_else(|| qb::from_cel(&catalog, text));
         let by_hand = parsed.is_none();
         let rewrite = parsed

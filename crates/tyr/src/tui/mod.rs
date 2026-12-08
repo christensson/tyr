@@ -6394,8 +6394,8 @@ mod tests {
     }
 
     /// <tyr-item id="2107e77c-37f1-4910-8665-67ddf57aa812" type="unittest">
-    /// The builder builds `type is sys_req and (asil is D or not: has a link of type
-    /// verifies)` by keys alone (g a group, + a condition, n not, Tab the group's
+    /// The builder builds `type is sys_req and (asil is D or not (has a link of type
+    /// verifies))` by keys alone (g a group, + a condition, n not, Tab the group's
     /// quantifier), applies it with the matches `tyr list` finds, and draws the same tree
     /// when opened on it again; < and > move a row out of its group and back in, J and K
     /// within it, w wraps it, keeping the query whole; the field picker shows its
@@ -6468,7 +6468,7 @@ mod tests {
         assert!(s.contains("[Any of] the following"), "{s}");
         assert!(
             s.contains(
-                "finds: type is sys_req and (asil is D or not: has a link of type verifies)"
+                "finds: type is sys_req and (asil is D or not (has a link of type verifies))"
             ),
             "{s}"
         );

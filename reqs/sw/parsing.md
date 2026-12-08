@@ -119,7 +119,7 @@ In Markdown, tyr shall read tags written plainly, in `xml tyr` blocks, or as cod
 
 ### Title of an item
 
-tyr shall give every item a title taken from its text, as the item's format defines it: in Markdown files and in comments (whose text tyr reads as Markdown) the first heading in the item (ATX or setext, not inside a code fence), else, in Markdown files, the first non-empty line, and in comments, which wrap a sentence over lines, the first sentence: when the first line ends no sentence, the paragraph's lines joined by spaces up to the first `.`, `?` or `!` before a space or the end, if that is at most 200 characters, else the first line. Emphasis markers and link syntax shall be removed from the title; code spans shall be kept as written.
+tyr shall give every item a title taken from its text, as the item's format defines it: in Markdown files and in comments (whose text tyr reads as Markdown) the first heading in the item (ATX or setext, not inside a code fence), else, in Markdown files, the first non-empty line, and in comments, which wrap a sentence over lines, the first sentence: when the first line ends no sentence, the paragraph's lines joined by spaces up to the first `.`, `?` or `!` before a space or the end (not in an abbreviation such as `e.g.`), if that is at most 200 characters, else the first line; the paragraph ends at a line starting a list item, fence, heading, quote, table or tag. Emphasis markers and link syntax shall be removed from the title; code spans shall be kept as written.
 
 ```xml tyr
 <tyr-field name="key">SW-PARSE-5</tyr-field>

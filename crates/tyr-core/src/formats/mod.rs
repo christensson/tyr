@@ -174,25 +174,19 @@ pub const SENTENCE_MAX: usize = 200;
 
 /// The first line as title, or, when that line ends no sentence and the paragraph goes on,
 /// the paragraph up to the end of its first sentence (`.`, `?` or `!` before a space or
-/// the end), its lines joined by spaces: a comment wraps a sentence over lines. The first
-/// line alone when no sentence ends within [`SENTENCE_MAX`] characters.
+/// the end, not in `e.g.`, `i.e.`, `etc.`, `cf.`, `vs.`), its lines joined by spaces: a
+/// comment wraps a sentence over lines. The paragraph ends at a blank line or a line
+/// starting a list item, fence, heading, quote, table or tag. The first line alone when
+/// no sentence ends within [`SENTENCE_MAX`] characters.
 pub fn first_sentence_title(data: &str) -> Option<String> {
     let mut lines = data.lines().map(str::trim).skip_while(|l| l.is_empty());
     let first = lines.next()?;
-    let ends = |s: &str| {
-        s.char_indices().find_map(|(i, c)| {
-            let after = &s[i + c.len_utf8()..];
-            (matches!(c, '.' | '?' | '!')
-                && (after.is_empty() || after.starts_with(char::is_whitespace)))
-            .then_some(i + c.len_utf8())
-        })
-    };
-    if ends(first).is_none() {
+    if sentence_end(first).is_none() {
         let mut text = first.to_string();
-        for l in lines.take_while(|l| !l.is_empty()) {
+        for l in lines.take_while(|l| !l.is_empty() && !starts_block(l)) {
             text.push(' ');
             text.push_str(l);
-            if let Some(end) = ends(&text) {
+            if let Some(end) = sentence_end(&text) {
                 let title = clean_title(text[..end].trim_start_matches('#'));
                 if title.chars().count() <= SENTENCE_MAX {
                     return Some(title);
@@ -205,6 +199,35 @@ pub fn first_sentence_title(data: &str) -> Option<String> {
         }
     }
     first_line_title(data)
+}
+
+/// Where the first sentence of `s` ends: after a `.`, `?` or `!` followed by a space or
+/// the end, unless the word is an abbreviation.
+fn sentence_end(s: &str) -> Option<usize> {
+    const ABBREVIATIONS: [&str; 5] = ["e.g.", "i.e.", "etc.", "cf.", "vs."];
+    s.char_indices().find_map(|(i, c)| {
+        let end = i + c.len_utf8();
+        let after = &s[end..];
+        let word = s[..end].rsplit(char::is_whitespace).next().unwrap_or("");
+        let word = word.trim_start_matches(['(', '"', '\'']).to_lowercase();
+        (matches!(c, '.' | '?' | '!')
+            && (after.is_empty() || after.starts_with(char::is_whitespace))
+            && !(c == '.' && ABBREVIATIONS.contains(&word.as_str())))
+        .then_some(end)
+    })
+}
+
+/// Whether a (trimmed) line starts a Markdown block of its own rather than going on with
+/// a paragraph: a list item, a fence, a heading, a quote, a table row or a tag.
+fn starts_block(l: &str) -> bool {
+    let numbered = {
+        let digits = l.chars().take_while(char::is_ascii_digit).count();
+        digits > 0 && (l[digits..].starts_with(". ") || l[digits..].starts_with(") "))
+    };
+    numbered
+        || ["- ", "* ", "+ ", "```", "~~~", "#", ">", "|", "<"]
+            .iter()
+            .any(|p| l.starts_with(p))
 }
 
 /// A title as plain text: emphasis markers removed, links and images reduced to their text,
@@ -411,8 +434,8 @@ mod tests {
     /// <tyr-item id="e4d5c232-0f32-41b4-87b5-8a6b1fd48338" type="unittest">
     /// Markdown and comment items take their first heading as title (ATX or setext, not in a
     /// code fence), else Markdown items their first line and comment items their first
-    /// sentence, wrapped over lines, up to 200 characters; emphasis and link syntax are
-    /// removed, code spans kept.
+    /// sentence, wrapped over lines (not into a list or a fence, not at `e.g.`), up to 200
+    /// characters; emphasis and link syntax are removed, code spans kept.
     /// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -459,6 +482,26 @@ mod tests {
         assert_eq!(
             rust.title("Version 1.2 is\nrequired.").as_deref(),
             Some("Version 1.2 is required.")
+        );
+        // Not into a list, a fence or past an abbreviation; past a colon that goes on.
+        assert_eq!(
+            rust.title("Verifies that:\n- the pedal moves.").as_deref(),
+            Some("Verifies that:")
+        );
+        assert_eq!(
+            rust.title("Takes the style of the file:\nthe last one.")
+                .as_deref(),
+            Some("Takes the style of the file: the last one.")
+        );
+        assert_eq!(
+            rust.title("Runs the check\n```\nlet x = a.b;\n```")
+                .as_deref(),
+            Some("Runs the check")
+        );
+        assert_eq!(
+            rust.title("Expects the limit, e.g. 3, i.e.\nthe max. Then more.")
+                .as_deref(),
+            Some("Expects the limit, e.g. 3, i.e. the max.")
         );
         let long = format!("Start{}\nend.", " word".repeat(50));
         assert_eq!(
