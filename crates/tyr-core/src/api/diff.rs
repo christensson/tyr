@@ -299,7 +299,6 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     }
     check_fields(model, &args.fields)?;
     let scope = Scope::resolve(ws, &args.paths)?;
-    let vcs = ws.vcs()?;
     // The item named, when the project has it now. One that is gone is looked up in the
     // versions below. An item of an external project is compared through its own version
     // control, as `log` and `impact` read it.
@@ -313,6 +312,22 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         },
     };
 
+    // This project's version control; for an external project's item, when this project
+    // has none, that project's own, whose revisions the versions then name.
+    let vcs = match (ws.vcs(), external) {
+        (Ok(v), _) => v,
+        (Err(e), Some(t)) => {
+            let w = ws.snapshot().world();
+            let theirs = w
+                .member(t.project)
+                .map(|m| vcs::open_external(&ws.project().model, &m.project.model));
+            match theirs {
+                Some(Ok(Some(v))) => v,
+                _ => return Err(e),
+            }
+        }
+        (Err(e), None) => return Err(e),
+    };
     let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
     let base_rev = args.base.as_deref().unwrap_or(vcs.head());
     let (base, head, changes, at) = match &args.commit {
@@ -484,10 +499,14 @@ fn external_diffs(
     // A revision names a commit of this project's history: the external project is
     // compared at it when it is in the same repository, or when its own has the same
     // commit.
-    let own = ws.vcs()?;
+    // Without version control here, a revision is the external project's own.
+    let own = ws.vcs().ok();
     // Asked only for a revision: it runs the version control.
     let shared = std::cell::OnceCell::new();
     let same = |rev: &str| -> Result<()> {
+        let Some(own) = &own else {
+            return Ok(());
+        };
         if *shared.get_or_init(|| {
             let mine = own.repository();
             mine.is_some() && vcs.repository() == mine

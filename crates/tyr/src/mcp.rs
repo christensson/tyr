@@ -48,7 +48,8 @@ pub struct TyrServer {
 }
 
 /// The `project` argument the server adds to every tool when there are externals.
-const PROJECT_ARG: &str = "Run in one of the externals instead (its id, or the id's last part).";
+const PROJECT_ARG: &str =
+    "Run in one of the externals instead (its id as tyr_projects lists it, or its last part).";
 
 impl TyrServer {
     pub fn new(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> TyrServer {

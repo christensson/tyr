@@ -1456,10 +1456,10 @@ fn review() -> AnyView {
                     .and_then(|l| l["state"].as_str().map(str::to_string))
             });
             let note = match (a.get("base"), state.as_deref()) {
-                (None, Some("unreviewed")) => "Not reviewed yet: the item as it is now.",
-                (None, _) => {
+                (None, Some("suspect")) => {
                     "Changed since the review, in a version the history does not hold: the item as it is now."
                 }
+                (None, _) => "Not reviewed yet: the item as it is now.",
                 _ => "No change since the review: the item as it is now.",
             };
             Some(view! { <p class="muted">{note}</p>{body} }.into_any())

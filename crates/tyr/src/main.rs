@@ -746,7 +746,7 @@ fn writes(cmd: &Command) -> bool {
         | Command::Move(_)
         | Command::Obsolete(_) => true,
         Command::Check(c) => c.fix,
-        Command::Review(r) => !r.list,
+        Command::Review(r) => !r.list && !r.targets.is_empty(),
         Command::Doc(d) => {
             d.replace.is_some() || d.add.is_some() || d.move_section.is_some() || d.from.is_some()
         }

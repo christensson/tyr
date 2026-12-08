@@ -64,6 +64,17 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
         if ws.item(i).id.is_empty() {
             bail!(InvalidInput, "{r} has no id; assign ids first");
         }
+        // Said before anything else: no `--force` gets such an item deleted.
+        let model = &ws.project().model;
+        if !model
+            .file_type_for(&ws.item(i).path)
+            .is_some_and(|ft| ft.is_markdown())
+        {
+            bail!(
+                InvalidInput,
+                "{r} is in a source file: items in source files are deleted by editing the comment; delete removes Markdown items"
+            );
+        }
         if !set.contains(&i) {
             set.push(i);
         }

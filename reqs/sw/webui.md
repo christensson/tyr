@@ -403,7 +403,7 @@ The web UI shall have a Search perspective, third after Browse and Document (key
 
 ### Build a query, and help on searching
 
-Search shall offer a builder of queries (Build, or b): rows of field, comparison and value chosen from the model as `tyr_core::query_builder` offers them, joined by all or any, a value chosen from the field's values or typed (an item's key from the index for reaches), the query shown as it is built and written into the box on Apply. Opened on a query it wrote, it shows its conditions, and on words a condition that the title contains each (in the TUI too); on one written by hand it says so and starts over. A help (?) shall show what `query_builder::help` gives for the model, its examples searched for on a click.
+Search shall offer a builder of queries (Build, or b): rows of field, comparison and value chosen from the model as `tyr_core::query_builder` offers them, joined by all or any, a value chosen from the field's values or typed (an item's key from the index for reaches), the query shown as it is built and written into the box on Apply. Opened on a query it wrote, it shows its conditions, and on words a condition that the title contains each (the key, for a word shaped like one: `SW-12`), in the TUI too; on one written by hand it says so and starts over. A help (?) shall show what `query_builder::help` gives for the model, its examples searched for on a click.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-29</tyr-field>

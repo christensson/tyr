@@ -180,11 +180,15 @@ impl Operation {
     }
 
     /// Whether this call may write: a write operation, unless its arguments only read
-    /// (`review` with `list`). A call that only reads runs without the write lock, on a
-    /// read-only workspace too, and a server runs it beside others.
+    /// (`review` with `list`, or without `items`). A call that only reads runs without the
+    /// write lock, on a read-only workspace too, and a server runs it beside others.
     pub fn writes(&self, args: &Value) -> bool {
-        let lists =
-            self.name == "review" && args.get("list").and_then(Value::as_bool) == Some(true);
+        let lists = self.name == "review"
+            && (args.get("list").and_then(Value::as_bool) == Some(true)
+                || args
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .is_none_or(Vec::is_empty));
         self.kind != Kind::Read && !lists
     }
 
@@ -670,8 +674,8 @@ mod tests {
 
     /// <tyr-item id="e30abc6d-2d76-4dc1-8e2b-bd2758db39a9" type="unittest">
     /// A read-only workspace refuses every write operation of the registry and every
-    /// writing library function, and leaves the files untouched; `review` with `list`
-    /// only reads and runs.
+    /// writing library function, and leaves the files untouched; `review` with `list`, or
+    /// without items, only reads and runs.
     /// <tyr-link type="verifies" target="75b6de97-8f77-48bd-b3c7-5bb0547bb5f5"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -684,6 +688,7 @@ mod tests {
             "link" | "unlink" => json!({"from": "SW-BRK-1", "to": "SYS-BRK-2"}),
             "set" => json!({"item": "SW-BRK-1", "fields": ["status=draft"]}),
             "show" | "trace" | "log" | "diff" | "obsolete" => json!({"item": "SW-BRK-1"}),
+            "review" => json!({"items": ["."]}),
             _ => json!({}),
         };
         let mut writes = 0;
@@ -713,6 +718,10 @@ mod tests {
         // Listing the links to review only reads: allowed.
         let review = find("review").unwrap();
         let listed = review.run(&mut ws, json!({"list": true}));
+        assert!(listed.is_ok(), "{:?}", listed.err());
+        // So does `review` without items, which lists them too.
+        assert!(!review.writes(&json!({})) && review.writes(&json!({"items": ["."]})));
+        let listed = review.run(&mut ws, json!({}));
         assert!(listed.is_ok(), "{:?}", listed.err());
         // The library functions check too, not only the registry.
         let l = link::LinkArgs {

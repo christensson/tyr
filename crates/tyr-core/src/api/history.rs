@@ -229,7 +229,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let project = ws.project();
     let model = &project.model;
     let scope = Scope::resolve(ws, &args.paths)?;
-    let vcs = vcs::open(model, &model.root)?;
+    let vcs = ws.vcs()?;
     let base = args.base.as_deref().unwrap_or(vcs.head());
     let head = args.head.as_deref();
     let changes: Vec<FileChange> = vcs
@@ -409,10 +409,13 @@ pub fn reviewed_version(
     let it = w.item(t);
     let model = &m.project.model;
     let vcs = if t.is_local() {
-        if model.vcs.is_none() {
-            return Ok(None);
+        // Its own version control fails loudly; without one, the home repository's (opened
+        // as an external), else no history.
+        match ws.vcs() {
+            Ok(v) => v,
+            Err(_) if model.vcs.is_none() => return Ok(None),
+            Err(e) => return Err(e),
         }
-        ws.vcs()?
     } else {
         match vcs::open_external(&ws.project().model, model) {
             Ok(Some(v)) => v,
@@ -1053,8 +1056,7 @@ fn item_log_each(
 ) -> Result<()> {
     let i = ws.resolve_own(item, "show the history of")?;
     let it = ws.item(i);
-    let model = &ws.project().model;
-    let vcs = vcs::open(model, &model.root)?;
+    let vcs = ws.vcs()?;
     let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) else {
         bail!(
             InvalidInput,
@@ -1204,7 +1206,7 @@ pub fn project_log_each(
 ) -> Result<()> {
     let model = &ws.project().model;
     let scope = Scope::resolve(ws, &args.paths)?;
-    let vcs = vcs::open(model, &model.root)?;
+    let vcs = ws.vcs()?;
     let limit = args.limit.unwrap_or(20).max(1);
     let diffs = args.with_diffs();
     let of = args.subject(None);

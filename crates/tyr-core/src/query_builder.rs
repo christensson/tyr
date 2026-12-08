@@ -639,7 +639,9 @@ fn parse_condition(t: &[Tok]) -> Option<Condition> {
 }
 
 /// The builder for words typed in the search box (not a query): each word a condition
-/// that the title contains it, all of them to hold. `None` for a query.
+/// that the title contains it, or for a word shaped like a key (letters, a dash, a digit:
+/// `SW-12`) that the key does, all of them to hold, as the words find them. `None` for
+/// a query.
 pub fn from_words(text: &str) -> Option<Builder> {
     if crate::query::classify(text) == crate::query::QueryMode::Cel {
         return None;
@@ -648,7 +650,13 @@ pub fn from_words(text: &str) -> Option<Builder> {
         all: true,
         conditions: text
             .split_whitespace()
-            .map(|w| cond("title", Op::Contains, vec![w.to_string()]))
+            .map(|w| {
+                let keyish = w.contains('-')
+                    && w.chars().any(|c| c.is_ascii_alphabetic())
+                    && w.chars().any(|c| c.is_ascii_digit());
+                let field = if keyish { "key" } else { "title" };
+                cond(field, Op::Contains, vec![w.to_string()])
+            })
             .collect(),
     })
 }
@@ -993,7 +1001,8 @@ mod tests {
     }
     /// <tyr-item id="1276b943-04a9-4f55-8813-e464254d0628" type="unittest">
     /// Words typed in the search box start the builder as conditions that the title
-    /// contains each word, all to hold; a query does not.
+    /// contains each word (the key, for a word shaped like one), all to hold; a query does
+    /// not.
     /// <tyr-link type="verifies" target="9c6847fd-eab3-46a5-8cc2-8808bc15e84c"></tyr-link>
     /// <tyr-link type="verifies" target="4c7b272e-8e63-428a-b8c7-128e7b2c13c8"></tyr-link>
     /// </tyr-item>
@@ -1007,5 +1016,11 @@ mod tests {
         );
         assert_eq!(from_cel(&cat, &to_cel(&cat, &b)), Some(b));
         assert_eq!(from_words("type == \"sw_req\""), None);
+        // A key among the words: found by the key, as the words find it.
+        let k = from_words("SW-12 pedal").unwrap();
+        assert_eq!(
+            to_cel(&cat, &k),
+            r#"key.matches("(?i)SW\\-12") && title.matches("(?i)pedal")"#
+        );
     }
 }

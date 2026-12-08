@@ -10712,7 +10712,7 @@ fn fields_of_several_lines_are_written() {
 /// `obsolete`, `delete` and `doc --replace` answer what they changed in the check: a
 /// reference to the item now obsolete, the reference a forced delete left dangling, a
 /// reference written by key; `delete` without `--force` is refused, naming the reference
-/// and the command that removes it.
+/// and the command that removes it, and an item in a source file is refused before that.
 /// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
 /// <tyr-link type="verifies" target="efb3af5d-7dd1-47d4-bb5d-b876a0350ade"></tyr-link>
 /// </tyr-item>
@@ -10769,6 +10769,18 @@ fn every_write_answers_findings() {
         "{}",
         r.stdout
     );
+    // An item in a source file is refused first: `--force` would not delete it either.
+    let r = tyr(
+        p,
+        &["ref", "requirements/overview.md", "a40ea637", "--list"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["delete", "a40ea637"]);
+    assert!(
+        r.stderr.contains("a40ea637 is in a source file") && !r.stderr.contains("--force"),
+        "{}",
+        r.stderr
+    );
 
     // Prose: a reference written by key.
     let j = tyr(
@@ -10794,7 +10806,9 @@ fn every_write_answers_findings() {
 /// <tyr-item id="039834b2-2fea-4691-8496-7e65b1210813" type="integrationtest">
 /// An external project's item that changed is compared through the repository that holds
 /// it: `diff ITEM --base` from this project and `--project ID diff` show the change, and
-/// `review --list` names the version its suspect link was reviewed against.
+/// `review --list` names the version its suspect link was reviewed against; `--project ID`
+/// `log` and `impact` read the same repository. Without version control in this project,
+/// the item is compared in the external project's own.
 /// <tyr-link type="verifies" target="9da51da3-2803-4f55-abad-cd6ce59057d0"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -10863,4 +10877,41 @@ fn external_item_diffed_through_its_repository() {
     assert_eq!(l["target"]["key"], "CUS-BRK-2", "{j}");
     assert_eq!(l["state"], "suspect", "{j}");
     assert_eq!(l["reviewed_version"]["summary"], "First", "{j}");
+
+    // The external project's log and impact read the same repository.
+    let ext = |args: &[&str]| {
+        let mut a = vec!["--project", "brake-customer-reqs"];
+        a.extend(args);
+        let r = tyr(p, &a);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.stdout
+    };
+    let log = ext(&["log", "CUS-BRK-2"]);
+    assert!(log.contains("Amend"), "{log}");
+    assert!(ext(&["log"]).contains("Amend"));
+    let impact = ext(&["impact", "--base", "HEAD~1"]);
+    assert!(impact.contains("CUS-BRK-2"), "{impact}");
+
+    // This project without version control: the external project's item is compared in
+    // the external project's own repository, its revisions named.
+    let d = example();
+    let p = d.path();
+    let lib = d.top().join("brake-customer-reqs");
+    let model = read(&lib, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(lib.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(&lib, &["init", "-q"]));
+    assert!(git(&lib, &["add", "-A"]));
+    assert!(git(&lib, &["commit", "-q", "-m", "First"]));
+    let f = lib.join("requirements/customer.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, text.replacen("150 ms", "120 ms", 1)).unwrap();
+    assert!(git(&lib, &["commit", "-q", "-am", "Amend"]));
+    let r = tyr(p, &["diff", "CUS-BRK-2", "--base", "HEAD~1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("+The brakes shall start to act no later than 120 ms"),
+        "{}",
+        r.stdout
+    );
 }
