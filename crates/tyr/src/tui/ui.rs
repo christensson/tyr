@@ -1312,7 +1312,7 @@ fn scrolled(
 }
 
 /// A line wrapped to `width` columns, at a blank where there is one, its styles kept.
-fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
+pub(super) fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     let width = width.max(1);
     let chars: Vec<(char, Style)> = line
         .spans
@@ -1322,17 +1322,25 @@ fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     if chars.len() <= width {
         return vec![line];
     }
+    // A hanging indent: rows after the first continue under the line's own leading
+    // spaces, at most half the width so that a narrow pane still shows text.
+    let indent = (chars.iter().take_while(|c| c.0 == ' ').count()).min(width / 2);
     let mut out = Vec::new();
     let mut start = 0;
     while start < chars.len() {
-        let mut end = (start + width).min(chars.len());
+        let pad = if out.is_empty() { 0 } else { indent };
+        let room = width - pad;
+        let mut end = (start + room).min(chars.len());
         if end < chars.len()
             && let Some(b) = chars[start..end].iter().rposition(|c| c.0 == ' ')
-            && b > 0
+            && chars[start..start + b].iter().any(|c| c.0 != ' ')
         {
             end = start + b + 1;
         }
         let mut spans: Vec<Span<'static>> = Vec::new();
+        if pad > 0 {
+            spans.push(Span::raw(" ".repeat(pad)));
+        }
         let mut text = String::new();
         let mut style = chars[start].1;
         for &(c, st) in &chars[start..end] {

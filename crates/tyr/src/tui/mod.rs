@@ -4416,6 +4416,53 @@ mod tests {
         assert!(s.contains("▌   Now two paragraphs."), "{s}");
     }
 
+    /// <tyr-item id="6a01be12-b671-4039-b314-290d880b9054" type="unittest">
+    /// A line of a field too long for the item pane continues under its indent at 70
+    /// columns, and an indent wider than half the width is cut to half.
+    /// <tyr-link type="verifies" target="d06dae5f-4f77-4eb9-ae8a-f84a76a2dbe9"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn wrapped_lines_keep_their_indent() {
+        let (d, _) = example();
+        let model = d.path().join("tyr-model.yaml");
+        let m = std::fs::read_to_string(&model).unwrap().replace(
+            "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+            concat!(
+                "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+                "      - {name: rationale, type: markdown}\n",
+            ),
+        );
+        std::fs::write(&model, m).unwrap();
+        let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let words: Vec<String> = (1..=40).map(|n| format!("w{n:02}")).collect();
+        tyr_core::api::set::run(
+            &mut ws,
+            &tyr_core::api::set::SetArgs {
+                item: "SW-BRK-1".into(),
+                fields: vec![format!("rationale=First.\n{}", words.join(" "))],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let app = App::new(ws, Some("SW-BRK-1")).unwrap();
+        let s = screen(&app, 70, 100);
+        // Every row of the wrapped line starts where its first row does: under the indent.
+        let column = |row: &str, w: &str| row.find(w).map(|b| row[..b].chars().count());
+        let first = s.lines().find_map(|r| column(r, "w01")).expect(&s);
+        let rows: Vec<&str> = s.lines().filter(|r| r.contains(" w")).collect();
+        assert!(rows.len() > 1, "{s}");
+        for row in rows {
+            let at = row.find(" w").unwrap() + 1;
+            assert_eq!(column(row, &row[at..at + 3]), Some(first), "{s}");
+        }
+        assert!(s.contains("w40"), "{s}");
+
+        // A narrow pane still shows text: the indent is at most half the width.
+        let rows = ui::wrap_line(ratatui::text::Line::raw("    abcdefgh"), 6);
+        let rows: Vec<String> = rows.iter().map(|l| l.to_string()).collect();
+        assert_eq!(rows, ["    ab", "   cde", "   fgh"]);
+    }
+
     fn tree_labels(app: &App) -> Vec<String> {
         app.tree
             .rows
