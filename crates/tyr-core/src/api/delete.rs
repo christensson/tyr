@@ -158,8 +158,18 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
             }
         }
     }
-    let before = ws.findings_around(&around, &files)?;
     let deleted: Vec<ItemSummary> = set.iter().map(|&i| ws.summary(i)).collect();
+    // Opened as another project's external: that project's links to them count too.
+    let named: Vec<(String, String)> = (deleted.iter())
+        .map(|s| {
+            (
+                s.id.clone(),
+                s.key.clone().unwrap_or_else(|| s.short_id.clone()),
+            )
+        })
+        .collect();
+    let mut before = ws.findings_around(&around, &files)?;
+    before.extend(ws.home_findings(&named));
     let targets: Vec<(std::path::PathBuf, String, String)> = set
         .iter()
         .zip(&deleted)
@@ -196,7 +206,9 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
     ws.refresh()?;
     // A document the deletion removed has nothing left to report.
     files.retain(|f| !files_removed.contains(f));
-    let findings = super::new_findings(&before, ws.findings_around(&around, &files)?);
+    let mut after = ws.findings_around(&around, &files)?;
+    after.extend(ws.home_findings(&named));
+    let findings = super::new_findings(&before, after);
     Ok(DeleteResult {
         deleted,
         files_removed,

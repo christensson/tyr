@@ -262,6 +262,18 @@ pub struct Workspace {
     /// The version control of the project that opened this one as its external
     /// (`--project`), used when this project's model sets none ([`Workspace::vcs`]).
     home_vcs: Option<crate::vcs::VcsKind>,
+    /// The directory of the project that opened this one as its external (`--project`):
+    /// a write here reports what it changed in that project's links
+    /// ([`Workspace::home_findings`]).
+    home_dir: Option<PathBuf>,
+}
+
+/// The project that opened another as its external (`--project`): its directory and its
+/// version control.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Home {
+    pub dir: PathBuf,
+    pub vcs: Option<crate::vcs::VcsKind>,
 }
 
 impl Workspace {
@@ -281,13 +293,16 @@ impl Workspace {
             snapshot: Arc::new(Snapshot::load_with(start, &locations)?),
             locations,
             home_vcs: None,
+            home_dir: None,
         })
     }
 
-    /// Opened as an external of a project with this version control (`--project`): its
-    /// history is read through it when its own model sets none, as that project reads it.
-    pub fn with_home_vcs(mut self, vcs: Option<crate::vcs::VcsKind>) -> Workspace {
-        self.home_vcs = vcs;
+    /// Opened as an external of the project `home` (`--project`): its history is read
+    /// through that project's version control when its own model sets none, as that
+    /// project reads it, and its writes report what they changed in that project's links.
+    pub fn with_home(mut self, home: Option<Home>) -> Workspace {
+        self.home_vcs = home.as_ref().and_then(|h| h.vcs);
+        self.home_dir = home.map(|h| h.dir);
         self
     }
 
@@ -420,6 +435,33 @@ impl Workspace {
         Ok(out)
     }
 
+    /// Opened as an external (`--project`): what the links of the project that opened it
+    /// say about the items `targets` (each an id and how to name it), read from the files
+    /// as they are now. Nothing for a project opened by itself, or when the opening
+    /// project cannot be read. See [`home_findings_in`].
+    pub fn home_findings(&self, targets: &[(String, String)]) -> Vec<String> {
+        let (Some(dir), Some(pid)) = (&self.home_dir, self.project().model.id.as_deref()) else {
+            return Vec::new();
+        };
+        if targets.is_empty() {
+            return Vec::new();
+        }
+        match Workspace::open_with(dir, Access::ReadOnly, self.locations.clone()) {
+            Ok(home) => home_findings_in(&home, pid, targets),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// The ids of `ids` with their names, for [`Workspace::home_findings`]: those this
+    /// project has.
+    pub(crate) fn named(&self, ids: &[&str]) -> Vec<(String, String)> {
+        let p = self.project();
+        (ids.iter())
+            .filter_map(|id| p.items.iter().find(|it| it.id == *id))
+            .map(|it| (it.id.clone(), crate::graph::key_or_short(p, it)))
+            .collect()
+    }
+
     /// [`Workspace::findings`] for each id apart, from one check, and the line about text
     /// out of date anywhere.
     pub(crate) fn findings_each(
@@ -483,6 +525,12 @@ impl Workspace {
                         many.join(", ")
                     )),
                 }
+                // Opened as another project's external: its links to the item too.
+                for line in self.home_findings(&[(it.id.clone(), me.clone())]) {
+                    if !out.contains(&line) {
+                        out.push(line);
+                    }
+                }
             }
             each.push(out);
         }
@@ -514,6 +562,7 @@ impl Workspace {
             locations: self.locations.clone(),
             snapshot: Arc::new(snapshot),
             home_vcs: self.home_vcs,
+            home_dir: self.home_dir.clone(),
         })
     }
 
@@ -837,6 +886,77 @@ impl ItemSummary {
     pub fn name(&self) -> String {
         self.key.clone().unwrap_or_else(|| self.short_id.clone())
     }
+}
+
+/// What the links of the project `home` (one that has the project `pid` as an external)
+/// say about the items `targets` of `pid`, each given as its id and its name: a link that
+/// is suspect, points to an item that is gone, or to an obsolete one; as `findings` lines
+/// naming `home`. For a write into an external project, which cannot see these links
+/// itself (ADR 0013): the CLI and MCP through [`Workspace::home_findings`], a server that
+/// keeps `home` open directly.
+pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)]) -> Vec<String> {
+    let snap = home.snapshot();
+    let w = snap.world();
+    let Some(k) = (1..w.members.len()).find(|&k| w.ids[k] == Some(pid)) else {
+        return Vec::new();
+    };
+    let Some(m) = w.member(k) else {
+        return Vec::new();
+    };
+    let own = w.own();
+    let here = match own.project.model.id.as_deref() {
+        Some(id) => format!("in project '{id}'"),
+        None => "in the project that uses it".to_string(),
+    };
+    let mut out = Vec::new();
+    for (id, name) in targets {
+        let target = crate::scan::canonical_id(id);
+        let mut suspect: Vec<String> = Vec::new();
+        for it in own.project.items.iter().filter(|it| !it.obsolete) {
+            let from = crate::graph::unique_name(own.project, own.graph, it);
+            for l in it.links.iter().filter(|l| {
+                l.project.as_deref() == Some(pid) && crate::scan::canonical_id(&l.target) == target
+            }) {
+                let Some(&t) = m.graph.by_id.get(&target) else {
+                    out.push(format!(
+                        "error[dangling-link]: {here}, {from}'s '{}' link points to {name}, \
+                         which is gone (`tyr unlink {from} {} {}`)",
+                        l.link_type, l.link_type, l.target
+                    ));
+                    continue;
+                };
+                let t = &m.project.items[t];
+                if t.obsolete {
+                    out.push(format!(
+                        "warning[link-to-obsolete]: {here}, the '{}' link from {from} to {name} \
+                         is to an obsolete item (`tyr unlink {from} {} {name}`, or link the \
+                         item that replaced it)",
+                        l.link_type, l.link_type
+                    ));
+                } else if crate::review::link_review(&own.project.model, l, t, &m.project.model)
+                    == Some(crate::review::LinkReview::Suspect)
+                    && !suspect.contains(&from)
+                {
+                    suspect.push(from.clone());
+                }
+            }
+        }
+        suspect.sort();
+        match suspect.as_slice() {
+            [] => {}
+            [one] => out.push(format!(
+                "warning[suspect-link]: {here}, the link from {one} to {name} is suspect now \
+                 (`tyr review {one} --to {name}` once it is checked)"
+            )),
+            many => out.push(format!(
+                "warning[suspect-link]: {here}, {} links to {name} are suspect now, from {} \
+                 (`tyr review --list`)",
+                many.len(),
+                many.join(", ")
+            )),
+        }
+    }
+    out
 }
 
 /// The lines of `after` that are not in `before`: what a write changed in its findings.

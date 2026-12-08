@@ -952,6 +952,42 @@ fn one_server_for_a_project_and_its_externals() {
     assert_eq!(r["structuredContent"]["error"]["kind"], "not-found", "{r}");
 }
 
+/// <tyr-item id="968d7db4-4793-4e89-8e8c-83ab90958534" type="integrationtest">
+/// A write over MCP into an external project (`project`, with `--write-externals`) answers
+/// what the opened project's links to the item now give, its commands named as tools.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn writes_into_an_external_report_this_projects_links() {
+    let d = example();
+    let mut c = Client::start_with(d.path(), &["--write-externals"]);
+    let r = c.call(
+        "tyr_set",
+        json!({"project": "brake-customer-reqs", "item": "CUS-BRK-2", "replace": "150 ms", "with": "120 ms"}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let findings = r["structuredContent"]["findings"].to_string();
+    assert!(
+        findings.contains(
+            "warning[suspect-link]: in project 'tyr/brake-example', the link from SYS-BRK-1 to \
+             CUS-BRK-2 is suspect now (`tyr_review (SYS-BRK-1, to: CUS-BRK-2)` once it is \
+             checked)"
+        ),
+        "{r}"
+    );
+    let r = c.call(
+        "tyr_delete",
+        json!({"project": "brake-customer-reqs", "items": ["CUS-BRK-1"]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(
+        r["structuredContent"]["findings"]
+            .to_string()
+            .contains("SYS-BRK-1's 'satisfies' link points to CUS-BRK-1, which is gone"),
+        "{r}"
+    );
+}
+
 /// <tyr-item id="3f7c1a9e-6b2d-4e85-9a0c-8d4e2b7f1c36" type="integrationtest">
 /// `tyr_delete` with several items: refused, naming the link, while an item outside the set
 /// links in, and nothing is deleted; with that item included, all go in one call whatever

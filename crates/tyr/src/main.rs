@@ -217,7 +217,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     // `list` keeps its own `project`: that project's items seen from here, with the links
     // this project writes into them.
     // An external project without `vcs:` reads its history through the opening one's.
-    let mut home_vcs = None;
+    let mut home = None;
     let dir = match cli.project.as_deref() {
         None => dir,
         Some(p) if matches!(cli.command, Command::List(_)) => {
@@ -234,7 +234,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             {
                 *id = Some(s.id.clone());
             }
-            home_vcs = s.home_vcs;
+            home = s.home_project();
             s.dir
         }
     };
@@ -243,7 +243,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Ok(
             Workspace::open_with(&dir, access, crate::config::locations())?
                 .with_shell_dir(cwd.clone())
-                .with_home_vcs(home_vcs),
+                .with_home(home.clone()),
         )
     };
     let f = cli.format;

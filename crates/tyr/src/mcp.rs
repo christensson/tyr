@@ -171,7 +171,7 @@ impl TyrServer {
         } else {
             args.as_object_mut().and_then(|m| m.remove("project"))
         };
-        let (dir, access, home_vcs) = match routed {
+        let (dir, access, home) = match routed {
             None | Some(Value::Null) => (self.dir.clone(), self.access, None),
             Some(Value::String(p)) => {
                 let s = tyr_core::api::projects::served(&self.dir, crate::config::locations(), &p)?;
@@ -197,7 +197,8 @@ impl TyrServer {
                     // The new project must have the id the opened one expects.
                     m.entry("id").or_insert_with(|| Value::String(s.id.clone()));
                 }
-                (s.dir, access, s.home_vcs)
+                let home = s.home_project();
+                (s.dir, access, home)
             }
             Some(_) => {
                 return Err(tyr_core::err!(InvalidInput, "`project` is a project id"));
@@ -211,7 +212,7 @@ impl TyrServer {
             ));
         }
         let writes = op.writes(&args);
-        let out = op.run_external(&dir, access, crate::config::locations(), home_vcs, args)?;
+        let out = op.run_external(&dir, access, crate::config::locations(), home, args)?;
         #[cfg(feature = "mcp-http")]
         if writes && let Some(n) = self.notify.as_ref().and_then(|c| c.get()) {
             n.written();
@@ -455,7 +456,7 @@ const FILE_WRITES: &str = "edit the files, then tyr_assign_ids and tyr_check aft
 const THROUGH_TOOLS: &str = "Everything is written through these tools, never by hand: the model too, with tyr_edit_model (tyr_model {raw: true} shows the file as written).";
 
 /// Added to the instructions where the project has externals.
-const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals.";
+const EXTERNALS: &str = "This project has externals: every tool but tyr_list also takes `project` and runs in that project with its own model (tyr_init {project} starts it); writing there needs a server started with --write-externals, and its findings name this project's links to what it changed.";
 
 /// The name of the prompt that holds `tyr guide`.
 const GUIDE_PROMPT: &str = "tyr-guide";

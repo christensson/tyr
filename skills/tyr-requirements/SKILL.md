@@ -191,7 +191,9 @@ hint says how many). When
 importing from another tool, create a link it marks as needing a review with
 `tyr_link {from, to, unreviewed: true}`: it then waits for a review as unreviewed.
 `tyr_impact` shows what a change reaches. A library cannot see who uses it: run impact and
-check in the project that links to it, which counts the library's changes too.
+check in the project that links to it, which counts the library's changes too. A write
+into the library from that project (`project`) names that project's links it made suspect,
+or left pointing to an obsolete or deleted item, in its `findings`.
 `tyr_log` lists the commits that changed items, looking back `depth` commits of the history
 (default 1000). In a long history it may stop early with `next`: to read on, call it again
 with the same arguments and that `next`; `{depth: "all"}` reads to the beginning at once.

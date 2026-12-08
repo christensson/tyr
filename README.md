@@ -771,8 +771,10 @@ there is looked up where tyr was started), `--format text|json` (every read
 command and every change can print JSON), `--color auto|always|never` (`NO_COLOR` is
 honoured), `--project-path ID=PATH` (where an external project is, for this run),
 `--no-externals` (do not load external projects) and `--project ID` (run in that external
-project, as if tyr had been started there, writing included, as `-C` would; over MCP
-writing there needs `tyr mcp --write-externals`: `tyr --project regs init` starts a library
+project, as if tyr had been started there, writing included, as `-C` would; a write there
+also reports what this project's links to the items it changed now give: suspect, to an
+obsolete item, or to one that is gone; over MCP writing there needs `tyr mcp
+--write-externals`: `tyr --project regs init` starts a library
 beside this project, with the id this project expects; with `list`, list that project's
 items as seen from here).
 

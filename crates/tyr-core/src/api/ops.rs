@@ -143,14 +143,14 @@ impl Operation {
         self.run_external(dir, access, locations, None, args)
     }
 
-    /// [`Operation::run_in`] for a project opened as an external of a project with the
-    /// version control `home_vcs` ([`Workspace::with_home_vcs`]).
+    /// [`Operation::run_in`] for a project opened as an external of the project `home`
+    /// ([`Workspace::with_home`]).
     pub fn run_external(
         &self,
         dir: &Path,
         access: Access,
         locations: Locations,
-        home_vcs: Option<crate::vcs::VcsKind>,
+        home: Option<super::Home>,
         args: Value,
     ) -> Result<Output> {
         self.allowed(access)?;
@@ -167,7 +167,7 @@ impl Operation {
             Runner::Project(f) => {
                 let mut ws = Workspace::open_with(dir, access, locations)?
                     .at_root()
-                    .with_home_vcs(home_vcs);
+                    .with_home(home);
                 f(&mut ws, args)
             }
             Runner::Dir(f) => f(dir, &locations, args),

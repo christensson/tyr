@@ -6875,6 +6875,83 @@ fn a_command_in_an_external_project() {
     assert!(r.stderr.contains("acme/regs"), "{}", r.stderr);
 }
 
+/// <tyr-item id="31910201-ec09-4f7f-8764-093feb6f5fd0" type="integrationtest">
+/// A write with `--project` into an external project reports what the opened project's
+/// links to the item now give: a suspect link after a change, a link to an obsolete item,
+/// and a dangling link, with its `tyr unlink`, after a delete.
+/// <tyr-link type="verifies" target="1685da31-4904-4d08-b5df-5a878300808d"></tyr-link>
+/// </tyr-item>
+#[test]
+fn writes_into_an_external_report_this_projects_links() {
+    let d = example();
+    let p = d.path();
+    let ext = ["--project", "brake-customer-reqs"];
+    let run = |args: &[&str]| {
+        let r = tyr(p, &[&ext[..], args].concat());
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stderr);
+        r.stdout
+    };
+    let out = run(&[
+        "set",
+        "CUS-BRK-2",
+        "--replace",
+        "150 ms",
+        "--with",
+        "120 ms",
+    ]);
+    assert!(
+        out.contains(
+            "warning[suspect-link]: in project 'tyr/brake-example', the link from SYS-BRK-1 to \
+             CUS-BRK-2 is suspect now (`tyr review SYS-BRK-1 --to CUS-BRK-2` once it is \
+             checked)"
+        ),
+        "{out}"
+    );
+    // Already said: not again.
+    let out = run(&[
+        "set",
+        "CUS-BRK-2",
+        "--replace",
+        "120 ms",
+        "--with",
+        "100 ms",
+    ]);
+    assert!(!out.contains("suspect"), "{out}");
+    let out = run(&["obsolete", "CUS-BRK-1"]);
+    assert!(
+        out.contains(
+            "warning[link-to-obsolete]: in project 'tyr/brake-example', the 'satisfies' link \
+             from SYS-BRK-1 to CUS-BRK-1 is to an obsolete item"
+        ),
+        "{out}"
+    );
+    assert!(!run(&["obsolete", "CUS-BRK-1", "--undo"]).is_empty());
+    let out = run(&["delete", "CUS-BRK-1"]);
+    assert!(
+        out.contains(
+            "error[dangling-link]: in project 'tyr/brake-example', SYS-BRK-1's 'satisfies' link \
+             points to CUS-BRK-1, which is gone (`tyr unlink SYS-BRK-1 satisfies \
+             b87445d4-eba1-4e39-88c0-7eb57441c04c`)"
+        ),
+        "{out}"
+    );
+    // The command given works here.
+    let r = tyr(
+        p,
+        &[
+            "unlink",
+            "SYS-BRK-1",
+            "satisfies",
+            "b87445d4-eba1-4e39-88c0-7eb57441c04c",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    // The opened project itself: no such lines.
+    let r = tyr(p, &["set", "SYS-BRK-2", "--title", "Brake light on"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(!r.stdout.contains("in project"), "{}", r.stdout);
+}
+
 /// <tyr-item id="2d7f4a9c-8b1e-4c63-9e05-6a3b8d1f7c42" type="integrationtest">
 /// `tyr set` applies several replacements from `--from` in order and shows the changed
 /// lines; when one fails nothing is written and the failing one is named; `--text` replaces

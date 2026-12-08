@@ -52,12 +52,17 @@ pub fn run(ws: &mut Workspace, args: &ObsoleteArgs) -> Result<ObsoleteResult> {
     let (id, path) = (it.id.clone(), it.path.clone());
     let (mut ids, files) = ws.neighbours(i);
     ids.insert(0, id.clone());
-    let before = ws.findings_around(&ids, &files)?;
+    // Opened as another project's external: that project's links to it count too.
+    let named = ws.named(&[id.as_str()]);
+    let mut before = ws.findings_around(&ids, &files)?;
+    before.extend(ws.home_findings(&named));
     let changed = crate::edit::set_obsolete(&ws.project().model, &path, &id, !args.undo)?;
     let mut findings = Vec::new();
     if changed {
         ws.refresh()?;
-        findings = super::new_findings(&before, ws.findings_around(&ids, &files)?);
+        let mut after = ws.findings_around(&ids, &files)?;
+        after.extend(ws.home_findings(&named));
+        findings = super::new_findings(&before, after);
     }
     let i = ws.resolve(&id)?;
     let linked_from = if args.undo {
