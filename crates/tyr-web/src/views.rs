@@ -1364,10 +1364,17 @@ pub fn impact_groups(changed: &[Value]) -> Vec<(String, Vec<Value>)> {
 }
 
 /// The row a list perspective chooses, given each row's item (`ids`), the row chosen
-/// (when still listed) and the focused item: the chosen row while it is the focused item's
-/// or the focused item has none; else the focused item's first row; else the first row,
-/// which then takes the focus (`true`). `None` for an empty list.
-pub fn row_for(ids: &[&str], chosen: Option<usize>, focus: Option<&str>) -> Option<(usize, bool)> {
+/// (when still listed), the focused item and the place of the row chosen last (`prev`):
+/// the chosen row while it is the focused item's or the focused item has none; else the
+/// focused item's first row; else the row now at `prev` (the next one, after the row
+/// chosen left the list: a link marked reviewed), or the last; else the first row; the
+/// last two then take the focus (`true`). `None` for an empty list.
+pub fn row_for(
+    ids: &[&str],
+    chosen: Option<usize>,
+    focus: Option<&str>,
+    prev: Option<usize>,
+) -> Option<(usize, bool)> {
     if ids.is_empty() {
         return None;
     }
@@ -1377,7 +1384,7 @@ pub fn row_for(ids: &[&str], chosen: Option<usize>, focus: Option<&str>) -> Opti
         (Some(c), Some(_)) if Some(ids[c]) == focus => (c, false),
         (_, Some(k)) => (k, false),
         (Some(c), None) => (c, false),
-        (None, None) => (0, true),
+        (None, None) => (prev.map_or(0, |p| p.min(ids.len() - 1)), true),
     })
 }
 
@@ -1438,7 +1445,9 @@ fn review() -> AnyView {
             ),
         }
     });
-    // The row of the focused item, else the first, chosen (`row_for`).
+    // The row of the focused item, else the one that took the place of the row chosen
+    // last (marked reviewed), else the first, chosen (`row_for`).
+    let last = StoredValue::new(None::<usize>);
     Effect::new(move |_| {
         let Some(Ok(v)) = list.get() else { return };
         let links = v["links"].as_array().cloned().unwrap_or_default();
@@ -1449,7 +1458,8 @@ fn review() -> AnyView {
         let at =
             chosen.with_untracked(|c| c.as_ref().and_then(|c| links.iter().position(|l| l == c)));
         let focus = focused_id();
-        if let Some((k, take)) = row_for(&ids, at, focus.as_deref()) {
+        if let Some((k, take)) = row_for(&ids, at, focus.as_deref(), last.get_value()) {
+            last.set_value(Some(k));
             if at != Some(k) {
                 chosen.set(Some(links[k].clone()));
             }
@@ -1654,7 +1664,7 @@ fn impact() -> AnyView {
         if at.is_none() && focus.is_some() && chosen.with_untracked(|c| *c == focus) {
             return;
         }
-        if let Some((k, take)) = row_for(&ids, at, focus.as_deref()) {
+        if let Some((k, take)) = row_for(&ids, at, focus.as_deref(), None) {
             if at != Some(k) {
                 chosen.set(Some(ids[k].to_string()));
             }
@@ -2227,6 +2237,24 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="b0ffbce1-2bc4-4867-a8df-ef7095524500" type="unittest">
+    /// When the row chosen leaves the list (a link marked reviewed) and the focused item has
+    /// no other row, the row now in its place is chosen, or the last row; not the first.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_next_row_after_one_leaves() {
+        // "b" was row 1 and is gone; the item it was about is still focused.
+        let ids = ["a", "c", "d"];
+        assert_eq!(row_for(&ids, None, Some("b"), Some(1)), Some((1, true)));
+        // The last row went: the new last one.
+        assert_eq!(row_for(&ids, None, Some("e"), Some(3)), Some((2, true)));
+        // The focused item has another row: that one.
+        assert_eq!(row_for(&ids, None, Some("d"), Some(1)), Some((2, false)));
+        // Nothing chosen before: the first.
+        assert_eq!(row_for(&ids, None, Some("b"), None), Some((0, true)));
+    }
+
     /// <tyr-item id="e8a51f3c-2d94-4b7a-a6c0-91f4b3d8e215" type="unittest">
     /// A list perspective chooses the focused item's row (the one chosen while it is that
     /// item's), keeps its row when the focused item has none, and otherwise chooses the
@@ -2236,18 +2264,18 @@ mod tests {
     #[test]
     fn rows_follow_the_focus() {
         let ids = ["a", "b", "b", "c"];
-        assert_eq!(row_for(&[], None, Some("a")), None);
+        assert_eq!(row_for(&[], None, Some("a"), None), None);
         // Entering: the focused item's row, else the first row, which takes the focus.
-        assert_eq!(row_for(&ids, None, Some("b")), Some((1, false)));
-        assert_eq!(row_for(&ids, None, Some("x")), Some((0, true)));
-        assert_eq!(row_for(&ids, None, None), Some((0, true)));
+        assert_eq!(row_for(&ids, None, Some("b"), None), Some((1, false)));
+        assert_eq!(row_for(&ids, None, Some("x"), None), Some((0, true)));
+        assert_eq!(row_for(&ids, None, None, None), Some((0, true)));
         // A row chosen of the focused item stays (an item may have several rows).
-        assert_eq!(row_for(&ids, Some(2), Some("b")), Some((2, false)));
+        assert_eq!(row_for(&ids, Some(2), Some("b"), None), Some((2, false)));
         // The focus moved to an item with a row: that row; to one without: the row stays.
-        assert_eq!(row_for(&ids, Some(0), Some("c")), Some((3, false)));
-        assert_eq!(row_for(&ids, Some(3), Some("x")), Some((3, false)));
+        assert_eq!(row_for(&ids, Some(0), Some("c"), None), Some((3, false)));
+        assert_eq!(row_for(&ids, Some(3), Some("x"), None), Some((3, false)));
         // A row no longer listed is not kept.
-        assert_eq!(row_for(&ids, Some(9), Some("x")), Some((0, true)));
+        assert_eq!(row_for(&ids, Some(9), Some("x"), None), Some((0, true)));
     }
 
     fn page(ids: &[&str], next: Option<&str>, read_to: &str) -> Value {
