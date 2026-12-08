@@ -1488,12 +1488,14 @@ fn builder() -> AnyView {
     let text = st.text.get_untracked();
     // Words typed in the box: each a condition on the title; a query the builder wrote:
     // its conditions; any other query was written by hand.
-    let start = qb::from_words(&text).or_else(|| catalog.with_value(|c| qb::from_cel(c, &text)));
+    let start = qb::from_words(&text)
+        .or_else(|| catalog.with_value(|c| qb::from_cel(c, &text)))
+        .filter(flat);
     let by_hand = start.is_none();
     let mut b = start.unwrap_or_default();
-    if b.conditions.is_empty() {
-        b.conditions
-            .push(new_condition(&catalog.get_value(), "type"));
+    if b.root.rows.is_empty() {
+        b.root
+            .push(qb::Node::cond(new_condition(&catalog.get_value(), "type")));
     }
     let b = RwSignal::new(b);
     let cel = Memo::new(move |_| catalog.with_value(|c| b.with(|b| qb::to_cel(c, b))));
@@ -1518,20 +1520,20 @@ fn builder() -> AnyView {
             <div class="panel-head">
                 <h3>"Build a query"</h3>
                 <div class="seg" role="group" aria-label="Match">
-                    <button class:active=move || b.with(|b| b.all) aria-pressed=move || b.with(|b| b.all).to_string()
-                        on:click=move |_| b.update(|b| b.all = true)>"All conditions"</button>
-                    <button class:active=move || b.with(|b| !b.all) aria-pressed=move || b.with(|b| !b.all).to_string()
-                        on:click=move |_| b.update(|b| b.all = false)>"Any condition"</button>
+                    <button class:active=move || b.with(all) aria-pressed=move || b.with(all).to_string()
+                        on:click=move |_| b.update(|b| b.root.set_quantifier(qb::Quantifier::All))>"All conditions"</button>
+                    <button class:active=move || !b.with(all) aria-pressed=move || (!b.with(all)).to_string()
+                        on:click=move |_| b.update(|b| b.root.set_quantifier(qb::Quantifier::Any))>"Any condition"</button>
                 </div>
                 <button class="icon sm ghost" aria-label="Close" title="Close (Esc)" on:click=move |_| st.builder.set(false)>{icon(Icon::X)}</button>
             </div>
             {by_hand.then(|| view! { <p class="muted">"The query in the box was written by hand: the builder starts over, and replaces it only when applied."</p> })}
             <datalist id="builder-keys">{keys.into_iter().map(|k| view! { <option value=k></option> }).collect_view()}</datalist>
             <div class="conditions">
-                {move || (0..b.with(|b| b.conditions.len())).map(|k| condition_row(catalog, b, k)).collect_view()}
+                {move || (0..b.with(|b| b.root.rows.len())).map(|k| condition_row(catalog, b, k)).collect_view()}
             </div>
             <div class="panel-foot">
-                <button class="sm" on:click=move |_| b.update(|b| { let c = catalog.with_value(|c| new_condition(c, "title")); b.conditions.push(c); })>
+                <button class="sm" on:click=move |_| b.update(|b| { let c = catalog.with_value(|c| new_condition(c, "title")); b.root.push(qb::Node::cond(c)); })>
                     {icon(Icon::Plus)}"Condition"</button>
                 <code class="cel-preview" title="The query the conditions make">{move || { let c = cel.get(); if c.is_empty() { "(no whole condition yet)".to_string() } else { c } }}</code>
                 <button class="sm" on:click=move |_| st.builder.set(false)>"Cancel"</button>
@@ -1540,6 +1542,17 @@ fn builder() -> AnyView {
         </div>
     }
     .into_any()
+}
+
+/// Whether the builder is one group of conditions, as this panel shows it.
+fn flat(b: &Builder) -> bool {
+    !b.root.not
+        && b.root.joiner().is_some()
+        && (b.root.rows.iter()).all(|r| matches!(r.node, qb::Node::Cond { not: false, .. }))
+}
+
+fn all(b: &Builder) -> bool {
+    b.root.joiner() != Some(qb::Joiner::Or)
 }
 
 fn new_condition(c: &Catalog, field: &str) -> Condition {
@@ -1555,7 +1568,10 @@ fn new_condition(c: &Catalog, field: &str) -> Condition {
 
 /// One condition of the builder: field, comparison, value.
 fn condition_row(catalog: StoredValue<Catalog>, b: RwSignal<Builder>, k: usize) -> AnyView {
-    let Some(c) = b.with_untracked(|b| b.conditions.get(k).cloned()) else {
+    let Some(c) = b.with_untracked(|b| match b.node(&[k]) {
+        Some(qb::Node::Cond { cond, .. }) => Some(cond.clone()),
+        _ => None,
+    }) else {
         return ().into_any();
     };
     let cat = catalog.get_value();
@@ -1566,7 +1582,7 @@ fn condition_row(catalog: StoredValue<Catalog>, b: RwSignal<Builder>, k: usize) 
     let values: Vec<String> = qb::values_for(&cat, &field, c.op).to_vec();
     let set = move |f: Box<dyn FnOnce(&mut Condition)>| {
         b.update(|b| {
-            if let Some(c) = b.conditions.get_mut(k) {
+            if let Some(c) = b.condition_mut(&[k]) {
                 f(c);
             }
         })
@@ -1640,7 +1656,7 @@ fn condition_row(catalog: StoredValue<Catalog>, b: RwSignal<Builder>, k: usize) 
         <div class="condition">
             {field_select}{op_select}{value}{link}
             <button class="icon xs ghost" aria-label="Remove this condition" title="Remove this condition"
-                on:click=move |_| b.update(|b| { if k < b.conditions.len() { b.conditions.remove(k); } })>{icon(Icon::X)}</button>
+                on:click=move |_| b.update(|b| { b.remove(&[k]); })>{icon(Icon::X)}</button>
         </div>
     }
     .into_any()

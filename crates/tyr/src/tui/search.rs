@@ -434,11 +434,13 @@ impl BuilderPopup {
     pub fn new(catalog: Catalog, text: &str, items: Vec<Opt>) -> BuilderPopup {
         // Words: each a condition on the title; a query: its conditions, if the builder
         // wrote it.
-        let parsed = qb::from_words(text).or_else(|| qb::from_cel(&catalog, text));
+        let parsed = qb::from_words(text)
+            .or_else(|| qb::from_cel(&catalog, text))
+            .filter(flat);
         let by_hand = parsed.is_none();
         let mut b = parsed.unwrap_or_default();
-        if b.conditions.is_empty() {
-            b.conditions.push(fresh(&catalog));
+        if b.root.rows.is_empty() {
+            b.root.push(qb::Node::cond(fresh(&catalog)));
         }
         BuilderPopup {
             catalog,
@@ -470,7 +472,7 @@ impl BuilderPopup {
 
     /// Change the cell the keys are on.
     fn open_cell(&mut self) {
-        let Some(c) = self.b.conditions.get(self.row) else {
+        let Some(c) = self.condition(self.row) else {
             return;
         };
         let opt = |v: &str, label: String| Opt {
@@ -524,7 +526,7 @@ impl BuilderPopup {
     /// Set the cell in column `col` of the current condition to `v`.
     fn set_cell(&mut self, col: usize, v: String) {
         let catalog = self.catalog.clone();
-        let Some(c) = self.b.conditions.get_mut(self.row) else {
+        let Some(c) = self.b.condition_mut(&[self.row]) else {
             return;
         };
         match col {
@@ -600,7 +602,7 @@ impl BuilderPopup {
             }
             return Built::Open;
         }
-        let n = self.b.conditions.len();
+        let n = self.b.root.rows.len();
         match key.code {
             KeyCode::Esc => return Built::Cancelled,
             KeyCode::Up | KeyCode::Char('k') => self.row = self.row.saturating_sub(1),
@@ -609,11 +611,18 @@ impl BuilderPopup {
             KeyCode::Right | KeyCode::Char('l') => {
                 self.col = (self.col + 1).min(self.cells_here().saturating_sub(1))
             }
-            KeyCode::Tab => self.b.all = !self.b.all,
+            KeyCode::Tab => {
+                let q = if self.all() {
+                    qb::Quantifier::Any
+                } else {
+                    qb::Quantifier::All
+                };
+                self.b.root.set_quantifier(q);
+            }
             KeyCode::Char('+') => self.add(),
             KeyCode::Char('d') | KeyCode::Delete if self.row < n => {
-                self.b.conditions.remove(self.row);
-                self.row = self.row.min(self.b.conditions.len());
+                self.b.remove(&[self.row]);
+                self.row = self.row.min(self.b.root.rows.len());
             }
             KeyCode::Enter if self.row < n => self.open_cell(),
             KeyCode::Enter if self.row == n => self.add(),
@@ -625,14 +634,34 @@ impl BuilderPopup {
     }
 
     fn cells_here(&self) -> usize {
-        self.b.conditions.get(self.row).map_or(1, |c| self.cells(c))
+        self.condition(self.row).map_or(1, |c| self.cells(c))
     }
 
     fn add(&mut self) {
-        self.b.conditions.push(fresh(&self.catalog));
-        self.row = self.b.conditions.len() - 1;
+        self.b.root.push(qb::Node::cond(fresh(&self.catalog)));
+        self.row = self.b.root.rows.len() - 1;
         self.col = 0;
     }
+
+    /// The condition of row `k`.
+    pub fn condition(&self, k: usize) -> Option<&Condition> {
+        match self.b.node(&[k])? {
+            qb::Node::Cond { cond, .. } => Some(cond),
+            qb::Node::Group(_) => None,
+        }
+    }
+
+    /// Whether every condition must hold.
+    pub fn all(&self) -> bool {
+        self.b.root.joiner() != Some(qb::Joiner::Or)
+    }
+}
+
+/// Whether the builder is one group of conditions, as this popup shows it.
+fn flat(b: &Builder) -> bool {
+    !b.root.not
+        && b.root.joiner().is_some()
+        && (b.root.rows.iter()).all(|r| matches!(r.node, qb::Node::Cond { not: false, .. }))
 }
 
 /// A new condition on the first field (the type).
@@ -981,7 +1010,7 @@ fn draw_read(f: &mut Frame, app: &App, area: Rect) {
 
 /// The builder popup.
 pub fn draw_builder(f: &mut Frame, area: Rect, b: &BuilderPopup) {
-    let tall = 11 + b.b.conditions.len() as u16 + u16::from(b.by_hand);
+    let tall = 11 + b.b.root.rows.len() as u16 + u16::from(b.by_hand);
     let r = super::ui::popup(area, (area.width * 4 / 5).clamp(50, 110), tall);
     f.render_widget(Clear, r);
     let outer = super::ui::block(" Build a query ", true);
@@ -999,19 +1028,19 @@ pub fn draw_builder(f: &mut Frame, area: Rect, b: &BuilderPopup) {
     lines.push(Line::from(vec![
         Span::raw("Match "),
         Span::styled(
-            if b.b.all { "[all]" } else { " all " },
-            if b.b.all { bold } else { faint },
+            if b.all() { "[all]" } else { " all " },
+            if b.all() { bold } else { faint },
         ),
         Span::raw(" "),
         Span::styled(
-            if b.b.all { " any " } else { "[any]" },
-            if b.b.all { faint } else { bold },
+            if b.all() { " any " } else { "[any]" },
+            if b.all() { faint } else { bold },
         ),
         Span::styled(" of the conditions (Tab switches)", faint),
     ]));
     lines.push(Line::default());
     let w = (inner.width as usize).saturating_sub(4) / 4;
-    for (k, c) in b.b.conditions.iter().enumerate() {
+    for (k, c) in (0..b.b.root.rows.len()).filter_map(|k| Some((k, b.condition(k)?))) {
         let here = k == b.row;
         let value = if c.values.is_empty() {
             match c.op.takes() {
@@ -1046,7 +1075,7 @@ pub fn draw_builder(f: &mut Frame, area: Rect, b: &BuilderPopup) {
         }
         lines.push(Line::from(spans));
     }
-    let n = b.b.conditions.len();
+    let n = b.b.root.rows.len();
     for (k, label) in [(n, "+ add a condition"), (n + 1, "Apply")] {
         let here = b.row == k;
         lines.push(Line::from(vec![

@@ -1,6 +1,8 @@
 //! The query builder of the search views: conditions on fields and links chosen from
-//! lists, written as a CEL query ([`to_cel`]) and read back from one ([`from_cel`], only
-//! what [`to_cel`] writes). Both UIs build from a [`Catalog`] of what the model offers,
+//! lists, in groups whose rows are joined by and or or, a row or a group negated (ADR
+//! 0028), written as a CEL query ([`to_cel`]) and read back from one ([`from_cel`]: any
+//! query of the builder's conditions, `&&`, `||`, `!( )` and parentheses), and told in
+//! plain words ([`describe`]). Both UIs build from a [`Catalog`] of what the model offers,
 //! made from the model ([`Catalog::from_model`]) or from the JSON `tyr model` gives
 //! ([`Catalog::from_model_json`]), and show the same help ([`help`]).
 
@@ -302,19 +304,420 @@ pub struct Condition {
     pub link: Option<String>,
 }
 
-/// Conditions that must all hold (`all`) or any one.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Builder {
-    pub all: bool,
-    pub conditions: Vec<Condition>,
+/// How a row is joined to the rows before it in its group: and binds tighter than or, as
+/// in CEL, so a group's rows form or-terms, each a run of rows joined by and.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joiner {
+    And,
+    Or,
 }
 
-impl Default for Builder {
-    fn default() -> Self {
-        Builder {
-            all: true,
-            conditions: Vec::new(),
+impl Joiner {
+    /// The word a UI shows: "and", "or".
+    pub fn label(self) -> &'static str {
+        match self {
+            Joiner::And => "and",
+            Joiner::Or => "or",
         }
+    }
+
+    pub fn other(self) -> Joiner {
+        match self {
+            Joiner::And => Joiner::Or,
+            Joiner::Or => Joiner::And,
+        }
+    }
+}
+
+/// A row of a group: a condition (negated when `not`) or a group of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Node {
+    Cond { cond: Condition, not: bool },
+    Group(Group),
+}
+
+impl Node {
+    /// A condition that is not negated.
+    pub fn cond(cond: Condition) -> Node {
+        Node::Cond { cond, not: false }
+    }
+}
+
+/// A row and how it is joined to the rows before it (unused for the first row).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub joiner: Joiner,
+    pub node: Node,
+}
+
+/// Rows joined by and or or, the whole negated when `not`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Group {
+    pub not: bool,
+    pub rows: Vec<Row>,
+}
+
+/// What a group asks of its rows, as the UIs offer it: derived from its joiners and its
+/// `not`, never stored. `Match` and `DontMatch` are groups whose rows mix and with or.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantifier {
+    All,
+    Any,
+    NoneOf,
+    NotAll,
+    Match,
+    DontMatch,
+}
+
+impl Quantifier {
+    /// The four a UI offers, in the order Tab cycles them.
+    pub const OFFERED: [Quantifier; 4] = [
+        Quantifier::All,
+        Quantifier::Any,
+        Quantifier::NoneOf,
+        Quantifier::NotAll,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Quantifier::All => "All of",
+            Quantifier::Any => "Any of",
+            Quantifier::NoneOf => "None of",
+            Quantifier::NotAll => "Not all of",
+            Quantifier::Match => "Match",
+            Quantifier::DontMatch => "Don't match",
+        }
+    }
+
+    /// The next in [`Quantifier::OFFERED`] (a mixed group goes to "All of").
+    pub fn next(self) -> Quantifier {
+        match self {
+            Quantifier::All => Quantifier::Any,
+            Quantifier::Any => Quantifier::NoneOf,
+            Quantifier::NoneOf => Quantifier::NotAll,
+            Quantifier::NotAll | Quantifier::Match | Quantifier::DontMatch => Quantifier::All,
+        }
+    }
+}
+
+impl Group {
+    /// The one joiner of all its rows, `None` when they mix and with or. A group of one
+    /// row keeps the joiner it was given, so that "Any of" with one row stays so.
+    pub fn joiner(&self) -> Option<Joiner> {
+        let first = self.rows.first().map_or(Joiner::And, |r| r.joiner);
+        self.rows.iter().all(|r| r.joiner == first).then_some(first)
+    }
+
+    pub fn quantifier(&self) -> Quantifier {
+        match (self.joiner(), self.not) {
+            (Some(Joiner::And), false) => Quantifier::All,
+            (Some(Joiner::Or), false) => Quantifier::Any,
+            (Some(Joiner::Or), true) => Quantifier::NoneOf,
+            (Some(Joiner::And), true) => Quantifier::NotAll,
+            (None, false) => Quantifier::Match,
+            (None, true) => Quantifier::DontMatch,
+        }
+    }
+
+    /// Sets every joiner and the `not` to what `q` asks; `Match` and `DontMatch` only set
+    /// the `not`.
+    pub fn set_quantifier(&mut self, q: Quantifier) {
+        let (joiner, not) = match q {
+            Quantifier::All => (Some(Joiner::And), false),
+            Quantifier::Any => (Some(Joiner::Or), false),
+            Quantifier::NoneOf => (Some(Joiner::Or), true),
+            Quantifier::NotAll => (Some(Joiner::And), true),
+            Quantifier::Match => (None, false),
+            Quantifier::DontMatch => (None, true),
+        };
+        self.not = not;
+        if let Some(j) = joiner {
+            for r in &mut self.rows {
+                r.joiner = j;
+            }
+        }
+    }
+
+    /// The joiner a row added to the group gets: the last row's.
+    pub fn next_joiner(&self) -> Joiner {
+        self.rows.last().map_or(Joiner::And, |r| r.joiner)
+    }
+
+    /// Adds `node` as the last row.
+    pub fn push(&mut self, node: Node) {
+        let joiner = self.next_joiner();
+        self.rows.push(Row { joiner, node });
+    }
+
+    /// The first row's joiner, unused, follows the second's, so that moving rows about
+    /// keeps a group of one joiner so.
+    fn tidy(&mut self) {
+        if self.rows.len() > 1 {
+            self.rows[0].joiner = self.rows[1].joiner;
+        }
+        for r in &mut self.rows {
+            if let Node::Group(g) = &mut r.node {
+                g.tidy();
+            }
+        }
+    }
+
+    /// The or-terms: runs of rows joined by and, as indices into `rows`.
+    pub fn runs(&self) -> Vec<std::ops::Range<usize>> {
+        let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+        for (i, r) in self.rows.iter().enumerate() {
+            match out.last_mut() {
+                Some(run) if r.joiner == Joiner::And && i > 0 => run.end = i + 1,
+                _ => out.push(i..i + 1),
+            }
+        }
+        out
+    }
+}
+
+/// The deepest groups the UIs offer to nest: the whole query and three levels in it.
+pub const MAX_DEPTH: usize = 4;
+
+/// Where a row is: its index in each group from the whole query (the root) down. The
+/// root itself is the empty path.
+pub type Path = Vec<usize>;
+
+/// A query being built: a group of rows, the root, which may hold groups of their own.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Builder {
+    pub root: Group,
+}
+
+impl Builder {
+    /// Conditions joined by and (`all`) or by or.
+    pub fn of(all: bool, conditions: Vec<Condition>) -> Builder {
+        let joiner = if all { Joiner::And } else { Joiner::Or };
+        Builder {
+            root: Group {
+                not: false,
+                rows: (conditions.into_iter())
+                    .map(|c| Row {
+                        joiner,
+                        node: Node::cond(c),
+                    })
+                    .collect(),
+            },
+        }
+    }
+
+    /// The row at `path` (not the root).
+    pub fn node(&self, path: &[usize]) -> Option<&Node> {
+        let (last, up) = path.split_last()?;
+        Some(&self.group(up)?.rows.get(*last)?.node)
+    }
+
+    pub fn node_mut(&mut self, path: &[usize]) -> Option<&mut Node> {
+        let (last, up) = path.split_last()?;
+        Some(&mut self.group_mut(up)?.rows.get_mut(*last)?.node)
+    }
+
+    pub fn row_mut(&mut self, path: &[usize]) -> Option<&mut Row> {
+        let (last, up) = path.split_last()?;
+        self.group_mut(up)?.rows.get_mut(*last)
+    }
+
+    /// The group at `path`: the root for the empty path.
+    pub fn group(&self, path: &[usize]) -> Option<&Group> {
+        let mut g = &self.root;
+        for &i in path {
+            match &g.rows.get(i)?.node {
+                Node::Group(inner) => g = inner,
+                Node::Cond { .. } => return None,
+            }
+        }
+        Some(g)
+    }
+
+    pub fn group_mut(&mut self, path: &[usize]) -> Option<&mut Group> {
+        let mut g = &mut self.root;
+        for &i in path {
+            match &mut g.rows.get_mut(i)?.node {
+                Node::Group(inner) => g = inner,
+                Node::Cond { .. } => return None,
+            }
+        }
+        Some(g)
+    }
+
+    /// The condition at `path`.
+    pub fn condition_mut(&mut self, path: &[usize]) -> Option<&mut Condition> {
+        match self.node_mut(path)? {
+            Node::Cond { cond, .. } => Some(cond),
+            Node::Group(_) => None,
+        }
+    }
+
+    /// Every row in reading order, each with its path: a group before its rows.
+    pub fn paths(&self) -> Vec<Path> {
+        fn walk(g: &Group, at: &mut Path, out: &mut Vec<Path>) {
+            for (i, r) in g.rows.iter().enumerate() {
+                at.push(i);
+                out.push(at.clone());
+                if let Node::Group(inner) = &r.node {
+                    walk(inner, at, out);
+                }
+                at.pop();
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.root, &mut Vec::new(), &mut out);
+        out
+    }
+
+    /// The levels of groups the row at `path` holds, itself included: 0 for a condition.
+    pub fn height(&self, path: &[usize]) -> usize {
+        fn of(n: &Node) -> usize {
+            match n {
+                Node::Cond { .. } => 0,
+                Node::Group(g) => 1 + g.rows.iter().map(|r| of(&r.node)).max().unwrap_or(0),
+            }
+        }
+        self.node(path).map_or(0, of)
+    }
+
+    /// Whether the row at `path` may go into a group at `group` (whose own path that is)
+    /// within [`MAX_DEPTH`]: the root is level 1.
+    pub fn fits(&self, path: &[usize], group: &[usize]) -> bool {
+        group.len() + 1 + self.height(path) <= MAX_DEPTH
+    }
+
+    /// Adds `node` to the group at `group` at `index` (at most its length), joined as the
+    /// group's last row; the path it got.
+    pub fn insert(&mut self, group: &[usize], index: usize, node: Node) -> Option<Path> {
+        let g = self.group_mut(group)?;
+        let index = index.min(g.rows.len());
+        let joiner = g.next_joiner();
+        g.rows.insert(index, Row { joiner, node });
+        self.root.tidy();
+        Some([group, &[index]].concat())
+    }
+
+    /// Takes away the row at `path`.
+    pub fn remove(&mut self, path: &[usize]) -> Option<Row> {
+        let (last, up) = path.split_last()?;
+        let g = self.group_mut(up)?;
+        (*last < g.rows.len())
+            .then(|| g.rows.remove(*last))
+            .inspect(|_| self.root.tidy())
+    }
+
+    /// Moves the row at `path` up (`by` -1) or down (1) within its group; its new path.
+    pub fn shift(&mut self, path: &[usize], by: isize) -> Option<Path> {
+        let (&last, up) = path.split_last()?;
+        let g = self.group_mut(up)?;
+        let to = last.checked_add_signed(by)?;
+        if to >= g.rows.len() {
+            return None;
+        }
+        g.rows.swap(last, to);
+        self.root.tidy();
+        Some([up, &[to]].concat())
+    }
+
+    /// Moves the row at `path` into the group at `group`, at `index` there (paths as they
+    /// are before the move), joined as that group's last row. `None`, and nothing moved,
+    /// for a group within the row itself or deeper than [`MAX_DEPTH`]. The new path.
+    pub fn move_to(&mut self, path: &[usize], group: &[usize], index: usize) -> Option<Path> {
+        if path.is_empty() || group.starts_with(path) || self.group(group).is_none() {
+            return None;
+        }
+        if !self.fits(path, group) {
+            return None;
+        }
+        let (&last, up) = path.split_last()?;
+        // Removing the row shifts the later rows of its group, and with them a path
+        // through one of them.
+        let mut target = group.to_vec();
+        let mut index = index;
+        if target.len() > up.len() && target.starts_with(up) && target[up.len()] > last {
+            target[up.len()] -= 1;
+        } else if target == up && index > last {
+            index -= 1;
+        }
+        let row = self.remove(path)?;
+        let g = self.group_mut(&target)?;
+        let index = index.min(g.rows.len());
+        let joiner = g.next_joiner();
+        g.rows.insert(
+            index,
+            Row {
+                joiner,
+                node: row.node,
+            },
+        );
+        self.root.tidy();
+        Some([&target[..], &[index]].concat())
+    }
+
+    /// Moves the row into the group just above it (as its last row) or just below it (as
+    /// its first), when there is one; the new path.
+    pub fn move_into(&mut self, path: &[usize], above: bool) -> Option<Path> {
+        let (&last, up) = path.split_last()?;
+        let sibling = if above {
+            last.checked_sub(1)?
+        } else {
+            last + 1
+        };
+        let Node::Group(g) = self.node(&[up, &[sibling]].concat())? else {
+            return None;
+        };
+        let index = if above { g.rows.len() } else { 0 };
+        self.move_to(path, &[up, &[sibling]].concat(), index)
+    }
+
+    /// The group just above (true) or below the row at `path`, when there is one.
+    pub fn group_beside(&self, path: &[usize], above: bool) -> bool {
+        let Some((&last, up)) = path.split_last() else {
+            return false;
+        };
+        let sibling = if above {
+            last.checked_sub(1)
+        } else {
+            Some(last + 1)
+        };
+        sibling.is_some_and(|s| {
+            matches!(self.node(&[up, &[s]].concat()), Some(Node::Group(_)))
+                && self.fits(path, &[up, &[s]].concat())
+        })
+    }
+
+    /// Moves the row out of its group, to just after the group; the new path.
+    pub fn move_out(&mut self, path: &[usize]) -> Option<Path> {
+        if path.len() < 2 {
+            return None;
+        }
+        let parent = &path[..path.len() - 1];
+        let (&at, grand) = parent.split_last()?;
+        let joiner = self.row_mut(parent)?.joiner;
+        let new = self.move_to(path, grand, at + 1)?;
+        if let Some(r) = self.row_mut(&new) {
+            r.joiner = joiner;
+        }
+        self.root.tidy();
+        Some(new)
+    }
+
+    /// Puts the row at `path` in a new group of its own, in its place; the row's new path.
+    pub fn wrap(&mut self, path: &[usize]) -> Option<Path> {
+        let up = &path[..path.len().checked_sub(1)?];
+        if up.len() + 2 + self.height(path) > MAX_DEPTH {
+            return None;
+        }
+        let row = self.row_mut(path)?;
+        let node = std::mem::replace(&mut row.node, Node::Group(Group::default()));
+        row.node = Node::Group(Group {
+            not: false,
+            rows: vec![Row {
+                joiner: Joiner::And,
+                node,
+            }],
+        });
+        Some([path, &[0]].concat())
     }
 }
 
@@ -456,14 +859,128 @@ pub fn condition_cel(catalog: &Catalog, c: &Condition) -> Option<String> {
     })
 }
 
-/// The builder's query: its whole conditions joined by `&&` (all) or `||` (any); empty
-/// without any.
+/// The builder's query: its whole conditions joined by `&&` and `||` as the rows say, a
+/// nested group in parentheses, a negated row or group as `!( … )`; empty without any
+/// whole condition. Rows of a group that mixes the two are written by CEL's precedence
+/// (and before or), without parentheses: [`from_cel`] reads them back as one group, and
+/// [`describe`] shows the parentheses.
 pub fn to_cel(catalog: &Catalog, b: &Builder) -> String {
-    let join = if b.all { " && " } else { " || " };
-    (b.conditions.iter())
-        .filter_map(|c| condition_cel(catalog, c))
+    group_text(&b.root, true, &|c| condition_cel(catalog, c), &Words::CEL).unwrap_or_default()
+}
+
+/// The words of a query's text: CEL, or the plain words of [`describe`].
+struct Words {
+    and: &'static str,
+    or: &'static str,
+    not_cond: &'static str,
+    not_group: &'static str,
+    /// Parentheses around a run of `and` in a group that mixes the two.
+    runs: bool,
+}
+
+impl Words {
+    const CEL: Words = Words {
+        and: " && ",
+        or: " || ",
+        not_cond: "!(",
+        not_group: "!(",
+        runs: false,
+    };
+    const PLAIN: Words = Words {
+        and: " and ",
+        or: " or ",
+        not_cond: "not: ",
+        not_group: "not (",
+        runs: true,
+    };
+}
+
+/// A group's text, `None` when it has no whole condition.
+fn group_text(
+    g: &Group,
+    top: bool,
+    cond: &dyn Fn(&Condition) -> Option<String>,
+    w: &Words,
+) -> Option<String> {
+    let parts: Vec<(Joiner, String)> = (g.rows.iter())
+        .filter_map(|r| {
+            let text = match &r.node {
+                Node::Cond { cond: c, not } => {
+                    let t = cond(c)?;
+                    if *not {
+                        let close = if w.not_cond.ends_with('(') { ")" } else { "" };
+                        format!("{}{t}{close}", w.not_cond)
+                    } else {
+                        t
+                    }
+                }
+                Node::Group(inner) => group_text(inner, false, cond, w)?,
+            };
+            Some((r.joiner, text))
+        })
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    // Runs of and, for the parentheses the plain words put around them.
+    let mut runs: Vec<Vec<&str>> = Vec::new();
+    for (i, (j, t)) in parts.iter().enumerate() {
+        match runs.last_mut() {
+            Some(run) if i > 0 && *j == Joiner::And => run.push(t),
+            _ => runs.push(vec![t]),
+        }
+    }
+    let several = runs.len() > 1;
+    let text = runs
+        .iter()
+        .map(|run| {
+            let t = run.join(w.and);
+            if w.runs && several && run.len() > 1 {
+                format!("({t})")
+            } else {
+                t
+            }
+        })
         .collect::<Vec<_>>()
-        .join(join)
+        .join(w.or);
+    Some(if g.not {
+        format!("{}{text})", w.not_group)
+    } else if top {
+        text
+    } else {
+        format!("({text})")
+    })
+}
+
+/// The query in plain words, the parentheses where CEL's precedence puts them: "type is
+/// sys_req and (status is draft or not: has a link of type verifies)". Empty without a
+/// whole condition.
+pub fn describe(catalog: &Catalog, b: &Builder) -> String {
+    group_text(
+        &b.root,
+        true,
+        &|c| condition_words(catalog, c),
+        &Words::PLAIN,
+    )
+    .unwrap_or_default()
+}
+
+/// One condition in plain words; `None` when it is not whole.
+pub fn condition_words(catalog: &Catalog, c: &Condition) -> Option<String> {
+    if !complete(c) {
+        return None;
+    }
+    let field = catalog.field(&c.field)?;
+    let values = c.values.join(", ");
+    let mut s = match c.op.takes() {
+        Takes::Nothing => format!("{} {}", field.name, c.op.label()),
+        _ if field.shape == Shape::Links => format!("{} {values}", c.op.label()),
+        _ => format!("{} {} {values}", field.name, c.op.label()),
+    };
+    if let Some(l) = &c.link {
+        s.push_str(&format!(" along {l}"));
+    }
+    Some(s)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -646,10 +1163,9 @@ pub fn from_words(text: &str) -> Option<Builder> {
     if crate::query::classify(text) == crate::query::QueryMode::Cel {
         return None;
     }
-    Some(Builder {
-        all: true,
-        conditions: text
-            .split_whitespace()
+    Some(Builder::of(
+        true,
+        text.split_whitespace()
             .map(|w| {
                 let keyish = w.contains('-')
                     && w.chars().any(|c| c.is_ascii_alphabetic())
@@ -658,40 +1174,164 @@ pub fn from_words(text: &str) -> Option<Builder> {
                 cond(field, Op::Contains, vec![w.to_string()])
             })
             .collect(),
-    })
+    ))
 }
 
-/// The builder that writes `text`, when it is a query the builder writes (exactly, spaces
-/// aside); `None` for any other query, which the builder then does not show.
+/// How deep [`from_cel`] reads parentheses before it gives up (the UIs offer
+/// [`MAX_DEPTH`]).
+const READ_DEPTH: usize = 32;
+
+/// Reads a query of conditions the builder knows, `&&`, `||`, `!( )` and parentheses.
+struct Reader<'a> {
+    t: &'a [Tok],
+    i: usize,
+    catalog: &'a Catalog,
+}
+
+impl Reader<'_> {
+    /// `expr := and ('||' and)*`: the rows of a group.
+    fn expr(&mut self, depth: usize) -> Option<Vec<Row>> {
+        if depth > READ_DEPTH {
+            return None;
+        }
+        let mut rows = Vec::new();
+        let mut joiner = Joiner::And;
+        loop {
+            rows.push(Row {
+                joiner,
+                node: self.unary(depth)?,
+            });
+            joiner = match self.t.get(self.i) {
+                Some(Tok::P("&&")) => Joiner::And,
+                Some(Tok::P("||")) => Joiner::Or,
+                _ => return Some(rows),
+            };
+            self.i += 1;
+        }
+    }
+
+    /// `unary := '!' '(' expr ')' | '(' expr ')' | condition`.
+    fn unary(&mut self, depth: usize) -> Option<Node> {
+        match self.t.get(self.i)? {
+            Tok::P("!") => {
+                // `!obsolete` and `!("f" in fields)` are conditions of their own.
+                if let Some(c) = self.condition() {
+                    return Some(Node::cond(c));
+                }
+                if self.t.get(self.i + 1) != Some(&Tok::P("(")) {
+                    return None;
+                }
+                self.i += 2;
+                let rows = self.expr(depth + 1)?;
+                self.close()?;
+                match <[Row; 1]>::try_from(rows) {
+                    Ok(
+                        [
+                            Row {
+                                node: Node::Cond { cond, not: false },
+                                ..
+                            },
+                        ],
+                    ) => Some(Node::Cond { cond, not: true }),
+                    Ok([one]) => Some(Node::Group(Group {
+                        not: true,
+                        rows: vec![one],
+                    })),
+                    Err(rows) => Some(Node::Group(Group { not: true, rows })),
+                }
+            }
+            Tok::P("(") => {
+                self.i += 1;
+                let rows = self.expr(depth + 1)?;
+                self.close()?;
+                Some(Node::Group(Group { not: false, rows }))
+            }
+            _ => self.condition().map(Node::cond),
+        }
+    }
+
+    fn close(&mut self) -> Option<()> {
+        (self.t.get(self.i) == Some(&Tok::P(")"))).then(|| self.i += 1)
+    }
+
+    /// The condition starting here, up to the next `&&` or `||` or the `)` that closes
+    /// what holds it, when it is one the builder knows and writes exactly so: nothing is
+    /// guessed (a number where text was written, say).
+    fn condition(&mut self) -> Option<Condition> {
+        let mut depth = 0usize;
+        let mut j = self.i;
+        while let Some(t) = self.t.get(j) {
+            match t {
+                Tok::P("(" | "[") => depth += 1,
+                Tok::P(")" | "]") if depth == 0 => break,
+                Tok::P(")" | "]") => depth -= 1,
+                Tok::P("&&" | "||") if depth == 0 => break,
+                _ => {}
+            }
+            j += 1;
+        }
+        let span = &self.t[self.i..j];
+        let c = parse_condition(span)?;
+        let field = self.catalog.field(&c.field)?;
+        if !ops_for(field).contains(&c.op) {
+            return None;
+        }
+        if lex(&condition_cel(self.catalog, &c)?)? != span {
+            return None;
+        }
+        self.i = j;
+        Some(c)
+    }
+}
+
+/// The builder for a query made of conditions the builder knows, joined by `&&` and `||`,
+/// negated with `!( … )` and grouped by parentheses, read by CEL's precedence (and binds
+/// tighter than or): `A && B || C` is a group of `A and B`, then `or C`. A query wholly in
+/// parentheses is the root group itself. `None` for any other query (an unknown function,
+/// a comparison of two fields, a condition written otherwise than the builder writes it),
+/// which the builder then does not show. Its meaning is kept exactly; [`to_cel`] may
+/// write it otherwise (spaces, parentheses).
 pub fn from_cel(catalog: &Catalog, text: &str) -> Option<Builder> {
     let t = text.trim();
     if t.is_empty() {
         return Some(Builder::default());
     }
     let toks = lex(t)?;
-    let ands = toks.contains(&Tok::P("&&"));
-    let ors = toks.contains(&Tok::P("||"));
-    if ands && ors {
+    let mut r = Reader {
+        t: &toks,
+        i: 0,
+        catalog,
+    };
+    let rows = r.expr(0)?;
+    if r.i != toks.len() {
         return None;
     }
-    let sep = Tok::P(if ors { "||" } else { "&&" });
-    let conditions = toks
-        .split(|x| *x == sep)
-        .map(parse_condition)
-        .collect::<Option<Vec<_>>>()?;
-    for c in &conditions {
-        let field = catalog.field(&c.field)?;
-        if !ops_for(field).contains(&c.op) {
-            return None;
-        }
-    }
-    let b = Builder {
-        all: !ors,
-        conditions,
+    let mut root = match <[Row; 1]>::try_from(rows) {
+        Ok(
+            [
+                Row {
+                    node: Node::Group(g),
+                    ..
+                },
+            ],
+        ) => g,
+        Ok([one]) => Group {
+            not: false,
+            rows: vec![one],
+        },
+        Err(rows) => Group { not: false, rows },
     };
-    // Only what the builder writes itself: spaces may differ, nothing else.
+    root.tidy();
+    Some(Builder { root })
+}
+
+/// Whether applying the builder would write `text` otherwise than it stands (spaces
+/// aside): the UIs then say how.
+pub fn rewrites(catalog: &Catalog, b: &Builder, text: &str) -> bool {
     let squeeze = |s: &str| s.split_whitespace().collect::<String>();
-    (squeeze(&to_cel(catalog, &b)) == squeeze(t)).then_some(b)
+    !text.trim().is_empty()
+        && crate::query::classify(text) == crate::query::QueryMode::Cel
+        && squeeze(&to_cel(catalog, b)) != squeeze(text)
 }
 
 /// A part of the query help: a title and its lines, each a term and what it means.
@@ -915,10 +1555,10 @@ mod tests {
                     link: None,
                 };
                 for all in [true, false] {
-                    let b = Builder {
+                    let b = Builder::of(
                         all,
-                        conditions: vec![c.clone(), cond("type", Op::Is, vec!["sw_req".into()])],
-                    };
+                        vec![c.clone(), cond("type", Op::Is, vec!["sw_req".into()])],
+                    );
                     let cel = to_cel(&cat, &b);
                     crate::query::Query::compile(&cel).unwrap_or_else(|e| panic!("{cel}: {e}"));
                     assert_eq!(from_cel(&cat, &cel).as_ref(), Some(&b), "{cel}");
@@ -929,17 +1569,11 @@ mod tests {
         assert!(n > 50, "{n}");
         let mut linked = cond(LINKS, Op::Reaches, vec!["SYS-1".into()]);
         linked.link = Some("refines".into());
-        let b = Builder {
-            all: true,
-            conditions: vec![linked],
-        };
+        let b = Builder::of(true, vec![linked]);
         assert_eq!(to_cel(&cat, &b), r#"reaches("SYS-1", "refines")"#);
         assert_eq!(from_cel(&cat, &to_cel(&cat, &b)), Some(b));
         // A field whose name is no CEL name is read from `fields`.
-        let odd = Builder {
-            all: true,
-            conditions: vec![cond("safety-goal", Op::Is, vec!["x".into()])],
-        };
+        let odd = Builder::of(true, vec![cond("safety-goal", Op::Is, vec!["x".into()])]);
         assert_eq!(to_cel(&cat, &odd), r#"fields["safety-goal"] == "x""#);
         // Words of a contains are escaped for the regex and the string.
         let c = cond("title", Op::Contains, vec!["a.b \"c\"".into()]);
@@ -947,24 +1581,27 @@ mod tests {
             condition_cel(&cat, &c).unwrap(),
             r#"title.matches("(?i)a\\.b \"c\"")"#
         );
-        // Written by hand: mixed && and ||, a group, an unknown function or field.
+        // Written by hand: an unknown function or field, a count, a condition written
+        // otherwise than the builder writes it.
         for hand in [
-            r#"type == "a" && asil == "B" || obsolete"#,
-            r#"(type == "a")"#,
             r#"title.endsWith("x")"#,
+            r#"weight == "3""#,
+            r#"title.matches("x") == true"#,
+            r#"type == "a" &&"#,
+            r#"(type == "a""#,
             r#"nosuch == "x""#,
             r#"size(tags) > 1"#,
         ] {
             assert_eq!(from_cel(&cat, hand), None, "{hand}");
         }
         // An unfinished condition is left out of the query.
-        let half = Builder {
-            all: true,
-            conditions: vec![
+        let half = Builder::of(
+            true,
+            vec![
                 cond("asil", Op::Is, Vec::new()),
                 cond("obsolete", Op::IsFalse, Vec::new()),
             ],
-        };
+        );
         assert_eq!(to_cel(&cat, &half), "!obsolete");
     }
 
@@ -1021,6 +1658,249 @@ mod tests {
         assert_eq!(
             to_cel(&cat, &k),
             r#"key.matches("(?i)SW\\-12") && title.matches("(?i)pedal")"#
+        );
+    }
+
+    fn row(joiner: Joiner, node: Node) -> Row {
+        Row { joiner, node }
+    }
+
+    fn c(field: &str, op: Op, v: &str) -> Node {
+        Node::cond(cond(field, op, vec![v.into()]))
+    }
+
+    /// `type is sys_req and (status is draft or not: has a link of type verifies)`.
+    fn grouped() -> Builder {
+        Builder {
+            root: Group {
+                not: false,
+                rows: vec![
+                    row(Joiner::And, c("type", Op::Is, "sys_req")),
+                    row(
+                        Joiner::And,
+                        Node::Group(Group {
+                            not: false,
+                            rows: vec![
+                                row(Joiner::Or, c("status", Op::Is, "draft")),
+                                row(
+                                    Joiner::Or,
+                                    Node::Cond {
+                                        cond: cond(LINKS, Op::LinksTo, vec!["verifies".into()]),
+                                        not: true,
+                                    },
+                                ),
+                            ],
+                        }),
+                    ),
+                ],
+            },
+        }
+    }
+
+    /// <tyr-item id="6fd950c8-afb1-4e33-8d3b-e81a5023a558" type="unittest">
+    /// Groups, and or or per row, a negated row and a negated group are written as CEL and
+    /// read back as the same tree; a query typed by hand made of the builder's conditions
+    /// is read by CEL's precedence (`A && B || C` is `A and B`, then `or C`) and its
+    /// rewrite is told; anything else is not read; the plain words show the parentheses.
+    /// <tyr-link type="verifies" target="9c6847fd-eab3-46a5-8cc2-8808bc15e84c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn groups_round_trip() {
+        let cat = sample();
+        let b = grouped();
+        let cel = to_cel(&cat, &b);
+        assert_eq!(
+            cel,
+            r#"type == "sys_req" && (status == "draft" || !(links_to("verifies")))"#
+        );
+        crate::query::Query::compile(&cel).unwrap();
+        assert_eq!(from_cel(&cat, &cel), Some(b.clone()));
+        assert!(!rewrites(&cat, &b, &cel));
+        assert_eq!(
+            describe(&cat, &b),
+            "type is sys_req and (status is draft or not: has a link of type verifies)"
+        );
+        assert_eq!(b.group(&[1]).unwrap().quantifier(), Quantifier::Any);
+        // Every quantifier of the inner group, and of the root, round trips.
+        for q in Quantifier::OFFERED {
+            for root in Quantifier::OFFERED {
+                let mut x = grouped();
+                x.group_mut(&[1]).unwrap().set_quantifier(q);
+                x.root.set_quantifier(root);
+                let cel = to_cel(&cat, &x);
+                crate::query::Query::compile(&cel).unwrap_or_else(|e| panic!("{cel}: {e}"));
+                assert_eq!(from_cel(&cat, &cel).as_ref(), Some(&x), "{cel}");
+                assert_eq!(x.group(&[1]).unwrap().quantifier(), q);
+            }
+        }
+        let mut none = grouped();
+        none.group_mut(&[1])
+            .unwrap()
+            .set_quantifier(Quantifier::NoneOf);
+        assert_eq!(
+            to_cel(&cat, &none),
+            r#"type == "sys_req" && !(status == "draft" || !(links_to("verifies")))"#
+        );
+        assert_eq!(
+            describe(&cat, &none),
+            "type is sys_req and not (status is draft or not: has a link of type verifies)"
+        );
+        // Precedence: and binds tighter, in one group that mixes the two.
+        let typed = r#"type == "sys_req" && asil == "A" || obsolete"#;
+        let mixed = from_cel(&cat, typed).unwrap();
+        assert_eq!(mixed.root.quantifier(), Quantifier::Match);
+        assert_eq!(mixed.root.runs(), vec![0..2, 2..3]);
+        assert_eq!(to_cel(&cat, &mixed), typed);
+        assert_eq!(
+            describe(&cat, &mixed),
+            "(type is sys_req and asil is A) or obsolete is true"
+        );
+        // `!` before a condition of its own (`!obsolete`, a field not set) stays that
+        // condition; before parentheses it negates them.
+        let neg = from_cel(
+            &cat,
+            r#"!obsolete && !("status" in fields) && !(asil == "A")"#,
+        )
+        .unwrap();
+        let ops: Vec<(Op, bool)> = (neg.root.rows.iter())
+            .map(|r| match &r.node {
+                Node::Cond { cond, not } => (cond.op, *not),
+                Node::Group(_) => panic!("{neg:?}"),
+            })
+            .collect();
+        assert_eq!(
+            ops,
+            [(Op::IsFalse, false), (Op::NotSet, false), (Op::Is, true)]
+        );
+        // Typed by hand: read, and applying writes it otherwise.
+        for (hand, canonical) in [
+            (r#"(type == "a")"#, r#"type == "a""#),
+            (
+                r#"((asil == "A" || asil == "B")) && obsolete"#,
+                r#"((asil == "A" || asil == "B")) && obsolete"#,
+            ),
+            (
+                r#"(asil == "A" || asil == "B") && (obsolete)"#,
+                r#"(asil == "A" || asil == "B") && (obsolete)"#,
+            ),
+            (
+                r#"!(asil == "A" || obsolete)"#,
+                r#"!(asil == "A" || obsolete)"#,
+            ),
+            (
+                r#"title.matches("(?i)x")  &&key=="K""#,
+                r#"title.matches("(?i)x") && key == "K""#,
+            ),
+        ] {
+            let b = from_cel(&cat, hand).unwrap_or_else(|| panic!("{hand}"));
+            assert_eq!(to_cel(&cat, &b), canonical, "{hand}");
+            let squeeze = |s: &str| s.split_whitespace().collect::<String>();
+            assert_eq!(
+                rewrites(&cat, &b, hand),
+                squeeze(hand) != squeeze(canonical),
+                "{hand}"
+            );
+        }
+        // Refused: a comparison of two fields, an unknown function, an unclosed group.
+        for hand in [
+            r#"asil == status"#,
+            r#"type == "a" && nosuch("x")"#,
+            r#"(type == "a" || obsolete"#,
+            r#"type == "a")"#,
+            r#"!!obsolete"#,
+        ] {
+            assert_eq!(from_cel(&cat, hand), None, "{hand}");
+        }
+        // Deep nesting reads; past the reader's limit it is refused, not overflowed.
+        let deep = format!("{}obsolete{}", "(".repeat(10), ")".repeat(10));
+        assert!(from_cel(&cat, &deep).is_some());
+        let too = format!("{}obsolete{}", "(".repeat(200), ")".repeat(200));
+        assert_eq!(from_cel(&cat, &too), None);
+    }
+
+    /// <tyr-item id="9b4912ea-e131-4b3d-875b-50aeeeca7cf5" type="unittest">
+    /// Rows move up and down within their group, into the group beside them and out of
+    /// it, are wrapped in a new group and removed; a group never goes into itself nor
+    /// deeper than four levels, and a group of one joiner keeps it as its rows move.
+    /// <tyr-link type="verifies" target="9c6847fd-eab3-46a5-8cc2-8808bc15e84c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rows_move_between_groups() {
+        let cat = sample();
+        let mut b = grouped();
+        // Down into the group below, as its first row; back out, after it.
+        assert!(b.group_beside(&[0], false));
+        let p = b.move_into(&[0], false).unwrap();
+        assert_eq!(p, [0, 0]);
+        assert_eq!(
+            to_cel(&cat, &b),
+            r#"(type == "sys_req" || status == "draft" || !(links_to("verifies")))"#
+        );
+        let p = b.move_out(&p).unwrap();
+        assert_eq!(p, [1]);
+        assert_eq!(
+            to_cel(&cat, &b),
+            r#"(status == "draft" || !(links_to("verifies"))) && type == "sys_req""#
+        );
+        // Up within the root, then into the group above, as its last row.
+        let p = b.shift(&p, -1).unwrap();
+        assert_eq!(p, [0]);
+        assert_eq!(b.shift(&p, -1), None);
+        let mut b2 = b.clone();
+        let p2 = b2.shift(&[0], 1).unwrap();
+        let p2 = b2.move_into(&p2, true).unwrap();
+        assert_eq!(p2, [0, 2]);
+        assert_eq!(
+            to_cel(&cat, &b2),
+            r#"(status == "draft" || !(links_to("verifies")) || type == "sys_req")"#
+        );
+        // Shifting rows of one joiner keeps it.
+        let g = b2.group_mut(&[0]).unwrap();
+        assert_eq!(g.quantifier(), Quantifier::Any);
+        let p = b2.shift(&[0, 2], -1).unwrap();
+        b2.shift(&p, -1).unwrap();
+        assert_eq!(b2.group(&[0]).unwrap().quantifier(), Quantifier::Any);
+        // Wrapped in a group of its own: the same query, one more pair of parentheses.
+        let mut w = grouped();
+        let p = w.wrap(&[0]).unwrap();
+        assert_eq!(p, [0, 0]);
+        assert_eq!(
+            to_cel(&cat, &w),
+            r#"(type == "sys_req") && (status == "draft" || !(links_to("verifies")))"#
+        );
+        // Not into itself; not past four levels.
+        assert_eq!(w.move_to(&[1], &[1], 0), None);
+        let mut deep = grouped();
+        let p = deep.wrap(&[1, 0]).unwrap();
+        assert_eq!(p, [1, 0, 0]);
+        let p = deep.wrap(&p).unwrap();
+        assert_eq!(p, [1, 0, 0, 0]);
+        assert_eq!(deep.wrap(&p), None, "a fifth level");
+        assert!(!deep.fits(&[1], &[0, 0]) || deep.group(&[0, 0]).is_none());
+        assert_eq!(deep.move_to(&[1], &[1, 0, 0], 0), None);
+        // Removed; the paths of every row in reading order.
+        let mut r = grouped();
+        assert_eq!(r.paths(), vec![vec![0], vec![1], vec![1, 0], vec![1, 1]]);
+        r.remove(&[1, 0]).unwrap();
+        assert_eq!(
+            to_cel(&cat, &r),
+            r#"type == "sys_req" && (!(links_to("verifies")))"#
+        );
+        assert_eq!(r.group(&[1]).unwrap().quantifier(), Quantifier::Any);
+        // Moved within its group to a later place, by a drop.
+        let mut d = Builder::of(
+            true,
+            vec![
+                cond("asil", Op::Is, vec!["A".into()]),
+                cond("asil", Op::Is, vec!["B".into()]),
+                cond("obsolete", Op::IsTrue, vec![]),
+            ],
+        );
+        let p = d.move_to(&[0], &[], 3).unwrap();
+        assert_eq!(p, [2]);
+        assert_eq!(
+            to_cel(&cat, &d),
+            r#"asil == "B" && obsolete && asil == "A""#
         );
     }
 }

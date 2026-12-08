@@ -32,7 +32,9 @@ and words from a title could only find one item at a time (`/`).
   only the columns of the rows in view. The TUI reads all matches at once, in-process.
 - **One builder, in the core.** `tyr_core::query_builder` lists the fields and the
   comparisons each offers (from the model), writes CEL from conditions and reads back only
-  what it wrote (an exact round trip); hand-written text is not guessed at. The web UI
+  what it wrote (an exact round trip); hand-written text is not guessed at. (ADR 0028 widened
+  this to any query of the builder's conditions, `&&`, `||`, `!( )` and parentheses, and
+  added groups, not and counts.) The web UI
   shows it as a panel, the TUI as a popup; the help on searching comes from it too.
 - **The chosen items are an intersection.** A new search keeps chosen the items it still
   finds and no others, so that narrowing a search keeps what was picked. Words typed into

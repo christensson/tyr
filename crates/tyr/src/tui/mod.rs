@@ -6429,7 +6429,7 @@ mod tests {
         match &app.mode {
             Mode::Builder(b) => {
                 assert!(!b.by_hand);
-                assert_eq!(b.b.conditions[0].values, ["sys_req"]);
+                assert_eq!(b.condition(0).unwrap().values, ["sys_req"]);
             }
             _ => panic!("no builder"),
         }
@@ -6441,9 +6441,9 @@ mod tests {
         match &app.mode {
             Mode::Builder(b) => {
                 assert!(!b.by_hand);
-                let c = &b.b.conditions;
-                assert_eq!((c.len(), c[0].field.as_str()), (2, "title"));
-                assert_eq!(c[1].values, ["pedal"]);
+                assert_eq!(b.b.root.rows.len(), 2);
+                assert_eq!(b.condition(0).unwrap().field, "title");
+                assert_eq!(b.condition(1).unwrap().values, ["pedal"]);
             }
             _ => panic!("no builder"),
         }
