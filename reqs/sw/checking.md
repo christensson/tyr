@@ -76,7 +76,7 @@
 
 ### Template placeholders
 
-`tyr check` shall warn (`placeholder`) about an item, not obsolete, whose title is still the placeholder `create` writes (`TODO: title`) or whose text still holds the built-in template's `TODO: describe the …` line, naming the `tyr set` that replaces it; with `--strict` it shall be an error.
+`tyr check` shall warn (`placeholder`) about an item, not obsolete, whose title is still the placeholder `create` writes (`TODO: title`) or whose text still holds the built-in template's `TODO: describe the …` line or is, below its title, what the type's own template writes when no text is given (with the item's fields), naming the template, naming the `tyr set` that replaces it; with `--strict` it shall be an error.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-14</tyr-field>

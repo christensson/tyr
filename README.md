@@ -862,6 +862,8 @@ template, `###` without a level).
 A template that does not use `text` is kept up to its title line, and the text follows it.
 Item types without a template get a heading (`###`, or the level given) and a placeholder line; `tyr check` warns
 (`placeholder`) while `TODO: title` or that line is left in, and `--strict` makes it an error.
+It warns too while an item's text below its title is still what its type's own template
+writes when no text is given (`When [trigger], …` above, with the item's fields).
 
 **Next free key.** A field value ending in `#` becomes the prefix plus the next number after
 the highest in use with that prefix, over all items, keeping zero padding (`-f key=SW-ARCH-#`
@@ -1297,8 +1299,8 @@ it still finds. The address keeps the search, so it can be bookmarked or shared.
 
 Unless started with `--readonly`, it edits as the command line does: fields and title
 (**Edit** beside Fields), the text as written (**Edit text**), links (**Add link**, and ×,
-which asks first), new items after or downstream of an item (asking for the fields its type
-requires, the key offered as the next free number), obsolete, delete, review, and
+which asks first), new items after or downstream of an item (asking for the title, the text and the fields
+its type requires, the key offered as the next free number), obsolete, delete, review, and
 **Fix what tyr can** (`tyr check --fix`). A notice names what each write did, as a warning
 when the check now finds something about the item. Each write sends the item's hash as read, so a change an agent made meanwhile is
 never overwritten: the editor shows who changed the item, with **Compare**, **Keep mine**

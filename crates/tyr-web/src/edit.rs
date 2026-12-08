@@ -791,6 +791,36 @@ pub fn downstream_place(rows: &[Row], parent: &str, t: &str) -> (String, Option<
     }
 }
 
+/// Where a new item goes: after the item, or downstream of it (linked) in a file.
+enum Place<'a> {
+    After,
+    Down { link: &'a str, file: String },
+}
+
+/// `create`'s arguments for the new-item form: the text only when one is typed (else the
+/// type's template writes its own, which `check` warns about until it is replaced).
+fn create_args(
+    ty: &str,
+    title: &str,
+    fields: serde_json::Map<String, Value>,
+    text: &str,
+    id: &str,
+    place: Place,
+) -> Value {
+    let mut args = json!({"type": ty, "title": title, "fields": fields});
+    if !text.trim().is_empty() {
+        args["text"] = json!(text.trim_end());
+    }
+    match place {
+        Place::Down { link, file } => {
+            args["link"] = json!([format!("{link}={id}")]);
+            args["file"] = json!(file);
+        }
+        Place::After => args["after"] = json!(id),
+    }
+    args
+}
+
 fn new_item_form(
     down: bool,
     id: &str,
@@ -812,6 +842,7 @@ fn new_item_form(
     }
     let pick = RwSignal::new(0usize);
     let title = RwSignal::new(String::new());
+    let text = RwSignal::new(String::new());
     // The required fields of the type chosen, and what is typed for them: the key as the
     // next free number after an item of that type (this one, for an item after it).
     let values = RwSignal::new(std::collections::HashMap::<String, String>::new());
@@ -864,13 +895,12 @@ fn new_item_form(
                 .filter(|(_, v)| !v.trim().is_empty())
                 .map(|(k, v)| (k, Value::from(v.trim())))
                 .collect();
-            let mut args = json!({"type": t, "title": title.get_untracked(), "fields": fields});
-            if down {
-                args["link"] = json!([format!("{link}={id}")]);
-                args["file"] = json!(target_file.get_untracked());
+            let place = if down {
+                Place::Down { link: &link, file: target_file.get_untracked() }
             } else {
-                args["after"] = json!(id);
-            }
+                Place::After
+            };
+            let args = create_args(&t, &title.get_untracked(), fields, &text.get_untracked(), &id, place);
             write("create", args, "Created", move |r| {
                 if let Ok(v) = r {
                     open.set(None);
@@ -893,6 +923,7 @@ fn new_item_form(
                 <label>"file"<input type="text" placeholder="reqs/new.md" prop:value=move || target_file.get() on:input=move |ev| target_file.set(event_target_value(&ev))/></label>
             })}
             <label>"title"<input type="text" required placeholder="What it requires, in a few words" prop:value=move || title.get() on:input=move |ev| title.set(event_target_value(&ev))/></label>
+            <label>"text"<textarea rows="4" placeholder="What it requires (Markdown). Empty: the type's template" prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))></textarea></label>
             {move || {
                 let t = choices3[pick.get()].0.clone();
                 required(&t).into_iter().map(|(name, options, hint)| {
@@ -1280,6 +1311,40 @@ mod tests {
             downstream_place(&rows, "aaaa-9", "sw"),
             ("arch.md".to_string(), Some("SW-ARCH-1".to_string()))
         );
+    }
+
+    /// <tyr-item id="7c9c82a2-96ad-4215-9ccc-790bb25cd481" type="unittest">
+    /// The new-item form sends the text typed below the title to `create`, and no text
+    /// when none is typed, downstream (linked, in the file chosen) and after the item.
+    /// <tyr-link type="verifies" target="dff2ec93-5cb2-42d2-8f64-e4b8b6ce5e31"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn new_item_form_sends_its_text() {
+        let down = Place::Down {
+            link: "refines",
+            file: "sw.md".into(),
+        };
+        let a = create_args(
+            "sw",
+            "Hold",
+            Default::default(),
+            "It shall hold.\n",
+            "aaaa-1",
+            down,
+        );
+        assert_eq!(a["text"], "It shall hold.");
+        assert_eq!(a["link"], json!(["refines=aaaa-1"]));
+        assert_eq!(a["file"], "sw.md");
+        let b = create_args(
+            "sw",
+            "Hold",
+            Default::default(),
+            "  ",
+            "aaaa-1",
+            Place::After,
+        );
+        assert!(b.get("text").is_none());
+        assert_eq!(b["after"], "aaaa-1");
     }
 
     /// <tyr-item id="c7a91e3d-4b25-4f86-9d10-2e8b5f6a7c04" type="unittest">

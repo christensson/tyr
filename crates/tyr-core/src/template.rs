@@ -36,6 +36,55 @@ pub fn has_text_placeholder(text: &str) -> bool {
         .any(|l| l.trim_start().starts_with("TODO: describe the ") && l.trim_end().ends_with('.'))
 }
 
+/// What a type's template writes below the title when no text is given, with these
+/// `fields`, compared as [`body_without_title`] gives an item's: `tyr shall ...`, say. None
+/// when it writes nothing there, or cannot be rendered.
+pub fn placeholder_body(
+    def: &ItemType,
+    markdown: bool,
+    fields: &BTreeMap<String, String>,
+) -> Option<String> {
+    const TITLE: &str = "\u{1}title\u{1}";
+    let out = render(
+        def,
+        markdown,
+        &TemplateContext {
+            id: "",
+            item_type: &def.name,
+            title: TITLE,
+            fields,
+            file: "",
+            text: None,
+            level: None,
+        },
+    )
+    .ok()?;
+    let body = body_without_title(&out, TITLE);
+    (!body.is_empty()).then_some(body)
+}
+
+/// Whether the type's own template reads the item's fields (`{{ fields.… }}`).
+pub fn reads_fields(def: &ItemType) -> bool {
+    def.template
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .is_some_and(|t| t.contains("fields"))
+}
+
+/// An item's text without its title line (the first line holding the title) and blank
+/// lines around it, each line's trailing space and CR left out.
+pub fn body_without_title(text: &str, title: &str) -> String {
+    let mut lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let title = title.trim();
+    if !title.is_empty()
+        && let Some(k) = lines.iter().position(|l| !l.trim().is_empty())
+        && lines[k].contains(title)
+    {
+        lines.remove(k);
+    }
+    lines.join("\n").trim().to_string()
+}
+
 const DEFAULT_MARKDOWN: &str = "{{ \"#\" * (level or 3) }} {{ title }}\n\n{% if text %}{{ text }}{% else %}TODO: describe the {{ type }}.{% endif %}\n";
 const DEFAULT_CODE: &str = "{{ title }}\n{% if text %}\n{{ text }}\n{% endif %}";
 

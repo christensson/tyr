@@ -1039,12 +1039,66 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
         }
     }
 
-    // Text of the template that `create` writes when no title or text is given.
+    // Text of the template that `create` writes when no title or text is given: the
+    // built-in one's `TODO: …`, or a type's own template rendered without text, read once
+    // per type and file kind; with the item's fields, for a template that reads them, only
+    // for an item whose text starts as the template's does.
+    let mut templates: HashMap<(&str, bool), Option<(String, bool)>> = HashMap::new();
+    let placeholder =
+        |it: &Item, def: &crate::model::ItemType, md: bool, body: &str, fields: bool| {
+            let own = crate::template::body_without_title(&it.data, &it.title);
+            let start: String = body.chars().take(20).collect();
+            if !own.starts_with(&start) {
+                return None;
+            }
+            if !fields {
+                return (own == body).then(|| body.to_string());
+            }
+            // As written, as `create` gives them to the template (`50`, not `50.0`).
+            let values = it
+                .raw_fields
+                .iter()
+                .map(|f| (f.name.clone(), f.value.clone()))
+                .collect();
+            crate::template::placeholder_body(def, md, &values).filter(|b| *b == own)
+        };
     for it in items.iter().filter(|it| !it.obsolete) {
         let (what, flag, value) = if it.title.trim() == crate::template::TITLE_PLACEHOLDER {
             ("the title", "--title", "TITLE")
         } else if crate::template::has_text_placeholder(&it.data) {
             ("the text", "--text", "TEXT")
+        } else if let Some(def) = model.item_type(&it.item_type)
+            && let Some(path) = &def.template
+            && let md = model
+                .file_type(&it.file_type)
+                .is_some_and(|f| f.is_markdown())
+            && let Some((body, fields)) =
+                templates.entry((def.name.as_str(), md)).or_insert_with(|| {
+                    crate::template::placeholder_body(def, md, &std::collections::BTreeMap::new())
+                        .map(|b| (b, crate::template::reads_fields(def)))
+                })
+            && let Some(body) = placeholder(it, def, md, body, *fields)
+        {
+            let first = body.lines().next().unwrap_or("");
+            let shown = match first.char_indices().nth(40) {
+                Some((k, _)) => format!("{}…", &first[..k]),
+                None => first.to_string(),
+            };
+            let name = path.strip_prefix(&model.root).unwrap_or(path);
+            out.push(diag(
+                it,
+                it.line,
+                it.col,
+                Severity::Warning,
+                Code::Placeholder,
+                format!(
+                    "the text is still the placeholder of the template {} (`{shown}`): write \
+                     the real one (`tyr set {} --text TEXT`)",
+                    name.display().to_string().replace('\\', "/"),
+                    crate::graph::key_or_short(project, it)
+                ),
+            ));
+            continue;
         } else {
             continue;
         };

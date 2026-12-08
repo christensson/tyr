@@ -4100,6 +4100,8 @@ fn long_tags_wrapped() {
             "status=draft",
             "-f",
             "latency_ms=20",
+            "--text",
+            "The brake software shall hold the brakes.",
         ],
     );
     assert_eq!(r.code, 0, "{}", r.stderr);
@@ -4648,6 +4650,77 @@ fn create_keeps_heading_level() {
     ] {
         assert!(text.contains(want), "{want:?}: {text}");
     }
+}
+
+/// <tyr-item id="c9f1daf4-8421-469a-822c-43e3deab1333" type="integrationtest">
+/// A type's own template left as it wrote it, without text given, is a `placeholder`
+/// warning naming the template, also when the template writes a field's value; a text
+/// written over it, or one that only starts like it, is not.
+/// <tyr-link type="verifies" target="76ab6d7b-da3e-4fbc-8ea0-2ca070d519f5"></tyr-link>
+/// </tyr-item>
+#[test]
+fn own_template_left_is_a_placeholder() {
+    let d = market_project();
+    let p = d.path();
+    std::fs::write(
+        p.join("req.md.j2"),
+        concat!(
+            "### {{ title }}\n\n",
+            "{% if text %}{{ text }}{% else %}The cab shall ...",
+            "{% if fields.asil %} (ASIL {{ fields.asil }}){% endif %}{% endif %}\n"
+        ),
+    )
+    .unwrap();
+    let model = p.join("tyr-model.yaml");
+    let text = std::fs::read_to_string(&model).unwrap();
+    let text = text.replacen(
+        "    files: [markdown]\n",
+        "    files: [markdown]\n    template: req.md.j2\n",
+        1,
+    );
+    std::fs::write(&model, text).unwrap();
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
+    for args in [
+        vec!["--title", "Quiet", "-f", "key=R-3"],
+        vec!["--title", "Safe", "-f", "key=R-4", "-f", "asil=D"],
+        vec![
+            "--title",
+            "Calm",
+            "-f",
+            "key=R-5",
+            "--text",
+            "The cab shall ... (ASIL D) and more.",
+        ],
+    ] {
+        let mut all = vec!["create", "req", "reqs.md"];
+        all.extend(args);
+        let r = tyr(p, &all);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    let r = tyr(p, &["check"]);
+    assert!(
+        r.stdout.contains(concat!(
+            "warning[placeholder]: R-3: the text is still the placeholder of the template ",
+            "req.md.j2 (`The cab shall ...`): write the real one (`tyr set R-3 --text TEXT`)"
+        )),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout.contains("warning[placeholder]: R-4:"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("R-5"), "{}", r.stdout);
+    assert_eq!(
+        tyr(p, &["set", "R-3", "--text", "The cab shall be quiet."]).code,
+        0
+    );
+    assert_eq!(
+        tyr(p, &["set", "R-4", "--text", "The cab shall be safe."]).code,
+        0
+    );
+    assert_eq!(tyr(p, &["check", "--strict"]).code, 0);
 }
 
 /// <tyr-item id="4729abb0-f61e-4647-b44a-e3d7a6fb1042" type="integrationtest">
@@ -10340,6 +10413,8 @@ fn fields_of_several_lines_are_written() {
             "key=SW-BRK-9",
             "-f",
             "rationale=First line.\n\nSecond paragraph.",
+            "--text",
+            "The brake software shall flash the hazard lights.",
         ],
     );
     assert_eq!(r.code, 0, "{}", r.stderr);

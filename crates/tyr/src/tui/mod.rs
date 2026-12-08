@@ -4314,11 +4314,14 @@ mod tests {
                 .iter()
                 .any(|e| focused_key_of(&app, e.item) == "SYS-BRK-2")
         );
+        // The new item lacks a test, and its text is still the template's.
         let diags = tyr_core::check::check(&app.ws.snapshot().world());
         assert!(
-            diags
-                .iter()
-                .all(|d| d.code == tyr_core::diagnostic::Code::MissingIncomingLink),
+            diags.iter().all(|d| [
+                tyr_core::diagnostic::Code::MissingIncomingLink,
+                tyr_core::diagnostic::Code::Placeholder
+            ]
+            .contains(&d.code)),
             "{diags:?}"
         );
     }

@@ -64,4 +64,4 @@ This file is generated from `crates/tyr-core/src/diagnostic.rs`; to update it, r
 | `missing-paragraph` | With --strict: no paragraph or list item of the item's text starts with an entry of its type's `required_paragraphs` (such as `Acceptance:`). |
 | `several-requirements` | With --strict, for an item type with `one_requirement: true`: more than one sentence of the item's text holds one of its `required_words`, outside the paragraphs `required_paragraphs` asks for; split the item. |
 | `missing-title` | With --strict: the item has no title (its text is empty, or the model's title source finds nothing). |
-| `placeholder` | The item's title or text is still the placeholder of the template `create` writes (`TODO: title`, `TODO: describe the …`). A warning; an error with --strict. |
+| `placeholder` | The item's title or text is still the placeholder of the template `create` writes (`TODO: title`, `TODO: describe the …`, or what the type's own template writes when no text is given). A warning; an error with --strict. |
