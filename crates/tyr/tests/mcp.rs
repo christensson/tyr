@@ -563,7 +563,8 @@ fn guidance_for_an_assistant() {
 /// Over MCP the model is read as written (`raw`) and changed with `tyr_edit_model`: a valid
 /// change is written with its comments kept, an invalid one writes nothing and reports
 /// every problem, `check` only validates, a broken model can be repaired, and `edits`
-/// makes several changes in one call.
+/// makes several changes in one call. Turning `review: true` on for a link type with
+/// links, the hint says how many are not reviewed yet and the `tyr_review` that records them.
 /// <tyr-link type="verifies" target="eea5b798-13dc-4ce0-9996-c1792659452c"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -645,6 +646,28 @@ fn change_the_model_over_mcp() {
     );
     assert_eq!(r["isError"], false, "{r}");
     assert_eq!(r["structuredContent"]["link_rules"], 1, "{r}");
+
+    // Turning review on for a link type with links: the hint says how to record them.
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "req", "file": "reqs.md", "title": "Quiet", "text": "Quiet."}),
+    );
+    let id = r["structuredContent"]["id"].as_str().unwrap().to_string();
+    let r = c.call(
+        "tyr_create",
+        json!({"type": "test", "file": "reqs.md", "title": "Listen", "text": "Listen.",
+            "link": [format!("verifies={id}")]}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call(
+        "tyr_edit_model",
+        json!({"replace": "to: req}", "with": "to: req, review: true}"}),
+    );
+    let hint = r["structuredContent"]["hint"].as_str().unwrap_or_default();
+    assert!(
+        hint.starts_with("1 link of 'verifies' is not reviewed yet: `tyr_review (.)` records"),
+        "{r}"
+    );
 }
 
 /// <tyr-item id="e9b4c7a2-3d1f-4b8e-a6c5-7f2d0e1b9a64" type="integrationtest">

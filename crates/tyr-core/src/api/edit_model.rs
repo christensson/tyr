@@ -162,12 +162,62 @@ pub fn run(dir: &Path, locations: &Locations, args: &EditModelArgs) -> Result<Ed
         changed,
         written,
         hint: written.then(|| {
-            "items may not fit the new model: `tyr check --summary` shows what to change".into()
+            let check =
+                "items may not fit the new model: `tyr check --summary` shows what to change";
+            match unreviewed(&old, &model, dir, locations) {
+                Some((n, types)) => {
+                    let (links, are, targets) = if n == 1 {
+                        ("link", "is", "its target as it is")
+                    } else {
+                        ("links", "are", "their targets as they are")
+                    };
+                    format!(
+                        "{n} {links} of {types} {are} not reviewed yet: `tyr review .` records \
+                         {targets} now; {check}"
+                    )
+                }
+                None => check.into(),
+            }
         }),
         item_types: model.items.len(),
         link_rules: model.links.len(),
         externals: externals(&model, locations)?,
     })
+}
+
+/// When the change turns `review: true` on for link types that have links: how many of
+/// those links record no reviewed target yet, and the types, named as `'refines'`.
+fn unreviewed(
+    old: &str,
+    model: &Model,
+    dir: &Path,
+    locations: &Locations,
+) -> Option<(usize, String)> {
+    let before: Vec<String> = Model::from_str(old, &model.root, &model.model_path)
+        .map(|m| m.reviewed_types().iter().map(|t| t.to_string()).collect())
+        .unwrap_or_default();
+    let new: Vec<&str> = model
+        .reviewed_types()
+        .into_iter()
+        .filter(|t| !before.iter().any(|b| b == t))
+        .collect();
+    if new.is_empty() {
+        return None;
+    }
+    let ws = super::Workspace::open_with(dir, super::Access::ReadOnly, locations.clone()).ok()?;
+    let n = ws
+        .project()
+        .items
+        .iter()
+        .flat_map(|it| &it.links)
+        .filter(|l| l.reviewed.is_none() && new.contains(&l.link_type.as_str()))
+        .count();
+    let types = new
+        .iter()
+        .map(|t| format!("'{t}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    (n > 0).then_some((n, types))
 }
 
 /// What the model's externals lack, each as a sentence with what to do.

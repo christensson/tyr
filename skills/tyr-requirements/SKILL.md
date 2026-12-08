@@ -25,7 +25,9 @@ One MCP server serves a project and the projects it links into: tools take `proj
    `tyr_ref` for references in text, `tyr_edit_doc` for headings and prose between items.
    `tyr_create`, `tyr_set`, `tyr_link` and `tyr_unlink` answer with `findings`: what the
    write changed in the check (a missing required link, a placeholder, links that turned
-   suspect, text out of date). Fix them as you go.
+   suspect, text out of date). Fix them as you go. The other writes (`tyr_obsolete`,
+   `tyr_delete`, `tyr_move`, `tyr_ref`, `tyr_edit_doc`, `tyr_review`) answer no findings
+   yet: run `tyr_check {summary: true}` after them.
 4. `tyr_check` (with `strict` for wording rules) once at the end, and fix what it reports.
 
 ## The model
@@ -130,7 +132,10 @@ item text in order (and each item's id and layout values, `placed`), with `tyr_d
 
 Link types with `review: true` record their target's fingerprint. When the target's text
 or fields change, `tyr_check` reports the link as suspect. Read both items, adjust the
-source if needed, then confirm with `tyr_review {items: [source], to: target}`. When
+source if needed, then confirm with `tyr_review {items: [source], to: target}`. Turning
+`review: true` on for a link type that has links makes each of them `unreviewed`: record
+their targets as they are now once with `tyr_review {items: ["."]}` (`tyr_edit_model`'s
+hint says how many). When
 importing from another tool, create a link it marks as needing a review with
 `tyr_link {from, to, unreviewed: true}`: it then waits for a review as unreviewed.
 `tyr_impact` shows what a change reaches. A library cannot see who uses it: run impact and
@@ -158,10 +163,14 @@ under them. Write a new one in one call:
 writes the title, the introduction, each `heading` before its item, and the items in order.
 An item's `text` may start with its title as a heading one level below its section's
 (`heading: "### Brakes"`, `text: "#### Hold\n\nThe tractor shall …"`); the level is kept.
-`{after|before: KEY}` places next to an item. To refer to another item in text, write its
+`{after|before: KEY}` places next to an item. In a source file `before` is refused and
+`after: KEY` writes into KEY's comment, above KEY's function, so that both would describe
+one function: create a test without `after` (it goes at the end of the file) and write its
+function below it. To refer to another item in text, write its
 key and run `tyr_ref {from, to: [KEY]}`: the mention becomes a `<tyr-ref>` with its id and
 a link (`show: "key-title"` adds the title); `list: true` lists the items in a `<tyr-list>`
-instead, which documents show as blocks. A list can also hold
+instead, which documents show as blocks; a list or table for a document (`from` a file)
+goes at its end. A list can also hold
 `<tyr-query q='type == "sw_req" && asil == "D"' sort="key"/>`: its items are those the
 query finds now. A table shows chosen columns of the items its references name and its
 queries find, one row each:
