@@ -5768,6 +5768,32 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="9b21dc1d-03b7-4131-a2d9-063e847fc78f" type="unittest">
+    /// The items read in Search are laid out again when the file changes, the focus
+    /// moves or the width changes, never shown from an older layout.
+    /// <tyr-link type="verifies" target="ae2767f0-b08a-4549-a492-ddad24e75d5e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn search_reads_items_as_they_are_now() {
+        let (d, mut app) = example();
+        press(&mut app, KeyCode::Char('3'));
+        typed(&mut app, "brake light output");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('*'));
+        assert!(screen(&app, 160, 40).contains("actuator command is active"));
+        let sw = d.path().join("requirements/software/brake-sw.md");
+        let t = std::fs::read_to_string(&sw).unwrap();
+        std::fs::write(
+            &sw,
+            t.replace("actuator command is active", "actuator signal is active"),
+        )
+        .unwrap();
+        app.reload().unwrap();
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("actuator signal is active"), "{s}");
+        assert!(screen(&app, 120, 40).contains("actuator signal is active"));
+    }
+
     /// <tyr-item id="988d9cb6-50e9-4a07-afd0-d16594125067" type="unittest">
     /// Items a narrower search let go come back chosen when its words are deleted again,
     /// and Esc in the matches lets every chosen item go (again, it goes back).

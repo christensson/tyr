@@ -65,7 +65,7 @@ pub enum OutlineRow {
 }
 
 /// A document laid out for a width.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Laid {
     pub lines: Vec<Line<'static>>,
     /// Each item shown, with its first and last row.

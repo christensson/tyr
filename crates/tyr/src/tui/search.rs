@@ -2,8 +2,9 @@
 //! in a grid where several are chosen, and the chosen items read below as Document lays
 //! them out. The same as the web UI's Search; the builder is a popup (`b`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{
@@ -14,9 +15,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 
-use tyr_core::api::Workspace;
 use tyr_core::api::document::{lay_item, layout_of_file};
 use tyr_core::api::list::{ListArgs, list};
+use tyr_core::api::{Snapshot, Workspace};
 use tyr_core::graph::{ItemRef, value_text};
 use tyr_core::query::{Query, QueryMode, classify};
 use tyr_core::query_builder::{self as qb, Builder, Catalog, Condition, Takes};
@@ -89,6 +90,21 @@ pub struct SearchView {
     pub let_go: HashMap<String, String>,
     /// The search the chosen items were last kept by.
     pub kept_at: String,
+    /// The items read as last laid out, and what that depended on: laid out again only
+    /// when one of those changed, not on every frame.
+    read_cache: RefCell<Option<ReadCache>>,
+}
+
+struct ReadCache {
+    /// The project as it was (a rescan makes a new snapshot).
+    snap: Arc<Snapshot>,
+    width: usize,
+    read: Vec<ItemRef>,
+    show_all: bool,
+    focus: Option<ItemRef>,
+    rendered: bool,
+    laid: Laid,
+    n: usize,
 }
 
 impl Default for SearchView {
@@ -117,6 +133,7 @@ impl Default for SearchView {
             read_size: Cell::new((80, 20)),
             let_go: HashMap::new(),
             kept_at: String::new(),
+            read_cache: RefCell::new(None),
         }
     }
 }
@@ -847,6 +864,32 @@ pub fn lay_read(app: &App, width: usize) -> (Laid, usize) {
         .into_iter()
         .take(if s.show_all { usize::MAX } else { READ_MAX })
         .collect();
+    if let Some(c) = s.read_cache.borrow().as_ref()
+        && Arc::ptr_eq(&c.snap, app.ws.snapshot())
+        && c.width == width
+        && c.read == read
+        && c.show_all == s.show_all
+        && c.focus == app.focus
+        && c.rendered == app.rendered
+    {
+        return (c.laid.clone(), c.n);
+    }
+    let laid = lay_items(app, &read, width);
+    *s.read_cache.borrow_mut() = Some(ReadCache {
+        snap: app.ws.snapshot().clone(),
+        width,
+        read,
+        show_all: s.show_all,
+        focus: app.focus,
+        rendered: app.rendered,
+        laid: laid.clone(),
+        n,
+    });
+    (laid, n)
+}
+
+/// The items laid out as Document lays them out, each by its own document's layout.
+fn lay_items(app: &App, read: &[ItemRef], width: usize) -> Laid {
     let snap = app.ws.snapshot();
     let w = snap.world();
     let p = app.ws.project();
@@ -892,7 +935,7 @@ pub fn lay_read(app: &App, width: usize) -> (Laid, usize) {
     for one in &ones {
         lay_one(&mut out, &w, &shown, one, margin, body_width);
     }
-    (out, n)
+    out
 }
 
 fn draw_read(f: &mut Frame, app: &App, area: Rect) {
