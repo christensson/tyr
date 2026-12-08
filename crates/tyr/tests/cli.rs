@@ -6393,7 +6393,7 @@ fn review_command() {
          refines → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (suspect)\n\
          SW-BRK-2 53f01fb8 sw_req  Brake light output\n  \
          refines → SYS-BRK-2 90d90628 sys_req  Brake light (unreviewed)\n\
-         1cb97a70 test  Measures the time from a simulated pedal press to the actuator command and checks\n  \
+         1cb97a70 test  Measures the time from a simulated pedal press to the actuator command and checks that it stays below 10 ms.\n  \
          verifies → SYS-BRK-1 7712bd70 sys_req  Brake on pedal press (suspect)\n\
          3 links to review (2 suspect, 1 unreviewed)\n"
     );

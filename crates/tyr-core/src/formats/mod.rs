@@ -169,6 +169,44 @@ pub fn first_line_title(data: &str) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
+/// The longest title [`first_sentence_title`] makes, in characters.
+pub const SENTENCE_MAX: usize = 200;
+
+/// The first line as title, or, when that line ends no sentence and the paragraph goes on,
+/// the paragraph up to the end of its first sentence (`.`, `?` or `!` before a space or
+/// the end), its lines joined by spaces: a comment wraps a sentence over lines. The first
+/// line alone when no sentence ends within [`SENTENCE_MAX`] characters.
+pub fn first_sentence_title(data: &str) -> Option<String> {
+    let mut lines = data.lines().map(str::trim).skip_while(|l| l.is_empty());
+    let first = lines.next()?;
+    let ends = |s: &str| {
+        s.char_indices().find_map(|(i, c)| {
+            let after = &s[i + c.len_utf8()..];
+            (matches!(c, '.' | '?' | '!')
+                && (after.is_empty() || after.starts_with(char::is_whitespace)))
+            .then_some(i + c.len_utf8())
+        })
+    };
+    if ends(first).is_none() {
+        let mut text = first.to_string();
+        for l in lines.take_while(|l| !l.is_empty()) {
+            text.push(' ');
+            text.push_str(l);
+            if let Some(end) = ends(&text) {
+                let title = clean_title(text[..end].trim_start_matches('#'));
+                if title.chars().count() <= SENTENCE_MAX {
+                    return Some(title);
+                }
+                break;
+            }
+            if text.chars().count() > SENTENCE_MAX {
+                break;
+            }
+        }
+    }
+    first_line_title(data)
+}
+
 /// A title as plain text: emphasis markers removed, links and images reduced to their text,
 /// whitespace collapsed. Code spans are kept with their backticks, since titles often name
 /// commands; inside them nothing is removed. `*` and `_` between two letters or digits stay
@@ -372,8 +410,9 @@ mod tests {
 
     /// <tyr-item id="e4d5c232-0f32-41b4-87b5-8a6b1fd48338" type="unittest">
     /// Markdown and comment items take their first heading as title (ATX or setext, not in a
-    /// code fence), else their first line; emphasis and link syntax are removed, code spans
-    /// kept.
+    /// code fence), else Markdown items their first line and comment items their first
+    /// sentence, wrapped over lines, up to 200 characters; emphasis and link syntax are
+    /// removed, code spans kept.
     /// <tyr-link type="verifies" target="0803e489-969c-45b5-8a62-42f15333469e"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -399,8 +438,35 @@ mod tests {
             Some("Heading")
         );
         assert_eq!(
-            rust.title("Line one\nline two").as_deref(),
-            Some("Line one")
+            rust.title("Line one.\nline two").as_deref(),
+            Some("Line one.")
         );
+        // A sentence wrapped over lines is the title, up to its end.
+        assert_eq!(
+            rust.title("Checks that the pedal\nmoves the actuator. More here\nand here.")
+                .as_deref(),
+            Some("Checks that the pedal moves the actuator.")
+        );
+        assert_eq!(
+            rust.title("Is it *on*?\nYes.").as_deref(),
+            Some("Is it on?")
+        );
+        // Not past the paragraph, nor a version number's dot, nor too long.
+        assert_eq!(
+            rust.title("No end here\n\nNext paragraph.").as_deref(),
+            Some("No end here")
+        );
+        assert_eq!(
+            rust.title("Version 1.2 is\nrequired.").as_deref(),
+            Some("Version 1.2 is required.")
+        );
+        let long = format!("Start{}\nend.", " word".repeat(50));
+        assert_eq!(
+            rust.title(&long).as_deref(),
+            Some(long.lines().next().unwrap())
+        );
+        // Markdown items keep their first line.
+        let md = Registry::builtin().get("markdown").unwrap();
+        assert_eq!(md.title("Line one\nline two.").as_deref(), Some("Line one"));
     }
 }

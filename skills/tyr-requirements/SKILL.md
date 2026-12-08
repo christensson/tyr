@@ -278,10 +278,11 @@ The controller shall command the actuator within 10 ms of a pedal press.
   lines without a fence (`/// <tyr-item …>` … `/// </tyr-item>`), paired in `///` and `/**`
   comments: `<tyr-link …></tyr-link>`.
 - Fields are attributes of `<tyr-item>` (`asil="D"`) or `<tyr-field name="…">value</tyr-field>`;
-  `obsolete="true"` retires an item. The first heading (or line) is the title. A field
-  with `multiple: true` holds its values separated by commas: `market="eu, uk"`. A
-  `markdown` field in a Markdown file stands between two tag blocks after the text; write
-  it with `tyr_set` rather than by hand. A derived field is never written.
+  `obsolete="true"` retires an item. The first heading (or line; in a comment the first
+  sentence) is the title. A field with `multiple: true` holds its values separated by
+  commas: `market="eu, uk"`. A `markdown` field in a Markdown file stands between two tag
+  blocks after the text; write it with `tyr_set` rather than by hand. A derived field is
+  never written.
 - Where to edit: `tyr show KEY` (`tyr_show`) gives the item's place. An MCP server started
   with `--files` gives it as `file:line-end`, the lines from the opening to the closing
   tag; in Markdown the ```` ```xml tyr ```` fences lie just outside them. Read those lines,

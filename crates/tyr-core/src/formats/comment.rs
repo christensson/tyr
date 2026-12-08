@@ -167,9 +167,10 @@ impl Format for CommentFormat {
         Some(&self.spec)
     }
 
-    /// Comment text is read as Markdown, so its first heading is the title.
+    /// Comment text is read as Markdown, so its first heading is the title; else its first
+    /// sentence, which a comment often wraps over lines.
     fn title(&self, data: &str) -> Option<String> {
-        super::markdown_title(data)
+        super::markdown::markdown_heading(data).or_else(|| super::first_sentence_title(data))
     }
 
     fn layout(&self) -> Layout {

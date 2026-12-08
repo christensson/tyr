@@ -587,7 +587,8 @@ when there is no title) and opens the address in your browser with `u` or a clic
 **Titles.** `title:` on an item type or a file type takes titles from a regex over the
 item's text (multi-line mode; group `title`, else the first group) or, on item types, from
 a field: `title: {regex: '@brief\s+(.+)'}`, `title: {field: name}`. The item type's
-setting wins; when it finds nothing, the first heading or line is used.
+setting wins; when it finds nothing, the first heading is used, else the first line (in a
+comment, the first sentence, which may wrap over lines).
 
 **Layouts.** The document view (the Document perspective of the terminal and web UIs, and
 `tyr show --use-layout`) shows a file as a document, each item with its own heading and with

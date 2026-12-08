@@ -41,6 +41,11 @@ impl Format for MarkdownFormat {
 /// The title of Markdown text: its first heading, ATX (`### Title`) or setext (a line
 /// underlined with `===` or `---`), outside code fences; else its first non-empty line.
 pub fn markdown_title(data: &str) -> Option<String> {
+    markdown_heading(data).or_else(|| first_line_title(data))
+}
+
+/// The first heading of `data` (ATX or setext, not in a code fence), as plain text.
+pub fn markdown_heading(data: &str) -> Option<String> {
     let mut fence: Option<(char, usize)> = None;
     let mut prev: Option<&str> = None;
     for line in data.lines() {
@@ -94,7 +99,7 @@ pub fn markdown_title(data: &str) -> Option<String> {
         }
         prev = (!body.is_empty()).then_some(t);
     }
-    first_line_title(data)
+    None
 }
 
 /// Where tyr tags may stand in Markdown text, besides plain text.
