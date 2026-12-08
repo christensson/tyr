@@ -506,6 +506,9 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .diff-text { font: 12.5px/1.6 var(--mono); }
 .hunk + .hunk { border-top: 1px dashed var(--border); }
 .dl { white-space: pre-wrap; padding: 0 10px 0 0; display: flex; }
+/* The line's text, its marks inline: one flex item beside the sign, so that a mark
+   wraps with the words and is never a column of its own. */
+.dl > .dt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .dl .sign { width: 22px; flex: none; text-align: center; color: var(--muted); user-select: none; }
 .dl.insert { background: var(--ins); }
 .dl.delete { background: var(--del); }
