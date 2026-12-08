@@ -206,6 +206,29 @@ pub fn restored(
     v
 }
 
+/// The items a search for the words `asked` finds, by the server's `answer` (None when
+/// the request failed), while the box searches the words `now` (None when it holds a
+/// query): the chosen items not among them may be let go. None, so that nothing is let
+/// go and the matches stay, when the request failed or the box no longer searches
+/// `asked`.
+pub fn kept_by_words(
+    asked: &str,
+    now: Option<&str>,
+    answer: Option<&[String]>,
+) -> Option<HashSet<String>> {
+    if now != Some(asked) {
+        return None;
+    }
+    answer.map(|ids| ids.iter().cloned().collect())
+}
+
+/// What the box searches as words now; None when it holds a query or nothing.
+fn words_now() -> Option<String> {
+    let st = state();
+    let text = st.text.get_untracked();
+    (mode_of(&text, st.forced.get_untracked()) == QueryMode::Text).then_some(text)
+}
+
 /// Choose again the items let go that this search returns to.
 fn restore(matching: &HashSet<String>, query: bool) {
     let st = state();
@@ -369,7 +392,6 @@ pub fn run() {
             api::perf::since("search words matched", t0);
             let set: HashSet<String> = ids.iter().cloned().collect();
             restore(&set, false);
-            let text_now = text.clone();
             st.results.set(Results {
                 mode: Some(QueryMode::Text),
                 query: text.clone(),
@@ -381,36 +403,39 @@ pub fn run() {
             api::perf::painted("search words drawn", t0);
             // The items whose text holds the words too, after those, asked of the server
             // once typing rests (the index holds no text). The chosen items no longer found
-            // are let go only after its answer, by all the words find.
+            // are let go only after its answer, by all the words find; not when the
+            // request fails or the box has changed meanwhile.
             let project = s.project();
             later(TEXT_MS, st.texting, move || {
                 spawn_local(async move {
                     let st = state();
                     let a = json!({"search": text, "select": ["id"]});
-                    let answer = api::read(&project, "list", a).await;
+                    let answer = api::read(&project, "list", a)
+                        .await
+                        .ok()
+                        .map(|v| ids_of(&v));
                     if st.seq.get_value() != seq {
                         return;
                     }
-                    if let Ok(v) = answer {
-                        let ids = ids_of(&v);
-                        let all: HashSet<String> = ids.iter().cloned().collect();
-                        restore(&all, false);
-                        st.results.update(|r| {
-                            r.total = ids.len();
-                            r.ids = ids;
-                        });
-                    }
+                    let Some(all) = kept_by_words(&text, words_now().as_deref(), answer.as_deref())
+                    else {
+                        return;
+                    };
+                    restore(&all, false);
+                    let ids = answer.unwrap_or_default();
+                    st.results.update(|r| {
+                        r.total = ids.len();
+                        r.ids = ids.clone();
+                    });
                     // Kept chosen while typing: dropped only when the words rest.
                     later(PRUNE_MS - TEXT_MS, st.pruning, move || {
-                        // Not when the box has changed meanwhile.
                         let st = state();
-                        if st.seq.get_value() == seq
-                            && st.text.with_untracked(|t| *t == text_now)
-                            && mode_of(&text_now, st.forced.get_untracked()) == QueryMode::Text
+                        if st.seq.get_value() != seq {
+                            return;
+                        }
+                        if let Some(found) =
+                            kept_by_words(&text, words_now().as_deref(), Some(&ids))
                         {
-                            let found: HashSet<String> = st
-                                .results
-                                .with_untracked(|r| r.ids.iter().cloned().collect());
                             prune(&found);
                         }
                     });
@@ -1614,6 +1639,22 @@ mod tests {
         let matching: HashSet<String> = ["a", "c"].into_iter().map(String::from).collect();
         assert_eq!(restored(&let_go, "brake", false, &matching), ["a"]);
         assert!(restored(&let_go, "sensor", false, &matching).is_empty());
+    }
+
+    /// <tyr-item id="3404de15-1ec7-4a07-90d2-b9046561fc8b" type="unittest">
+    /// The chosen items words do not find are let go only by the server's answer for the
+    /// words the box still searches: by all it finds, through the text too; never when the
+    /// request failed, the words changed meanwhile or the box was switched to a query.
+    /// <tyr-link type="verifies" target="5c15c6d9-0cd8-4ef5-8d5b-8417a7a8b1fd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn words_let_go_only_after_the_answer() {
+        let found = vec!["a".to_string(), "t".to_string()];
+        let kept = kept_by_words("brake", Some("brake"), Some(&found)).unwrap();
+        assert!(kept.contains("a") && kept.contains("t") && kept.len() == 2);
+        assert_eq!(kept_by_words("brake", Some("brake"), None), None);
+        assert_eq!(kept_by_words("brake", Some("brake l"), Some(&found)), None);
+        assert_eq!(kept_by_words("brake", None, Some(&found)), None);
     }
 
     /// <tyr-item id="3c1e7a9b-58d2-4f60-9b14-6e2a0c8d5f31" type="unittest">
