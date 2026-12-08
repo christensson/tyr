@@ -62,6 +62,7 @@ the command line alone, without the terminal UI and the MCP server.
 
 ```sh
 tyr init                     # writes a commented tyr-model.yaml; edit it
+                             # (tyr init --index reqs: the project in reqs/, opened from here)
 tyr create sys_req requirements/system.md --title "Brake on pedal press" -f key=REQ-SYS-1
 tyr create sw_req requirements/software.md --title "Pedal latency" -f key=REQ-SW-1 -l REQ-SYS-1
 tyr check                    # reports that REQ-SW-1 has no test verifying it yet
@@ -379,6 +380,24 @@ tyr walks up from the current directory to the first `tyr-model.yaml` (or
 except hidden files, paths in `.gitignore` and `.tyrignore` files, and subdirectories that
 contain their own model (a separate project).
 
+When the project lies in a sub-directory of the repository, a `tyr-index.yaml` at the
+repository's top names it, so that tyr, `tyr tui`, `tyr webui` and `tyr mcp` started there,
+or anywhere below with no nearer model, open it as `tyr -C software/reqs` would
+(`tyr init --index software/reqs` writes it, and a starter model there if it has none):
+
+```yaml
+projects:
+  - software/reqs
+```
+
+The path is relative, below the index (no `..`, no absolute path, no symbolic link out),
+and holds a model; one project for now. Walking up, a directory's model file wins over its
+index, and a directory holds one or the other, not both. Path arguments are looked up under
+the project root, then where tyr was started; output paths stay relative to the project
+root, and `tyr info` names the index ("via tyr-index.yaml (DIR)"). Restart tyr after
+editing the index. Where tyr finds no model, its error names projects it finds up to three
+directories below, with the `tyr -C` and `tyr init --index` commands for them.
+
 `tyr model --schema` prints the JSON Schema of this file, with a description of every key:
 the reference an editor or an assistant can read in one go. `tyr model --replace OLD --with NEW`
 changes the file as text, keeping its comments, and writes it only when the result is a
@@ -690,7 +709,7 @@ entry starts with the command's summary from the help.
 
 | Command | Does |
 |---|---|
-| `tyr init [--id ID] [--force]` | Create a starter tyr-model.yaml here. Commented, with `vcs: git` when the directory is in a git repository; the project id is `--id` or made from the directory's name. `--force` overwrites an existing model file. |
+| `tyr init [--id ID] [--force] [--index PATH]` | Create a starter tyr-model.yaml here. Commented, with `vcs: git` when the directory is in a git repository; the project id is `--id` or made from the directory's name. `--force` overwrites an existing model file. `--index PATH` writes a [tyr-index.yaml](#the-model-tyr-modelyaml) here instead, which opens the project in PATH, a directory below, with a starter model there when it has none (`--force` then overwrites the index); init beside an index is refused. |
 | `tyr config [--init]` | Show your tyr-config.yml and the settings in use: where it is, the editor tyr uses, and whether the TUI starts with the mouse on. `--init` writes a commented one. |
 | `tyr completions SHELL` | Print a shell script for tab completion. See [Tab completion](#tab-completion). |
 
@@ -767,7 +786,8 @@ command covers the whole project. Before version 0.2, `tyr list` took its query 
 positional argument; it is now `-q QUERY`.
 
 Global options: `-C DIR` (run as if started in DIR; a relative path argument not found
-there is looked up where tyr was started), `--format text|json` (every read
+there is looked up where tyr was started, and a new file goes where its folder exists in
+the project), `--format text|json` (every read
 command and every change can print JSON), `--color auto|always|never` (`NO_COLOR` is
 honoured), `--project-path ID=PATH` (where an external project is, for this run),
 `--no-externals` (do not load external projects) and `--project ID` (run in that external

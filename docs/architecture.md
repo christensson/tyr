@@ -72,7 +72,7 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr-core/src/api/{check,info,coverage,list,history,diff,review,document,create,set,link,reference,obsolete,delete,moving,edit_model,init,projects}.rs` | The operations as typed functions: argument struct in, serializable result out. `history.rs` holds `log` and `impact`, `document.rs` `doc` and `edit_doc`, `reference.rs` `ref`, `moving.rs` `move`. `scope.rs` limits them to paths. |
 | `crates/tyr-core/src/api/{wire,delta,point}.rs` | What the web server and its clients share: the HTTP and event types (`wire`), the difference between two snapshots (`delta`), and the requests to point the user at places with the kinds of places, one list for every front end ([ADR 0023](adr/0023-point-requests.md)). |
 | `crates/tyr-core/src/error.rs` | `Error { kind, message }`, `ErrorKind`, the `bail!`/`err!` macros and `Context`. |
-| `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model. |
+| `crates/tyr-core/src/model/` | Loading and validating `tyr-model.yaml` (`raw`, `validate`), describing it (`describe`), the starter model; finding it (`index`: walking up to a model file or to a `tyr-index.yaml` naming a project below, [ADR 0029](adr/0029-project-index.md)). |
 | `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
 | `crates/tyr-core/src/scan.rs` | Walks the project, applies the format, parses tags, builds `Item`s. |
 | `crates/tyr-core/src/parse.rs` | The tag parser over a format's scan view. |
@@ -108,6 +108,10 @@ flowchart LR
   F --> G["check / coverage /\nquery / trace"]
 ```
 
+0. `model::index::locate` walks up from the start directory to the first model file, or to
+   a `tyr-index.yaml` naming a project below ([ADR 0029](adr/0029-project-index.md)); the
+   model's directory is the root everything after follows (paths, git, the write lock,
+   the UIs' key).
 1. `Project::scan` walks the root in parallel, honouring `.gitignore` and `.tyrignore`, and
    only opens files whose extension belongs to a file type in use.
 2. A cheap substring test skips files without tags.
