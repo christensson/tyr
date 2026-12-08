@@ -140,6 +140,29 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   document's layout, in the order of the matches; the focused one is marked as in
   Document and scrolled to. The tree is closed at first, its choice kept apart
   (`tyr-open-nav-search`).
+- The builder (`builder.rs`, ADR 0028): a head (Build a query, ×), notes (written by
+  hand: starts over; or "Applying rewrites it as: …" for a query it reads but would write
+  otherwise), the root group, the query in plain words ("Finds items where …", parentheses
+  where CEL's precedence puts them), and the foot (the CEL, Cancel, Apply). A group is its
+  quantifier select (All of, Any of, None of, Not all of; Match or Don't match shown only
+  for a group mixing and with or) and "the following", its rows, and a foot with
+  + Condition and + Group (disabled at the fourth level, "Four levels at most"). A nested
+  group is indented with a 2 px `--border` guide line on the left over `--panel-2`. A row
+  is a grid: the precedence bracket (4 px), a grip (Lucide `grip-vertical`, drag only),
+  the joiner ("where" on the first row, else an and/or select), the body, and ⋯ (Lucide
+  `ellipsis`) opening a menu of the moves it can make (up, down, into the group above or
+  below, out of the group, wrap in a new group, remove); ↑ ↓ move in the menu, Esc closes
+  it and gives the keys back to ⋯, not closing the panel. A condition is a `not` chip
+  (mono, `aria-pressed`; on: accent soft, the condition's controls dashed), the field
+  (`<optgroup>`s This item, Counts, Its document, Other items (links)), the link type
+  where a count needs one, the comparison (left out where a field has one), the value,
+  and "along …" for reaching. Rows of one and-run in a group mixing and with or share a
+  2 px accent bracket on the left. Dragging shows a 2 px accent line where the row
+  lands, before or after the row under the pointer or at a group's foot; a drop that
+  cannot be made (into itself, past four levels) shows none. The tree is drawn again only
+  when its shape changes, and the control that had the keys (`data-k`) gets them back,
+  after a move the moved row's ⋯. Under 760 px the joiner column narrows, the indent
+  halves and the controls wrap.
 - Under 760 px everything stacks and nothing resizes; a closed pane is then a one-line bar.
 
 ## Components

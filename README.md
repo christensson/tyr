@@ -1299,8 +1299,15 @@ same project opens the running server.
 
 **Search** (`3`) finds items by words from their titles or keys, matched as you type, or
 by a query as in `tyr list -q`, run with Enter; a chip says which it took and switches it.
-**Build** puts a query together from conditions on fields and links, and `?` beside it
-explains the query language with examples from your model. The matches are listed with
+**Build** puts a query together from conditions, and `?` beside it
+explains the query language with examples from your model. The builder's fields come in
+sections (this item, counts, its document, other items by links); each row is joined to
+the one before by and or or (and binds tighter, as in CEL, shown by a bracket), takes a
+`not`, and moves by its ⋯ menu or by dragging its handle, into and out of groups whose
+quantifier is All of, Any of, None of or Not all of, four levels deep at most. It shows
+the query in plain words and as CEL, and opens on a query typed by hand when it is made
+of its conditions, `&&`, `||`, `!( )` and parentheses, saying when applying would write
+it otherwise. The matches are listed with
 the columns you add; choose several (a click one alone, Ctrl or Space adds, Shift a range,
 Ctrl+A all) and read them below as their documents show them. A click on one shows it in
 the item pane, and the other perspectives open on it. A new search keeps chosen the items

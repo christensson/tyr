@@ -731,6 +731,26 @@ impl Builder {
         Some([group, &[index]].concat())
     }
 
+    /// Joins the row at `path` to the rows before it by `j`; for the first row, which has
+    /// none before it, nothing changes.
+    pub fn set_joiner(&mut self, path: &[usize], j: Joiner) {
+        if path.last().is_some_and(|&i| i > 0)
+            && let Some(r) = self.row_mut(path)
+        {
+            r.joiner = j;
+            self.root.tidy();
+        }
+    }
+
+    /// Negates the row at `path` (a condition or a group), or takes the negation away.
+    pub fn toggle_not(&mut self, path: &[usize]) {
+        match self.node_mut(path) {
+            Some(Node::Cond { not, .. }) => *not = !*not,
+            Some(Node::Group(g)) => g.not = !g.not,
+            None => {}
+        }
+    }
+
     /// Takes away the row at `path`.
     pub fn remove(&mut self, path: &[usize]) -> Option<Row> {
         let (last, up) = path.split_last()?;
@@ -1154,12 +1174,17 @@ pub fn condition_words(catalog: &Catalog, c: &Condition) -> Option<String> {
     }
     let field = catalog.field(&c.field)?;
     let values = c.values.join(", ");
-    let mut s = match c.op.takes() {
-        Takes::Nothing => format!("{} {}", field.name, c.op.label()),
-        _ if field.shape == Shape::Links => format!("{} {values}", c.op.label()),
-        _ => format!("{} {} {values}", field.name, c.op.label()),
+    // The number of links of a type names it after the label.
+    let name = match (&c.link, c.takes_link()) {
+        (Some(l), Some(true)) => format!("{} {l}", field.label),
+        _ => field.label.clone(),
     };
-    if let Some(l) = &c.link {
+    let mut s = match c.op.takes() {
+        Takes::Nothing => format!("{name} {}", c.op.label()),
+        _ if field.shape == Shape::Links => format!("{} {values}", c.op.label()),
+        _ => format!("{name} {} {values}", c.op.label()),
+    };
+    if let (Some(l), Some(false)) = (&c.link, c.takes_link()) {
         s.push_str(&format!(" along {l}"));
     }
     Some(s)
@@ -2132,6 +2157,16 @@ mod tests {
         ] {
             assert_eq!(from_cel(&cat, hand), None, "{hand}");
         }
+        // Counts and links read as sentences.
+        let n = from_cel(
+            &cat,
+            r#"size(links.filter(l, l.type == "refines")) > 1 && reaches("S-1", "refines")"#,
+        )
+        .unwrap();
+        assert_eq!(
+            describe(&cat, &n),
+            "number of links of type refines is greater than 1 and reaches item S-1 along refines"
+        );
         // Deep nesting reads; past the reader's limit it is refused, not overflowed.
         let deep = format!("{}obsolete{}", "(".repeat(10), ")".repeat(10));
         assert!(from_cel(&cat, &deep).is_some());

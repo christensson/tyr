@@ -12,7 +12,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::{Value, json};
 use tyr_core::query::{QueryMode, classify, returns_to, search_words, words_match};
-use tyr_core::query_builder::{self as qb, Builder, Catalog, Condition, Op, Shape, Takes};
+use tyr_core::query_builder::{self as qb, Catalog};
 use wasm_bindgen::JsCast;
 
 use crate::api;
@@ -1480,211 +1480,20 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
     .into_any()
 }
 
-/// The builder: conditions chosen from lists, written as the query in the box.
+/// The builder (`crate::builder`), opened on the box's text; Apply writes its query into
+/// the box and runs it.
 fn builder() -> AnyView {
-    let s = store();
     let st = state();
-    let catalog = StoredValue::new(s.model.with_untracked(Catalog::from_model_json));
-    let text = st.text.get_untracked();
-    // Words typed in the box: each a condition on the title; a query the builder wrote:
-    // its conditions; any other query was written by hand.
-    let start = qb::from_words(&text)
-        .or_else(|| catalog.with_value(|c| qb::from_cel(c, &text)))
-        .filter(flat);
-    let by_hand = start.is_none();
-    let mut b = start.unwrap_or_default();
-    if b.root.rows.is_empty() {
-        b.root
-            .push(qb::Node::cond(new_condition(&catalog.get_value(), "type")));
-    }
-    let b = RwSignal::new(b);
-    let cel = Memo::new(move |_| catalog.with_value(|c| b.with(|b| qb::to_cel(c, b))));
-    let apply = move || {
-        st.text.set(cel.get_untracked());
-        st.forced.set(None);
-        st.builder.set(false);
-        run();
-    };
-    let keys: Vec<String> = s.index.with_untracked(|i| {
-        i.rows
-            .iter()
-            .filter_map(|r| r.key.clone())
-            .take(2000)
-            .collect()
-    });
-    view! {
-        <div class="search-panel builder" role="dialog" aria-label="Build a query"
-            on:keydown=move |ev: web_sys::KeyboardEvent| {
-                if ev.key() == "Escape" { ev.stop_propagation(); st.builder.set(false); }
-            }>
-            <div class="panel-head">
-                <h3>"Build a query"</h3>
-                <div class="seg" role="group" aria-label="Match">
-                    <button class:active=move || b.with(all) aria-pressed=move || b.with(all).to_string()
-                        on:click=move |_| b.update(|b| b.root.set_quantifier(qb::Quantifier::All))>"All conditions"</button>
-                    <button class:active=move || !b.with(all) aria-pressed=move || (!b.with(all)).to_string()
-                        on:click=move |_| b.update(|b| b.root.set_quantifier(qb::Quantifier::Any))>"Any condition"</button>
-                </div>
-                <button class="icon sm ghost" aria-label="Close" title="Close (Esc)" on:click=move |_| st.builder.set(false)>{icon(Icon::X)}</button>
-            </div>
-            {by_hand.then(|| view! { <p class="muted">"The query in the box was written by hand: the builder starts over, and replaces it only when applied."</p> })}
-            <datalist id="builder-keys">{keys.into_iter().map(|k| view! { <option value=k></option> }).collect_view()}</datalist>
-            <div class="conditions">
-                {move || (0..b.with(|b| b.root.rows.len())).map(|k| condition_row(catalog, b, k)).collect_view()}
-            </div>
-            <div class="panel-foot">
-                <button class="sm" on:click=move |_| b.update(|b| { let c = catalog.with_value(|c| new_condition(c, "title")); b.root.push(qb::Node::cond(c)); })>
-                    {icon(Icon::Plus)}"Condition"</button>
-                <code class="cel-preview" title="The query the conditions make">{move || { let c = cel.get(); if c.is_empty() { "(no whole condition yet)".to_string() } else { c } }}</code>
-                <button class="sm" on:click=move |_| st.builder.set(false)>"Cancel"</button>
-                <button class="primary sm" disabled=move || cel.with(String::is_empty) on:click=move |_| apply()>{icon(Icon::Run)}"Apply"</button>
-            </div>
-        </div>
-    }
-    .into_any()
-}
-
-/// Whether the builder is one group of conditions, as this panel shows it.
-fn flat(b: &Builder) -> bool {
-    !b.root.not
-        && b.root.joiner().is_some()
-        && (b.root.rows.iter()).all(|r| matches!(r.node, qb::Node::Cond { not: false, .. }))
-}
-
-fn all(b: &Builder) -> bool {
-    b.root.joiner() != Some(qb::Joiner::Or)
-}
-
-fn new_condition(c: &Catalog, field: &str) -> Condition {
-    let f = c.field(field).or_else(|| c.fields.first());
-    let op = f.map(|f| qb::ops_for(f)[0]).unwrap_or(Op::Is);
-    Condition {
-        field: f.map(|f| f.name.clone()).unwrap_or_default(),
-        op,
-        values: Vec::new(),
-        link: None,
-    }
-}
-
-/// One condition of the builder: field, comparison, value.
-fn condition_row(catalog: StoredValue<Catalog>, b: RwSignal<Builder>, k: usize) -> AnyView {
-    let Some(c) = b.with_untracked(|b| match b.node(&[k]) {
-        Some(qb::Node::Cond { cond, .. }) => Some(cond.clone()),
-        _ => None,
-    }) else {
-        return ().into_any();
-    };
-    let cat = catalog.get_value();
-    let Some(field) = cat.field(&c.field).cloned() else {
-        return ().into_any();
-    };
-    let ops = qb::ops_for(&field);
-    let values: Vec<String> = qb::values_for(&cat, &field, c.op).to_vec();
-    let set = move |f: Box<dyn FnOnce(&mut Condition)>| {
-        b.update(|b| {
-            if let Some(c) = b.condition_mut(&[k]) {
-                f(c);
-            }
-        })
-    };
-    let field_select = view! {
-        <select aria-label="Field" on:change=move |ev| {
-            let name = event_target_value(&ev);
-            let c = catalog.with_value(|cat| new_condition(cat, &name));
-            set(Box::new(move |x| *x = c));
-        }>
-            {cat.fields.iter().map(|f| { let sel = f.name == c.field; view! { <option value=f.name.clone() selected=sel>{f.label.clone()}</option> } }).collect_view()}
-        </select>
-    };
-    let op_select = view! {
-        <select aria-label="Comparison" on:change=move |ev| {
-            let label = event_target_value(&ev);
-            if let Some(op) = ops_all().into_iter().find(|o| o.label() == label) {
-                set(Box::new(move |x| { x.op = op; x.values.clear(); x.link = None; }));
-            }
-        }>
-            {ops.iter().map(|o| { let sel = *o == c.op; view! { <option value=o.label() selected=sel>{o.label()}</option> } }).collect_view()}
-        </select>
-    };
-    let value = match c.op.takes() {
-        Takes::Nothing => ().into_any(),
-        Takes::Several => view! {
-            <span class="choices">
-                {values.iter().map(|v| {
-                    let (v2, on) = (v.clone(), c.values.contains(v));
-                    view! { <label class="check"><input type="checkbox" prop:checked=on on:change=move |ev| {
-                        let on = event_target_checked(&ev);
-                        let v3 = v2.clone();
-                        set(Box::new(move |x| { x.values.retain(|y| *y != v3); if on { x.values.push(v3); } }));
-                    }/>{v.clone()}</label> }
-                }).collect_view()}
-            </span>
-        }.into_any(),
-        Takes::One if !values.is_empty() => {
-            let cur = c.values.first().cloned().unwrap_or_default();
-            view! {
-                <select aria-label="Value" on:change=move |ev| { let v = event_target_value(&ev); set(Box::new(move |x| x.values = vec![v])); }>
-                    <option value="" selected=cur.is_empty() disabled=true>"choose…"</option>
-                    {values.iter().map(|v| { let sel = *v == cur; view! { <option value=v.clone() selected=sel>{v.clone()}</option> } }).collect_view()}
-                </select>
-            }.into_any()
-        }
-        Takes::One => {
-            let item = c.names_item();
-            let cur = c.values.first().cloned().unwrap_or_default();
-            let placeholder = if item { "item key" } else if field.shape == Shape::Number { "number" } else { "text" };
-            view! {
-                <input type="text" aria-label="Value" placeholder=placeholder prop:value=cur
-                    list=item.then_some("builder-keys")
-                    on:input=move |ev| { let v = event_target_value(&ev); set(Box::new(move |x| x.values = vec![v])); }/>
-            }.into_any()
-        }
-    };
-    let link = c.takes_link().map(|required| {
-        let cur = c.link.clone().unwrap_or_default();
-        let (label, any, along) = if required { ("Link type", "choose…", "") } else { ("Along links of type", "along any link", "along ") };
-        view! {
-            <select aria-label=label on:change=move |ev| {
-                let v = event_target_value(&ev);
-                set(Box::new(move |x| x.link = (!v.is_empty()).then_some(v)));
-            }>
-                <option value="" selected=cur.is_empty() disabled=required>{any}</option>
-                {cat.link_types.iter().map(|t| { let sel = *t == cur; view! { <option value=t.clone() selected=sel>{format!("{along}{t}")}</option> } }).collect_view()}
-            </select>
-        }
-    });
-    view! {
-        <div class="condition">
-            {field_select}{op_select}{value}{link}
-            <button class="icon xs ghost" aria-label="Remove this condition" title="Remove this condition"
-                on:click=move |_| b.update(|b| { b.remove(&[k]); })>{icon(Icon::X)}</button>
-        </div>
-    }
-    .into_any()
-}
-
-fn ops_all() -> Vec<Op> {
-    vec![
-        Op::Is,
-        Op::IsNot,
-        Op::AnyOf,
-        Op::Contains,
-        Op::StartsWith,
-        Op::Matches,
-        Op::Greater,
-        Op::Less,
-        Op::Includes,
-        Op::IsEmpty,
-        Op::IsTrue,
-        Op::IsFalse,
-        Op::IsSet,
-        Op::NotSet,
-        Op::LinksTo,
-        Op::LinkedFrom,
-        Op::Reaches,
-        Op::ReachedBy,
-        Op::Related,
-    ]
+    crate::builder::panel(
+        st.text.get_untracked(),
+        move || st.builder.set(false),
+        move |cel| {
+            st.text.set(cel);
+            st.forced.set(None);
+            st.builder.set(false);
+            run();
+        },
+    )
 }
 
 /// The help on words and queries, its examples put into the box on a click.
@@ -1842,7 +1651,10 @@ mod tests {
             {"name": "tags", "type": "enum", "values": ["x"], "multiple": true},
         ]}], "links": [{"name": "refines"}]});
         let cat = Catalog::from_model_json(&model);
-        let labels: Vec<&str> = ops_all().iter().map(|o| o.label()).collect();
+        let labels: Vec<&str> = crate::builder::ops_all()
+            .iter()
+            .map(|o| o.label())
+            .collect();
         let mut unique = labels.clone();
         unique.sort();
         unique.dedup();
@@ -1853,7 +1665,7 @@ mod tests {
         );
         for f in &cat.fields {
             for op in qb::ops_for(f) {
-                assert!(ops_all().contains(&op), "{op:?}");
+                assert!(crate::builder::ops_all().contains(&op), "{op:?}");
             }
         }
         let help = qb::help(&cat);

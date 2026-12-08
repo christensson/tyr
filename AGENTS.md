@@ -50,7 +50,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `tyr-web` (own workspace): the Leptos app; `api.rs` (ops, events), `state.rs` (store,
   routes, index), `shell.rs` (frame, top bar, navigator, inspector, palette, help, keys,
   request cards), `views.rs` (perspectives, diffs inline or side by side), `search.rs`
-  (the Search perspective: paged grid, choosing, reading view, builder), `panes.rs` (pane widths, open/closed, rails,
+  (the Search perspective: paged grid, choosing, reading view), `builder.rs` (its query
+  builder: groups, moves, drag and drop), `panes.rs` (pane widths, open/closed, rails,
   drawers), `tree.rs` (the navigator's rows and folds), `find.rs` (Ctrl+F), `topbar.rs` (the
   bar giving way by measure), `edit.rs` `build.rs` (forms), `rich.rs` `wysiwyg.rs` (the text
   editor; a list is nested `rich::Item`s, an edited paragraph keeps its line breaks),

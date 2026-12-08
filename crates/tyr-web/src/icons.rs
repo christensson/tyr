@@ -76,6 +76,8 @@ pub enum Icon {
     Run,
     SideBySide,
     Sigma,
+    Grip,
+    Ellipsis,
 }
 
 impl Icon {
@@ -147,6 +149,8 @@ impl Icon {
         Icon::Run,
         Icon::SideBySide,
         Icon::Sigma,
+        Icon::Grip,
+        Icon::Ellipsis,
     ];
 
     /// The SVG elements inside the 24×24 view box.
@@ -288,6 +292,14 @@ impl Icon {
             // sigma
             Icon::Sigma => {
                 r#"<path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2"/>"#
+            }
+            // grip-vertical
+            Icon::Grip => {
+                r#"<circle cx="9" cy="12" r="1"/> <circle cx="9" cy="5" r="1"/> <circle cx="9" cy="19" r="1"/> <circle cx="15" cy="12" r="1"/> <circle cx="15" cy="5" r="1"/> <circle cx="15" cy="19" r="1"/>"#
+            }
+            // ellipsis
+            Icon::Ellipsis => {
+                r#"<circle cx="12" cy="12" r="1"/> <circle cx="19" cy="12" r="1"/> <circle cx="5" cy="12" r="1"/>"#
             }
             Icon::SideBySide => {
                 r#"<rect width="18" height="18" x="3" y="3" rx="2"/> <path d="M12 3v18"/>"#
