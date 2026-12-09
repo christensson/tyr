@@ -369,6 +369,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
     // `impact` counts them.
     let mut notes = Vec::new();
     if args.item.is_none() && scope.is_all() {
+        let home = Home::new(vcs.as_ref());
         let w = ws.snapshot().world();
         for k in 1..w.members.len() {
             let pid = w.ids[k].unwrap_or_default();
@@ -379,7 +380,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                 ));
                 continue;
             };
-            match external_diffs(ws, m.project, pid, args, &sel, &opts) {
+            match external_diffs(ws, &home, m.project, pid, args, &sel, &opts) {
                 Ok(d) => items.extend(d),
                 Err(e) => notes.push(format!(
                     "project '{pid}': its changes are not compared: {}",
@@ -555,10 +556,60 @@ fn foreign_rev(
     e
 }
 
+/// This project's version control, to tell whether a revision given for an external
+/// project names the same commit there (`diff` and `impact`). Its repository is asked
+/// once, and only when a revision is given: it runs the version control.
+pub(super) struct Home<'v> {
+    vcs: &'v dyn Vcs,
+    repository: std::cell::OnceCell<Option<std::path::PathBuf>>,
+}
+
+impl<'v> Home<'v> {
+    pub(super) fn new(vcs: &'v dyn Vcs) -> Self {
+        Home {
+            vcs,
+            repository: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// Refuses a revision of `revs` that names another commit in external project
+    /// `pid`'s version control `ext` than here. A revision names a commit of this
+    /// project's history: the external project is compared at it when it is in the same
+    /// repository, or when its own has the same commit. The hint names operation `op`.
+    pub(super) fn same_history(
+        &self,
+        ext: &dyn Vcs,
+        op: &str,
+        pid: &str,
+        revs: &[Option<&str>],
+    ) -> Result<()> {
+        if revs.iter().all(Option::is_none) {
+            return Ok(());
+        }
+        let mine = self.repository.get_or_init(|| self.vcs.repository());
+        if mine.is_some() && ext.repository() == *mine {
+            return Ok(());
+        }
+        for rev in revs.iter().flatten() {
+            let here = self.vcs.show(rev)?.commit.id;
+            match ext.show(rev) {
+                Ok(c) if c.commit.id == here => {}
+                _ => bail!(
+                    NotAllowed,
+                    "it is in another repository, where {rev} is not this project's commit \
+                     (`tyr {op} --project {pid}` compares it in its own)"
+                ),
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The changed items of an external project between the versions `args` names, read
 /// through its own version control.
 fn external_diffs(
     ws: &Workspace,
+    home: &Home,
     project: &crate::scan::Project,
     pid: &str,
     args: &DiffArgs,
@@ -570,45 +621,14 @@ fn external_diffs(
         // Without version control of its own, and not in this project's: no history.
         return Ok(Vec::new());
     };
-    // A revision names a commit of this project's history: the external project is
-    // compared at it when it is in the same repository, or when its own has the same
-    // commit.
-    // Without version control here, a revision is the external project's own.
-    let own = ws.vcs().ok();
-    // Asked only for a revision: it runs the version control.
-    let shared = std::cell::OnceCell::new();
-    let same = |rev: &str| -> Result<()> {
-        let Some(own) = &own else {
-            return Ok(());
-        };
-        if *shared.get_or_init(|| {
-            let mine = own.repository();
-            mine.is_some() && vcs.repository() == mine
-        }) {
-            return Ok(());
-        }
-        let mine = own.show(rev)?.commit.id;
-        match vcs.show(rev) {
-            Ok(c) if c.commit.id == mine => Ok(()),
-            _ => bail!(
-                NotAllowed,
-                "it is in another repository, where {rev} is not this project's commit \
-                 (`tyr diff --project {pid}` compares it in its own)"
-            ),
-        }
-    };
     let (changes, at) = match &args.commit {
         Some(rev) => {
-            same(rev)?;
+            home.same_history(vcs.as_ref(), "diff", pid, &[Some(rev)])?;
             (vcs.show(rev)?.files, (At::Nowhere, At::Nowhere))
         }
         None => {
-            if let Some(b) = &args.base {
-                same(b)?;
-            }
-            if let Some(h) = &args.head {
-                same(h)?;
-            }
+            let revs = [args.base.as_deref(), args.head.as_deref()];
+            home.same_history(vcs.as_ref(), "diff", pid, &revs)?;
             let base = args.base.as_deref().unwrap_or(vcs.head());
             let head = args.head.as_deref();
             (

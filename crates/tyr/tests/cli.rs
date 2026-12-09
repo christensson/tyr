@@ -11998,3 +11998,85 @@ fn review_diff_of_an_external_in_another_repository() {
         r.stderr
     );
 }
+
+/// <tyr-item id="484b7de6-8f84-484f-90b2-a74e83cff8d2" type="integrationtest">
+/// `impact --base` with an external project in a repository of its own: a revision that
+/// names another commit there (`HEAD~1`) or none (a commit of this project) leaves its
+/// changes out with a note giving the reason and the command that compares it in its
+/// own, which runs; without a revision its uncommitted changes count.
+/// <tyr-link type="verifies" target="3f17f373-2016-43c0-b2c0-37ca165fcff6"></tyr-link>
+/// </tyr-item>
+#[test]
+fn impact_base_with_an_external_in_another_repository() {
+    let d = example();
+    let p = d.path();
+    let lib = d.top().join("brake-customer-reqs");
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    for dir in [p, lib.as_path()] {
+        assert!(git(dir, &["init", "-q"]));
+        assert!(git(dir, &["add", "-A"]));
+        assert!(git(dir, &["commit", "-q", "-m", "First"]));
+    }
+    assert!(git(p, &["commit", "-q", "--allow-empty", "-m", "Second"]));
+    let f = lib.join("requirements/customer.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, text.replacen("150 ms", "120 ms", 1)).unwrap();
+    assert!(git(&lib, &["commit", "-q", "-am", "Amend"]));
+    let changed_keys = |j: &serde_json::Value| -> Vec<String> {
+        j["changed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["item"]["key"].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+
+    // HEAD~1 here is another commit there: not counted, with the reason.
+    let o = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(p)
+        .output()
+        .unwrap();
+    let home = String::from_utf8(o.stdout).unwrap().trim().to_string();
+    for base in ["HEAD~1", home.as_str()] {
+        let r = tyr(p, &["impact", "--base", base, "--format", "json"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let j = r.json();
+        assert!(!changed_keys(&j).contains(&"CUS-BRK-2".to_string()), "{j}");
+        let notes = j["notes"].to_string();
+        assert!(
+            notes.contains(&format!(
+                "project 'tyr/brake-customer-reqs': its changes are not counted: it is in \
+                 another repository, where {base} is not this project's commit \
+                 (`tyr impact --project tyr/brake-customer-reqs` compares it in its own)"
+            )),
+            "{j}"
+        );
+    }
+
+    // The hint's command compares it in its own repository.
+    let r = tyr(
+        p,
+        &[
+            "impact",
+            "--project",
+            "brake-customer-reqs",
+            "--base",
+            "HEAD~1",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("CUS-BRK-2"), "{}", r.stdout);
+
+    // Without a revision: its uncommitted changes, against its own last commit.
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, text.replacen("120 ms", "100 ms", 1)).unwrap();
+    let j = tyr(p, &["impact", "--format", "json"]).json();
+    assert!(changed_keys(&j).contains(&"CUS-BRK-2".to_string()), "{j}");
+    assert_eq!(j["notes"].as_array().map_or(0, Vec::len), 0, "{j}");
+}

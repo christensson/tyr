@@ -276,6 +276,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     let mut changed = changed;
     let mut notes = Vec::new();
     if scope.is_all() {
+        let home = super::diff::Home::new(vcs.as_ref());
         let w = ws.snapshot().world();
         for k in 1..w.members.len() {
             let pid = w.ids[k].unwrap_or_default();
@@ -286,7 +287,7 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
                 ));
                 continue;
             };
-            match external_changes(ws, k, m.project, args.base.as_deref(), head) {
+            match external_changes(ws, &home, (k, pid), m.project, args.base.as_deref(), head) {
                 Ok(c) => changed.extend(c),
                 Err(e) => notes.push(format!(
                     "project '{pid}': its changes are not counted: {}",
@@ -308,10 +309,12 @@ pub fn impact(ws: &Workspace, args: &ImpactArgs) -> Result<ImpactResult> {
     })
 }
 
-/// The changed items of external project `k`, read through its own version control.
+/// The changed items of external project `k` (id `pid`), read through its own version
+/// control.
 fn external_changes(
     ws: &Workspace,
-    k: usize,
+    home: &super::diff::Home,
+    (k, pid): (usize, &str),
     project: &crate::scan::Project,
     base: Option<&str>,
     head: Option<&str>,
@@ -323,6 +326,7 @@ fn external_changes(
             "it sets no `vcs:` and is not in this project's repository"
         );
     };
+    home.same_history(vcs.as_ref(), "impact", pid, &[base, head])?;
     let base = base.unwrap_or(vcs.head());
     let changes: Vec<FileChange> = vcs
         .changed(base, head)?

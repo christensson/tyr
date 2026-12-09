@@ -1312,7 +1312,10 @@ fn point_help() -> String {
 const IMPACT_HELP: &str = "\
 An item changed when a changed line is inside it, it moved to another file, or it is new or
 gone. Affected items are found by following links downstream (the direction `tyr trace`
-shows), nearest first; items that link to a removed item are affected too.
+shows), nearest first; items that link to a removed item are affected too. External
+projects' changes count: their uncommitted changes, and for versions given those of a
+repository the project shares. Another repository is named in a note:
+`tyr impact --project ID` compares there.
 
 Examples:
   tyr impact                     uncommitted changes
