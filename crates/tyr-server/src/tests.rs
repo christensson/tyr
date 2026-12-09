@@ -1072,3 +1072,101 @@ fn file_times_compare_in_linear_time() {
     assert_eq!(read.len(), new.len());
     assert!(read.iter().map(|(p, _)| p).eq(new.iter().map(|(p, _)| p)));
 }
+
+/// <tyr-item id="e89e9386-e9f1-4fc0-9ed4-78ae48932f4f" type="unittest">
+/// A file or directory opened, read or closed after reading does not wake the watcher; a
+/// file created, modified, removed or closed after writing does, and so does an event of
+/// no known kind or one saying that events were lost.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn only_changes_wake_the_watcher() {
+    use notify::event::{AccessKind, AccessMode, CreateKind, DataChange, Flag};
+    use notify::event::{ModifyKind, RemoveKind};
+    use notify::{Event, EventKind};
+    let quiet = [
+        EventKind::Access(AccessKind::Open(AccessMode::Any)),
+        EventKind::Access(AccessKind::Read),
+        EventKind::Access(AccessKind::Close(AccessMode::Read)),
+        EventKind::Access(AccessKind::Any),
+    ];
+    for kind in quiet {
+        assert!(!watch::wakes(&Event::new(kind)), "{kind:?}");
+    }
+    let changes = [
+        EventKind::Create(CreateKind::File),
+        EventKind::Modify(ModifyKind::Data(DataChange::Any)),
+        EventKind::Remove(RemoveKind::Folder),
+        EventKind::Access(AccessKind::Close(AccessMode::Write)),
+        EventKind::Any,
+        EventKind::Other,
+    ];
+    for kind in changes {
+        assert!(watch::wakes(&Event::new(kind)), "{kind:?}");
+    }
+    let lost = Event::new(EventKind::Access(AccessKind::Any)).set_flag(Flag::Rescan);
+    assert!(watch::wakes(&lost));
+}
+
+/// <tyr-item id="f836d245-8854-429c-9c69-b731277bdb9d" type="unittest">
+/// With the poll out of the way, reading every directory and file of a project for a
+/// second, as the rescan's own walk and other programs do, rescans nothing; a file
+/// written then is rescanned without waiting for the poll.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_do_not_wake_the_watcher() {
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::time::{Duration, Instant};
+    let (_d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    watch::start_polling_every(hub.clone(), Duration::from_secs(3600));
+    // The first tick rescans at once and arms the watcher; then wait until the count stays
+    // put (a watcher may still report the files copied just before it started).
+    let count = || hub.rescans.load(SeqCst);
+    for _ in 0..40 {
+        let c = count();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if c > 0 && count() == c {
+            break;
+        }
+    }
+    let before = count();
+    assert!(before > 0, "the first tick did not rescan");
+
+    fn read_all(dir: &Path) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            if e.file_type().unwrap().is_dir() {
+                read_all(&e.path());
+            } else {
+                let _ = std::fs::read(e.path()).unwrap();
+            }
+        }
+    }
+    let r = root.clone();
+    blocking(move || {
+        let end = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < end {
+            read_all(&r);
+        }
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(count(), before, "reading the files woke the watcher");
+
+    let f = root.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, format!("{text}\nOne more paragraph.\n")).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    while count() == before && Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(count() > before, "a written file did not wake the watcher");
+}

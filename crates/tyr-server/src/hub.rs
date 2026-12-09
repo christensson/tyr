@@ -107,6 +107,9 @@ pub struct Hub {
     /// Runs in `publish` after its work, before the swap (a test waits there).
     #[cfg(test)]
     pub(crate) publishing: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// How many rescans ran (a test counts what wakes the watcher).
+    #[cfg(test)]
+    pub(crate) rescans: std::sync::atomic::AtomicUsize,
 }
 
 /// The files a project's snapshot was read from, its externals' included, with their
@@ -225,6 +228,8 @@ impl Hub {
             gate: Default::default(),
             #[cfg(test)]
             publishing: Mutex::new(None),
+            #[cfg(test)]
+            rescans: Default::default(),
         })
     }
 
@@ -403,6 +408,9 @@ impl Hub {
     /// and send `vcs` for those whose version control state changed. `source` says who is
     /// thought to have changed them (a write through MCP, or the disk).
     pub async fn rescan(self: &Arc<Self>, source: Source) {
+        #[cfg(test)]
+        self.rescans
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let gate = self.gate.clone().lock_owned().await;
         let hub = self.clone();
         let _ = tokio::task::spawn_blocking(move || {
