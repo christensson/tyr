@@ -935,3 +935,48 @@ async fn requests_shared_with_other_uis() {
     let (_, st) = post("/api/v1/point", serde_json::json!({"status": own})).await;
     assert_eq!(st["status"]["answer"], "done", "{st}");
 }
+
+/// <tyr-item id="486c2e8d-f327-4568-be73-8a889bd4925d" type="unittest">
+/// Two states of 100,000 file times compare in one pass: the changed, added and removed
+/// files are found, in that order, and a written state takes the written file's new time
+/// and keeps every other file's time from before, each in a few seconds at most.
+/// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+/// </tyr-item>
+#[test]
+fn file_times_compare_in_linear_time() {
+    use crate::hub::{DiskState, as_written, changed_files};
+    use std::time::SystemTime;
+    let root = std::env::temp_dir().join("tyr-no-such-dir").join("p");
+    let at = |s: u64| Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s));
+    let path = |i: usize| {
+        root.join(format!("d{:04}", i / 100))
+            .join(format!("f{i:05}.md"))
+    };
+    let mut old: DiskState = (0..100_000).map(|i| (path(i), at(i as u64))).collect();
+    old.sort();
+    let mut new = old.clone();
+    let changed = new.iter().position(|(p, _)| *p == path(500)).unwrap();
+    new[changed].1 = at(1_000_000);
+    new.retain(|(p, _)| *p != path(700));
+    new.push((root.join("d0007").join("g.md"), at(5)));
+    new.sort();
+    let limit = std::time::Duration::from_secs(10);
+
+    let t = std::time::Instant::now();
+    let files = changed_files(&old, &new, &root);
+    assert!(t.elapsed() < limit, "{:?}", t.elapsed());
+    assert_eq!(files, ["d0005/f00500.md", "d0007/g.md", "d0007/f00700.md"]);
+
+    let written = path(100);
+    let i = new.iter().position(|(p, _)| *p == written).unwrap();
+    new[i].1 = at(2_000_000);
+    let t = std::time::Instant::now();
+    let read = as_written(&old, new.clone(), std::slice::from_ref(&written));
+    assert!(t.elapsed() < limit, "{:?}", t.elapsed());
+    let time = |p: &Path| read.iter().find(|(q, _)| q == p).unwrap().1;
+    assert_eq!(time(&written), at(2_000_000), "the written file");
+    assert_eq!(time(&path(500)), at(500), "another program's change");
+    assert_eq!(time(&root.join("d0007").join("g.md")), None, "a new file");
+    assert_eq!(read.len(), new.len());
+    assert!(read.iter().map(|(p, _)| p).eq(new.iter().map(|(p, _)| p)));
+}

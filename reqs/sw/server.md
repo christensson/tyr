@@ -44,3 +44,17 @@ The server shall send each change of a served project on the WebSocket `/api/v1/
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="12984bd1-3098-423d-aba2-551023104653" type="sw-req" status="implemented">
+```
+
+### A write costs as much on a large project
+
+A write through the server shall cost little more than the same write from the command line, also in a project of tens of thousands of files: comparing the files' times shall take time in proportion to their number.
+
+```xml tyr
+<tyr-field name="key">SW-SRV-4</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```

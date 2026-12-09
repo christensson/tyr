@@ -18,7 +18,7 @@ use tyr_core::api::wire::{CheckCounts, Event, ServedProject, Source};
 use tyr_core::api::{Access, Workspace};
 use tyr_core::resolver::Locations;
 
-type DiskState = Vec<(PathBuf, Option<SystemTime>)>;
+pub(crate) type DiskState = Vec<(PathBuf, Option<SystemTime>)>;
 
 /// The file times a workspace given to `Hub::publish` was read at.
 enum Disk {
@@ -44,7 +44,8 @@ struct State {
     /// Why the project could not be loaded, when it could not.
     unavailable: Option<String>,
     revision: u64,
-    disk: DiskState,
+    /// The file times the published workspace was read at.
+    disk: Arc<DiskState>,
     vcs_disk: DiskState,
 }
 
@@ -106,15 +107,21 @@ pub struct Hub {
 }
 
 /// The files a project's snapshot was read from, its externals' included, with their
-/// modification times.
+/// modification times; sorted by path, each path once, so that two of them are compared
+/// in one pass (`changed_files`) and a path is looked up by bisection (`as_written`).
 fn disk_state(ws: &Workspace) -> DiskState {
     let snap = ws.snapshot();
     let w = snap.world();
-    w.members
+    let mut d: DiskState = w
+        .members
         .iter()
         .flatten()
         .flat_map(|m| tyr_core::scan::disk_state(&m.project.model))
-        .collect()
+        .collect();
+    // Each member's list is sorted already: this joins sorted runs.
+    d.sort();
+    d.dedup_by(|a, b| a.0 == b.0);
+    d
 }
 
 fn vcs_state(ws: &Workspace) -> DiskState {
@@ -349,31 +356,7 @@ impl Hub {
         };
         let disk = match disk {
             Disk::Read(d) => d,
-            Disk::Wrote(before, written) => {
-                // A file the write wrote is taken as read now; any other file that changed
-                // meanwhile keeps its time from before, to be read again.
-                // By name first: a path is resolved only when a written one has its name.
-                let canon: Vec<_> = written
-                    .iter()
-                    .filter_map(|w| w.canonicalize().ok())
-                    .collect();
-                let wrote = |path: &std::path::Path| {
-                    written.iter().any(|w| w == path)
-                        || (written.iter().any(|w| w.file_name() == path.file_name())
-                            && path.canonicalize().is_ok_and(|c| canon.contains(&c)))
-                };
-                disk_state(&ws)
-                    .into_iter()
-                    .map(|(path, t)| {
-                        if wrote(&path) {
-                            (path, t)
-                        } else {
-                            let old = before.iter().find(|(q, _)| *q == path);
-                            (path, old.and_then(|(_, u)| *u))
-                        }
-                    })
-                    .collect()
-            }
+            Disk::Wrote(before, written) => as_written(&before, disk_state(&ws), &written),
         };
         let mut files: Vec<String> = changed_files(&s.disk, &disk, &ws.project().model.root);
         for f in &delta.files {
@@ -382,7 +365,7 @@ impl Hub {
             }
         }
         files.sort();
-        s.disk = disk;
+        s.disk = Arc::new(disk);
         s.unavailable = None;
         if delta.is_empty() && files.is_empty() && s.ws.is_some() {
             s.ws = Some(ws);
@@ -461,7 +444,7 @@ impl Hub {
         // Taken before the files are read: a write landing while they are read then
         // differs on the next tick and is read then.
         let now = disk_state(&ws);
-        if now == disk {
+        if now == *disk {
             return;
         }
         if ws.refresh().is_err() {
@@ -483,7 +466,7 @@ impl Hub {
             let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(ws) = &s.ws {
                 let (d, v) = (disk_state(ws), vcs_state(ws));
-                s.disk = d;
+                s.disk = Arc::new(d);
                 s.vcs_disk = v;
             }
         }
@@ -493,20 +476,24 @@ impl Hub {
     /// version control's.
     pub fn watched(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for p in &self.projects {
-            let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
-            for (f, _) in s.disk.iter().chain(&s.vcs_disk) {
-                let d = if f.is_dir() {
-                    f.clone()
+            // Taken under the lock, looked at outside it: reads do not wait for the stats.
+            let (disk, vcs_disk) = {
+                let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
+                (s.disk.clone(), s.vcs_disk.clone())
+            };
+            let parents = disk.iter().chain(&vcs_disk).map(|(f, _)| {
+                if f.is_dir() {
+                    f.as_path()
                 } else {
-                    f.parent().map(Path::to_path_buf).unwrap_or_default()
-                };
-                if !d.as_os_str().is_empty() && !dirs.contains(&d) {
-                    dirs.push(d);
+                    f.parent().unwrap_or(Path::new(""))
                 }
-            }
-            if !p.dir.as_os_str().is_empty() && !dirs.contains(&p.dir) {
-                dirs.push(p.dir.clone());
+            });
+            for d in parents.chain([p.dir.as_path()]) {
+                if !d.as_os_str().is_empty() && seen.insert(d.to_path_buf()) {
+                    dirs.push(d.to_path_buf());
+                }
             }
         }
         dirs
@@ -533,35 +520,82 @@ impl Project {
                 ws,
                 unavailable,
                 revision: 1,
-                disk: Vec::new(),
+                disk: Default::default(),
                 vcs_disk: Vec::new(),
             }),
         }
     }
 }
 
+/// The times a written workspace was read at, from the files' times `now` after the write:
+/// a file the write wrote is taken as read now; any other path keeps its time from
+/// `before` (none when it is new), so that another program's change landing meanwhile is
+/// read again. Both states are sorted by path (`disk_state`).
+pub(crate) fn as_written(before: &DiskState, now: DiskState, written: &[PathBuf]) -> DiskState {
+    // By name first: a path is resolved only when a written one has its name.
+    let canon: Vec<_> = written
+        .iter()
+        .filter_map(|w| w.canonicalize().ok())
+        .collect();
+    let wrote = |path: &Path| {
+        written.iter().any(|w| w == path)
+            || (written.iter().any(|w| w.file_name() == path.file_name())
+                && path.canonicalize().is_ok_and(|c| canon.contains(&c)))
+    };
+    now.into_iter()
+        .map(|(path, t)| {
+            if wrote(&path) {
+                (path, t)
+            } else {
+                let old = before.binary_search_by(|(q, _)| q.as_path().cmp(&path));
+                (path, old.ok().and_then(|i| before[i].1))
+            }
+        })
+        .collect()
+}
+
 /// The files whose time differs between two states (added and removed ones included),
-/// relative to `root` with `/`.
-fn changed_files(old: &DiskState, new: &DiskState, root: &Path) -> Vec<String> {
+/// relative to `root` with `/`: those of `new` in its order, then the removed ones. Both
+/// states are sorted by path (`disk_state`), so one pass over them compares them.
+pub(crate) fn changed_files(old: &DiskState, new: &DiskState, root: &Path) -> Vec<String> {
+    use std::cmp::Ordering;
     let rel = |p: &Path| {
         p.strip_prefix(root)
             .map(|r| r.to_string_lossy().replace('\\', "/"))
             .unwrap_or_else(|_| p.to_string_lossy().into_owned())
     };
-    let mut out = Vec::new();
-    for (p, t) in new {
-        // Directories are in the state for their times only (a file added or removed).
-        if p.is_dir() {
-            continue;
-        }
-        if old.iter().find(|(q, _)| q == p).map(|(_, u)| u) != Some(t) {
-            out.push(rel(p));
+    // Directories are in the states for their times only (a file added or removed): only
+    // the paths that differ are asked whether they are one.
+    let (mut out, mut removed) = (Vec::new(), Vec::new());
+    let (mut i, mut j) = (0, 0);
+    while i < old.len() || j < new.len() {
+        let order = match (old.get(i), new.get(j)) {
+            (Some((p, _)), Some((q, _))) => p.as_path().cmp(q.as_path()),
+            (Some(_), None) => Ordering::Less,
+            _ => Ordering::Greater,
+        };
+        match order {
+            Ordering::Less => {
+                if !old[i].0.is_dir() {
+                    removed.push(rel(&old[i].0));
+                }
+                i += 1;
+            }
+            Ordering::Greater => {
+                if !new[j].0.is_dir() {
+                    out.push(rel(&new[j].0));
+                }
+                j += 1;
+            }
+            Ordering::Equal => {
+                if old[i].1 != new[j].1 && !new[j].0.is_dir() {
+                    out.push(rel(&new[j].0));
+                }
+                i += 1;
+                j += 1;
+            }
         }
     }
-    for (p, _) in old {
-        if !p.is_dir() && !new.iter().any(|(q, _)| q == p) {
-            out.push(rel(p));
-        }
-    }
+    out.extend(removed);
     out
 }
