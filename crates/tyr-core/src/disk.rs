@@ -83,8 +83,13 @@ pub fn stamp(path: &Path) -> Stamp {
 
 /// The walk of one project: its model file, and what [`crate::scan::Project::scan`]
 /// walks: every directory with its ignore files, and every file of a scanned type,
-/// `Known` when `known` says so of its project-relative path.
-pub fn walk_project(model: &Model, member: usize, known: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+/// `Known` when `known` says so of its project-relative path. The tree is walked on
+/// several threads, as the scan walks it; the walked entries are sorted after.
+pub fn walk_project(
+    model: &Model,
+    member: usize,
+    known: &(dyn Fn(&str) -> bool + Sync),
+) -> Vec<Entry> {
     let exts = scanned_extensions(model);
     let entry = |path: PathBuf, stamp, kind| Entry {
         path,
@@ -92,47 +97,92 @@ pub fn walk_project(model: &Model, member: usize, known: &dyn Fn(&str) -> bool) 
         kind,
         member,
     };
+    let all = std::sync::Mutex::new(Vec::new());
+    /// One thread's entries with their [`order_key`]s, handed over when the walk drops the
+    /// thread's visitor.
+    struct Batch<'a> {
+        out: Vec<(Vec<u8>, Entry)>,
+        all: &'a std::sync::Mutex<Vec<(Vec<u8>, Entry)>>,
+    }
+    impl Batch<'_> {
+        fn push(&mut self, e: Entry) {
+            self.out.push((order_key(&e.path), e));
+        }
+    }
+    impl Drop for Batch<'_> {
+        fn drop(&mut self) {
+            let mut all = self.all.lock().unwrap_or_else(|e| e.into_inner());
+            all.append(&mut self.out);
+        }
+    }
+    walker(model).build_parallel().run(|| {
+        let mut batch = Batch {
+            out: Vec::new(),
+            all: &all,
+        };
+        let (exts, entry) = (&exts, &entry);
+        Box::new(move |e| {
+            let Ok(e) = e else {
+                return ignore::WalkState::Continue;
+            };
+            let path = e.path();
+            let kind = match e.file_type() {
+                Some(t) if t.is_dir() => {
+                    // Hidden, the walk does not list them; editing one changes what it finds.
+                    for name in [".gitignore", ".tyrignore"] {
+                        let f = path.join(name);
+                        if let Some(s) = stamp(&f) {
+                            batch.push(entry(f, Some(s), Kind::Ignore));
+                        }
+                    }
+                    Kind::Dir
+                }
+                Some(t) if t.is_file() && is_scanned(exts, path) => {
+                    if known(&model.rel_path(path)) {
+                        Kind::Known
+                    } else {
+                        Kind::Other
+                    }
+                }
+                _ => return ignore::WalkState::Continue,
+            };
+            // As `look` takes them: on Windows a directory listing's times can lag the file's.
+            let s = if cfg!(windows) {
+                stamp(path)
+            } else {
+                (e.metadata().ok()).and_then(|m| Some((m.modified().ok()?, m.len())))
+            };
+            batch.push(entry(path.to_path_buf(), s, kind));
+            ignore::WalkState::Continue
+        })
+    });
+    let mut walked = all.into_inner().unwrap_or_else(|e| e.into_inner());
+    // Comparing paths by their components is slow: most of the walk's time on a large
+    // tree, found in no order. The keys, made on the walk's threads, give the same order
+    // but for rare paths (a `..` in them), which `DiskState::from_entries` puts right, fast
+    // on entries in order almost.
+    walked.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let mut out = vec![entry(
         model.model_path.clone(),
         stamp(&model.model_path),
         Kind::Model,
     )];
-    for e in walker(model).build().flatten() {
-        let path = e.path();
-        let kind = match e.file_type() {
-            Some(t) if t.is_dir() => {
-                // Hidden, the walk does not list them; editing one changes what it finds.
-                for name in [".gitignore", ".tyrignore"] {
-                    let f = path.join(name);
-                    if let Some(s) = stamp(&f) {
-                        out.push(entry(f, Some(s), Kind::Ignore));
-                    }
-                }
-                Kind::Dir
-            }
-            Some(t) if t.is_file() && is_scanned(&exts, path) => {
-                if known(&model.rel_path(path)) {
-                    Kind::Known
-                } else {
-                    Kind::Other
-                }
-            }
-            _ => continue,
-        };
-        // As `look` takes them: on Windows a directory listing's times can lag the file's.
-        let s = if cfg!(windows) {
-            stamp(path)
-        } else {
-            (e.metadata().ok()).and_then(|m| Some((m.modified().ok()?, m.len())))
-        };
-        out.push(entry(path.to_path_buf(), s, kind));
-    }
+    out.extend(walked.into_iter().map(|(_, e)| e));
     out
+}
+
+/// A path's bytes with each separator made the lowest byte: as bytes, keys are in the
+/// order of their paths' components, for paths without `.` or `..` components or doubled
+/// separators.
+fn order_key(path: &Path) -> Vec<u8> {
+    let sep = |c: &u8| *c == b'/' || (cfg!(windows) && *c == b'\\');
+    let bytes = path.as_os_str().as_encoded_bytes();
+    bytes.iter().map(|c| if sep(c) { 0 } else { *c }).collect()
 }
 
 /// Whether `rel` is one of a project's known files (sorted, as
 /// [`crate::scan::Project::known_files`]).
-fn known_in(known: &[String]) -> impl Fn(&str) -> bool + '_ {
+fn known_in(known: &[String]) -> impl Fn(&str) -> bool + Sync + '_ {
     move |rel| known.binary_search_by(|k| k.as_str().cmp(rel)).is_ok()
 }
 
@@ -541,5 +591,94 @@ pub(crate) mod tests {
             // Aged again, so that the next edit shows.
             state = fresh(ws.snapshot());
         }
+    }
+
+    /// The walk as it was made on one thread, kept to compare the parallel one with.
+    fn walk_serial(model: &Model, member: usize, known: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+        let exts = scanned_extensions(model);
+        let entry = |path: PathBuf, stamp, kind| Entry {
+            path,
+            stamp,
+            kind,
+            member,
+        };
+        let mut out = vec![entry(
+            model.model_path.clone(),
+            stamp(&model.model_path),
+            Kind::Model,
+        )];
+        for e in walker(model).build().flatten() {
+            let path = e.path();
+            let kind = match e.file_type() {
+                Some(t) if t.is_dir() => {
+                    for name in [".gitignore", ".tyrignore"] {
+                        let f = path.join(name);
+                        if let Some(s) = stamp(&f) {
+                            out.push(entry(f, Some(s), Kind::Ignore));
+                        }
+                    }
+                    Kind::Dir
+                }
+                Some(t) if t.is_file() && is_scanned(&exts, path) => {
+                    if known(&model.rel_path(path)) {
+                        Kind::Known
+                    } else {
+                        Kind::Other
+                    }
+                }
+                _ => continue,
+            };
+            out.push(entry(path.to_path_buf(), stamp(path), kind));
+        }
+        out
+    }
+
+    /// <tyr-item id="6bcfbff7-327f-4fbd-9522-ac0d016ab06d" type="unittest">
+    /// The walk on several threads gives the state the walk on one thread gave: the same
+    /// paths, stamps and kinds, of the project and its external, ignored files left out.
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_parallel_walk_is_the_serial_walk() {
+        let (_d, root) = brake();
+        let reqs = root.join("requirements");
+        std::fs::write(reqs.join("notes.md"), "# Notes\n").unwrap();
+        std::fs::create_dir_all(root.join("build/deep")).unwrap();
+        std::fs::write(root.join("build/deep/skipped.md"), "# Skipped\n").unwrap();
+        std::fs::write(root.join(".gitignore"), "build\n").unwrap();
+        std::fs::write(reqs.join(".tyrignore"), "draft.md\n").unwrap();
+        std::fs::write(reqs.join("draft.md"), "# Draft\n").unwrap();
+        // Names that sort before and after the directory's own as bytes.
+        for d in ["requirements-a", "requirements.d", "requirements0"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+            std::fs::write(root.join(d).join("x.md"), "# X\n").unwrap();
+        }
+        let snap = Snapshot::load(&root).unwrap();
+        let w = snap.world();
+        let mut serial = Vec::new();
+        for (member, m) in w.members.iter().enumerate() {
+            let p = m.as_ref().unwrap().project;
+            serial.extend(walk_serial(&p.model, member, &known_in(&p.known_files)));
+        }
+        let serial = DiskState::from_entries(serial);
+        let parallel = DiskState::walk(&snap);
+        assert_eq!(parallel, serial);
+        let paths: Vec<&Path> = parallel
+            .entries()
+            .iter()
+            .map(|e| e.path.as_path())
+            .collect();
+        assert!(paths.is_sorted());
+        let mut bytes = paths.clone();
+        bytes.sort_by_key(|p| order_key(p));
+        assert_eq!(bytes, paths);
+        assert!(parallel.entries().iter().any(|e| e.member == 1));
+        assert!(parallel.get(&reqs.join(".tyrignore")).is_some());
+        assert!(parallel.get(&reqs.join("draft.md")).is_none());
+        assert!(parallel.get(&root.join("build/deep/skipped.md")).is_none());
+        assert_eq!(
+            parallel.get(&reqs.join("notes.md")).unwrap().kind,
+            Kind::Other
+        );
     }
 }

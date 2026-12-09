@@ -17,7 +17,8 @@ walk alone takes seconds.
   with its modification time and length: the model files, the directories walked with
   their `.gitignore` and `.tyrignore`, the **known** files (those the last scan found
   `<tyr-` in, or could not read) and the others. A **look** stats the model and ignore
-  files, the directories and the known files again; a **walk** is the scan's full walk.
+  files, the directories and the known files again; a **walk** is the scan's full walk,
+  on several threads as the scan's.
 - The front ends look every 2 s and walk every 15 s, a period the user sets in
   `tyr-config.yml` (`watch.walk_every`, 1 s to a day), as well as at start and when a
   look finds a directory or an ignore file changed (a file added, removed or renamed).
