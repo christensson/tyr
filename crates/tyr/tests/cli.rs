@@ -7309,6 +7309,61 @@ fn review_reviewed_version() {
     assert_eq!(r.stderr.matches(&hint).count(), 1, "{}", r.stderr);
 }
 
+/// <tyr-item id="7a2fa12c-f339-483c-87bf-cc5734adfd15" type="integrationtest">
+/// `tyr review --list --format json` says of each link whether its target's history can
+/// be read (`history`): true for a target in this project's repository, false for a
+/// target of another project that is in no repository and sets no `vcs:`, and for every
+/// target without version control.
+/// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_says_whether_the_target_has_history() {
+    let d = example();
+    let p = d.path();
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let cus = d.top().join("brake-customer-reqs/requirements/customer.md");
+    let text = std::fs::read_to_string(&cus).unwrap();
+    std::fs::write(&cus, text.replacen("150 ms", "120 ms", 1)).unwrap();
+    let sys = "requirements/system/brake.md";
+    let text = read(p, sys);
+    std::fs::write(
+        path(p, sys),
+        text.replacen("when the driver", "once the driver", 1),
+    )
+    .unwrap();
+    let histories = || {
+        let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+        let mut h: Vec<(String, bool)> = j["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                let key = l["target"]["key"].as_str().unwrap().to_string();
+                (key, l["history"].as_bool().expect("history"))
+            })
+            .collect();
+        h.sort();
+        h.dedup();
+        h
+    };
+    let none = |k: &str| (k.to_string(), false);
+    assert_eq!(histories(), [none("CUS-BRK-2"), none("SYS-BRK-1")]);
+
+    // Only this project is in a repository.
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    assert!(git(p, &["init", "-q"]));
+    assert!(git(p, &["add", "-A"]));
+    assert!(git(p, &["commit", "-q", "-m", "First"]));
+    assert_eq!(
+        histories(),
+        [none("CUS-BRK-2"), ("SYS-BRK-1".to_string(), true)]
+    );
+}
+
 /// <tyr-item id="8f2c6b4d-1e9a-4d73-a5b0-3c7e9d1f6a24" type="integrationtest">
 /// `tyr --project ID` runs a command in an external project as if tyr had been started
 /// there: `init` writes the external's id, `create` uses that project's model, and an

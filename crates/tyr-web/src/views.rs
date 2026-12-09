@@ -1716,11 +1716,10 @@ fn review() -> AnyView {
     // Why no change can be shown, with the target then shown as it is now: the TUI's words
     // (`no_diff_reason`), not a diff's error. The same reason for another target shows it.
     let why = Memo::new(move |_| {
-        let vcs = s.served().is_some_and(|p| p.vcs);
         chosen.with(|c| {
             let l = c.as_ref()?;
             let t = l["target"]["id"].as_str().unwrap_or("").to_string();
-            no_diff_why(l, vcs).map(|w| (w, t))
+            no_diff_why(l).map(|w| (w, t))
         })
     });
     let has_chosen = Memo::new(move |_| chosen.with(Option::is_some));
@@ -1870,14 +1869,13 @@ fn marked_reviewed(item: &str, ty: &str, target: &str) {
 }
 
 /// Why the target of link `l` (as `review --list` gives it) is shown as it is now, and
-/// not as a change since its review: the core's words, as the TUI says them; `vcs`: the
-/// project shown has version control.
-pub fn no_diff_why(l: &Value, vcs: bool) -> Option<&'static str> {
+/// not as a change since its review: the core's words, as the TUI says them, from whether
+/// the target's history can be read (`history`).
+pub fn no_diff_why(l: &Value) -> Option<&'static str> {
     tyr_core::api::review::no_diff_reason(
         l["state"].as_str().unwrap_or(""),
         !l["reviewed_version"].is_null(),
-        l["target"]["project"].is_null(),
-        vcs,
+        l["history"].as_bool().unwrap_or(false),
     )
 }
 
@@ -2396,9 +2394,10 @@ mod tests {
 
     /// <tyr-item id="268cdbda-6c72-46ff-ba64-066f182ce893" type="unittest">
     /// When no change of a link's target can be shown, Review's card gives the TUI's
-    /// reason as a sentence instead of reading a diff: never reviewed; a project without
-    /// version control; a version reviewed outside the history (also a target of another
-    /// project, with or without version control at home); none with the version found.
+    /// reason as a sentence instead of reading a diff, from what `review --list` says of
+    /// the link: never reviewed; no version control when the target's history cannot be
+    /// read (`history` false, also for a target of another project outside any
+    /// repository); a version reviewed outside the history; none with the version found.
     /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -2406,34 +2405,31 @@ mod tests {
         use tyr_core::api::review::{NEVER, NO_VCS, NOT_IN_HISTORY};
         let home = json!({"key": "SYS-1"});
         let other = json!({"key": "CUS-1", "project": "customer"});
-        let l = |state: &str, t: &Value, v: Value| json!({"state": state, "target": t, "reviewed_version": v});
+        let l = |state: &str, t: &Value, v: Value, history: bool| json!({"state": state, "target": t, "reviewed_version": v, "history": history});
+        let none = || Value::Null;
+        for h in [true, false] {
+            assert_eq!(no_diff_why(&l("unreviewed", &home, none(), h)), Some(NEVER));
+        }
         assert_eq!(
-            no_diff_why(&l("unreviewed", &home, Value::Null), true),
-            Some(NEVER)
-        );
-        assert_eq!(
-            no_diff_why(&l("unreviewed", &home, Value::Null), false),
-            Some(NEVER)
-        );
-        assert_eq!(
-            no_diff_why(&l("suspect", &home, Value::Null), false),
+            no_diff_why(&l("suspect", &home, none(), false)),
             Some(NO_VCS)
         );
         assert_eq!(
-            no_diff_why(&l("suspect", &home, Value::Null), true),
+            no_diff_why(&l("suspect", &home, none(), true)),
             Some(NOT_IN_HISTORY)
         );
+        // Another project's target outside any repository: no version control.
         assert_eq!(
-            no_diff_why(&l("suspect", &other, Value::Null), false),
-            Some(NOT_IN_HISTORY)
+            no_diff_why(&l("suspect", &other, none(), false)),
+            Some(NO_VCS)
         );
         assert_eq!(
-            no_diff_why(&l("suspect", &other, Value::Null), true),
+            no_diff_why(&l("suspect", &other, none(), true)),
             Some(NOT_IN_HISTORY)
         );
         let found = json!({"id": "abc"});
-        assert_eq!(no_diff_why(&l("suspect", &home, found.clone()), true), None);
-        assert_eq!(no_diff_why(&l("suspect", &other, found), false), None);
+        assert_eq!(no_diff_why(&l("suspect", &home, found.clone(), true)), None);
+        assert_eq!(no_diff_why(&l("suspect", &other, found, true)), None);
         assert_eq!(
             sentence(NO_VCS),
             "No version control: what changed cannot be shown."

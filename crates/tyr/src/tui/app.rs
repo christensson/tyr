@@ -2461,9 +2461,8 @@ impl App {
             }
             None => {
                 if let KeyCode::Char('s' | 'n' | 'N') = key.code {
-                    let has_vcs = self.has_vcs();
                     let r = self.rev.as_ref()?;
-                    self.status = match r.no_diff_reason(has_vcs) {
+                    self.status = match r.no_diff_reason() {
                         Some(_) => "no change to compare: the target is shown as it is now".into(),
                         None => "no link selected".into(),
                     };

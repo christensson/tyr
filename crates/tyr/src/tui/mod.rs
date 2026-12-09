@@ -1116,6 +1116,35 @@ mod tests {
         assert!(s.contains("150 ms") && s.contains("120 ms"), "{s}");
     }
 
+    /// <tyr-item id="937e3ac5-e075-47b6-894a-eac6291c8514" type="unittest">
+    /// In the Review perspective a suspect link to an item of another project that is in
+    /// no repository, from a project with version control, shows the target as it is now
+    /// under the reason that there is no version control, not that the version reviewed
+    /// is missing from the history.
+    /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_external_target_without_history() {
+        use tyr_core::api::review::{NO_VCS, NOT_IN_HISTORY};
+        let Some((d, mut app)) = with_history() else {
+            return;
+        };
+        let top = d.path().parent().unwrap();
+        let cus = top.join("brake-customer-reqs/requirements/customer.md");
+        let text = std::fs::read_to_string(&cus).unwrap();
+        assert!(text.contains("150 ms"));
+        std::fs::write(&cus, text.replacen("150 ms", "120 ms", 1)).unwrap();
+        app.reload().unwrap();
+        press(&mut app, KeyCode::Char('5'));
+        // The last row: SYS-BRK-1's link to CUS-BRK-2.
+        press(&mut app, KeyCode::Char('G'));
+        app.load();
+        let s = screen(&app, 160, 40);
+        assert!(s.contains("Target: CUS-BRK-2"), "{s}");
+        assert!(s.contains(NO_VCS) && !s.contains(NOT_IN_HISTORY), "{s}");
+        assert!(s.contains("120 ms"), "{s}");
+    }
+
     /// <tyr-item id="c60fff07-985f-4d3d-946a-1184916f2cd5" type="unittest">
     /// The Log perspective: not there without version control; the focused item's
     /// commits with a row for uncommitted changes, the selected commit over what it

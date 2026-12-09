@@ -54,10 +54,15 @@ pub struct ReviewLink {
     /// (reviewed before it was committed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed_version: Option<Commit>,
+    /// When listed: whether the target's history can be read (its project has version
+    /// control, or is in the repository of this project's). Without it, what changed since
+    /// the review cannot be shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<bool>,
 }
 
 /// Why a listed link's target is shown as it is now, and not as a change since its
-/// review: the project shown, which holds the target, has no version control.
+/// review: the target's project has no version control (no history to read).
 pub const NO_VCS: &str = "no version control: what changed cannot be shown";
 /// Why a listed link's target is shown as it is now: the version reviewed is not in the
 /// target's history.
@@ -68,20 +73,15 @@ pub const NEVER: &str = "unreviewed: the link records no version of its target";
 
 /// Why the target of a listed link in `state` (`suspect`, `unreviewed`) is shown as it is
 /// now: `None` when the version reviewed was found (`reviewed`) and what changed since can
-/// be shown. `home_target`: the target is in the project shown, which has version control
-/// when `has_vcs`. Every front end says the same.
-pub fn no_diff_reason(
-    state: &str,
-    reviewed: bool,
-    home_target: bool,
-    has_vcs: bool,
-) -> Option<&'static str> {
+/// be shown. `history`: the target's history can be read (`ReviewLink::history`). Every
+/// front end says the same.
+pub fn no_diff_reason(state: &str, reviewed: bool, history: bool) -> Option<&'static str> {
     if reviewed {
         return None;
     }
     Some(if state == "unreviewed" {
         NEVER
-    } else if !has_vcs && home_target {
+    } else if !history {
         NO_VCS
     } else {
         NOT_IN_HISTORY
@@ -90,12 +90,11 @@ pub fn no_diff_reason(
 
 impl ReviewLink {
     /// Why its target is shown as it is now (`no_diff_reason`).
-    pub fn no_diff_reason(&self, has_vcs: bool) -> Option<&'static str> {
+    pub fn no_diff_reason(&self) -> Option<&'static str> {
         no_diff_reason(
             &self.state,
             self.reviewed_version.is_some(),
-            self.target.project.is_none(),
-            has_vcs,
+            self.history.unwrap_or(false),
         )
     }
 }
@@ -186,6 +185,9 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
     // Each commit and each version of a target's file is read once, for all the targets
     // of a project.
     let mut caches: HashMap<_, ReviewedCache> = HashMap::new();
+    // Whether each target's project has a history, opened once per project, only when
+    // listed.
+    let mut histories: HashMap<usize, bool> = HashMap::new();
     let mut links = Vec::with_capacity(pending.len());
     for p in &pending {
         let link = &ws.item(p.item).links[p.link];
@@ -204,6 +206,12 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             }
             _ => None,
         };
+        let history = list.then(|| {
+            reviewed_version.is_some()
+                || *histories
+                    .entry(p.target.project)
+                    .or_insert_with(|| super::history::vcs_of(ws, p.target).is_ok())
+        });
         links.push(ReviewLink {
             item: ws.summary(p.item),
             link_type: link.link_type.clone(),
@@ -211,6 +219,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
             state: p.state.word().unwrap_or_default().to_string(),
             was: None,
             reviewed_version,
+            history,
         });
     }
     if list || pending.is_empty() {
@@ -392,6 +401,101 @@ mod tests {
                 (l.target.key.clone().unwrap(), v.unwrap_or_default())
             })
             .collect()
+    }
+
+    /// <tyr-item id="a71d14de-0fa1-4886-b881-b92dbc07a03e" type="unittest">
+    /// A listed link says whether its target's history can be read (a marked one does
+    /// not), and the reason its target is shown as it is now follows: no version control
+    /// for a target of another project that is in no repository; the reviewed version
+    /// not among the commits for a target at home, with version control, reviewed before
+    /// it was committed.
+    /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn reason_follows_the_targets_history() {
+        if Command::new("git").arg("--version").output().is_err() {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, ext) = (tmp.path().join("home"), tmp.path().join("ext"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&ext).unwrap();
+        let model = format!(
+            "id: home\n{MODEL}  - name: satisfies\n    from: req\n    to: ext:creq\n    review: true\n\
+             externals:\n  - id: ext\n    path: ../ext\n"
+        );
+        std::fs::write(home.join("tyr-model.yaml"), model).unwrap();
+        std::fs::write(
+            ext.join("tyr-model.yaml"),
+            "id: ext\nitems:\n  - name: creq\n    fields:\n      - {name: key, type: string, unique: true}\n",
+        )
+        .unwrap();
+        let ext_item = |text: &str| {
+            format!(
+                "<tyr-item id=\"{}\" type=\"creq\" key=\"E-1\">\n\n{text}\n\n</tyr-item>\n",
+                id(9)
+            )
+        };
+        let home_items = |text: &str| {
+            let sat = format!(
+                "<tyr-link type=\"satisfies\" project=\"ext\" target=\"{}\"/>\n",
+                id(9)
+            );
+            format!(
+                "{}{}<tyr-item id=\"{}\" type=\"req\" key=\"R-3\">\n\nOuter.\n\n{sat}</tyr-item>\n",
+                item(1, "Source.", &[2]),
+                item(2, text, &[]),
+                id(3)
+            )
+        };
+        std::fs::write(ext.join("e.md"), ext_item("First.")).unwrap();
+        std::fs::write(home.join("a.md"), home_items("First.")).unwrap();
+        // Reviewed before anything was committed, then both targets changed.
+        let mut ws = Workspace::open(&home, Access::ReadWrite).unwrap();
+        let all = ReviewArgs {
+            items: vec![".".into()],
+            ..Default::default()
+        };
+        let marked = run(&mut ws, &all).unwrap();
+        assert_eq!(marked.links.len(), 2, "{marked:?}");
+        // Marking does not open any history.
+        assert!(marked.links.iter().all(|l| l.history.is_none()));
+        let reviewed = std::fs::read_to_string(home.join("a.md")).unwrap();
+        std::fs::write(home.join("a.md"), reviewed.replace("First.", "Second.")).unwrap();
+        std::fs::write(ext.join("e.md"), ext_item("Second.")).unwrap();
+        git(&home, &["init", "-q"]);
+        git(&home, &["add", "-A"]);
+        git(&home, &["commit", "-qm", "First"]);
+
+        let mut ws = Workspace::open(&home, Access::ReadOnly).unwrap();
+        let list = ReviewArgs {
+            list: true,
+            ..Default::default()
+        };
+        let r = run(&mut ws, &list).unwrap();
+        let link = |key: &str| {
+            r.links
+                .iter()
+                .find(|l| l.target.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key} in {:?}", r.links))
+        };
+        let (at_home, outside) = (link("R-2"), link("E-1"));
+        assert_eq!(
+            (at_home.state.as_str(), outside.state.as_str()),
+            ("suspect", "suspect")
+        );
+        assert!(at_home.reviewed_version.is_none() && outside.reviewed_version.is_none());
+        assert_eq!(
+            (at_home.history, outside.history),
+            (Some(true), Some(false))
+        );
+        assert_eq!(at_home.no_diff_reason(), Some(NOT_IN_HISTORY));
+        assert_eq!(outside.no_diff_reason(), Some(NO_VCS));
+        let json = serde_json::to_value(outside).unwrap();
+        assert_eq!(json["history"], false, "{json}");
+        assert_eq!(no_diff_reason("unreviewed", false, true), Some(NEVER));
+        assert_eq!(no_diff_reason("suspect", true, false), None);
     }
 
     /// <tyr-item id="b62bd059-6eeb-418d-9bb5-ac87d5a53f4b" type="unittest">

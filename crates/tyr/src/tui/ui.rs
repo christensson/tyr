@@ -1924,7 +1924,7 @@ fn draw_review_target(
     let title = format!(" Target: {} ", review::name(&l.target));
     let b = block(title, active);
     let inner = b.inner(area);
-    let why = r.no_diff_reason(app.ws.project().model.vcs.is_some());
+    let why = r.no_diff_reason();
     let mut lines = vec![
         Line::styled(
             why.unwrap_or_default().to_string(),

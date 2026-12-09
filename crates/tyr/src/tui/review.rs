@@ -232,8 +232,8 @@ impl ReviewView {
     }
 
     /// Why the target is shown as it is now, when it is: `None` when its change is shown.
-    pub fn no_diff_reason(&self, has_vcs: bool) -> Option<&'static str> {
-        self.current()?.no_diff_reason(has_vcs)
+    pub fn no_diff_reason(&self) -> Option<&'static str> {
+        self.current()?.no_diff_reason()
     }
 
     /// Whether something slow is still to be read.

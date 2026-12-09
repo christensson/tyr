@@ -704,7 +704,8 @@ another tool where it needed a review, which then shows as unreviewed); after re
 `tyr review ITEM` (or `space` in the TUI)
 writes the current one, and `tyr review` alone lists what needs review: with version
 control, each suspect link with the commit it was reviewed against, and the `tyr diff
-TARGET --base COMMIT` that shows what changed since. The TUI's
+TARGET --base COMMIT` that shows what changed since (in JSON, `history` says whether the
+target's history can be read at all). The TUI's
 [Review perspective](#terminal-ui) (`4`) goes through them one link at a time, each beside
 that diff. `check --fix` never writes one: a fingerprint says that someone looked. To
 adopt it in a project:
@@ -1500,7 +1501,8 @@ cards (or focus it and press ↑ ↓) to give either more room. A linked item wi
 since the review is shown as it is now, saying so; with changes, as it is now under the
 diff. When what changed cannot be shown (never reviewed, no version control, the version
 reviewed not in the history), it is shown as it is now under the reason, as in the
-terminal UI.
+terminal UI; a linked item of another project that is in no repository has no version
+control (`history` false in `tyr review --list --format json`).
 
 - The browser app is built into tyr. A tyr built from source without it serves a page
   saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and
