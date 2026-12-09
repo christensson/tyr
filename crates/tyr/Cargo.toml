@@ -9,12 +9,18 @@ repository.workspace = true
 
 [features]
 default = ["tui", "mcp", "mcp-http", "webui"]
-tui = ["dep:ratatui", "dep:rustix"]
+tui = ["dep:ratatui", "dep:rustix", "dep:windows-sys"]
 mcp = ["dep:rmcp", "dep:tokio"]
 # MCP over HTTP: `tyr mcp --port`.
 mcp-http = ["mcp", "dep:tyr-server", "rmcp/transport-streamable-http-server"]
 # The web UI: `tyr webui`.
-webui = ["dep:tyr-server", "dep:tokio", "tokio/rt-multi-thread"]
+webui = [
+    "dep:tyr-server",
+    "dep:tokio",
+    "tokio/rt-multi-thread",
+    "dep:rustix",
+    "dep:windows-sys",
+]
 
 [dependencies]
 tyr-core.workspace = true
@@ -33,6 +39,13 @@ tyr-server = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, optional = true }
+
+# Whether a registered UI's process still runs (`webui.rs`); already in the tree.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 tempfile.workspace = true

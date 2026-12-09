@@ -58,9 +58,15 @@ file, so a request reached one of them and the other never heard of it.
 
 - **Every serving UI registers itself.** Each process serving a UI writes a file of its own
   in the user's private runtime directory, `ui-<project>-<pid>-<port>.json` (which UI, its
-  port on 127.0.0.1, its token; readable by the user only), and removes it when it stops.
-  A reader removes a registration whose port refuses the connection or answers its token
-  with 401 (a UI that was killed), and keeps one that does not answer in time.
+  port on 127.0.0.1, its token, its pid and its server's instance; readable by the user
+  only), and removes it when it stops. A reader removes a registration whose process no
+  longer runs, whose port refuses the connection, answers its token with 401 or answers
+  as another program (a UI that was killed), and keeps one that does not answer in time.
+- **A token goes only to the UI registered.** Every answer of the server names its
+  instance (the header `tyr-instance`). A reader first asks the port without the token
+  and sends the token only when the answer names the registered instance; an answer
+  without it is not taken. Another program that took the port of a killed UI never gets
+  its token or a request (added 2026-12).
 - **A request goes to every registered UI.** `tyr point` reads the registrations on each
   call. The first UI that answers makes the request's id; the others get the same places
   with that id (`request`, 12 hexadecimal digits). A UI already holding the same places

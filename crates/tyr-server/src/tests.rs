@@ -1643,3 +1643,26 @@ async fn a_write_waiting_for_the_lock_says_so() {
         "{message}"
     );
 }
+
+/// <tyr-item id="48ffe87a-e84f-4d07-a61a-9915a1cf0b09" type="unittest">
+/// Every answer of the server, a refusal too, names its instance in `tyr-instance`, so
+/// that a client tells it from another program on its port before sending a token.
+/// <tyr-link type="verifies" target="8b504b1a-1af5-4b8f-b9cc-f5356bed3e1d"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn every_answer_names_the_instance() {
+    let (_d, root) = example();
+    let (port, token, _, hub) = serve(&root).await;
+    let named = format!("{INSTANCE_HEADER}: {}", hub.instance);
+    let bearer = format!("Bearer {token}");
+    let (refused, hello) = blocking(move || {
+        let refused = http(port, "GET", "/api/v1/hello", &[], "");
+        let hello = http(port, "GET", "/api/v1/hello", &[("Authorization", &bearer)], "");
+        (refused, hello)
+    })
+    .await;
+    assert_eq!((refused.status, hello.status), (401, 200));
+    for a in [refused, hello] {
+        assert!(a.head.to_lowercase().contains(&named), "{}", a.head);
+    }
+}

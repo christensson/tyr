@@ -5,7 +5,9 @@
 //! readable by the user only, removed when it stops. A second `tyr webui` for the same
 //! project asks a running web UI for a login code and opens the browser on it instead of
 //! starting another; `tyr point` asks the UIs registered. A registration left behind by
-//! a killed process is removed by the next reader.
+//! a killed process is removed by the next reader. A UI is sent its token only after its
+//! port answered with the server's instance as registered, never to another program that
+//! took the port.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -51,6 +53,8 @@ pub struct Registered {
     pub ui: String,
     pub port: u16,
     token: String,
+    /// The server's instance ([`tyr_server::Hub::instance`]): it names every answer.
+    instance: String,
 }
 
 /// This process's registration as a UI serving a project: one file per serving process,
@@ -67,9 +71,11 @@ impl Drop for Registration {
     }
 }
 
-/// Register this process as UI `ui` serving the project at `root` on `port` with `token`.
+/// Register this process as UI `ui` serving the project at `root` on `port` with
+/// `server`'s token and instance.
 #[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
-fn register(root: &Path, ui: &str, port: u16, token: &str) -> Result<Registration> {
+fn register(root: &Path, ui: &str, server: &tyr_server::Server) -> Result<Registration> {
+    let (port, token) = (server.addr.port(), &server.auth.token);
     let dir = tyr_core::lock::runtime_dir().map_err(anyhow::Error::from)?;
     let path = dir.join(format!(
         "ui-{}-{}-{port}.json",
@@ -82,6 +88,7 @@ fn register(root: &Path, ui: &str, port: u16, token: &str) -> Result<Registratio
             "ui": ui,
             "port": port,
             "token": token,
+            "instance": server.hub.instance,
             "pid": std::process::id(),
             "root": root,
         })
@@ -91,7 +98,9 @@ fn register(root: &Path, ui: &str, port: u16, token: &str) -> Result<Registratio
 }
 
 /// The UIs registered for the project at `root`, the web UIs first, then in the order
-/// they started. Whether they still run is found when they are asked ([`ask`]).
+/// they started. A registration whose process no longer runs is removed; whether the
+/// others still serve is found when they are asked ([`ask`]). One without an instance
+/// (of an older tyr) cannot be told from another program on its port, and is left out.
 #[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 fn registrations(root: &Path) -> Vec<Registered> {
     let Ok(dir) = tyr_core::lock::runtime_dir() else {
@@ -111,10 +120,16 @@ fn registrations(root: &Path) -> Vec<Registered> {
             let path = e.path();
             let v: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+            let pid = v["pid"].as_u64().and_then(|p| u32::try_from(p).ok());
+            if pid.is_some_and(|p| !running(p)) {
+                let _ = std::fs::remove_file(&path);
+                return None;
+            }
             let r = Registered {
                 ui: v["ui"].as_str()?.to_string(),
                 port: u16::try_from(v["port"].as_u64()?).ok()?,
                 token: v["token"].as_str()?.to_string(),
+                instance: v["instance"].as_str()?.to_string(),
                 path,
             };
             let started = e
@@ -128,34 +143,106 @@ fn registrations(root: &Path) -> Vec<Registered> {
     out.into_iter().map(|(_, _, r)| r).collect()
 }
 
+/// Whether the process `pid` runs: on Unix one that exists (also another user's), on
+/// Windows one that can be opened and has not ended. Elsewhere taken to run.
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
+fn running(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        let Some(pid) = i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        else {
+            return false;
+        };
+        !matches!(
+            rustix::process::test_kill_process(pid),
+            Err(rustix::io::Errno::SRCH)
+        )
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{
+            CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, STILL_ACTIVE,
+        };
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: plain calls on a process id; the handle opened is closed.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                // No such process; any other refusal is about one that exists.
+                return GetLastError() != ERROR_INVALID_PARAMETER;
+            }
+            let mut code = 0u32;
+            let read = GetExitCodeProcess(h, &mut code) != 0;
+            CloseHandle(h);
+            !read || code == STILL_ACTIVE as u32
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
 /// What a registered UI answered.
 #[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 #[cfg_attr(not(feature = "webui"), allow(dead_code))]
 enum Reached {
     /// Its HTTP status and body.
     Answer(u16, String),
-    /// Nothing listens on its port, or another server does (it refused the token): the
-    /// registration was left behind (the process was killed) and is removed.
+    /// Nothing listens on its port, another server does (it answers without the
+    /// registered instance) or it refused the token: the registration was left behind (the
+    /// process was killed) and is removed.
     Gone,
     /// It did not answer in time: kept, it may be busy.
     Silent,
 }
 
-/// POST `body` (JSON, may be empty) to the registered UI `r` on 127.0.0.1 with its token;
-/// a registration whose UI is gone is removed.
+/// What a server on a port answered: its status, the instance it named (`tyr-instance`)
+/// and its body.
+#[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
+enum Http {
+    Answer(u16, Option<String>, String),
+    /// Nothing listens.
+    Refused,
+    /// No answer in time, or not one of HTTP.
+    Silent,
+}
+
+/// POST `body` (JSON, may be empty) to the registered UI `r` on 127.0.0.1 with its token,
+/// once the port proved to be that UI (it named the registered instance without the
+/// token); a registration whose UI is gone is removed.
 #[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
 fn ask(r: &Registered, path: &str, body: &str) -> Reached {
-    let reached = post_json(r.port, path, &r.token, body);
-    if matches!(reached, Reached::Gone | Reached::Answer(401, _)) {
+    let ours = |instance: &Option<String>| instance.as_deref() == Some(r.instance.as_str());
+    let reached = match http(r.port, "GET", "/api/v1/hello", None, "") {
+        Http::Answer(_, instance, _) if ours(&instance) => {
+            match http(r.port, "POST", path, Some(&r.token), body) {
+                Http::Answer(401, ..) => Reached::Gone,
+                Http::Answer(status, instance, text) if ours(&instance) => {
+                    Reached::Answer(status, text)
+                }
+                Http::Answer(..) | Http::Refused => Reached::Gone,
+                Http::Silent => Reached::Silent,
+            }
+        }
+        Http::Answer(..) | Http::Refused => Reached::Gone,
+        Http::Silent => Reached::Silent,
+    };
+    if matches!(reached, Reached::Gone) {
         let _ = std::fs::remove_file(&r.path);
-        return Reached::Gone;
     }
     reached
 }
 
-/// POST `body` (JSON, may be empty) to the server on 127.0.0.1:`port`.
+/// Send `body` (JSON, may be empty) to the server on 127.0.0.1:`port`, with the bearer
+/// `token` when given.
 #[cfg(any(feature = "webui", all(feature = "tui", feature = "mcp-http")))]
-fn post_json(port: u16, path: &str, token: &str, body: &str) -> Reached {
+fn http(port: u16, method: &str, path: &str, token: Option<&str>, body: &str) -> Http {
     use std::io::Read;
     // Long enough for a refused connection to say so on every system.
     let mut s = match std::net::TcpStream::connect_timeout(
@@ -163,28 +250,35 @@ fn post_json(port: u16, path: &str, token: &str, body: &str) -> Reached {
         std::time::Duration::from_millis(2500),
     ) {
         Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Reached::Silent,
-        Err(_) => return Reached::Gone,
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Http::Silent,
+        Err(_) => return Http::Refused,
     };
     if s.set_read_timeout(Some(std::time::Duration::from_secs(5)))
         .is_err()
     {
-        return Reached::Silent;
+        return Http::Silent;
     }
+    let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
     let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let mut answer = String::new();
     if s.write_all(req.as_bytes()).is_err() || s.read_to_string(&mut answer).is_err() {
-        return Reached::Silent;
+        return Http::Silent;
     }
     let Some((head, body)) = answer.split_once("\r\n\r\n") else {
-        return Reached::Silent;
+        return Http::Silent;
     };
+    let instance = head.lines().skip(1).find_map(|l| {
+        let (name, value) = l.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case(tyr_server::INSTANCE_HEADER)
+            .then(|| value.trim().to_string())
+    });
     match head.get(9..12).and_then(|s| s.parse().ok()) {
-        Some(status) => Reached::Answer(status, body.to_string()),
-        None => Reached::Silent,
+        Some(status) => Http::Answer(status, instance, body.to_string()),
+        None => Http::Silent,
     }
 }
 
@@ -489,7 +583,7 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         let port = server.addr.port();
         let _ = own_port.set(port);
         // Removed when the server stops (Ctrl+C, SIGTERM).
-        let _registration = register(&root, "web", port, &server.auth.token)?;
+        let _registration = register(&root, "web", &server)?;
         let url = server.login_url(&next);
         println!(
             "tyr webui: serving {} at http://127.0.0.1:{port}/ ({}); Ctrl+C stops it",
@@ -678,7 +772,7 @@ pub fn tui_server(
                 }
                 let port = server.addr.port();
                 let _ = own_port.set(port);
-                let registration = register(&root, "tui", port, &server.auth.token)?;
+                let registration = register(&root, "tui", &server)?;
                 let about = format!(
                     "MCP{} at http://127.0.0.1:{port}/mcp, token {token}",
                     if readonly { " (read-only)" } else { "" },
@@ -929,7 +1023,8 @@ mod tests {
             .enumerate()
             .map(|(k, (port, token))| {
                 let f = runtime.join(format!("ui-{key}-{}-{port}.json", 4_000_000 + k));
-                let v = serde_json::json!({"ui": "web", "port": port, "token": token});
+                let v = serde_json::json!({"ui": "web", "port": port, "token": token,
+                    "instance": live.instance, "pid": std::process::id()});
                 write_private(&f, &v.to_string()).unwrap();
                 f
             })
@@ -981,7 +1076,7 @@ mod tests {
                 let server = tyr_server::Server::bind(opts, None).await.unwrap();
                 let port = server.addr.port();
                 let _ = own_port.set(port);
-                let reg = register(&root, "web", port, &server.auth.token).unwrap();
+                let reg = register(&root, "web", &server).unwrap();
                 tx.send((server.hub.clone(), reg)).unwrap();
                 let _ = server.run().await;
             });
@@ -1077,5 +1172,55 @@ mod tests {
             "{text}"
         );
         assert_eq!(v["uis"].as_array().map(Vec::len), Some(1));
+    }
+
+    /// <tyr-item id="b4bd77ea-405b-41c0-80cf-d31d86ab7ddc" type="unittest">
+    /// A registration whose process no longer runs is removed unasked, and one whose port
+    /// another program took (it answers without the registered instance) is removed
+    /// without being sent the token; `tyr point` reaches the UI that runs.
+    /// <tyr-link type="verifies" target="8b504b1a-1af5-4b8f-b9cc-f5356bed3e1d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn registrations_of_dead_or_foreign_uis_are_removed() {
+        let (_tmp, root) = brake();
+        let (_link, registration) = tui_server(&root, false, false, false, None).unwrap();
+        let live = registrations(&root)[0].clone();
+        // Another program on a port: it answers everything with 200 and keeps what it
+        // was sent.
+        let foreign = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = foreign.local_addr().unwrap().port();
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let kept = heard.clone();
+        std::thread::spawn(move || {
+            for mut s in foreign.incoming().flatten() {
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                kept.lock()
+                    .unwrap()
+                    .push_str(&String::from_utf8_lossy(&buf[..n]));
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+            }
+        });
+        let runtime = tyr_core::lock::runtime_dir().unwrap();
+        let key = tyr_core::lock::root_key(&root);
+        let write = |pid: u32, port: u16, token: &str| {
+            let f = runtime.join(format!("ui-{key}-{pid}-{port}.json"));
+            let v = serde_json::json!({"ui": "web", "port": port, "token": token,
+                "instance": live.instance, "pid": pid});
+            write_private(&f, &v.to_string()).unwrap();
+            f
+        };
+        // A process that is gone, on the live UI's port with its token.
+        let dead = write(0x7fff_fff0, live.port, &live.token);
+        let taken = write(std::process::id(), port, "secret-token");
+        assert_eq!(registrations(&root).len(), 2);
+        assert!(!dead.exists());
+        let (_, text) = point(&root, serde_json::json!({"item": "SW-BRK-1"}), "a test").unwrap();
+        assert!(text.starts_with("Pointed the terminal UI"), "{text}");
+        assert!(!taken.exists());
+        let heard = heard.lock().unwrap().clone();
+        assert!(heard.starts_with("GET /api/v1/hello"), "{heard}");
+        assert!(!heard.contains("secret-token"), "{heard}");
+        drop(registration);
     }
 }

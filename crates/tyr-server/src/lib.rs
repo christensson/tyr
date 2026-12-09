@@ -225,6 +225,7 @@ impl Server {
         }
         let router = router
             .layer(middleware::from_fn_with_state(app.clone(), guard))
+            .layer(middleware::from_fn_with_state(app.clone(), named))
             .with_state(app);
         Ok(Server {
             hub,
@@ -279,6 +280,19 @@ impl Notifier {
         self.handle
             .spawn(async move { hub.rescan(Source::Mcp).await });
     }
+}
+
+/// The header naming the server's instance ([`Hub::instance`]) on every answer, refusals
+/// too: a client that found the server registered (`tyr point`) tells it by that from
+/// another program that took its port, before it sends a token.
+pub const INSTANCE_HEADER: &str = "tyr-instance";
+
+async fn named(State(app): State<App>, req: Request<Body>, next: Next) -> Response {
+    let mut r = next.run(req).await;
+    if let Ok(v) = HeaderValue::from_str(&app.hub.instance) {
+        r.headers_mut().insert(INSTANCE_HEADER, v);
+    }
+    r
 }
 
 fn plain(status: StatusCode, msg: &str) -> Response {

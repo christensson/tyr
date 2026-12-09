@@ -2305,6 +2305,7 @@ dependencies = [
  "tokio",
  "tyr-core",
  "tyr-server",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
