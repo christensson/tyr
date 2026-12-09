@@ -29,7 +29,9 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   `tyr-config.yml` (`watch.walk_every`, 1 s to a day), as well as at start and when a
   look finds a directory or an ignore file changed (a file added, removed or renamed).
   The TUI also walks on `r`. The server also looks at once at every file a watcher event
-  names, known or not, and walks after a write through MCP and after lost events.
+  names, known or not, and walks after lost events and after an MCP write it could not
+  run itself (MCP over HTTP runs its writes in the server, which publishes them without a
+  walk, ADR 0020; its reads look at the known files first).
   Watcher events for files merely opened or read are ignored.
 - A rescan reads the known files and those whose stamp changed, not the whole tree
   (`Project::scan_files`, `Workspace::refresh_files`); it is the full scan's result.

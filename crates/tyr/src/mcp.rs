@@ -1,9 +1,11 @@
 //! `tyr mcp`: an MCP server on stdin/stdout exposing tyr's operations as tools.
 //!
 //! The tools are the operations of [`tyr_core::api::ops`], named `tyr_<operation>`, with
-//! their schemas and descriptions. Each call rescans the project, so results reflect edits
-//! made outside the server. With `--readonly` the workspace is read-only and only read
-//! tools are listed.
+//! their schemas and descriptions. On stdio each call scans the project, so results reflect
+//! edits made outside the server. Over HTTP the server's hub runs them (ADR 0020): a read
+//! on its snapshot, after a look at the known files; a write under its gate, published
+//! once as the agent's. With `--readonly` the workspace is read-only and only read tools
+//! are listed. Tool calls run off the async workers.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -41,10 +43,22 @@ pub struct TyrServer {
     /// File mode (`--files`, ADR 0017): the assistant edits the files with its own tools;
     /// text results give each item as `file:line-end`.
     files: bool,
-    /// Over HTTP inside a server: told after each write, so the web UI shows it at once
-    /// as the agent's.
+    /// Over HTTP: the server's hub, which runs the tools on the workspaces it keeps and
+    /// publishes the writes as the agent's.
     #[cfg(feature = "mcp-http")]
-    notify: Option<Arc<std::sync::OnceLock<tyr_server::Notifier>>>,
+    hub: Option<Arc<tyr_server::Hub>>,
+}
+
+/// Who an MCP write is, in the UIs' activity.
+#[cfg(feature = "mcp-http")]
+const AGENT: &str = "the agent (MCP)";
+
+/// What a call is routed to by its `project` ([`TyrServer::route`]).
+struct Route {
+    /// The project's directory, for a call run on its own.
+    dir: PathBuf,
+    access: Access,
+    home: Option<tyr_core::api::Home>,
 }
 
 /// The `project` argument the server adds to every tool when there are externals.
@@ -63,7 +77,7 @@ impl TyrServer {
             write_externals,
             files,
             #[cfg(feature = "mcp-http")]
-            notify: None,
+            hub: None,
         }
     }
 
@@ -158,92 +172,178 @@ impl TyrServer {
         tools
     }
 
-    /// Run one tool: (structured result, text). `Err` is a tool error shown to the model.
+    /// Run one tool on its own, scanning the project: (structured result, text). `Err` is
+    /// a tool error shown to the model.
     pub fn call(&self, name: &str, mut args: Value) -> tyr_core::Result<(Value, String)> {
         #[cfg(feature = "webui")]
         if name == POINT {
             return crate::webui::point(&self.dir, args, "the agent (MCP)")
                 .map(|(v, text)| (v, for_tools(&text)));
         }
-        let op = name
-            .strip_prefix(PREFIX)
-            .and_then(|n| ops::find(n).ok())
-            .ok_or_else(|| tyr_core::err!(NotFound, "unknown tool '{name}'"))?;
-        // `project`: run in that project, as if the server had been started there.
-        // `list` keeps its own `project`: that project's items seen from here.
+        let op = find(name)?;
+        let r = self.route(&op, &mut args, &mut |p| {
+            let s = tyr_core::api::projects::served(&self.dir, crate::config::locations(), p)?;
+            let home = s.home_project();
+            Ok((s.id, s.home, s.dir, home))
+        })?;
+        let writes = op.writes(&args);
+        let out = op.run_external(&r.dir, r.access, crate::config::locations(), r.home, args)?;
+        finish(out, writes, self.files)
+    }
+
+    /// Where a call runs, from its `project` argument (removed from `args`, but for `list`,
+    /// which keeps its own: that project's items seen from here), as if the server had
+    /// been started there: `served` gives a project id's (id, whether it is the opened
+    /// project, directory, home). Refuses a write this server may not make there, and a
+    /// `create` without a place.
+    fn route(
+        &self,
+        op: &ops::Operation,
+        args: &mut Value,
+        served: &mut dyn FnMut(&str) -> tyr_core::Result<Served>,
+    ) -> tyr_core::Result<Route> {
         let routed = if op.name == "list" {
             None
         } else {
             args.as_object_mut().and_then(|m| m.remove("project"))
         };
-        let (dir, access, home) = match routed {
-            None | Some(Value::Null) => (self.dir.clone(), self.access, None),
+        let route = match routed {
+            None | Some(Value::Null) => Route {
+                dir: self.dir.clone(),
+                access: self.access,
+                home: None,
+            },
             Some(Value::String(p)) => {
-                let s = tyr_core::api::projects::served(&self.dir, crate::config::locations(), &p)?;
-                let access = if s.home || self.write_externals {
+                let (id, is_home, dir, home) = served(&p)?;
+                let access = if is_home || self.write_externals {
                     self.access
                 } else {
                     Access::ReadOnly
                 };
-                if access == Access::ReadOnly
-                    && self.access == Access::ReadWrite
-                    && op.writes(&args)
+                if access == Access::ReadOnly && self.access == Access::ReadWrite && op.writes(args)
                 {
                     return Err(tyr_core::err!(
                         ReadOnly,
-                        "project '{}' is served read-only: it is an external of this one; start the server with `tyr mcp --write-externals` to change it here",
-                        s.id
+                        "project '{id}' is served read-only: it is an external of this one; start the server with `tyr mcp --write-externals` to change it here"
                     ));
                 }
                 if op.name == "init"
-                    && !s.home
+                    && !is_home
                     && let Some(m) = args.as_object_mut()
                 {
                     // The new project must have the id the opened one expects.
-                    m.entry("id").or_insert_with(|| Value::String(s.id.clone()));
+                    m.entry("id").or_insert_with(|| Value::String(id.clone()));
                 }
-                let home = s.home_project();
-                (s.dir, access, home)
+                Route { dir, access, home }
             }
             Some(_) => {
                 return Err(tyr_core::err!(InvalidInput, "`project` is a project id"));
             }
         };
-        if op.name == "create" && !placed(&args) {
+        if op.name == "create" && !placed(args) {
             // On the command line an item without a place is printed; here it would be lost.
             return Err(tyr_core::err!(
                 InvalidInput,
                 "give `file`, `after` or `before` (for every item of `items`), so that the item is written"
             ));
         }
+        Ok(route)
+    }
+
+    /// Run one tool in the server's hub (MCP over HTTP): a read on the snapshot it keeps,
+    /// after a look at the known files; a write under its gate, which takes the write lock,
+    /// reads what changed, writes, and publishes the result once as the agent's. A call the
+    /// hub cannot run (a project it does not serve or could not load, a write it serves
+    /// read-only) runs on its own instead, as on stdio, and the hub walks after its write.
+    #[cfg(feature = "mcp-http")]
+    async fn call_in_hub(
+        &self,
+        hub: &Arc<tyr_server::Hub>,
+        name: &str,
+        args: Value,
+    ) -> tyr_core::Result<(Value, String)> {
+        use tyr_core::api::wire::Source;
+        let op = find(name)?;
         let writes = op.writes(&args);
-        // Over HTTP, in `TYR_LOCK_TRACE`'s lines.
-        #[cfg(feature = "mcp-http")]
-        let _as = self
-            .notify
-            .is_some()
-            .then(|| tyr_core::lock::trace_as("http"));
-        let out = op.run_external(&dir, access, crate::config::locations(), home, args)?;
-        #[cfg(feature = "mcp-http")]
-        if writes && let Some(n) = self.notify.as_ref().and_then(|c| c.get()) {
-            n.written();
-        }
-        let (mut value, mut text) = (out.to_json(), text(&out));
-        tools_in_json(&mut value);
-        let size = value.to_string().len().max(text.len());
-        if size > MAX_RESULT && !writes {
+        // The hub's project, when the hub can run this call in it.
+        let routed = match args.get("project") {
+            Some(Value::String(p)) if op.name != "list" => hub.project(p).ok(),
+            _ => Some(hub.home()),
+        };
+        // A write the hub serves read-only, though this endpoint may make it (`tyr webui
+        // --readonly --mcp`), runs on its own.
+        let served = routed.filter(|p| {
+            let writable = p.home || self.write_externals;
+            p.workspace().is_ok()
+                && !(writes
+                    && p.access == Access::ReadOnly
+                    && self.access == Access::ReadWrite
+                    && writable)
+        });
+        let Some(project) = served else {
+            let out = self.call(name, args);
+            if writes && out.is_ok() {
+                let hub = hub.clone();
+                tokio::spawn(async move { hub.rescan(Source::Mcp).await });
+            }
+            return out;
+        };
+        let mut args = args;
+        let id = project.id.clone();
+        self.route(&op, &mut args, &mut |_| {
+            Ok((project.id.clone(), project.home, project.dir.clone(), None))
+        })?;
+        if writes && self.access == Access::ReadOnly {
             return Err(tyr_core::err!(
-                InvalidInput,
-                "the result is {} kB, more than an answer should hold ({} kB): narrow it with a query, a type or paths, or ask list for select (only some fields), count, group_by or limit, check for summary, coverage for summary; show gives one item in full",
-                size / 1000,
-                MAX_RESULT / 1000
+                ReadOnly,
+                "'{}' changes files, but the workspace is read-only",
+                op.name
             ));
         }
-        if self.files {
-            text = with_ranges(&text, &value);
-        }
-        Ok((value, text))
+        let by = tyr_server::By {
+            source: Source::Mcp,
+            actor: AGENT,
+            look: true,
+        };
+        let files = self.files;
+        let (out, _) = hub
+            .run_then(&id, op.name, args, &by, move |out| {
+                finish(out, writes, files)
+            })
+            .await;
+        out?
     }
+}
+
+/// (id, whether it is the opened project, directory, home) of a project a call names.
+type Served = (String, bool, PathBuf, Option<tyr_core::api::Home>);
+
+/// The operation of the tool `name`.
+fn find(name: &str) -> tyr_core::Result<ops::Operation> {
+    name.strip_prefix(PREFIX)
+        .and_then(|n| ops::find(n).ok())
+        .ok_or_else(|| tyr_core::err!(NotFound, "unknown tool '{name}'"))
+}
+
+/// A tool's answer from its operation's result: the structured result with tyr's messages
+/// naming tools, and the text (in file mode with each item's lines). A read whose result
+/// is larger than an answer should hold is refused with advice on narrowing it.
+fn finish(out: Output, writes: bool, files: bool) -> tyr_core::Result<(Value, String)> {
+    let (mut value, mut text) = (out.to_json(), text(&out));
+    tools_in_json(&mut value);
+    let size = value.to_string().len().max(text.len());
+    if size > MAX_RESULT && !writes {
+        return Err(tyr_core::err!(
+            InvalidInput,
+            "the result is {} kB, more than an answer should hold ({} kB): narrow it with a query, a type or paths, or ask list for select (only some fields), count, group_by or limit, check for summary, coverage for summary; show gives one item in full",
+            size / 1000,
+            MAX_RESULT / 1000
+        ));
+    }
+    if files {
+        text = with_ranges(&text, &value);
+    }
+    Ok((value, text))
 }
 
 /// `text` with each item's place `file:line` written as `file:line-end`, the lines to read
@@ -540,19 +640,27 @@ impl ServerHandler for TyrServer {
     ) -> Result<CallToolResponse, ErrorData> {
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
         let before = self.takes_project();
-        // `tyr_point` asks the UIs over HTTP, perhaps this server among them: off the
-        // async workers, so that a slow UI holds up no other request.
-        #[cfg(feature = "webui")]
-        let called = if request.name == POINT {
-            let (server, name) = (self.clone(), request.name.clone());
-            tokio::task::spawn_blocking(move || server.call(&name, args))
-                .await
-                .unwrap_or_else(|e| Err(tyr_core::err!(Io, "{e}")))
-        } else {
-            self.call(&request.name, args)
+        let name = request.name.to_string();
+        // Over HTTP the server's hub runs it; `tyr_point` asks the UIs over HTTP, perhaps
+        // this server among them: off the async workers, so that a slow UI holds up no
+        // other request.
+        #[cfg(feature = "mcp-http")]
+        let hub = self.hub.as_ref().filter(|_| !is_point(&name));
+        #[cfg(not(feature = "mcp-http"))]
+        let hub: Option<&()> = None;
+        let called = match hub {
+            #[cfg(feature = "mcp-http")]
+            Some(hub) => self.call_in_hub(hub, &name, args).await,
+            #[cfg(not(feature = "mcp-http"))]
+            Some(_) => unreachable!(),
+            None if cfg!(feature = "webui") && name == "tyr_point" => {
+                let server = self.clone();
+                tokio::task::spawn_blocking(move || server.call(&name, args))
+                    .await
+                    .unwrap_or_else(|e| Err(tyr_core::err!(Io, "{e}")))
+            }
+            None => self.call(&name, args),
         };
-        #[cfg(not(feature = "webui"))]
-        let called = self.call(&request.name, args);
         let result = match called {
             Ok((value, text)) => {
                 let mut r = CallToolResult::structured(value);
@@ -579,6 +687,12 @@ impl ServerHandler for TyrServer {
 
 #[cfg(feature = "webui")]
 const POINT: &str = "tyr_point";
+
+/// Whether the tool `name` is `tyr_point`.
+#[cfg(feature = "mcp-http")]
+fn is_point(name: &str) -> bool {
+    cfg!(feature = "webui") && name == "tyr_point"
+}
 
 /// `tyr_point`: not an operation of the core (it needs the running UI), so its schema is
 /// written here, with the names `tyr point` has; the kinds of places come from the core.
@@ -650,21 +764,20 @@ pub fn run(dir: &Path, readonly: bool, write_externals: bool, files: bool) -> Re
 }
 
 /// MCP over Streamable HTTP, for mounting at `/mcp` of the server (`tyr mcp --port`,
-/// `tyr webui --mcp`): a fresh workspace per call, as on stdio; writes take the core's
-/// write lock and tell the server through `notify`.
+/// `tyr webui --mcp`, `tyr tui --mcp`): the tools run in the server's `hub`.
 #[cfg(feature = "mcp-http")]
 pub fn http_router(
     dir: &Path,
     readonly: bool,
     write_externals: bool,
     files: bool,
-    notify: Arc<std::sync::OnceLock<tyr_server::Notifier>>,
+    hub: Arc<tyr_server::Hub>,
 ) -> tyr_server::axum::Router {
     use rmcp::transport::streamable_http_server::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     };
     let mut server = TyrServer::new(dir, readonly, write_externals, files);
-    server.notify = Some(notify);
+    server.hub = Some(hub);
     // The server checks Host and Origin itself, for every route.
     let config = StreamableHttpServerConfig::default().disable_allowed_hosts();
     let service = StreamableHttpService::new(

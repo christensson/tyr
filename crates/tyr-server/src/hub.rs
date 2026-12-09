@@ -18,6 +18,7 @@ use std::time::SystemTime;
 
 use tokio::sync::broadcast;
 use tyr_core::api::delta::Delta;
+use tyr_core::api::ops::Output;
 use tyr_core::api::wire::{CheckCounts, Event, ServedProject, Source};
 use tyr_core::api::{Access, Workspace};
 use tyr_core::disk::{DiskState, Entry, Kind};
@@ -94,6 +95,16 @@ impl Project {
             unavailable: s.unavailable.clone(),
         }
     }
+}
+
+/// Who runs an operation through the hub ([`Hub::run_then`]).
+pub struct By<'a> {
+    /// Where the change comes from, in its `changed` event.
+    pub source: Source,
+    /// Who made it, in words (`you`, `the agent (MCP)`).
+    pub actor: &'a str,
+    /// A read looks at the files first ([`Hub::run_then`]).
+    pub look: bool,
 }
 
 /// The front end a write from `source` is traced as (`TYR_LOCK_TRACE`).
@@ -306,6 +317,28 @@ impl Hub {
         source: Source,
         actor: &str,
     ) -> (tyr_core::Result<serde_json::Value>, u64) {
+        let by = By {
+            source,
+            actor,
+            look: false,
+        };
+        self.run_then(project, name, args, &by, |o| o.to_json())
+            .await
+    }
+
+    /// [`Hub::run`] for `by`, giving the operation's result to `then` off the async
+    /// workers, once the gate is released: what a front end makes of it (JSON, text) holds
+    /// up no other write. With `by.look`, a read first looks at the project's known files
+    /// and publishes what changed, as the 2 s look would, so that it sees a change made
+    /// outside a moment before (MCP over HTTP, whose agent may have just edited a file).
+    pub async fn run_then<T: Send + 'static>(
+        self: &Arc<Self>,
+        project: &str,
+        name: &str,
+        args: serde_json::Value,
+        by: &By<'_>,
+        then: impl FnOnce(Output) -> T + Send + 'static,
+    ) -> (tyr_core::Result<T>, u64) {
         let p = match self.project(project) {
             Ok(p) => p,
             Err(e) => return (Err(e), 0),
@@ -314,9 +347,9 @@ impl Hub {
             Ok(op) => op,
             Err(e) => return (Err(e), p.revision()),
         };
+        let tag = traced_as(by.source);
         // `review --list` reads: beside other reads, not behind the write gate.
         let write = op.writes(&args);
-        let tag = traced_as(source);
         let gate = if write {
             use std::sync::atomic::Ordering::SeqCst;
             let queued = self.queued.fetch_add(1, SeqCst) + 1;
@@ -330,38 +363,31 @@ impl Hub {
         } else {
             None
         };
-        let (mut ws, revision) = match p.workspace() {
-            Ok(w) => w,
-            Err(e) => return (Err(e), p.revision()),
-        };
-        // A write into an external: its findings also name the served project's links to
-        // what it changed, read from the files before and after it (`home_findings`; the
-        // served project's snapshot still holds the external as it was).
-        if write && !p.home {
-            let home = self.home();
-            let vcs = (home.workspace().ok()).and_then(|(h, _)| h.project().model.vcs);
-            ws = ws.with_home(Some(tyr_core::api::Home {
-                dir: home.dir.clone(),
-                vcs,
-            }));
-        }
-        // The files' times as last published (the gate keeps them so until this write is
-        // published): the write walks and reads what changed since, and a file it did not
-        // write keeps its time, so that another program's write landing meanwhile is read
-        // on the next tick.
-        let before = write.then(|| {
-            let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
-            s.disk.clone()
-        });
         let hub = self.clone();
-        let actor = actor.to_string();
+        let (source, actor, look) = (by.source, by.actor.to_string(), by.look);
         let done = tokio::task::spawn_blocking(move || {
             let _as = tyr_core::lock::trace_as(tag);
             // The gate is held until the write is published, also when the request that
             // made it is dropped meanwhile.
-            let _gate = gate;
-            let Some(before) = before else {
-                return (op.run(&mut ws, args).map(|o| o.to_json()), revision);
+            let gate = gate;
+            if look && gate.is_none() {
+                hub.look_before_read(&p);
+            }
+            let (ws, revision) = match p.workspace() {
+                Ok(w) => w,
+                Err(e) => return (Err(e), p.revision()),
+            };
+            let mut ws = hub.seen_from_home(&p, ws);
+            // The files' times as last published (the gate keeps them so until this write
+            // is published): the write walks and reads what changed since, and a file it
+            // did not write keeps its time, so that another program's write landing
+            // meanwhile is read on the next tick.
+            let Some(gate) = gate else {
+                return (op.run(&mut ws, args).map(then), revision);
+            };
+            let before = {
+                let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
+                s.disk.clone()
             };
             // A write still waiting for the lock says so to the windows.
             let waiting = |h: &tyr_core::lock::Holder| {
@@ -375,15 +401,51 @@ impl Hub {
                 let _span = tyr_core::lock::span("publish");
                 hub.publish(&p, ws, disk, source, &actor)
             };
-            (out.map(|o| o.to_json()), rev)
+            drop(gate);
+            (out.map(then), rev)
         })
         .await;
         done.unwrap_or_else(|e| {
             (
                 Err(tyr_core::err!(Internal, "the operation failed: {e}")),
-                revision,
+                0,
             )
         })
+    }
+
+    /// `ws` of the project `p`, which for an external is seen from the served project: a
+    /// write's findings also name the served project's links to what it changed, read from
+    /// the files before and after it (`home_findings`; the served project's snapshot still
+    /// holds the external as it was), and its history is read through the served
+    /// project's version control when its own model names none.
+    fn seen_from_home(&self, p: &Project, ws: Workspace) -> Workspace {
+        if p.home {
+            return ws;
+        }
+        let home = self.home();
+        let vcs = (home.workspace().ok()).and_then(|(h, _)| h.project().model.vcs);
+        ws.with_home(Some(tyr_core::api::Home {
+            dir: home.dir.clone(),
+            vcs,
+        }))
+    }
+
+    /// Before a read that must see the files as they are: look at the project's model,
+    /// directories and known files, and when one changed, rescan and publish it under the
+    /// gate (from the disk). Nothing is read when nothing changed.
+    fn look_before_read(&self, p: &Project) {
+        let disk = {
+            let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
+            if s.ws.is_none() {
+                return;
+            }
+            s.disk.clone()
+        };
+        if disk.look(&|_| false).is_none() {
+            return;
+        }
+        let _gate = self.gate.blocking_lock();
+        self.rescan_one_by(p, Source::Disk, &Scan::Look(BTreeSet::new()), &|| {});
     }
 
     /// Make `ws` the project's current workspace; when it differs from the last one, raise

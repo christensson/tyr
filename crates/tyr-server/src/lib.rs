@@ -30,7 +30,7 @@ use tyr_core::resolver::Locations;
 
 pub use auth::{Authenticator, LocalSession, Principal};
 pub use axum;
-pub use hub::Hub;
+pub use hub::{By, Hub};
 
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/assets.rs"));
@@ -74,6 +74,9 @@ pub struct Options {
 
 /// How often the watcher walks the whole tree unless told otherwise.
 pub const WALK_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Makes the router of the MCP endpoint, given the hub it runs its tools in.
+pub type Mount = Box<dyn FnOnce(Arc<Hub>) -> Router + Send>;
 
 /// Called with an answer `{request, also, seen?, answer?, relayed: true}` to pass on; it
 /// must not block.
@@ -141,9 +144,9 @@ async fn stopped() {
 }
 
 impl Server {
-    /// Open the projects and bind the port. `mcp`, when given, is mounted at `/mcp`
-    /// behind its own bearer token (`mcp_token`).
-    pub async fn bind(opts: Options, mcp: Option<(Router, String)>) -> Result<Server, String> {
+    /// Open the projects and bind the port. `mcp`, when given, makes the router mounted at
+    /// `/mcp` from the hub, behind its own bearer token.
+    pub async fn bind(opts: Options, mcp: Option<(Mount, String)>) -> Result<Server, String> {
         if !opts.host.is_loopback() && opts.allowed_hosts.is_empty() {
             return Err(format!(
                 "{} is not a loopback address: name the host clients will use with --allowed-host",
@@ -215,7 +218,7 @@ impl Server {
             let token = Arc::new(token);
             router = router.nest_service(
                 "/mcp",
-                mcp.layer(middleware::from_fn(
+                mcp(hub.clone()).layer(middleware::from_fn(
                     move |req: Request<Body>, next: Next| {
                         let token = token.clone();
                         async move { mcp_guard(&token, req, next).await }
@@ -255,30 +258,6 @@ impl Server {
             .with_graceful_shutdown(stopped())
             .await
             .map_err(|e| e.to_string())
-    }
-
-    /// A handle to tell the hub that a write happened elsewhere in this process (through
-    /// MCP), so that it rescans at once.
-    pub fn notifier(&self) -> Notifier {
-        Notifier {
-            hub: self.hub.clone(),
-            handle: tokio::runtime::Handle::current(),
-        }
-    }
-}
-
-/// Tells the hub of a write through MCP; usable from any thread.
-#[derive(Clone)]
-pub struct Notifier {
-    hub: Arc<Hub>,
-    handle: tokio::runtime::Handle,
-}
-
-impl Notifier {
-    pub fn written(&self) {
-        let hub = self.hub.clone();
-        self.handle
-            .spawn(async move { hub.rescan(Source::Mcp).await });
     }
 }
 

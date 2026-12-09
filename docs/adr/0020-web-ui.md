@@ -19,6 +19,16 @@ The plan is in `docs/plans/web-ui.md`.
   the TUI: the same operations, words, rows and opt-in absence (ADR 0003, `tyr-ux`).
 - **`tyr mcp --port N`** serves MCP over Streamable HTTP (feature `mcp-http`, on by
   default). `tyr webui --mcp` and `tyr tui --mcp` serve the same endpoint beside the UI.
+  Its tools run in the server's hub, as the web API's operations do (added 2026-12): a
+  read on the published snapshot, after a look at the known files so that it sees an
+  edit made a moment before (the agent's own, in file mode); a write under the hub's
+  gate (`Hub::run_then`), published once with the source MCP and the actor "the agent
+  (MCP)". A call the hub cannot run (a project it does not serve or could not load, a
+  write it serves read-only) runs on its own as on stdio, and the hub walks after it.
+  Before, every call scanned the project as on stdio and every write was followed by a
+  walk of the hub: a write held the lock about twice as long as a web write, the web's
+  writes queued behind those walks, and a walk that came first credited the agent's
+  write to the disk. MCP over stdio still scans per call (ADR 0005).
 - **Crates, dependencies pointing down:**
 
   | Crate | Role |

@@ -19,7 +19,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   to the open UIs and returns at once; nothing moves without the user, the agent asks
   `--status` later. The kinds of places are one list in `api/point.rs`.
 - Typed errors with a kind; hints give the exact `tyr …` command in backticks (0002).
-- Sync core with snapshots (0005). MCP keeps no state: a fresh `Workspace` per call. The
+- Sync core with snapshots (0005). MCP on stdio keeps no state: a fresh `Workspace` per
+  call; over HTTP its tools run in the server's hub (`Hub::run_then`, ADR 0020). The
   TUI looks at the known files after 2 s idle and walks every 15 s (`disk::DiskState`,
   ADR 0030), no watcher;
   `tyr tui --mcp` takes the server's events instead.

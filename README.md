@@ -1376,6 +1376,11 @@ keeps the agent to reading while you edit, `--mcp-files` gives it file mode. `ty
 the agent's in the activity (`A`), its requests to look at something wait under `!`, and `P` shows the address and the token
 (use `--port N` to keep the address the same between runs).
 
+Over HTTP the server keeps the project read: a tool that reads answers from what it
+holds, after a look at the files known to hold tags (so an edit made a moment before is
+seen), instead of reading the whole project as `tyr mcp` on stdio does for every call,
+and a write reads only what changed and shows in every open UI at once as the agent's.
+
 ## Web UI
 
 `tyr webui` serves the project on `127.0.0.1` and opens your browser on it, logged in by a

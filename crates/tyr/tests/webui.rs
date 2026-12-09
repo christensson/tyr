@@ -799,3 +799,229 @@ fn webui_walks_as_often_as_configured() {
     }
     panic!("the item was not served: {answer}");
 }
+
+/// `tyr webui --mcp` started in `dir`: the server, its port, its MCP token and the web
+/// API's bearer header.
+fn webui_with_mcp(dir: &Path, runtime: &Path, extra: &[&str]) -> (Running, u16, String, String) {
+    let mut args = vec!["webui", "--no-open", "--port", "0", "--mcp"];
+    args.extend(extra);
+    let s = start(dir, runtime, &args, 4);
+    let port = port_of(&s.lines[0]);
+    let mcp = (s.lines.iter())
+        .find_map(|l| Some(l.split("Bearer ").nth(1)?.trim_end_matches('"').to_string()))
+        .unwrap_or_else(|| panic!("no token: {:?}", s.lines));
+    let file = std::fs::read_dir(runtime.join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+        .unwrap()
+        .path();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let web = format!("Bearer {}", v["token"].as_str().unwrap());
+    (s, port, mcp, web)
+}
+
+/// The server's events WebSocket, opened with the web API's bearer header, its `hello`
+/// read.
+fn events(port: u16, bearer: &str) -> std::net::TcpStream {
+    let mut ws = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let req = format!(
+        "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: {bearer}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    );
+    ws.write_all(req.as_bytes()).unwrap();
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        ws.read_exact(&mut byte).unwrap();
+        head.push(byte[0]);
+    }
+    assert!(head.starts_with(b"HTTP/1.1 101"));
+    let soon = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    let hello = text_frames(&mut ws, soon);
+    assert!(hello.iter().any(|f| f.contains(r#""type":"hello""#)));
+    ws
+}
+
+/// The `changed` events the server sends for the next `secs` seconds.
+fn changes(ws: &mut std::net::TcpStream, secs: u64) -> Vec<serde_json::Value> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    text_frames(ws, until)
+        .iter()
+        .filter_map(|f| serde_json::from_str::<serde_json::Value>(f).ok())
+        .filter(|v| v["type"] == "changed")
+        .collect()
+}
+
+/// An MCP session over HTTP.
+struct Mcp {
+    port: u16,
+    headers: Vec<(String, String)>,
+    next: std::cell::Cell<u64>,
+}
+
+impl Mcp {
+    fn open(port: u16, token: &str) -> Mcp {
+        let mut m = Mcp {
+            port,
+            headers: vec![
+                ("Authorization".into(), format!("Bearer {token}")),
+                ("Content-Type".into(), "application/json".into()),
+                (
+                    "Accept".into(),
+                    "application/json, text/event-stream".into(),
+                ),
+            ],
+            next: std::cell::Cell::new(1),
+        };
+        let init = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#;
+        let (status, answer) = m.post(init);
+        assert_eq!(status, 200, "{answer}");
+        let session = (answer.lines())
+            .find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                k.eq_ignore_ascii_case("mcp-session-id")
+                    .then(|| v.trim().to_string())
+            })
+            .expect("a session");
+        m.headers.push(("Mcp-Session-Id".into(), session));
+        m.post(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+        m
+    }
+
+    fn post(&self, body: &str) -> (u16, String) {
+        let h: Vec<(&str, &str)> = (self.headers.iter())
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        http(self.port, "POST", "/mcp", &h, body)
+    }
+
+    /// Call the tool `name`: its result (`isError`, `structuredContent`, `content`).
+    fn call(&self, name: &str, args: serde_json::Value) -> serde_json::Value {
+        let id = self.next.get();
+        self.next.set(id + 1);
+        let body = serde_json::json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": name, "arguments": args}
+        });
+        let (status, answer) = self.post(&body.to_string());
+        assert_eq!(status, 200, "{answer}");
+        let v: serde_json::Value = (answer.lines())
+            .filter_map(|l| l.strip_prefix("data:"))
+            .filter_map(|l| serde_json::from_str(l.trim()).ok())
+            .find(|v: &serde_json::Value| v["id"] == id)
+            .unwrap_or_else(|| panic!("no answer: {answer}"));
+        v["result"].clone()
+    }
+}
+
+/// <tyr-item id="14b7f20d-ceb9-404f-95d5-880e1d40ff98" type="integrationtest">
+/// A write through `tyr webui --mcp`'s MCP endpoint is published once, as the agent's:
+/// one `changed` event from `mcp` by "the agent (MCP)", at the next revision, with the
+/// file it wrote, and no echo from the disk, also when the write takes longer than the
+/// watcher waits for more events (a project of a few thousand items).
+/// <tyr-link type="verifies" target="6081e63c-c3ef-40d4-a435-26414bd6395e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn mcp_writes_are_published_once_as_the_agents() {
+    let d = example();
+    // Enough items that a write takes longer than the watcher's 150 ms.
+    let mut big = String::from("# Notes\n");
+    for i in 0..3000u32 {
+        big.push_str(&format!(
+            "\n```xml tyr\n<tyr-item id=\"{i:08x}-0000-4000-8000-{i:012x}\" type=\"note\">\n```\n\nNote {i}.\n\n```xml tyr\n</tyr-item>\n```\n"
+        ));
+    }
+    std::fs::write(d.path().join("requirements/notes.md"), big).unwrap();
+    let runtime = tempfile::tempdir().unwrap();
+    let (_s, port, token, web) = webui_with_mcp(d.path(), runtime.path(), &[]);
+    let mut ws = events(port, &web);
+    let mcp = Mcp::open(port, &token);
+    let t = std::time::Instant::now();
+    let r = mcp.call(
+        "tyr_set",
+        serde_json::json!({"item": "SW-BRK-1", "replace": "within 10 ms", "with": "within 8 ms"}),
+    );
+    let took = t.elapsed();
+    assert_ne!(r["isError"], true, "{r}");
+    let changed = changes(&mut ws, 3);
+    assert_eq!(changed.len(), 1, "write took {took:?}: {changed:?}");
+    let ev = &changed[0];
+    assert_eq!(ev["source"], "mcp", "{ev}");
+    assert_eq!(ev["actor"], "the agent (MCP)", "{ev}");
+    assert_eq!(ev["revision"], 2, "{ev}");
+    assert_eq!(
+        ev["files"],
+        serde_json::json!(["requirements/software/brake-sw.md"]),
+        "{ev}"
+    );
+}
+
+/// <tyr-item id="76e6acac-05f2-4dc3-b15c-1ce50236bc51" type="integrationtest">
+/// A read through `tyr webui --mcp`'s MCP endpoint sees a file as it is: an item edited
+/// in its file by another program a moment before is read as edited.
+/// <tyr-link type="verifies" target="6081e63c-c3ef-40d4-a435-26414bd6395e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn mcp_reads_see_the_files_as_they_are() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let (_s, port, token, _) = webui_with_mcp(d.path(), runtime.path(), &[]);
+    let mcp = Mcp::open(port, &token);
+    let text = |r: &serde_json::Value| r["content"][0]["text"].as_str().unwrap().to_string();
+    let r = mcp.call("tyr_show", serde_json::json!({"item": "SW-BRK-1"}));
+    assert!(text(&r).contains("within 10 ms"), "{r}");
+    let f = d.path().join("requirements/software/brake-sw.md");
+    let t = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, t.replacen("within 10 ms", "within 8 ms", 1)).unwrap();
+    let r = mcp.call("tyr_show", serde_json::json!({"item": "SW-BRK-1"}));
+    assert!(text(&r).contains("within 8 ms"), "{r}");
+}
+
+/// <tyr-item id="e4d5dbd1-be04-4793-abb8-3580d3a1e243" type="integrationtest">
+/// A call through `tyr webui --mcp`'s MCP endpoint with `project` runs in that external
+/// project as the server serves it: a read there, and with `--write-externals` a write
+/// published once as the agent's change of the external; without it the write is refused
+/// as read-only, and an unknown project is refused naming the projects served.
+/// <tyr-link type="verifies" target="6081e63c-c3ef-40d4-a435-26414bd6395e"></tyr-link>
+/// </tyr-item>
+#[test]
+fn mcp_calls_reach_the_external_projects() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    let set = serde_json::json!({
+        "project": "brake-customer-reqs", "item": "CUS-BRK-2",
+        "replace": "150 ms", "with": "120 ms"
+    });
+    {
+        let (_s, port, token, _) = webui_with_mcp(d.path(), runtime.path(), &[]);
+        let mcp = Mcp::open(port, &token);
+        let r = mcp.call("tyr_set", set.clone());
+        assert_eq!(r["isError"], true, "{r}");
+        assert_eq!(r["structuredContent"]["error"]["kind"], "read-only", "{r}");
+        let r = mcp.call(
+            "tyr_show",
+            serde_json::json!({"project": "nowhere", "item": "CUS-BRK-2"}),
+        );
+        assert_eq!(r["isError"], true, "{r}");
+        assert!(r.to_string().contains("nowhere"), "{r}");
+    }
+    let runtime = tempfile::tempdir().unwrap();
+    let (_s, port, token, web) = webui_with_mcp(d.path(), runtime.path(), &["--write-externals"]);
+    let mut ws = events(port, &web);
+    let mcp = Mcp::open(port, &token);
+    let show = serde_json::json!({"project": "brake-customer-reqs", "item": "CUS-BRK-2"});
+    let r = mcp.call("tyr_show", show.clone());
+    assert!(r.to_string().contains("150 ms"), "{r}");
+    let r = mcp.call("tyr_set", set);
+    assert_ne!(r["isError"], true, "{r}");
+    let changed: Vec<serde_json::Value> = changes(&mut ws, 3)
+        .into_iter()
+        .filter(|v| v["project"] == "tyr/brake-customer-reqs")
+        .collect();
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert_eq!(changed[0]["source"], "mcp", "{changed:?}");
+    assert_eq!(changed[0]["actor"], "the agent (MCP)", "{changed:?}");
+    let r = mcp.call("tyr_show", show);
+    assert!(r.to_string().contains("120 ms"), "{r}");
+}

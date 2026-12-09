@@ -282,7 +282,9 @@ ones, and `resolve_own` refuses those for commands that change items.
 ## Long-running frontends
 
 The CLI rescans per command and the MCP server (stdio) per call: a fresh `Workspace`, no
-state kept. The TUI is long-running: after 2 s without a key it looks at the files with tags and the
+state kept. MCP over HTTP runs its tools in the server's hub (below): reads on the
+published snapshot after a look at the known files, writes under the gate, published as
+the agent's. The TUI is long-running: after 2 s without a key it looks at the files with tags and the
 directories (`disk::DiskState::look`, [ADR 0030](adr/0030-watching-known-files.md)), every
 15 s (`watch.walk_every`) and when a directory changed it walks the whole tree with the
 scan's walker, on several threads, and `r` rescans and walks at once; it rescans when any
@@ -316,7 +318,8 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   for the files a watcher event names, the server **looks** (stats the model and ignore
   files, the directories, the known files and the named ones); every 15 s
   (`watch.walk_every`, passed in `Options::walk_every`), when a look finds a directory or
-  an ignore file changed, after an MCP write and when events were lost it **walks** the
+  an ignore file changed, after an MCP write it could not run itself and when events
+  were lost it **walks** the
   whole tree. `TYR_WATCH=poll` turns the watcher off. Only a change wakes it: Linux's
   watcher also reports files and directories opened, and the rescan's own walk opens
   every watched directory, which would rescan in a loop. The watches are looked at again
@@ -330,7 +333,7 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
   (table above). `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:
-  "you" for a web write, "the agent (MCP)" for the rescan after an MCP write, empty for
+  "you" for a web write, "the agent (MCP)" for an MCP write, empty for
   the disk; items added, changed and removed, check counts), `vcs`, `point` (a request to point the
   user at places, sent again whenever its answer or marks change;
   [ADR 0023](adr/0023-point-requests.md)). Every response and

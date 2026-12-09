@@ -577,9 +577,6 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
         let server = tyr_server::Server::bind(opts, mcp.map(|m| (m.0, m.1)))
             .await
             .map_err(anyhow::Error::msg)?;
-        if let Some(n) = NOTIFY.get() {
-            let _ = n.set(server.notifier());
-        }
         let port = server.addr.port();
         let _ = own_port.set(port);
         // Removed when the server stops (Ctrl+C, SIGTERM).
@@ -616,10 +613,6 @@ fn print_mcp(port: u16, token: &str, readonly: bool) {
     );
 }
 
-/// The notifier of the server the MCP endpoint is mounted on, set once it is bound.
-static NOTIFY: std::sync::OnceLock<std::sync::Arc<std::sync::OnceLock<tyr_server::Notifier>>> =
-    std::sync::OnceLock::new();
-
 #[cfg(feature = "webui")]
 /// The MCP endpoint and its token: `--token`, else `$TYR_MCP_TOKEN`, else one kept per
 /// project in the runtime directory.
@@ -628,7 +621,7 @@ fn mcp_mount(
     readonly: bool,
     write_externals: bool,
     files: bool,
-) -> Result<(tyr_server::axum::Router, String)> {
+) -> Result<(tyr_server::Mount, String)> {
     mcp_mount_with(root, readonly, write_externals, files, None)
 }
 
@@ -638,7 +631,7 @@ fn mcp_mount_with(
     write_externals: bool,
     files: bool,
     token: Option<String>,
-) -> Result<(tyr_server::axum::Router, String)> {
+) -> Result<(tyr_server::Mount, String)> {
     #[cfg(feature = "mcp-http")]
     {
         let token = match token.or_else(|| {
@@ -663,11 +656,11 @@ fn mcp_mount_with(
                 }
             }
         };
-        let cell = NOTIFY
-            .get_or_init(|| std::sync::Arc::new(std::sync::OnceLock::new()))
-            .clone();
-        let router = crate::mcp::http_router(root, readonly, write_externals, files, cell);
-        Ok((router, token))
+        let root = root.to_path_buf();
+        let mount: tyr_server::Mount = Box::new(move |hub| {
+            crate::mcp::http_router(&root, readonly, write_externals, files, hub)
+        });
+        Ok((mount, token))
     }
     #[cfg(not(feature = "mcp-http"))]
     {
@@ -702,9 +695,6 @@ pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
         let server = tyr_server::Server::bind(opts, Some((router, token.clone())))
             .await
             .map_err(anyhow::Error::msg)?;
-        if let Some(n) = NOTIFY.get() {
-            let _ = n.set(server.notifier());
-        }
         let port = server.addr.port();
         println!(
             "tyr mcp: serving {} ({}{}) on http://127.0.0.1:{port}/mcp; Ctrl+C stops it",
@@ -767,9 +757,6 @@ pub fn tui_server(
                 let server = tyr_server::Server::bind(opts, Some((router, token.clone())))
                     .await
                     .map_err(anyhow::Error::msg)?;
-                if let Some(n) = NOTIFY.get() {
-                    let _ = n.set(server.notifier());
-                }
                 let port = server.addr.port();
                 let _ = own_port.set(port);
                 let registration = register(&root, "tui", &server)?;
