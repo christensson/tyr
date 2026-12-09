@@ -4594,13 +4594,11 @@ fn remove_node(doc: &Doc, out: &mut String, span: Range<usize>) {
     }
 }
 
-/// Set field `name` of item `id` to `value`, or remove the field (`None`). A field written as
-/// an attribute stays one, and one written as a `<tyr-field>` node stays a node; a new field
-/// is written as a node when `node` is true (the model's `show`), else as an attribute.
-/// Everything else in the file stays byte for byte. Returns false when nothing changed.
 /// Replace `old` with `new` in the text of item `id`: the prose between its tags, title
-/// included. `old` must occur exactly once there (`first` takes the first occurrence
-/// instead, for a title) and may not touch a tag. In a source comment, a line break in
+/// included. `old` must occur exactly once there and may not touch a tag; with `title`,
+/// `old` is the item's title, replaced where it is written ([`title_span`]: over the lines
+/// of a wrapped sentence, its inline Markdown included), else at its first occurrence. In
+/// a source comment, a line break in
 /// `old` may be given without the comment marker, and a line break in `new` gets the marker
 /// of the line the match starts on. The file is parsed again before it is written, and the
 /// edit is refused if the item's tags, fields or links, or the other items, would change.
@@ -4611,7 +4609,7 @@ pub fn replace_text(
     id: &str,
     old: &str,
     new: &str,
-    first: bool,
+    title: bool,
     dry: bool,
 ) -> Result<bool> {
     if old.is_empty() {
@@ -4643,7 +4641,13 @@ pub fn replace_text(
             .collect()
     };
     let as_given = old.replace("\r\n", "\n").replace('\n', nl);
-    let mut hits = find(&as_given);
+    let written = title
+        .then(|| title_span(&doc, body.clone(), &tags, old))
+        .flatten();
+    let mut hits = match &written {
+        Some((span, _)) => vec![span.clone()],
+        None => find(&as_given),
+    };
     if hits.is_empty() && old.contains('\n') {
         let mut forms: Vec<String> = Vec::new();
         for (nl_at, _) in doc.text[body.clone()].match_indices('\n') {
@@ -4682,7 +4686,7 @@ pub fn replace_text(
             crate::scan::short_id(id)
         ),
         1 => hits[0].clone(),
-        _ if first => hits[0].clone(),
+        _ if title => hits[0].clone(),
         n => bail!(
             Ambiguous,
             "the text to replace occurs {n} times in the item; give more of the text around it"
@@ -4701,7 +4705,8 @@ pub fn replace_text(
             _ => format!("{prefix}{line}"),
         })
         .collect::<Vec<_>>()
-        .join(nl);
+        .join(nl)
+        + written.as_ref().map_or("", |(_, tail)| tail.as_str());
     let mut out = doc.text.clone();
     out.replace_range(at, &replacement);
 
@@ -4732,12 +4737,136 @@ pub fn replace_text(
             "replacing that text would change the item's tags or other items; give text between the tags"
         );
     }
+    // A title the format takes from the text (the model sets no `title` source) reads back
+    // as given: a first sentence that the text goes on after would otherwise run on into it.
+    let title_of = |r: &RawItem| doc.format.title(&crate::refs::without_tags(&r.data));
+    let from_format = model
+        .file_type_for(path)
+        .is_some_and(|ft| ft.title.is_none())
+        && raw
+            .attr("type")
+            .and_then(|t| model.item_type(t))
+            .is_none_or(|d| d.title.is_none());
+    if title && from_format && title_of(raw).as_deref() == Some(old) {
+        let now = title_of(check.item(id)?).unwrap_or_default();
+        if now != crate::formats::clean_title(new) {
+            bail!(
+                InvalidInput,
+                "the title would read \"{now}\": end it with a full stop, or put a blank line after it"
+            );
+        }
+    }
     if !dry {
         doc.save(&out)?;
     }
     Ok(true)
 }
 
+/// Where the title `title` is written in `body`, outside `tags`: on a heading (its text,
+/// after the `#`s, without closing ones), or from the first line of prose to the end of
+/// that line or of a sentence on it or a later line of the same paragraph, such that the
+/// text there, its lines joined by spaces (comment markers left out) and cleaned as a
+/// title is, is `title`. The first such place; `None` when there is none (a title taken
+/// from a field, or by a pattern). When the title runs over
+/// lines and its last line goes on after it, that rest is moved to a line of its own (with
+/// its line's prefix, given as the text to put after the new title), so that the new title
+/// is still the first line and the rest does not join it.
+fn title_span(
+    doc: &Doc,
+    body: Range<usize>,
+    tags: &[Range<usize>],
+    title: &str,
+) -> Option<(Range<usize>, String)> {
+    let in_tag = |at: usize| tags.iter().any(|t| t.start <= at && at < t.end);
+    // Each line's content in the body: from its first character (in the scan view, so
+    // without the comment marker) to its end, trailing whitespace left out.
+    let mut lines: Vec<Range<usize>> = Vec::new();
+    let mut ls = body.start;
+    while ls < body.end {
+        let le = doc.line_end(ls).min(body.end);
+        let first = doc.scan_view[ls..le]
+            .find(|c: char| !c.is_whitespace() && c != '\u{feff}')
+            .map_or(le, |p| ls + p);
+        let end = first + doc.text[first..le].trim_end().len();
+        lines.push(first..end);
+        ls = le + 1;
+    }
+    let usable = |r: &Range<usize>| !r.is_empty() && !in_tag(r.start);
+    let ends_sentence = |c: char| matches!(c, '.' | '?' | '!');
+    let fence = |r: &Range<usize>| {
+        ["```", "~~~"]
+            .iter()
+            .any(|f| doc.text[r.clone()].starts_with(f))
+    };
+    let underline = |r: &Range<usize>| {
+        let t = &doc.text[r.clone()];
+        !t.is_empty() && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
+    };
+    // A title starts on the first line of prose or on a heading, which is one line.
+    let first = lines.iter().position(|r| usable(r) && !fence(r));
+    for (i, line) in lines.iter().enumerate() {
+        let heading = usable(line)
+            && (doc.text[line.clone()].starts_with('#')
+                || lines.get(i + 1).is_some_and(|n| usable(n) && underline(n)));
+        if !(heading || first == Some(i)) {
+            continue;
+        }
+        let span = if heading { 1 } else { usize::MAX };
+        let content = &doc.text[line.clone()];
+        let hashes = content.len() - content.trim_start_matches('#').len();
+        let start =
+            line.start + hashes + (content[hashes..].len() - content[hashes..].trim_start().len());
+        // The lines joined by spaces, and for each line where it starts in `joined` and in
+        // the file.
+        let mut joined = String::new();
+        for (k, next) in lines[i..]
+            .iter()
+            .take_while(|r| usable(r))
+            .take(span)
+            .enumerate()
+        {
+            let from = if k == 0 { start } else { next.start };
+            if k > 0 {
+                joined.push(' ');
+            }
+            let at = joined.len();
+            let part = &doc.text[from..next.end];
+            joined.push_str(part);
+            // Candidate ends: after each sentence end, the line's end, and the line's end
+            // before a heading's closing `#`s.
+            let closing = part.trim_end_matches('#').trim_end().len();
+            let ends = part
+                .char_indices()
+                .filter(|&(_, c)| ends_sentence(c))
+                .map(|(p, c)| p + c.len_utf8())
+                .filter(|&p| part[p..].is_empty() || part[p..].starts_with(char::is_whitespace))
+                .chain([closing, part.len()]);
+            for e in ends {
+                if crate::formats::clean_title(&joined[..at + e]) == title
+                    && !tags.iter().any(|t| t.start < from + e && start < t.end)
+                {
+                    let rest = &doc.text[from + e..next.end];
+                    let kept = rest.len() - rest.trim_start().len();
+                    if k == 0 || rest.trim().is_empty() {
+                        return Some((start..from + e, String::new()));
+                    }
+                    let ls = doc.text[..next.start].rfind('\n').map_or(0, |p| p + 1);
+                    let tail = format!("{}{}", doc.nl, &doc.text[ls..next.start]);
+                    return Some((start..from + e + kept, tail));
+                }
+            }
+            if joined.len() > 2 * crate::formats::SENTENCE_MAX + title.len() {
+                break;
+            }
+        }
+    }
+    None
+}
+
+/// Set field `name` of item `id` to `value`, or remove the field (`None`). A field written as
+/// an attribute stays one, and one written as a `<tyr-field>` node stays a node; a new field
+/// is written as a node when `node` is true (the model's `show`), else as an attribute.
+/// Everything else in the file stays byte for byte. Returns false when nothing changed.
 pub fn set_field(
     model: &Model,
     path: &Path,

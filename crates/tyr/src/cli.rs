@@ -935,7 +935,8 @@ pub struct SetCli {
     /// NAME=VALUE as `create` takes it (repeatable): the same as the positional form.
     #[arg(short = 'f', long, value_name = "NAME=VALUE", add = ArgValueCompleter::new(complete::fields_for_set))]
     pub field: Vec<String>,
-    /// A new title, written where the current one is (the heading or first line).
+    /// A new title, written where the current one is (the heading, first line or first
+    /// sentence).
     #[arg(long)]
     pub title: Option<String>,
     /// Text of the item to replace; it must occur once, between the item's tags.

@@ -1118,6 +1118,114 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
     }
 
+    /// <tyr-item id="5c1e8f3a-7d2b-4e96-a0c4-93b6e2f1d857" type="unittest">
+    /// `set` with a title replaces the whole title where it is written: a first sentence
+    /// wrapped over the lines of a `//`, `///`, `/* */` or `#` comment (the rest of its last
+    /// line moved below it), also a comment's whole text, and a Markdown title holding
+    /// emphasis or a link or being the whole text, keeping every other byte (CRLF too); a
+    /// new title the text would run on from is refused, writing nothing, unless the model
+    /// takes titles by a pattern.
+    /// <tyr-link type="verifies" target="1406392e-e4fd-466f-9b07-77f64980315a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn set_title_written_over_lines() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        std::fs::write(
+            root.join("tyr-model.yaml"),
+            "items:\n  - name: test\n  - name: named\n    title: {regex: '^Brief: (.+)$'}\n",
+        )
+        .unwrap();
+        let id = |n: u8| format!("{n}{n}{n}{n}{n}{n}{n}{n}-1111-4111-8111-111111111111");
+        let open = |n: u8| format!("<tyr-item id=\"{}\" type=\"test\">", id(n));
+        // Each file as written, the title to set, and the file after.
+        let files = [
+            (
+                "a.cpp",
+                "int x;\n// OPEN\n// Measures the time from a press to the\n// command and checks that it stays\n// below 10 ms.\n// </tyr-item>\nvoid f();\n",
+                "Pedal latency",
+                "int x;\n// OPEN\n// Pedal latency\n// </tyr-item>\nvoid f();\n",
+            ),
+            (
+                "b.rs",
+                "/// OPEN\n/// Checks the brake\n/// light.  Then more\n/// text.\n///\n/// - a list.\n/// </tyr-item>\nfn t() {}\n",
+                "Brake light.",
+                "/// OPEN\n/// Brake light.\n/// Then more\n/// text.\n///\n/// - a list.\n/// </tyr-item>\nfn t() {}\n",
+            ),
+            (
+                "c.cpp",
+                "/*\n * OPEN\n * Wraps a title\n * over lines.\n * </tyr-item>\n */\n",
+                "Short.",
+                "/*\n * OPEN\n * Short.\n * </tyr-item>\n */\n",
+            ),
+            (
+                "d.py",
+                "# OPEN\r\n# Lights the\r\n# lamp.\r\n# </tyr-item>\r\n",
+                "Lamp on",
+                "# OPEN\r\n# Lamp on\r\n# </tyr-item>\r\n",
+            ),
+            (
+                "e.md",
+                "```xml tyr\nOPEN\n```\n\n### Brake **light** [output](x.md) ##\n\nText.\n\n```xml tyr\n</tyr-item>\n```\n",
+                "Brake lamp",
+                "```xml tyr\nOPEN\n```\n\n### Brake lamp ##\n\nText.\n\n```xml tyr\n</tyr-item>\n```\n",
+            ),
+            (
+                "f.md",
+                "```xml tyr\nOPEN\n```\n\nAll *of* it\n\n```xml tyr\n</tyr-item>\n```\n",
+                "Whole",
+                "```xml tyr\nOPEN\n```\n\nWhole\n\n```xml tyr\n</tyr-item>\n```\n",
+            ),
+            (
+                "g.cpp",
+                "// OPEN\n// Brief: Checks the lamp.\n// More text.\n// </tyr-item>\n",
+                "Lamp",
+                "// OPEN\n// Brief: Lamp\n// More text.\n// </tyr-item>\n",
+            ),
+        ];
+        let mut n = 0;
+        for (name, text, _, _) in files {
+            n += 1;
+            let text = text.replace("OPEN", &open(n));
+            let text = if n == 7 {
+                text.replace("\"test\"", "\"named\"")
+            } else {
+                text
+            };
+            std::fs::write(root.join(name), text).unwrap();
+        }
+        let set = |n: u8, title: &str| {
+            let mut ws = Workspace::open(root, Access::ReadWrite).unwrap().at_root();
+            let args = crate::api::set::SetArgs {
+                item: id(n),
+                title: Some(title.into()),
+                ..Default::default()
+            };
+            crate::api::set::run(&mut ws, &args)
+        };
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+        let mut n = 0;
+        for (name, _, title, after) in files {
+            n += 1;
+            set(n, title).unwrap();
+            let after = after.replace("OPEN", &open(n));
+            let after = if n == 7 {
+                after.replace("\"test\"", "\"named\"")
+            } else {
+                after
+            };
+            assert_eq!(read(name), after, "{name}");
+            let ws = Workspace::open(root, Access::ReadWrite).unwrap().at_root();
+            assert_eq!(ws.item(ws.resolve(&id(n)).unwrap()).title, title, "{name}");
+        }
+        // A title without a full stop, before more of its sentence: refused.
+        let before = read("b.rs");
+        let e = set(2, "Brake lamp").unwrap_err();
+        assert_eq!(e.kind, ErrorKind::InvalidInput);
+        assert!(e.message.contains("full stop"), "{}", e.message);
+        assert_eq!(read("b.rs"), before);
+    }
+
     /// <tyr-item id="4351db2b-d874-4462-9ab6-11207fbec434" type="unittest">
     /// Operations report failures with the matching error kind.
     /// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"></tyr-link>

@@ -21,7 +21,7 @@ pub struct SetArgs {
     #[serde(default, deserialize_with = "super::pairs_or_object")]
     #[schemars(with = "super::FieldsArg")]
     pub fields: Vec<String>,
-    /// A new title, replaced where it is written (heading or first line).
+    /// A new title, replaced where it is written (heading, first line or first sentence).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// A piece of the item's text occurring once, replaced by `with`.
