@@ -1,6 +1,6 @@
 //! Build tasks.
 //!
-//! `cargo xtask verify [--web] [--full]` runs the checks of every change in one command
+//! `cargo xtask verify [--web] [--full] [--jobs N]` runs the checks of every change in one command
 //! (see `verify.rs`).
 //!
 //! `cargo xtask web` builds the browser app (`crates/tyr-web`) for wasm32,
@@ -48,11 +48,19 @@ fn verify_options(args: &[String]) -> Option<verify::Options> {
     let mut opts = verify::Options {
         web: false,
         full: false,
+        jobs: None,
     };
-    for a in args {
-        match a.as_str() {
-            "--web" => opts.web = true,
-            "--full" => opts.full = true,
+    let mut args = args.iter();
+    while let Some(a) = args.next() {
+        let jobs = match a.strip_prefix("--jobs=") {
+            Some(n) => Some(n),
+            None if a == "--jobs" => Some(args.next()?.as_str()),
+            None => None,
+        };
+        match (a.as_str(), jobs) {
+            (_, Some(n)) => opts.jobs = Some(n.parse().ok().filter(|&n: &usize| n > 0)?),
+            ("--web", _) => opts.web = true,
+            ("--full", _) => opts.full = true,
             _ => return None,
         }
     }

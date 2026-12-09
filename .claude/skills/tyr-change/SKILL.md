@@ -36,6 +36,8 @@ stays the full build); then `tyr check --strict` and coverage at 100 %. `--web` 
 browser app (fmt, test, clippy native and wasm32, `xtask web`, the 4 MB budget, tyr
 rebuilt with it); `--full` CI's feature matrix, tyr-core for wasm32 and its dependency
 rule. A failing step shows the end of its output; all of it is in `target/verify/`.
+Leave `--jobs` at its default (70 % of the cores, split over the lanes); when several
+agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` = cores ÷ agents.
 Rerun one test with `cargo test -p tyr --bin tyr NAME` or `--test cli NAME`.
 For a write or a TUI change, try it on a copy, never on `examples/`:
 ```sh

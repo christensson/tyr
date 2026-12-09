@@ -80,7 +80,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Done: `cargo xtask verify` passes (fmt; clippy `-D warnings` and test, with default
   features and, in parallel in `target/slim`, without; `check --strict`; coverage 100 %);
   `--web` adds the web app, `--full` CI's feature matrix, wasm32 core and dependency rule.
-  It prints one line per step and a failing step's tail. A front-end change also gets a
+  It prints one line per step and a failing step's tail. Leave `--jobs` at its default;
+  when several agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` =
+  cores ÷ agents. A front-end change also gets a
   review agent and, for the TUI, a tmux check (`tyr-change`).
   One test: `cargo test -p tyr --bin tyr NAME` (TUI, CLI unit) or `--test cli NAME`.
 - Git: commit only when the user says "commit"; push only when asked; no co-author or

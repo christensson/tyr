@@ -14,6 +14,11 @@
 //! `--full` also adds CI's feature matrix (slim lane) and tyr-core built for wasm32
 //! (default lane).
 //!
+//! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
+//! split over the building lanes as cargo's jobs and test threads: several runs at once
+//! (agents in their own worktrees) then share the machine instead of each taking all of
+//! it. The 70 % costs a run alone no measurable time (the plan's Results).
+//!
 //! One line per step; a failing step's output is shown trimmed to its end, the whole of
 //! it is in `<target>/verify/<step>.log`.
 
@@ -47,15 +52,66 @@ const NOT_IN_SERVER: &[&str] = &["leptos", "web-sys", "ratatui", "clap"];
 pub struct Options {
     pub web: bool,
     pub full: bool,
+    /// `--jobs N`: the run's budget of parallel jobs.
+    pub jobs: Option<usize>,
+}
+
+/// The share of the machine's cores a run uses unless told otherwise.
+const DEFAULT_SHARE_PERCENT: usize = 70;
+
+/// The run's budget of parallel jobs: `--jobs`, else `TYR_VERIFY_JOBS`, else
+/// [`DEFAULT_SHARE_PERCENT`] of the cores (at least 2); and where it came from.
+fn budget(jobs: Option<usize>) -> Result<(usize, String), String> {
+    if let Some(n) = jobs {
+        return Ok((n, "--jobs".into()));
+    }
+    if let Some(v) = std::env::var_os("TYR_VERIFY_JOBS") {
+        let v = v.to_string_lossy();
+        return match v.trim().parse::<usize>() {
+            Ok(n) if n > 0 => Ok((n, "TYR_VERIFY_JOBS".into())),
+            _ => Err(format!(
+                "TYR_VERIFY_JOBS={v}: expected a number of jobs above 0"
+            )),
+        };
+    }
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let n = (cores * DEFAULT_SHARE_PERCENT / 100).max(2);
+    Ok((n, format!("{DEFAULT_SHARE_PERCENT} % of {cores} cores")))
+}
+
+/// `budget` split over `lanes` lanes, at least 1 each, the first ones taking the rest.
+fn split(budget: usize, lanes: usize) -> Vec<usize> {
+    (0..lanes)
+        .map(|i| (budget / lanes + usize::from(i < budget % lanes)).max(1))
+        .collect()
+}
+
+/// Limits every command of `steps` to `jobs`: cargo's build jobs and the test threads
+/// (which the conformance tests also follow).
+fn limited(mut steps: Vec<Step>, jobs: usize) -> Vec<Step> {
+    for step in &mut steps {
+        if let Action::Cmd(c) = &mut step.action {
+            jobs_env(c, jobs);
+        }
+    }
+    steps
+}
+
+fn jobs_env(c: &mut Command, jobs: usize) {
+    c.env("CARGO_BUILD_JOBS", jobs.to_string())
+        .env("RUST_TEST_THREADS", jobs.to_string());
 }
 
 pub fn usage() -> &'static str {
-    "cargo xtask verify [--web] [--full]\n  \
+    "cargo xtask verify [--web] [--full] [--jobs N]\n  \
      fmt, clippy and test with and without default features (in parallel), then\n  \
      `tyr check --strict` and `tyr coverage` on the repository\n  \
-     --web   also the browser app: fmt, test, clippy native and wasm32, `xtask web`,\n          \
+     --web     also the browser app: fmt, test, clippy native and wasm32, `xtask web`,\n            \
      the 4 MB size budget and tyr rebuilt with it\n  \
-     --full  also CI's feature matrix, tyr-core for wasm32 and its dependency rule"
+     --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule\n  \
+     --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
+     env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \
+     several runs share the machine: then cores / runs each"
 }
 
 /// What a step does: a command, or a check in this process.
@@ -166,10 +222,12 @@ struct Env {
     target: PathBuf,
     slim: PathBuf,
     runtime: PathBuf,
+    /// The run's budget, for the commands run one after another.
+    jobs: usize,
 }
 
 impl Env {
-    fn new(root: PathBuf) -> Env {
+    fn new(root: PathBuf, jobs: usize) -> Env {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let target = std::env::var_os("CARGO_TARGET_DIR")
             .map(|t| root.join(t))
@@ -184,6 +242,7 @@ impl Env {
             cargo,
             target,
             runtime,
+            jobs,
         }
     }
 
@@ -194,6 +253,8 @@ impl Env {
         c.current_dir(dir)
             .args(args)
             .env("CARGO_TERM_COLOR", "never");
+        // The whole budget; a lane run beside others sets its share (`limited`).
+        jobs_env(&mut c, self.jobs);
         c
     }
 
@@ -497,7 +558,8 @@ fn tail(text: &str, n: usize) -> String {
 
 pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     let start = Instant::now();
-    let env = Env::new(root);
+    let (jobs, from) = budget(opts.jobs)?;
+    let env = Env::new(root, jobs);
     let log_dir = env.target.join("verify");
     std::fs::create_dir_all(&log_dir)
         .map_err(|e| format!("cannot create {}: {e}", log_dir.display()))?;
@@ -512,11 +574,26 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         "fmt",
         env.cargo(&env.root, &["fmt", "--check", "--", "--color", "never"]),
     )];
+    // The budget goes to the lanes that build (fmt's lane is light), and whole to the
+    // steps after them.
+    let shares = split(jobs, if opts.web { 3 } else { 2 });
+    let mut names = vec!["default", "slim", "web"];
+    names.truncate(shares.len());
+    let each: Vec<String> = names
+        .iter()
+        .zip(&shares)
+        .map(|(n, j)| format!("{n} {j}"))
+        .collect();
+    println!("verify: {jobs} jobs ({from}): {}", each.join(", "));
     let lanes = [
         fmt,
-        env.default_lane(opts.full),
-        env.slim_lane(opts.full),
-        if opts.web { env.web_lane() } else { Vec::new() },
+        limited(env.default_lane(opts.full), shares[0]),
+        limited(env.slim_lane(opts.full), shares[1]),
+        if opts.web {
+            limited(env.web_lane(), shares[2])
+        } else {
+            Vec::new()
+        },
     ];
     let passed: Vec<bool> = std::thread::scope(|s| {
         let handles: Vec<_> = lanes

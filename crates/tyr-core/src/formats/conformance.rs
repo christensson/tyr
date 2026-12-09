@@ -221,19 +221,42 @@ fn comment_cases(m: &Model) -> Vec<Case> {
     cases
 }
 
-/// Runs `case` on every one of `cases` at once, each on a thread named after it (one by
-/// one they took 20 s; each works in a directory of its own). A case that panics fails
-/// the test.
+/// Runs `case` on every one of `cases`, as many at once as `RUST_TEST_THREADS` says, else
+/// as the machine has cores (one by one they took 20 s; each works in a directory of its
+/// own). Each case runs on a thread named after it, so that its panic names it; a case
+/// that panics fails the test.
 fn in_parallel(cases: Vec<Case>, case: impl Fn(Case) + Sync) {
+    let workers = std::env::var("RUST_TEST_THREADS")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .or_else(|| std::thread::available_parallelism().ok().map(|n| n.get()))
+        .unwrap_or(1)
+        .min(cases.len());
+    let queue = std::sync::Mutex::new(cases.into_iter());
+    let failed = std::sync::Mutex::new(Vec::new());
     let case = &case;
     std::thread::scope(|s| {
-        for c in cases {
-            std::thread::Builder::new()
-                .name(format!("{} {}", c.0, c.3.name()))
-                .spawn_scoped(s, move || case(c))
-                .unwrap();
+        for _ in 0..workers {
+            s.spawn(|| {
+                loop {
+                    let Some(c) = queue.lock().unwrap().next() else {
+                        break;
+                    };
+                    let name = format!("{} {}", c.0, c.3.name());
+                    let run = std::thread::Builder::new()
+                        .name(name.clone())
+                        .spawn_scoped(s, move || case(c))
+                        .unwrap();
+                    if run.join().is_err() {
+                        failed.lock().unwrap().push(name);
+                    }
+                }
+            });
         }
     });
+    let failed = failed.into_inner().unwrap();
+    assert!(failed.is_empty(), "failed: {}", failed.join(", "));
 }
 
 /// <tyr-item id="09a4d77a-6b1d-4b03-808e-33c5e4ecc487" type="unittest">
