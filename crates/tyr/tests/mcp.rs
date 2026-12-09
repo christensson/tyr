@@ -355,6 +355,30 @@ fn init_an_index_over_mcp() {
     assert_eq!(r["structuredContent"]["error"]["kind"], "conflict", "{r}");
 }
 
+/// <tyr-item id="a0e48fbc-0efc-43a9-a915-d193eac94754" type="integrationtest">
+/// Over MCP, where no model is found the error names the projects below with the tools:
+/// `tyr_check` on a server started there and `tyr_init` with `index`, not shell commands.
+/// <tyr-link type="verifies" target="2c49e243-6cda-4ded-9dcb-d8c052611aff"></tyr-link>
+/// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
+/// </tyr-item>
+#[test]
+fn projects_below_are_named_with_tools() {
+    let d = example();
+    let mut c = Client::start(d.top(), false);
+    let r = c.call("tyr_list", json!({}));
+    assert_eq!(r["isError"], true, "{r}");
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("open one with `tyr_check` on `tyr -C ")
+            && text.contains(
+                "brake mcp`, or write tyr-index.yaml to open one from here with \
+                 `tyr_init (index: brake)`"
+            ),
+        "{text}"
+    );
+    assert!(!text.contains("check`, or"), "{text}");
+}
+
 /// <tyr-item id="c7baaa0c-b694-4b34-aa31-df770a5f865c" type="integrationtest">
 /// In a directory without a model the read-write MCP server starts, says so in its
 /// instructions, answers other tools with a message naming `init`, describes the model file

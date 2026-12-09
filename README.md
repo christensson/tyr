@@ -1280,7 +1280,9 @@ prints. With `--readonly` only the read tools are offered and write calls fail.
 Started in a directory without a model, the server offers `tyr_init` and the model
 reference (`tyr_model` with `schema`); the other tools answer that there is no project yet.
 With `--readonly` the server does not start there.
-Hints in messages name tools rather than commands (`tyr_assign_ids`, not `tyr check --fix`).
+Hints in messages name tools rather than commands (`tyr_assign_ids`, not `tyr check --fix`);
+one for another directory names the tool on a server started there (`tyr_check` on
+`tyr -C sw/reqs mcp`).
 
 The server's instructions tell an assistant the order of work and how to keep answers
 small. The longer guide, on choosing item types and fields, phrasing requirements and

@@ -2032,6 +2032,21 @@ pub fn for_tools(msg: &str) -> String {
 
 /// `review SW-1 --to SYS-2` as `tyr_review (SW-1, to: SYS-2)`, if it is an operation.
 fn as_tool(cmd: &str) -> Option<String> {
+    // `-C DIR COMMAND` runs in another directory: over MCP, the tool of a server started
+    // there (`tyr_check` on `tyr -C sw/reqs mcp`).
+    if let Some(rest) = cmd.strip_prefix("-C ") {
+        let rest = rest.trim_start();
+        let end = match rest.strip_prefix('"') {
+            Some(q) => q.find('"')? + 2,
+            None => rest.find(char::is_whitespace).unwrap_or(rest.len()),
+        };
+        let (dir, rest) = rest.split_at(end);
+        let server = format!("tyr -C {dir} mcp");
+        return Some(match rest.trim() {
+            "" => server,
+            rest => format!("{}` on `{server}", as_tool(rest)?),
+        });
+    }
     let mut words: Vec<&str> = cmd.split_whitespace().collect();
     // The global `--project ID` before the command is the tool's `project` argument.
     let project = match words.as_slice() {

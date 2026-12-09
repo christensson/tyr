@@ -759,6 +759,17 @@ mod tests {
             crate::render::for_tools("start it: `tyr --project regs init`"),
             "start it: `tyr_init (project: regs)`"
         );
+        // A command in another directory is the tool of a server started there.
+        assert_eq!(
+            crate::render::for_tools(
+                "open it with `tyr -C sw/reqs check`, or `tyr init --index sw/reqs`"
+            ),
+            "open it with `tyr_check` on `tyr -C sw/reqs mcp`, or `tyr_init (index: sw/reqs)`"
+        );
+        assert_eq!(
+            crate::render::for_tools("(`tyr -C \"a b\" init` starts one) or `tyr -C PATH`"),
+            "(`tyr_init` on `tyr -C \"a b\" mcp` starts one) or `tyr -C PATH mcp`"
+        );
         assert_eq!(
             crate::render::for_tools("`tyr point --status 3f9a1c2e` says"),
             "`tyr_point (status: 3f9a1c2e)` says"
