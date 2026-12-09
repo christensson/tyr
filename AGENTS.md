@@ -176,6 +176,9 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Found in UI testing (2026-12), not fixed: the TUI does not page Search's matches
   (in-process, judged fast enough); TUI Search has no item pane under 110 columns (its
   reading view shows the chosen items whole; judged enough).
+- Known issue, not to be fixed (user's decision, trial finding 7): `tyr edit` and the TUI's
+  `e` open the whole file in `$EDITOR`; a write made meanwhile (MCP, CLI) is lost when the
+  editor saves, without a message. Documented in README "Editing behaviour"; don't plan it.
 - Idea (trial finding 20): a status that a text change resets, opt-in on the status
   field: record the item's fingerprint when the status is set, and `check` warns
   `changed-since-status` when the text changed after.

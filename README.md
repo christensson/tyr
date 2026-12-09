@@ -1537,6 +1537,13 @@ the write is refused with a conflict, and nothing written, when the item changed
 was read. `model --raw` gives the model file's hash for `model --expected`, and `doc FILE
 --format json` each prose part's for `doc FILE --replace … --expected`.
 
+Known issue: `tyr edit`, `tyr create --edit` and `e` in the TUI open the whole file in your
+editor, and the editor's save replaces the file. A change written to that file meanwhile (by
+an assistant over MCP, the command line or another window) is lost when you save, and tyr
+does not say so; some editors warn that the file changed on disk. Don't let an assistant
+write to a file you have open in your editor, or reload it there before saving. The web
+UI's editor does not have this problem: it refuses a save over a change made meanwhile.
+
 ## Development
 
 The workspace has two crates: `crates/tyr-core`, the library with all of tyr's logic and
