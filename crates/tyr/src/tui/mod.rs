@@ -543,6 +543,34 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="0fe421a3-ce26-40b9-b0b9-6036eaea9187" type="unittest">
+    /// An agent's request says how long ago it was asked in the Activity's words, in the
+    /// `!` list and in its dialog's title ("2 min", not "2 min ago").
+    /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn request_ages_in_activity_words() {
+        let (_d, mut app) = example();
+        let asked = app::tyr_server_now() - 150;
+        app.incoming(Incoming::Point(request(
+            "r1",
+            asked,
+            vec![item("SW-BRK-1", None)],
+        )));
+        app.incoming(Incoming::Point(request(
+            "r2",
+            asked,
+            vec![item("SW-BRK-2", None)],
+        )));
+        app.handle_key(key(KeyCode::Char('!')));
+        let s = screen(&app, 160, 30);
+        assert!(s.contains("the agent (MCP), 2 min"), "{s}");
+        app.handle_key(key(KeyCode::Enter));
+        let s = screen(&app, 160, 30);
+        assert!(s.contains("⚑ the agent (MCP) · 2 min "), "{s}");
+        assert!(!s.contains("ago"), "{s}");
+    }
+
     /// <tyr-item id="2ffa34b1-4283-4b51-aa48-fd370e486c86" type="unittest">
     /// With `--mcp`, an agent's request shows in the status line with its message's first
     /// line and waits under `!` and in the header's ⚑ count: `!` lists the waiting ones

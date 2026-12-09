@@ -11,6 +11,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::activity::ago;
 use crate::{Result, err};
 
 /// The most places one request names.
@@ -331,15 +332,12 @@ pub struct PlaceStatus {
     pub mark: Mark,
 }
 
-/// "2 h ago", "just now": how long ago `then` was, at `now` (seconds).
-pub fn ago(then: u64, now: u64) -> String {
-    let s = now.saturating_sub(then);
-    match s {
-        0..60 => "just now".into(),
-        60..3600 => format!("{} min ago", s / 60),
-        3600..86400 => format!("{} h ago", s / 3600),
-        86400..172800 => "yesterday".into(),
-        _ => format!("{} days ago", s / 86400),
+/// How long ago `then` was at `now`, in a sentence for the assistant: "just now", "2 h
+/// ago", in the words of [`ago`], which the UIs show.
+fn ago_said(then: u64, now: u64) -> String {
+    match ago(then, now).as_str() {
+        "now" => "just now".into(),
+        a => format!("{a} ago"),
     }
 }
 
@@ -381,7 +379,7 @@ impl Status {
             ", {seen} of {n} place{} seen",
             if n == 1 { "" } else { "s" }
         );
-        let asked = ago(self.asked, now);
+        let asked = ago_said(self.asked, now);
         let mut s = match self.answer {
             Answer::Open if self.windows_shown == 0 => format!(
                 "Not seen: no UI was open when it was asked ({asked}). Do not wait for it: carry on, and tell the user in your reply."
@@ -401,7 +399,7 @@ impl Status {
             }
         };
         if let (Some(t), Answer::Dismissed | Answer::Done) = (self.answered, self.answer) {
-            s.push_str(&format!(" Answered {}.", ago(t, now)));
+            s.push_str(&format!(" Answered {}.", ago_said(t, now)));
         }
         for p in &self.places {
             if let Some(since) = &p.mark.since {
@@ -718,8 +716,9 @@ mod tests {
 
     /// <tyr-item id="5f512dae-c45a-41ed-b5e6-8f913658b8f9" type="unittest">
     /// The status tells an open request no UI showed from one not answered yet, says not
-    /// to wait, counts the places seen (one too) and names what changed since; the next
-    /// place is the first neither seen nor settled.
+    /// to wait, counts the places seen (one too) and names what changed since, its ages in
+    /// the UIs' words ("just now", "30 s ago"); the next place is the first neither seen
+    /// nor settled.
     /// <tyr-link type="verifies" target="0e77bf56-2dee-4c6f-9e77-08018d1bb815"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -786,8 +785,9 @@ mod tests {
         assert_eq!(r.next(), Some(2));
         assert_eq!(r.what(), "3 places");
         assert_eq!(r.headline().as_deref(), Some("Changed the budget"));
-        assert_eq!(ago(0, 30), "just now");
-        assert_eq!(ago(0, 90_000), "yesterday");
+        assert_eq!(ago_said(0, 3), "just now");
+        assert_eq!(ago_said(0, 30), "30 s ago");
+        assert_eq!(ago_said(0, 90_000), "1 d ago");
     }
 
     /// <tyr-item id="6d1e0f7a-8b2c-4d39-a5e4-0c7b9f3d2a18" type="unittest">

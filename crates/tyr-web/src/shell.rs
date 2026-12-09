@@ -1839,7 +1839,7 @@ fn request_card(r: PointRequest, now: u64) -> impl IntoView {
     };
     view! {
         <div class="request">
-            <div class="req-from">{icon(Icon::Flag)}{format!("{} · {}", r.from, tyr_core::api::point::ago(r.asked, now))}
+            <div class="req-from">{icon(Icon::Flag)}{format!("{} · {}", r.from, crate::state::ago(r.asked, now))}
                 {(r.answer != Answer::Open).then(|| view! { <span class="req-state">{r.answer.name()}</span> })}
             </div>
             {html.map(|h| view! { <div class="md req-msg" on:click=follow_refs inner_html=h></div> })}

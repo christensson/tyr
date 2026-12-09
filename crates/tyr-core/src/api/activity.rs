@@ -134,7 +134,8 @@ pub fn describe(
 }
 
 /// How long ago `at` was at `now` (seconds), short for a column: "now", "12 s",
-/// "3 min", "2 h", "4 d".
+/// "3 min", "2 h", "4 d". Both UIs say every age so: an activity row's, an agent's
+/// request's.
 pub fn ago(at: u64, now: u64) -> String {
     let s = now.saturating_sub(at);
     match s {

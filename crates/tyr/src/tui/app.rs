@@ -5274,7 +5274,7 @@ impl App {
                     "{} — {}, {}{state}{}",
                     r.what(),
                     r.from,
-                    tyr_core::api::point::ago(r.asked, now),
+                    tyr_core::api::activity::ago(r.asked, now),
                     r.headline().map(|m| format!(": {m}")).unwrap_or_default()
                 );
                 Opt {

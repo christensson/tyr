@@ -337,6 +337,7 @@ loader).
   100 changes since the page opened (nothing is saved). Under 760 px the header wraps.
   A row says how long ago it came, as `ago` words it ("now", "12 s", "3 min", "2 h",
   "4 d"), counted again when the feed opens or changes and every 30 s while it is open.
+  An agent's request card says its age in the same words, as the TUI does.
   The rules (new, settled, marked, kept) are `tyr_core::api::activity`'s: the store keeps
   one `Feed`, its rows and marks, as the terminal UI does. `A` opens and closes it, as in the terminal UI (`a` too).
 - **A write tells what it did.** A notice names the item (or the link reviewed) by key; when

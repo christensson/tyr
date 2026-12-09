@@ -2800,7 +2800,7 @@ fn draw_request(f: &mut Frame, app: &App, area: Rect, v: &super::app::RequestVie
     let title = format!(
         " ⚑ {} · {} ",
         r.from,
-        tyr_core::api::point::ago(r.asked, super::app::tyr_server_now())
+        tyr_core::api::activity::ago(r.asked, super::app::tyr_server_now())
     );
     let b = block(title, true).title_bottom(
         Line::styled(
