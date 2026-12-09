@@ -696,11 +696,28 @@ pub fn tui_server(
             tokio::spawn(async move {
                 loop {
                     let incoming = match events.recv().await {
-                        Ok(Event::Changed { .. } | Event::Hello(_)) => Incoming::Changed,
+                        Ok(Event::Changed {
+                            source,
+                            actor,
+                            files,
+                            items,
+                            ..
+                        }) => {
+                            let mut ids = items.added;
+                            ids.extend(items.changed);
+                            ids.extend(items.removed);
+                            Incoming::Changed(Some(crate::tui::activity::Change {
+                                source,
+                                actor,
+                                ids,
+                                files,
+                            }))
+                        }
+                        Ok(Event::Hello(_)) => Incoming::Changed(None),
                         Ok(Event::Point(r)) => Incoming::Point(r),
                         Ok(Event::Vcs { .. }) => Incoming::History,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            Incoming::Changed
+                            Incoming::Changed(None)
                         }
                         Err(_) => return,
                     };
@@ -838,7 +855,16 @@ mod tests {
                 Ok(crate::tui::Incoming::Point(a)) if a.request == r.request => {
                     seen.0 = a.answer == tyr_core::api::point::Answer::Done && a.marks[0].seen
                 }
-                Ok(crate::tui::Incoming::Changed) => seen.1 = true,
+                // Named as the server tells it: on disk, the item changed.
+                Ok(crate::tui::Incoming::Changed(Some(c))) => {
+                    assert_eq!(c.source, tyr_core::api::wire::Source::Disk);
+                    assert!(
+                        c.ids
+                            .contains(&"53f01fb8-6050-41b0-82f1-4868135b4f67".to_string()),
+                        "{c:?}"
+                    );
+                    seen.1 = true
+                }
                 _ => {}
             }
         }

@@ -1,5 +1,6 @@
 //! `tyr tui`: browse items and walk their links.
 
+pub mod activity;
 pub mod app;
 pub mod builder;
 pub mod check;
@@ -29,7 +30,8 @@ use tyr_core::api::Workspace;
 #[cfg_attr(not(feature = "mcp-http"), allow(dead_code))]
 pub enum Incoming {
     /// The project changed (an agent wrote, or a file changed on disk): read it again now.
-    Changed,
+    /// What the server said of it, when it said (not after a reconnection or a lag).
+    Changed(Option<activity::Change>),
     /// The history changed (a commit, checkout or pull): read the Log, Impact and Review
     /// again now.
     History,
@@ -196,12 +198,17 @@ fn exchange(app: &mut App, link: Option<&Link>, due: &mut bool) {
     let Some(link) = link else { return };
     while let Ok(m) = link.rx.try_recv() {
         match m {
-            Incoming::Changed => *due = true,
-            Incoming::History if !matches!(app.mode, app::Mode::Browse) => *due = true,
+            Incoming::Changed(c) => {
+                if let Some(c) = c {
+                    app.activity.expect(&c);
+                }
+                *due = true
+            }
+            Incoming::History if !app.may_rescan() => *due = true,
             other => app.incoming(other),
         }
     }
-    if *due && matches!(app.mode, app::Mode::Browse) {
+    if *due && app.may_rescan() {
         *due = false;
         app.files_changed();
     }
@@ -613,7 +620,7 @@ mod tests {
         let text = std::fs::read_to_string(&file).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&file, format!("{text}\nMore prose.\n")).unwrap();
-        to_ui.send(Incoming::Changed).unwrap();
+        to_ui.send(Incoming::Changed(None)).unwrap();
         let mut due = false;
         exchange(&mut app, Some(&link), &mut due);
         assert!(due, "kept for later");
@@ -3643,8 +3650,9 @@ mod tests {
     /// <tyr-item id="18e80b7f-a5fc-4f62-b6f3-c31be122ec78" type="unittest">
     /// Quick filters: f offers a query, types and statuses with counts, items with a
     /// problem and items changed; each filters the tree, which says by what; the filter is
-    /// removed from the same list. Files changed on disk are rescanned, and nothing happens
-    /// while a dialog is open or nothing changed.
+    /// removed from the same list. Files changed on disk are rescanned, the status line
+    /// naming the item changed, and nothing happens while a dialog is open or nothing
+    /// changed.
     /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -3707,7 +3715,10 @@ mod tests {
         assert!(!app.files_changed(), "not while a dialog is open");
         app.handle_key(key(KeyCode::Esc));
         assert!(app.files_changed());
-        assert_eq!(app.status, "files changed on disk: rescanned");
+        assert_eq!(
+            app.status,
+            "A change on disk: changed SYS-BRK-2 — A activity"
+        );
         assert_eq!(app.check.count(super::check::Kind::Error), 0);
         assert!(!app.files_changed(), "once");
 
@@ -6765,5 +6776,209 @@ mod tests {
         assert_eq!(app.search.matches.len(), 2);
         assert_eq!(app.search.chosen.len(), 2);
         screen(&app, 160, 40);
+    }
+
+    // Activity (SW-TUI-40): the changes since the TUI started, and the items marked ●.
+
+    /// Write `text` to `path` with a time stamp later than any before, so that the change
+    /// is seen also on coarse file systems.
+    fn write_later(path: &Path, text: &str) {
+        static TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(5);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        let tick = TICK.fetch_add(5, std::sync::atomic::Ordering::Relaxed);
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(tick);
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+    }
+
+    /// Replace `from` by `to` in the example's file `file`, later than before.
+    fn edit_later(d: &Example, file: &str, from: &str, to: &str) {
+        let path = d.path().join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from), "{from}");
+        write_later(&path, &text.replacen(from, to, 1));
+    }
+
+    const SYS_1: &str = "7712bd70-d5e9-4d9f-92a2-e1c40e5490e6";
+    const SYS_2: &str = "90d90628-8b5a-426d-8caf-9f707e50f4ff";
+    const SYS_90: &str = "0b6d7a43-55c4-4e8a-9a3e-0f2f3c7d0a11";
+
+    fn sys_90() -> String {
+        format!(
+            "```xml tyr\n<tyr-item id=\"{SYS_90}\" type=\"sys_req\" asil=\"B\" status=\"draft\">\n```\n\n\
+             ### Added\n\nThe controller shall do more.\n\n\
+             ```xml tyr\n<tyr-field name=\"key\">SYS-BRK-90</tyr-field>\n</tyr-item>\n```\n"
+        )
+    }
+
+    /// <tyr-item id="6e4b822e-c252-4e02-9ca6-bb25048bbb6a" type="unittest">
+    /// A change on disk is said in the status line by key with `A`, marks its added and
+    /// changed items ● in the tree and the link lists and counts them in the header; the
+    /// focused item keeps its mark through a rescan until a key moves the focus to it
+    /// again; a change made here (the editor's, a write through the actions menu) is the
+    /// user's own and marks nothing; a removed item loses its mark.
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
+    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn activity_marks_changes_on_disk() {
+        let (d, mut app) = example();
+        assert!(!screen(&app, 160, 40).contains('●'));
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake on pedal press",
+            "### Brake when the pedal is pressed",
+        );
+        write_later(&d.path().join("notes/extra.md"), &sys_90());
+        assert!(app.files_changed());
+        assert_eq!(
+            app.status,
+            "A change on disk: added SYS-BRK-90; changed SYS-BRK-1 — A activity"
+        );
+        assert!(app.activity.is_fresh(SYS_1) && app.activity.is_fresh(SYS_90));
+        let s = screen(&app, 160, 40);
+        assert!(s.lines().next().unwrap().contains("● 2"), "{s}");
+        // SYS-BRK-1 in the tree and from its downstream item's upstream list.
+        assert!(
+            s.lines()
+                .any(|l| l.contains("SYS-BRK-1") && l.contains('●')),
+            "{s}"
+        );
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        // A rescan keeps the focus: no look, the mark stays.
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake when the pedal is pressed",
+            "### Brake when the pedal is pushed",
+        );
+        assert!(app.files_changed());
+        assert!(app.activity.is_fresh(SYS_1));
+        // Walking down and back looks at it.
+        app.handle_key(key(KeyCode::Right));
+        assert_ne!(focused_key(&app), "SYS-BRK-1");
+        app.handle_key(key(KeyCode::Backspace));
+        assert_eq!(focused_key(&app), "SYS-BRK-1");
+        assert!(!app.activity.is_fresh(SYS_1) && app.activity.is_fresh(SYS_90));
+        assert!(
+            screen(&app, 160, 40)
+                .lines()
+                .next()
+                .unwrap()
+                .contains("● 1")
+        );
+        // A change made here (your editor, then a rescan): yours, marking nothing.
+        let rows = app.activity.feed.rows.len();
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake light",
+            "### Brake lamp",
+        );
+        app.reload().unwrap();
+        assert_eq!(app.activity.feed.rows.len(), rows + 1);
+        let mine = &app.activity.feed.rows[0];
+        assert_eq!(
+            (mine.by, mine.seen, mine.changed.clone()),
+            (
+                tyr_core::api::activity::By::You,
+                true,
+                vec!["SYS-BRK-2".to_string()]
+            )
+        );
+        assert!(!app.activity.is_fresh(SYS_2));
+        // A write through the actions menu (space s): yours, marking nothing.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('s')));
+        typed(&mut app, "status");
+        app.handle_key(key(KeyCode::Enter));
+        typed(&mut app, "draft");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.status.contains("→ draft"), "{}", app.status);
+        let mine = &app.activity.feed.rows[0];
+        assert_eq!(
+            (mine.by, mine.seen, mine.changed.clone()),
+            (
+                tyr_core::api::activity::By::You,
+                true,
+                vec!["SYS-BRK-1".to_string()]
+            )
+        );
+        assert!(!app.activity.is_fresh(SYS_1));
+        // A removed item loses its mark.
+        std::fs::remove_file(d.path().join("notes/extra.md")).unwrap();
+        assert!(app.files_changed());
+        assert_eq!(
+            app.status,
+            "A change on disk: removed SYS-BRK-90 — A activity"
+        );
+        assert_eq!(app.activity.marked(), 0);
+        assert!(!screen(&app, 160, 40).lines().next().unwrap().contains('●'));
+    }
+
+    /// <tyr-item id="38b42486-fda1-4e55-b459-2eb4ec3bdaa1" type="unittest">
+    /// With `--mcp`, the items the server says an agent wrote are the agent's at the next
+    /// rescan and the rest are on disk: two changes, each said and listed; a change the
+    /// server reports without saying what (a reconnection) is on disk.
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
+    /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn activity_names_the_agent_with_mcp() {
+        use tyr_core::api::activity::By;
+        let (d, mut app) = example();
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake on pedal press",
+            "### Brake when the pedal is pressed",
+        );
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake light",
+            "### Brake lamp",
+        );
+        app.incoming(Incoming::Changed(Some(activity::Change {
+            source: tyr_core::api::wire::Source::Mcp,
+            actor: "the agent (MCP)".into(),
+            ids: vec![SYS_2.into()],
+            files: vec!["requirements/system/brake.md".into()],
+        })));
+        assert_eq!(
+            app.status,
+            "An agent (MCP): changed SYS-BRK-2 · A change on disk: changed SYS-BRK-1 — A activity"
+        );
+        let rows: Vec<(By, Vec<String>, bool)> = (app.activity.feed.rows.iter())
+            .map(|a| (a.by, a.changed.clone(), a.seen))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (By::Disk, vec!["SYS-BRK-1".to_string()], false),
+                (By::Agent, vec!["SYS-BRK-2".to_string()], false),
+            ]
+        );
+        assert_eq!(app.activity.feed.rows[1].actor, "the agent (MCP)");
+        assert_eq!(app.activity.feed.new_count(""), 2);
+        // Told after a reconnection: on disk.
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake lamp",
+            "### Brake light",
+        );
+        app.incoming(Incoming::Changed(None));
+        assert_eq!(app.activity.feed.rows[0].by, By::Disk);
+        assert!(
+            app.status
+                .starts_with("A change on disk: changed SYS-BRK-2")
+        );
     }
 }

@@ -264,6 +264,7 @@ mod tests {
     /// item"), else as the files it changed; its age reads "now", "N s", "N min", "N h",
     /// "N d".
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
     /// </tyr-item>
     #[test]
     fn changes_are_told_by_key() {
@@ -315,6 +316,7 @@ mod tests {
     /// and an item of it is still marked (or it names none); the user's own rows and
     /// another project's are never new, and a row once no longer new stays so.
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
     /// </tyr-item>
     #[test]
     fn activity_rows_are_new_until_opened() {
@@ -365,6 +367,7 @@ mod tests {
     /// list and keeps the marks, saying how many; removed items lose their mark; it keeps
     /// the last 100 changes.
     /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
     /// </tyr-item>
     #[test]
     fn the_feed_keeps_marks_and_rows() {

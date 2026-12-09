@@ -514,6 +514,8 @@ pub struct App {
     pub search: super::search::SearchView,
     /// Whether the tree was shown before Search hid it.
     pub tree_before_search: Option<bool>,
+    /// The changes since the TUI started, and the items marked ●.
+    pub activity: super::activity::Tracker,
 }
 
 /// The neighbours of item `r` in one direction, also across projects, sorted by link
@@ -717,6 +719,7 @@ impl App {
             back: Vec::new(),
             search: Default::default(),
             tree_before_search: None,
+            activity: Default::default(),
         };
         app.tree.rebuild(&app.ws);
         app.recheck();
@@ -726,6 +729,7 @@ impl App {
         }
         app.disk = app.disk_state();
         app.watch_history();
+        app.activity.start(app.ws.snapshot());
         if let Some(f) = focus {
             app.set_focus_ref(f, false);
         }
@@ -919,8 +923,19 @@ impl App {
         self.set_perspective(Perspective::Check);
     }
 
-    /// Rescan the project and keep the focus on the same item when it still exists.
+    /// Rescan the project after a change made here (a write, your editor) and keep the
+    /// focus on the same item when it still exists.
     pub fn reload(&mut self) -> Result<()> {
+        self.reread(false).map(drop)
+    }
+
+    /// Rescan for changes made outside the TUI (on disk, by an agent): they are listed
+    /// in the activity and their items marked. What the status line is to say of them.
+    pub fn rescan(&mut self) -> Result<Option<String>> {
+        self.reread(true)
+    }
+
+    fn reread(&mut self, outside: bool) -> Result<Option<String>> {
         let keep = self.focused_id();
         let chosen = self.search_ids();
         // A document's row stays selected (focusing the item again would reveal it).
@@ -929,6 +944,7 @@ impl App {
             .flatten();
         let pinned = self.doc.as_ref().is_some_and(|d| d.pinned);
         self.ws.refresh()?;
+        let said = (self.activity).record(self.ws.snapshot(), outside, tyr_server_now());
         self.focus = None;
         // Before the filter: the quick filter of changed items reads Impact.
         self.recompute_impact();
@@ -988,7 +1004,7 @@ impl App {
             d.pinned = true;
         }
         self.rerun_search(chosen);
-        Ok(())
+        Ok(said)
     }
 
     fn list_mut(&mut self) -> (&Vec<Entry>, &mut usize) {
@@ -1000,7 +1016,9 @@ impl App {
 
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
         let (before, depth) = (self.perspective, self.back.len());
+        let focused = self.focused_id();
         let a = self.handle_key_inner(key);
+        self.looked_at(focused);
         self.left_perspective(before, depth);
         let a = self.follow(a);
         self.sync_doc();
@@ -1391,9 +1409,11 @@ impl App {
                     self.status = "no filter to clear".into();
                 }
             }
-            KeyCode::Char('r') => match self.reload() {
-                Ok(()) => {
-                    self.status = format!("rescanned: {} items", self.ws.project().items.len())
+            KeyCode::Char('r') => match self.rescan() {
+                Ok(said) => {
+                    self.status = said.unwrap_or_else(|| {
+                        format!("rescanned: {} items", self.ws.project().items.len())
+                    })
                 }
                 Err(e) => self.status = format!("rescan failed: {e:#}"),
             },
@@ -2862,7 +2882,7 @@ impl App {
     /// the Log, its diff and the links to review are read again. Unless a dialog is open
     /// or nothing has version control; true when it read them.
     pub fn history_changed(&mut self) -> bool {
-        if !matches!(self.mode, Mode::Browse) || self.vcs_paths.is_empty() {
+        if !self.may_rescan() || self.vcs_paths.is_empty() {
             return false;
         }
         self.vcs_disk = tyr_core::vcs::watch_state(&self.vcs_paths);
@@ -2886,7 +2906,9 @@ impl App {
     fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
         let lock = tyr_core::lock::WriteLock::acquire(&self.ws.project().model.root.clone())?;
         if self.disk_state() != self.disk {
-            self.reload()?;
+            if let Some(said) = self.rescan()? {
+                self.status = said;
+            }
             self.disk = self.disk_state();
         }
         Ok(lock)
@@ -2896,19 +2918,37 @@ impl App {
     /// when only the history changed (a commit), read what depends on it again
     /// ([`App::history_changed`]). True when it did either.
     pub fn files_changed(&mut self) -> bool {
-        if !matches!(self.mode, Mode::Browse) {
+        if !self.may_rescan() {
             return false;
         }
         if self.disk_state() == self.disk {
             return tyr_core::vcs::watch_state(&self.vcs_paths) != self.vcs_disk
                 && self.history_changed();
         }
-        match self.reload() {
-            Ok(()) => self.status = "files changed on disk: rescanned".into(),
+        match self.rescan() {
+            Ok(said) => {
+                self.status = said.unwrap_or_else(|| "files changed on disk: rescanned".into())
+            }
             Err(e) => self.status = format!("rescan failed: {e:#}"),
         }
         self.disk = self.disk_state();
         true
+    }
+
+    /// Whether a rescan may come now: no dialog is open.
+    pub fn may_rescan(&self) -> bool {
+        matches!(self.mode, Mode::Browse)
+    }
+
+    /// After a key or a click: the item focused now, if another than `before`, was looked
+    /// at, and loses its mark of a change. A rescan keeping the focus is no look.
+    fn looked_at(&mut self, before: Option<String>) {
+        if let Some(f) = self.focus.filter(|f| f.is_local()) {
+            let id = self.ws.item_ref(f).id.clone();
+            if before.as_ref() != Some(&id) {
+                self.activity.looked_at(&id);
+            }
+        }
     }
 
     /// Focus the item of the selected Check row, when it has one.
@@ -3133,7 +3173,9 @@ impl App {
     /// A mouse click or wheel turn, by where things were drawn last.
     pub fn handle_mouse(&mut self, ev: MouseEvent) -> Action {
         let (before, depth) = (self.perspective, self.back.len());
+        let focused = self.focused_id();
         let a = self.handle_mouse_inner(ev);
+        self.looked_at(focused);
         self.left_perspective(before, depth);
         let a = self.follow(a);
         self.sync_doc();
@@ -5059,7 +5101,10 @@ impl App {
                 );
                 self.requests.push(r);
             }
-            crate::tui::Incoming::Changed => {
+            crate::tui::Incoming::Changed(c) => {
+                if let Some(c) = c {
+                    self.activity.expect(&c);
+                }
                 self.files_changed();
             }
             // The server watches each project it serves; read again only once.

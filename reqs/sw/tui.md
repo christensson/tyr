@@ -272,7 +272,7 @@ When the model names a version control system, the TUI shall offer a perspective
 
 ### Quick filters and files changed on disk
 
-The filter key shall offer ready-made filters of the tree, each with the number of items it keeps: by type, by status, items with a problem, and with version control items changed since Impact's base; beside them a way to write a query and, when a filter is set, to remove it. The tree pane shall say what it is filtered by. While no dialog is open, the TUI shall notice within a few seconds that something a scan reads changed on disk, rescan and say so: the model, a file of a scanned type, with items or not yet, added, changed or removed anywhere the scan looks, in this project and in each external project loaded with it. With version control it shall notice a commit, checkout or pull the same way, also one that changes no item file, and read again what depends on the history: the Log and its diff, Impact and the links to review; the status line shall say so.
+The filter key shall offer ready-made filters of the tree, each with the number of items it keeps: by type, by status, items with a problem, and with version control items changed since Impact's base; beside them a way to write a query and, when a filter is set, to remove it. The tree pane shall say what it is filtered by. While no dialog is open, the TUI shall notice within a few seconds that something a scan reads changed on disk, rescan and say so, naming the items changed and who changed them (SW-TUI-40): the model, a file of a scanned type, with items or not yet, added, changed or removed anywhere the scan looks, in this project and in each external project loaded with it. With version control it shall notice a commit, checkout or pull the same way, also one that changes no item file, and read again what depends on the history: the Log and its diff, Impact and the links to review; the status line shall say so.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-18</tyr-field>
@@ -505,7 +505,7 @@ The actions menu's `m` shall move the focused item next to another item of the p
 
 ### Serve MCP beside the terminal UI
 
-`tyr tui --mcp` (with `--mcp-readonly`, `--mcp-files` and `--port` as `tyr webui` takes them) shall serve MCP over HTTP at `/mcp` with its own token while the terminal UI runs, without the browser app. It shall always register itself (SW-WEB-32), also beside a web UI open for the project, and remove its registration when it quits, so that `tyr point` and `tyr_point` reach it and say they asked the terminal UI; `P` shall show the MCP address and token first, then the projects; `!` without requests shows the address only. A write through MCP or on disk, and a commit, shall show at once, without the 2 s wait, or when a dialog open at the time closes. `--readonly` shall make the MCP endpoint read-only too. A request to point the user at places shall be shown once in the status line (⚑, who asks, what, the message's first line) and counted in the header while it waits; `!` lists the requests, newest first, or opens the only one waiting, or the one being gone through. Its dialog shows the message as Markdown and the places with those seen ticked and what changed since: enter goes to the selected place (an item, a file as a document at its line, a perspective, a link selected in Review, an item's changes in Impact, the problems of a file in Check; the terminal UI has no Model view, and a link or change the project cannot show is named in the status line), `n` to the next place not seen, `d` answers done, `l` later and delete dismissed. Each place seen and each answer is sent to the server, so that the other windows, a web UI open beside it and `tyr point --status` see it.
+`tyr tui --mcp` (with `--mcp-readonly`, `--mcp-files` and `--port` as `tyr webui` takes them) shall serve MCP over HTTP at `/mcp` with its own token while the terminal UI runs, without the browser app. It shall always register itself (SW-WEB-32), also beside a web UI open for the project, and remove its registration when it quits, so that `tyr point` and `tyr_point` reach it and say they asked the terminal UI; `P` shall show the MCP address and token first, then the projects; `!` without requests shows the address only. A write through MCP or on disk, and a commit, shall show at once, named in the Activity as the agent's or on disk (SW-TUI-40), without the 2 s wait, or when a dialog open at the time closes. `--readonly` shall make the MCP endpoint read-only too. A request to point the user at places shall be shown once in the status line (⚑, who asks, what, the message's first line) and counted in the header while it waits; `!` lists the requests, newest first, or opens the only one waiting, or the one being gone through. Its dialog shows the message as Markdown and the places with those seen ticked and what changed since: enter goes to the selected place (an item, a file as a document at its line, a perspective, a link selected in Review, an item's changes in Impact, the problems of a file in Check; the terminal UI has no Model view, and a link or change the project cannot show is named in the status line), `n` to the next place not seen, `d` answers done, `l` later and delete dismissed. Each place seen and each answer is sent to the server, so that the other windows, a web UI open beside it and `tyr point --status` see it.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-35</tyr-field>
@@ -568,5 +568,21 @@ The terminal UI shall show a derived field in the item pane as `name = value`, l
 <tyr-field name="key">SW-TUI-39</tyr-field>
 <tyr-link type="refines" target="324e8fac-eb01-4a84-8867-5f94dacf38a1"/>
 <tyr-link type="refines" target="7c68df1d-fe11-4310-8201-ef50f4e48e35"/>
+</tyr-item>
+```
+
+```xml tyr
+<tyr-item id="74af3048-35ac-47f1-acf6-09aae90c5228" type="sw-req" status="implemented">
+```
+
+### Activity in the terminal UI
+
+The terminal UI shall compare the project before and after every rescan and keep the last 100 changes since it started. Each change shall say who made it (you: the TUI's own writes and the edits in your editor it opened; an agent: with `--mcp`, what its MCP endpoint wrote; on disk: the rest, the command line included), how long ago in the web UI's words (now, N s, N min, N h, N d), and what it did: "added …; changed …; removed …" by key, else the files. A change by an agent or on disk shall be said in the status line (who, what, and `A`), mark its added and changed items ● in the tree and the link lists until the focus moves to them by a key or a click (a rescan keeping the focus is no look), and be counted in the header (● N, the items marked); a removed item loses its mark. Changes in external projects are not listed. The rules shall be those of the web UI's activity (SW-WEB-3), kept in `tyr_core::api::activity`.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-40</tyr-field>
+<tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+<tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```

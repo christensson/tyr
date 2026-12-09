@@ -373,7 +373,7 @@ As a user of a large repository, I need answers to start at once and to cost lit
 
 ### Work alongside other tools and agents
 
-As an engineer working with an editor, version control and AI agents on the same files, I need tyr to notice changes others make, to work in several checkouts at once, and to make edits that merge cleanly, so that people and agents can work in parallel.
+As an engineer working with an editor, version control and AI agents on the same files, I need tyr to notice changes others make and to show me which items they changed and who changed them until I have looked, in the terminal as in the browser, to work in several checkouts at once, and to make edits that merge cleanly, so that people and agents can work in parallel.
 
 ```xml tyr
 <tyr-field name="key">STK-29</tyr-field>

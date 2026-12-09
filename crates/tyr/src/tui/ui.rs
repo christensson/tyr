@@ -259,6 +259,14 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
         ));
     }
+    // Items changed by agents or on disk since the user looked.
+    let marked = app.activity.marked();
+    if marked > 0 {
+        spans.push(Span::styled(
+            format!("● {marked}  "),
+            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ));
+    }
     // The state of the project: errors and gaps, or that there are none.
     let errors = app.check.count(check::Kind::Error);
     let gaps = app.check.count(check::Kind::Gap);
@@ -356,6 +364,12 @@ fn status_field(project: &tyr_core::scan::Project, item_type: &str) -> Option<St
 fn status_of(project: &tyr_core::scan::Project, it: &tyr_core::scan::Item) -> Option<String> {
     let name = status_field(project, &it.item_type)?;
     it.fields.get(&name).map(value_text)
+}
+
+/// The mark beside an item changed by an agent or on disk since the user looked at it.
+fn fresh_span(app: &App, r: tyr_core::graph::ItemRef) -> Option<Span<'static>> {
+    (r.is_local() && app.activity.is_fresh(&app.ws.project().items[r.item].id))
+        .then(|| Span::styled("●", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)))
 }
 
 /// The mark beside an item with a problem: ✗ for an error, ! for a gap or warning.
@@ -485,7 +499,10 @@ fn entry_line(app: &App, e: &Entry, pad: usize, width: usize) -> Line<'static> {
         }
         right.push(r);
     }
-    if let Some(m) = mark_span(app, e.item) {
+    for m in [fresh_span(app, e.item), mark_span(app, e.item)]
+        .into_iter()
+        .flatten()
+    {
         if !right.is_empty() {
             right.push(Span::raw(" "));
         }
@@ -949,9 +966,14 @@ fn draw_tree_rows(f: &mut Frame, app: &App, area: Rect, b: Block<'static>, activ
                     if *cycle {
                         spans.push(Span::styled(" ↺ cycle", guide));
                     }
-                    let mark = mark_span(app, *item);
                     // The status only where the title keeps room enough to be read.
-                    if let Some(m) = mark {
+                    if let Some(m) = fresh_span(app, *item) {
+                        right.push(m);
+                    }
+                    if let Some(m) = mark_span(app, *item) {
+                        if !right.is_empty() {
+                            right.push(Span::raw(" "));
+                        }
                         right.push(m);
                     }
                     if let Some(st) = status_of(p, it) {
@@ -2918,7 +2940,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  Search, Check and Impact select the focused item's row when it has\n",
             "  one; else the row selected there last stays, and its item is focused.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
-            "  since Impact's base.",
+            "  since Impact's base, ● one changed by an agent or on disk since you looked\n",
+            "  at it.",
         ),
     ),
     (
