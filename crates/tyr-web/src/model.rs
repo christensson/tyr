@@ -57,6 +57,9 @@ pub fn rows(m: &Value) -> (Vec<TypeRow>, Vec<LinkRow>) {
             if !paths.is_empty() {
                 place.push_str(&format!(" in {}", paths.join(", ")));
             }
+            if let Some(l) = t.get("autolinks") {
+                place.push_str(&format!("; text {}", autolink_names(l)));
+            }
             let fields = t["fields"]
                 .as_array()
                 .into_iter()
@@ -75,10 +78,12 @@ pub fn rows(m: &Value) -> (Vec<TypeRow>, Vec<LinkRow>) {
                     } else if !ty.is_empty() {
                         s.push_str(&format!(": {ty}"));
                     }
+                    let links = f.get("autolinks").map(autolink_names);
                     let marks: Vec<&str> = [
                         (f["required"] == true).then_some("required"),
                         (f["unique"] == true).then_some("unique"),
                         (f["multiple"] == true).then_some("several"),
+                        links.as_deref(),
                     ]
                     .into_iter()
                     .flatten()
@@ -115,6 +120,27 @@ pub fn rows(m: &Value) -> (Vec<TypeRow>, Vec<LinkRow>) {
         })
         .collect();
     (types, links)
+}
+
+/// A list of autolinks as an item type or field names them: `autolinks: a, b`, or
+/// `autolinks: none` for an empty one.
+fn autolink_names(v: &Value) -> String {
+    match list(v) {
+        l if l.is_empty() => "autolinks: none".into(),
+        l => format!("autolinks: {}", l.join(", ")),
+    }
+}
+
+/// The model's autolinks as the Model perspective lists them: name, match, address and
+/// the text shown (ADR 0031).
+pub fn autolink_rows(m: &Value) -> Vec<[String; 4]> {
+    (m["autolinks"].as_array().into_iter().flatten())
+        .map(|a| {
+            let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
+            let text = a["text"].as_str().unwrap_or("the match").to_string();
+            [s("name"), s("match"), s("url"), text]
+        })
+        .collect()
 }
 
 /// What a checked (not written) model change says: the counts, else the error.
@@ -249,6 +275,7 @@ pub fn model() -> AnyView {
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                     Some(Ok(m)) => {
                         let (types, links) = rows(&m);
+                        let autolinks = autolink_rows(&m);
                         let id = m["id"].as_str().unwrap_or("").to_string();
                         let vcs = m["vcs"].as_str().unwrap_or("none").to_string();
                         view! {
@@ -280,6 +307,22 @@ pub fn model() -> AnyView {
                                     }).collect_view()}
                                 </tbody>
                             </table>
+                            {(!autolinks.is_empty()).then(|| view! {
+                                <h3 title="Mentions of other tools' items shown as links where text is read">"Autolinks"</h3>
+                                <table class="grid">
+                                    <thead><tr><th scope="col">"Autolink"</th><th scope="col">"Matches"</th><th scope="col">"Links to"</th><th scope="col">"Shows"</th></tr></thead>
+                                    <tbody>
+                                        {autolinks.into_iter().map(|[name, m, url, text]| view! {
+                                            <tr>
+                                                <th scope="row"><code>{name}</code></th>
+                                                <td><code>{m}</code></td>
+                                                <td><code>{url}</code></td>
+                                                <td>{text}</td>
+                                            </tr>
+                                        }).collect_view()}
+                                    </tbody>
+                                </table>
+                            })}
                         }.into_any()
                     }
                 }}
@@ -402,6 +445,45 @@ mod tests {
         assert_eq!(
             (links[1].from.as_str(), links[1].to.as_str()),
             ("any type", "any type")
+        );
+    }
+
+    /// <tyr-item id="3814a5c7-0a12-4020-9118-dbbd006472c2" type="unittest">
+    /// The Model perspective lists the autolinks (name, match, address, the text shown) and
+    /// marks the item types and fields that name their own, `none` for an empty list.
+    /// <tyr-link type="verifies" target="b5711e78-3faa-474d-b910-83d2c96cb53d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn autolinks_listed() {
+        let m = json!({
+            "autolinks": [{"name": "tracker", "match": "BUG-(\\d+)", "url": "https://issues.example.com/$1"},
+                {"name": "wiki", "match": "W-(\\d+)", "url": "https://wiki.example.com/$1", "text": "wiki $1"}],
+            "items": [{"name": "a", "files": ["markdown"], "autolinks": ["wiki"], "fields": [
+                {"name": "why", "type": "markdown", "autolinks": ["wiki", "tracker"]},
+                {"name": "notes", "type": "text", "autolinks": []}]}],
+            "links": []
+        });
+        assert_eq!(
+            autolink_rows(&m),
+            [
+                [
+                    "tracker",
+                    "BUG-(\\d+)",
+                    "https://issues.example.com/$1",
+                    "the match"
+                ]
+                .map(String::from),
+                ["wiki", "W-(\\d+)", "https://wiki.example.com/$1", "wiki $1"].map(String::from),
+            ]
+        );
+        let (types, _) = rows(&m);
+        assert_eq!(types[0].place, "markdown; text autolinks: wiki");
+        assert_eq!(
+            types[0].fields,
+            [
+                "why: markdown (autolinks: wiki, tracker)",
+                "notes: text (autolinks: none)"
+            ]
         );
     }
 }

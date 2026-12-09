@@ -26,11 +26,74 @@ impl md::Resolve for Names<'_> {
     }
 }
 
-/// Render Markdown with the project's items as links.
+/// Render Markdown with the project's items as links. No autolinks: editors render with
+/// it, and a link must never be written back into the text (ADR 0031).
 pub fn markdown(text: &str, skip_title: bool) -> String {
     store()
         .index
         .with_untracked(|i| md::render(text, &Names(i), skip_title))
+}
+
+/// What a text read in a view is, for the autolinks that apply to it (ADR 0031).
+#[derive(Debug, Clone, Copy)]
+pub enum Read<'a> {
+    /// A document's prose: every rule.
+    Prose,
+    /// The text of the item with this id: its type's rules.
+    Item(&'a str),
+    /// A field of the item with this id.
+    Field(&'a str, &'a str),
+    /// Another project's text, whose model is not read here: none.
+    Other,
+}
+
+/// Render Markdown for reading: [`markdown`] with the project's autolinks as links.
+pub fn markdown_read(text: &str, skip_title: bool, what: Read) -> String {
+    let s = store();
+    let links = s.autolinks.get_value();
+    s.index.with_untracked(|i| {
+        let which = links.as_ref().and_then(|l| which(l, i, what));
+        md::render_read(
+            text,
+            &Names(i),
+            skip_title,
+            links.as_ref().zip(which).map(|(l, w)| (&l.rules, w)),
+            &|k| i.by_key.contains_key(k),
+        )
+    })
+}
+
+/// A `text` field's value for reading, as HTML: escaped, its autolinks links.
+pub fn plain_read(text: &str, id: &str, field: &str) -> String {
+    let s = store();
+    let Some(links) = s.autolinks.get_value() else {
+        return md::escape(text);
+    };
+    s.index
+        .with_untracked(|i| match which(&links, i, Read::Field(id, field)) {
+            Some(w) => md::plain_read(
+                text,
+                &links.rules.find(text, w, &|k| i.by_key.contains_key(k)),
+            ),
+            None => md::escape(text),
+        })
+}
+
+/// The rules that apply to `what`; `None` for none.
+fn which<'a>(
+    l: &'a tyr_core::autolink::ModelLinks,
+    i: &Index,
+    what: Read,
+) -> Option<tyr_core::autolink::Which<'a>> {
+    use tyr_core::autolink::Which;
+    let w = match what {
+        Read::Prose => Which::All,
+        // An item not in the index yet: the rules of a type that names none.
+        Read::Item(id) => i.find(id).map_or(Which::All, |r| l.for_item(&r.ty)),
+        Read::Field(id, field) => l.for_field(&i.find(id)?.ty, field),
+        Read::Other => return None,
+    };
+    (w != Which::NONE).then_some(w)
 }
 
 /// A click that the browser should handle itself: Ctrl, Cmd or Shift opens the link's

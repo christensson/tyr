@@ -31,6 +31,43 @@ pub fn escape(s: &str) -> String {
     o
 }
 
+/// [`render`] for reading: the autolinks `links` names made links first (ADR 0031), a
+/// mention `is_key` knows left to the item. Only reading views call it; editors render
+/// with [`render`], so that a link is never written back into the text.
+pub fn render_read(
+    text: &str,
+    r: &dyn Resolve,
+    skip_title: bool,
+    links: Option<(&tyr_core::autolink::Autolinks, tyr_core::autolink::Which)>,
+    is_key: &dyn Fn(&str) -> bool,
+) -> String {
+    match links {
+        Some((rules, which)) => render(&rules.apply(text, which, is_key), r, skip_title),
+        None => render(text, r, skip_title),
+    }
+}
+
+/// Plain text as HTML, escaped, with the autolinks found in it as links that open in a new
+/// tab (a `text` field that names rules; ADR 0031).
+pub fn plain_read(text: &str, found: &[tyr_core::autolink::Found]) -> String {
+    let mut out = String::new();
+    let mut last = 0;
+    for f in found {
+        if f.range.start < last || !f.url.starts_with("http") {
+            continue;
+        }
+        out.push_str(&escape(&text[last..f.range.start]));
+        out.push_str(&format!(
+            "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">{}</a>",
+            escape(&f.url),
+            escape(&text[f.range.clone()])
+        ));
+        last = f.range.end;
+    }
+    out.push_str(&escape(&text[last..]));
+    out
+}
+
 /// Render `text` as HTML. `skip_title` leaves out a first heading (an item's title is
 /// shown by the card around it).
 pub fn render(text: &str, r: &dyn Resolve, skip_title: bool) -> String {
@@ -896,5 +933,76 @@ mod tests {
             md("Check the value\n    1. Step one\n"),
             "<p>Check the value 1. Step one</p>"
         );
+    }
+
+    /// <tyr-item id="233fcb31-ccc0-465a-b5fd-f446b8a6193d" type="unittest">
+    /// Reading views render autolinks as links that open in a new tab with `noreferrer`,
+    /// their groups percent-encoded and nothing of the text able to break the markup;
+    /// plain text gets them too, escaped; [`render`], which the editors use, never adds one,
+    /// and the editors do not call the reading renderers.
+    /// <tyr-link type="verifies" target="b5711e78-3faa-474d-b910-83d2c96cb53d"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn autolinks_only_where_text_is_read() {
+        use tyr_core::autolink::{Autolinks, Spec, Which};
+        let rules = Autolinks::compile(vec![Spec {
+            name: "tracker".into(),
+            pattern: r#"BUG-([\w"<>]+)"#.into(),
+            url: "https://issues.example.com/browse/BUG-$1".into(),
+            text: None,
+        }])
+        .unwrap();
+        let no_key = |_: &str| false;
+        let html = render_read(
+            "See BUG-42.",
+            &Keys,
+            false,
+            Some((&rules, Which::All)),
+            &no_key,
+        );
+        assert_eq!(
+            html,
+            "<p>See <a href=\"https://issues.example.com/browse/BUG-42\" target=\"_blank\" rel=\"noreferrer\">BUG-42</a>.</p>"
+        );
+        let html = render_read(
+            "BUG-a\"x< here",
+            &Keys,
+            false,
+            Some((&rules, Which::All)),
+            &no_key,
+        );
+        assert!(
+            html.contains(concat!(
+                "href=\"https://issues.example.com/browse/BUG-a%22x%3C\" target=\"_blank\" ",
+                "rel=\"noreferrer\">BUG-a&quot;x&lt;</a>"
+            )),
+            "{html}"
+        );
+        // No rules, or the editors' renderer: the text as written.
+        assert_eq!(
+            render_read("See BUG-42.", &Keys, false, None, &no_key),
+            "<p>See BUG-42.</p>"
+        );
+        assert_eq!(render("See BUG-42.", &Keys, false), "<p>See BUG-42.</p>");
+        // A known key is the item's.
+        let html = render_read("SW-1", &Keys, false, Some((&rules, Which::All)), &|k| {
+            k == "SW-1"
+        });
+        assert!(!html.contains("issues.example.com"), "{html}");
+        // Plain text.
+        let text = "Seen in BUG-44 <script>";
+        let found = rules.find(text, Which::All, &no_key);
+        assert_eq!(
+            plain_read(text, &found),
+            "Seen in <a href=\"https://issues.example.com/browse/BUG-44\" target=\"_blank\" rel=\"noreferrer\">BUG-44</a> &lt;script&gt;"
+        );
+        // The editors render with the link-free renderer only.
+        for src in [include_str!("wysiwyg.rs"), include_str!("build.rs")] {
+            assert!(
+                !src.contains("markdown_read")
+                    && !src.contains("render_read")
+                    && !src.contains("plain_read")
+            );
+        }
     }
 }

@@ -771,6 +771,9 @@ pub struct Store {
     pub shown: RwSignal<Option<Value>>,
     pub index: RwSignal<Index>,
     pub model: RwSignal<Value>,
+    /// The model's autolinks, read from it with it (ADR 0031): what reading views show
+    /// as links, never the editors.
+    pub autolinks: StoredValue<Option<std::sync::Arc<tyr_core::autolink::ModelLinks>>>,
     pub diags: RwSignal<Vec<Diag>>,
     pub counts: RwSignal<CheckCounts>,
     pub review_count: RwSignal<usize>,
@@ -964,6 +967,7 @@ impl Store {
             shown: RwSignal::new(None),
             index: RwSignal::new(Index::default()),
             model: RwSignal::new(Value::Null),
+            autolinks: StoredValue::new(None),
             diags: RwSignal::new(Vec::new()),
             counts: RwSignal::new(CheckCounts::default()),
             review_count: RwSignal::new(0),
@@ -1363,6 +1367,9 @@ impl Store {
                     }
                 });
             }
+            self.autolinks.set_value(
+                tyr_core::autolink::ModelLinks::from_model_json(&m).map(std::sync::Arc::new),
+            );
             self.model.set(m);
             self.model_for.set_value(project.to_string());
         }

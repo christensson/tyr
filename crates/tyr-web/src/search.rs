@@ -18,7 +18,7 @@ use wasm_bindgen::JsCast;
 
 use crate::api;
 use crate::icons::{Icon, icon};
-use crate::shell::{empty_state, follow_refs, markdown, marks, selecting};
+use crate::shell::{empty_state, follow_refs, marks, selecting};
 use crate::state::{Persp, Row, save, saved, store};
 use crate::views::{Laid, laid_body, laid_line};
 
@@ -1552,7 +1552,7 @@ fn read_item(id: String, focus: Memo<Option<String>>) -> AnyView {
                 {marks(&id)}
             </div>
             {move || match read.get() {
-                Some(r) => laid_body(markdown(&r.text, false), &Laid::from(&r.laid), obsolete, &id6),
+                Some(r) => laid_body(crate::shell::markdown_read(&r.text, false, crate::shell::Read::Item(&id6)), &Laid::from(&r.laid), obsolete, &id6),
                 None => view! { <div class="doc-item-body">{crate::shell::loading_block("Loading…")}</div> }.into_any(),
             }}
         </div>

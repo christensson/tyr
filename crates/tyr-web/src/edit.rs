@@ -230,16 +230,17 @@ pub const LONG_LINES: usize = 8;
 
 /// A value of several lines: Markdown drawn as the item's text is, plain text with its
 /// line breaks; cut to its first lines with "Show all" when it is tall.
-pub fn long_view(kind: &str, v: &Value) -> AnyView {
+pub fn long_view(kind: &str, v: &Value, id: &str, name: &str) -> AnyView {
     let t = value_text(v);
     let tall = tall(&t);
     let open = RwSignal::new(false);
     let cut = move || tall && !open.get();
     let body = if kind == "markdown" {
-        let html = crate::shell::markdown(&t, false);
+        let html = crate::shell::markdown_read(&t, false, crate::shell::Read::Field(id, name));
         view! { <div class="md long-value" class:clamped=cut inner_html=html></div> }.into_any()
     } else {
-        view! { <div class="long-value plain" class:clamped=cut>{t.clone()}</div> }.into_any()
+        let html = crate::shell::plain_read(&t, id, name);
+        view! { <div class="long-value plain" class:clamped=cut inner_html=html></div> }.into_any()
     };
     view! {
         {body}
@@ -577,7 +578,7 @@ fn field_row(
                 .flatten();
             view! {
                 <dt class="long">{name.to_string()}{edit}</dt>
-                <dd class="long">{long_view(&f.ty, v)}</dd>
+                <dd class="long">{long_view(&f.ty, v, id, name)}</dd>
             }
             .into_any()
         }

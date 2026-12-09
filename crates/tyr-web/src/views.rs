@@ -12,7 +12,9 @@ use tyr_core::api::wire::ServedProject;
 use crate::api;
 use crate::icons::{Icon, icon};
 use crate::panes::{Pane, Splitter};
-use crate::shell::{empty_state, follow_refs, item_chip, markdown, marks, selecting};
+use crate::shell::{
+    Read, empty_state, follow_refs, item_chip, markdown, markdown_read, marks, selecting,
+};
 use crate::state::{Index, Persp, Pick, Row, Wait, store};
 
 thread_local! {
@@ -390,7 +392,7 @@ fn browse() -> AnyView {
 fn item_body(row: &Row) -> AnyView {
     let s = store();
     let id = row.id.clone();
-    let id2 = row.id.clone();
+    let (id2, id3) = (row.id.clone(), row.id.clone());
     let detail = Memo::new(move |_| s.detail(&id));
     let specs = crate::edit::type_fields(&row.ty);
     let long: Vec<(String, String)> = (specs.iter())
@@ -413,7 +415,7 @@ fn item_body(row: &Row) -> AnyView {
             }))}
         </div>
         <h1 class="item-title">{row.title()}</h1>
-        {move || match detail.with(|d| d.as_ref().map(|d| markdown(&d.data, true))) {
+        {move || match detail.with(|d| d.as_ref().map(|d| markdown_read(&d.data, true, Read::Item(&id3)))) {
             Some(html) => view! { <div class="md" on:click=follow_refs inner_html=html></div> }.into_any(),
             None => crate::shell::loading_block("Loading…"),
         }}
@@ -439,9 +441,10 @@ pub(crate) fn field_blocks(values: &[(String, Value, Option<String>)], id: &str)
                 .flatten();
             let text = crate::edit::value_text(v);
             let body = if kind == "markdown" {
-                view! { <div class="md" inner_html=markdown(&text, false)></div> }.into_any()
+                let html = markdown_read(&text, false, Read::Field(id, n));
+                view! { <div class="md" inner_html=html></div> }.into_any()
             } else {
-                view! { <div class="plain">{text}</div> }.into_any()
+                view! { <div class="plain" inner_html=crate::shell::plain_read(&text, id, n)></div> }.into_any()
             };
             view! {
                 <section class="field-block">
@@ -853,7 +856,7 @@ fn doc_body(
                     {parts.into_iter().map(|p| {
                         let line = p["line"].as_u64().unwrap_or(0);
                         if let Some(t) = p["text"].as_str() {
-                            let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else { markdown(t, false) };
+                            let html = if code_file { format!("<pre class=\"code\"><code>{}</code></pre>", crate::md::escape(t)) } else { markdown_read(t, false, Read::Prose) };
                             if !editable {
                                 return view! { <div class="prose md" id=format!("l{line}") class:hidden=move || items_only.get() inner_html=html></div> }.into_any();
                             }
@@ -896,10 +899,11 @@ fn doc_body(
                         let obsolete = it["obsolete"].as_bool().unwrap_or(false);
                         let listed = p["listed"].as_bool().unwrap_or(false);
                         // The text with its own heading, at its level, as the TUI shows it.
-                        let html = markdown(it["text"].as_str().unwrap_or(""), false);
                         // Its id as `doc` gives it, so that its buttons do not wait for the
                         // index; none for another project's item.
                         let id = doc_item_id(it);
+                        let what = if id.is_empty() { Read::Other } else { Read::Item(&id) };
+                        let html = markdown_read(it["text"].as_str().unwrap_or(""), false, what);
                         // The values the document's layout places, as `doc` gives them.
                         // The margin is empty, as in the TUI, when the layout places the id
                         // elsewhere and nothing on the left; the key when `doc` gives none.

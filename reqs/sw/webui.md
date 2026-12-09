@@ -469,3 +469,17 @@ While the web UI reads something the user waits for (the app starting, an item, 
 <tyr-link type="refines" target="8cf40616-a576-4942-a1fc-5f8ae5cc4a24"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="b5711e78-3faa-474d-b910-83d2c96cb53d" type="sw-req" status="implemented">
+```
+
+### Autolinks in the web UI
+
+The web UI shall show autolinks, from the model it reads, as links that open in a new tab (`target="_blank"`, `rel="noreferrer"`) where it renders text for reading: an item's text in the item pane, Document and Search, a document's prose, `markdown` fields, and the matches in a `text` field that names rules, by the rules that apply there. Its editors (the rich text editor, the prose editor, forms) and agents' messages shall never show them, so that saving unchanged text writes the same bytes. The Model perspective shall list the rules, and the lists item types and fields name.
+
+```xml tyr
+<tyr-field name="key">SW-WEB-34</tyr-field>
+<tyr-link type="refines" target="55d703e7-576b-433a-b522-3a2cb8230092"/>
+</tyr-item>
+```

@@ -268,6 +268,12 @@ loader).
   (focusing its item), and scroll it into view; elsewhere they step the tree's items
   (`views::ORDER`), in Search the matches. The view drawn registers its list
   (`views::steps_list`); `stepped` is the step, shared with the tree's.
+- **Autolinks are for reading.** A mention the model's `autolinks:` matches (ADR 0031)
+  is a link, `target="_blank" rel="noreferrer"`, wherever text is read (`markdown_read`,
+  `plain_read`: item pane, Document, Search, prose, fields of several lines), by the
+  rules of the item's type or field. Editors (rich text, prose, forms) and agents'
+  messages render with `markdown`, which never adds one: saving unchanged text writes
+  the same bytes. The Model perspective lists the rules.
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.

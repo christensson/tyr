@@ -273,6 +273,81 @@ impl Autolinks {
     }
 }
 
+/// The autolinks of a model as its JSON gives them (`tyr model --format json`): the rules,
+/// and which apply to each item type's text and fields. For a front end that has the
+/// model's JSON, not the model (the web UI).
+#[derive(Debug, Clone, Default)]
+pub struct ModelLinks {
+    pub rules: Autolinks,
+    /// By item type: the rules its `autolinks:` names, if it names any.
+    items: std::collections::HashMap<String, Option<Vec<usize>>>,
+    /// By (item type, field), for fields of several lines: whether it is Markdown, and the
+    /// rules it names.
+    fields: std::collections::HashMap<(String, String), FieldLinks>,
+}
+
+/// A field's kind (whether it is Markdown) and the rules it names, if any.
+type FieldLinks = (bool, Option<Vec<usize>>);
+
+impl ModelLinks {
+    /// Read from the model's JSON; `None` when it has no rules (or they do not compile).
+    pub fn from_model_json(m: &serde_json::Value) -> Option<ModelLinks> {
+        let specs: Vec<Spec> = serde_json::from_value(m.get("autolinks")?.clone()).ok()?;
+        let rules = Autolinks::compile(specs).ok()?;
+        if rules.is_empty() {
+            return None;
+        }
+        let names = |v: &serde_json::Value| -> Option<Vec<usize>> {
+            let list: Vec<String> = serde_json::from_value(v.get("autolinks")?.clone()).ok()?;
+            rules.resolve(&list).ok()
+        };
+        let (mut items, mut fields) = (
+            std::collections::HashMap::new(),
+            std::collections::HashMap::new(),
+        );
+        for t in m["items"].as_array().into_iter().flatten() {
+            let Some(ty) = t["name"].as_str() else {
+                continue;
+            };
+            items.insert(ty.to_string(), names(t));
+            for f in t["fields"].as_array().into_iter().flatten() {
+                let (Some(name), Some(kind)) = (f["name"].as_str(), f["type"].as_str()) else {
+                    continue;
+                };
+                if kind == "markdown" || kind == "text" {
+                    fields.insert(
+                        (ty.to_string(), name.to_string()),
+                        (kind == "markdown", names(f)),
+                    );
+                }
+            }
+        }
+        Some(ModelLinks {
+            rules,
+            items,
+            fields,
+        })
+    }
+
+    /// The rules that apply to the text of an item of type `ty`.
+    pub fn for_item(&self, ty: &str) -> Which<'_> {
+        match self.items.get(ty) {
+            Some(Some(l)) => Which::Only(l),
+            _ => Which::All,
+        }
+    }
+
+    /// The rules that apply to field `field` of an item of type `ty`: those it names, else
+    /// every rule on a `markdown` field and none on others.
+    pub fn for_field(&self, ty: &str, field: &str) -> Which<'_> {
+        match self.fields.get(&(ty.to_string(), field.to_string())) {
+            Some((_, Some(l))) => Which::Only(l),
+            Some((true, None)) => Which::All,
+            _ => Which::NONE,
+        }
+    }
+}
+
 /// A rule's expression and templates, checked.
 #[allow(clippy::type_complexity)]
 fn compile_rule(spec: &Spec) -> Result<(Regex, Vec<Piece>, Option<Vec<Piece>>), Vec<String>> {
@@ -890,6 +965,47 @@ mod tests {
         let f = a.find("AB-1-2", Which::Only(&[2, 1]), &no_key);
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].rule, 1);
+    }
+
+    /// <tyr-item id="f7d5fe39-9892-4106-975e-eb90b24cb22e" type="unittest">
+    /// From the model's JSON, as the web UI reads it, the rules and each item type's and
+    /// field's choice come back as the model has them; without rules there is nothing.
+    /// <tyr-link type="verifies" target="d49ebe9d-5fb9-4447-88fc-cd08e9ce2ae9"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn from_the_models_json() {
+        let m = crate::model::Model::from_str(
+            concat!(
+                "autolinks:\n",
+                "  - {name: bug, match: 'BUG-(\\d+)', url: 'https://issues.example.com/$1'}\n",
+                "  - {name: wiki, match: 'W-(\\d+)', url: 'https://wiki.example.com/$1'}\n",
+                "items:\n  - name: a\n    autolinks: [wiki]\n    fields:\n",
+                "      - {name: why, type: markdown, autolinks: [wiki, bug]}\n",
+                "      - {name: more, type: markdown}\n",
+                "      - {name: log, type: text, autolinks: [bug]}\n",
+                "      - {name: notes, type: text}\n",
+                "  - name: b\n",
+            ),
+            std::path::Path::new("/p"),
+            std::path::Path::new("/p/tyr-model.yaml"),
+        )
+        .unwrap();
+        let l = ModelLinks::from_model_json(&m.to_json()).unwrap();
+        assert_eq!(l.rules.len(), 2);
+        assert_eq!(l.for_item("a"), Which::Only(&[1]));
+        assert_eq!(l.for_item("b"), Which::All);
+        assert_eq!(l.for_field("a", "why"), Which::Only(&[1, 0]));
+        assert_eq!(l.for_field("a", "more"), Which::All);
+        assert_eq!(l.for_field("a", "log"), Which::Only(&[0]));
+        assert_eq!(l.for_field("a", "notes"), Which::NONE);
+        assert_eq!(l.for_field("b", "nothing"), Which::NONE);
+        let none = crate::model::Model::from_str(
+            "items:\n  - name: a\n",
+            std::path::Path::new("/p"),
+            std::path::Path::new("/p/tyr-model.yaml"),
+        )
+        .unwrap();
+        assert!(ModelLinks::from_model_json(&none.to_json()).is_none());
     }
 
     /// <tyr-item id="6f36487d-9c4e-4630-b95d-d8a0cde6a146" type="unittest">
