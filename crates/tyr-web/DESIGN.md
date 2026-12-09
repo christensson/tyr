@@ -263,6 +263,11 @@ loader).
   items could not be read (`row_for`, `Focus::Pending`). A row chosen replaces the
   browser's history entry; a chip clicked adds one. Chips and references carry the
   address they go to, for hovering and a new tab.
+- **↑ ↓ (j k) step the list shown.** In Log, Impact and Review they choose the list's next
+  row or the one before, in the order drawn (Impact's groups), as a click on it does
+  (focusing its item), and scroll it into view; elsewhere they step the tree's items
+  (`views::ORDER`), in Search the matches. The view drawn registers its list
+  (`views::steps_list`); `stepped` is the step, shared with the tree's.
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.

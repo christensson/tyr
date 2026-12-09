@@ -3,6 +3,7 @@
 //! Impact (`impact`, `diff`) and Log (`log`, `diff`).
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use leptos::prelude::*;
 use serde_json::{Value, json};
@@ -17,6 +18,67 @@ use crate::state::{Index, Persp, Pick, Row, Wait, store};
 thread_local! {
     /// The items in the navigator's order, for ↑ ↓.
     pub static ORDER: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// What steps the chosen row of the list Log, Impact or Review shows (j k ↑ ↓), with
+    /// the perspective it belongs to: the one drawn last.
+    static LIST_STEP: RefCell<Option<(Persp, ListStep)>> = const { RefCell::new(None) };
+}
+
+/// Steps a list's chosen row down (`true`) or up; `false` when it has no row.
+type ListStep = Rc<dyn Fn(bool) -> bool>;
+
+/// The row ↓ (`down`) or ↑ chooses in a list of `len` rows with row `at` chosen: the next
+/// or the one before, staying at either end; the first when none is chosen; none in an
+/// empty list.
+pub fn stepped(len: usize, at: Option<usize>, down: bool) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    Some(match at.filter(|&a| a < len) {
+        Some(a) if down => (a + 1).min(len - 1),
+        Some(a) => a.saturating_sub(1),
+        None => 0,
+    })
+}
+
+/// Whether `p` steps its own list with j k ↑ ↓ (as the TUI does there), not the tree's
+/// items.
+pub fn steps_own_list(p: Persp) -> bool {
+    matches!(p, Persp::Log | Persp::Impact | Persp::Review)
+}
+
+/// The list `p` draws steps its chosen row with `f`.
+fn steps_list(p: Persp, f: impl Fn(bool) -> bool + 'static) {
+    LIST_STEP.with(|l| *l.borrow_mut() = Some((p, Rc::new(f))));
+}
+
+/// Step the chosen row of `p`'s list down or up: whether it has a row to choose.
+pub fn step_list(p: Persp, down: bool) -> bool {
+    let f = LIST_STEP.with(|l| {
+        l.borrow()
+            .as_ref()
+            .filter(|(q, _)| *q == p)
+            .map(|(_, f)| f.clone())
+    });
+    f.is_some_and(|f| f(down))
+}
+
+/// Scroll the chosen row of the list `list` (its element's id) into view, once drawn.
+fn scroll_active(list: &'static str) {
+    use wasm_bindgen::JsCast;
+    let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+        if let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| {
+            d.query_selector(&format!("#{list} li.active"))
+                .ok()
+                .flatten()
+        }) {
+            let o = web_sys::ScrollIntoViewOptions::new();
+            o.set_block(web_sys::ScrollLogicalPosition::Nearest);
+            el.scroll_into_view_with_scroll_into_view_options(&o);
+        }
+    });
+    if let Some(w) = web_sys::window() {
+        let _ = w.request_animation_frame(cb.unchecked_ref());
+    }
 }
 
 /// A perspective is shown when its feature is on (Review: a link type with `review:
@@ -1509,6 +1571,14 @@ pub fn impact_groups(changed: &[Value]) -> Vec<(String, Vec<Value>)> {
     .collect()
 }
 
+/// Impact's changed items' ids in the order its list shows them (`impact_groups`).
+pub fn impact_order(changed: &[Value]) -> Vec<String> {
+    (impact_groups(changed).into_iter())
+        .flat_map(|(_, list)| list)
+        .map(|c| c["item"]["id"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
 /// The focused item, as a list perspective matches it to its rows (by id).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Focus {
@@ -1717,6 +1787,22 @@ fn review() -> AnyView {
         s.focus_row(l["item"]["id"].as_str().unwrap_or(""));
         chosen.set(Some(l));
     };
+    // j k ↑ ↓ choose the next link or the one before, as a click on its row does.
+    steps_list(Persp::Review, move |down| {
+        let links = list.with_untracked(|v| match v {
+            Some(Ok(v)) => v["links"].as_array().cloned().unwrap_or_default(),
+            _ => Vec::new(),
+        });
+        let at = chosen
+            .try_with_untracked(|c| c.as_ref().and_then(|c| links.iter().position(|l| l == c)))
+            .flatten();
+        let Some(k) = stepped(links.len(), at, down) else {
+            return false;
+        };
+        choose(links[k].clone());
+        scroll_active("review-list");
+        true
+    });
     // The target as it is now: in place of a diff with no change, else folded under it.
     // Taken from the arguments the diff was read with, so the two always match.
     let target_shown = move |a: &Value, d: &Value| {
@@ -2036,6 +2122,28 @@ fn impact() -> AnyView {
             }
         }
     });
+    // j k ↑ ↓ choose the next changed item or the one before, in the order shown, as a
+    // click on its row does.
+    steps_list(Persp::Impact, move |down| {
+        let ids: Vec<String> = res
+            .try_with_untracked(|r| match r {
+                Some((p, Ok(v))) if shown.with_untracked(|s| s == p) => {
+                    impact_order(v["changed"].as_array().map_or(&[][..], Vec::as_slice))
+                }
+                _ => Vec::new(),
+            })
+            .unwrap_or_default();
+        let at = chosen
+            .try_with_untracked(|c| ids.iter().position(|i| c.as_deref() == Some(i.as_str())))
+            .flatten();
+        let Some(k) = stepped(ids.len(), at, down) else {
+            return false;
+        };
+        s.focus_row(&ids[k]);
+        chosen.set(Some(ids[k].clone()));
+        scroll_active("impact-list");
+        true
+    });
     // No row chosen yet as the address's item waits for the project's items.
     let waiting = Signal::derive(move || {
         chosen.with(Option::is_none) && matches!(focus(), Focus::Pending(_))
@@ -2262,6 +2370,36 @@ fn log() -> AnyView {
             chosen.set(Some(Some(id)));
         }
     });
+    // j k ↑ ↓ choose the next row or the one before, as a click on it does.
+    steps_list(Persp::Log, move |down| {
+        let mut rows: Vec<Option<String>> = Vec::new();
+        let uncommitted = wt
+            .try_with_untracked(|w| {
+                matches!(w, Some(Ok(v)) if v["working_tree"].as_array().is_some_and(|a| !a.is_empty()))
+            })
+            .unwrap_or(false);
+        if uncommitted {
+            rows.push(None);
+        }
+        let listed = res.try_with_untracked(|r| matches!(r, Some(Ok(_)))) == Some(true);
+        if listed {
+            pages.with_untracked(|p| {
+                rows.extend(
+                    (p.commits.iter()).map(|c| Some(c["id"].as_str().unwrap_or("").to_string())),
+                );
+            });
+        }
+        let at = chosen
+            .try_get_untracked()
+            .flatten()
+            .and_then(|c| rows.iter().position(|r| *r == c));
+        let Some(k) = stepped(rows.len(), at, down) else {
+            return false;
+        };
+        chosen.set(Some(rows[k].clone()));
+        scroll_active("log-list");
+        true
+    });
     let args = Signal::derive(move || {
         chosen.get().map(|c| match c {
             Some(id) => json!({"commit": id}),
@@ -2385,6 +2523,37 @@ fn table_html(t: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="f003e9be-3145-453e-b0ea-8f4aed1c6505" type="unittest">
+    /// ↑ ↓ (j k) step their own list in Log, Impact and Review, not the tree's items: the
+    /// next row or the one before, staying at either end, the first when none is chosen,
+    /// none in an empty list; Impact's rows in the order its groups show them.
+    /// <tyr-link type="verifies" target="794bcaef-dc60-4495-aa11-1a26044c7173"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn keys_step_the_list_shown() {
+        for p in [Persp::Log, Persp::Impact, Persp::Review] {
+            assert!(steps_own_list(p), "{p:?}");
+        }
+        for p in [Persp::Browse, Persp::Document, Persp::Check, Persp::Search] {
+            assert!(!steps_own_list(p), "{p:?}");
+        }
+        assert_eq!(stepped(3, Some(0), true), Some(1));
+        assert_eq!(stepped(3, Some(2), true), Some(2), "stays at the last");
+        assert_eq!(stepped(3, Some(1), false), Some(0));
+        assert_eq!(stepped(3, Some(0), false), Some(0), "stays at the first");
+        assert_eq!(stepped(3, None, true), Some(0));
+        assert_eq!(stepped(3, None, false), Some(0));
+        assert_eq!(stepped(3, Some(7), true), Some(0), "a row no longer listed");
+        assert_eq!(stepped(0, None, true), None);
+        let changed = [
+            json!({"change": "reviewed", "item": {"id": "d"}}),
+            json!({"change": "modified", "item": {"id": "b"}}),
+            json!({"change": "added", "item": {"id": "a"}}),
+            json!({"change": "modified", "item": {"id": "c"}}),
+        ];
+        assert_eq!(impact_order(&changed), ["a", "b", "c", "d"]);
+    }
 
     /// <tyr-item id="99d2e30d-d441-4dc4-b055-97891ec01d88" type="unittest">
     /// The Review card's heading says from the link's state whether its target was not

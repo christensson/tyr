@@ -1357,7 +1357,7 @@ same project opens the running server.
 | Ctrl+K, `/` | Go to an item, a document (by path) or a command (**Go to…** in the top bar) |
 | Ctrl+F | Find in the item (Browse) or the document (Document); `Enter` next, `Shift+Enter` previous, `Esc` closes |
 | `1` – `8` | Browse, Document, Search, Check, Review, Impact, Log, Model |
-| ↑ ↓, `j` `k` | The previous or next item in the tree; in Search, the next match alone (`Shift`: more) |
+| ↑ ↓, `j` `k` | The previous or next item in the tree; in Search, the next match alone (`Shift`: more); in Log, Impact and Review, the previous or next row of the list, as a click on it |
 | `f` | Filter the tree: text, or a query as in `tyr list`; in Search, the search box |
 | Space or `m`, Ctrl+A or `*`, Esc, `b` | In Search: add or take away the row, choose every match (`*` again: none), let every chosen row go (**Clear selection**), build a query; rows a narrower search let go come back when its words are deleted again |
 | `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |

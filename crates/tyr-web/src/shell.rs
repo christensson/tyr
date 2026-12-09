@@ -399,21 +399,24 @@ fn keys() {
             }
             "j" | "ArrowDown" | "k" | "ArrowUp" => {
                 let down = k == "j" || k == "ArrowDown";
-                let order = views::ORDER.with(|o| o.borrow().clone());
-                if order.is_empty() {
+                // Log, Impact and Review: their own list's rows, as in the TUI.
+                let p = s.route.with_untracked(|r| r.persp);
+                if views::steps_own_list(p) {
+                    if views::step_list(p, down) {
+                        e.prevent_default();
+                    }
                     return;
                 }
-                e.prevent_default();
+                let order = views::ORDER.with(|o| o.borrow().clone());
                 let cur = s.route.with_untracked(|r| r.item.clone());
                 let at = cur.and_then(|c| {
                     let id = s.index.with_untracked(|i| i.find(&c).map(|r| r.id.clone()));
                     order.iter().position(|o| Some(o) == id.as_ref() || *o == c)
                 });
-                let next = match at {
-                    Some(a) if down => (a + 1).min(order.len() - 1),
-                    Some(a) => a.saturating_sub(1),
-                    None => 0,
+                let Some(next) = views::stepped(order.len(), at, down) else {
+                    return;
                 };
+                e.prevent_default();
                 let name = s
                     .index
                     .with_untracked(|i| i.find(&order[next]).map(Row::name));
@@ -1582,7 +1585,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     (
         "↑ ↓, j k",
-        "the previous or next item in the tree (in Search, the row)",
+        "the previous or next item in the tree (in Search, the row; in Log, Impact and Review, the list's row)",
     ),
     (
         "f",
