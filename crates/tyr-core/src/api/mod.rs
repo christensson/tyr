@@ -128,10 +128,16 @@ impl Snapshot {
     /// Load the project containing `start` and its external projects, found through
     /// `locations` (see [`crate::resolver`]).
     pub fn load_with(start: &Path, locations: &Locations) -> Result<Snapshot> {
+        Snapshot::load_keeping(start, locations, false)
+    }
+
+    /// [`Snapshot::load_with`], keeping each project's parses when `keep` says so, for a
+    /// rescan to reuse ([`Project::parses`]).
+    fn load_keeping(start: &Path, locations: &Locations, keep: bool) -> Result<Snapshot> {
         let t0 = Instant::now();
         let model = Model::discover(start)?;
         let t1 = Instant::now();
-        let project = Project::scan(model);
+        let project = Project::scan_with(model, keep);
         let t2 = Instant::now();
         let graph = Arc::new(Graph::new(&project));
         let timing = LoadTiming {
@@ -140,7 +146,7 @@ impl Snapshot {
             index: t2.elapsed(),
             derive: project.derive_time,
         };
-        let externals = load_externals(&project.model, locations)?;
+        let externals = load_externals(&project.model, locations, keep)?;
         let mut snap = Snapshot {
             project,
             graph,
@@ -197,8 +203,8 @@ pub const NOT_FOUND: &str = "not found";
 
 /// The projects `model` declares, and theirs in turn, each loaded once. A project that
 /// cannot be found or read is listed as unavailable; only an unreadable location file is
-/// an error.
-fn load_externals(model: &Model, locations: &Locations) -> Result<Vec<External>> {
+/// an error. Their parses are kept when `keep` says so.
+fn load_externals(model: &Model, locations: &Locations, keep: bool) -> Result<Vec<External>> {
     let mut out: Vec<External> = Vec::new();
     let mut queue: std::collections::VecDeque<(PathBuf, crate::model::ExternalDecl, bool)> = model
         .externals
@@ -232,7 +238,7 @@ fn load_externals(model: &Model, locations: &Locations) -> Result<Vec<External>>
                     for d in &m.externals {
                         queue.push_back((m.root.clone(), d.clone(), false));
                     }
-                    let project = Project::scan(m);
+                    let project = Project::scan_with(m, keep);
                     let graph = Arc::new(Graph::new(&project));
                     ExternalState::Loaded(Box::new(Loaded { project, graph }))
                 }
@@ -271,6 +277,8 @@ pub struct Workspace {
     /// a write here reports what it changed in that project's links
     /// ([`Workspace::home_findings`]).
     home_dir: Option<PathBuf>,
+    /// Each scan keeps the files' parses, for a rescan to reuse ([`Workspace::watched`]).
+    keep_parses: bool,
 }
 
 /// The project that opened another as its external (`--project`): its directory and its
@@ -307,7 +315,17 @@ impl Workspace {
             locations,
             home_vcs: None,
             home_dir: None,
+            keep_parses: false,
         })
+    }
+
+    /// For a front end that keeps running and watches the disk (ADR 0030): from the next
+    /// scan on, each scan keeps every tagged file's parse with the time and length it was
+    /// read at, and [`Workspace::refresh_files`] reads again only the files whose parse
+    /// cannot stand for them. Costs a full scan about a tenth more, and memory.
+    pub fn watched(mut self) -> Workspace {
+        self.keep_parses = true;
+        self
     }
 
     /// Opened as an external of the project `home` (`--project`): its history is read
@@ -582,7 +600,8 @@ impl Workspace {
     /// This workspace read from the files as they are now, after a write through a shared
     /// workspace; `None` when the files cannot be read again.
     pub(crate) fn after_write(&self) -> Option<Workspace> {
-        let snapshot = Snapshot::load_with(&self.start, &self.locations).ok()?;
+        let snapshot =
+            Snapshot::load_keeping(&self.start, &self.locations, self.keep_parses).ok()?;
         Some(Workspace {
             start: self.start.clone(),
             cwd: self.cwd.clone(),
@@ -593,6 +612,7 @@ impl Workspace {
             snapshot: Arc::new(snapshot),
             home_vcs: self.home_vcs,
             home_dir: self.home_dir.clone(),
+            keep_parses: self.keep_parses,
         })
     }
 
@@ -604,13 +624,19 @@ impl Workspace {
 
     /// Scan the project again.
     pub fn refresh(&mut self) -> Result<()> {
-        self.snapshot = Arc::new(Snapshot::load_with(&self.start, &self.locations)?);
+        self.snapshot = Arc::new(Snapshot::load_keeping(
+            &self.start,
+            &self.locations,
+            self.keep_parses,
+        )?);
         Ok(())
     }
 
     /// Scan the project again, reading only the files known to hold tags and those that
     /// changed (ADR 0030): `now` is the disk state the files are read at, `changes` what
-    /// differs from the state of the last scan. The result is the full scan's. A changed
+    /// differs from the state of the last scan. A [`Workspace::watched`] one reads only
+    /// the files whose kept parse cannot stand for them at their stamp in `now`, and
+    /// reuses the others. The result is the full scan's. A changed
     /// model, or an external project that could not be loaded (it may be there now),
     /// scans everything again ([`Workspace::refresh`]).
     pub fn refresh_files(
@@ -627,7 +653,7 @@ impl Workspace {
         // Per project (as `Entry::member` counts them): the files to read, and how many
         // files of a scanned type the walk found.
         let members = 1 + old.externals.len();
-        let mut read: Vec<Vec<PathBuf>> = vec![Vec::new(); members];
+        let mut read: Vec<Vec<(PathBuf, crate::disk::Stamp)>> = vec![Vec::new(); members];
         let mut total = vec![0; members];
         let mut touched = vec![false; members];
         for (m, _) in &changes.files {
@@ -645,11 +671,12 @@ impl Workspace {
             total[e.member] += 1;
             if e.kind == crate::disk::Kind::Known || changed.contains(&(e.member, e.path.as_path()))
             {
-                r.push(e.path.clone());
+                r.push((e.path.clone(), e.stamp));
             }
         }
         let rescan = |m: usize, p: &Project| -> Project {
-            Project::scan_files(p.model.clone(), &read[m], total[m])
+            let kept = self.keep_parses.then_some(&*p.parses);
+            Project::scan_files(p.model.clone(), &read[m], total[m], kept)
         };
         let project = if touched[0] {
             rescan(0, &old.project)

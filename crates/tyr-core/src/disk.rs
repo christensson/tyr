@@ -504,10 +504,11 @@ pub(crate) mod tests {
     }
 
     /// <tyr-item id="8f3b6d1e-2a7c-4e95-b0d4-5c9e1f7a3b62" type="unittest">
-    /// A rescan that reads only the known and the changed files gives what a full scan
-    /// gives, after each kind of edit: a tag added to a file without one, the last tag
-    /// removed, a known file edited (found by a look), removed, renamed and made not UTF-8,
-    /// a new document, and an edit and a new file with tags in an external project.
+    /// A rescan that reads only the changed files, reusing the others' parses, gives what a
+    /// full scan gives, after each kind of edit: a tag added to a file without one, the
+    /// last tag removed, a known file edited (found by a look, and only it read), removed,
+    /// renamed and made not UTF-8, a new document, an edit and a new file with tags in an
+    /// external project, and a known file edited as an ignore file comes to ignore it.
     /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -517,8 +518,12 @@ pub(crate) mod tests {
         let reqs = root.join("requirements");
         let notes = reqs.join("notes.md");
         std::fs::write(&notes, "# Notes\n").unwrap();
-        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap();
-        let mut state = fresh(ws.snapshot());
+        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().watched();
+        // Aged, then scanned once: every file's parse is kept, settled.
+        fresh(ws.snapshot());
+        ws.refresh().unwrap();
+        let mut state = DiskState::walk(ws.snapshot());
+        assert!(!ws.snapshot().project.parses.is_empty());
         let item = "```xml tyr\n<tyr-item id=\"3d2c1b0a-9f8e-4d7c-b6a5-0e1f2a3b4c5d\" \
                     type=\"sys_req\" asil=\"B\" status=\"draft\">\n```\n\n### Noted\n\n\
                     The controller shall note.\n\n```xml tyr\n\
@@ -577,9 +582,27 @@ pub(crate) mod tests {
                 "a known file removed",
                 Box::new(|| std::fs::remove_file(reqs.join("system/brake2.md")).unwrap()),
             ),
+            (
+                "a known file ignored",
+                Box::new(|| {
+                    std::fs::write(root.join(".gitignore"), "software/\n").unwrap();
+                    let sw = reqs.join("software/brake-sw.md");
+                    let t = std::fs::read_to_string(&sw).unwrap();
+                    std::fs::write(&sw, t.replacen("### ", "### Gone ", 1)).unwrap()
+                }),
+            ),
         ];
-        for (what, edit) in edits {
+        let t0 = SystemTime::now() - Duration::from_secs(50);
+        for (k, (what, edit)) in edits.into_iter().enumerate() {
             edit();
+            // What the edit changed is given a past time of its own: a look sees it however
+            // coarse the clock, and the next rounds may reuse its parse.
+            let t = t0 + Duration::from_secs(k as u64);
+            for e in DiskState::walk(ws.snapshot()).entries() {
+                if state.get(&e.path).map(|o| o.stamp) != Some(e.stamp) {
+                    open(&e.path).set_modified(t).unwrap();
+                }
+            }
             let now = match state.look(&|_| false) {
                 Some(n) if what == "a known file edited" => n,
                 _ => DiskState::walk(ws.snapshot()),
@@ -589,9 +612,155 @@ pub(crate) mod tests {
             ws.refresh_files(&now, &changes).unwrap();
             let full = Snapshot::load(&root).unwrap();
             assert_eq!(contents(ws.snapshot()), contents(&full), "{what}");
-            // Aged again, so that the next edit shows.
-            state = fresh(ws.snapshot());
+            let p = &ws.snapshot().project;
+            if what == "a known file edited" {
+                // The others' parses were reused: only this file was read.
+                assert_eq!(p.bytes_scanned, std::fs::metadata(&sys).unwrap().len());
+            }
+            // A parse of each tagged file, and of no other (one ignored now).
+            let parsed = |p: &crate::scan::Project| {
+                let mut k: Vec<String> = p.parses.keys().cloned().collect();
+                k.sort();
+                k
+            };
+            let readable = |p: &crate::scan::Project| -> Vec<String> {
+                let bad = |f: &String| {
+                    p.diagnostics.iter().any(|d| {
+                        d.file == *f
+                            && d.item.is_none()
+                            && matches!(
+                                d.code,
+                                crate::scan::Code::NotUtf8 | crate::scan::Code::Unreadable
+                            )
+                    })
+                };
+                p.known_files.iter().filter(|f| !bad(f)).cloned().collect()
+            };
+            assert_eq!(parsed(p), readable(p), "{what}");
+            state = now;
+            state.know(ws.snapshot());
         }
+    }
+
+    /// <tyr-item id="6a1360d2-3090-4012-921d-64958ad421e5" type="unittest">
+    /// A file's parse is reused only once its time lay 2 s before the scan that read it: a
+    /// file rewritten with the same length and time just after being read is read again at
+    /// the next rescan, and once settled it is not read while it does not change.
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_parse_is_reused_only_when_settled() {
+        use crate::api::{Access, Workspace};
+        let (_d, root) = brake();
+        let sys = root.join("requirements/system/brake.md");
+        let sw = root.join("requirements/software/brake-sw.md");
+        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().watched();
+        fresh(ws.snapshot());
+        // Written just before the scan: its parse is not settled.
+        let text = std::fs::read_to_string(&sys).unwrap();
+        std::fs::write(&sys, text.replacen("shall", "SHALL", 1)).unwrap();
+        ws.refresh().unwrap();
+        let mut state = DiskState::walk(ws.snapshot());
+        let written = state.get(&sys).unwrap().stamp.unwrap();
+        // Rewritten with the same length and, as a coarse clock could, the same time.
+        std::fs::write(&sys, text.replacen("shall", "MUST!", 1)).unwrap();
+        open(&sys).set_modified(written.0).unwrap();
+        assert_eq!(stamp(&sys), Some(written));
+        // Another file's edit, at a past time of its own: what the rescan reads.
+        let mut rescan = |k: u64| {
+            let t = std::fs::read_to_string(&sw).unwrap();
+            std::fs::write(&sw, t.replacen("### ", "### X", 1)).unwrap();
+            open(&sw)
+                .set_modified(SystemTime::now() - Duration::from_secs(40 - k))
+                .unwrap();
+            let now = DiskState::walk(ws.snapshot());
+            ws.refresh_files(&now, &state.changes(&now)).unwrap();
+            let full = Snapshot::load(&root).unwrap();
+            assert_eq!(contents(ws.snapshot()), contents(&full));
+            state = now;
+            state.know(ws.snapshot());
+            let p = &ws.snapshot().project;
+            let seen = p.items.iter().any(|i| i.data.contains("MUST!"));
+            (p.bytes_scanned, seen)
+        };
+        let sw_len = || std::fs::metadata(&sw).unwrap().len();
+        // The unsettled file is read again, and its new text seen.
+        assert_eq!(rescan(0), (sw_len() + written.1, true));
+        // Aged, it is read once more and is settled from then on: not read again.
+        open(&sys)
+            .set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        assert_eq!(rescan(1), (sw_len() + written.1, true));
+        assert_eq!(rescan(2), (sw_len(), true));
+    }
+
+    /// <tyr-item id="8ec10a25-b531-4695-9c8a-de2192824fc9" type="unittest">
+    /// Only a watched workspace keeps the files' parses, one per tagged file of the project
+    /// and of each external; a changed model scans afresh, and the parses kept then are
+    /// the new model's.
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn parses_are_kept_only_when_asked() {
+        use crate::api::{Access, Workspace};
+        let (_d, root) = brake();
+        let parses = |snap: &Snapshot| -> Vec<(usize, usize)> {
+            let w = snap.world();
+            (w.members.iter().flatten())
+                .map(|m| (m.project.parses.len(), m.project.known_files.len()))
+                .collect()
+        };
+        let none = |snap: &Snapshot| parses(snap).iter().all(|p| p.0 == 0);
+        assert!(none(&Snapshot::load(&root).unwrap()));
+        let ws = Workspace::open(&root, Access::ReadWrite).unwrap();
+        assert!(none(ws.snapshot()));
+        let mut ws = ws.watched();
+        fresh(ws.snapshot());
+        ws.refresh().unwrap();
+        let kept = parses(ws.snapshot());
+        assert_eq!(kept.len(), 2);
+        assert!(
+            kept.iter().all(|&(n, known)| n > 0 && n == known),
+            "{kept:?}"
+        );
+
+        // A model edit: the items of system/ take their title from their key now.
+        let state = DiskState::walk(ws.snapshot());
+        let model = root.join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        let titled = text.replacen(
+            "  - name: sys_req\n",
+            "  - name: sys_req\n    title: {field: key}\n",
+            1,
+        );
+        assert_ne!(titled, text);
+        std::fs::write(&model, titled).unwrap();
+        open(&model)
+            .set_modified(SystemTime::now() - Duration::from_secs(30))
+            .unwrap();
+        let now = state.look(&|_| false).unwrap();
+        let changes = state.changes(&now);
+        assert!(changes.model);
+        ws.refresh_files(&now, &changes).unwrap();
+        let title = |ws: &Workspace| {
+            let items = &ws.snapshot().project.items;
+            let it = items.iter().find(|i| i.file.ends_with("brake.md")).unwrap();
+            it.title.clone()
+        };
+        assert_eq!(title(&ws), "SYS-BRK-1");
+        // The next rescan reuses the parse made with the new model.
+        let mut state = now;
+        state.know(ws.snapshot());
+        let sw = root.join("requirements/software/brake-sw.md");
+        std::fs::write(&sw, std::fs::read_to_string(&sw).unwrap() + "\nMore.\n").unwrap();
+        open(&sw)
+            .set_modified(SystemTime::now() - Duration::from_secs(20))
+            .unwrap();
+        let now = state.look(&|_| false).unwrap();
+        ws.refresh_files(&now, &state.changes(&now)).unwrap();
+        let p = &ws.snapshot().project;
+        assert_eq!(p.bytes_scanned, std::fs::metadata(&sw).unwrap().len());
+        assert_eq!(title(&ws), "SYS-BRK-1");
     }
 
     /// The walk as it was made on one thread, kept to compare the parallel one with.

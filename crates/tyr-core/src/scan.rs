@@ -266,6 +266,37 @@ pub struct Project {
     pub derive_errors: Vec<crate::derive::DeriveError>,
     /// Time spent computing derived values, part of the scan.
     pub derive_time: std::time::Duration,
+    /// Each tagged file's parse, by project-relative path, with the stamp it was read at,
+    /// for a rescan to reuse (ADR 0030). Empty unless the scan was asked to keep them
+    /// ([`Project::scan_with`]); shared by the clones of a project.
+    pub parses: std::sync::Arc<Parses>,
+}
+
+/// The parses a scan kept, by project-relative path.
+pub type Parses = std::collections::HashMap<String, Parsed>;
+
+/// How long a file's time must lie before the moment a scan started reading for its parse
+/// to be reused: a file rewritten within a coarse clock's tick of being read can keep
+/// its time and length (FAT and some file servers count in 2 s).
+pub const SETTLED: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// A file's parse kept for the next rescan (ADR 0030): as [`scan_text`] gave it, before a
+/// project was assembled from it, without the raw tags, which only edits use.
+#[derive(Clone)]
+pub struct Parsed {
+    /// The time and length of the file it was read from, from the open file.
+    stamp: (std::time::SystemTime, u64),
+    /// Its time lay at least [`SETTLED`] before the scan started reading: a later rewrite
+    /// changes the time.
+    settled: bool,
+    scan: std::sync::Arc<FileScan>,
+}
+
+impl Parsed {
+    /// Whether it may stand for the file stamped `stamp` now, instead of reading it.
+    pub fn reusable(&self, stamp: &crate::disk::Stamp) -> bool {
+        self.settled && stamp.as_ref() == Some(&self.stamp)
+    }
 }
 
 /// A document: a file with items, references, lists or a `<tyr-doc>` tag. An item of the
@@ -411,6 +442,27 @@ impl FileScan {
             || !self.refs.is_empty()
             || !self.lists.is_empty()
             || self.doc.is_some()
+    }
+
+    /// What assembling a project takes of it ([`Parsed`]): all but the raw tags, left
+    /// empty.
+    fn kept(&self) -> FileScan {
+        FileScan {
+            items: self.items.clone(),
+            raw: Vec::new(),
+            doc: self.doc.clone(),
+            doc_fields: self.doc_fields.clone(),
+            doc_line: self.doc_line,
+            doc_style: self.doc_style,
+            doc_title: self.doc_title.clone(),
+            refs: self.refs.clone(),
+            raw_refs: Vec::new(),
+            raw_lists: Vec::new(),
+            lists: self.lists.clone(),
+            queries: self.queries.clone(),
+            raw_queries: Vec::new(),
+            diagnostics: self.diagnostics.clone(),
+        }
     }
 }
 
@@ -862,9 +914,36 @@ struct Found {
     /// Files gone before they could be read.
     gone: std::sync::atomic::AtomicUsize,
     bytes: std::sync::atomic::AtomicU64,
+    /// When the parses are kept ([`Project::parses`]): the moment the scan started
+    /// reading, which a parse's time must lie [`SETTLED`] before to be reused.
+    keep: Option<std::time::SystemTime>,
+    kept: Mutex<Vec<(String, Parsed)>>,
 }
 
 impl Found {
+    /// Ready to read, keeping the parses when `keep` says so.
+    fn new(keep: bool) -> Found {
+        Found {
+            keep: keep.then(std::time::SystemTime::now),
+            ..Found::default()
+        }
+    }
+
+    /// Take a parse kept of the file `rel` instead of reading it again.
+    fn reuse(&self, rel: String, p: &Parsed) {
+        // Counted as scanned, but not its bytes: none were read.
+        self.count
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.known.lock().unwrap().push(rel.clone());
+        self.results
+            .lock()
+            .unwrap()
+            .push((rel.clone(), p.scan.kept()));
+        if self.keep.is_some() {
+            self.kept.lock().unwrap().push((rel, p.clone()));
+        }
+    }
+
     /// Read and parse one file of a scanned type.
     fn read(&self, model: &Model, path: &Path) {
         use std::sync::atomic::Ordering::Relaxed;
@@ -878,8 +957,8 @@ impl Found {
             code,
             message,
         };
-        let diagnostic = match read_text(path) {
-            Ok(Some(text)) => {
+        let diagnostic = match read_stamped(path) {
+            Ok((Some(text), stamp)) => {
                 self.count.fetch_add(1, Relaxed);
                 self.bytes.fetch_add(text.len() as u64, Relaxed);
                 // Cheap pre-filter: most files contain no tyr tag at all.
@@ -888,6 +967,14 @@ impl Found {
                 }
                 self.known.lock().unwrap().push(rel.clone());
                 if let Some(fs) = scan_text(model, path, &rel, &text) {
+                    if let (Some(started), Some(stamp)) = (self.keep, stamp) {
+                        let kept = Parsed {
+                            stamp,
+                            settled: (stamp.0.checked_add(SETTLED)).is_some_and(|t| t <= started),
+                            scan: std::sync::Arc::new(fs.kept()),
+                        };
+                        self.kept.lock().unwrap().push((rel.clone(), kept));
+                    }
                     self.results.lock().unwrap().push((rel, fs));
                 }
                 return;
@@ -896,7 +983,7 @@ impl Found {
                 self.gone.fetch_add(1, Relaxed);
                 return;
             }
-            Ok(None) => problem(
+            Ok((None, _)) => problem(
                 Code::NotUtf8,
                 "file is not valid UTF-8 and was skipped".into(),
             ),
@@ -960,6 +1047,7 @@ impl Found {
             bytes_scanned: self.bytes.into_inner(),
             derive_errors: Vec::new(),
             derive_time: std::time::Duration::ZERO,
+            parses: std::sync::Arc::new(self.kept.into_inner().unwrap().into_iter().collect()),
         };
         // Derived values first: a reference may name an item by a derived key.
         if project.model.derives() {
@@ -970,6 +1058,18 @@ impl Found {
         project.resolve_ref_targets();
         project
     }
+}
+
+/// Read a file as UTF-8 (`None` when it is not), with its time and length taken from the
+/// open file before reading: a rewrite during the read leaves a later time on disk.
+fn read_stamped(path: &Path) -> std::io::Result<(Option<String>, crate::disk::Stamp)> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let m = f.metadata()?;
+    let stamp = m.modified().ok().map(|t| (t, m.len()));
+    let mut bytes = Vec::with_capacity(m.len() as usize);
+    f.read_to_end(&mut bytes)?;
+    Ok((String::from_utf8(bytes).ok(), stamp))
 }
 
 /// Read a file as UTF-8. Returns `Ok(None)` for files that are not valid UTF-8.
@@ -997,9 +1097,15 @@ impl Project {
     }
 
     pub fn scan(model: Model) -> Project {
+        Project::scan_with(model, false)
+    }
+
+    /// [`Project::scan`], keeping each tagged file's parse in [`Project::parses`] when
+    /// `keep` says so, for a rescan to reuse ([`Project::scan_files`]).
+    pub fn scan_with(model: Model, keep: bool) -> Project {
         let exts = scanned_extensions(&model);
         let builder = walker(&model);
-        let found = Found::default();
+        let found = Found::new(keep);
         builder.build_parallel().run(|| {
             Box::new(|entry| {
                 let Ok(entry) = entry else {
@@ -1018,18 +1124,43 @@ impl Project {
 
     /// The project as [`Project::scan`] would find it, reading only `files` instead of
     /// every file the walk finds (ADR 0030): those of a scanned type that may hold tags,
-    /// the known ones and those changed since the last scan. A file that is gone is left
-    /// out. `total` is the number of files of a scanned type the walk found, for
-    /// [`Project::files_scanned`]; those gone are taken off it.
-    pub fn scan_files(model: Model, files: &[PathBuf], total: usize) -> Project {
-        let found = Found::default();
+    /// the known ones and those changed since the last scan, each with its stamp as the
+    /// caller found it. A file that is gone is left out. `total` is the number of files of
+    /// a scanned type the walk found, for [`Project::files_scanned`]; those gone are taken
+    /// off it.
+    ///
+    /// With `kept` (the last scan's [`Project::parses`]), a file whose parse there
+    /// [`Parsed::reusable`] at its stamp is not read again, and the parses are kept for
+    /// the next rescan; without, nothing is reused or kept.
+    pub fn scan_files(
+        model: Model,
+        files: &[(PathBuf, crate::disk::Stamp)],
+        total: usize,
+        kept: Option<&Parses>,
+    ) -> Project {
+        let found = Found::new(kept.is_some());
+        let files: Vec<&Path> = match kept {
+            None => files.iter().map(|(f, _)| f.as_path()).collect(),
+            Some(kept) => {
+                let mut read = Vec::new();
+                for (f, stamp) in files {
+                    let rel = model.rel_path(f);
+                    match kept.get(&rel) {
+                        Some(p) if p.reusable(stamp) => found.reuse(rel, p),
+                        _ => read.push(f.as_path()),
+                    }
+                }
+                read
+            }
+        };
+        // Only the files read are split over threads: one edited file is read here.
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
         let chunk = files
             .len()
             .div_ceil(threads.min(files.len() / 32).max(1))
             .max(1);
         if files.len() <= chunk {
-            for f in files {
+            for f in &files {
                 found.read(&model, f);
             }
         } else {

@@ -11,6 +11,12 @@ project of ten thousand files most hold no tag: each tick cost ~45 ms of CPU and
 rescan ~150 ms, growing with the tree, not with the requirements. On a network drive the
 walk alone takes seconds.
 
+Reading only the known files (below) still parsed every one of them on each rescan: on a
+project of 400 tagged files among 8,500 a rescan after one edit cost 42-59 ms of CPU, on
+one of 1,500 among 50,000 about 190 ms, most of it parsing. Reusing the parses of the
+files that did not change cut that 4.5× and 5× (to 8-14 ms and 36-42 ms), and the
+server's CPU per edit 2× and 1.7× (83 to 41 ms, 505 to 294 ms).
+
 ## Decision
 
 - The disk state (`tyr_core::disk::DiskState`) lists every path a scan reads, sorted,
@@ -28,9 +34,14 @@ walk alone takes seconds.
 - A rescan reads the known files and those whose stamp changed, not the whole tree
   (`Project::scan_files`, `Workspace::refresh_files`); it is the full scan's result.
   A changed model, or an external project that could not be loaded, rescans fully.
+- A long-running front end keeps each tagged file's parse with the time and length it
+  was read at (`Project::parses`, opt-in through `Workspace::watched`). A rescan reads
+  only the files whose stamp differs from their parse's, or whose time was within 2 s
+  of being read; it reuses the others' parses and assembles the project as a full scan
+  does. The CLI and MCP over stdio keep nothing: keeping costs a full scan about 10 %.
 - Writes see every file: the server's refresh fully inside the lock (ADR 0022), and the
-  TUI walks inside the lock before a write and reads the known and changed files, as
-  after any walk. The CLI and MCP over stdio still scan per call (ADR 0005). The web UI
+  TUI walks inside the lock before a write and reads the changed files, as after any
+  walk. The CLI and MCP over stdio still scan per call (ADR 0005). The web UI
   has no rescan command: the server's events and walks cover it.
 
 ## Consequences
@@ -44,12 +55,20 @@ walk alone takes seconds.
   55,000-path tree takes ~60 ms on 12 threads, against ~200-330 ms on one; on a network
   drive it takes longer, and a TUI write walks twice (before, and with its full rescan
   after).
-- Two ways to build a project (full scan, rescan of files) must agree: a test compares
-  them after each kind of edit. Only what they count of their own work differs: a
-  rescan's bytes read (`tyr info`) are those of the files it read, and its timing has
-  no model part.
+- Three ways to build a project (full scan, rescan reading files, rescan reusing parses)
+  must agree; they share one assembly, and a test compares a rescan that reuses parses
+  with a full scan after each kind of edit. Only what they count of their own work
+  differs: a rescan's bytes read (`tyr info`) are those of the files it read, and its
+  timing has no model part.
 - A file gone between the walk and its read is left out by either scan, not reported as
   unreadable.
+- Each open UI holds every tagged file's parse: about 5 MB for 2,000 items, 20 MB for
+  7,500. The first rescan after start reads the known files once, as the opening scan
+  keeps nothing.
+- A same-length rewrite of a known file with the same time, on a clock coarser than 2 s
+  or against a file server's skewed clock, stays unseen until that file changes again,
+  `r`, a write or a model change (before: until any rescan). A file whose time lies in
+  the future is never settled: it is read at every rescan.
 - On Windows a look stats each known file (a handle per file); the walk stats every file
   there too, since a directory listing's times can lag the file's and would make every
   look walk. The gain there is smaller.
