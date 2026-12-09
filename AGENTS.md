@@ -42,7 +42,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   0022), `markdown.rs` (the Markdown rules the core shares),
   `scan.rs` `parse.rs` (files → items; `scan::Document`, the built-in `tyr-doc` items,
   ADR 0024; `scan::Parsed`: a file's parse kept for a rescan, ADR 0030), `disk.rs` (what a long-running front end watches: the known files
-  looked at often, the tree walked rarely, on several threads; ADR 0030), `derive.rs`
+  looked at often, the tree walked rarely, on several threads; racy stamps read again
+  before a write; ADR 0030), `derive.rs`
   (derived fields: `{CEL}` holes, computed once per scan into
   `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs`
   `diagnostic.rs`, `query.rs` (CEL; `classify` words or a query, `words_match`,

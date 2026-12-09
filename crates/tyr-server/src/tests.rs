@@ -1055,6 +1055,7 @@ fn file_times_compare_in_linear_time() {
         stamp,
         kind: Kind::Other,
         member: 0,
+        racy: false,
     };
     let old: Vec<Entry> = (0..100_000).map(|i| file(path(i), at(i as u64))).collect();
     let mut new = old.clone();

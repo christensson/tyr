@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use crate::api::Snapshot;
 use crate::model::Model;
-use crate::scan::{is_scanned, scanned_extensions, walker};
+use crate::scan::{SETTLED, is_scanned, scanned_extensions, walker};
 
 /// When a path last changed and its length; `None` when it cannot be looked at (gone).
 /// The length catches a rewrite within one tick of a coarse clock.
@@ -41,6 +41,11 @@ pub struct Entry {
     /// The project it belongs to, as [`crate::graph::World::members`] counts them: 0 the
     /// opened one, then the externals in order.
     pub member: usize,
+    /// Its time lay within [`SETTLED`] of the moment it was stat'ed, or after: a rewrite
+    /// then may keep its time and length (a clock counting in 2 s), so the stamp is not
+    /// trusted, and the next state compared with this one counts the file as changed
+    /// ([`DiskState::changes`]).
+    pub racy: bool,
 }
 
 impl Entry {
@@ -81,6 +86,12 @@ pub fn stamp(path: &Path) -> Stamp {
     Some((m.modified().ok()?, m.len()))
 }
 
+/// Whether a stamp taken at `taken` cannot be trusted: its time lay within [`SETTLED`]
+/// of then, or after (git's "racy" files).
+pub fn racy(stamp: &Stamp, taken: SystemTime) -> bool {
+    stamp.is_some_and(|(t, _)| t.checked_add(SETTLED).is_none_or(|t| t > taken))
+}
+
 /// The walk of one project: its model file, and what [`crate::scan::Project::scan`]
 /// walks: every directory with its ignore files, and every file of a scanned type,
 /// `Known` when `known` says so of its project-relative path. The tree is walked on
@@ -91,7 +102,10 @@ pub fn walk_project(
     known: &(dyn Fn(&str) -> bool + Sync),
 ) -> Vec<Entry> {
     let exts = scanned_extensions(model);
-    let entry = |path: PathBuf, stamp, kind| Entry {
+    // Before any stat: a time after it is racy.
+    let taken = SystemTime::now();
+    let entry = |path: PathBuf, stamp: Stamp, kind| Entry {
+        racy: racy(&stamp, taken),
         path,
         stamp,
         kind,
@@ -231,30 +245,48 @@ impl DiskState {
 
     /// A quick look: the model and ignore files, the directories, the known files and the
     /// files `also` names stat'ed again, every other file as it was. `None` when nothing
-    /// differs; else the state with the new stamps.
+    /// differs; else the state with the new stamps (and whether each stat'ed one is racy
+    /// now).
     pub fn look(&self, also: &dyn Fn(&Path) -> bool) -> Option<DiskState> {
-        let mut changed: Vec<(usize, Stamp)> = Vec::new();
+        let taken = SystemTime::now();
+        let mut seen: Vec<(usize, Stamp)> = Vec::new();
+        let mut changed = false;
         for (i, e) in self.entries.iter().enumerate() {
             if e.kind == Kind::Other && !also(&e.path) {
                 continue;
             }
             let s = stamp(&e.path);
-            if s != e.stamp {
-                changed.push((i, s));
-            }
+            changed |= s != e.stamp;
+            seen.push((i, s));
         }
-        if changed.is_empty() {
+        if !changed {
             return None;
         }
         let mut now = self.clone();
-        for (i, s) in changed {
-            now.entries[i].stamp = s;
+        for (i, s) in seen {
+            let e = &mut now.entries[i];
+            e.racy = racy(&s, taken);
+            e.stamp = s;
         }
         Some(now)
     }
 
-    /// What differs from `self` in `now`: one pass over both, sorted by path.
+    /// What differs from `self` in `now`: one pass over both, sorted by path. A rescan
+    /// trusts the stamps; see [`DiskState::changes_for_write`].
     pub fn changes(&self, now: &DiskState) -> Changes {
+        self.diff(now, false)
+    }
+
+    /// [`DiskState::changes`], also counting as changed a file, model or ignore file whose
+    /// stamp was racy in `self`, whatever its stamp in `now`: it may have been rewritten
+    /// since within the clock's grain. What a write compares before it runs, so that it
+    /// sees every write made before (ADR 0022); a rescan does not, or a tree just checked
+    /// out would be read again at every rescan until the next walk.
+    pub fn changes_for_write(&self, now: &DiskState) -> Changes {
+        self.diff(now, true)
+    }
+
+    fn diff(&self, now: &DiskState, untrusted: bool) -> Changes {
         use std::cmp::Ordering;
         let mut out = Changes::default();
         let mut differs = |e: &Entry| match e.kind {
@@ -281,7 +313,8 @@ impl DiskState {
                 }
                 Ordering::Equal => {
                     let (a, b) = (&old[i], &new[j]);
-                    if a.stamp != b.stamp || a.is_file() != b.is_file() {
+                    let racy = untrusted && a.racy && a.kind != Kind::Dir;
+                    if racy || a.stamp != b.stamp || a.is_file() != b.is_file() {
                         differs(b);
                         if a.is_file() != b.is_file() {
                             differs(a);
@@ -775,10 +808,74 @@ pub(crate) mod tests {
         assert_eq!(title(&ws), "SYS-BRK-1");
     }
 
+    /// <tyr-item id="c9ea2ac7-a09b-457c-86eb-f7d80bc58cdf" type="unittest">
+    /// A stamp whose time lay within 2 s of the moment it was taken, or after it, is not
+    /// trusted before a write: the next state counts the file as changed though a rewrite
+    /// kept its time and length, also after a look that did not stat it, while a rescan
+    /// trusts it; a file stamped earlier is trusted, and a directory is never counted so.
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_racy_stamp_is_not_trusted() {
+        let (_d, root) = brake();
+        let reqs = root.join("requirements");
+        let notes = reqs.join("notes.md");
+        std::fs::write(&notes, "# Notes\n").unwrap();
+        let snap = Snapshot::load(&root).unwrap();
+        // Rewritten with the same length, keeping the time, as a coarse clock does.
+        let rewrite = |text: &str| {
+            let was = stamp(&notes).unwrap();
+            std::fs::write(&notes, text).unwrap();
+            open(&notes).set_modified(was.0).unwrap();
+            assert_eq!(stamp(&notes), Some(was));
+        };
+        let files = |a: &DiskState, b: &DiskState| a.changes_for_write(b).files;
+
+        // Stamped long before the walk: trusted, and the rewrite goes unseen.
+        let old = fresh(&snap);
+        assert!(old.entries().iter().all(|e| !e.racy));
+        rewrite("# Nodes\n");
+        assert_eq!(files(&old, &DiskState::walk(&snap)), []);
+
+        // Written just before the walk: racy, and the rewrite is read. A file added beside
+        // it is racy too; its directory, racy as well, does not call for a walk.
+        std::fs::write(&notes, "# Notes\n").unwrap();
+        let added = reqs.join("added.md");
+        std::fs::write(&added, "# Added\n").unwrap();
+        let state = DiskState::walk(&snap);
+        assert!(state.get(&notes).unwrap().racy);
+        assert!(state.get(&reqs).unwrap().racy);
+        rewrite("# Nodes\n");
+        let c = state.changes_for_write(&DiskState::walk(&snap));
+        assert_eq!(c.files, [(0, added), (0, notes.clone())]);
+        assert!(!c.walk && !c.model);
+        // A rescan trusts it.
+        assert!(state.changes(&DiskState::walk(&snap)).is_empty());
+        // A look, finding a known file changed, does not stat it: it stays racy.
+        let sys = reqs.join("system/brake.md");
+        std::fs::write(&sys, std::fs::read_to_string(&sys).unwrap() + "\nMore.\n").unwrap();
+        let looked = state.look(&|_| false).unwrap();
+        assert!(looked.get(&notes).unwrap().racy);
+        let c = files(&looked, &DiskState::walk(&snap));
+        assert!(c.contains(&(0, notes.clone())), "{c:?}");
+        // Once stamped long before a walk, it is trusted again.
+        open(&notes)
+            .set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        assert!(!DiskState::walk(&snap).get(&notes).unwrap().racy);
+        // A time in the future is racy.
+        open(&notes)
+            .set_modified(SystemTime::now() + Duration::from_secs(60))
+            .unwrap();
+        assert!(DiskState::walk(&snap).get(&notes).unwrap().racy);
+    }
+
     /// The walk as it was made on one thread, kept to compare the parallel one with.
     fn walk_serial(model: &Model, member: usize, known: &dyn Fn(&str) -> bool) -> Vec<Entry> {
         let exts = scanned_extensions(model);
-        let entry = |path: PathBuf, stamp, kind| Entry {
+        let taken = SystemTime::now();
+        let entry = |path: PathBuf, stamp: Stamp, kind| Entry {
+            racy: racy(&stamp, taken),
             path,
             stamp,
             kind,

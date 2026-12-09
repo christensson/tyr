@@ -39,6 +39,11 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   only the files whose stamp differs from their parse's, or whose time was within 2 s
   of being read; it reuses the others' parses and assembles the project as a full scan
   does. The CLI and MCP over stdio keep nothing: keeping costs a full scan about 10 %.
+- A stamp is **racy** when the file's time lay within 2 s of the moment it was taken, or
+  after it (git's rule): a rewrite then may keep the time and length on a clock counting
+  in 2 s (FAT, some file servers). Before a write, a racy file, model or ignore file
+  counts as changed whatever its stamp then, and is read again; a rescan trusts it, or
+  a tree just checked out would be read again at every rescan until the next walk.
 - Writes see every file: the server's refresh fully inside the lock (ADR 0022), and the
   TUI walks inside the lock before a write and reads the changed files, as after any
   walk. The CLI and MCP over stdio still scan per call (ADR 0005). The web UI
@@ -71,9 +76,11 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
 - A same-length rewrite of a known file with the same time, on a clock coarser than 2 s
   or against a file server's skewed clock, stays unseen until that file changes again,
   `r`, a write or a model change (before: until any rescan). A TUI write, which reads
-  only the changed files after its walk, may then miss a key written there: `check`
-  reports the duplicate. A file whose time lies in the future is never settled: it is
-  read at every rescan.
+  only the changed files after its walk, reads a file racy at the last scan, so a key
+  written there in place just after a scan is not given again; against a clock off by
+  more than 2 s it may still miss one: `check` reports the duplicate. A file whose time
+  lies in the future is never settled: it is read at every rescan and before every
+  write.
 - On Windows a look stats each known file (a handle per file); the walk stats every file
   there too, since a directory listing's times can lag the file's and would make every
   look walk. The gain there is smaller.

@@ -947,9 +947,13 @@ impl App {
     }
 
     /// Read the project again; `outside`: the changes were made outside the TUI. `now`:
-    /// the files as they were found changed, taken before reading them; else the tree is
-    /// walked and everything read.
-    fn reread(&mut self, outside: bool, now: Option<DiskState>) -> Result<Option<String>> {
+    /// the files as they were found changed, taken before reading them, and what changed
+    /// since the last scan; else the tree is walked and everything read.
+    fn reread(
+        &mut self,
+        outside: bool,
+        now: Option<(DiskState, tyr_core::disk::Changes)>,
+    ) -> Result<Option<String>> {
         let keep = self.focused_id();
         let chosen = self.search_ids();
         // A document's row stays selected (focusing the item again would reveal it).
@@ -962,8 +966,8 @@ impl App {
         // Without `now`, the tree is walked before reading, so that a write landing
         // meanwhile shows at the next look or walk.
         let now = match now {
-            Some(now) => {
-                self.ws.refresh_files(&now, &self.disk.changes(&now))?;
+            Some((now, changes)) => {
+                self.ws.refresh_files(&now, &changes)?;
                 now
             }
             None => {
@@ -2952,11 +2956,15 @@ impl App {
     /// Take the project's write lock for a write (ADR 0022), and rescan first when another
     /// program changed files since the last scan, so the write sees them: after a walk,
     /// not a look, so that a file without tags rewritten in place to hold a key is read
-    /// before a key is allocated (ADR 0030).
+    /// before a key is allocated (ADR 0030). A file whose stamp was racy at the last scan
+    /// is read again, though its stamp is the same.
     fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
         let lock = tyr_core::lock::WriteLock::acquire(&self.ws.project().model.root.clone())?;
-        if let Some(now) = self.disk_now(true)
-            && let Some(said) = self.reread(true, Some(now))?
+        self.walked = std::time::Instant::now();
+        let now = self.disk_state();
+        let changes = self.disk.changes_for_write(&now);
+        if !changes.is_empty()
+            && let Some(said) = self.reread(true, Some((now, changes)))?
         {
             self.status = said;
         }
@@ -2984,7 +2992,8 @@ impl App {
             return tyr_core::vcs::watch_state(&self.vcs_paths) != self.vcs_disk
                 && self.history_changed();
         };
-        match self.reread(true, Some(now)) {
+        let changes = self.disk.changes(&now);
+        match self.reread(true, Some((now, changes))) {
             Ok(said) => {
                 self.status = said.unwrap_or_else(|| "files changed on disk: rescanned".into())
             }
