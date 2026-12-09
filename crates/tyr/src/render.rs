@@ -1393,8 +1393,10 @@ impl Text for ShowResult {
 
 /// A clickable link (OSC 8) around `text`, when styles are on; the terminal opens `url` on
 /// a click (often with Ctrl or Cmd held). Terminals that do not know it show the text.
+/// An address holding a control character is left out, the text shown alone: an escape
+/// in it would end the sequence early and reach the terminal as a command of its own.
 pub fn hyperlink(s: &Styles, url: &str, text: &str) -> String {
-    if s.color {
+    if s.color && !url.chars().any(char::is_control) {
         format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
     } else {
         text.to_string()
@@ -2317,6 +2319,31 @@ mod tests {
         );
         assert!(!off.contains("**") && !off.contains("]("), "{off:?}");
         assert_eq!(hyperlink(&Styles::PLAIN, "https://x", "x"), "x");
+    }
+
+    /// <tyr-item id="0f040550-4073-4044-a629-21209300d1f5" type="unittest">
+    /// A link whose address holds a control character (an escape, a bell, a line break) is
+    /// shown as its text alone: nothing of the address reaches the terminal.
+    /// <tyr-link type="verifies" target="43eab1f9-4683-46d5-a854-d8a373f59ed0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn hyperlinks_hold_no_control_characters() {
+        let on = Styles {
+            color: true,
+            tools: false,
+        };
+        assert_eq!(
+            hyperlink(&on, "https://example.com/a", "a"),
+            "\x1b]8;;https://example.com/a\x1b\\a\x1b]8;;\x1b\\"
+        );
+        for url in [
+            "https://example.com/\x1b]2;title\x07",
+            "https://example.com/\x07",
+            "https://example.com/\n",
+            "https://example.com/\u{9b}",
+        ] {
+            assert_eq!(hyperlink(&on, url, "text"), "text", "{url:?}");
+        }
     }
 }
 
