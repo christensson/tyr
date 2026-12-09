@@ -1334,14 +1334,32 @@ pub fn no_change(d: &Value) -> bool {
 
 /// A diff loaded on demand: `args` for the `diff` operation, `None` shows nothing.
 fn diff_panel(args: Signal<Option<Value>>) -> AnyView {
-    diff_panel_with(args, Signal::stored(false), |_, _| None)
+    diff_panel_with(args, by_revision(), Signal::stored(false), |_, _| None)
+}
+
+/// A diff's key that moves with every change to the project: read again on each.
+fn by_revision() -> Signal<String> {
+    let s = store();
+    Signal::derive(move || s.rev.get().to_string())
+}
+
+/// The key of a diff of one item, `target` (`None`: not among the project's items) at
+/// revision `rev`: it moves when the item's text, fields, links or file change, and with
+/// every revision for an item the index does not hold (another project's).
+pub fn diff_key(target: Option<&Row>, rev: u64) -> String {
+    match target {
+        Some(r) => format!("{} {}", r.hash, r.file),
+        None => format!("revision {rev}"),
+    }
 }
 
 /// A diff, with what `extra` adds for the arguments it was read with and its answer: in
-/// place of the diff when that has no change, after it otherwise. While nothing is chosen
+/// place of the diff when that has no change, after it otherwise. Read again when `args`,
+/// `keyed` (what the diff shows changed) or the history moves. While nothing is chosen
 /// and the choice `waiting` (for the project's items), it says it compares.
 fn diff_panel_with(
     args: Signal<Option<Value>>,
+    keyed: Signal<String>,
     waiting: Signal<bool>,
     extra: impl Fn(&Value, &Value) -> Option<AnyView> + Copy + Send + Sync + 'static,
 ) -> AnyView {
@@ -1349,8 +1367,8 @@ fn diff_panel_with(
     let d = LocalResource::new(move || {
         let p = s.route.with(|r| r.project.clone());
         let a = args.get();
-        // A commit changes what "uncommitted" or HEAD shows.
-        let _ = (s.rev.get(), s.vcs_rev.get());
+        // What it shows changed; a commit changes what "uncommitted" or HEAD shows.
+        let _ = (keyed.get(), s.vcs_rev.get());
         async move {
             match a {
                 Some(a) => Some(api::read(&p, "diff", a.clone()).await.map(|v| (a, v))),
@@ -1658,7 +1676,8 @@ fn review() -> AnyView {
         }
     };
     let has_chosen = Memo::new(move |_| chosen.with(Option::is_some));
-    let args = Signal::derive(move || {
+    // A memo: the same link read again from the list is not compared again.
+    let args = Memo::new(move |_| {
         chosen.get().map(|l| {
             let mut a = json!({"item": l["target"]["id"].as_str().unwrap_or("")});
             if let Some(c) = l["reviewed_version"]["id"].as_str() {
@@ -1666,6 +1685,18 @@ fn review() -> AnyView {
             }
             a
         })
+    });
+    // The diff shows the target since the review: read again when the target changed
+    // (its hash, or its file), not for every change to the project, such as the write
+    // marking a link. A target the project's items do not hold follows every change.
+    let keyed = Memo::new(move |_| {
+        let Some(t) = args.with(|a| {
+            a.as_ref()
+                .and_then(|a| a["item"].as_str().map(str::to_string))
+        }) else {
+            return String::new();
+        };
+        s.index.with(|i| diff_key(i.find(&t), s.rev.get()))
     });
     view! {
         <div class="split review-split">
@@ -1759,7 +1790,7 @@ fn review() -> AnyView {
                             </div>
                         }
                     })}
-                    <div class="rcard-body">{diff_panel_with(args, waiting, target_shown)}</div>
+                    <div class="rcard-body">{diff_panel_with(args.into(), keyed.into(), waiting, target_shown)}</div>
                 </section>
             </div>
         </div>
@@ -1918,7 +1949,7 @@ fn impact() -> AnyView {
                     }
                 }}
             </div>
-            <div class="pad diff-pane">{diff_panel_with(args, waiting, |_, _| None)}</div>
+            <div class="pad diff-pane">{diff_panel_with(args, by_revision(), waiting, |_, _| None)}</div>
         </div>
     }
     .into_any()
@@ -2575,6 +2606,27 @@ mod tests {
         assert_eq!(without_link(&left, "c", "refines", "x"), None);
         assert_eq!(without_link(&list, "a", "verifies", "x"), None);
         assert_eq!(without_link(&json!({}), "a", "refines", "x"), None);
+    }
+
+    /// <tyr-item id="b4bcb7bb-cf3f-49dc-a522-7c288ef6dd7a" type="unittest">
+    /// The key of Review's diff moves only when the target changed (its hash or its file),
+    /// not with every revision; for a target the index does not hold, with every one.
+    /// <tyr-link type="verifies" target="8633f4ef-283a-49ea-aa8e-af513237c834"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_diff_is_read_again_only_when_its_target_changed() {
+        let mut r = Row::test(ID1, "SW-1", "sw.md", 1, &[]);
+        r.hash = "00aa".into();
+        let k = diff_key(Some(&r), 4);
+        // Another item written: the revision moves, the key stays.
+        assert_eq!(diff_key(Some(&r), 5), k);
+        let mut changed = r.clone();
+        changed.hash = "00bb".into();
+        assert_ne!(diff_key(Some(&changed), 5), k);
+        let mut moved = r.clone();
+        moved.file = "other.md".into();
+        assert_ne!(diff_key(Some(&moved), 5), k);
+        assert_ne!(diff_key(None, 4), diff_key(None, 5));
     }
 
     /// <tyr-item id="0f31dc04-1c8b-448f-b05f-5c3bfe0971b3" type="unittest">

@@ -276,7 +276,9 @@ loader).
   answer fills it). A `changed` event that follows the index's revision reads again only
   the files it names (`Index::apply`); a missed revision reads the whole project. Reads
   queue, never overlap. A document read is kept (eight) and read again only when a change
-  concerns it (`concerns`). The tree's children and roots are computed once per index:
+  concerns it (`concerns`). Review's diff is read again only when its target changed
+  (`diff_key`: its hash and file) or after a commit, not for every revision (a target in
+  another project, with every one); Log's and Impact's follow the revision. The tree's children and roots are computed once per index:
   nothing walks every item per item. `?perf` (or local storage `tyr-perf`) logs timings.
 - **A wait says what it waits for.** While a view reads what it will show, the loading icon
   and its words stand in its place, the TUI's words where it has them ("Comparing…",
