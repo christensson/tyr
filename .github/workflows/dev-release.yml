@@ -1,0 +1,211 @@
+# Development builds: after CI passes on main, build tyr with the web UI for Linux
+# (static musl, x86_64 and aarch64), Windows (x86_64) and macOS (universal) and replace
+# the rolling pre-release `dev` with them. Run it by hand from Actions → "Development
+# build" → Run workflow; only a run on main publishes, other branches keep the archives
+# as run artifacts (7 days).
+name: Development build
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Replace the 'dev' pre-release (main only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# A newer commit cancels an older build: only the newest lands.
+concurrency:
+  group: dev-release
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The commit CI passed on, or the chosen branch's for a run by hand.
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  web:
+    name: web UI
+    # Only a green CI run of a push to main in this repository (not a pull request from a
+    # fork's branch named main); by hand always.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+      - uses: dtolnay/rust-toolchain@1.93.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dev-web
+          workspaces: |
+            .
+            crates/tyr-web
+      - name: wasm-bindgen-cli of the locked version
+        run: |
+          v=$(grep -A1 'name = "wasm-bindgen"' crates/tyr-web/Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --version "$v" --locked
+      - name: binaryen (wasm-opt), pinned
+        run: |
+          v=123
+          f=binaryen-version_$v-x86_64-linux.tar.gz
+          curl -sSfL -o "$RUNNER_TEMP/$f" "https://github.com/WebAssembly/binaryen/releases/download/version_$v/$f"
+          echo "e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" "binaryen-version_$v/bin/wasm-opt"
+          echo "$RUNNER_TEMP/binaryen-version_$v/bin" >> "$GITHUB_PATH"
+      - name: Build the browser app
+        run: cargo xtask web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-assets
+          path: crates/tyr-server/assets/
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x86_64-linux-musl
+            os: ubuntu-latest
+            targets: x86_64-unknown-linux-musl
+            archive: tar.gz
+          - name: aarch64-linux-musl
+            os: ubuntu-24.04-arm
+            targets: aarch64-unknown-linux-musl
+            archive: tar.gz
+          - name: x86_64-windows
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            archive: zip
+          # Both slices built on the arm runner and joined with lipo.
+          - name: macos-universal
+            os: macos-latest
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            archive: tar.gz
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGETS: ${{ matrix.targets }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+      - uses: dtolnay/rust-toolchain@1.93.1
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dev-${{ matrix.name }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-assets
+          path: crates/tyr-server/assets
+      - name: Build
+        shell: bash
+        env:
+          TYR_REQUIRE_WEB: "1"
+        run: |
+          for t in ${TARGETS//,/ }; do
+            cargo build -p tyr --release --locked --target "$t"
+          done
+      - name: Stage the files
+        id: stage
+        shell: bash
+        run: |
+          dir="tyr-dev-${SHA::7}-${{ matrix.name }}"
+          mkdir -p "dist/$dir/licenses"
+          case "${{ matrix.name }}" in
+            macos-universal)
+              lipo -create -output "dist/$dir/tyr" \
+                target/aarch64-apple-darwin/release/tyr target/x86_64-apple-darwin/release/tyr
+              # Ad-hoc signature: arm64 macOS runs no unsigned code.
+              codesign --force -s - "dist/$dir/tyr"
+              lipo -info "dist/$dir/tyr" ;;
+            *windows*) cp "target/$TARGETS/release/tyr.exe" "dist/$dir/" ;;
+            *) cp "target/$TARGETS/release/tyr" "dist/$dir/" ;;
+          esac
+          cp LICENSE README.md "dist/$dir/"
+          # The licences of what the web UI embeds: Lucide icons, IBM Plex and Source Serif.
+          cp crates/tyr-web/static/LICENSE-lucide.txt \
+            crates/tyr-web/static/fonts/LICENSE-IBM-Plex.txt \
+            crates/tyr-web/static/fonts/LICENSE-Source-Serif.md "dist/$dir/licenses/"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - name: Smoke test
+        shell: bash
+        run: |
+          bin="dist/${{ steps.stage.outputs.dir }}/tyr"
+          "$bin" --version
+          "$bin" --help > /dev/null
+      - name: Package (tar.gz)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          cd dist
+          tar -czf "${{ steps.stage.outputs.dir }}.tar.gz" "${{ steps.stage.outputs.dir }}"
+          rm -r "${{ steps.stage.outputs.dir }}"
+      - name: Package (zip)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          Set-Location dist
+          Compress-Archive -Path "${{ steps.stage.outputs.dir }}" -DestinationPath "${{ steps.stage.outputs.dir }}.zip"
+          Remove-Item -Recurse "${{ steps.stage.outputs.dir }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish the 'dev' pre-release
+    needs: build
+    if: github.event_name == 'workflow_run' || (github.ref == 'refs/heads/main' && inputs.publish)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Replace the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          date=$(date -u +%Y-%m-%d)
+          gh release delete dev --cleanup-tag -y || true
+          # A tag left behind by a cancelled run would keep its old commit.
+          gh api -X DELETE "repos/$GH_REPO/git/refs/tags/dev" 2> /dev/null || true
+          notes="Development build, not an official release. Built from $SHA on main on $date (UTC), workflow run $RUN_URL.
+
+          It may be broken or change at any time; for a stable tyr, install it with \`cargo install\` as the README says. The binaries are unsigned: see README \"Development builds\" for opening them on macOS and Windows. Checksums are in SHA256SUMS (\`sha256sum -c SHA256SUMS --ignore-missing\`)."
+          gh release create dev dist/* \
+            --prerelease --latest=false --target "$SHA" \
+            --title "Latest development build (${SHA::7}, $date)" \
+            --notes "$notes"
