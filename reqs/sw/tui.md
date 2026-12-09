@@ -272,13 +272,14 @@ When the model names a version control system, the TUI shall offer a perspective
 
 ### Quick filters and files changed on disk
 
-The filter key shall offer ready-made filters of the tree, each with the number of items it keeps: by type, by status, items with a problem, and with version control items changed since Impact's base; beside them a way to write a query and, when a filter is set, to remove it. The tree pane shall say what it is filtered by. While no dialog is open (the Activity list may be), the TUI shall notice within a few seconds that something a scan reads changed on disk, rescan and say so, naming the items changed and who changed them (SW-TUI-40): the model, a file of a scanned type, with items or not yet, added, changed or removed anywhere the scan looks, in this project and in each external project loaded with it. With version control it shall notice a commit, checkout or pull the same way, also one that changes no item file, and read again what depends on the history: the Log and its diff, Impact and the links to review; the status line shall say so.
+The filter key shall offer ready-made filters of the tree, each with the number of items it keeps: by type, by status, items with a problem, and with version control items changed since Impact's base; beside them a way to write a query and, when a filter is set, to remove it. The tree pane shall say what it is filtered by. While no dialog is open (the Activity list may be), the TUI shall notice within a few seconds that something a scan reads changed on disk, rescan and say so, naming the items changed and who changed them (SW-TUI-40): the model, a file with tags changed, and a file of a scanned type added, removed or renamed anywhere the scan looks, in this project and in each external project loaded with it, looking every 2 s at the model, the directories and the files known to hold tags (SW-SCAN-2); a file without tags changed in place at the next walk through the whole tree, every 15 s (or as often as `watch.walk_every` in tyr-config.yml says), and at once on `r`; with `--mcp`, at the server's events, after a walk. With version control it shall notice a commit, checkout or pull the same way, also one that changes no item file, and read again what depends on the history: the Log and its diff, Impact and the links to review; the status line shall say so.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-18</tyr-field>
 <tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 <tyr-link type="refines" target="98752fb9-17eb-42cb-908c-897b84769f30"/>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
 </tyr-item>
 ```
 

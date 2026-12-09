@@ -1038,9 +1038,12 @@ required link an item lacks is named in the pane where it would be.
 
 `f` filters the tree: by type, by status, items with a problem, items changed, links to
 review, or a CEL query you write (the query language of `tyr list`). The TUI notices files
-changed on disk (by your editor, a pull, an agent) and rescans within a few seconds: any
-file a scan would read, new or changed, with items or not yet, in this project and in the
-external projects it links into. With version control it notices a commit, checkout or pull
+changed on disk (by your editor, a pull, an agent) and rescans within a few seconds: the
+model, a file with items changed, and any file a scan would read added, removed or renamed,
+in this project and in the external projects it links into. A file without items that gains
+its first one in place is found at the next walk through the whole tree, every 15 s
+(`watch.walk_every` in [your configuration](#your-configuration-tyr-configyml)), or at once
+on `r`. With version control it notices a commit, checkout or pull
 too, and reads the Log, Impact and Review again.
 
 **Activity** (`A`) lists the last 100 changes since `tyr tui` started, newest first, as the

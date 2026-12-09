@@ -279,9 +279,11 @@ ones, and `resolve_own` refuses those for commands that change items.
 ## Long-running frontends
 
 The CLI rescans per command and the MCP server (stdio) per call: a fresh `Workspace`, no
-state kept. The TUI is long-running: after 2 s without a key it compares file times from
-`scan::disk_state`, which shares its walk with `Project::scan`, and rescans fully when any
-file it reads changed. With `--mcp` it runs `tyr-server` (MCP only, no web app) on a thread
+state kept. The TUI is long-running: after 2 s without a key it looks at the files with tags and the
+directories (`disk::DiskState::look`, [ADR 0030](adr/0030-watching-known-files.md)), every
+15 s (`watch.walk_every`) and when a directory changed it walks the whole tree with the
+scan's walker, and `r` rescans and walks at once; it rescans when any file it reads
+changed. With `--mcp` it runs `tyr-server` (MCP only, no web app) on a thread
 and rescans on its `changed` events instead, once it is back in browsing; the agents'
 point requests reach it the same way (⚑ in its status line). At each rescan the TUI
 compares the snapshots before and after (`Delta::between`) and puts the difference in its

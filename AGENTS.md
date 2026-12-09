@@ -20,7 +20,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `--status` later. The kinds of places are one list in `api/point.rs`.
 - Typed errors with a kind; hints give the exact `tyr …` command in backticks (0002).
 - Sync core with snapshots (0005). MCP keeps no state: a fresh `Workspace` per call. The
-  TUI polls file times after 2 s idle (`scan::disk_state`), no watcher;
+  TUI looks at the known files after 2 s idle and walks every 15 s (`disk::DiskState`,
+  ADR 0030), no watcher;
   `tyr tui --mcp` takes the server's events instead.
 - Version control is optional (`vcs: git|none`); only through `tyr_core::vcs` (0007).
 - Features are opt-in per project and absent when off, e.g. `review: true` (0006).
@@ -53,7 +54,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
-  `auth.rs`, `watch.rs` (notify + 2 s poll), `point.rs` (point requests: kept in memory,
+  `auth.rs`, `watch.rs` (notify, a 2 s look, a 15 s walk), `point.rs` (point requests: kept in memory,
   checked, aged; ADR 0023), `tests.rs` (all its tests); `build.rs` embeds the assets.
   Wire types in `tyr-core/src/api/wire.rs`, the place kinds in `api/point.rs`.
 - `tyr-web` (own workspace): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs` (store,

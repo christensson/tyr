@@ -152,6 +152,7 @@ pub fn run(
 ) -> Result<()> {
     let mut app = App::new(ws, start)?;
     app.mouse = mouse;
+    app.walk_every = crate::config::walk_every();
     app.mcp = link.as_ref().map(|l| l.about.clone());
     app.set_scope(paths)?;
     if let Some(q) = query {
@@ -210,7 +211,8 @@ fn exchange(app: &mut App, link: Option<&Link>, due: &mut bool) {
     }
     if *due && app.may_rescan() {
         *due = false;
-        app.files_changed();
+        // The server walks; a file that gained its first tag is found by a walk here too.
+        app.files_changed_by(true);
     }
     for a in app.answers.drain(..) {
         let _ = link.answers.send(a);
@@ -3359,8 +3361,9 @@ mod tests {
 
     /// <tyr-item id="b5f43dd5-dd1d-49c7-af0a-50316655aae7" type="unittest">
     /// Files changed on disk anywhere a scan looks: a new file in a new directory, a file
-    /// that had no items gaining one, and a change in an external project are each noticed
-    /// and rescanned once; a change under a `.tyrignore`d directory is not.
+    /// with tags changed and a change in an external project are each noticed and rescanned
+    /// once; a file without tags that gains one in place only at the walk (`walk_every`,
+    /// 15 s unless set) or on `r`; a change under a `.tyrignore`d directory not at all.
     /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -3413,8 +3416,42 @@ mod tests {
                 item("5f0e2b91-7c3d-4a8e-b1f6-2d9c8e4a7b22", "SYS-BRK-91")
             ),
         );
+        assert!(!app.files_changed(), "a look stats no file without tags");
+        assert_eq!(app.walk_every, std::time::Duration::from_secs(15));
+        app.walk_every = std::time::Duration::ZERO;
         assert!(app.files_changed(), "a tag added to a file that had none");
         assert_eq!(items(&app), n + 2);
+        app.walk_every = std::time::Duration::from_secs(3600);
+        // Known now: its next edit shows at the next look.
+        write(
+            &plan,
+            &format!(
+                "# Plan
+
+{}",
+                item("5f0e2b91-7c3d-4a8e-b1f6-2d9c8e4a7b22", "SYS-BRK-92")
+            ),
+        );
+        assert!(app.files_changed(), "a file with tags");
+        // Another one gaining its first tag in place: found at once on `r`.
+        let later = p.join("drafts/later.md");
+        write(
+            &later, "# Later
+",
+        );
+        assert!(app.files_changed(), "a new file");
+        write(
+            &later,
+            &format!(
+                "# Later
+
+{}",
+                item("6a1f3c02-8d4e-4b9f-a2c7-3e0d9f5b8c33", "SYS-BRK-93")
+            ),
+        );
+        assert!(!app.files_changed());
+        app.handle_key(key(KeyCode::Char('r')));
+        assert_eq!(items(&app), n + 3);
 
         // An external project's item changes.
         let customer = d

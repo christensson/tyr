@@ -843,30 +843,6 @@ pub(crate) fn walker(model: &Model) -> ignore::WalkBuilder {
     builder
 }
 
-/// What a scan of `model`'s project would read, with when each last changed: the model
-/// file, every directory the scan walks (a file added, removed or renamed there changes
-/// its time) and every file of a scanned type, with or without items. Comparing two of
-/// these tells whether a scan could find something new, without reading any file.
-pub fn disk_state(model: &Model) -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
-    let exts = scanned_extensions(model);
-    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    let mut out = vec![(model.model_path.clone(), time(&model.model_path))];
-    for entry in walker(model).build().flatten() {
-        let path = entry.path();
-        let scanned = match entry.file_type() {
-            Some(t) if t.is_dir() => true,
-            Some(t) if t.is_file() => is_scanned(&exts, path),
-            _ => false,
-        };
-        if scanned {
-            let t = entry.metadata().ok().and_then(|m| m.modified().ok());
-            out.push((path.to_path_buf(), t));
-        }
-    }
-    out.sort();
-    out
-}
-
 /// Whether `path` has the extension of a scanned file type (`exts` as
 /// [`scanned_extensions`] gives them).
 pub(crate) fn is_scanned(exts: &[String], path: &Path) -> bool {

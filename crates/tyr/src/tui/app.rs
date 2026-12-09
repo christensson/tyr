@@ -24,6 +24,7 @@ use tyr_core::api::link::LinkArgs;
 use tyr_core::api::point::{Answer, Place, PointRequest};
 use tyr_core::api::scope::Scope;
 use tyr_core::api::{Workspace, create, link, obsolete, set};
+use tyr_core::disk::DiskState;
 use tyr_core::graph::{ItemRef, item_key};
 use tyr_core::model::{Direction, FieldKind};
 use tyr_core::query::Query;
@@ -485,7 +486,11 @@ pub struct App {
     pub quick: Option<Quick>,
     /// The files the project was read from, with when they last changed (see
     /// [`App::files_changed`]).
-    disk: Vec<(PathBuf, Option<std::time::SystemTime>)>,
+    disk: DiskState,
+    /// How often the idle look walks the whole tree (`watch.walk_every`, ADR 0030).
+    pub walk_every: std::time::Duration,
+    /// When the tree was last walked.
+    walked: std::time::Instant,
     /// The files version control changes on a commit, checkout or pull, for this project
     /// and each external one with `vcs:` ([`tyr_core::vcs::watch_paths_of`]); found at
     /// each scan, since finding them runs the version control program.
@@ -706,7 +711,9 @@ impl App {
             check_sel: 0,
             impact: None,
             quick: None,
-            disk: Vec::new(),
+            disk: DiskState::default(),
+            walk_every: std::time::Duration::from_secs(crate::config::WALK_EVERY),
+            walked: std::time::Instant::now(),
             vcs_paths: Vec::new(),
             vcs_disk: Vec::new(),
             text_max: std::cell::Cell::new(0),
@@ -928,16 +935,19 @@ impl App {
     /// Rescan the project after a change made here (a write, your editor) and keep the
     /// focus on the same item when it still exists.
     pub fn reload(&mut self) -> Result<()> {
-        self.reread(false).map(drop)
+        self.reread(false, None).map(drop)
     }
 
     /// Rescan for changes made outside the TUI (on disk, by an agent): they are listed
     /// in the activity and their items marked. What the status line is to say of them.
     pub fn rescan(&mut self) -> Result<Option<String>> {
-        self.reread(true)
+        self.reread(true, None)
     }
 
-    fn reread(&mut self, outside: bool) -> Result<Option<String>> {
+    /// Read the project again; `outside`: the changes were made outside the TUI. `now`:
+    /// the files as they were found changed, taken before reading them; else the tree is
+    /// walked after.
+    fn reread(&mut self, outside: bool, now: Option<DiskState>) -> Result<Option<String>> {
         let keep = self.focused_id();
         let chosen = self.search_ids();
         // A document's row stays selected (focusing the item again would reveal it).
@@ -978,7 +988,17 @@ impl App {
         } else if let Some(r) = &mut self.rev {
             r.loading = true;
         }
-        self.disk = self.disk_state();
+        self.disk = match now {
+            Some(mut now) => {
+                // A file that gained its first tag is looked at from now on.
+                now.know(self.ws.snapshot());
+                now
+            }
+            None => {
+                self.walked = std::time::Instant::now();
+                self.disk_state()
+            }
+        };
         self.watch_history();
         let rows = self.check.rows();
         self.check_sel = Self::problem_row(&rows, self.check_sel, false).unwrap_or(0);
@@ -2832,18 +2852,31 @@ impl App {
         }
     }
 
-    /// What a scan reads, with when each last changed, for this project and each external
-    /// one loaded with it ([`tyr_core::scan::disk_state`]): a new, changed or removed file
-    /// shows in it, with or without items so far.
-    fn disk_state(&self) -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
-        // This project and each external one loaded with it.
-        let snap = self.ws.snapshot();
-        let w = snap.world();
-        w.members
-            .iter()
-            .flatten()
-            .flat_map(|m| tyr_core::scan::disk_state(&m.project.model))
-            .collect()
+    /// The walk of what a scan reads, with when each last changed, for this project and
+    /// each external one loaded with it ([`DiskState::walk`]): a new, changed or removed
+    /// file shows in it, with or without items so far.
+    fn disk_state(&self) -> DiskState {
+        DiskState::walk(self.ws.snapshot())
+    }
+
+    /// The files as they are now, when they changed since the last scan: a look at the
+    /// model, the directories and the files with tags, or a walk through the whole tree
+    /// when `walk` says so, `walk_every` passed since the last, or the look found a
+    /// directory changed (ADR 0030).
+    fn disk_now(&mut self, walk: bool) -> Option<DiskState> {
+        let walk = walk || self.walked.elapsed() >= self.walk_every;
+        let looked = if walk {
+            None
+        } else {
+            let now = self.disk.look(&|_| false)?;
+            let c = self.disk.changes(&now);
+            (!c.walk && !c.model).then_some(now)
+        };
+        let now = looked.unwrap_or_else(|| {
+            self.walked = std::time::Instant::now();
+            self.disk_state()
+        });
+        (!now.same(&self.disk)).then_some(now)
     }
 
     /// Find the files version control changes on a commit, and note when each last
@@ -2910,36 +2943,41 @@ impl App {
     /// program changed files since the last scan, so the write sees them.
     fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
         let lock = tyr_core::lock::WriteLock::acquire(&self.ws.project().model.root.clone())?;
-        if self.disk_state() != self.disk {
-            if let Some(said) = self.rescan()? {
-                self.status = said;
-            }
-            self.disk = self.disk_state();
+        if let Some(now) = self.disk_now(false)
+            && let Some(said) = self.reread(true, Some(now))?
+        {
+            self.status = said;
         }
         Ok(lock)
     }
 
     /// Rescan when files changed on disk since the last scan, unless a dialog is open;
     /// when only the history changed (a commit), read what depends on it again
-    /// ([`App::history_changed`]). True when it did either.
+    /// ([`App::history_changed`]). True when it did either. A look, or a walk when one is
+    /// due ([`App::disk_now`]).
     pub fn files_changed(&mut self) -> bool {
+        self.files_changed_by(false)
+    }
+
+    /// [`App::files_changed`]; `walk`: walk the tree in any case (the server said that
+    /// something changed, maybe a file without tags so far).
+    pub fn files_changed_by(&mut self, walk: bool) -> bool {
         if !self.may_rescan() {
             return false;
         }
-        if self.disk_state() == self.disk {
+        let Some(now) = self.disk_now(walk) else {
             // What the server reported was read already (a write's rescan, `r`): its
             // items are not to be put down to the agent later.
             self.activity.expected_read();
             return tyr_core::vcs::watch_state(&self.vcs_paths) != self.vcs_disk
                 && self.history_changed();
-        }
-        match self.rescan() {
+        };
+        match self.reread(true, Some(now)) {
             Ok(said) => {
                 self.status = said.unwrap_or_else(|| "files changed on disk: rescanned".into())
             }
             Err(e) => self.status = format!("rescan failed: {e:#}"),
         }
-        self.disk = self.disk_state();
         true
     }
 
@@ -5114,7 +5152,7 @@ impl App {
                 if let Some(c) = c {
                     self.activity.expect(&c);
                 }
-                self.files_changed();
+                self.files_changed_by(true);
             }
             // The server watches each project it serves; read again only once.
             crate::tui::Incoming::History => {
