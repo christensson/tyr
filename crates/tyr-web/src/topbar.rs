@@ -38,6 +38,7 @@ thread_local! {
 
 /// The width the bar's contents need: each item as wide as it wants (the tabs all of
 /// theirs, though they may scroll), the spacer nothing, with the gaps and the padding.
+/// Under 760 px the tabs wrap instead; a bar that wraps needs more than its width anyway.
 fn need(top: &web_sys::HtmlElement) -> i32 {
     let Some(w) = web_sys::window() else {
         return 0;
@@ -177,8 +178,11 @@ mod tests {
         assert_eq!(next_level(2, 900, Some(1100), 1124), Some(1));
         // Not known how much the fuller bar needs: stay.
         assert_eq!(next_level(1, 900, None, 2000), None);
-        // A bar wrapped in a narrow window needs more than a line: it stays compact.
-        assert_eq!(next_level(2, 900, Some(1100), 340), None);
+        // A fuller need measured in a narrower bar steps back once, and the new measure
+        // steps forward again: one `fit` settles it before anything is drawn.
+        assert_eq!(next_level(2, 600, Some(640), 700), Some(1));
+        assert_eq!(next_level(1, 900, Some(600), 700), Some(2));
+        assert_eq!(next_level(2, 600, Some(900), 700), None);
     }
 
     /// <tyr-item id="c0322152-619e-40c8-bed4-f797e1d5cb40" type="unittest">
