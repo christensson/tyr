@@ -58,6 +58,24 @@ Then enable tab completion (see [Tab completion](#tab-completion)). The history 
 also need `git` on `PATH`. `cargo install --path crates/tyr --no-default-features` builds
 the command line alone, without the terminal UI and the MCP server.
 
+### Development builds
+
+Ready-made binaries of the latest commit on main are on the
+[`dev` pre-release](https://github.com/christensson/tyr/releases/tag/dev): Linux (static,
+x86_64 and aarch64), Windows (x86_64) and macOS (universal). They are built automatically
+from main after CI passes, and each build replaces the one before. They are not official
+releases and may be broken. Each includes the web UI (`tyr webui`). Unpack the archive and
+put `tyr` on `PATH`. To check a download, compare `sha256sum FILE` (macOS:
+`shasum -a 256 FILE`) with its line in `SHA256SUMS`.
+
+The binaries are not signed:
+
+- macOS quarantines a file downloaded in a browser. Run `xattr -d com.apple.quarantine tyr`,
+  or try to open it once and then allow it in System Settings → Privacy & Security →
+  "Open Anyway". A file downloaded with `curl` is not quarantined.
+- Windows SmartScreen may warn when `tyr.exe` starts: choose "More info" → "Run anyway",
+  or before unpacking open the zip's Properties and tick "Unblock".
+
 ## Quick start
 
 ```sh

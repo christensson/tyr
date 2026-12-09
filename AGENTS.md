@@ -82,6 +82,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `tests/common` (`example()`, `tyr()`). `examples/`: brake (+ brake-customer-reqs),
   tractor (+ tractor-regulations), markdown.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
+- `.github/workflows/`: `ci.yml`; `dev-release.yml` builds the binaries after CI passes on
+  main (or by hand) and replaces the `dev` pre-release (README "Development builds").
 
 ## Every change (the `tyr-change` skill has the details)
 - One change per session (`tyr-change` §0): the next change starts after `/clear` or
