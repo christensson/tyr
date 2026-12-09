@@ -946,7 +946,7 @@ impl App {
 
     /// Read the project again; `outside`: the changes were made outside the TUI. `now`:
     /// the files as they were found changed, taken before reading them; else the tree is
-    /// walked after.
+    /// walked and everything read.
     fn reread(&mut self, outside: bool, now: Option<DiskState>) -> Result<Option<String>> {
         let keep = self.focused_id();
         let chosen = self.search_ids();
@@ -957,10 +957,20 @@ impl App {
         let pinned = self.doc.as_ref().is_some_and(|d| d.pinned);
         // Found changed by a look or a walk: only the known files and those that changed
         // are read (ADR 0030); else everything.
-        match &now {
-            Some(now) => self.ws.refresh_files(now, &self.disk.changes(now))?,
-            None => self.ws.refresh()?,
-        }
+        // Without `now`, the tree is walked before reading, so that a write landing
+        // meanwhile shows at the next look or walk.
+        let now = match now {
+            Some(now) => {
+                self.ws.refresh_files(&now, &self.disk.changes(&now))?;
+                now
+            }
+            None => {
+                self.walked = std::time::Instant::now();
+                let now = self.disk_state();
+                self.ws.refresh()?;
+                now
+            }
+        };
         let said = (self.activity).record(self.ws.snapshot(), outside, tyr_server_now());
         self.focus = None;
         // Before the filter: the quick filter of changed items reads Impact.
@@ -993,17 +1003,10 @@ impl App {
         } else if let Some(r) = &mut self.rev {
             r.loading = true;
         }
-        self.disk = match now {
-            Some(mut now) => {
-                // A file that gained its first tag is looked at from now on.
-                now.know(self.ws.snapshot());
-                now
-            }
-            None => {
-                self.walked = std::time::Instant::now();
-                self.disk_state()
-            }
-        };
+        // A file that gained its first tag is looked at from now on.
+        let mut now = now;
+        now.know(self.ws.snapshot());
+        self.disk = now;
         self.watch_history();
         let rows = self.check.rows();
         self.check_sel = Self::problem_row(&rows, self.check_sel, false).unwrap_or(0);

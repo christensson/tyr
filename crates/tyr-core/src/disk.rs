@@ -119,7 +119,12 @@ pub fn walk_project(model: &Model, member: usize, known: &dyn Fn(&str) -> bool) 
             }
             _ => continue,
         };
-        let s = (e.metadata().ok()).and_then(|m| Some((m.modified().ok()?, m.len())));
+        // As `look` takes them: on Windows a directory listing's times can lag the file's.
+        let s = if cfg!(windows) {
+            stamp(path)
+        } else {
+            (e.metadata().ok()).and_then(|m| Some((m.modified().ok()?, m.len())))
+        };
         out.push(entry(path.to_path_buf(), s, kind));
     }
     out
@@ -451,7 +456,7 @@ pub(crate) mod tests {
     /// A rescan that reads only the known and the changed files gives what a full scan
     /// gives, after each kind of edit: a tag added to a file without one, the last tag
     /// removed, a known file edited (found by a look), removed, renamed and made not UTF-8,
-    /// a new document, and an edit in an external project.
+    /// a new document, and an edit and a new file with tags in an external project.
     /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -505,6 +510,16 @@ pub(crate) mod tests {
                 Box::new(|| {
                     let t = std::fs::read_to_string(&customer).unwrap();
                     std::fs::write(&customer, t.replacen("### ", "### Then ", 1)).unwrap()
+                }),
+            ),
+            (
+                "an external's file gains its first tag",
+                Box::new(|| {
+                    let f = root.join("../brake-customer-reqs/requirements/later.md");
+                    let ext = "```xml tyr\n<tyr-item id=\"7c6b5a49-3e2d-4f1c-8b0a-9d8e7f6a5b4c\" \
+                           type=\"customer_req\">\n```\n\n### Later\n\nLater.\n\n\
+                           ```xml tyr\n</tyr-item>\n```\n";
+                    std::fs::write(f, format!("# Later\n\n{ext}")).unwrap()
                 }),
             ),
             (

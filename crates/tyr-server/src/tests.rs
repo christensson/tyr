@@ -1312,7 +1312,7 @@ fn added(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Option<Vec<String>
 /// <tyr-item id="3c1d9a7e-52f4-4b8a-9e06-d4b7f2a1c835" type="unittest">
 /// The server's look sees a file with tags edited and a file added at once, but not a
 /// file without tags that gains its first one in place, unless a watcher's event names
-/// it; the walk finds that one.
+/// it (by any spelling of its path); the walk finds that one.
 /// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -1367,6 +1367,25 @@ async fn looks_at_known_files_and_walks_for_new_ones() {
     hub.rescan_by(Source::Disk, Scan::Look(BTreeSet::new()))
         .await;
     assert_eq!(added(&mut rx), Some(vec![id_c.to_string()]), "a new file");
+
+    // Named by another spelling of its path (FSEvents gives canonical ones): walked.
+    #[cfg(unix)]
+    {
+        let d = reqs.join("d.md");
+        std::fs::write(&d, "# D\n").unwrap();
+        hub.rescan_by(Source::Disk, Scan::Walk).await;
+        let alias = root.parent().unwrap().join("alias");
+        std::os::unix::fs::symlink(&root, &alias).unwrap();
+        let id_d = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a05";
+        std::fs::write(&d, tagged(id_d)).unwrap();
+        let named = alias.join("requirements/d.md");
+        hub.rescan_by(Source::Disk, look(&[&named])).await;
+        assert_eq!(
+            added(&mut rx),
+            Some(vec![id_d.to_string()]),
+            "another spelling"
+        );
+    }
 }
 
 /// <tyr-item id="a4e2f9c1-0d6b-4e57-8b3a-95c7d1e4f2b6" type="unittest">

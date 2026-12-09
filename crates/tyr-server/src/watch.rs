@@ -145,7 +145,11 @@ pub(crate) fn start_polling_every(hub: Arc<Hub>, look: Duration, walk: Duration,
         arm(&hub, &mut watcher);
         let mut looks = tokio::time::interval(look);
         looks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut walks = tokio::time::interval_at(tokio::time::Instant::now() + walk, walk);
+        let start = tokio::time::Instant::now();
+        let first = start
+            .checked_add(walk)
+            .unwrap_or(start + Duration::from_secs(86_400));
+        let mut walks = tokio::time::interval_at(first, walk);
         walks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             let scan = tokio::select! {

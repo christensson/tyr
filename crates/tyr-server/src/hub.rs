@@ -500,14 +500,28 @@ impl Hub {
         let now = match scan {
             Scan::Walk => disk_state(&ws),
             Scan::Look(named) => {
-                let Some(now) = disk.look(&|f| named.contains(f)) else {
-                    return;
-                };
-                let c = disk.changes(&now);
-                if c.walk || c.model {
+                // A file named that the state lacks, maybe by another spelling of its path
+                // (FSEvents gives canonical ones): the walk finds it.
+                let unknown = named.iter().any(|f| {
+                    disk.get(f).is_none()
+                        && !(f.file_name()).is_some_and(|n| n.to_string_lossy().starts_with('.'))
+                        && f.extension().is_some_and(|x| {
+                            (disk.entries().iter())
+                                .any(|e| e.is_file() && e.path.extension() == Some(x))
+                        })
+                });
+                if unknown {
                     disk_state(&ws)
                 } else {
-                    now
+                    let Some(now) = disk.look(&|f| named.contains(f)) else {
+                        return;
+                    };
+                    let c = disk.changes(&now);
+                    if c.walk || c.model {
+                        disk_state(&ws)
+                    } else {
+                        now
+                    }
                 }
             }
         };

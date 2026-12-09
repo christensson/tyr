@@ -1521,7 +1521,7 @@ editor:
 tui:
   mouse: true              # the TUI starts with the mouse on (M toggles it while it runs)
 watch:
-  walk_every: 15           # seconds between walks through the whole tree (at least 1)
+  walk_every: 15           # seconds between walks through the whole tree (1 to 86400)
 ```
 
 The UIs that stay open look at the model, the directories and the files with tags every

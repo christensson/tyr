@@ -19,7 +19,7 @@ walk alone takes seconds.
   `<tyr-` in, or could not read) and the others. A **look** stats the model and ignore
   files, the directories and the known files again; a **walk** is the scan's full walk.
 - The front ends look every 2 s and walk every 15 s, a period the user sets in
-  `tyr-config.yml` (`watch.walk_every`, at least 1 s), as well as at start and when a
+  `tyr-config.yml` (`watch.walk_every`, 1 s to a day), as well as at start and when a
   look finds a directory or an ignore file changed (a file added, removed or renamed).
   The TUI also walks on `r`. The server also looks at once at every file a watcher event
   names, known or not, and walks after a write through MCP and after lost events.
@@ -39,6 +39,11 @@ walk alone takes seconds.
   `--mcp`, with `TYR_WATCH=poll`, on network drives. `r` reads it at once. Writes are
   never affected: they see every file.
 - Two ways to build a project (full scan, rescan of files) must agree: a test compares
-  them after each kind of edit.
-- On Windows a look stats each known file (a handle per file), where a walk gets the
-  times from the directory listings: the gain there is smaller.
+  them after each kind of edit. Only what they count of their own work differs: a
+  rescan's bytes read (`tyr info`) are those of the files it read, and its timing has
+  no model part.
+- A file gone between the walk and its read is left out by either scan, not reported as
+  unreadable.
+- On Windows a look stats each known file (a handle per file); the walk stats every file
+  there too, since a directory listing's times can lag the file's and would make every
+  look walk. The gain there is smaller.
