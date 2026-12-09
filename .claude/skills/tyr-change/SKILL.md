@@ -5,6 +5,18 @@ description: How to make a change in the tyr repository from plan to report — 
 
 # Making a change to tyr
 
+## 0. One change per session
+- A session makes one change, from plan to report; the user commits. The next change
+  starts in a new session (`/clear`), or after `/compact` at the boundary: everything
+  an earlier change read is re-read on every later turn, and costs more than reading
+  the files again.
+- Look things up cheaply: find the line range first (`grep -n`), then read the whole
+  function or section once (Read with `offset`/`limit`), not many small `sed -n`
+  windows. Give a search with an open end to a sub-agent that answers with file:line.
+- Verify once per round of edits (`cargo xtask verify`), not after each edit.
+- Edit with the Edit tool; a script only for many identical replacements, then read
+  its `git diff`.
+
 ## 1. Plan
 - Name the stakeholder requirement (`reqs/stakeholder`) the wish serves. List in the plan
   which STK is added or extended and which sw-reqs (`reqs/sw/<area>.md`) change.
@@ -70,6 +82,7 @@ finding (or say why not), rerun step 3.
 
 ## 5. Report
 Short bullets: what changed and why, the review's findings and fixes, what is left open.
-Plain English, one word per meaning, items named by key. End: say "commit" to commit.
+Plain English, one word per meaning, items named by key. End: say "commit" to commit;
+start the next change in a new session (`/clear`).
 Commit messages follow AGENTS.md (subject `<prefix>: <Subject>`, ≤ 60 characters,
 imperative, no period; body wrapped at 72, what and why).

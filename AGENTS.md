@@ -71,6 +71,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
 
 ## Every change (the `tyr-change` skill has the details)
+- One change per session (`tyr-change` §0): the next change starts after `/clear` or
+  `/compact`. Look up by line range, read once, verify once per round.
 - The repo manages itself with tyr. Check the stakeholder requirements first: add or extend
   one in the same change as the feature (not ahead of it: coverage would fail), then
   sw-reqs that `refines` it, then tests carrying a
