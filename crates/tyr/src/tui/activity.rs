@@ -86,14 +86,17 @@ impl Tracker {
                 })
                 .unwrap_or_else(|| id[..8.min(id.len())].to_string())
         };
-        if !outside {
-            let row = Activity::from_delta(now, By::You, "", HERE, &delta, &delta.files, name);
-            self.feed.record(row, HERE);
-            return None;
-        }
-        let (agent, disk) = split(&delta, &agent_ids, &agent_files);
+        // What the agent wrote meanwhile is its own, also in a rescan after your write.
+        let files_of = |id: &str| -> Vec<String> {
+            [new, old]
+                .iter()
+                .filter_map(|s| Some(s.project.items[*s.graph.by_id.get(id)?].file.clone()))
+                .collect()
+        };
+        let (agent, rest) = split(&delta, &agent_ids, &agent_files, files_of);
+        let rest_by = if outside { By::Disk } else { By::You };
         let mut said = Vec::new();
-        for (by, d) in [(By::Agent, agent), (By::Disk, disk)] {
+        for (by, d) in [(By::Agent, agent), (rest_by, rest)] {
             if d == Delta::default() {
                 continue;
             }
@@ -103,6 +106,10 @@ impl Tracker {
                 ""
             };
             let row = Activity::from_delta(now, by, actor, HERE, &d, &d.files, name);
+            if by == By::You {
+                self.feed.record(row, HERE);
+                continue;
+            }
             said.push(format!(
                 "{}: {}",
                 by.who(),
@@ -110,7 +117,14 @@ impl Tracker {
             ));
             self.feed.record(row, HERE);
         }
-        Some(format!("{} — A activity", said.join(" · ")))
+        (!said.is_empty()).then(|| format!("{} — A activity", said.join(" · ")))
+    }
+
+    /// A rescan found nothing new: what the server reported was read already (by a
+    /// write's rescan, or `r`), and is not to be put down to the agent later.
+    pub fn expected_read(&mut self) {
+        self.agent_ids.clear();
+        self.agent_files.clear();
     }
 
     /// Item `id` was looked at: its mark goes.
@@ -134,15 +148,38 @@ impl Tracker {
 }
 
 /// `delta` in two: what the agent touched (its items, and its files where they changed),
-/// and the rest.
-fn split(delta: &Delta, ids: &HashSet<String>, files: &HashSet<String>) -> (Delta, Delta) {
+/// and the rest. A file goes with the items in it (`files_of`: an item's old and new
+/// file), to both parts when each has some.
+fn split(
+    delta: &Delta,
+    ids: &HashSet<String>,
+    files: &HashSet<String>,
+    files_of: impl Fn(&str) -> Vec<String>,
+) -> (Delta, Delta) {
     let part = |v: &[String], set: &HashSet<String>| -> (Vec<String>, Vec<String>) {
         v.iter().cloned().partition(|x| set.contains(x))
     };
     let (aa, da) = part(&delta.added, ids);
     let (ac, dc) = part(&delta.changed, ids);
     let (ar, dr) = part(&delta.removed, ids);
-    let (af, df) = part(&delta.files, files);
+    let of = |items: [&Vec<String>; 3]| -> HashSet<String> {
+        items
+            .into_iter()
+            .flatten()
+            .flat_map(|id| files_of(id))
+            .collect()
+    };
+    let mut agent_files = files.clone();
+    agent_files.extend(of([&aa, &ac, &ar]));
+    let rest_files = of([&da, &dc, &dr]);
+    let af: Vec<String> = (delta.files.iter())
+        .filter(|f| agent_files.contains(*f))
+        .cloned()
+        .collect();
+    let df: Vec<String> = (delta.files.iter())
+        .filter(|f| !agent_files.contains(*f) || rest_files.contains(*f))
+        .cloned()
+        .collect();
     (
         Delta {
             added: aa,
@@ -276,7 +313,7 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect, v: &View) {
                 .to_string()
         } else {
             "Nothing yet: changes by agents (MCP), on disk and here are listed as they \
-             happen (agents count as on disk; `tyr tui --mcp` tells them apart)."
+             happen (agents count as on disk; tyr tui --mcp tells them apart)."
                 .to_string()
         };
         lines.push(Line::raw(text));

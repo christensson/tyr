@@ -71,6 +71,8 @@ pub fn marks(id: &str) -> AnyView {
     let s = store();
     let id = id.to_string();
     let id2 = id.clone();
+    // Its own mark only: a change to the feed redraws no other row's.
+    let fresh = Memo::new(move |_| s.activity.with(|f| f.is_fresh(&id2)));
     view! {
         {move || {
             let (e, w) = s.diags.with(|d| {
@@ -87,7 +89,7 @@ pub fn marks(id: &str) -> AnyView {
                 {(!e && w).then(|| view! { <span class="mark warn" title="Has a warning" role="img" aria-label="has a warning">{icon(Icon::Warning)}</span> })}
             }
         }}
-        {move || s.activity.with(|f| f.is_fresh(&id2)).then(|| view! {
+        {move || fresh.get().then(|| view! {
             <span class="mark fresh" title="Changed by an agent or on disk since you looked" role="img" aria-label="changed since you looked">{icon(Icon::Changed)}</span>
         })}
     }
@@ -1655,6 +1657,18 @@ fn Feed() -> impl IntoView {
         let p = s.route.with(|r| r.project.clone());
         s.activity.with(|f| f.new_count(&p))
     });
+    // The rows' ages go on while the feed is open.
+    let tick = RwSignal::new(0u32);
+    if let Ok(h) = set_interval_with_handle(
+        move || {
+            if s.feed.get_untracked() {
+                tick.update(|t| *t = t.wrapping_add(1));
+            }
+        },
+        std::time::Duration::from_secs(30),
+    ) {
+        on_cleanup(move || h.clear());
+    }
     let nothing_to_mark =
         Memo::new(move |_| new.get() == 0 && s.activity.with(|f| f.fresh.is_empty()));
     // Cleared by the user, rather than empty since the page opened.
@@ -1694,7 +1708,7 @@ fn Feed() -> impl IntoView {
                 }>
                     // Rows by their number: a row opened or a new change leaves the others
                     // (and the keyboard's focus) in place.
-                    <ul class="activity"><For each=move || s.activity.with(|f| f.rows.clone()) key=|a| a.n children=move |a| activity_row(a)/></ul>
+                    <ul class="activity"><For each=move || s.activity.with(|f| f.rows.clone()) key=|a| a.n children=move |a| activity_row(a, tick)/></ul>
                     <p class="feed-foot">{format!("The last {ACTIVITY_KEPT} changes since this page opened")}</p>
                 </Show>
             </div>
@@ -1703,7 +1717,7 @@ fn Feed() -> impl IntoView {
 }
 
 /// A row of the activity: new (bold, a leading ●) while by others and not opened yet.
-fn activity_row(a: crate::state::Activity) -> impl IntoView {
+fn activity_row(a: crate::state::Activity, tick: RwSignal<u32>) -> impl IntoView {
     let s = store();
     let src = a.by.word();
     let i = match a.by {
@@ -1714,9 +1728,10 @@ fn activity_row(a: crate::state::Activity) -> impl IntoView {
     let n = a.n;
     let inert = a.items.is_empty();
     let at = a.at;
-    // As old as it is when the feed opens or changes.
+    // Counted again when the feed opens or changes, and every 30 s while it is open.
     let time = move || {
         s.activity.track();
+        tick.track();
         crate::state::ago(at, (js_sys::Date::now() / 1000.0) as u64)
     };
     let is_new = Memo::new(move |_| {

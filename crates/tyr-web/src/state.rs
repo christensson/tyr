@@ -1166,7 +1166,12 @@ impl Store {
 
     /// Mark every change seen: the items' marks and the activity's rows.
     pub fn mark_all_seen(&self) {
-        self.activity.update(Feed::mark_all_seen);
+        let any = self
+            .activity
+            .with_untracked(|f| !f.fresh.is_empty() || f.rows.iter().any(|a| !a.seen));
+        if any {
+            self.activity.update(Feed::mark_all_seen);
+        }
     }
 
     fn seen(&self, item: &str) {

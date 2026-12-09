@@ -1020,10 +1020,11 @@ impl App {
         let (before, depth) = (self.perspective, self.back.len());
         let focused = self.focused_id();
         let a = self.handle_key_inner(key);
-        self.looked_at(focused);
         self.left_perspective(before, depth);
         let a = self.follow(a);
         self.sync_doc();
+        // After a link followed too.
+        self.looked_at(focused);
         self.sync_search();
         // The Log's diff shows the text as the item pane does, however it was opened.
         if let Some(h) = &mut self.hist {
@@ -2926,6 +2927,9 @@ impl App {
             return false;
         }
         if self.disk_state() == self.disk {
+            // What the server reported was read already (a write's rescan, `r`): its
+            // items are not to be put down to the agent later.
+            self.activity.expected_read();
             return tyr_core::vcs::watch_state(&self.vcs_paths) != self.vcs_disk
                 && self.history_changed();
         }
@@ -3180,10 +3184,10 @@ impl App {
         let (before, depth) = (self.perspective, self.back.len());
         let focused = self.focused_id();
         let a = self.handle_mouse_inner(ev);
-        self.looked_at(focused);
         self.left_perspective(before, depth);
         let a = self.follow(a);
         self.sync_doc();
+        self.looked_at(focused);
         self.sync_search();
         a
     }

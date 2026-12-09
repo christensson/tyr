@@ -289,6 +289,8 @@ fn event_loop(
                 };
             }
             Action::Edit(path, line, col) => {
+                // Changes made outside before are theirs, not put down to your editing.
+                app.files_changed();
                 set_mouse(false);
                 ratatui::restore();
                 let r = crate::editor::open(&path, line, col);
@@ -6925,7 +6927,9 @@ mod tests {
     /// <tyr-item id="38b42486-fda1-4e55-b459-2eb4ec3bdaa1" type="unittest">
     /// With `--mcp`, the items the server says an agent wrote are the agent's at the next
     /// rescan and the rest are on disk: two changes, each said and listed; a change the
-    /// server reports without saying what (a reconnection) is on disk.
+    /// server reports without saying what (a reconnection) is on disk; the agent's write
+    /// read by the rescan after the user's own stays the agent's, and one told after it
+    /// was read already does not make a later change on disk the agent's.
     /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
     /// <tyr-link type="verifies" target="02f90230-7a31-4594-8b0a-5e6da7cee4ac"></tyr-link>
     /// </tyr-item>
@@ -6980,6 +6984,35 @@ mod tests {
             app.status
                 .starts_with("A change on disk: changed SYS-BRK-2")
         );
+        let agent = |app: &mut App| {
+            app.activity.expect(&activity::Change {
+                source: tyr_core::api::wire::Source::Mcp,
+                actor: "the agent (MCP)".into(),
+                ids: vec![SYS_2.into()],
+                files: Vec::new(),
+            })
+        };
+        // The agent's write read by the rescan after your own: still the agent's.
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake light",
+            "### Brake lamp",
+        );
+        agent(&mut app);
+        app.reload().unwrap();
+        assert_eq!(app.activity.feed.rows[0].by, By::Agent);
+        // Told after its write was read already: a later change on disk is not the agent's.
+        agent(&mut app);
+        assert!(!app.files_changed());
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake lamp",
+            "### Brake light",
+        );
+        assert!(app.files_changed());
+        assert_eq!(app.activity.feed.rows[0].by, By::Disk);
     }
 
     /// <tyr-item id="1728dc34-660b-4071-b78e-035e14b50f38" type="unittest">

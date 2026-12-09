@@ -504,21 +504,29 @@ fn entry_line(app: &App, e: &Entry, pad: usize, width: usize) -> Line<'static> {
         }
         right.push(r);
     }
+    let mut marks = Vec::new();
     for m in [fresh_span(app, e.item), mark_span(app, e.item)]
         .into_iter()
         .flatten()
     {
-        if !right.is_empty() {
-            right.push(Span::raw(" "));
+        if !marks.is_empty() {
+            marks.push(Span::raw(" "));
         }
-        right.push(m);
+        marks.push(m);
     }
-    // The right edge gives way entirely before the key is cut: the key comes after the
-    // link type here, so `row`'s own margin does not keep it whole.
+    if !right.is_empty() && !marks.is_empty() {
+        right.push(Span::raw(" "));
+    }
+    right.extend(marks.iter().cloned());
+    // The right edge gives way before the key is cut, the marks last: the key comes
+    // after the link type here, so `row`'s own margin does not keep it whole.
     let key_w = sum.key.as_deref().map_or(8, |k| k.chars().count())
         + if sum.project.is_some() { 2 } else { 0 };
     if width < link_w + key_w + 4 + chars(&right) {
-        right.clear();
+        right = marks;
+        if width < link_w + key_w + 4 + chars(&right) {
+            right.clear();
+        }
     }
     row(left, right, width)
 }
