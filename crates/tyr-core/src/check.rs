@@ -1677,8 +1677,13 @@ fn plain_keys(project: &Project) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for file in project.documents() {
         let path = project.model.root.join(file);
+        // The text the scan read, when it kept it: the state's own, not the file's now.
         // A file that cannot be read now is reported by the scan.
-        let Ok(found) = crate::edit::plain_keys(&project.model, &path, &keys) else {
+        let found = match project.parses.get(file).and_then(|p| p.text()) {
+            Some(text) => crate::edit::plain_keys_of(&project.model, &path, text, &keys),
+            None => crate::edit::plain_keys(&project.model, &path, &keys),
+        };
+        let Ok(found) = found else {
             continue;
         };
         for p in found {

@@ -86,7 +86,8 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   shares the old one's check, query answers and graphs, so the write that follows does
   not check the project again and the server's delta is empty. Parses are compared whole,
   not by a hash; with `plain_keys`, whose check reads prose, the files' text too, which
-  the parses then keep.
+  the parses then keep and the check reads. A template read again (a Markdown one the
+  walk sees) is never kept: the check reads it.
 - A file gone between the walk and its read is left out by either scan, not reported as
   unreadable.
 - Each open UI holds every tagged file's parse: the server's memory grew by about 10 MB

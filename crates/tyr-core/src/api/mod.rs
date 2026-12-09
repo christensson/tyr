@@ -823,7 +823,10 @@ impl Workspace {
         let rescan = |m: usize, p: &Project, graph: &Arc<Graph>| -> (Project, Arc<Graph>) {
             let kept = self.keep_parses.then_some(&*p.parses);
             let project = Project::scan_files(p.model.clone(), &read[m], total[m], kept);
-            let unchanged = self.keep_parses && project.reads_as(p);
+            // A template read again may have changed: the check reads it (placeholders).
+            let template = (read[m].iter())
+                .any(|(path, _)| (p.model.items.iter()).any(|d| d.template.as_ref() == Some(path)));
+            let unchanged = self.keep_parses && !template && project.reads_as(p);
             same.set(same.get() && unchanged);
             let t = Instant::now();
             let graph = match unchanged {

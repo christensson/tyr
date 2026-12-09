@@ -773,7 +773,7 @@ impl Shared {
     /// An item of the listed project, or else of another loaded one (`PROJECT:REF` names
     /// the project), so that a query can name a library's item by its key.
     fn resolve(&self, r: &str) -> Result<Target, ExecutionError> {
-        let mut cache = self.cache.lock().unwrap();
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         let res = cache
             .entry(r.to_string())
             .or_insert_with(|| self.resolve_uncached(r.trim()))
@@ -1438,8 +1438,9 @@ mod tests {
     /// <tyr-item id="f0989107-8f27-4208-adb0-935e2e721223" type="unittest">
     /// A query's answer is the same whether it is given only the variables and functions
     /// it reads and what the snapshot built once, or everything built for it alone: for a
-    /// corpus over every variable, function and error, each query of the examples, over
-    /// the opened project and an external one, cold and from what is kept; and a list's
+    /// corpus over every variable, function and error (fields named as a variable and
+    /// multiple fields left unset among them), each query of the examples, over the
+    /// opened project and an external one, cold and from what is kept; and a list's
     /// rows, sorted by key or not and cut at its limit, are those of that answer.
     /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
     /// </tyr-item>
@@ -1505,6 +1506,38 @@ mod tests {
             };
         let mut queries: Vec<String> = corpus.iter().map(|q| q.to_string()).collect();
         check("project", &World::single(&p, &g), 0, &g, &queries);
+        // Fields named as a variable is (`text`), and a multiple field left unset.
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("tyr-model.yaml"),
+            "items:\n  - name: req\n    fields:\n      - {name: text, type: string}\n      - {name: tags, type: string, multiple: true}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("r.md"),
+            "<tyr-item id=\"44444444-4444-4444-8444-444444444444\" type=\"req\" text=\"short\">\nOne\n</tyr-item>\n\
+             <tyr-item id=\"55555555-5555-4555-8555-555555555555\" type=\"req\" tags=\"a, b\">\nTwo\n</tyr-item>\n",
+        )
+        .unwrap();
+        let shadowed = Project::scan(Model::discover(d.path()).unwrap());
+        assert!(
+            shadowed.diagnostics.is_empty(),
+            "{:?}",
+            shadowed.diagnostics
+        );
+        let sg = Arc::new(Graph::new(&shadowed));
+        let named: Vec<String> = [
+            r#"text == "short""#,
+            r#"has(fields.text) && fields.text == "short""#,
+            r#"text.contains("One")"#,
+            "size(tags) == 0",
+            r#""a" in tags || size(fields.tags) > 1"#,
+            r#"title == "Two" && tags == []"#,
+        ]
+        .iter()
+        .map(|q| q.to_string())
+        .collect();
+        check("shadowed", &World::single(&shadowed, &sg), 0, &sg, &named);
         for (snap, name) in snaps.iter().zip(["brake", "tractor", "markdown"]) {
             queries.extend(snap.project.queries.iter().map(|q| q.spec.q.clone()));
             let w = snap.world();

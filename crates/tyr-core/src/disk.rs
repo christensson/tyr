@@ -1190,7 +1190,8 @@ pub(crate) mod tests {
     /// files: the new snapshot shares the old one's check (not run again) and its graph,
     /// and differs in nothing; one byte changed gives a state and a check of its own, and
     /// prose changed outside items keeps the state unless the model has the check read
-    /// prose for plain keys. A workspace that keeps no parses checks every snapshot.
+    /// prose for plain keys. A workspace that keeps no parses checks every snapshot. A
+    /// template read again gives a state of its own.
     /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
     /// <tyr-link type="verifies" target="23bc0544-1b4c-4930-97d1-f3c7f1417abd"></tyr-link>
     /// </tyr-item>
@@ -1251,5 +1252,41 @@ pub(crate) mod tests {
             crate::api::check::tests::assert_as_fresh(&ws, "prose");
             std::fs::write(&sys, &text).unwrap();
         }
+        // A template the walk reads again (a Markdown file without tags): the check reads
+        // it, so the state is not kept, whatever the files with tags hold.
+        let model = root.join("tyr-model.yaml");
+        let m = std::fs::read_to_string(&model).unwrap();
+        let m = m.replace("templates/sys_req.md.j2", "templates/sys_req.md");
+        std::fs::write(&model, m.replace("\nplain_keys: warn\n", "")).unwrap();
+        let template = root.join("templates/sys_req.md");
+        std::fs::write(
+            &template,
+            "### {{ title }}\n\nThe brake controller shall ...\n",
+        )
+        .unwrap();
+        let placeholder = "\n```xml tyr\n<tyr-item type=\"sys_req\" \
+            id=\"66666666-6666-4666-8666-666666666666\" key=\"SYS-BRK-9\" asil=\"A\" \
+            status=\"draft\">\n```\n\n### Left\n\nThe brake controller shall ...\n\n\
+            ```xml tyr\n</tyr-item>\n```\n";
+        std::fs::write(&sys, format!("{text}{placeholder}")).unwrap();
+        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().watched();
+        let state = fresh(ws.snapshot());
+        ws.refresh().unwrap();
+        let all = Scope::resolve(&ws, &[]).unwrap();
+        let held = |ws: &Workspace| {
+            (check::diagnostics(ws, &all, true, false).iter())
+                .any(|d| d.code == crate::diagnostic::Code::Placeholder)
+        };
+        assert!(held(&ws));
+        std::fs::write(&template, "### {{ title }}\n\nThe controller shall ...\n").unwrap();
+        let t = SystemTime::now() - Duration::from_secs(20);
+        open(&template).set_modified(t).unwrap();
+        let now = DiskState::walk(ws.snapshot());
+        let changes = state.changes(&now);
+        let old = ws.snapshot().clone();
+        ws.refresh_files(&now, &changes).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&old.memo, &ws.snapshot().memo));
+        assert!(!held(&ws));
+        crate::api::check::tests::assert_as_fresh(&ws, "template");
     }
 }

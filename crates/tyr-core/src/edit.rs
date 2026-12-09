@@ -3513,6 +3513,20 @@ pub fn plain_keys(
     Ok(plain_keys_in(&doc, keys))
 }
 
+/// [`plain_keys`] in `text`, the file at `path` as it was read.
+pub fn plain_keys_of(
+    model: &Model,
+    path: &Path,
+    text: &str,
+    keys: &std::collections::HashMap<&str, &str>,
+) -> Result<Vec<PlainKey>> {
+    if !holds_a_key(text, keys) {
+        return Ok(Vec::new());
+    }
+    let doc = Doc::from_text(model, path, text.to_string())?;
+    Ok(plain_keys_in(&doc, keys))
+}
+
 /// Whether the file holds one of `keys` as a word at all: most files hold none, and are not
 /// parsed again.
 fn mentions_a_key(path: &Path, keys: &std::collections::HashMap<&str, &str>) -> Result<bool> {
@@ -3520,10 +3534,14 @@ fn mentions_a_key(path: &Path, keys: &std::collections::HashMap<&str, &str>) -> 
     else {
         return Ok(false);
     };
+    Ok(holds_a_key(&text, keys))
+}
+
+/// Whether `text` holds one of `keys` as a word.
+fn holds_a_key(text: &str, keys: &std::collections::HashMap<&str, &str>) -> bool {
     let word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
-    Ok(text
-        .split(|c: char| !word(c))
-        .any(|w| keys.contains_key(w.trim_end_matches('-'))))
+    text.split(|c: char| !word(c))
+        .any(|w| keys.contains_key(w.trim_end_matches('-')))
 }
 
 /// `spans` sorted by start, overlapping ones joined.

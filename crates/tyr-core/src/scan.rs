@@ -325,6 +325,11 @@ impl Parsed {
     pub fn reusable(&self, stamp: &crate::disk::Stamp) -> bool {
         self.settled && stamp.as_ref() == Some(&self.stamp)
     }
+
+    /// The file's text as it was read, when the model has the check read prose.
+    pub fn text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
 }
 
 /// A document: a file with items, references, lists or a `<tyr-doc>` tag. An item of the
