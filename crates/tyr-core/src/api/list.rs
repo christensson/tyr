@@ -1233,7 +1233,7 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
         derived,
         data: it.data.clone(),
         hash: it.hash(),
-        display: crate::refs::display_in(&w, r.project, &it.data),
+        display: crate::refs::display_item(&w, r),
         upstream,
         downstream,
         links_out,

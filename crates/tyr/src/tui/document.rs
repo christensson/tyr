@@ -498,10 +498,7 @@ pub fn lay_one(
         body_width
     };
     let mut body = if s.rendered && one.markdown {
-        super::markdown::render(
-            &tyr_core::refs::display_in(w, r.project, &it.data),
-            text_width,
-        )
+        super::markdown::render(&tyr_core::refs::display_item(w, r), text_width)
     } else {
         plain_lines(&it.data, text_width, Style::new())
     };

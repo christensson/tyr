@@ -9,10 +9,12 @@
 //! query finds; tyr writes those items between the query's tags as it writes a reference's
 //! text (unless the model has `write_results: false`).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::autolink::{Found, Which};
 use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::formats::Views;
 use crate::graph::{ItemRef, World};
@@ -1387,12 +1389,100 @@ pub fn display(w: &World, text: &str) -> String {
     display_in(w, 0, text)
 }
 
-/// [`display`] for text of project `k`, whose bare targets are that project's items.
+/// [`display`] for text of project `k`, whose bare targets are that project's items; the
+/// project's autolinks shown as links too (ADR 0031), every rule: a document's prose.
 pub fn display_in(w: &World, k: usize, text: &str) -> String {
+    display_with(w, k, text, Which::All)
+}
+
+/// The text of item `r` as a reader sees it: [`display_in`] with the autolinks its type
+/// names.
+pub fn display_item(w: &World, r: ItemRef) -> String {
+    let it = w.item(r);
+    let which = (w.member(r.project))
+        .and_then(|m| m.project.model.item_type(&it.item_type))
+        .map_or(Which::All, |t| t.autolinks_here());
+    display_with(w, r.project, &it.data, which)
+}
+
+/// A `markdown` field's value of item `r` as a reader sees it: with the autolinks that
+/// apply to the field (ADR 0031). Other fields' values are not Markdown: see
+/// [`field_autolinks`].
+pub fn display_field(w: &World, r: ItemRef, field: &str, value: &str) -> String {
+    match field_which(w, r, field) {
+        Some(which) => autolinked(w, r.project, value, which).into_owned(),
+        None => value.to_string(),
+    }
+}
+
+/// The autolinks in a `text` field's value of item `r`, for a front end that shows the
+/// value as plain text with links in it: none unless the field names rules.
+pub fn field_autolinks(w: &World, r: ItemRef, field: &str, value: &str) -> Vec<Found> {
+    match (field_which(w, r, field), w.member(r.project)) {
+        (Some(which), Some(m)) => m.project.model.autolinks.find(value, which, &known_key(w)),
+        _ => Vec::new(),
+    }
+}
+
+/// The autolinks in item `r`'s text and in its long fields' values, in that order, for
+/// a front end that offers them to open.
+pub fn item_autolinks(w: &World, r: ItemRef) -> Vec<Found> {
+    let Some(m) = w.member(r.project) else {
+        return Vec::new();
+    };
+    let model = &m.project.model;
+    if model.autolinks.is_empty() {
+        return Vec::new();
+    }
+    let it = w.item(r);
+    let Some(t) = model.item_type(&it.item_type) else {
+        return Vec::new();
+    };
+    let is_key = known_key(w);
+    let mut out = model.autolinks.find(&it.data, t.autolinks_here(), &is_key);
+    for f in t.fields.iter().filter(|f| f.kind.is_long()) {
+        if let Some(v) = it.fields.get(&f.name).and_then(|v| v.as_str()) {
+            out.extend(model.autolinks.find(v, f.autolinks_here(), &is_key));
+        }
+    }
+    out
+}
+
+/// Which autolinks apply to a long field of `r`'s type; `None` for no such field.
+fn field_which<'w>(w: &World<'w>, r: ItemRef, field: &str) -> Option<Which<'w>> {
+    let m = w.member(r.project)?;
+    let f = m
+        .project
+        .model
+        .item_type(&w.item(r).item_type)?
+        .field(field)?;
+    f.kind.is_long().then(|| f.autolinks_here())
+}
+
+/// `text` of project `k` with its model's autolinks `which` names written as Markdown
+/// links.
+fn autolinked<'a>(w: &World, k: usize, text: &'a str, which: Which) -> Cow<'a, str> {
+    match w.member(k) {
+        Some(m) if !m.project.model.autolinks.is_empty() => {
+            m.project.model.autolinks.apply(text, which, &known_key(w))
+        }
+        _ => Cow::Borrowed(text),
+    }
+}
+
+/// Whether `s` is the key (a unique field's value) of an item tyr knows, in any loaded
+/// project: such a mention is the item's, not another tool's.
+fn known_key<'a>(w: &'a World) -> impl Fn(&str) -> bool + 'a {
+    move |s: &str| (w.members.iter().flatten()).any(|m| m.graph.unique_values.contains_key(s))
+}
+
+fn display_with(w: &World, k: usize, text: &str, which: Which) -> String {
     static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r#"(?s)<tyr-ref\b(?:[^>"']|"[^"]*"|'[^']*')*?(/>|>.*?</tyr-ref>)"#)
             .expect("valid regex")
     });
+    // Autolinks first, on the text as written: they leave tyr's tags alone.
+    let text = &*autolinked(w, k, text, which);
     if !text.contains("<tyr-") {
         return text.to_string();
     }
@@ -1955,6 +2045,114 @@ pub fn without_contents(data: &str) -> std::borrow::Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// <tyr-item id="54456c6c-7cc3-4b52-b8ff-58c7f646bf46" type="unittest">
+    /// Text as readers see it shows autolinks beside references: an item's text with its
+    /// type's rules, a `markdown` field with the field's, a `text` field only when it names
+    /// rules, a document's prose with all; an external item takes its own project's rules,
+    /// not the home project's; a key tyr knows stays as written; the item's text and fields
+    /// as written are unchanged.
+    /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn autolinks_as_readers_see_them() {
+        let d = tempfile::tempdir().unwrap();
+        let (home, other) = (d.path().join("home"), d.path().join("other"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(
+            home.join("tyr-model.yaml"),
+            concat!(
+                "id: t/home\nexternals:\n  - {id: t/other, path: ../other}\n",
+                "autolinks:\n",
+                "  - {name: bug, match: 'BUG-(\\d+)', url: 'https://issues.example.com/BUG-$1'}\n",
+                "  - {name: wiki, match: 'WIKI-(\\d+)', url: 'https://wiki.example.com/$1'}\n",
+                "items:\n  - name: r\n    autolinks: [bug]\n    fields:\n",
+                "      - {name: key, type: string, unique: true}\n",
+                "      - {name: why, type: markdown, autolinks: [wiki]}\n",
+                "      - {name: notes, type: text}\n",
+                "      - {name: log, type: text, autolinks: [bug]}\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            home.join("a.md"),
+            concat!(
+                "Prose: BUG-1 and WIKI-2.\n\n",
+                "<tyr-item id=\"00000000-0000-4000-8000-000000000001\" type=\"r\" key=\"BUG-9\">\n",
+                "Text: BUG-1, WIKI-2, BUG-9 and <tyr-ref target=\"00000000-0000-4000-8000-000000000001\"/>.\n",
+                "<tyr-field name=\"why\">Why: BUG-1, WIKI-2.</tyr-field>\n",
+                "<tyr-field name=\"notes\">Notes: BUG-1.</tyr-field>\n",
+                "<tyr-field name=\"log\">Log: BUG-1.</tyr-field>\n",
+                "</tyr-item>\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            other.join("tyr-model.yaml"),
+            concat!(
+                "id: t/other\n",
+                "autolinks:\n",
+                "  - {name: cr, match: 'CR-(\\d+)', url: 'https://cr.example.com/$1'}\n",
+                "items:\n  - name: c\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            other.join("c.md"),
+            "<tyr-item id=\"00000000-0000-4000-8000-000000000002\" type=\"c\">\nOther: CR-3 and BUG-1.\n</tyr-item>\n",
+        )
+        .unwrap();
+        let snap = crate::api::Snapshot::load(&home).unwrap();
+        let w = snap.world();
+        let own = ItemRef::local(0);
+        let bug = "[BUG-1](https://issues.example.com/BUG-1)";
+        assert_eq!(
+            display_item(&w, own),
+            format!(
+                "Text: {bug}, WIKI-2, BUG-9 and [BUG-9](tyr:00000000-0000-4000-8000-000000000001)."
+            )
+        );
+        assert_eq!(
+            display_field(&w, own, "why", "Why: BUG-1, WIKI-2."),
+            "Why: BUG-1, [WIKI-2](https://wiki.example.com/2)."
+        );
+        assert_eq!(field_autolinks(&w, own, "notes", "Notes: BUG-1."), []);
+        let log = field_autolinks(&w, own, "log", "Log: BUG-1.");
+        assert_eq!(
+            (log[0].range.clone(), log[0].url.as_str()),
+            (5..10, "https://issues.example.com/BUG-1")
+        );
+        assert_eq!(
+            item_autolinks(&w, own)
+                .iter()
+                .map(|f| f.url.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "https://issues.example.com/BUG-1",
+                "https://wiki.example.com/2",
+                "https://issues.example.com/BUG-1",
+            ]
+        );
+        assert_eq!(
+            display_in(&w, 0, "Prose: BUG-1 and WIKI-2."),
+            format!("Prose: {bug} and [WIKI-2](https://wiki.example.com/2).")
+        );
+        // An external item: its own project's rules, not this one's.
+        let k = w.index_of("t/other").unwrap();
+        let ext = ItemRef {
+            project: k,
+            item: 0,
+        };
+        assert_eq!(
+            display_item(&w, ext),
+            "Other: [CR-3](https://cr.example.com/3) and BUG-1."
+        );
+        // As written, everywhere else.
+        let it = w.item(own);
+        assert!(it.data.starts_with("Text: BUG-1, WIKI-2"), "{}", it.data);
+        assert_eq!(it.fields["why"], "Why: BUG-1, WIKI-2.");
+    }
 
     /// <tyr-item id="69839314-c1bf-44b3-820e-ed06d53acdf0" type="unittest">
     /// Anchors are named as GitHub and GitLab name them, and repeated headings in a file are

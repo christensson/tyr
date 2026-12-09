@@ -1298,7 +1298,7 @@ fn text_lines(app: &App, r: tyr_core::graph::ItemRef, width: u16) -> (Vec<Line<'
     let it = app.ws.item_ref(r);
     match app.rendered.then(|| view::for_item(it)).flatten() {
         Some(v) => (
-            v.render(&shown_text(app, r.project, &it.data), width),
+            v.render(&shown_text(app, r), width),
             format!("rendered {}", v.name()),
         ),
         None => (
@@ -1312,9 +1312,9 @@ fn text_lines(app: &App, r: tyr_core::graph::ItemRef, width: u16) -> (Vec<Line<'
 }
 
 /// An item's text as rendered views show it: each reference a link to the item it names,
-/// as it is now.
-fn shown_text(app: &App, project: usize, data: &str) -> String {
-    tyr_core::refs::display_in(&app.ws.snapshot().world(), project, data)
+/// as it is now, and each autolink a link.
+fn shown_text(app: &App, r: tyr_core::graph::ItemRef) -> String {
+    tyr_core::refs::display_item(&app.ws.snapshot().world(), r)
 }
 
 /// Lines in a block, scrolled to `scroll` (at most to the end, which is recorded in

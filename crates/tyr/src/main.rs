@@ -1088,7 +1088,7 @@ fn layout_items(ws: &Workspace, refs: &[Laid]) -> Result<Vec<crate::render::Layo
             before: l.before.into_iter().map(Into::into).collect(),
             after: l.after.into_iter().map(Into::into).collect(),
             text: it.data.clone(),
-            display: tyr_core::refs::display_in(&w, r.project, &it.data),
+            display: tyr_core::refs::display_item(&w, r),
             listed_in: list.map(|l| l.file.clone()),
         });
     }
