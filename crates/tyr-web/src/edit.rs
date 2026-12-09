@@ -1396,13 +1396,14 @@ pub fn text_editor(
     .into_any()
 }
 
-/// Mark a link reviewed (tyr review ITEM --to TARGET --link TYPE).
-pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce() + 'static) {
+/// Mark a link reviewed (tyr review ITEM --to TARGET --link TYPE); `then` learns whether
+/// the write answered that it was.
+pub fn mark_reviewed(item: &str, target: &str, ty: &str, then: impl FnOnce(bool) + 'static) {
     write(
         "review",
         json!({"items": [item], "to": target, "link": ty}),
         "Marked reviewed",
-        |_| then(),
+        |r| then(r.is_ok_and(|v| v["reviewed"] == true)),
     );
 }
 

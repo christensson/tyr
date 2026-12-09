@@ -1534,6 +1534,20 @@ pub fn impact_row(ids: &[&str], pointed: Option<&str>, focus: &Focus) -> Option<
     row_for(ids, at, focus, None)
 }
 
+/// The links to review (`list`, as `review --list` answers) without `item`'s link of type
+/// `ty` to `target` (ids), the one just marked reviewed; `None` when it is not listed.
+pub fn without_link(list: &Value, item: &str, ty: &str, target: &str) -> Option<Value> {
+    let links = list["links"].as_array()?;
+    let same =
+        |l: &Value| l["item"]["id"] == item && l["type"] == ty && l["target"]["id"] == target;
+    if !links.iter().any(same) {
+        return None;
+    }
+    let mut left = list.clone();
+    left["links"] = links.iter().filter(|l| !same(l)).cloned().collect();
+    Some(left)
+}
+
 fn review() -> AnyView {
     let s = store();
     // Read with the project, also for the count in the top bar: not again here.
@@ -1732,7 +1746,15 @@ fn review() -> AnyView {
                                 <h3 class="rcard-what">{review_heading(&l)}</h3>
                                 {l["reviewed_version"]["summary"].as_str().map(|c| view! { <span class="muted rcard-at" title=format!("Reviewed at: {c}")>{format!("Reviewed at: {c}")}</span> })}
                                 {writable.then(|| view! { <button class="primary sm" id="mark-reviewed" aria-disabled=move || busy.get().to_string() aria-busy=move || busy.get().to_string()
-                                    on:click=move |_| { if busy.get_untracked() { return; } busy.set(true); crate::edit::mark_reviewed(&i, &t, &ty, move || { busy.try_set(false); }) }
+                                    on:click=move |_| {
+                                        if busy.get_untracked() { return; }
+                                        busy.set(true);
+                                        let (i2, t2, ty2) = (i.clone(), t.clone(), ty.clone());
+                                        crate::edit::mark_reviewed(&i, &t, &ty, move |marked| {
+                                            busy.try_set(false);
+                                            if marked { marked_reviewed(&i2, &ty2, &t2) }
+                                        })
+                                    }
                                     title="The link still holds: tyr review ITEM --to TARGET (R)">{move || busy.get().then(crate::icons::spinner)}"Mark reviewed (R)"</button> })}
                             </div>
                         }
@@ -1743,6 +1765,22 @@ fn review() -> AnyView {
         </div>
     }
     .into_any()
+}
+
+/// Once the write answers that the link is reviewed, it leaves the list at once: the
+/// effect choosing Review's row takes the next one, without waiting for the list to be
+/// read again (it follows the change, and corrects this when another write came between).
+fn marked_reviewed(item: &str, ty: &str, target: &str) {
+    let s = store();
+    let left = s.review.with_untracked(|l| match l {
+        Some(Ok(v)) => without_link(v, item, ty, target),
+        _ => None,
+    });
+    if let Some(v) = left {
+        s.review_count
+            .set(v["links"].as_array().map_or(0, Vec::len));
+        s.review.set(Some(Ok(v)));
+    }
 }
 
 /// The Review card's heading for link `l`, from its state: an unreviewed link's target is
@@ -2488,6 +2526,55 @@ mod tests {
         assert_eq!(row_for(&ids, None, &id("d"), Some(1)), Some((2, false)));
         // Nothing chosen before: the first.
         assert_eq!(row_for(&ids, None, &id("b"), None), Some((0, true)));
+    }
+
+    /// <tyr-item id="73334891-6c71-4480-bc18-0b46f0c71f86" type="unittest">
+    /// A link marked reviewed leaves the list as soon as the write answers, only that link
+    /// (same item, type and target), and the row then chosen is the next one, or the last
+    /// when it was last; a link the list no longer holds leaves it as it is.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_marked_link_leaves_the_list_at_once() {
+        let link = |i: &str, ty: &str, t: &str| json!({"item": {"id": i}, "type": ty, "target": {"id": t}, "state": "suspect"});
+        let list = json!({"links": [
+            link("a", "refines", "x"),
+            link("b", "refines", "x"),
+            link("b", "verifies", "x"),
+            link("b", "refines", "y"),
+            link("c", "refines", "x"),
+        ], "reviewed": false});
+        let ids = |v: &Value| -> Vec<String> {
+            (v["links"].as_array().unwrap().iter())
+                .map(|l| l["item"]["id"].as_str().unwrap().to_string())
+                .collect()
+        };
+        // Row 1 (b refines x) marked: only it goes, the rest keep their order.
+        let left = without_link(&list, "b", "refines", "x").unwrap();
+        assert_eq!(left["links"].as_array().unwrap().len(), 4);
+        assert_eq!(left["links"][0], link("a", "refines", "x"));
+        assert_eq!(left["links"][1], link("b", "verifies", "x"));
+        assert_eq!(left["links"][2], link("b", "refines", "y"));
+        assert_eq!(left["reviewed"], false);
+        // The focused item b has other rows: its first one.
+        let v = ids(&left);
+        let v: Vec<&str> = v.iter().map(String::as_str).collect();
+        assert_eq!(row_for(&v, None, &id("b"), Some(1)), Some((1, false)));
+        // a (row 0, no other row) marked: the row now in its place, which takes the focus.
+        let left = without_link(&list, "a", "refines", "x").unwrap();
+        let v = ids(&left);
+        let v: Vec<&str> = v.iter().map(String::as_str).collect();
+        assert_eq!(row_for(&v, None, &id("a"), Some(0)), Some((0, true)));
+        assert_eq!(v[0], "b");
+        // The last row marked: the new last one.
+        let left = without_link(&list, "c", "refines", "x").unwrap();
+        let v = ids(&left);
+        let v: Vec<&str> = v.iter().map(String::as_str).collect();
+        assert_eq!(row_for(&v, None, &id("c"), Some(4)), Some((3, true)));
+        // Already gone (the list was read again first), or no list: nothing to change.
+        assert_eq!(without_link(&left, "c", "refines", "x"), None);
+        assert_eq!(without_link(&list, "a", "verifies", "x"), None);
+        assert_eq!(without_link(&json!({}), "a", "refines", "x"), None);
     }
 
     /// <tyr-item id="0f31dc04-1c8b-448f-b05f-5c3bfe0971b3" type="unittest">

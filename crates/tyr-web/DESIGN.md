@@ -156,7 +156,8 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
 - Review: the list on the left; on the right two cards one above the other, as in the TUI:
   the item being reviewed (as Browse shows it) and the changed target (its word diff, the
   version reviewed, **Mark reviewed (R)** in its header; once marked, the link now in its
-  place is chosen, `row_for`'s `prev`). A separator between the cards
+  place is chosen, `row_for`'s `prev`, as soon as the write answers: the link leaves the
+  list then (`without_link`), before the list is read again). A separator between the cards
   (`ShareSplitter`: drag, ↑ ↓, Shift for more, double-click or Home resets) gives the item
   card 15–85 % of the height, 40 % at first, kept in `tyr-h-review`. A diff with no change
   is replaced by the target as it is now under a note (not reviewed yet, or no change
