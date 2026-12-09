@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::diagnostic::{Code, Diagnostic, Severity};
 use crate::formats::Views;
@@ -680,37 +681,53 @@ pub fn query_rows(
             .and_then(|q| q.filter(w, j, m.graph, &candidates))
             .map_err(|e| e.message.clone())
     };
+    let by_key = |found: &[usize]| {
+        let keys: Vec<String> = (found.iter())
+            .map(|&i| name(m.project, &m.project.items[i]))
+            .collect();
+        let mut order: Vec<usize> = (0..found.len()).collect();
+        order.sort_by(|&a, &b| natural_cmp(&keys[a], &keys[b]));
+        order.into_iter().map(|i| found[i]).collect::<Vec<usize>>()
+    };
+    let sorted = spec.sort == Sort::Key;
+    // Kept with the answer, sorted when asked: a list cut at its limit sorts nothing again.
     let found = match w.queries {
-        None => run(),
-        Some(answers) => {
-            let mut cache = (answers.answers.lock()).unwrap_or_else(|e| e.into_inner());
-            match cache.get(&(j, spec.q.clone())) {
-                Some(r) => r.clone(),
-                None => {
-                    let r = run();
-                    cache.insert((j, spec.q.clone()), r.clone());
-                    r
+        None => run().map(|f| Arc::new(if sorted { by_key(&f) } else { f })),
+        Some(memo) => {
+            let kept = |key: &(usize, String, bool)| {
+                let cache = memo.answers.lock().unwrap_or_else(|e| e.into_inner());
+                cache.get(key).cloned()
+            };
+            let keep = |key: (usize, String, bool),
+                        r: &std::result::Result<Arc<Vec<usize>>, String>| {
+                let mut cache = memo.answers.lock().unwrap_or_else(|e| e.into_inner());
+                cache.entry(key).or_insert_with(|| r.clone()).clone()
+            };
+            let plain = (j, spec.q.clone(), false);
+            let found = match kept(&plain) {
+                Some(r) => r,
+                None => keep(plain, &run().map(Arc::new)),
+            };
+            match sorted {
+                false => found,
+                true => {
+                    let key = (j, spec.q.clone(), true);
+                    match kept(&key) {
+                        Some(r) => r,
+                        None => keep(key, &found.map(|f| Arc::new(by_key(&f)))),
+                    }
                 }
             }
         }
     }
     .map_err(QueryError::Invalid)?;
-    let mut rows: Vec<ItemRef> = found
-        .into_iter()
-        .map(|i| ItemRef {
+    let n = spec.limit.unwrap_or(usize::MAX).min(found.len());
+    let rows: Vec<ItemRef> = (found[..n].iter())
+        .map(|&i| ItemRef {
             project: j,
             item: i,
         })
         .collect();
-    if spec.sort == Sort::Key {
-        let keys: Vec<String> = rows.iter().map(|r| name(m.project, w.item(*r))).collect();
-        let mut order: Vec<usize> = (0..rows.len()).collect();
-        order.sort_by(|&a, &b| natural_cmp(&keys[a], &keys[b]));
-        rows = order.into_iter().map(|i| rows[i]).collect();
-    }
-    if let Some(n) = spec.limit {
-        rows.truncate(n);
-    }
     Ok(rows)
 }
 

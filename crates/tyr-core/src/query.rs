@@ -28,15 +28,15 @@ use crate::scan::Project;
 /// keeps nothing ([`World::queries`]).
 #[derive(Default)]
 pub struct Memo {
-    /// By project (as the world counts them) and query: the matching items in project
-    /// order, or why the query fails.
+    /// By project (as the world counts them), query and whether sorted by key: the
+    /// matching items in project order or by key, or why the query fails.
     pub(crate) answers: std::sync::Mutex<Answers>,
     /// By project: what every query over it shares.
     prepared: std::sync::Mutex<HashMap<usize, Arc<Prepared>>>,
 }
 
-/// The answers of queries, by project and query.
-type Answers = HashMap<(usize, String), std::result::Result<Vec<usize>, String>>;
+/// The answers of queries, by project, query and whether sorted by key.
+type Answers = HashMap<(usize, String, bool), std::result::Result<Arc<Vec<usize>>, String>>;
 
 /// What every query over one project of a world shares, whatever it asks: the graph data
 /// its functions read and each document's map for the items' `doc`.
@@ -1439,7 +1439,8 @@ mod tests {
     /// A query's answer is the same whether it is given only the variables and functions
     /// it reads and what the snapshot built once, or everything built for it alone: for a
     /// corpus over every variable, function and error, each query of the examples, over
-    /// the opened project and an external one, cold and from what is kept.
+    /// the opened project and an external one, cold and from what is kept; and a list's
+    /// rows, sorted by key or not and cut at its limit, are those of that answer.
     /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1510,6 +1511,63 @@ mod tests {
             for (k, m) in w.members.iter().enumerate() {
                 if let Some(m) = m {
                     check(name, &w, k, m.graph, &queries);
+                }
+            }
+            // A list's rows, sorted and cut from what is kept: as sorted and cut from an
+            // answer computed alone.
+            let bare = World {
+                queries: None,
+                ids: w.ids.clone(),
+                members: w.members.clone(),
+                problems: w.problems.clone(),
+                cross: w.cross,
+            };
+            for (k, m) in w.members.iter().enumerate() {
+                let Some(m) = m else { continue };
+                let project = (k > 0).then(|| w.ids[k].unwrap().to_string());
+                for q in &queries {
+                    let Ok(c) = Query::compile(q) else { continue };
+                    let with_obsolete = crate::api::list::mentions_obsolete(q);
+                    let candidates: Vec<usize> = (0..m.project.items.len())
+                        .filter(|&i| with_obsolete || !m.project.items[i].obsolete)
+                        .collect();
+                    let found = c.filter_with(&bare, k, m.graph, &candidates, true);
+                    for sort in [crate::refs::Sort::File, crate::refs::Sort::Key] {
+                        for limit in [None, Some(0), Some(1), Some(3)] {
+                            let spec = crate::refs::QuerySpec {
+                                q: q.clone(),
+                                project: project.clone(),
+                                sort,
+                                limit,
+                                show: Default::default(),
+                            };
+                            let expected = found.as_ref().map(|f| {
+                                let mut f = f.clone();
+                                if sort == crate::refs::Sort::Key {
+                                    let key = |i: &usize| {
+                                        crate::refs::name(m.project, &m.project.items[*i])
+                                    };
+                                    f.sort_by(|a, b| crate::refs::natural_cmp(&key(a), &key(b)));
+                                }
+                                f.truncate(limit.unwrap_or(usize::MAX));
+                                f.into_iter()
+                                    .map(|item| ItemRef { project: k, item })
+                                    .collect::<Vec<_>>()
+                            });
+                            for round in 0..2 {
+                                let rows = crate::refs::query_rows(&w, 0, &spec);
+                                match (&rows, &expected) {
+                                    (Ok(r), Ok(e)) => {
+                                        assert_eq!(r, e, "{name} {q} {spec:?} {round}")
+                                    }
+                                    (Err(crate::refs::QueryError::Invalid(a)), Err(b)) => {
+                                        assert_eq!(a, &b.message, "{name} {q}")
+                                    }
+                                    _ => panic!("{name} {q} {spec:?}: {rows:?}"),
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
