@@ -26,8 +26,10 @@ web UI would overwrite an assistant's edit with a stale draft.
   file's hash.
 - **`expected`** (optional) on writes that change an item (`set`, `link`, `unlink`,
   `ref`, `obsolete`, `review`, `delete`, `move`), on `edit_doc` (the part's hash) and on
-  `edit_model` (the file's hash). Batches take it per entry. A mismatch fails with
-  `Conflict`, the current hash and the current text, and writes nothing. CLI:
+  `edit_model` (the file's hash). Batches take it per entry. An item's hash is taken
+  from its file as it is when the write runs, not from the snapshot, which a
+  long-running front end refreshes from the files' times (ADR 0030). A mismatch fails
+  with `Conflict`, the current hash and the current text, and writes nothing. CLI:
   `--expected HASH`.
 - **Rollbacks write atomically**, as edits do; `link` and `unlink` refresh their
   snapshot after writing.

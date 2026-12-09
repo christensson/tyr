@@ -841,13 +841,17 @@ impl Workspace {
     }
 
     /// Refuse a write based on an item as it was: when `expected` is given and the item's
-    /// hash ([`Item::hash`]) is no longer it, fail with `Conflict` (ADR 0022).
+    /// hash ([`Item::hash`]) is no longer it, fail with `Conflict` (ADR 0022). The item is
+    /// hashed as its file holds it now, not as the snapshot does: a snapshot a moment
+    /// behind (another program's write that kept the file's time) must not let a stale
+    /// draft overwrite it. An item no longer in its file is hashed as the snapshot has it:
+    /// the write then finds it gone.
     pub fn check_expected(&self, i: usize, expected: Option<&str>) -> Result<()> {
         let Some(expected) = expected.filter(|e| !e.is_empty()) else {
             return Ok(());
         };
         let it = self.item(i);
-        let now = it.hash();
+        let now = self.hash_in_file(it).unwrap_or_else(|| it.hash());
         if now != expected {
             let key = crate::graph::key_or_short(self.project(), it);
             bail!(
@@ -856,6 +860,16 @@ impl Workspace {
             );
         }
         Ok(())
+    }
+
+    /// The hash of this project's item `it` as its file holds it now; `None` when the file
+    /// cannot be read or no longer holds it.
+    fn hash_in_file(&self, it: &Item) -> Option<String> {
+        let model = &self.project().model;
+        let text = crate::scan::read_text(&it.path).ok()??;
+        let scan = crate::scan::scan_text(model, &it.path, &model.rel_path(&it.path), &text)?;
+        let found = scan.items.iter().find(|x| x.id == it.id)?;
+        Some(found.hash())
     }
 
     /// [`Workspace::check_expected`] for items given as a list, with their hashes in the

@@ -881,6 +881,42 @@ mod tests {
         assert_eq!(p.model.name.as_deref(), Some("Brake unit"));
     }
 
+    /// <tyr-item id="3b0bbcf8-c602-44a4-8f46-e820b332061d" type="unittest">
+    /// `expected` is compared with the item as its file holds it, not as the snapshot
+    /// does: after another program rewrote the item keeping the file's length and time, a
+    /// `set` with the hash read before is refused with `Conflict`, and the file keeps the
+    /// other program's text. Hashed from the file, every item gives its snapshot's hash.
+    /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn expected_is_checked_against_the_file() {
+        let (_d, root) = crate::disk::tests::brake();
+        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().at_root();
+        for it in &ws.project().items {
+            assert_eq!(ws.hash_in_file(it), Some(it.hash()), "{}", it.id);
+        }
+        let i = ws.resolve("SW-BRK-2").unwrap();
+        let hash = ws.item(i).hash();
+        let path = ws.item(i).path.clone();
+        let was = std::fs::metadata(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let theirs = text.replace("drive the brake light", "DRIVE THE BRAKE LIGHT");
+        assert_eq!(theirs.len(), text.len());
+        std::fs::write(&path, &theirs).unwrap();
+        (std::fs::File::options().write(true).open(&path).unwrap())
+            .set_modified(was.modified().unwrap())
+            .unwrap();
+        let args = crate::api::set::SetArgs {
+            item: "SW-BRK-2".into(),
+            title: Some("Mine".into()),
+            expected: Some(hash.clone()),
+            ..Default::default()
+        };
+        let e = crate::api::set::run(&mut ws, &args).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Conflict, "{}", e.message);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
+    }
+
     /// <tyr-item id="4351db2b-d874-4462-9ab6-11207fbec434" type="unittest">
     /// Operations report failures with the matching error kind.
     /// <tyr-link type="verifies" target="4e032bad-5c82-4203-a4cc-806ecb70e3fc"></tyr-link>
