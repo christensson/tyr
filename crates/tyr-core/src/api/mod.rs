@@ -638,7 +638,8 @@ impl Workspace {
     /// the files whose kept parse cannot stand for them at their stamp in `now`, and
     /// reuses the others. The result is the full scan's. A changed
     /// model, or an external project that could not be loaded (it may be there now),
-    /// scans everything again ([`Workspace::refresh`]).
+    /// scans everything again ([`Workspace::refresh`]); no file changed keeps the
+    /// snapshot as it is.
     pub fn refresh_files(
         &mut self,
         now: &crate::disk::DiskState,
@@ -653,14 +654,18 @@ impl Workspace {
         // Per project (as `Entry::member` counts them): the files to read, and how many
         // files of a scanned type the walk found.
         let members = 1 + old.externals.len();
-        let mut read: Vec<Vec<(PathBuf, crate::disk::Stamp)>> = vec![Vec::new(); members];
-        let mut total = vec![0; members];
         let mut touched = vec![false; members];
         for (m, _) in &changes.files {
             if let Some(t) = touched.get_mut(*m) {
                 *t = true;
             }
         }
+        // Nothing to read (a directory's time changed, say): the snapshot stands.
+        if !touched.contains(&true) {
+            return Ok(());
+        }
+        let mut read: Vec<Vec<(PathBuf, crate::disk::Stamp)>> = vec![Vec::new(); members];
+        let mut total = vec![0; members];
         let changed: std::collections::HashSet<(usize, &Path)> = (changes.files.iter())
             .map(|(m, p)| (*m, p.as_path()))
             .collect();
@@ -674,6 +679,21 @@ impl Workspace {
                 r.push((e.path.clone(), e.stamp));
             }
         }
+        self.rescan(&read, &total, &touched, t0);
+        Ok(())
+    }
+
+    /// The snapshot again with the projects `touched` (as `Entry::member` counts them)
+    /// scanned from their files `read`, of the `total` files of a scanned type each has
+    /// ([`Project::scan_files`]); the others kept as they are. `t0`: when the work began.
+    fn rescan(
+        &mut self,
+        read: &[Vec<(PathBuf, crate::disk::Stamp)>],
+        total: &[usize],
+        touched: &[bool],
+        t0: Instant,
+    ) {
+        let old = &self.snapshot;
         let rescan = |m: usize, p: &Project| -> Project {
             let kept = self.keep_parses.then_some(&*p.parses);
             Project::scan_files(p.model.clone(), &read[m], total[m], kept)
@@ -729,7 +749,6 @@ impl Workspace {
             snap.cross = cross;
         }
         self.snapshot = Arc::new(snap);
-        Ok(())
     }
 
     pub fn snapshot(&self) -> &Arc<Snapshot> {

@@ -870,6 +870,33 @@ pub(crate) mod tests {
         assert!(DiskState::walk(&snap).get(&notes).unwrap().racy);
     }
 
+    /// <tyr-item id="36adde89-0808-48ad-bcb2-24a99abbd4fa" type="unittest">
+    /// A rescan that finds no file of a scanned type changed, only a directory's time (a
+    /// file of another type added), keeps the snapshot as it is, not a copy of it.
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn refresh_files_keeps_a_snapshot_with_nothing_changed() {
+        use crate::api::{Access, Workspace};
+        let (_d, root) = brake();
+        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().watched();
+        let state = fresh(ws.snapshot());
+        std::fs::write(root.join("requirements/picture.png"), "not text").unwrap();
+        let now = state.look(&|_| false).unwrap();
+        let changes = state.changes(&now);
+        assert!(changes.walk && changes.files.is_empty(), "{changes:?}");
+        let before = ws.snapshot().clone();
+        ws.refresh_files(&now, &changes).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&before, ws.snapshot()));
+        // A file changed: a new snapshot.
+        let now = DiskState::walk(ws.snapshot());
+        let sys = root.join("requirements/system/brake.md");
+        std::fs::write(&sys, std::fs::read_to_string(&sys).unwrap() + "\nMore.\n").unwrap();
+        let later = DiskState::walk(ws.snapshot());
+        ws.refresh_files(&later, &now.changes(&later)).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&before, ws.snapshot()));
+    }
+
     /// The walk as it was made on one thread, kept to compare the parallel one with.
     fn walk_serial(model: &Model, member: usize, known: &dyn Fn(&str) -> bool) -> Vec<Entry> {
         let exts = scanned_extensions(model);
