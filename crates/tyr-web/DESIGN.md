@@ -241,8 +241,12 @@ loader).
   Check: the row's item); a row about no item (a commit, a file's problem) does not.
   Entering Review or Impact chooses the focused item's row, else the first row, focusing
   its item (`row_for`); the Log chooses its first row (the uncommitted changes, else the
-  last commit). A row chosen replaces the browser's history entry; a chip clicked adds
-  one. Chips and references carry the address they go to, for hovering and a new tab.
+  last commit). A row is chosen once the project's items are read: an address naming the
+  item by key waits for them (Impact's diff says "Comparing…"), and the first row is
+  chosen only when the address names no item, or one the list does not hold, or the
+  items could not be read (`row_for`, `Focus::Pending`). A row chosen replaces the
+  browser's history entry; a chip clicked adds one. Chips and references carry the
+  address they go to, for hovering and a new tab.
 - **One line stays one line.** Rows meant as one line (tree, links, queues, activity, the
   path in the document bar, the outline) never wrap: long text ends in an ellipsis and the
   whole text is in its tooltip. A path is cut at its start, so the file name stays.

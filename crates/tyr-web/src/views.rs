@@ -12,7 +12,7 @@ use crate::api;
 use crate::icons::{Icon, icon};
 use crate::panes::{Pane, Splitter};
 use crate::shell::{empty_state, follow_refs, item_chip, markdown, marks, selecting};
-use crate::state::{Persp, Pick, Row, store};
+use crate::state::{Index, Persp, Pick, Row, Wait, store};
 
 thread_local! {
     /// The items in the navigator's order, for ↑ ↓.
@@ -1334,13 +1334,15 @@ pub fn no_change(d: &Value) -> bool {
 
 /// A diff loaded on demand: `args` for the `diff` operation, `None` shows nothing.
 fn diff_panel(args: Signal<Option<Value>>) -> AnyView {
-    diff_panel_with(args, |_, _| None)
+    diff_panel_with(args, Signal::stored(false), |_, _| None)
 }
 
 /// A diff, with what `extra` adds for the arguments it was read with and its answer: in
-/// place of the diff when that has no change, after it otherwise.
+/// place of the diff when that has no change, after it otherwise. While nothing is chosen
+/// and the choice `waiting` (for the project's items), it says it compares.
 fn diff_panel_with(
     args: Signal<Option<Value>>,
+    waiting: Signal<bool>,
     extra: impl Fn(&Value, &Value) -> Option<AnyView> + Copy + Send + Sync + 'static,
 ) -> AnyView {
     let s = store();
@@ -1401,6 +1403,7 @@ fn diff_panel_with(
                     }
                 }
                 Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                Some(None) if waiting.get() => crate::shell::loading_block("Comparing…"),
                 Some(None) => empty_state(Icon::Review, "No change chosen", "Choose one in the list to see what changed, word by word.").into_any(),
                 None => crate::shell::loading_block("Comparing…"),
             }}
@@ -1430,39 +1433,75 @@ pub fn impact_groups(changed: &[Value]) -> Vec<(String, Vec<Value>)> {
     .collect()
 }
 
+/// The focused item, as a list perspective matches it to its rows (by id).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Focus {
+    /// The address names no item.
+    None,
+    /// The item's id; a name the project's items do not hold, as it is.
+    Id(String),
+    /// The address's name (a key, an id or a prefix) while the project's items are not
+    /// read: only a full id can be matched yet.
+    Pending(String),
+}
+
+/// The focus the address's `name` gives against `index`, once it holds the project shown
+/// (`here`). Before, only a full id can be matched; after the items' read `failed`, the
+/// name is taken as it is (no endless wait: the first row is chosen, as for an unknown name).
+pub fn focus_of(name: Option<&str>, index: &Index, here: bool, failed: bool) -> Focus {
+    let Some(n) = name else {
+        return Focus::None;
+    };
+    match (here, failed) {
+        (true, _) => Focus::Id(
+            index
+                .find(n)
+                .map_or_else(|| n.to_string(), |r| r.id.clone()),
+        ),
+        (false, true) => Focus::Id(n.to_string()),
+        (false, false) => Focus::Pending(n.to_string()),
+    }
+}
+
 /// The row a list perspective chooses, given each row's item (`ids`), the row chosen
 /// (when still listed), the focused item and the place of the row chosen last (`prev`):
 /// the chosen row while it is the focused item's or the focused item has none; else the
 /// focused item's first row; else the row now at `prev` (the next one, after the row
 /// chosen left the list: a link marked reviewed), or the last; else the first row; the
-/// last two then take the focus (`true`). `None` for an empty list.
+/// last two then take the focus (`true`). A focus still pending gets the row of the item
+/// it names by id, else keeps the row chosen, else waits: `None`, as for an empty list.
 pub fn row_for(
     ids: &[&str],
     chosen: Option<usize>,
-    focus: Option<&str>,
+    focus: &Focus,
     prev: Option<usize>,
 ) -> Option<(usize, bool)> {
     if ids.is_empty() {
         return None;
     }
     let chosen = chosen.filter(|&c| c < ids.len());
+    let (focus, pending) = match focus {
+        Focus::None => (None, false),
+        Focus::Id(f) => (Some(f.as_str()), false),
+        Focus::Pending(n) => (Some(n.as_str()), true),
+    };
     let here = focus.and_then(|f| ids.iter().position(|i| *i == f));
     Some(match (chosen, here) {
         (Some(c), Some(_)) if Some(ids[c]) == focus => (c, false),
         (_, Some(k)) => (k, false),
         (Some(c), None) => (c, false),
+        (None, None) if pending => return None,
         (None, None) => (prev.map_or(0, |p| p.min(ids.len() - 1)), true),
     })
 }
 
-/// The focused item's id (the route names it by key, id or prefix).
-fn focused_id() -> Option<String> {
+/// The focused item (the route names it by key, id or prefix): `focus_of`.
+fn focus() -> Focus {
     let s = store();
-    let item = s.route.with(|r| r.item.clone())?;
-    Some(
-        s.index
-            .with(|i| i.find(&item).map_or(item.clone(), |r| r.id.clone())),
-    )
+    let name = s.route.with(|r| r.item.clone());
+    let failed = s.reading.with(|w| matches!(w, Wait::Failed(_)));
+    s.index
+        .with(|i| focus_of(name.as_deref(), i, s.index_here(), failed))
 }
 
 fn review() -> AnyView {
@@ -1513,10 +1552,16 @@ fn review() -> AnyView {
         }
     });
     // The row of the focused item, else the one that took the place of the row chosen
-    // last (marked reviewed), else the first, chosen (`row_for`).
+    // last (marked reviewed), else the first, chosen (`row_for`). The list is read after
+    // the project's items: while they are another project's, so may the list be (Back
+    // into another project).
     let last = StoredValue::new(None::<usize>);
     Effect::new(move |_| {
         let Some(Ok(v)) = list.get() else { return };
+        let focus = focus();
+        if !s.index_here() {
+            return;
+        }
         let links = v["links"].as_array().cloned().unwrap_or_default();
         let ids: Vec<&str> = links
             .iter()
@@ -1524,8 +1569,7 @@ fn review() -> AnyView {
             .collect();
         let at =
             chosen.with_untracked(|c| c.as_ref().and_then(|c| links.iter().position(|l| l == c)));
-        let focus = focused_id();
-        if let Some((k, take)) = row_for(&ids, at, focus.as_deref(), last.get_value()) {
+        if let Some((k, take)) = row_for(&ids, at, &focus, last.get_value()) {
             last.set_value(Some(k));
             if at != Some(k) {
                 chosen.set(Some(links[k].clone()));
@@ -1659,7 +1703,7 @@ fn review() -> AnyView {
                             </div>
                         }
                     })}
-                    <div class="rcard-body">{diff_panel_with(args, target_shown)}</div>
+                    <div class="rcard-body">{diff_panel_with(args, Signal::stored(false), target_shown)}</div>
                 </section>
             </div>
         </div>
@@ -1694,9 +1738,18 @@ fn impact() -> AnyView {
             } else {
                 json!({"base": b})
             };
-            api::read(&p, "impact", args).await
+            // With its project: the answer kept while another is read may be another's.
+            let r = api::read(&p, "impact", args).await;
+            (p, r)
         }
     });
+    // The answer for the project shown.
+    let shown = Memo::new(move |_| s.route.with(|r| r.project.clone()));
+    let here = move || {
+        (res.get())
+            .filter(|(p, _)| shown.with(|s| s == p))
+            .map(|(_, r)| r)
+    };
     let chosen = RwSignal::new(None::<String>);
     // An item's changes an agent pointed at: that item, since that base.
     Effect::new(move |_| {
@@ -1715,7 +1768,7 @@ fn impact() -> AnyView {
     });
     // The changed item focused, else the first, chosen (`row_for`).
     Effect::new(move |_| {
-        let Some(Ok(v)) = res.get() else { return };
+        let Some(Ok(v)) = here() else { return };
         let changed = v["changed"].as_array().cloned().unwrap_or_default();
         let ids: Vec<String> = changed
             .iter()
@@ -1726,21 +1779,34 @@ fn impact() -> AnyView {
             })
             .collect();
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let at =
-            chosen.with_untracked(|c| c.as_deref().and_then(|c| ids.iter().position(|i| *i == c)));
-        let focus = focused_id();
+        let focus = focus();
+        // The row chosen, by id: an agent may have pointed at an item by its name before
+        // the project's items were read.
+        let pointed = chosen.with_untracked(|c| {
+            c.as_ref().map(|c| {
+                (s.index).with_untracked(|i| i.find(c).map_or_else(|| c.clone(), |r| r.id.clone()))
+            })
+        });
+        let at = (pointed.as_deref()).and_then(|c| ids.iter().position(|i| *i == c));
         // An item an agent pointed at, focused, waits for its list (another base) to load.
-        if at.is_none() && focus.is_some() && chosen.with_untracked(|c| *c == focus) {
+        if at.is_none()
+            && let Focus::Id(f) | Focus::Pending(f) = &focus
+            && pointed.as_ref() == Some(f)
+        {
             return;
         }
-        if let Some((k, take)) = row_for(&ids, at, focus.as_deref(), None) {
-            if at != Some(k) {
+        if let Some((k, take)) = row_for(&ids, at, &focus, None) {
+            if chosen.with_untracked(|c| c.as_deref() != Some(ids[k])) {
                 chosen.set(Some(ids[k].to_string()));
             }
             if take {
                 s.follow_row(ids[k]);
             }
         }
+    });
+    // No row chosen yet as the address's item waits for the project's items.
+    let waiting = Signal::derive(move || {
+        chosen.with(Option::is_none) && matches!(focus(), Focus::Pending(_))
     });
     let args = Signal::derive(move || {
         chosen.get().map(|id| {
@@ -1759,7 +1825,7 @@ fn impact() -> AnyView {
                     <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
                     <button type="submit" class="sm">"Compare"</button>
                 </form>
-                {move || match res.get() {
+                {move || match here() {
                     None => crate::shell::loading_block("Loading…"),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
                     Some(Ok(v)) => {
@@ -1795,7 +1861,7 @@ fn impact() -> AnyView {
                     }
                 }}
             </div>
-            <div class="pad diff-pane">{diff_panel(args)}</div>
+            <div class="pad diff-pane">{diff_panel_with(args, waiting, |_, _| None)}</div>
         </div>
     }
     .into_any()
@@ -2396,13 +2462,13 @@ mod tests {
     fn the_next_row_after_one_leaves() {
         // "b" was row 1 and is gone; the item it was about is still focused.
         let ids = ["a", "c", "d"];
-        assert_eq!(row_for(&ids, None, Some("b"), Some(1)), Some((1, true)));
+        assert_eq!(row_for(&ids, None, &id("b"), Some(1)), Some((1, true)));
         // The last row went: the new last one.
-        assert_eq!(row_for(&ids, None, Some("e"), Some(3)), Some((2, true)));
+        assert_eq!(row_for(&ids, None, &id("e"), Some(3)), Some((2, true)));
         // The focused item has another row: that one.
-        assert_eq!(row_for(&ids, None, Some("d"), Some(1)), Some((2, false)));
+        assert_eq!(row_for(&ids, None, &id("d"), Some(1)), Some((2, false)));
         // Nothing chosen before: the first.
-        assert_eq!(row_for(&ids, None, Some("b"), None), Some((0, true)));
+        assert_eq!(row_for(&ids, None, &id("b"), None), Some((0, true)));
     }
 
     /// <tyr-item id="0f31dc04-1c8b-448f-b05f-5c3bfe0971b3" type="unittest">
@@ -2448,18 +2514,189 @@ mod tests {
     #[test]
     fn rows_follow_the_focus() {
         let ids = ["a", "b", "b", "c"];
-        assert_eq!(row_for(&[], None, Some("a"), None), None);
+        assert_eq!(row_for(&[], None, &id("a"), None), None);
         // Entering: the focused item's row, else the first row, which takes the focus.
-        assert_eq!(row_for(&ids, None, Some("b"), None), Some((1, false)));
-        assert_eq!(row_for(&ids, None, Some("x"), None), Some((0, true)));
-        assert_eq!(row_for(&ids, None, None, None), Some((0, true)));
+        assert_eq!(row_for(&ids, None, &id("b"), None), Some((1, false)));
+        assert_eq!(row_for(&ids, None, &id("x"), None), Some((0, true)));
+        assert_eq!(row_for(&ids, None, &Focus::None, None), Some((0, true)));
         // A row chosen of the focused item stays (an item may have several rows).
-        assert_eq!(row_for(&ids, Some(2), Some("b"), None), Some((2, false)));
+        assert_eq!(row_for(&ids, Some(2), &id("b"), None), Some((2, false)));
         // The focus moved to an item with a row: that row; to one without: the row stays.
-        assert_eq!(row_for(&ids, Some(0), Some("c"), None), Some((3, false)));
-        assert_eq!(row_for(&ids, Some(3), Some("x"), None), Some((3, false)));
+        assert_eq!(row_for(&ids, Some(0), &id("c"), None), Some((3, false)));
+        assert_eq!(row_for(&ids, Some(3), &id("x"), None), Some((3, false)));
         // A row no longer listed is not kept.
-        assert_eq!(row_for(&ids, Some(9), Some("x"), None), Some((0, true)));
+        assert_eq!(row_for(&ids, Some(9), &id("x"), None), Some((0, true)));
+    }
+
+    const ID1: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    const ID3: &str = "cccccccc-0000-4000-8000-000000000003";
+
+    /// SW-1..SW-3, the project's items.
+    fn three() -> Index {
+        let rows = [
+            (ID1, "SW-1"),
+            ("bbbbbbbb-0000-4000-8000-000000000002", "SW-2"),
+            (ID3, "SW-3"),
+        ];
+        let rows = (rows.iter().enumerate())
+            .map(|(n, (i, k))| Row::test(i, k, "sw.md", n + 1, &[]))
+            .collect();
+        Index::new(rows, Default::default(), 1)
+    }
+
+    /// <tyr-item id="25d7c35f-2c6e-4f47-a2fa-b623b531d2ac" type="unittest">
+    /// Before the project's items are read, a list perspective chooses the row of an item
+    /// the address names by full id, else keeps its row, else waits instead of choosing the
+    /// first row; once they are read, or their read failed, it chooses as before.
+    /// <tyr-link type="verifies" target="b92279e5-0e7c-40f3-87e4-993234475a0e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn rows_wait_for_the_named_item() {
+        let idx = three();
+        let ids = [ID1, ID3];
+        let pending = |n: &str| Focus::Pending(n.into());
+        // No name; the items read: the name resolved, or as it is; not read: pending.
+        assert_eq!(focus_of(None, &idx, false, false), Focus::None);
+        assert_eq!(focus_of(Some("SW-3"), &idx, true, false), id(ID3));
+        assert_eq!(focus_of(Some("cccccccc"), &idx, true, false), id(ID3));
+        assert_eq!(focus_of(Some("SW-9"), &idx, true, false), id("SW-9"));
+        assert_eq!(focus_of(Some("SW-3"), &idx, false, false), pending("SW-3"));
+        // Their read failed: the name as it is, so the first row is chosen (no endless wait).
+        assert_eq!(focus_of(Some("SW-3"), &idx, false, true), id("SW-3"));
+        assert_eq!(row_for(&ids, None, &id("SW-3"), None), Some((0, true)));
+        // A key or prefix waits; a full id listed is chosen; a row chosen is kept.
+        assert_eq!(row_for(&ids, None, &pending("SW-3"), None), None);
+        assert_eq!(row_for(&ids, None, &pending("cccccccc"), None), None);
+        assert_eq!(row_for(&ids, None, &pending(ID3), None), Some((1, false)));
+        assert_eq!(
+            row_for(&ids, Some(0), &pending("SW-3"), None),
+            Some((0, false))
+        );
+        assert_eq!(row_for(&[], None, &pending(ID3), None), None);
+    }
+
+    /// What Impact does with the address, the project's items and its list as each comes.
+    #[derive(Default)]
+    struct Shown {
+        address: Option<String>,
+        index: Option<Index>,
+        failed: bool,
+        /// The list's project (the one shown: "here") and its rows' items.
+        list: Option<(&'static str, Vec<String>)>,
+        /// The row chosen, by its item.
+        chosen: Option<String>,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Event {
+        /// The project's items read (again after a rescan): an id in the address becomes
+        /// the key (`read_all`).
+        Items,
+        ItemsFailed,
+        /// Impact's list (again after a rescan).
+        List,
+        /// The list of the project shown before (a `LocalResource` keeps it while reading).
+        OldList,
+    }
+
+    impl Shown {
+        fn on(&mut self, e: Event) {
+            match e {
+                Event::Items => {
+                    let idx = three();
+                    if let Some(a) = &self.address
+                        && let Some(&i) = idx.by_id.get(a)
+                    {
+                        self.address = idx.rows[i].key.clone();
+                    }
+                    self.index = Some(idx);
+                }
+                Event::ItemsFailed => self.failed = true,
+                Event::List => {
+                    self.list = Some(("here", three().rows.into_iter().map(|r| r.id).collect()));
+                }
+                Event::OldList => {
+                    let old = ["dddddddd-0000-4000-8000-000000000004"];
+                    self.list = Some(("old", old.map(str::to_string).to_vec()));
+                }
+            }
+            // Only the list of the project shown is matched (`here` in `impact`).
+            let Some(("here", list)) = &self.list else {
+                return;
+            };
+            let ids: Vec<&str> = list.iter().map(String::as_str).collect();
+            let at = (self.chosen.as_deref()).and_then(|c| ids.iter().position(|i| *i == c));
+            let none = Index::default();
+            let idx = self.index.as_ref().unwrap_or(&none);
+            let here = self.index.is_some();
+            let focus = focus_of(self.address.as_deref(), idx, here, self.failed);
+            if let Some((k, take)) = row_for(&ids, at, &focus, None) {
+                self.chosen = Some(ids[k].to_string());
+                if take {
+                    // As `focus_route` writes it: by key where the items are read.
+                    let key = idx.find(ids[k]).and_then(|r| r.key.clone());
+                    self.address = Some(key.unwrap_or_else(|| ids[k].to_string()));
+                }
+            }
+        }
+    }
+
+    /// <tyr-item id="8f5c8c58-1034-4047-8a66-d98299839ae7" type="unittest">
+    /// An address naming an item by key, id prefix or id chooses that item's row and keeps
+    /// naming it whichever comes first, the list or the project's items, also with each
+    /// read again (a rescan) and with the list of the project shown before still held; an
+    /// unknown name or none chooses the first row and focuses its item, as does a key once
+    /// the items' read failed.
+    /// <tyr-link type="verifies" target="b92279e5-0e7c-40f3-87e4-993234475a0e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_named_row_whichever_comes_first() {
+        use Event::*;
+        let orders: [&[Event]; 7] = [
+            &[Items, List],
+            &[List, Items],
+            &[List, List, Items],
+            &[Items, List, Items],
+            &[List, Items, List],
+            &[OldList, Items, List],
+            &[OldList, List, Items],
+        ];
+        let names = [
+            (Some("SW-3"), ID3, "SW-3"),
+            (Some("cccccccc"), ID3, "cccccccc"),
+            (Some(ID3), ID3, "SW-3"),
+            (Some("SW-9"), ID1, "SW-1"),
+            (None, ID1, "SW-1"),
+        ];
+        for (name, row, address) in names {
+            for order in orders {
+                let mut v = Shown {
+                    address: name.map(str::to_string),
+                    ..Default::default()
+                };
+                for e in order {
+                    v.on(*e);
+                }
+                let what = format!("{name:?} after {order:?}");
+                assert_eq!(v.chosen.as_deref(), Some(row), "{what}");
+                assert_eq!(v.address.as_deref(), Some(address), "{what}");
+            }
+        }
+        // The items' read failed: a key chooses the first row, a full id its own.
+        for (name, row) in [("SW-3", ID1), (ID3, ID3)] {
+            let mut v = Shown {
+                address: Some(name.to_string()),
+                ..Default::default()
+            };
+            v.on(List);
+            v.on(ItemsFailed);
+            assert_eq!(v.chosen.as_deref(), Some(row), "{name}");
+        }
+    }
+
+    /// The focus on item `f`, the project's items read.
+    fn id(f: &str) -> Focus {
+        Focus::Id(f.into())
     }
 
     fn page(ids: &[&str], next: Option<&str>, read_to: &str) -> Value {

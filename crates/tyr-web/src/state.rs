@@ -1102,6 +1102,11 @@ impl Store {
         self.route.with_untracked(|r| r.project.clone())
     }
 
+    /// Whether the index holds the project shown (not yet, after a switch).
+    pub fn index_here(&self) -> bool {
+        self.index_of.with_value(|p| *p == self.project())
+    }
+
     /// How far the check of the project shown has come (tracked: wrap it in a `Memo`,
     /// it reads the route).
     pub fn check_wait(&self) -> Wait {
@@ -1453,6 +1458,10 @@ impl Store {
     async fn read_all(&self, project: &str) {
         let s = *self;
         let t0 = api::perf::now();
+        // Another project's links to review are not to be matched with this one's address.
+        if s.index_of.get_value() != project && s.review.with_untracked(Option::is_some) {
+            s.review.set(None);
+        }
         let down = s.model_for(project).await;
         let select = s.model.with_untracked(index_select);
         let (list, docs) = api::join(
@@ -1507,8 +1516,10 @@ impl Store {
                 });
             }
         }
-        s.index.set(idx);
+        // Whose it is, then the index: an effect it wakes finds both in place, whenever
+        // it runs.
         s.index_of.set_value(project.to_string());
+        s.index.set(idx);
         // An item named by id before the index was in (a row chosen on entering a list):
         // by key, as people read addresses.
         let named = s.route.with_untracked(|r| r.item.clone());
