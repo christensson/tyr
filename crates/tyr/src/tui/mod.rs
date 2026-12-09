@@ -6966,7 +6966,7 @@ mod tests {
             ]
         );
         assert_eq!(app.activity.feed.rows[1].actor, "the agent (MCP)");
-        assert_eq!(app.activity.feed.new_count(""), 2);
+        assert_eq!(app.activity.new_count(), 2);
         // Told after a reconnection: on disk.
         edit_later(
             &d,
@@ -6980,5 +6980,102 @@ mod tests {
             app.status
                 .starts_with("A change on disk: changed SYS-BRK-2")
         );
+    }
+
+    /// <tyr-item id="1728dc34-660b-4071-b78e-035e14b50f38" type="unittest">
+    /// `A` lists the changes newest first from every perspective, titled with how many are
+    /// new, a new one bold with ●, its age and who; the footer offers `A` while one is new;
+    /// a change coming while the list is open is listed at once; Enter opens a change,
+    /// focusing its first item, and it is no longer new; `s` marks all seen; Delete empties
+    /// the list and says how many items stay marked; Esc closes. At 70 columns the keys
+    /// stay whole and a long summary ends in `…`.
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn activity_lists_the_changes_under_a() {
+        use super::app::Perspective as P;
+        let (d, mut app) = example();
+        app.handle_key(key(KeyCode::Char('A')));
+        assert!(matches!(app.mode, Mode::Activity(_)));
+        let s = screen(&app, 160, 40);
+        assert!(s.contains(" Activity "), "{s}");
+        assert!(s.contains("Nothing yet"), "{s}");
+        assert!(s.contains("tyr tui --mcp"), "{s}");
+        app.handle_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert!(!footer(&app, 160, 40).contains("activity"));
+
+        write_later(&d.path().join("notes/extra.md"), &sys_90());
+        assert!(app.files_changed());
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake on pedal press",
+            "### Brake when the pedal is pressed",
+        );
+        app.status.clear();
+        assert!(footer(&app, 160, 40).contains("A activity"));
+        for p in [P::Browse, P::Document, P::Check, P::Review] {
+            app.set_perspective(p);
+            app.handle_key(key(KeyCode::Char('A')));
+            assert!(matches!(app.mode, Mode::Activity(_)), "{p:?}");
+            app.handle_key(key(KeyCode::Char('A')));
+            assert!(matches!(app.mode, Mode::Browse), "{p:?}");
+        }
+        app.set_perspective(P::Browse);
+        app.handle_key(key(KeyCode::Char('A')));
+        // A change while the list is open: listed at once.
+        assert!(app.files_changed());
+        assert!(matches!(app.mode, Mode::Activity(_)));
+        let s = screen(&app, 160, 40);
+        assert!(s.contains(" Activity · 2 new "), "{s}");
+        let rows: Vec<&str> = s.lines().filter(|l| l.contains(" disk ")).collect();
+        assert_eq!(rows.len(), 2, "{s}");
+        assert!(
+            rows[0].contains("● ") && rows[0].contains("changed SYS-BRK-1"),
+            "{s}"
+        );
+        assert!(rows[1].contains("added SYS-BRK-90"), "{s}");
+        assert!(rows[0].contains("now"), "{s}");
+        assert!(
+            s.contains("the last 100 changes since tyr tui started"),
+            "{s}"
+        );
+        // 70 columns: the keys whole, the summary cut.
+        app.activity.feed.rows[0].changed = (1..30).map(|n| format!("SW-BRK-{n}")).collect();
+        let s = screen(&app, 70, 30);
+        assert!(s.contains("enter open · s seen · del clear · esc"), "{s}");
+        assert!(
+            s.lines()
+                .any(|l| l.contains("changed SW-BRK-1,") && l.contains('…')),
+            "{s}"
+        );
+        // The second row opened: its item focused, and no longer new.
+        app.handle_key(key(KeyCode::Char('j')));
+        app.handle_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(focused_key(&app), "SYS-BRK-90");
+        assert_eq!(app.activity.new_count(), 1);
+        assert!(!app.activity.is_fresh(SYS_90));
+        app.handle_key(key(KeyCode::Char('A')));
+        assert!(screen(&app, 160, 40).contains(" Activity · 1 new "));
+        app.handle_key(key(KeyCode::Char('s')));
+        assert_eq!(app.activity.new_count(), 0);
+        assert_eq!(app.activity.marked(), 0);
+        assert!(screen(&app, 160, 40).contains(" Activity ─"));
+        // Delete: empty, the marks kept.
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "### Brake light",
+            "### Brake lamp",
+        );
+        assert!(app.files_changed());
+        app.handle_key(key(KeyCode::Delete));
+        assert_eq!(app.status, "Cleared. 1 item is still marked ●");
+        assert!(app.activity.feed.rows.is_empty() && app.activity.is_fresh(SYS_2));
+        assert!(screen(&app, 160, 40).contains("New changes show here."));
+        app.handle_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Browse));
     }
 }

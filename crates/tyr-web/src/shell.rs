@@ -437,7 +437,8 @@ fn keys() {
                 s.reload();
                 s.toast("Read the project again", false);
             }
-            "a" => s.feed.update(|f| *f = !*f),
+            // `A` as in the terminal UI, where `a` adds a link.
+            "a" | "A" => s.feed.update(|f| *f = !*f),
             // As the TUI's diffs: inline or side by side, where a diff is shown.
             "s" if s.route.with_untracked(|r| {
                 matches!(r.persp, Persp::Log | Persp::Impact | Persp::Review)
@@ -631,9 +632,9 @@ fn TopBar() -> impl IntoView {
             <button class="chip-btn feed-btn" class:offline=move || !s.live.get() on:click=move |_| s.feed.update(|f| *f = !*f)
                 aria-label=move || if s.live.get() { "Live. Activity" } else { "Offline. Activity" }
                 title=move || if s.live.get() {
-                    "Live: changes by agents, on disk and here show at once. Activity (a)"
+                    "Live: changes by agents, on disk and here show at once. Activity (A)"
                 } else {
-                    "Offline: trying to reconnect. Activity (a)"
+                    "Offline: trying to reconnect. Activity (A)"
                 }>
                 {move || if s.live.get() { icon(Icon::Live).into_any() } else { icon(Icon::Offline).into_any() }}
                 <span class="chip-label">{move || if s.live.get() { "Live" } else { "Offline" }}</span>
@@ -1450,7 +1451,7 @@ fn Palette() -> impl IntoView {
         ("fold", "Fold the tree around the focused item"),
         (
             "activity",
-            "Activity: changes by you, agents and on disk (a)",
+            "Activity: changes by you, agents and on disk (A)",
         ),
         ("find", "Find in this item or document (Ctrl+F)"),
         ("tree", "Open or close the tree (t)"),
@@ -1596,8 +1597,8 @@ pub const KEYS: &[(&str, &str)] = &[
     ),
     ("y, Y", "copy the item's key, its id"),
     (
-        "a",
-        "activity: the last 100 changes by you, agents and on disk since the page opened; those by an agent or on disk in bold until opened or marked seen; Clear empties it",
+        "A, a",
+        "activity: the last 100 changes by you, agents and on disk since the page opened, with how long ago (as in the terminal UI); those by an agent or on disk in bold until opened or marked seen; Clear empties it",
     ),
     (
         "e",

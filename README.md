@@ -1025,6 +1025,15 @@ file a scan would read, new or changed, with items or not yet, in this project a
 external projects it links into. With version control it notices a commit, checkout or pull
 too, and reads the Log, Impact and Review again.
 
+**Activity** (`A`) lists the last 100 changes since `tyr tui` started, newest first, as the
+web UI's activity does and by the same rules: who made each (you, an agent, or on disk), how
+long ago, and which items it added, changed or removed. A change by an agent or on disk is
+said in the status line, marks its added and changed items `●` in the tree and the link lists
+until you move to them, and is counted in the header (`● 2`); its row stays new (bold, `●`)
+until you open it (`Enter` focuses its first item), look at its items, or mark all seen
+(`s`). `Delete` empties the list and keeps the marks. Without `--mcp` the TUI cannot tell an
+agent's write from any other: everything not done in the TUI counts as on disk.
+
 **`space`** opens the actions for the focused item: set a field (from its allowed values,
 ticked in a checklist for a multiple field; a field of [several lines](#the-model-tyr-modelyaml)
 in your editor, in a file of its own, `.md` for Markdown, which an emptied file removes; a
@@ -1108,6 +1117,7 @@ window manager takes for itself.
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns, `z a` read every chosen item |
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected / mouse on or off |
+| `A` | activity: the last 100 changes since `tyr tui` started, by you, an agent (with `--mcp`) or on disk, newest first; those by an agent or on disk new (bold, `●`) and their items marked `●` until you move to them; `Enter` opens a change (its first item), `s` marks all seen, `Delete` empties the list (the marks stay), `Esc` closes |
 | `!` | with `--mcp`: what agents point you at (the header counts them), or back to the one you are going through: its message and places; `Enter` goes to a place, `n` to the next not seen, `d` done, `l` later, `Delete` dismisses, `Esc` closes; a web UI open beside it gets them too, and an answer in either counts in both |
 
 In a list of choices (search, pickers, the base of Impact) type to filter; `↑` `↓` or
@@ -1293,8 +1303,8 @@ It listens on loopback only, unless `--host ADDR` and `--allowed-host HOST` name
 address and the name clients use. `tyr webui --mcp` serves the same endpoint beside the
 web UI, so you watch and review what the agent writes as it writes it; `--mcp-readonly`
 keeps the agent to reading while you edit, `--mcp-files` gives it file mode. `tyr tui
---mcp` does the same beside the terminal UI: what the agent writes shows at once, its
-requests to look at something wait under `!`, and `P` shows the address and the token
+--mcp` does the same beside the terminal UI: what the agent writes shows at once, named as
+the agent's in the activity (`A`), its requests to look at something wait under `!`, and `P` shows the address and the token
 (use `--port N` to keep the address the same between runs).
 
 ## Web UI
@@ -1320,7 +1330,7 @@ same project opens the running server.
 | `s` | A diff inline or side by side (Log, Impact, Review); wide panels start side by side |
 | `t`, `i`, `o` | Open or close the tree, the item pane, the outline (Document) |
 | `y`, `Y` | Copy the item's key, its id |
-| `a` | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
+| `A` (or `a`) | Activity: the last 100 changes by you, agents and on disk since the page opened, newest first, with how long ago; those by an agent or on disk in bold until opened, their items looked at, or marked seen; Clear empties it and keeps the marks |
 | `e` | Edit the item's text as written (Browse, and in place in Document); Ctrl+Enter saves |
 | `R` | Mark the link reviewed (Review) |
 | `r` | Read the project again |

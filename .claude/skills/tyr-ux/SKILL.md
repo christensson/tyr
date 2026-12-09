@@ -132,7 +132,7 @@ all of them at once, and do not count it as done until each one has it.
 TUI shows, with the same words, rows and keys where a browser allows:
 
 - **Same perspectives and keys.** 1–8 (the TUI's seven, then Model 8), `j` `k` / ↑ ↓ through the tree, `f`
-  filter, `y` `Y`, `e` edit, `R` mark reviewed, `r`, `a` activity, `?`, Ctrl+K or `/` Go to
+  filter, `y` `Y`, `e` edit, `R` mark reviewed, `r`, `A` activity (`a` too), `?`, Ctrl+K or `/` Go to
   (the palette: items, documents, commands). `t` `i` `o` open or close the tree, the
   item pane and the Document outline (`t` as in the TUI). Every key is in the help
   (`shell.rs` `KEYS`), the README's web keys table and the palette where it is a command. No AltGr
@@ -140,7 +140,9 @@ TUI shows, with the same words, rows and keys where a browser allows:
 - **A feature comes to both UIs.** Find (Ctrl+F) works the same in each: in Browse and
   Document, on what the view shows as shown, never on what it hides, "k of n", Enter /
   Shift+Enter (TUI also ↓ ↑), Esc closes. Review has the same layout in each: the list,
-  and beside it the item over the changed target's diff.
+  and beside it the item over the changed target's diff. Activity (`A`) keeps one `Feed`
+  of `tyr_core::api::activity` in each: the same rows, words (`By`, `ago`), new rows and
+  ● marks, and the same Mark all seen (`s`) and Clear (Delete).
 - **The item pane shows the focused item, the one the address names.** In a list
   perspective, choosing a row about one item focuses it (Review: the item being reviewed;
   Impact: the changed or affected item; Check: the problem's item); a row about no item (a

@@ -18,7 +18,7 @@ use super::view;
 use tyr_core::api::diff::{ItemChange, ItemDiff};
 use tyr_core::graph::{item_key, value_text};
 
-const ACCENT: Color = Color::Cyan;
+pub(super) const ACCENT: Color = Color::Cyan;
 
 pub fn draw(f: &mut Frame, app: &App) {
     let area = f.area();
@@ -108,6 +108,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Browse | Mode::Find(_) => {}
         Mode::Help => draw_help(f, app, area),
         Mode::Reader(r) => draw_reader(f, r, area),
+        Mode::Activity(v) => super::activity::draw(f, app, area, v),
         Mode::Actions(m) => draw_actions(f, area, m),
         Mode::View(m) => draw_actions(f, area, m),
         Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) | Mode::Requests(p) => {
@@ -259,7 +260,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
         ));
     }
-    // Items changed by agents or on disk since the user looked.
+    // Items changed by agents or on disk since the user looked: `A` lists the changes.
     let marked = app.activity.marked();
     if marked > 0 {
         spans.push(Span::styled(
@@ -316,7 +317,11 @@ fn chars(spans: &[Span]) -> usize {
 
 /// A row of `width` columns: `left`, cut with `…` when it is too long, and `right` at the
 /// right edge. On a row too narrow for both, `right` is left out.
-fn row(mut left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -> Line<'static> {
+pub(super) fn row(
+    mut left: Vec<Span<'static>>,
+    right: Vec<Span<'static>>,
+    width: usize,
+) -> Line<'static> {
     let r = chars(&right);
     // The left part matters more: the right one is shown only with room for both.
     let right = if r > 0 && width >= r + 16 {
@@ -2211,6 +2216,12 @@ fn draw_diff(
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let width = area.width as usize;
     let vcs = app.ws.project().model.vcs.is_some();
+    // While changes by others are new: an empty key is left out.
+    let activity = if app.activity.new_count() > 0 {
+        ("A", "activity")
+    } else {
+        ("", "")
+    };
     let line = if let Mode::Find(fd) = &app.mode {
         let (hits, _, _) = app.find_hits(&fd.query);
         let place = match (&app.doc, app.perspective) {
@@ -2445,6 +2456,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                 ("↑↓", "move"),
                 ("←→", "fold"),
                 ("space", "actions"),
+                activity,
                 ("/", "go to"),
                 ("f", "filter"),
                 ("z", "view"),
@@ -2459,7 +2471,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         if let Some(what) = u_hint(app) {
             keys.push(("u", what));
         }
-        keys.extend([("⌫", "back"), ("/", "go to"), ("4", "check")]);
+        keys.extend([("⌫", "back"), activity, ("/", "go to"), ("4", "check")]);
         if app.reviews_links() {
             keys.push(("5", "review"));
         }
@@ -2542,7 +2554,8 @@ fn key_hints(keys: &[(&str, &str)], width: usize) -> Line<'static> {
     let help = len("?", "help");
     let mut room = width.saturating_sub(1 + help);
     let mut shown: Vec<(&str, &str)> = Vec::new();
-    for &(k, d) in keys {
+    // An empty key is a hint left out here.
+    for &(k, d) in keys.iter().filter(|(k, _)| !k.is_empty()) {
         let n = len(k, d);
         if n > room {
             break;
@@ -2878,6 +2891,11 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  d             what changed: the focused item in the Log; in Impact the\n",
             "                selected item, in Review the target\n",
             "  r             rescan files\n",
+            "  A             activity: the last 100 changes since tyr tui started, by you,\n",
+            "                an agent (with --mcp) or on disk, newest first; one by an agent\n",
+            "                or on disk is new (bold, ●) and marks its items ● until you\n",
+            "                move to them; enter opens a change (its first item), s marks all\n",
+            "                seen, delete empties the list (the marks stay), esc closes\n",
             "  P             the projects in the tree, the focused item's project selected;\n",
             "                with --mcp, also the MCP address and token\n",
             "  !             what agents point you at (tyr tui --mcp), or back to the one you\n",
@@ -2941,7 +2959,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  one; else the row selected there last stays, and its item is focused.\n",
             "  ✗ marks an item with an error, ! one with a gap or warning, ~ one changed\n",
             "  since Impact's base, ● one changed by an agent or on disk since you looked\n",
-            "  at it.",
+            "  at it (A lists the changes).",
         ),
     ),
     (

@@ -349,6 +349,8 @@ pub enum Mode {
     Columns(Picker),
     /// The focused item's fields of several lines, read whole (space v).
     Reader(Reader),
+    /// The changes since the TUI started (`A`).
+    Activity(super::activity::View),
     Help,
 }
 
@@ -514,7 +516,7 @@ pub struct App {
     pub search: super::search::SearchView,
     /// Whether the tree was shown before Search hid it.
     pub tree_before_search: Option<bool>,
-    /// The changes since the TUI started, and the items marked ●.
+    /// The changes since the TUI started, and the items marked ● (`A`).
     pub activity: super::activity::Tracker,
 }
 
@@ -1072,6 +1074,7 @@ impl App {
             }
             Mode::Actions(m) => self.actions_key(m, key),
             Mode::Reader(r) => self.reader_key(r, key),
+            Mode::Activity(v) => self.activity_key(v, key),
             Mode::View(m) => self.view_key(m, key),
             Mode::Requests(mut p) => match key.code {
                 KeyCode::Esc => Action::None,
@@ -1292,6 +1295,7 @@ impl App {
             KeyCode::Char('q') => return Action::Quit,
             KeyCode::Esc => return self.back_perspective(),
             KeyCode::Char('?') => self.mode = Mode::Help,
+            KeyCode::Char('A') => self.open_activity(),
             KeyCode::Char('z') => self.open_view_menu(),
             KeyCode::Char('y') => return self.copy_focused(false),
             KeyCode::Char('Y') => return self.copy_focused(true),
@@ -2935,9 +2939,10 @@ impl App {
         true
     }
 
-    /// Whether a rescan may come now: no dialog is open.
+    /// Whether a rescan may come now: no dialog is open, or only the list of changes,
+    /// which shows them as they come.
     pub fn may_rescan(&self) -> bool {
-        matches!(self.mode, Mode::Browse)
+        matches!(self.mode, Mode::Browse | Mode::Activity(_))
     }
 
     /// After a key or a click: the item focused now, if another than `before`, was looked

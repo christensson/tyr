@@ -32,7 +32,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 ## Map
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
   otherwise: `history.rs` log and impact, `document.rs` doc and edit_doc, `reference.rs`
-  ref, `moving.rs` move; `scope.rs` paths, `delta.rs` snapshot differences),
+  ref, `moving.rs` move; `scope.rs` paths, `delta.rs` snapshot differences,
+  `activity.rs` the activity both UIs keep: `Feed`, what is new, `ago`),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `starter.rs` `init`'s model; `index`: tyr-index.yaml, ADR
   0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),
@@ -71,7 +72,7 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
   `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/`
   (`app.rs` state, keys and point requests, `ui.rs` drawing and help, `mod.rs` loop and
-  most TUI tests, `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), one file per view: tree,
+  most TUI tests, `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), `activity.rs` (`A`: changes told apart at each rescan, the list), one file per view: tree,
   document (`lay_one` draws an item, also for Search), search, check, review, impact, log,
   diff; `view.rs` plain or rendered text, `markdown.rs` Markdown in the terminal,
   `mddiff.rs` `worddiff.rs` the Log's diffs).
