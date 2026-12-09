@@ -72,6 +72,20 @@ tyr shall read the user's settings from `tyr-config.yml` (a missing file means d
 </tyr-item>
 ```
 
+```xml tyr
+<tyr-item id="5c3aadd9-aad5-4c05-aad1-af070bae8d4b" type="sw-req" status="implemented">
+```
+
+### Never hold the write lock while waiting for you
+
+A command that writes shall read standard input (`--text -`, `--from -`, `NAME=@-`) before it takes the project's write lock, and `tyr create --edit` shall release the lock before it opens the editor, so that a writer waiting for a person never holds up another. A command waiting for the lock shall say whom it waits for on standard error, and give up after 60 s.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-18</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```
+
 
 ```xml tyr
 <tyr-item id="1b9ae097-34d2-4877-a5f7-e55332b79d7d" type="sw-req" status="implemented">

@@ -33,15 +33,56 @@ use tyr_core::api::{self, Access, Workspace};
 use tyr_core::graph::ItemRef;
 use tyr_core::model::Model;
 
+/// Standard input as a command read it before taking the write lock ([`stdin_first`]),
+/// until the argument it is for takes it.
+static STDIN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Standard input, whole: as [`stdin_first`] read it, else read now.
+fn stdin_text(what: &str) -> Result<String> {
+    if let Some(t) = STDIN.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        return Ok(t);
+    }
+    let mut t = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
+        .with_context(|| format!("cannot read {what} from standard input"))?;
+    Ok(t)
+}
+
+/// Read standard input now when the command `cmd`, run in `dir`, takes an argument from it
+/// (`--text -`, `--from -`, `NAME=@-` for a long field): before it takes the write lock,
+/// which is never held while a person may still be typing, or a pipe filling.
+fn stdin_first(cmd: &Command, dir: &Path) -> Result<()> {
+    let (text, from, fields): (_, _, Vec<&String>) = match cmd {
+        Command::Create(a) => (&a.text, &a.from, a.field.iter().collect()),
+        Command::Set(a) => (&a.text, &a.from, a.fields.iter().chain(&a.field).collect()),
+        Command::Doc(d) => (&None, &d.from, Vec::new()),
+        _ => return Ok(()),
+    };
+    let dash = |v: &Option<String>| v.as_deref() == Some("-");
+    let field = || {
+        let named: Vec<&str> = fields
+            .iter()
+            .filter_map(|f| f.split_once('=').filter(|(_, v)| *v == "@-"))
+            .map(|(n, _)| n.trim())
+            .collect();
+        !named.is_empty()
+            && Model::discover(dir).is_ok_and(|m| {
+                named
+                    .iter()
+                    .any(|n| (m.items.iter()).any(|t| t.field(n).is_some_and(|f| f.kind.is_long())))
+            })
+    };
+    if dash(text) || dash(from) || field() {
+        let t = stdin_text("the input")?;
+        *STDIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(t);
+    }
+    Ok(())
+}
+
 /// A text argument as given, or read from standard input when it is `-`.
 fn text_or_stdin(text: Option<String>, what: &str) -> Result<Option<String>> {
     match text.as_deref() {
-        Some("-") => {
-            let mut t = String::new();
-            std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
-                .with_context(|| format!("cannot read {what} from standard input"))?;
-            Ok(Some(t))
-        }
+        Some("-") => Ok(Some(stdin_text(what)?)),
         _ => Ok(text),
     }
 }
@@ -72,10 +113,7 @@ fn long_values(ws: &Workspace, fields: Vec<String>) -> Result<Vec<String>> {
                     bail!("only one field can read standard input (`{name}=@-`)");
                 }
                 stdin_used = true;
-                let mut t = String::new();
-                std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
-                    .with_context(|| format!("cannot read field '{name}' from standard input"))?;
-                t
+                stdin_text(&format!("field '{name}'"))?
             } else {
                 std::fs::read_to_string(src)
                     .with_context(|| format!("cannot read {src} for field '{name}'"))?
@@ -88,10 +126,7 @@ fn long_values(ws: &Workspace, fields: Vec<String>) -> Result<Vec<String>> {
 /// A batch for `--from`: a JSON list, from a file or `-` for standard input.
 fn read_json_list<T: serde::de::DeserializeOwned>(from: &str) -> Result<Vec<T>> {
     let json = if from == "-" {
-        let mut t = String::new();
-        std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)
-            .context("cannot read the list from standard input")?;
-        t
+        stdin_text("the list")?
     } else {
         std::fs::read_to_string(from).with_context(|| format!("cannot read {from}"))?
     };
@@ -674,7 +709,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             expected,
             ..
         }) if replace.is_some() || content.is_some() || from.is_some() || check => {
+            // Standard input is read before the write lock is taken.
             let content = text_or_stdin(content, "the model")?;
+            let edits = match from.as_deref() {
+                None => Vec::new(),
+                Some(from) => read_json_list(from)?,
+            };
             let _lock = match Model::find_plain(&dir) {
                 Ok(m) if !check => Some(tyr_core::lock::WriteLock::acquire(
                     m.parent().unwrap_or(&dir),
@@ -688,10 +728,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     replace,
                     with,
                     content,
-                    edits: match from.as_deref() {
-                        None => Vec::new(),
-                        Some(from) => read_json_list(from)?,
-                    },
+                    edits,
                     check,
                     expected,
                 },
@@ -723,16 +760,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         cmd => {
             // A command that writes holds the project's write lock from before it reads the
-            // project until it exits (ADR 0022), so no other writer comes in between.
-            let _lock = if writes(&cmd) {
+            // project until it is done writing (ADR 0022), so no other writer comes in
+            // between; what it reads from standard input is read before.
+            let mut lock = if writes(&cmd) {
+                stdin_first(&cmd, &dir)?;
                 let root = Model::find(&dir)?;
-                let root = root.parent().unwrap_or(&dir);
-                Some(tyr_core::lock::WriteLock::acquire(root)?)
+                Some(tyr_core::lock::WriteLock::acquire(
+                    root.parent().unwrap_or(&dir),
+                )?)
             } else {
                 None
             };
             let mut ws = open(Access::ReadWrite)?;
-            run_project(&mut ws, cmd, f)
+            run_project(&mut ws, cmd, f, &mut lock)
         }
     }
 }
@@ -1243,7 +1283,14 @@ fn start_tui_linked(
     Ok(ExitCode::SUCCESS)
 }
 
-fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> {
+/// Run `cmd` in `ws`; `lock` is the write lock it holds, when it writes, which a command
+/// that goes on to wait for the user (`create --edit`) releases first.
+fn run_project(
+    ws: &mut Workspace,
+    cmd: Command,
+    f: Format,
+    lock: &mut Option<tyr_core::lock::WriteLock>,
+) -> Result<ExitCode> {
     use api::*;
     match cmd {
         Command::Check(CheckCli {
@@ -1851,6 +1898,9 @@ fn run_project(ws: &mut Workspace, cmd: Command, f: Format) -> Result<ExitCode> 
             if a.edit {
                 match (&r.file, r.line) {
                     (Some(file), Some(line)) => {
+                        // Written: other writers may go on while you edit. Nothing is
+                        // written after the editor closes.
+                        *lock = None;
                         let root = &ws.project().model.root;
                         editor::open(&root.join(file), line, 1)?;
                     }

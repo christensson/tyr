@@ -12135,3 +12135,108 @@ fn impact_base_with_an_external_in_another_repository() {
     assert!(changed_keys(&j).contains(&"CUS-BRK-2".to_string()), "{j}");
     assert_eq!(j["notes"].as_array().map_or(0, Vec::len), 0, "{j}");
 }
+
+/// Run `tyr create note notes.md --title TITLE` in `dir` and say whether it succeeded within
+/// 10 s; one still running then (waiting for the write lock) is stopped.
+#[cfg(unix)]
+fn creates_soon(dir: &std::path::Path, title: &str) -> bool {
+    let mut c = std::process::Command::new(EXE)
+        .args(["create", "note", "notes.md", "--title", title])
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("TYR_CONFIG", dir.join(".no-user-config/tyr-config.yml"))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if let Some(status) = c.try_wait().unwrap() {
+            return status.success();
+        }
+        if std::time::Instant::now() > until {
+            let _ = c.kill();
+            let _ = c.wait();
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// <tyr-item id="e779507a-0c90-4cca-b32a-8f82fe13b614" type="integrationtest">
+/// A command waiting for its standard input (`--text -`) or for the editor
+/// (`create --edit`) does not hold the project's write lock: another writer goes on
+/// meanwhile, and the first then writes what it was given.
+/// <tyr-link type="verifies" target="5c3aadd9-aad5-4c05-aad1-af070bae8d4b"></tyr-link>
+/// </tyr-item>
+#[cfg(unix)]
+#[test]
+fn waiting_for_the_user_holds_no_lock() {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let d = example();
+    let p = d.path();
+    // Standard input stays open until the second writer is done.
+    let mut first = std::process::Command::new(EXE)
+        .args([
+            "create", "note", "notes.md", "--title", "Typed", "--text", "-",
+        ])
+        .current_dir(p)
+        .env("NO_COLOR", "1")
+        .env("TYR_CONFIG", p.join(".no-user-config/tyr-config.yml"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(
+        creates_soon(p, "While typing"),
+        "a writer waiting for its standard input holds the lock"
+    );
+    let mut stdin = first.stdin.take().unwrap();
+    stdin.write_all(b"From standard input.\n").unwrap();
+    drop(stdin);
+    let out = first.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let t = read(p, "notes.md");
+    assert!(t.contains("### While typing"), "{t}");
+    assert!(t.contains("### Typed\n\nFrom standard input.\n"), "{t}");
+
+    // An editor that stays open until told to close.
+    let tmp = tempfile::tempdir().unwrap();
+    let close = tmp.path().join("close");
+    let script = tmp.path().join("editor");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nwhile [ ! -e '{}' ]; do sleep 0.05; done\n",
+            close.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cfg = tmp.path().join("tyr-config.yml");
+    let command = format!("editor:\n  command: ['{}', '{{file}}']\n", script.display());
+    std::fs::write(&cfg, command).unwrap();
+    let mut first = std::process::Command::new(EXE)
+        .args(["create", "note", "notes.md", "--title", "Edited", "--edit"])
+        .current_dir(p)
+        .env("NO_COLOR", "1")
+        .env("TYR_CONFIG", &cfg)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // Written before the editor opens.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !read(p, "notes.md").contains("### Edited") {
+        assert!(std::time::Instant::now() < until, "not written");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let meanwhile = creates_soon(p, "While editing");
+    std::fs::write(&close, "").unwrap();
+    assert!(first.wait().unwrap().success());
+    assert!(meanwhile, "a writer waiting for the editor holds the lock");
+    assert!(read(p, "notes.md").contains("### While editing"));
+}
