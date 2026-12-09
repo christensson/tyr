@@ -7571,6 +7571,131 @@ mod tests {
         assert_eq!(app.activity.feed.rows[0].by, By::Disk);
     }
 
+    /// A field edit of SW-BRK-2's status, made as the editor's would be.
+    fn status_edit(app: &App) -> app::FieldEdit {
+        let i = app.ws.resolve("SW-BRK-2").unwrap();
+        app::FieldEdit {
+            item: "SW-BRK-2".into(),
+            name: "SW-BRK-2".into(),
+            hash: app.ws.item(i).hash(),
+            field: "status".into(),
+            markdown: false,
+            value: String::new(),
+        }
+    }
+
+    /// Run `write` while another writer waits for the write lock to change `from` to `to`
+    /// in `file`: it asks for the lock as the write reads back what it wrote, and changes
+    /// the file as soon as it has the lock. Who its change is then said to be by.
+    fn other_writer(
+        d: &Example,
+        app: &mut App,
+        file: &str,
+        (from, to): (&str, &str),
+        write: impl FnOnce(&mut App),
+    ) -> tyr_core::api::activity::By {
+        let root = d.path().to_path_buf();
+        let path = root.join(file);
+        let change = {
+            let (path, from, to) = (path.clone(), from.to_string(), to.to_string());
+            move || {
+                let text = std::fs::read_to_string(&path).unwrap();
+                assert!(text.contains(&from), "{from}");
+                write_later(&path, &text.replacen(&from, &to, 1));
+            }
+        };
+        let waits = std::rc::Rc::new(std::cell::Cell::new(false));
+        let (w, now) = (waits.clone(), change.clone());
+        app::BEFORE_READ_BACK.set(Some(Box::new(move || {
+            let limit = std::time::Duration::from_millis(50);
+            match tyr_core::lock::WriteLock::wait(&root, limit, &|_| {}) {
+                // The lock is free: the other writes before the write is read back.
+                Ok(_lock) => now(),
+                Err(_) => w.set(true),
+            }
+        })));
+        write(app);
+        app::BEFORE_READ_BACK.set(None);
+        assert!(
+            waits.get(),
+            "the lock was let go before the write was read back"
+        );
+        change();
+        assert!(app.files_changed(), "the other's change was read as yours");
+        app.activity.feed.rows[0].by
+    }
+
+    /// <tyr-item id="52fe2aa9-9674-45bd-a257-3cc566066820" type="unittest">
+    /// A write of the terminal UI reads back what it wrote before it lets the write lock
+    /// go: another writer gets the lock only after, and its change to the file written is
+    /// on disk, not yours, for a field edited in the editor, a link reviewed with R and an
+    /// item's links reviewed from the actions menu.
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
+    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_reads_back_before_letting_the_lock_go() {
+        use tyr_core::api::activity::By;
+        let (d, mut app) = example();
+        // SYS-BRK-1 changed: SW-BRK-1's link and the latency test's to review.
+        edit_later(
+            &d,
+            "requirements/system/brake.md",
+            "when the driver presses",
+            "once the driver presses",
+        );
+        app.reload().unwrap();
+        let sw = "requirements/software/brake-sw.md";
+        let e = status_edit(&app);
+        let by = other_writer(
+            &d,
+            &mut app,
+            sw,
+            (
+                "### Pedal to actuator latency",
+                "### Pedal to actuator delay",
+            ),
+            |app| assert!(app.write_field(&e, "review").contains("→ review")),
+        );
+        assert_eq!(by, By::Disk);
+        let rows = &app.activity.feed.rows;
+        assert_eq!(rows[0].changed, ["SW-BRK-1"]);
+        assert_eq!(
+            (rows[1].by, rows[1].changed.clone()),
+            (By::You, vec!["SW-BRK-2".into()])
+        );
+        // R in Review: SW-BRK-1's link, written in the same file.
+        press(&mut app, KeyCode::Char('5'));
+        let by = other_writer(
+            &d,
+            &mut app,
+            sw,
+            ("### Brake light output", "### Brake lamp output"),
+            |app| {
+                press(app, KeyCode::Char('R'));
+                assert!(app.status.starts_with("reviewed "), "{}", app.status);
+            },
+        );
+        assert_eq!(by, By::Disk);
+        assert_eq!(app.activity.feed.rows[1].by, By::You);
+        // The latency test's links, from the actions menu.
+        press(&mut app, KeyCode::Esc);
+        app.focus_key_for_test("1cb97a70");
+        let by = other_writer(
+            &d,
+            &mut app,
+            "tests/test_latency.cpp",
+            ("stays below 10 ms", "stays under 10 ms"),
+            |app| {
+                app.handle_key(key(KeyCode::Char(' ')));
+                app.handle_key(key(KeyCode::Char('r')));
+                assert!(app.status.starts_with("reviewed "), "{}", app.status);
+            },
+        );
+        assert_eq!(by, By::Disk);
+        assert_eq!(app.activity.feed.rows[1].by, By::You);
+    }
+
     /// <tyr-item id="1728dc34-660b-4071-b78e-035e14b50f38" type="unittest">
     /// `A` lists the changes newest first from every perspective, titled with how many are
     /// new, a new one bold with ●, its age and who; the footer offers `A` while one is new;

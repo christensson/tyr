@@ -50,6 +50,13 @@ pub(crate) const WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 const READ_ONLY: &str = "read-only session (started with --readonly)";
 
+#[cfg(test)]
+thread_local! {
+    /// Run by [`App::reload_written`] before it reads a write back: a test's other writer.
+    pub static BEFORE_READ_BACK: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// A write's status line with what it changed in the check (`findings`): the first line as
 /// `check` prints it, and how many more there are, which the Check perspective (4) lists.
 pub fn with_findings(done: String, findings: &[String]) -> String {
@@ -976,10 +983,13 @@ impl App {
     /// After a write made here under [`App::write_lock`]: the files it wrote are read again
     /// and taken as read in the disk state of the walk before it, without another walk
     /// ([`Workspace::refresh_after_write`]). Without the walk before, as [`App::reload`].
+    /// Called with the lock still held: a write landing after it is another's.
     pub fn reload_written(&mut self) -> Result<()> {
         let Some(from) = self.write_from.take() else {
             return self.reload();
         };
+        #[cfg(test)]
+        BEFORE_READ_BACK.with_borrow_mut(|f| f.as_mut().map(|f| f()));
         let (read, now) = self.ws.refresh_after_write(&self.disk, from, false);
         read?;
         self.reread(false, Reread::Read(now)).map(drop)
@@ -2550,9 +2560,8 @@ impl App {
             to: Some(l.target.id.clone()),
             list: false,
         };
-        let lock = self.write_lock();
-        let done = lock.and_then(|_lock| {
-            tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from)
+        let done = self.locked(|app| {
+            tyr_core::api::review::run(&mut app.ws, &args).map_err(anyhow::Error::from)
         });
         let what = format!(
             "{} {} → {}",
@@ -2560,8 +2569,7 @@ impl App {
             l.link_type,
             super::review::name(&l.target)
         );
-        let read = self.reload_unread();
-        self.status = match done.and_then(|d| read.map(|()| d)) {
+        self.status = match done {
             Ok(d) => with_findings(
                 match before.saturating_sub(d.links.len()) {
                     0 => format!("reviewed {what}; nothing left to review"),
@@ -3040,6 +3048,16 @@ impl App {
         self.ws.writes_from_here();
         self.write_from = Some(tyr_core::edit::mark());
         Ok(lock)
+    }
+
+    /// Run the write `op` under the write lock, and read back what it wrote before the lock
+    /// is let go, also after a failed one (it may have written before failing): a write
+    /// of another landing after it is then read as theirs, not yours.
+    fn locked<T>(&mut self, op: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let _lock = self.write_lock()?;
+        let done = op(self);
+        let read = self.reload_unread();
+        done.and_then(|d| read.map(|()| d))
     }
 
     /// Rescan when files changed on disk since the last scan, unless a dialog is open;
@@ -3999,8 +4017,7 @@ impl App {
         if !shown.named {
             return self.start(WizardKind::RemoveList);
         }
-        let done = self.write_lock().and_then(|_lock| self.remove_shown());
-        let done = self.reload_unread().and(done);
+        let done = self.locked(Self::remove_shown);
         self.status = done.unwrap_or_else(|e| format!("{e:#}"));
     }
 
@@ -4053,12 +4070,10 @@ impl App {
             items: vec![id],
             ..Default::default()
         };
-        let lock = self.write_lock();
-        let done = lock.and_then(|_lock| {
-            tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from)
+        let done = self.locked(|app| {
+            tyr_core::api::review::run(&mut app.ws, &args).map_err(anyhow::Error::from)
         });
-        let read = self.reload_unread();
-        self.status = match done.and_then(|r| read.map(|()| r)) {
+        self.status = match done {
             Ok(r) => {
                 let n = r.links.len();
                 let name = r.links.first().map(|l| l.item.name()).unwrap_or_default();
@@ -5716,9 +5731,9 @@ impl App {
 
     /// Write a field edited in your editor; the status says what changed.
     pub fn write_field(&mut self, e: &FieldEdit, value: &str) -> String {
-        let done = self.write_lock().and_then(|_lock| {
+        let done = self.locked(|app| {
             let r = set::run(
-                &mut self.ws,
+                &mut app.ws,
                 &set::SetArgs {
                     item: e.item.clone(),
                     fields: vec![format!("{}={value}", e.field)],
@@ -5728,8 +5743,7 @@ impl App {
             )?;
             Ok(r)
         });
-        let read = self.reload_unread();
-        match done.and_then(|r| read.map(|()| r)) {
+        match done {
             Ok(r) => match r.changed.first() {
                 None => format!("{} {} unchanged", e.name, e.field),
                 Some(c) => with_findings(
@@ -5813,14 +5827,10 @@ impl App {
                 self.mode = Mode::Wizard(w);
             }
             Ok(None) => {
-                let done = self.write_lock().and_then(|_lock| self.finish(&w));
-                // Also after a failed one: it may have written before failing.
-                let read = self.reload_unread();
-                let done = done.and_then(|d| read.map(|()| d));
-                match done {
-                    Ok(msg) => self.status = msg,
-                    Err(e) => self.status = format!("error: {e:#}"),
-                }
+                self.status = match self.locked(|app| app.finish(&w)) {
+                    Ok(msg) => msg,
+                    Err(e) => format!("error: {e:#}"),
+                };
             }
             Err(e) => self.status = format!("error: {e:#}"),
         }
