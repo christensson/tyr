@@ -386,11 +386,9 @@ fn event_loop(
                 *terminal = ratatui::init();
                 set_mouse(app.mouse);
                 app.status = match r {
-                    Ok((path, Some(v))) => match app.write_field(&e, &v) {
+                    Ok((path, Some(v))) => match app.write_field(&e, &v, Some(&path)) {
                         // Refused (changed meanwhile, say): your text stays in its file.
-                        said if said.starts_with("error") => {
-                            format!("{said}; your text is kept in {}", path.display())
-                        }
+                        said if said.starts_with("error") => said,
                         said => {
                             let _ = std::fs::remove_file(&path);
                             said
@@ -518,7 +516,7 @@ mod tests {
             value: String::new(),
         };
         let start = std::time::Instant::now();
-        let said = app.write_field(&e, "review");
+        let said = app.write_field(&e, "review", None);
         let waited = start.elapsed();
         assert!(waited >= app::WAIT && waited < app::WAIT * 2, "{waited:?}");
         let named = format!(
@@ -534,7 +532,7 @@ mod tests {
                 .contains("status=\"review\"")
         );
         drop(held);
-        let said = app.write_field(&e, "review");
+        let said = app.write_field(&e, "review", None);
         assert!(said.contains("status"), "{said}");
         assert!(
             std::fs::read_to_string(&file)
@@ -1029,7 +1027,7 @@ mod tests {
                 markdown: false,
                 value: String::new(),
             };
-            let said = app.write_field(&e, value);
+            let said = app.write_field(&e, value, None);
             assert!(said.contains("status"), "{said}");
             if k > 0 {
                 assert_eq!(tyr_core::check::runs(&top) - runs, 1, "{value}");
@@ -5235,13 +5233,13 @@ mod tests {
         };
         assert_eq!((e.field.as_str(), e.markdown), ("rationale", true));
         assert_eq!(e.value, value);
-        let said = app.write_field(&e, "Shorter.\n\nNow two paragraphs.");
+        let said = app.write_field(&e, "Shorter.\n\nNow two paragraphs.", None);
         assert!(
             said.contains("rationale: Why **this**: … (7 lines) → Shorter. … (3 lines)"),
             "{said}"
         );
         // The same edit again is refused: the item changed since it started.
-        let again = app.write_field(&e, "Other.");
+        let again = app.write_field(&e, "Other.", None);
         assert!(again.contains("changed"), "{again}");
 
         // Document: a block under its name, after the text.
@@ -7683,8 +7681,8 @@ mod tests {
     /// <tyr-item id="52fe2aa9-9674-45bd-a257-3cc566066820" type="unittest">
     /// A write of the terminal UI reads back what it wrote before it lets the write lock
     /// go: another writer gets the lock only after, and its change to the file written is
-    /// on disk, not yours, for a field edited in the editor, a link reviewed with R and an
-    /// item's links reviewed from the actions menu.
+    /// on disk, not yours, for a field edited in the editor, a field set from the actions
+    /// menu, a link reviewed with R and an item's links reviewed from the actions menu.
     /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
     /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
     /// </tyr-item>
@@ -7710,7 +7708,7 @@ mod tests {
                 "### Pedal to actuator latency",
                 "### Pedal to actuator delay",
             ),
-            |app| assert!(app.write_field(&e, "review").contains("→ review")),
+            |app| assert!(app.write_field(&e, "review", None).contains("→ review")),
         );
         assert_eq!(by, By::Disk);
         let rows = &app.activity.feed.rows;
@@ -7719,6 +7717,25 @@ mod tests {
             (rows[1].by, rows[1].changed.clone()),
             (By::You, vec!["SW-BRK-2".into()])
         );
+        // A field set from the actions menu (the wizard).
+        app.focus_key_for_test("SW-BRK-2");
+        let by = other_writer(
+            &d,
+            &mut app,
+            sw,
+            ("### Pedal to actuator delay", "### Pedal to actuator lag"),
+            |app| {
+                app.handle_key(key(KeyCode::Char(' ')));
+                app.handle_key(key(KeyCode::Char('s')));
+                typed(app, "status");
+                app.handle_key(key(KeyCode::Enter));
+                typed(app, "draft");
+                app.handle_key(key(KeyCode::Enter));
+                assert!(app.status.contains("→ draft"), "{}", app.status);
+            },
+        );
+        assert_eq!(by, By::Disk);
+        assert_eq!(app.activity.feed.rows[1].by, By::You);
         // R in Review: SW-BRK-1's link, written in the same file.
         press(&mut app, KeyCode::Char('5'));
         let by = other_writer(
@@ -7755,7 +7772,8 @@ mod tests {
     /// The changes made outside that a write finds as it takes the write lock stay in the
     /// status line after the write's own message: for a field edited in the editor, a
     /// field set from the actions menu, a link reviewed with R and an item's links
-    /// reviewed from the actions menu.
+    /// reviewed from the actions menu; a refused editor's write says where its text is
+    /// kept before the notice.
     /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -7767,7 +7785,7 @@ mod tests {
         let notice = " · A change on disk: changed SYS-BRK-1 — A activity";
         // The editor's.
         outside("when the driver presses", "once the driver presses");
-        let said = app.write_field(&status_edit(&app), "review");
+        let said = app.write_field(&status_edit(&app), "review", None);
         assert!(
             said.starts_with("SW-BRK-2 status: draft → review"),
             "{said}"
@@ -7801,6 +7819,21 @@ mod tests {
         app.handle_key(key(KeyCode::Char('r')));
         assert!(app.status.starts_with("reviewed "), "{}", app.status);
         assert!(app.status.ends_with(notice), "{}", app.status);
+        // The editor's, refused: where the text is kept comes before the notice.
+        outside(
+            "when the driver steps on the pedal",
+            "when the pedal is pressed",
+        );
+        let stale = app::FieldEdit {
+            hash: "sha256:0".into(),
+            ..status_edit(&app)
+        };
+        let said = app.write_field(&stale, "approved", Some(Path::new("kept.txt")));
+        assert!(said.starts_with("error: "), "{said}");
+        assert!(
+            said.ends_with(&format!("; your text is kept in kept.txt{notice}")),
+            "{said}"
+        );
     }
 
     /// <tyr-item id="1728dc34-660b-4071-b78e-035e14b50f38" type="unittest">

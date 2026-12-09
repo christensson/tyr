@@ -1,6 +1,6 @@
 //! TUI state and key handling, free of terminal I/O so it can be tested.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use ratatui::crossterm::event::{
@@ -2618,16 +2618,16 @@ impl App {
         };
         if let Some(f) = self.by_id(&l.target.id).filter(|f| !f.is_local()) {
             self.status = match l.history {
-                Some(false) => {
+                Some(true) => self.elsewhere(f),
+                // As the core reads it: not known to have one.
+                _ => {
                     let sum = self.ws.summary_ref(f);
                     format!(
-                        "{} has no history: project {} has no version control and is not in \
-                         this project's repository",
+                        "{} has no history: project {} has no version control",
                         sum.key.unwrap_or(sum.short_id),
                         sum.project.unwrap_or_default()
                     )
                 }
-                _ => self.elsewhere(f),
             };
             return Action::None;
         }
@@ -5760,8 +5760,9 @@ impl App {
         })
     }
 
-    /// Write a field edited in your editor; the status says what changed.
-    pub fn write_field(&mut self, e: &FieldEdit, value: &str) -> String {
+    /// Write a field edited in your editor; the status says what changed. `kept`: the
+    /// file the edited text is in, named when the write is refused (it is kept then).
+    pub fn write_field(&mut self, e: &FieldEdit, value: &str, kept: Option<&Path>) -> String {
         let done = self.locked(|app| {
             let r = set::run(
                 &mut app.ws,
@@ -5792,7 +5793,10 @@ impl App {
                     &r.findings,
                 ),
             },
-            Err(err) => format!("error: {err:#}"),
+            Err(err) => match kept {
+                Some(path) => format!("error: {err:#}; your text is kept in {}", path.display()),
+                None => format!("error: {err:#}"),
+            },
         };
         self.after_write(msg)
     }

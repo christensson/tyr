@@ -1037,7 +1037,8 @@ like items; a file with only references is in the outline with their count,
   the target since the link was reviewed (with `vcs:`; else the target as it is now, with a
   note saying why). `R` marks the selected link reviewed, as `tyr review ITEM --to TARGET
   --link TYPE` does, and moves to the next one. `Enter` goes to the item, `d` opens the
-  target's log with the reviewed version marked, and the diff takes the Log's keys. `Space`
+  target's log with the reviewed version marked (for an item of another project, says
+  where its log is, or that it has none), and the diff takes the Log's keys. `Space`
   opens the actions for the item, as everywhere.
 - **`6` Impact** (only with `vcs:` in the model): the items added, modified and removed since
   a version, then those only reviewed (`b` picks it from a list of commits, or lets you type one; by default the last
@@ -1181,7 +1182,7 @@ window manager takes for itself.
 | `space` `v` | read the focused item's fields of several lines whole: `j` `k`, `PgUp` `PgDn` scroll, `Esc` closes |
 | `space` `r` | review the focused item's suspect and unreviewed links (with `review: true` in the model); `f` offers the items with links to review |
 | in Search | typing in the box (`Esc` leaves it), `Enter` runs a query, `Ctrl+T` words or query, `↑` earlier queries; in the matches `m` choose, `Shift+↑` `↓` or `J` `K` choose more, `*` all or none, `Enter` only this row, `Esc` let every chosen row go (again: back), `f` the box, `b` build a query (in it: `Enter` change a cell, `+` a condition, `g` a group, `Tab` the group's All of / Any of / None of / Not all of, `n` not, `J` `K` move a row, `>` into the group above, `v` into the group below, `<` out of its group, `w` into a new group, `d` delete), `Tab` the box, matches and items read in turn, `+` `-` resize, `z c` columns, `z a` read every chosen item |
-| in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log, `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
+| in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected / mouse on or off |
 | `A` | activity: the last 100 changes since `tyr tui` started, by you, an agent (with `--mcp`) or on disk, newest first; those by an agent or on disk new (bold, `●`) and their items marked `●` until you move to them; `Enter` opens a change (its first item), `s` marks all seen, `Delete` empties the list (the marks stay), `Esc` closes |
 | `!` | with `--mcp`: what agents point you at (the header counts them), or back to the one you are going through: its message and places; `Enter` goes to a place, `n` to the next not seen, `d` done, `l` later, `Delete` dismisses, `Esc` closes; a web UI open beside it gets them too, and an answer in either counts in both |
