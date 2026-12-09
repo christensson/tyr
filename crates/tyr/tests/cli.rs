@@ -4454,9 +4454,9 @@ fn examples_check_clean() {
     // The Markdown specification: one requirement per feature, each refining MD-0.
     let md = root.join("markdown");
     let j = tyr(&md, &["list", "--format", "json"]).json();
-    assert_eq!(j["items"].as_array().unwrap().len(), 19);
+    assert_eq!(j["items"].as_array().unwrap().len(), 20);
     let r = tyr(&md, &["trace", "MD-0", "--down"]);
-    assert_eq!(r.stdout.matches("refines ←").count(), 18, "{}", r.stdout);
+    assert_eq!(r.stdout.matches("refines ←").count(), 19, "{}", r.stdout);
 }
 
 /// <tyr-item id="e6e1ab1e-94fb-45a2-9c3e-3dce418b8edb" type="integrationtest">
@@ -12369,7 +12369,8 @@ fn autolink_project() -> (tempfile::TempDir, std::path::PathBuf) {
 /// <tyr-item id="22856e5d-f682-48e0-8f13-a72ad3f0e115" type="integrationtest">
 /// `tyr show` rendered makes autolinks clickable in the text, in a `markdown` field drawn
 /// as the text is, and in a `text` field that names rules, not in one that does not nor in
-/// code; `--plain` and JSON give the text and fields as written.
+/// code (also in the Markdown example's MD-19); `--plain` and JSON give the text and fields
+/// as written.
 /// <tyr-link type="verifies" target="43eab1f9-4683-46d5-a854-d8a373f59ed0"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -12412,4 +12413,8 @@ fn show_renders_autolinks() {
         "{}",
         r.stdout
     );
+    // The Markdown example's MD-19: its mention linked, the one in code not.
+    let md = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/markdown");
+    let r = tyr(&md, &["show", "MD-19", "--rendered", "--color", "always"]);
+    assert_eq!(r.stdout.matches(&link(42)).count(), 1, "{}", r.stdout);
 }

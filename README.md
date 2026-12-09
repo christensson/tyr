@@ -432,6 +432,10 @@ write_results: true   # optional: tyr check --fix writes what a <tyr-query> find
 line_width: 100       # optional: the default line_width of every file type that sets none
 link_text: true       # optional: each link carries its target's key between its tags (default false)
 plain_keys: fix       # optional: warn | fix: keys typed as plain text in texts (see References in text)
+autolinks:            # optional: mentions of other tools' items shown as links (see Autolinks)
+  - name: tracker
+    match: 'BUG-(\d+)'
+    url: https://issues.example.com/browse/BUG-$1
 
 # File types. Every built-in format has a built-in file type of the same name (see the
 # table above). List one here only to change a built-in one (same name; unlisted keys are
@@ -500,6 +504,7 @@ items:
         multiple: true                    # several values: market="eu, uk" (see below)
       - name: rationale
         type: markdown                    # several lines, formatted; or text (see "Several lines")
+        autolinks: [tracker]              # optional: the autolinks shown here ([] for none)
       - name: sequence
         type: int
       - name: ref                         # computed, never written (see "Derived fields")
@@ -718,6 +723,38 @@ Field names `id`, `type`, `file`, `line`, `title`, `data`, `fields`, `links` and
 reserved, and a field name cannot end in `-` (`NAME-=VALUE` removes a value). A field named
 `key` must be `unique`: it is then the item's key, ahead of any other unique field.
 YAML 1.2 booleans are used, so `yes`, `no` and `on` in enum values stay strings.
+
+### Autolinks
+
+Requirements mention items other tools keep: a bug in the issue tracker, a wiki page. The
+model's `autolinks:` shows such mentions as links where tyr renders text, without changing
+the files (ADR 0031):
+
+```yaml
+autolinks:
+  - name: tracker
+    match: 'BUG-(\d+)'                              # a regular expression (Rust syntax)
+    url: https://issues.example.com/browse/BUG-$1   # $1 ${1} $name ${name}; $0 the match; $$ a dollar
+    text: 'Bug $1'                                  # optional: what the link shows (default: the match)
+```
+
+A group's value is percent-encoded in the address. The address must start, written out,
+with `https://` or `http://` and a host, before any group, and hold no blank, quote,
+bracket or backslash of its own; `tyr model` refuses a rule that breaks this, whose
+expression matches empty text, or that names a group the expression lacks (`$1a` names the
+group `1a`: write `${1}a`).
+
+Where links appear: an item's text, its `markdown` fields and a document's prose, rendered
+(the TUI's text pane, Document and reader, `tyr show` on a terminal or with `--rendered`,
+`tyr doc`, the web UI's reading views). A mention in code, a link, an address, HTML or a tyr
+tag, one that starts or ends inside a word, and the key of an item tyr knows stay as
+written. An item type or a `text` or `markdown` field picks rules with `autolinks:
+[tracker, wiki]` (in order of precedence where two match at the same place) or none with
+`[]`; without a list every rule applies to texts and `markdown` fields, none to `text`
+fields; one-line fields take none. An external project's items show with its own rules.
+`--plain`, JSON, MCP, diffs and `check` see the text as written. In the TUI `u` offers the
+focused item's autolinks; in `tyr show` and the web UI they are clicked (the web UI opens
+a new tab).
 
 ## Commands
 
@@ -1350,7 +1387,8 @@ without tags that gains its first one in place shows at that walk, unless the fi
 reports it at once (it does on local disks). The browser reads only what its tree and lists show, an item's text when it is
 shown, and after a change only the files it touched, so a large project opens at once;
 `?perf` in the address logs timings to the browser console. A second `tyr webui` for the
-same project opens the running server.
+same project opens the running server. [Autolinks](#autolinks) are links where text is read,
+opening in a new tab; the editors show the text as written.
 
 | Key | Does |
 |---|---|

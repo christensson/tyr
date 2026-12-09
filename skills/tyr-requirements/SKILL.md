@@ -57,6 +57,10 @@ One MCP server serves a project and the projects it links into: tools take `proj
   `sequence`, or the document's `domain`), never the derived one; queries, `select` and
   layouts read it like any field. Use one for a key made of other values instead of
   writing that key by hand.
+- **Mentions of other tools' items** (a bug `BUG-42`, a wiki page) stay plain text in the
+  item; the model's `autolinks:` (a regex and an `https://…/$1` url) shows them as links
+  where tyr renders text. Give a rule a specific prefix, never a generic `[A-Z]+-\d+`, and
+  write keys of this project's items as references, not as autolinks.
 - **Rules of one name**: several link rules may share a name (`refines` from each level
   to the one above). What may be linked is their union, and a coverage requirement counts
   a link of its name under any of them. Put the requirement on the rule whose items need

@@ -422,3 +422,17 @@ A `<tyr-ref target="…"/>` tag shall show the item it names as a link: by key, 
 <tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="299d1c23-970e-4ee1-a65c-bbd084c70cff" type="md_req" status="approved">
+```
+
+### Autolinks
+
+A mention of a bug in the issue tracker, such as BUG-42, shall be shown as a link to it, as the model's `autolinks:` says; the file keeps the text as written. A mention in code, such as `BUG-42` here, shall stay text.
+
+```xml tyr
+<tyr-field name="key">MD-19</tyr-field>
+<tyr-link type="refines" target="0fd83804-3dd4-490e-8ed1-b7bf01ecb808"/>
+</tyr-item>
+```

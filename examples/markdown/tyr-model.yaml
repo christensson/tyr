@@ -23,6 +23,13 @@ items:
       # follows: `u` or a click opens it in the TUI.
       - {name: ref, type: url, show: true}
 
+# Mentions of the issue tracker's bugs, such as BUG-42, are shown as links to it where tyr
+# renders text; the files keep them as written (MD-19).
+autolinks:
+  - name: tracker
+    match: 'BUG-(\d+)'
+    url: https://issues.example.com/browse/BUG-$1
+
 links:
   # A requirement that details another: each feature requirement refines MD-0, how
   # Markdown is shown at all.

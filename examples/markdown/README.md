@@ -27,6 +27,7 @@ tyr list -q 'status == "draft"'
 | MD-11 | what is shown as written: raw HTML, footnotes |
 | MD-12 | tags in code are examples, not items |
 | MD-18 | references to other items, inline and as a list |
+| MD-19 | the model's autolinks: `BUG-42` shown as a link to the issue tracker (example.com) |
 
 The `ref` field of each requirement is a link field (`type: url`) to the section of the
 CommonMark or GitHub Flavored Markdown specification it follows.

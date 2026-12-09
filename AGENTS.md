@@ -51,7 +51,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `returns_to`: a search's let-go choices come back),
   `query_builder.rs` (the Search builder: fields, CEL out and back, help; ADR 0025), `refs.rs` (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`,
   `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
-  end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `edit.rs` (`set_long_field`: values of several lines, Markdown between tag blocks;
+  end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `autolink.rs` (the model's autolinks:
+  matches shown as links where text is read, never written; ADR 0031), `edit.rs` (`set_long_field`: values of several lines, Markdown between tag blocks;
   ADR 0027) `template.rs`, `review.rs`
   (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI and `lib.rs`'s
   test check).

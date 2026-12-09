@@ -1,0 +1,74 @@
+# ADR 0031: Autolinks
+
+Status: accepted (2026-12).
+
+## Context
+
+Requirements mention items that other tools keep: a bug `BUG-42` in the issue tracker, a
+page of the wiki, a change request. Read in tyr, such a mention is plain text: to follow it
+one copies the number into the other tool. Code hosts and issue trackers turn such
+mentions into links by a rule per project (GitHub's "autolink references"). tyr's own
+mentions of its items are references (ADR 0015), which tyr writes and keeps current; a
+mention of another tool's item has nothing tyr could keep current, only an address to
+compute.
+
+## Decision
+
+- **Rules in the model.** `autolinks:` in `tyr-model.yaml` holds rules, each a `name`, a
+  regular expression `match` (the `regex` crate: linear time; a compiled size limit) and
+  a `url` template, optionally a `text` template for what the link shows (default: the
+  match). Templates use the `regex` crate's syntax, `$1`, `${1}`, `$name`, `${name}`,
+  `$0` and `$$`; `$1a` names the group `1a`, and is refused with `${1}a` to write instead.
+- **Which rules apply.** An item type and a `text` or `markdown` field may name the rules
+  that apply to it, `autolinks: [tracker, wiki]`, in order of precedence, or none with
+  `[]`. Without a list, every rule applies to an item's text, its `markdown` fields and a
+  document's prose, and none to a `text` field (plain text is not rendered, so linking it
+  is asked for). A list on a field of one line (`string`, `pattern`, …) is refused: such
+  values show in rows and tables, where a link would fight the row's click. The rules of
+  the project that holds the text apply, also when an external project's item is shown.
+- **Shown, never written.** Autolinks are made where a front end renders text for reading:
+  `refs::display_in` and friends (the TUI's text pane, Document, the reader; `tyr show`
+  rendered; `tyr doc`), and the web UI's reading views from the model's JSON
+  (`ModelLinks`). Files, `--plain`, piped output, JSON, MCP, diffs, fingerprints and
+  `check` see the text as written. The web UI's editors render without them, so that
+  saving unchanged text writes the same bytes.
+- **Only in prose.** A match is left as written in code (fenced, indented, spans), math,
+  links and their addresses, bare addresses, link reference definitions, footnotes, HTML
+  comments and tags, and tyr's reference, query, list and table tags; when it starts or
+  ends inside a word (as GitHub's); when it holds a line break or `|`; and when it is a key
+  of an item tyr knows (the item's own mention wins). Of overlapping matches the leftmost
+  wins, at the same place the rule listed first.
+- **Safe addresses.** The url must start, written out, with `http://` or `https://` and a
+  host, before any group; its written parts may hold no blank, control character, quote,
+  parenthesis, angle bracket, backtick or backslash. A group's value is percent-encoded
+  (every byte but letters, digits and `-._~`), so text cannot change the scheme or host,
+  end the address, or carry an escape to a terminal. The web UI escapes the address and
+  text and opens links in a new tab with `rel="noreferrer"`; `tyr show` writes no OSC 8
+  hyperlink whose address holds a control character.
+- **Fast.** The rules are compiled once with the model; one `RegexSet` pass tells which
+  rules match a text at all, so a text that mentions nothing costs one scan. 5000 item
+  texts with three rules take a few milliseconds in a release build (a unit test).
+- **`u` opens them.** The TUI's `u` offers the focused item's autolinks beside its url
+  fields and references; the web UI's links are clicked.
+
+Rejected alternatives:
+
+- `{1}` templates: they clash with the `{…}` holes of derived fields (ADR 0026).
+- Writing the links into the files (`check --fix`): the text would change for a view, and
+  an address that changes (a tracker moved) would rewrite every file.
+- A span API per renderer: the TUI, `tyr show` and the web UI render Markdown already;
+  turning matches into Markdown links before rendering reuses their links (only plain
+  `text` fields take spans).
+- The home project's rules on external items: another project's text means what its own
+  model says.
+- Other schemes (`mailto:`, custom): http and https only, so that opening a link never runs
+  anything but a web page.
+- Resolved links in JSON or MCP: an agent reads the rule in `tyr model` and the text as
+  written; added later if asked for.
+
+## Consequences
+
+- A model with `autolinks:` is refused by older tyr (unknown key).
+- A rule that matches a project's own keys is harmless: known keys are skipped, but a
+  specific prefix (`BUG-`) is better than a generic `[A-Z]+-\d+`.
+- Plain-text views show mentions as written; only rendered views link them.
