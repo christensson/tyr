@@ -5,7 +5,10 @@
 //!
 //! `cargo xtask web` builds the browser app (`crates/tyr-web`) for wasm32,
 //! runs `wasm-bindgen` on it and writes the result with the app's static files into
-//! `crates/tyr-server/assets`, which `tyr-server` embeds.
+//! `crates/tyr-server/assets`, which `tyr-server` embeds. The release build is the one
+//! that ships (fat LTO, about 90 s after a change); `--quick` builds the app's `quick`
+//! profile, the release build without LTO and in parallel (seconds after a change, a
+//! larger file: what `verify --web` uses), and `--dev` a debug build.
 //!
 //! Needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` of the version in
 //! `crates/tyr-web/Cargo.lock` (`cargo install wasm-bindgen-cli --version V`). `wasm-opt`
@@ -17,14 +20,19 @@ use std::process::{Command, ExitCode};
 mod verify;
 
 const USAGE: &str = "usage:
-  cargo xtask web [--dev]
-  builds the web UI into crates/tyr-server/assets
+  cargo xtask web [--quick|--dev]
+  builds the web UI into crates/tyr-server/assets: the release build, or with
+  --quick the same without LTO (seconds after a change, a larger file), or with
+  --dev a debug build
 ";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
-        Some("web") => web(args.iter().any(|a| a == "--dev")),
+        Some("web") => match web_profile(&args[1..]) {
+            Some(profile) => web(profile),
+            None => Err(usage()),
+        },
         Some("verify") => match verify_options(&args[1..]) {
             Some(opts) => verify::verify(root(), opts),
             None => Err(usage()),
@@ -67,6 +75,54 @@ fn verify_options(args: &[String]) -> Option<verify::Options> {
     Some(opts)
 }
 
+/// How `cargo xtask web` builds the app.
+#[derive(Clone, Copy, PartialEq)]
+pub enum WebProfile {
+    /// `--release`: what ships, and what the size budget is for.
+    Release,
+    /// The app's `quick` profile: release without LTO, incremental.
+    Quick,
+    /// A debug build.
+    Dev,
+}
+
+impl WebProfile {
+    /// The directory cargo builds the profile into, under `target/<triple>`.
+    fn dir(self) -> &'static str {
+        match self {
+            WebProfile::Release => "release",
+            WebProfile::Quick => "quick",
+            WebProfile::Dev => "debug",
+        }
+    }
+
+    /// cargo's arguments that choose the profile.
+    pub fn cargo_args(self) -> &'static [&'static str] {
+        match self {
+            WebProfile::Release => &["--release"],
+            WebProfile::Quick => &["--profile", "quick"],
+            WebProfile::Dev => &[],
+        }
+    }
+}
+
+/// `--quick` or `--dev` (not both), else the release build; `None` for anything else.
+fn web_profile(args: &[String]) -> Option<WebProfile> {
+    let mut profile = WebProfile::Release;
+    for a in args {
+        let next = match a.as_str() {
+            "--quick" => WebProfile::Quick,
+            "--dev" => WebProfile::Dev,
+            _ => return None,
+        };
+        if profile != WebProfile::Release && profile != next {
+            return None;
+        }
+        profile = next;
+    }
+    Some(profile)
+}
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -100,11 +156,10 @@ fn locked_bindgen(web: &Path) -> Result<String, String> {
     Err("no wasm-bindgen in crates/tyr-web/Cargo.lock".into())
 }
 
-fn web(dev: bool) -> Result<(), String> {
+fn web(profile: WebProfile) -> Result<(), String> {
     let root = root();
     let web = root.join("crates/tyr-web");
     let out = root.join("crates/tyr-server/assets");
-    let profile = if dev { "debug" } else { "release" };
 
     let want = locked_bindgen(&web)?;
     let have = Command::new("wasm-bindgen")
@@ -125,10 +180,8 @@ fn web(dev: bool) -> Result<(), String> {
     let mut build = Command::new(cargo);
     build
         .current_dir(&web)
-        .args(["build", "--locked", "--target", "wasm32-unknown-unknown"]);
-    if !dev {
-        build.arg("--release");
-    }
+        .args(["build", "--locked", "--target", "wasm32-unknown-unknown"])
+        .args(profile.cargo_args());
     run(&mut build)?;
 
     if out.exists() {
@@ -141,7 +194,10 @@ fn web(dev: bool) -> Result<(), String> {
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(|t| web.join(t))
         .unwrap_or_else(|| web.join("target"));
-    let wasm = target.join(format!("wasm32-unknown-unknown/{profile}/tyr-web.wasm"));
+    let wasm = target.join(format!(
+        "wasm32-unknown-unknown/{}/tyr-web.wasm",
+        profile.dir()
+    ));
     let mut bindgen = Command::new("wasm-bindgen");
     bindgen.args([
         "--target",
@@ -150,7 +206,7 @@ fn web(dev: bool) -> Result<(), String> {
         "--out-name",
         "tyr-web",
     ]);
-    if !dev {
+    if profile != WebProfile::Dev {
         // Function names for stack traces: over two thirds of the file. A panic still
         // logs its message.
         bindgen.arg("--remove-name-section");
@@ -158,7 +214,10 @@ fn web(dev: bool) -> Result<(), String> {
     run(bindgen.arg("--out-dir").arg(&out).arg(&wasm))?;
 
     let bg = out.join("tyr-web_bg.wasm");
-    if !dev && Command::new("wasm-opt").arg("--version").output().is_ok() {
+    // Not for the quick build: it is for trying the app, and wasm-opt's seconds would
+    // be most of its time.
+    if profile == WebProfile::Release && Command::new("wasm-opt").arg("--version").output().is_ok()
+    {
         run(Command::new("wasm-opt")
             .args([
                 "-Oz",

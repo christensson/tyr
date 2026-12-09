@@ -26,3 +26,13 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# `cargo xtask web --quick` and `cargo xtask verify --web`: the release build without
+# LTO, in parallel and incremental: about 4 s after a change instead of 93 s, about
+# 5.1 MB instead of 3.9. The 4 MB budget is for the release build (`verify --web
+# --full`, CI).
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

@@ -96,8 +96,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - README, `--help`, MCP descriptions, TUI help and `reqs/sw/*.md` change together.
 - Done: `cargo xtask verify` passes (fmt; clippy `-D warnings` and test, with default
   features and, in parallel in `target/slim`, without; `check --strict`; coverage 100 %);
-  `--web` adds the web app, `--full` CI's feature matrix, wasm32 core, dependency rule and
-  clippy on CI's pinned Rust (when installed: `rustup toolchain install 1.93.1 -c clippy`).
+  `--web` adds the web app (its quick build, size shown), `--full` CI's feature matrix,
+  wasm32 core, dependency rule and clippy on CI's pinned Rust (when installed:
+  `rustup toolchain install 1.93.1 -c clippy`), and with `--web` the app's release build
+  and its 4 MB budget: `--web --full` before merging a web change.
   It prints one line per step and a failing step's tail. Leave `--jobs` at its default;
   when several agents verify at once, the orchestrator gives each `TYR_VERIFY_JOBS` =
   cores ÷ agents. A front-end change also gets a
@@ -153,8 +155,10 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `TYR_BLESS=1 cargo test -p tyr-core diagnostics_reference` regenerates `docs/diagnostics.md`.
 - Web: `cargo xtask web` builds `crates/tyr-web` (wasm32 target + `wasm-bindgen-cli` of the
   version in its `Cargo.lock`) into `crates/tyr-server/assets/` (git-ignored), embedded by
-  `tyr-server`'s build.rs; rebuild tyr after it. Without assets a placeholder page is served;
-  `TYR_REQUIRE_WEB=1` fails the build instead. tyr-core must keep compiling to wasm32.
+  `tyr-server`'s build.rs; rebuild tyr after it. That is the release build (about 90 s
+  after a change); `--quick` builds a larger one in seconds. Without assets a placeholder
+  page is served; `TYR_REQUIRE_WEB=1` fails the build instead. tyr-core must keep
+  compiling to wasm32.
 - Every write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the TUI's
   `write_lock`); `TYR_RUNTIME_DIR` moves lock, registry and token files; `.cargo/config.toml` sets it to
   `target/tyr-runtime` for tests and `cargo run`.

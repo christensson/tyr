@@ -6,13 +6,17 @@
 //! - default: clippy and test with the default features in the usual target directory;
 //! - slim: clippy and test with `--no-default-features` in `<target>/slim` (the tests of
 //!   `tyr` only, all crates' with `--full`: `tyr-core` and `tyr-server` have no features);
-//! - web (`--web`): the browser app's fmt, test, clippy (native and wasm32) and wasm build.
+//! - web (`--web`): the browser app's fmt, test, clippy (native and wasm32) and wasm build:
+//!   the quick build (the app's `quick` profile: release without LTO, seconds after a
+//!   change), with `--full` the release build.
 //!
-//! Then, one after another: with `--web` `cargo xtask web`, the 4 MB size budget and tyr
-//! rebuilt with the app; `tyr check --strict` and `tyr coverage` (100 %) on the
-//! repository; with `--full` the dependency rule of `tyr-core` and `tyr-server`.
-//! `--full` also adds CI's feature matrix (slim lane), tyr-core built for wasm32 and
-//! clippy with the Rust CI pins, when rustup has it (default lane, in `<target>/pinned`).
+//! Then, one after another: with `--web` `cargo xtask web` (`--quick` unless `--full`),
+//! the wasm's size (the 4 MB budget checked on the release build, with `--full`; the
+//! quick build's size only shown) and tyr rebuilt with the app; `tyr check --strict` and
+//! `tyr coverage` (100 %) on the repository; with `--full` the dependency rule of
+//! `tyr-core` and `tyr-server`. `--full` also adds CI's feature matrix (slim lane),
+//! tyr-core built for wasm32 and clippy with the Rust CI pins, when rustup has it
+//! (default lane, in `<target>/pinned`).
 //!
 //! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
 //! split over the building lanes as cargo's jobs and test threads: several runs at once
@@ -27,6 +31,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use crate::WebProfile;
+
+/// How the browser app is built: the release build with `--full` (what ships, and what
+/// the size budget is for), else the quick one.
+fn web_profile(full: bool) -> WebProfile {
+    if full {
+        WebProfile::Release
+    } else {
+        WebProfile::Quick
+    }
+}
 
 /// The lines of a failing step's output shown.
 const TAIL: usize = 60;
@@ -106,10 +122,11 @@ pub fn usage() -> &'static str {
     "cargo xtask verify [--web] [--full] [--jobs N]\n  \
      fmt, clippy and test with and without default features (in parallel), then\n  \
      `tyr check --strict` and `tyr coverage` on the repository\n  \
-     --web     also the browser app: fmt, test, clippy native and wasm32, `xtask web`,\n            \
-     the 4 MB size budget and tyr rebuilt with it\n  \
+     --web     also the browser app: fmt, test, clippy native and wasm32, its quick\n            \
+     build (`xtask web --quick`; its size shown) and tyr rebuilt with it\n  \
      --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
-     clippy with CI's pinned Rust when installed\n  \
+     clippy with CI's pinned Rust when installed; with --web the app's release\n            \
+     build and its 4 MB size budget instead of the quick build\n  \
      --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
      env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \
      several runs share the machine: then cores / runs each"
@@ -124,6 +141,18 @@ enum Action {
 struct Step {
     name: String,
     action: Action,
+    /// Whether its output is shown on its line when it passes.
+    shown: bool,
+}
+
+impl Step {
+    /// The step with its output shown on its line when it passes.
+    fn shown(self) -> Step {
+        Step {
+            shown: true,
+            ..self
+        }
+    }
 }
 
 /// The result of a step that ran.
@@ -132,6 +161,7 @@ struct Done {
     ok: bool,
     time: Duration,
     output: String,
+    shown: bool,
 }
 
 /// Where the steps' results go, in the order they end.
@@ -144,15 +174,18 @@ struct Report {
 
 impl Report {
     fn line(&self, status: &str, name: &str, time: Option<Duration>) {
-        let line = match time {
+        println!("{}", self.text(status, name, time));
+    }
+
+    fn text(&self, status: &str, name: &str, time: Option<Duration>) -> String {
+        match time {
             Some(t) => format!(
                 "{status:<8}{name:<w$}{:>7.1}s",
                 t.as_secs_f64(),
                 w = self.width
             ),
             None => format!("{status:<8}{name}"),
-        };
-        println!("{line}");
+        }
     }
 
     fn skip(&self, name: &str) {
@@ -161,7 +194,12 @@ impl Report {
     }
 
     fn record(&self, d: Done) {
-        self.line(if d.ok { "ok" } else { "FAILED" }, &d.name, Some(d.time));
+        let line = self.text(if d.ok { "ok" } else { "FAILED" }, &d.name, Some(d.time));
+        if d.ok && d.shown {
+            println!("{line}  {}", d.output.trim());
+        } else {
+            println!("{line}");
+        }
         let _ = std::fs::write(self.log_dir.join(log_name(&d.name)), &d.output);
         self.done.lock().unwrap().push(d);
     }
@@ -213,6 +251,7 @@ fn run_step(step: Step) -> Done {
         ok,
         time: start.elapsed(),
         output,
+        shown: step.shown,
     }
 }
 
@@ -263,6 +302,7 @@ impl Env {
         Step {
             name: name.into(),
             action: Action::Cmd(cmd),
+            shown: false,
         }
     }
 
@@ -270,6 +310,7 @@ impl Env {
         Step {
             name: name.into(),
             action: Action::Check(Box::new(f)),
+            shown: false,
         }
     }
 
@@ -380,10 +421,12 @@ impl Env {
         c
     }
 
-    /// The browser app's own checks and its release wasm build (which `xtask web` then
-    /// finds done).
-    fn web_lane(&self) -> Vec<Step> {
+    /// The browser app's own checks and its wasm build (which `xtask web` then finds
+    /// done): the quick build, the release one with `full`.
+    fn web_lane(&self, full: bool) -> Vec<Step> {
         let wasm = "wasm32-unknown-unknown";
+        let mut build = vec!["build", "--locked", "--target", wasm];
+        build.extend(web_profile(full).cargo_args());
         vec![
             Env::step(
                 "web: fmt",
@@ -408,34 +451,49 @@ impl Env {
                 ]),
             ),
             Env::step(
-                "web: wasm build",
-                self.web_cargo(&["build", "--locked", "--target", wasm, "--release"]),
+                if full {
+                    "web: wasm build (release)"
+                } else {
+                    "web: wasm build (quick)"
+                },
+                self.web_cargo(&build),
             ),
         ]
     }
 
-    /// `cargo xtask web`, the size budget, and tyr built with the app.
-    fn web_tail(&self) -> Vec<Step> {
+    /// `cargo xtask web`, the wasm's size, and tyr built with the app. The size budget
+    /// is for the release build, checked with `full`; the quick build's size is shown,
+    /// so that a jump stands out.
+    fn web_tail(&self, full: bool) -> Vec<Step> {
         let mut web = Command::new(std::env::current_exe().unwrap_or_else(|_| "xtask".into()));
         web.current_dir(&self.root)
             .arg("web")
             .env_remove("CARGO_TARGET_DIR");
+        if !full {
+            web.arg("--quick");
+        }
         let bg = self.root.join("crates/tyr-server/assets/tyr-web_bg.wasm");
         let mut build = self.cargo(&self.root, &["build", "--locked"]);
         build.env("TYR_REQUIRE_WEB", "1");
         vec![
             Env::step("xtask web", web),
-            Env::check("wasm size (4 MB)", move || {
+            Env::check("wasm size", move || {
                 let size = std::fs::metadata(&bg)
                     .map_err(|e| format!("{}: {e}", bg.display()))?
                     .len();
+                if !full {
+                    return Ok(format!(
+                        "tyr-web_bg.wasm: {size} bytes (quick build; the 4 MB budget is checked with --web --full)"
+                    ));
+                }
                 let line = format!("tyr-web_bg.wasm: {size} bytes, budget {WASM_BUDGET}");
                 if size < WASM_BUDGET {
                     Ok(line)
                 } else {
                     Err(line)
                 }
-            }),
+            })
+            .shown(),
             Env::step("build with the web UI", build),
         ]
     }
@@ -628,7 +686,7 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
         limited(env.default_lane(opts.full), shares[0]),
         limited(env.slim_lane(opts.full), shares[1]),
         if opts.web {
-            limited(env.web_lane(), shares[2])
+            limited(env.web_lane(opts.full), shares[2])
         } else {
             Vec::new()
         },
@@ -647,9 +705,9 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
     // The web lane's wasm build is what `xtask web` needs; without it, its tail is skipped.
     if opts.web {
         if passed[3] {
-            report.lane(env.web_tail());
+            report.lane(env.web_tail(opts.full));
         } else {
-            for s in env.web_tail() {
+            for s in env.web_tail(opts.full) {
                 report.skip(&s.name);
             }
         }
