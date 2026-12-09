@@ -1499,9 +1499,39 @@ pub fn row_for(
 fn focus() -> Focus {
     let s = store();
     let name = s.route.with(|r| r.item.clone());
-    let failed = s.reading.with(|w| matches!(w, Wait::Failed(_)));
+    // This project's read failed (`checked` says whose), not one shown before.
+    let failed = s.reading.with(|w| matches!(w, Wait::Failed(_)))
+        && s.checked
+            .with(|(p, w)| *p == s.project() && matches!(w, Wait::Failed(_)));
     s.index
         .with(|i| focus_of(name.as_deref(), i, s.index_here(), failed))
+}
+
+/// An item's id where the project's items are read, else the name as it is (the index
+/// may still be another project's).
+fn id_here(name: &str) -> String {
+    let s = store();
+    if !s.index_here() {
+        return name.to_string();
+    }
+    s.index.with_untracked(|i| {
+        i.find(name)
+            .map_or_else(|| name.to_string(), |r| r.id.clone())
+    })
+}
+
+/// The row Impact chooses, given each row's item (`ids`), the item of the row chosen
+/// (`pointed`, by id where the items are read) and the focus: none while an item an
+/// agent pointed at, focused, waits for its list (another base), else `row_for`.
+pub fn impact_row(ids: &[&str], pointed: Option<&str>, focus: &Focus) -> Option<(usize, bool)> {
+    let at = pointed.and_then(|c| ids.iter().position(|i| *i == c));
+    if at.is_none()
+        && let Focus::Id(f) | Focus::Pending(f) = focus
+        && pointed == Some(f.as_str())
+    {
+        return None;
+    }
+    row_for(ids, at, focus, None)
 }
 
 fn review() -> AnyView {
@@ -1556,6 +1586,10 @@ fn review() -> AnyView {
     // the project's items: while they are another project's, so may the list be (Back
     // into another project).
     let last = StoredValue::new(None::<usize>);
+    // No row chosen yet as the address's item waits for the project's items.
+    let waiting = Signal::derive(move || {
+        chosen.with(Option::is_none) && matches!(focus(), Focus::Pending(_))
+    });
     Effect::new(move |_| {
         let Some(Ok(v)) = list.get() else { return };
         let focus = focus();
@@ -1703,7 +1737,7 @@ fn review() -> AnyView {
                             </div>
                         }
                     })}
-                    <div class="rcard-body">{diff_panel_with(args, Signal::stored(false), target_shown)}</div>
+                    <div class="rcard-body">{diff_panel_with(args, waiting, target_shown)}</div>
                 </section>
             </div>
         </div>
@@ -1760,10 +1794,7 @@ fn impact() -> AnyView {
             base.set(b);
             s.focus_row(&item);
             // Rows are chosen by id.
-            let id = s
-                .index
-                .with_untracked(|i| i.find(&item).map_or(item.clone(), |r| r.id.clone()));
-            chosen.set(Some(id));
+            chosen.set(Some(id_here(&item)));
         }
     });
     // The changed item focused, else the first, chosen (`row_for`).
@@ -1782,20 +1813,8 @@ fn impact() -> AnyView {
         let focus = focus();
         // The row chosen, by id: an agent may have pointed at an item by its name before
         // the project's items were read.
-        let pointed = chosen.with_untracked(|c| {
-            c.as_ref().map(|c| {
-                (s.index).with_untracked(|i| i.find(c).map_or_else(|| c.clone(), |r| r.id.clone()))
-            })
-        });
-        let at = (pointed.as_deref()).and_then(|c| ids.iter().position(|i| *i == c));
-        // An item an agent pointed at, focused, waits for its list (another base) to load.
-        if at.is_none()
-            && let Focus::Id(f) | Focus::Pending(f) = &focus
-            && pointed.as_ref() == Some(f)
-        {
-            return;
-        }
-        if let Some((k, take)) = row_for(&ids, at, &focus, None) {
+        let pointed = chosen.with_untracked(|c| c.as_deref().map(id_here));
+        if let Some((k, take)) = impact_row(&ids, pointed.as_deref(), &focus) {
             if chosen.with_untracked(|c| c.as_deref() != Some(ids[k])) {
                 chosen.set(Some(ids[k].to_string()));
             }
@@ -2580,6 +2599,8 @@ mod tests {
     struct Shown {
         address: Option<String>,
         index: Option<Index>,
+        /// Whether `index` is the project shown's (`Store::index_here`).
+        here: bool,
         failed: bool,
         /// The list's project (the one shown: "here") and its rows' items.
         list: Option<(&'static str, Vec<String>)>,
@@ -2593,6 +2614,8 @@ mod tests {
         /// the key (`read_all`).
         Items,
         ItemsFailed,
+        /// The items of the project shown before, still held: SW-3 is another item there.
+        OldItems,
         /// Impact's list (again after a rescan).
         List,
         /// The list of the project shown before (a `LocalResource` keeps it while reading).
@@ -2610,8 +2633,20 @@ mod tests {
                         self.address = idx.rows[i].key.clone();
                     }
                     self.index = Some(idx);
+                    self.here = true;
                 }
                 Event::ItemsFailed => self.failed = true,
+                Event::OldItems => {
+                    let old = Row::test(
+                        "eeeeeeee-0000-4000-8000-000000000005",
+                        "SW-3",
+                        "o.md",
+                        1,
+                        &[],
+                    );
+                    self.index = Some(Index::new(vec![old], Default::default(), 1));
+                    self.here = false;
+                }
                 Event::List => {
                     self.list = Some(("here", three().rows.into_iter().map(|r| r.id).collect()));
                 }
@@ -2625,12 +2660,15 @@ mod tests {
                 return;
             };
             let ids: Vec<&str> = list.iter().map(String::as_str).collect();
-            let at = (self.chosen.as_deref()).and_then(|c| ids.iter().position(|i| *i == c));
             let none = Index::default();
             let idx = self.index.as_ref().unwrap_or(&none);
-            let here = self.index.is_some();
-            let focus = focus_of(self.address.as_deref(), idx, here, self.failed);
-            if let Some((k, take)) = row_for(&ids, at, &focus, None) {
+            let focus = focus_of(self.address.as_deref(), idx, self.here, self.failed);
+            // As `id_here` resolves the row chosen.
+            let pointed = (self.chosen.as_deref()).map(|c| match self.here {
+                true => idx.find(c).map_or_else(|| c.to_string(), |r| r.id.clone()),
+                false => c.to_string(),
+            });
+            if let Some((k, take)) = impact_row(&ids, pointed.as_deref(), &focus) {
                 self.chosen = Some(ids[k].to_string());
                 if take {
                     // As `focus_route` writes it: by key where the items are read.
@@ -2644,15 +2682,16 @@ mod tests {
     /// <tyr-item id="8f5c8c58-1034-4047-8a66-d98299839ae7" type="unittest">
     /// An address naming an item by key, id prefix or id chooses that item's row and keeps
     /// naming it whichever comes first, the list or the project's items, also with each
-    /// read again (a rescan) and with the list of the project shown before still held; an
-    /// unknown name or none chooses the first row and focuses its item, as does a key once
-    /// the items' read failed.
+    /// read again (a rescan) and with the list or the items of the project shown before
+    /// still held; an unknown name or none chooses the first row and focuses its item, as
+    /// does a key once the items' read failed; an item an agent pointed at by key gets its
+    /// row.
     /// <tyr-link type="verifies" target="b92279e5-0e7c-40f3-87e4-993234475a0e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn the_named_row_whichever_comes_first() {
         use Event::*;
-        let orders: [&[Event]; 7] = [
+        let orders: [&[Event]; 9] = [
             &[Items, List],
             &[List, Items],
             &[List, List, Items],
@@ -2660,6 +2699,8 @@ mod tests {
             &[List, Items, List],
             &[OldList, Items, List],
             &[OldList, List, Items],
+            &[OldItems, List, Items],
+            &[OldList, OldItems, List, Items],
         ];
         let names = [
             (Some("SW-3"), ID3, "SW-3"),
@@ -2691,6 +2732,18 @@ mod tests {
             v.on(List);
             v.on(ItemsFailed);
             assert_eq!(v.chosen.as_deref(), Some(row), "{name}");
+        }
+        // An agent pointed at SW-3 by key before the items were read: its row, by id.
+        for order in [&[List, Items][..], &[Items, List], &[OldItems, List, Items]] {
+            let mut v = Shown {
+                address: Some("SW-3".into()),
+                chosen: Some("SW-3".into()),
+                ..Default::default()
+            };
+            for e in order {
+                v.on(*e);
+            }
+            assert_eq!(v.chosen.as_deref(), Some(ID3), "{order:?}");
         }
     }
 

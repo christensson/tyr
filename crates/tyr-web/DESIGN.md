@@ -242,7 +242,7 @@ loader).
   Entering Review or Impact chooses the focused item's row, else the first row, focusing
   its item (`row_for`); the Log chooses its first row (the uncommitted changes, else the
   last commit). A row is chosen once the project's items are read: an address naming the
-  item by key waits for them (Impact's diff says "Comparing…"), and the first row is
+  item by key waits for them (the diff says "Comparing…"), and the first row is
   chosen only when the address names no item, or one the list does not hold, or the
   items could not be read (`row_for`, `Focus::Pending`). A row chosen replaces the
   browser's history entry; a chip clicked adds one. Chips and references carry the
