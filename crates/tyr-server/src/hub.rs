@@ -104,6 +104,9 @@ pub struct Hub {
     /// One write or rescan at a time, so snapshots are published in the order they were
     /// made.
     gate: tokio::sync::Mutex<()>,
+    /// Runs in `publish` after its work, before the swap (a test waits there).
+    #[cfg(test)]
+    pub(crate) publishing: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 /// The files a project's snapshot was read from, its externals' included, with their
@@ -220,6 +223,8 @@ impl Hub {
             relay: None,
             windows: Default::default(),
             gate: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            publishing: Mutex::new(None),
         })
     }
 
@@ -349,8 +354,13 @@ impl Hub {
     /// (`Disk`). A time taken after the files were read would hide a write landing between
     /// the two for good.
     fn publish(&self, p: &Project, ws: Workspace, disk: Disk, source: Source, actor: &str) -> u64 {
-        let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
-        let delta = match &s.ws {
+        // Callers hold the gate: nothing else publishes meanwhile, so the work runs outside
+        // the project's lock and reads go on with the last snapshot until the swap.
+        let (old, old_disk) = {
+            let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
+            (s.ws.clone(), s.disk.clone())
+        };
+        let delta = match &old {
             Some(old) => Delta::between(old.snapshot(), ws.snapshot()),
             None => Delta::default(),
         };
@@ -358,23 +368,28 @@ impl Hub {
             Disk::Read(d) => d,
             Disk::Wrote(before, written) => as_written(&before, disk_state(&ws), &written),
         };
-        let mut files: Vec<String> = changed_files(&s.disk, &disk, &ws.project().model.root);
+        let mut files: Vec<String> = changed_files(&old_disk, &disk, &ws.project().model.root);
         for f in &delta.files {
             if !files.contains(f) {
                 files.push(f.clone());
             }
         }
         files.sort();
+        let changed = !(delta.is_empty() && files.is_empty() && old.is_some());
+        let check = changed.then(|| check_counts(&ws));
+        #[cfg(test)]
+        if let Some(hook) = &*self.publishing.lock().unwrap() {
+            hook();
+        }
+        let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
         s.disk = Arc::new(disk);
         s.unavailable = None;
-        if delta.is_empty() && files.is_empty() && s.ws.is_some() {
-            s.ws = Some(ws);
+        s.ws = Some(ws);
+        let Some(check) = check else {
             return s.revision;
-        }
+        };
         s.revision += 1;
         let revision = s.revision;
-        let check = check_counts(&ws);
-        s.ws = Some(ws);
         drop(s);
         let _ = self.events.send(Event::Changed {
             project: p.id.clone(),

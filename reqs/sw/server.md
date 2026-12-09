@@ -51,7 +51,7 @@ The server shall send each change of a served project on the WebSocket `/api/v1/
 
 ### A write costs as much on a large project
 
-A write through the server shall cost little more than the same write from the command line, also in a project of tens of thousands of files: comparing the files' times shall take time in proportion to their number, and the files a write wrote, and the directories it wrote them in when nothing else was added or removed there, shall be taken as read, so that the next rescan reads nothing.
+A write through the server shall cost little more than the same write from the command line, also in a project of tens of thousands of files: comparing the files' times shall take time in proportion to their number, a read shall not wait while a change is published, and the files a write wrote, and the directories it wrote them in when nothing else was added or removed there, shall be taken as read, so that the next rescan reads nothing.
 
 ```xml tyr
 <tyr-field name="key">SW-SRV-4</tyr-field>

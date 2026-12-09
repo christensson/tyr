@@ -292,6 +292,8 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **Hub.** One `Workspace` per served project (the opened one and each external). Each
   request runs on a clone of the current snapshot (an `Arc`), so reads run in parallel;
   the sync core runs on `spawn_blocking` ([ADR 0005](adr/0005-sync-core-with-snapshots.md)).
+  A change is published under the hub's gate but outside the project's lock, which is
+  held only to take the last snapshot and to swap in the new one: reads never wait for it.
 - **Writes** take the lock of [ADR 0022](adr/0022-concurrent-writes.md), refresh inside
   it, check `expected` and run. A changed snapshot raises the project's revision.
 - **Watching.** `notify` watches the directories the scan walks, non-recursively, and

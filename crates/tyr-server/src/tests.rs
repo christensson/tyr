@@ -532,6 +532,54 @@ async fn a_write_is_not_read_again() {
     assert!(read.get(), "a new file was not read");
 }
 
+/// <tyr-item id="68204b91-3a7f-4784-8d8d-2a4cc52562b1" type="unittest">
+/// A read answers while a write's change is being published, with the snapshot from
+/// before it; the write's revision is there once it is published.
+/// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_do_not_wait_for_a_publish() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let (_d, root) = example();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&root, false, false, Locations::default()).unwrap()).await,
+    );
+    let (entered, in_publish) = mpsc::channel::<()>();
+    let (release, released) = mpsc::channel::<()>();
+    let released = std::sync::Mutex::new(released);
+    *hub.publishing.lock().unwrap() = Some(Box::new(move || {
+        let _ = entered.send(());
+        let _ = released
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(10));
+    }));
+    let h = hub.clone();
+    let write = tokio::spawn(async move {
+        let id = h.home().id.clone();
+        let args = serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"});
+        h.run(&id, "set", args, Source::Web, "you").await
+    });
+    let home = hub.home();
+    let revision = blocking(move || {
+        in_publish.recv_timeout(Duration::from_secs(10)).unwrap();
+        // On a thread of its own: a read stuck behind the publish would wait for ever.
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(home.workspace().map(|(_, r)| r).unwrap());
+        });
+        let read = rx.recv_timeout(Duration::from_secs(2));
+        release.send(()).unwrap();
+        read
+    })
+    .await;
+    assert_eq!(revision, Ok(1), "the read waited for the publish");
+    let (out, rev) = write.await.unwrap();
+    out.unwrap();
+    assert_eq!((rev, hub.home().revision()), (2, 2));
+}
+
 /// <tyr-item id="e90baa8f-a4cb-4ac0-8044-04bef6dc571d" type="unittest">
 /// A request to point the user at places is kept by the server: its status counts the
 /// windows it was shown in (none before a window opens, then the one that opens later
