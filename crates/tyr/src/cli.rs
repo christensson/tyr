@@ -485,6 +485,10 @@ pub enum Command {
     ///
     /// With an item: start with it focused, shown with its text and links and selected
     /// in the tree. With paths: limit the tree to them.
+    ///
+    /// It needs a terminal: when standard input or output is not one (a script, an agent)
+    /// it refuses to start; an agent points the user at places with `tyr point`. It stops
+    /// when its terminal goes away.
     Tui(TuiCli),
 
     /// Serve tyr's commands as MCP tools on stdin/stdout.

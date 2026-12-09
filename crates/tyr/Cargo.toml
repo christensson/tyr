@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 default = ["tui", "mcp", "mcp-http", "webui"]
-tui = ["dep:ratatui"]
+tui = ["dep:ratatui", "dep:rustix"]
 mcp = ["dep:rmcp", "dep:tokio"]
 # MCP over HTTP: `tyr mcp --port`.
 mcp-http = ["mcp", "dep:tyr-server", "rmcp/transport-streamable-http-server"]
@@ -30,6 +30,9 @@ serde-saphyr.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, optional = true }
 tyr-server = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

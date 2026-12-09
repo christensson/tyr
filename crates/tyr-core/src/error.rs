@@ -19,7 +19,8 @@ pub enum ErrorKind {
     Ambiguous,
     /// The request itself is malformed: bad argument, unknown name, bad query (HTTP 400).
     InvalidInput,
-    /// Well-formed, but the model does not allow it: wrong file type, path or link (HTTP 422).
+    /// Well-formed, but not allowed: by the model (wrong file type, path or link), or where
+    /// tyr runs (the terminal UI without a terminal) (HTTP 422).
     NotAllowed,
     /// The request conflicts with the current state: duplicate value, file already exists,
     /// file changed underneath (HTTP 409).

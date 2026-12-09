@@ -377,14 +377,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
             #[cfg(feature = "mcp-http")]
             {
                 let root = ws.project().model.root.clone();
-                // Registered while the terminal UI runs.
-                let (link, _registration) = crate::webui::tui_server(
-                    &root,
-                    mcp_readonly || readonly,
-                    false,
-                    mcp_files,
-                    port,
-                )?;
+                // Served once the UI is ready to start (its arguments, a terminal), and
+                // registered while it runs.
+                let serve = move || -> Result<(crate::tui::Link, Box<dyn std::any::Any>)> {
+                    let (link, registration) = crate::webui::tui_server(
+                        &root,
+                        mcp_readonly || readonly,
+                        false,
+                        mcp_files,
+                        port,
+                    )?;
+                    Ok((link, Box::new(registration)))
+                };
                 start_tui_linked(
                     ws,
                     item.as_deref(),
@@ -392,7 +396,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     &paths,
                     crate::tui::Start::Browse,
                     no_mouse,
-                    Some(link),
+                    Some(Box::new(serve)),
                 )
             }
             #[cfg(not(feature = "mcp-http"))]
@@ -1143,7 +1147,6 @@ fn log_tui(
             explain,
         },
         tui_mouse(false),
-        None,
     )?;
     Ok(ExitCode::SUCCESS)
 }
@@ -1200,6 +1203,11 @@ fn start_tui_in(
     start_tui_linked(ws, item, query, paths, view, no_mouse, None)
 }
 
+/// Start the MCP server beside the terminal UI (`tyr tui --mcp`): its line to the UI, and
+/// what to keep while the UI runs (its registration).
+#[cfg(feature = "tui")]
+type Serve = Box<dyn FnOnce() -> Result<(crate::tui::Link, Box<dyn std::any::Any>)>>;
+
 /// [`start_tui_in`], with the MCP server it runs (`tyr tui --mcp`).
 #[cfg(feature = "tui")]
 fn start_tui_linked(
@@ -1209,7 +1217,7 @@ fn start_tui_linked(
     paths: &[String],
     view: crate::tui::Start,
     no_mouse: bool,
-    link: Option<crate::tui::Link>,
+    serve: Option<Serve>,
 ) -> Result<ExitCode> {
     if let Some(t) = item
         && let Err(e) = ws.resolve_any(t)
@@ -1223,7 +1231,15 @@ fn start_tui_linked(
         .into());
     }
     query_hint(&ws, paths)?;
-    crate::tui::run(ws, item, query, paths, view, tui_mouse(no_mouse), link)?;
+    let app = crate::tui::prepare(ws, item, query, paths, view, tui_mouse(no_mouse))?;
+    let (link, _registration) = match serve {
+        Some(serve) => {
+            let (link, registration) = serve()?;
+            (Some(link), Some(registration))
+        }
+        None => (None, None),
+    };
+    crate::tui::show(app, link)?;
     Ok(ExitCode::SUCCESS)
 }
 

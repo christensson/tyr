@@ -587,3 +587,18 @@ The terminal UI shall compare the project before and after every rescan and keep
 <tyr-link type="refines" target="af979238-beb2-4673-84dc-cd7b065ad57a"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="10b15aa2-0e18-495c-9585-f5551b8971ec" type="sw-req" status="implemented">
+```
+
+### Only on a terminal
+
+`tyr tui`, `tyr tui --mcp` and the `--tui` of every command shall refuse to start when standard input or standard output is not a terminal (a script, an agent, a pipe), after refusing what their arguments ask wrongly, with an error saying which of the two is not one and pointing to `tyr show ITEM` and `tyr point`; `tyr tui --mcp` shall refuse before it serves. When its terminal goes away while it runs (the window closed, the tmux session killed, the connection lost) and SIGHUP is ignored, the TUI shall stop within a few seconds, once a write under way has ended, with exit status 2, instead of reading its ended input again and again.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-41</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+<tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
+</tyr-item>
+```

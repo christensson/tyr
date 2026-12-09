@@ -2875,6 +2875,210 @@ fn command_tui_refusals() {
     );
 }
 
+/// Run tyr as [`tyr_env`] does, with standard input empty and the output captured, killed
+/// after `secs` seconds: `None` when it had not ended by then.
+fn tyr_within(
+    dir: &std::path::Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    secs: u64,
+) -> Option<Run> {
+    let mut child = std::process::Command::new(EXE)
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env_remove("COMPLETE")
+        .env_remove("TYR_PROJECTS")
+        .env("TYR_CONFIG", dir.join(".no-user-config/tyr-config.yml"))
+        .envs(env.iter().copied())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let out = child.wait_with_output().unwrap();
+    Some(Run {
+        code: out.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    })
+}
+
+/// <tyr-item id="d2481a7f-4ed5-487b-bc0c-ee56f98936da" type="integrationtest">
+/// Without a terminal (standard input empty, output captured, as an agent or a script
+/// runs it) `tyr tui`, `tyr tui --mcp` and `--tui` refuse at once with exit status 2,
+/// saying standard input and output are not one and pointing to `tyr show ITEM` and
+/// `tyr point`; `--mcp` registers no UI. An argument's error still comes first, also
+/// with `--mcp`.
+/// <tyr-link type="verifies" target="10b15aa2-0e18-495c-9585-f5551b8971ec"></tyr-link>
+/// </tyr-item>
+#[test]
+fn tui_needs_a_terminal() {
+    if cfg!(not(feature = "tui")) {
+        return;
+    }
+    let d = example();
+    let p = d.path();
+    let rt = p.join(".runtime");
+    let rt_s = rt.to_string_lossy().into_owned();
+    let env = [("TYR_RUNTIME_DIR", rt_s.as_str())];
+    let mcp = cfg!(feature = "mcp-http");
+    let mut runs = vec![
+        &["tui"][..],
+        &["tui", "SW-BRK-1"],
+        &["show", "SW-BRK-1", "--tui"],
+        &["check", "--tui"],
+    ];
+    if mcp {
+        runs.push(&["tui", "--mcp"]);
+    }
+    for args in runs {
+        let r = tyr_within(p, args, &env, 20)
+            .unwrap_or_else(|| panic!("{args:?} still runs after 20 s"));
+        assert_eq!(r.code, 2, "{args:?}: {}", r.stderr);
+        assert!(
+            r.stderr.contains(
+                "the terminal UI needs a terminal: standard input and output are not one"
+            ) && r.stderr.contains(
+                "An agent reads with `tyr show ITEM` and shows the user places with `tyr point`"
+            ),
+            "{args:?}: {}",
+            r.stderr
+        );
+        assert!(r.stdout.is_empty(), "{args:?}: {}", r.stdout);
+    }
+    let registered = std::fs::read_dir(&rt)
+        .map(|d| {
+            d.flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(registered, 0);
+    // What the arguments ask wrongly is said first.
+    let mut wrong = vec![
+        (&["tui", "NOPE-1"][..], "'NOPE-1'"),
+        (&["tui", "-q", "((("], "((("),
+    ];
+    if mcp {
+        wrong.push((&["tui", "NOPE-1", "--mcp"], "'NOPE-1'"));
+        wrong.push((&["tui", "--mcp", "-q", "((("], "((("));
+    }
+    for (args, says) in wrong {
+        let r = tyr_within(p, args, &env, 20).expect("still runs");
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(
+            r.stderr.contains(says) && !r.stderr.contains("needs a terminal"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+}
+
+/// Kills what a test started when it ends, also when it fails: a process by its id.
+struct KillOnDrop(Vec<String>);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        for pid in &self.0 {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", pid])
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+}
+
+/// <tyr-item id="a3d56dd9-93b5-484f-b488-891c05630d0b" type="integrationtest">
+/// On Linux, with `script` installed: `tyr tui` on a pseudo-terminal, SIGHUP ignored,
+/// stops within a few seconds once the terminal goes away (`script` killed), instead of
+/// reading its ended input forever.
+/// <tyr-link type="verifies" target="10b15aa2-0e18-495c-9585-f5551b8971ec"></tyr-link>
+/// </tyr-item>
+#[cfg(target_os = "linux")]
+#[test]
+fn tui_stops_when_the_terminal_goes_away() {
+    if cfg!(not(feature = "tui")) {
+        return;
+    }
+    let has_script = std::process::Command::new("script")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_script {
+        eprintln!("script is not installed: skipped");
+        return;
+    }
+    let d = example();
+    let p = d.path();
+    let pid_file = p.join("tui.pid");
+    // `script` runs it with $SHELL, which writes its own id and becomes tyr.
+    let command = format!(
+        "trap '' HUP; stty cols 100 rows 30; echo $$ > '{}'; exec '{EXE}' tui",
+        pid_file.display()
+    );
+    let script = std::process::Command::new("script")
+        .args(["-qfec", &command, "/dev/null"])
+        .current_dir(p)
+        .env("SHELL", "/bin/sh")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .env_remove("COMPLETE")
+        .env_remove("TYR_PROJECTS")
+        .env("TYR_CONFIG", p.join(".no-user-config/tyr-config.yml"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut started = KillOnDrop(vec![script.id().to_string()]);
+    let wait = |what: &str, secs: u64, done: &dyn Fn() -> bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    wait("the TUI did not start", 20, &|| {
+        std::fs::read_to_string(&pid_file).is_ok_and(|s| s.ends_with('\n'))
+    });
+    let pid = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .to_string();
+    started.0.push(pid.clone());
+    // Running, and on its terminal (the process's name is tyr's).
+    let comm = format!("/proc/{pid}/comm");
+    wait("not tyr", 20, &|| {
+        std::fs::read_to_string(&comm).is_ok_and(|c| c.trim() == "tyr")
+    });
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let mut script = script;
+    script.kill().unwrap();
+    script.wait().unwrap();
+    // Gone, or a zombie its new parent has not reaped yet.
+    wait(
+        "tyr tui still runs 10 s after its terminal went away",
+        10,
+        &|| {
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| {
+                s.rsplit(')')
+                    .next()
+                    .is_some_and(|r| r.trim_start().starts_with('Z'))
+            })
+        },
+    );
+}
+
 /// <tyr-item id="2fa0aca6-b9e1-4194-9048-5203a2eb01ca" type="integrationtest">
 /// `tyr log -p`: each commit as a rule with the item's diff behind a gutter, for an item
 /// and for paths; the uncommitted changes first; the diff options imply `-p` and filter

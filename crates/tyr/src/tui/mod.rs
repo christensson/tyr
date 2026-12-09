@@ -148,12 +148,24 @@ pub fn run(
     paths: &[String],
     view: Start,
     mouse: bool,
-    link: Option<Link>,
 ) -> Result<()> {
+    show(prepare(ws, start, query, paths, view, mouse)?, None)
+}
+
+/// Make the TUI ready to [`show`]: every error of the arguments and of what the first
+/// view reads, then a terminal missing, is an ordinary error message, said before anything
+/// takes over the terminal or serves (`tyr tui --mcp`).
+pub fn prepare(
+    ws: Workspace,
+    start: Option<&str>,
+    query: Option<&str>,
+    paths: &[String],
+    view: Start,
+    mouse: bool,
+) -> Result<App> {
     let mut app = App::new(ws, start)?;
     app.mouse = mouse;
     app.walk_every = crate::config::walk_every();
-    app.mcp = link.as_ref().map(|l| l.about.clone());
     app.set_scope(paths)?;
     if let Some(q) = query {
         app.apply_filter(q).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -166,7 +178,16 @@ pub fn run(
             anyhow::bail!("{e}");
         }
     }
+    need_terminal()?;
+    Ok(app)
+}
+
+/// Run the TUI [`prepare`]d, beside the MCP server of `link` when given, until it quits.
+pub fn show(mut app: App, link: Option<Link>) -> Result<()> {
+    app.mcp = link.as_ref().map(|l| l.about.clone());
+    let root = app.ws.project().model.root.clone();
     let mut terminal = ratatui::init();
+    std::thread::spawn(move || stop_without_terminal(&root));
     // ratatui restores the terminal on a panic; the mouse is given back first.
     let restore = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -178,6 +199,70 @@ pub fn run(
     set_mouse(false);
     ratatui::restore();
     result
+}
+
+/// The terminal UI reads keys from standard input and draws on standard output: refuse to
+/// start when either is not a terminal (a script, an agent, a pipe), with what to use
+/// instead.
+pub fn need_terminal() -> tyr_core::Result<()> {
+    use std::io::IsTerminal;
+    let not = match (
+        std::io::stdin().is_terminal(),
+        std::io::stdout().is_terminal(),
+    ) {
+        (true, true) => return Ok(()),
+        (false, true) => "standard input is not one",
+        (true, false) => "standard output is not one",
+        (false, false) => "standard input and output are not one",
+    };
+    Err(tyr_core::err!(
+        NotAllowed,
+        "the terminal UI needs a terminal: {not} (a script, an agent or a pipe runs it). \
+         An agent reads with `tyr show ITEM` and shows the user places with `tyr point`"
+    ))
+}
+
+/// Stop the process once its terminal is gone (the window closed, the tmux session killed,
+/// the connection lost) while SIGHUP, which would have ended it, is ignored (`nohup`, some
+/// tools that start programs). Input then reads as ended at once, and crossterm reads it
+/// again and again without returning, spinning a core: so a thread of its own looks every
+/// second. A write under way, of this UI or of its MCP server, ends first.
+fn stop_without_terminal(root: &std::path::Path) {
+    while !terminal_gone() {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    // Without a usable runtime directory the lock is not taken: stop all the same.
+    let _lock = tyr_core::lock::WriteLock::acquire(root).ok();
+    // Restore what can be; mostly the terminal is gone, and writing to it fails.
+    let _ = ratatui::try_restore();
+    let _ = std::io::Write::write_all(
+        &mut std::io::stderr(),
+        b"error: the terminal UI stopped: its terminal went away\n",
+    );
+    std::process::exit(2);
+}
+
+/// Whether the terminal went away: standard input or output is no longer one, or (on Unix)
+/// standard input is hung up, which a pseudo-terminal whose other end closed may say
+/// before it stops being a terminal (macOS). Polled for nothing to read, so no key is taken.
+fn terminal_gone() -> bool {
+    if need_terminal().is_err() {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let stdin = std::io::stdin();
+        let mut fds = [PollFd::new(&stdin, PollFlags::empty())];
+        let now = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        if poll(&mut fds, Some(&now)).is_ok_and(|n| n > 0) {
+            return fds[0].revents().intersects(PollFlags::HUP | PollFlags::ERR);
+        }
+    }
+    false
 }
 
 /// Turn the terminal's mouse capture on or off. While it is on, clicks and the wheel come

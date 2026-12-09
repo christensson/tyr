@@ -210,7 +210,8 @@ target}` (a suspect link to review), `{kind: "change", item}` (its diff),
 `{kind: "problems", file}` or `{kind: "perspective", perspective}`. One place alone:
 `{item, message}`. The user decides whether and when to look; do not wait for it, poll or
 point again. When you come back to the work, `tyr_point {status: id}` says what they did;
-`{withdraw: id}` takes back a request that no longer holds.
+`{withdraw: id}` takes back a request that no longer holds. Do not start those UIs
+yourself: the user opens them, and the terminal UI refuses to start without a terminal.
 
 ## Documents
 
