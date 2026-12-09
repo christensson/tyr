@@ -18,8 +18,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
-      # Pinned to the distro Rust of the maintainer's Ubuntu 26.04, so CI lints exactly as
-      # local builds do; bump together with it (and `rust-version` in Cargo.toml).
+      # Pinned to Ubuntu 26.04's packaged Rust, the oldest supported; bump together with
+      # `rust-version` in Cargo.toml. Its clippy can differ from a newer local one:
+      # `cargo xtask verify --full` runs it too when rustup has it.
       - uses: dtolnay/rust-toolchain@1.93.1
         with:
           components: clippy, rustfmt

@@ -11,8 +11,8 @@
 //! Then, one after another: with `--web` `cargo xtask web`, the 4 MB size budget and tyr
 //! rebuilt with the app; `tyr check --strict` and `tyr coverage` (100 %) on the
 //! repository; with `--full` the dependency rule of `tyr-core` and `tyr-server`.
-//! `--full` also adds CI's feature matrix (slim lane) and tyr-core built for wasm32
-//! (default lane).
+//! `--full` also adds CI's feature matrix (slim lane), tyr-core built for wasm32 and
+//! clippy with the Rust CI pins, when rustup has it (default lane, in `<target>/pinned`).
 //!
 //! A run keeps to a budget of jobs (`--jobs`, `TYR_VERIFY_JOBS`, else 70 % of the cores),
 //! split over the building lanes as cargo's jobs and test threads: several runs at once
@@ -108,7 +108,8 @@ pub fn usage() -> &'static str {
      `tyr check --strict` and `tyr coverage` on the repository\n  \
      --web     also the browser app: fmt, test, clippy native and wasm32, `xtask web`,\n            \
      the 4 MB size budget and tyr rebuilt with it\n  \
-     --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule\n  \
+     --full    also CI's feature matrix, tyr-core for wasm32 and its dependency rule,\n            \
+     clippy with CI's pinned Rust when installed\n  \
      --jobs N  the run's jobs (cargo's -j and test threads), split over the lanes;\n            \
      env TYR_VERIFY_JOBS; default 70 % of the cores. Leave it at the default unless\n            \
      several runs share the machine: then cores / runs each"
@@ -293,6 +294,18 @@ impl Env {
             Env::step("test", self.cargo(r, &["test", "--locked"])),
         ];
         if full {
+            if let Some(v) = pinned_rust(r) {
+                // Through rustup's `cargo` proxy: `+VERSION` picks the toolchain.
+                let mut c = Command::new("cargo");
+                c.current_dir(r)
+                    .arg(format!("+{v}"))
+                    .args(["clippy", "--workspace", "--all-targets", "--locked"])
+                    .arg("--target-dir")
+                    .arg(self.target.join("pinned"))
+                    .args(["--", "-D", "warnings"])
+                    .env("CARGO_TERM_COLOR", "never");
+                steps.push(Env::step(&format!("clippy (Rust {v}, CI's)"), c));
+            }
             steps.push(Env::step(
                 "tyr-core for wasm32",
                 self.cargo(
@@ -460,6 +473,31 @@ impl Env {
         }
         steps
     }
+}
+
+/// The Rust version CI pins (its workflow's first `dtolnay/rust-toolchain@1.x.y`), if
+/// rustup has its clippy; otherwise says why its lints are left out. Its clippy can flag
+/// what a newer one no longer does.
+fn pinned_rust(root: &Path) -> Option<String> {
+    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).ok()?;
+    let v = ci
+        .split("dtolnay/rust-toolchain@")
+        .skip(1)
+        .map(|s| s.split_whitespace().next().unwrap_or(""))
+        .find(|v| v.starts_with(|c: char| c.is_ascii_digit()))?
+        .to_string();
+    let installed = Command::new("rustup")
+        .args(["run", &v, "cargo", "clippy", "--version"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !installed {
+        println!(
+            "note: no clippy of CI's Rust {v}, its lints are not checked: \
+             `rustup toolchain install {v} --profile minimal -c clippy`"
+        );
+        return None;
+    }
+    Some(v)
 }
 
 /// Runs `tyr coverage --format json` and fails unless every rule covers all its items.
