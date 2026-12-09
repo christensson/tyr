@@ -84,3 +84,17 @@ A writer holding a project's write lock shall write down its pid and command lin
 <tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="8c8ae6c4-58e9-4fa5-b3af-eda3d4fb0d9e" type="sw-req" status="implemented">
+```
+
+### Trace the write lock on request
+
+With `TYR_LOCK_TRACE` set to a file, every tyr process shall append to it one line per write lock requested, acquired (with how long it waited), released (with how long it was held) and given up as busy, naming the project as its lock file does, one line per phase of a write (the walk, the files read before it, the scan of a writer that opens the project, the operation, the files read again after it, its findings, a server's publishing) with its milliseconds, and, from a server, how many writes wait for its gate; each line shall give the time, the process, the thread and the front end (`cli`, `stdio`, `tui`, `web`, `http` for MCP over HTTP, `server`). Without it, nothing shall be traced and no time taken.
+
+```xml tyr
+<tyr-field name="key">SW-PLAT-7</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```

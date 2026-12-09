@@ -10,11 +10,16 @@
 //! down who it is (its pid and command line, [`Holder`]), a writer still waiting after
 //! [`NOTICE`] is told who it waits for, and one past its limit fails with
 //! [`ErrorKind::Busy`](crate::ErrorKind::Busy), naming the holder.
+//!
+//! `TYR_LOCK_TRACE=FILE` makes every process append to `FILE` a line per lock requested,
+//! acquired and released, and per phase of a write ([`span`]): where writers wait and
+//! what they hold the lock for ([`trace`]).
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -213,12 +218,130 @@ fn limit_of(value: Option<&str>) -> Option<Duration> {
     Duration::try_from_secs_f64(seconds).ok()
 }
 
+/// The trace file `TYR_LOCK_TRACE` names, opened once to append; `None` when unset or
+/// when it cannot be opened.
+static TRACE: OnceLock<Option<Arc<Mutex<File>>>> = OnceLock::new();
+
+/// The front end a process's writes come from unless a thread says otherwise ([`trace_as`]).
+static FRONT_END: OnceLock<&'static str> = OnceLock::new();
+
+thread_local! {
+    /// The front end whose work this thread runs now ([`trace_as`]).
+    static TAG: Cell<Option<&'static str>> = const { Cell::new(None) };
+    /// A small number for this thread, so that a trace tells apart the writes a server
+    /// runs at once.
+    static THREAD: u64 = {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    };
+}
+
+fn trace_file() -> Option<Arc<Mutex<File>>> {
+    #[cfg(test)]
+    if let Some(f) = tests::SINK.with(|s| s.borrow().clone()) {
+        return Some(f);
+    }
+    TRACE
+        .get_or_init(|| {
+            let path = std::env::var_os("TYR_LOCK_TRACE").filter(|p| !p.is_empty())?;
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()?;
+            Some(Arc::new(Mutex::new(file)))
+        })
+        .clone()
+}
+
+/// Whether `TYR_LOCK_TRACE` is on in this process.
+pub fn tracing() -> bool {
+    trace_file().is_some()
+}
+
+/// Name the front end of this process in the trace (`cli`, `stdio`, `tui`, `server`);
+/// the first call wins.
+pub fn front_end(tag: &'static str) {
+    let _ = FRONT_END.set(tag);
+}
+
+/// Name the front end whose work this thread runs (`web`, `http`) until the guard is
+/// dropped; the trace's lines name it instead of the process's ([`front_end`]).
+pub fn trace_as(tag: &'static str) -> TraceAs {
+    TraceAs(TAG.with(|t| t.replace(Some(tag))))
+}
+
+/// Gives the thread its former front end back when dropped ([`trace_as`]).
+pub struct TraceAs(Option<&'static str>);
+
+impl Drop for TraceAs {
+    fn drop(&mut self) {
+        TAG.with(|t| t.set(self.0));
+    }
+}
+
+/// Append a line to the trace when `TYR_LOCK_TRACE` is on: `TIME PID THREAD FRONT-END
+/// EVENT VALUE…`, the time in microseconds since the Unix epoch. A lock's events are
+/// `requested KEY`, `acquired MS KEY` (the wait), `released MS KEY` (the hold) and
+/// `busy MS KEY` (gave up), KEY naming the project as the lock file does ([`root_key`]);
+/// a phase's is its name and milliseconds ([`span`]); `queue N` counts the writes a
+/// server has waiting for its gate. One write call per line, appended, so that the
+/// processes writing one file do not mix their lines.
+pub fn trace(event: &str, value: &str) {
+    use std::io::Write;
+    let Some(file) = trace_file() else { return };
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_micros());
+    let tag = TAG
+        .with(Cell::get)
+        .or_else(|| FRONT_END.get().copied())
+        .unwrap_or("tyr");
+    let line = format!(
+        "{time} {} {} {tag} {event} {value}\n",
+        std::process::id(),
+        THREAD.with(|t| *t)
+    );
+    let mut f = file.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = f.write_all(line.as_bytes());
+}
+
+/// Milliseconds, as the trace writes them.
+fn ms(d: Duration) -> String {
+    format!("{:.3}", d.as_secs_f64() * 1000.0)
+}
+
+/// A phase of a write, traced with its duration when dropped (`walk`, `open`, `op`,
+/// `refresh_written`, `findings`, `publish`); costs nothing when the trace is off.
+pub fn span(name: &'static str) -> Span {
+    Span {
+        name,
+        start: tracing().then(Instant::now),
+    }
+}
+
+/// See [`span`].
+pub struct Span {
+    name: &'static str,
+    start: Option<Instant>,
+}
+
+impl Drop for Span {
+    fn drop(&mut self) {
+        if let Some(start) = self.start {
+            trace(self.name, &ms(start.elapsed()));
+        }
+    }
+}
+
 /// The write lock of one project, released when dropped.
 pub struct WriteLock {
     root: PathBuf,
     /// The file where this holder wrote itself down, removed before the lock is released.
     holder: Option<PathBuf>,
     _file: Option<File>,
+    /// When it was acquired, and the project's key, while the trace is on.
+    traced: Option<(Instant, String)>,
 }
 
 impl WriteLock {
@@ -237,6 +360,10 @@ impl WriteLock {
     /// itself down, so that the next writer can say whom it waits for.
     pub fn wait(root: &Path, limit: Duration, waiting: &dyn Fn(&Holder)) -> Result<WriteLock> {
         let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let key = tracing().then(|| root_key(&root));
+        if let Some(k) = &key {
+            trace("requested", k);
+        }
         let files = runtime_dir().ok().map(|dir| {
             let key = root_key(&root);
             (
@@ -255,6 +382,9 @@ impl WriteLock {
                 None => Holder::this(),
             };
             if waited >= limit {
+                if let Some(k) = &key {
+                    trace("busy", &format!("{} {k}", ms(waited)));
+                }
                 return Err(holder().busy(waited));
             }
             if waited >= NOTICE && !told.replace(true) {
@@ -280,6 +410,7 @@ impl WriteLock {
             root,
             holder: None,
             _file: None,
+            traced: None,
         };
         if let Some((path, holder)) = &files {
             let file = open_lock_file(path)?;
@@ -302,6 +433,10 @@ impl WriteLock {
             if write_private(holder, &text).is_ok() {
                 lock.holder = Some(holder.clone());
             }
+        }
+        if let Some(k) = key {
+            trace("acquired", &format!("{} {k}", ms(start.elapsed())));
+            lock.traced = Some((Instant::now(), k));
         }
         Ok(lock)
     }
@@ -343,6 +478,9 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 
 impl Drop for WriteLock {
     fn drop(&mut self) {
+        if let Some((since, k)) = &self.traced {
+            trace("released", &format!("{} {k}", ms(since.elapsed())));
+        }
         // Removed while the lock is held: the next holder writes its own.
         if let Some(h) = &self.holder {
             let _ = std::fs::remove_file(h);
@@ -359,7 +497,74 @@ impl Drop for WriteLock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
+
+    thread_local! {
+        /// The trace file of a test, on its thread only.
+        pub(super) static SINK: std::cell::RefCell<Option<Arc<Mutex<File>>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// <tyr-item id="31a03cb4-3ade-4b22-b777-6259d794fd20" type="unittest">
+    /// With a trace file, a write lock is traced as requested, acquired (the wait) and
+    /// released (the hold), a writer that gives up as busy, and a phase with its
+    /// milliseconds, each line with the time, pid, thread, front end and the project's key;
+    /// without one, nothing is traced.
+    /// <tyr-link type="verifies" target="8c8ae6c4-58e9-4fa5-b3af-eda3d4fb0d9e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn locks_and_phases_are_traced_on_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        if std::env::var_os("TYR_LOCK_TRACE").is_none() {
+            assert!(span("op").start.is_none(), "traced without a file");
+        }
+        let path = dir.path().join("trace");
+        let file = File::create(&path).unwrap();
+        SINK.with(|s| *s.borrow_mut() = Some(Arc::new(Mutex::new(file))));
+        front_end("cli");
+        let web = trace_as("web");
+        let lock = WriteLock::acquire(&root).unwrap();
+        drop(span("walk"));
+        let busy = WriteLock::wait(&root, Duration::from_millis(20), &|_| {});
+        assert!(busy.is_err());
+        drop(lock);
+        drop(web);
+        SINK.with(|s| *s.borrow_mut() = None);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<Vec<&str>> = text.lines().map(|l| l.split(' ').collect()).collect();
+        let events: Vec<&str> = lines.iter().map(|l| l[4]).collect();
+        assert_eq!(
+            events,
+            [
+                "requested",
+                "acquired",
+                "walk",
+                "requested",
+                "busy",
+                "released"
+            ],
+            "{text}"
+        );
+        let (pid, key) = (std::process::id().to_string(), root_key(&root));
+        for l in &lines {
+            assert!(l[0].parse::<u128>().is_ok(), "{text}");
+            assert_eq!((l[1], l[3]), (pid.as_str(), "web"), "{text}");
+            assert_eq!(l[2], lines[0][2], "one thread: {text}");
+        }
+        assert_eq!(lines[0][5], key, "{text}");
+        for at in [1, 4, 5] {
+            assert!(l_ms(lines[at][5]) >= 0.0, "{text}");
+            assert_eq!(lines[at][6], key, "{text}");
+        }
+        assert!(l_ms(lines[4][5]) >= 20.0, "{text}");
+        assert!(l_ms(lines[2][5]) >= 0.0 && lines[2].len() == 6, "{text}");
+        // The guard gave the thread its front end back: the process's.
+        assert_eq!(TAG.with(Cell::get), None);
+    }
+
+    fn l_ms(v: &str) -> f64 {
+        v.parse().unwrap()
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// <tyr-item id="ef0976c8-8d0e-4cc3-b24f-8e8fcf149acc" type="unittest">

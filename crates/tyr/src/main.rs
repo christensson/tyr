@@ -253,6 +253,13 @@ fn emit<T: Serialize>(
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
+    // Who writes, in `TYR_LOCK_TRACE`'s lines.
+    tyr_core::lock::front_end(match &cli.command {
+        Command::Mcp(McpCli { port: None, .. }) => "stdio",
+        Command::Mcp(_) | Command::Webui(_) => "server",
+        Command::Tui(_) => "tui",
+        _ => "cli",
+    });
     let cwd = std::env::current_dir().context("cannot determine the current directory")?;
     let dir = match &cli.dir {
         Some(d) => cwd.join(d),
@@ -782,7 +789,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 None
             };
+            let opening = tyr_core::lock::span("open");
             let mut ws = open(Access::ReadWrite)?;
+            drop(opening);
+            let _op = tyr_core::lock::span("op");
             run_project(&mut ws, cmd, f, &mut lock)
         }
     }

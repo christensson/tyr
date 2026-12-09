@@ -76,6 +76,12 @@ UI's writes queued behind it.
   another tyr to end. A holder killed with SIGKILL leaves its `.holder` file behind: the
   next holder overwrites it, so a waiter can name a dead pid only in the moment before
   that, or when the next holder is an older tyr that writes none.
+- **Tracing.** `TYR_LOCK_TRACE=FILE` makes every process append a line to `FILE` per
+  lock requested, acquired (with its wait), released (with its hold) and given up, per
+  phase of a write (`open`, `walk`, `read`, `op`, `refresh_written`, `findings`,
+  `publish`) and per write queued at a server's gate, with the front end it came from.
+  `cargo xtask bench locks` runs writers of several front ends at once and reads it
+  (added 2026-12).
 - **Same runtime directory.** The lock is only shared by writers that use the same
   runtime directory: every writer of a project must run with the same `TYR_RUNTIME_DIR`
   (or none). Two front ends started with different ones do not see each other's lock.

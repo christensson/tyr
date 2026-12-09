@@ -107,6 +107,7 @@ impl Operation {
             None
         } else {
             let lock = crate::lock::WriteLock::acquire(&root)?;
+            let _open = crate::lock::span("open");
             match self.run {
                 Runner::Project(_) => ws.refresh()?,
                 // Works from the files alone (`edit_model`): it must run where the model
@@ -117,6 +118,7 @@ impl Operation {
             }
             Some(lock)
         };
+        let op = crate::lock::span("op");
         let out = match self.run {
             Runner::Project(f) => f(ws, args),
             Runner::Dir(f) => {
@@ -124,6 +126,7 @@ impl Operation {
                 f(&root, &locations, args)
             }
         };
+        drop(op);
         if writes {
             // A failed write puts its files back; refresh either way. A model left invalid
             // by a write keeps the last snapshot. Nothing to read when the operation's last
@@ -179,7 +182,10 @@ impl Operation {
             Ok(l) => l,
             Err(e) => return (Err(e), disk.clone()),
         };
+        let walk = crate::lock::span("walk");
         let mut now = DiskState::walk(ws.snapshot());
+        drop(walk);
+        let reading = crate::lock::span("read");
         let changes = disk.changes_for_write(&now);
         // What it walks changes with the model, and an external project may be back.
         let full = changes.model || (ws.snapshot().externals.iter()).any(|e| e.loaded().is_none());
@@ -203,9 +209,11 @@ impl Operation {
             }
             (Ok(()), _) => {}
         }
+        drop(reading);
         now.know(ws.snapshot());
         ws.writes_from_here();
         let from = crate::edit::mark();
+        let op = crate::lock::span("op");
         let out = match self.run {
             Runner::Project(f) => f(ws, args),
             Runner::Dir(f) => {
@@ -213,6 +221,7 @@ impl Operation {
                 f(&root, &locations, args)
             }
         };
+        drop(op);
         // A failed write puts its files back: read again either way. A model left
         // invalid keeps the last snapshot, and `now`: what was written is unread.
         let whole = matches!(self.run, Runner::Dir(_));
@@ -255,12 +264,18 @@ impl Operation {
         };
         match self.run {
             Runner::Project(f) => {
+                let open = crate::lock::span("open");
                 let mut ws = Workspace::open_with(dir, access, locations)?
                     .at_root()
                     .with_home(home);
+                drop(open);
+                let _op = crate::lock::span("op");
                 f(&mut ws, args)
             }
-            Runner::Dir(f) => f(dir, &locations, args),
+            Runner::Dir(f) => {
+                let _op = crate::lock::span("op");
+                f(dir, &locations, args)
+            }
         }
     }
 

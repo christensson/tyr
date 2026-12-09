@@ -96,6 +96,15 @@ impl Project {
     }
 }
 
+/// The front end a write from `source` is traced as (`TYR_LOCK_TRACE`).
+fn traced_as(source: Source) -> &'static str {
+    match source {
+        Source::Web => "web",
+        Source::Mcp => "http",
+        Source::Disk => "server",
+    }
+}
+
 /// Every served project and the event bus.
 pub struct Hub {
     pub instance: String,
@@ -111,6 +120,8 @@ pub struct Hub {
     /// One write or rescan at a time, so snapshots are published in the order they were
     /// made.
     pub(crate) gate: Arc<tokio::sync::Mutex<()>>,
+    /// The writes waiting for the gate (`TYR_LOCK_TRACE`'s `queue`).
+    queued: std::sync::atomic::AtomicUsize,
     /// Raised whenever a project's files or directories came or went: the watcher looks
     /// again at which directories to watch (`watched`) only then.
     listed: std::sync::atomic::AtomicU64,
@@ -228,6 +239,7 @@ impl Hub {
             relay: None,
             windows: Default::default(),
             gate: Default::default(),
+            queued: Default::default(),
             listed: Default::default(),
             #[cfg(test)]
             publishing: Mutex::new(None),
@@ -304,8 +316,17 @@ impl Hub {
         };
         // `review --list` reads: beside other reads, not behind the write gate.
         let write = op.writes(&args);
+        let tag = traced_as(source);
         let gate = if write {
-            Some(self.gate.clone().lock_owned().await)
+            use std::sync::atomic::Ordering::SeqCst;
+            let queued = self.queued.fetch_add(1, SeqCst) + 1;
+            if tyr_core::lock::tracing() {
+                let _as = tyr_core::lock::trace_as(tag);
+                tyr_core::lock::trace("queue", &queued.to_string());
+            }
+            let gate = self.gate.clone().lock_owned().await;
+            self.queued.fetch_sub(1, SeqCst);
+            Some(gate)
         } else {
             None
         };
@@ -335,6 +356,7 @@ impl Hub {
         let hub = self.clone();
         let actor = actor.to_string();
         let done = tokio::task::spawn_blocking(move || {
+            let _as = tyr_core::lock::trace_as(tag);
             // The gate is held until the write is published, also when the request that
             // made it is dropped meanwhile.
             let _gate = gate;
@@ -349,7 +371,10 @@ impl Hub {
                 });
             };
             let (out, disk) = op.run_from_waiting(&mut ws, args, &before, &waiting);
-            let rev = hub.publish(&p, ws, disk, source, &actor);
+            let rev = {
+                let _span = tyr_core::lock::span("publish");
+                hub.publish(&p, ws, disk, source, &actor)
+            };
             (out.map(|o| o.to_json()), rev)
         })
         .await;

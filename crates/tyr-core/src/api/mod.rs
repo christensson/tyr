@@ -543,6 +543,7 @@ impl Workspace {
         incoming_rules: bool,
     ) -> Result<(Vec<Vec<String>>, Option<String>)> {
         use crate::diagnostic::Code;
+        let _span = crate::lock::span("findings");
         let scope = scope::Scope::resolve(self, &[])?;
         let diags = check::diagnostics(self, &scope, true, false);
         let mut each = Vec::new();
@@ -651,6 +652,7 @@ impl Workspace {
     /// [`Workspace::watched`] one reads only the files whose kept parse cannot stand for
     /// them now.
     pub fn refresh_written(&mut self) -> Result<()> {
+        let _span = crate::lock::span("refresh_written");
         let t0 = Instant::now();
         let Some(written) = crate::edit::written_since(self.wrote) else {
             return self.refresh();

@@ -1660,6 +1660,32 @@ does not say so; some editors warn that the file changed on disk. Don't let an a
 write to a file you have open in your editor, or reload it there before saving. The web
 UI's editor does not have this problem: it refuses a save over a change made meanwhile.
 
+## Environment
+
+| Variable | What it does |
+|---|---|
+| `TYR_CONFIG` | Your configuration file, instead of the usual place ([Your configuration](#your-configuration-tyr-configyml)). |
+| `TYR_PROJECTS` | Where external projects are, for the session: `ID=PATH` entries ([Several projects](#several-projects)). |
+| `TYR_RUNTIME_DIR` | The runtime directory: the write lock, the registrations of running UIs, MCP tokens ([Editing behaviour](#editing-behaviour)). |
+| `TYR_LOCK_WAIT` | How long a writer waits for the write lock, in seconds, before it gives up as `busy`. |
+| `TYR_LOCK_TRACE` | A file to which every tyr appends a line per write lock requested, acquired and released and per phase of a write (below). |
+| `TYR_MCP_TOKEN` | The bearer token of MCP over HTTP when `--token` is not given. |
+| `TYR_WATCH` | `poll` turns the server's file watcher off (`tyr webui`, `tyr mcp --port`, `tyr tui --mcp`): it then looks every 2 s and walks as configured. |
+| `TYR_BROWSER`, `BROWSER` | The program that opens a web address (`tyr webui`, links in the TUI), unless `webui.browser` in your configuration names one. |
+| `VISUAL`, `EDITOR` | Your editor (`tyr edit`, `create --edit`, `e` in the TUI). |
+| `NO_COLOR` | No colours, as `--color never`. |
+
+`TYR_LOCK_TRACE=FILE` finds out which writers wait for which, and for how long: every tyr
+started with it appends to `FILE` lines `TIME PID THREAD FRONT-END EVENT VALUE…`. `TIME` is
+in microseconds since 1970; the front end is `cli`, `stdio` (MCP on standard input),
+`tui`, `web` or `http` (a write through the web UI or the MCP endpoint of a server), or
+`server`. The events are `requested KEY`, `acquired MS KEY` (how long it waited),
+`released MS KEY` (how long it held the lock) and `busy MS KEY` (it gave up), `KEY` naming
+the project as its lock file does; the phases of a write with their milliseconds: `open`
+(a scan of the whole project), `walk`, `read` (the files changed since), `op`,
+`refresh_written`, `findings` and `publish`; and `queue N`, the writes a server has
+waiting for one another. `cargo xtask bench locks` reads it.
+
 ## Development
 
 The workspace has two crates: `crates/tyr-core`, the library with all of tyr's logic and

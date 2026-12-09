@@ -217,6 +217,12 @@ impl TyrServer {
             ));
         }
         let writes = op.writes(&args);
+        // Over HTTP, in `TYR_LOCK_TRACE`'s lines.
+        #[cfg(feature = "mcp-http")]
+        let _as = self
+            .notify
+            .is_some()
+            .then(|| tyr_core::lock::trace_as("http"));
         let out = op.run_external(&dir, access, crate::config::locations(), home, args)?;
         #[cfg(feature = "mcp-http")]
         if writes && let Some(n) = self.notify.as_ref().and_then(|c| c.get()) {

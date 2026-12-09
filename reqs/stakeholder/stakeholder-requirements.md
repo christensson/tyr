@@ -464,7 +464,7 @@ As an engineer who edits the files, I need to write a link to an item by its key
 
 ### Several writers at once
 
-As a requirements engineer whose project is changed by several programs at once (an AI assistant through MCP, a web or terminal UI, the command line and a text editor), I need tyr never to lose or overwrite a change it did not see: two writers must never take the same key, a change based on an item as it was must be refused once someone else changed it, a long-running front end must learn what changed and who changed it, and a writer that waits for a person or is stuck must not hold up the others silently or for ever: they must say whom they wait for and give up in time, so that I can let an assistant work while I review and edit.
+As a requirements engineer whose project is changed by several programs at once (an AI assistant through MCP, a web or terminal UI, the command line and a text editor), I need tyr never to lose or overwrite a change it did not see: two writers must never take the same key, a change based on an item as it was must be refused once someone else changed it, a long-running front end must learn what changed and who changed it, and a writer that waits for a person or is stuck must not hold up the others silently or for ever: they must say whom they wait for and give up in time, and I must be able to find out which writers waited for others and how long each held them up, so that I can let an assistant work while I review and edit.
 
 ```xml tyr
 <tyr-field name="key">STK-36</tyr-field>
