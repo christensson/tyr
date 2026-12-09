@@ -8,7 +8,14 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-    println!("cargo:rerun-if-changed=assets");
+    // Watch assets/ when it exists, else the crate's directory, whose time changes when
+    // `cargo xtask web` creates assets/: a path that does not exist would rerun this
+    // script, and rebuild tyr-server and tyr, on every build.
+    if dir.is_dir() {
+        println!("cargo:rerun-if-changed=assets");
+    } else {
+        println!("cargo:rerun-if-changed=.");
+    }
     println!("cargo:rerun-if-env-changed=TYR_REQUIRE_WEB");
     let mut files = Vec::new();
     if dir.join("index.html").is_file() {
