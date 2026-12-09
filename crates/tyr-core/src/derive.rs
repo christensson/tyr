@@ -445,10 +445,12 @@ fn refuse(fd: &FieldDef, on_doc: bool) -> crate::Result<()> {
             if !DOC_NAMES.contains(&n) {
                 instead.push(format!("the document's {n}"));
             }
-        } else if !ITEM_NAMES.contains(&dep.as_str())
-            && !(on_doc && DOC_NAMES.contains(&dep.as_str()))
-        {
-            instead.push(dep.clone());
+        } else {
+            let known =
+                ITEM_NAMES.contains(&dep.as_str()) || (on_doc && DOC_NAMES.contains(&dep.as_str()));
+            if !known {
+                instead.push(dep.clone());
+            }
         }
     }
     let hint = match instead.len() {
