@@ -49,8 +49,9 @@ $X kill-server
 ```
 Look at 160, 100 and 70 columns: keys whole, titles cut with `…`, footer ends `? help`.
 
-For a web UI change, `cargo xtask verify --web` builds the app into tyr. Then serve a git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` set to
-a scratch directory) and open the one-time address it prints, in a headless Chrome driven
+For a web UI change, `cargo xtask verify --web` builds the app into tyr. Then serve a
+git copy (`tyr webui --no-open --port N` in it, with `TYR_RUNTIME_DIR` set to a scratch
+directory) and open the one-time address it prints, in a headless Chrome driven
 over CDP or the Chrome extension; after a restart, open its new address (the old cookie
 is gone). Try the flows end to end (create, link, delete, review), not only the view. Check the change at 1440, 1150, 900 and 700 px: no
 label clipped (`scrollWidth` > `clientWidth`), panes open, closed and as drawers, a

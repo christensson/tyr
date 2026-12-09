@@ -1556,7 +1556,7 @@ cargo build -p tyr --no-default-features   # CLI only
 ```
 
 `cargo xtask verify` runs clippy and the tests with and without default features in
-parallel, the latter in `target/slim`, and prints one line per step. CI runs the same
-cargo commands, with `--locked`, on Linux, macOS and Windows. tyr's own requirements are tyr items under
+parallel, the latter in `target/slim`, and prints one line per step. CI runs fmt, clippy,
+the tests and the build without frontends, with `--locked`, on Linux, macOS and Windows. tyr's own requirements are tyr items under
 `reqs/`, and every test is an item that verifies one: `tyr check` and `tyr coverage` must stay at
 100 % coverage.

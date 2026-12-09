@@ -119,6 +119,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `tyr-` are tyr's own (types, link types, fields, `<tyr-doc>` attributes).
 - Name an item with `graph::key_or_short` or `refs::name` (key, else short id), not
   `item_key(..).unwrap_or(..)` by hand.
+- A `--no-default-features` build by hand overwrites `target/debug/tyr`; rebuild before
+  tmux checks (`xtask verify` builds it in `target/slim`).
 - Prefer the Edit tool: `perl s|…|` with `\|` corrupted files, and `cargo fmt` reflows
   code under scripted patches. Multi-line strings (help, test expectations) use `concat!`:
   a `\` continuation drops the next line's leading spaces, such as a comment's indent.

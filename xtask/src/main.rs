@@ -128,9 +128,12 @@ fn web(dev: bool) -> Result<(), String> {
             .map_err(|e| format!("cannot clear {}: {e}", out.display()))?;
     }
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-    let wasm = web.join(format!(
-        "target/wasm32-unknown-unknown/{profile}/tyr-web.wasm"
-    ));
+    // Where cargo built it: `CARGO_TARGET_DIR` (relative to the app, where cargo ran)
+    // when set.
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(|t| web.join(t))
+        .unwrap_or_else(|| web.join("target"));
+    let wasm = target.join(format!("wasm32-unknown-unknown/{profile}/tyr-web.wasm"));
     let mut bindgen = Command::new("wasm-bindgen");
     bindgen.args([
         "--target",

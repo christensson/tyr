@@ -5,7 +5,7 @@
 //! - `fmt`: `cargo fmt --check`;
 //! - default: clippy and test with the default features in the usual target directory;
 //! - slim: clippy and test with `--no-default-features` in `<target>/slim` (the tests of
-//!   `tyr` only: `tyr-core` and `tyr-server` have no features);
+//!   `tyr` only, all crates' with `--full`: `tyr-core` and `tyr-server` have no features);
 //! - web (`--web`): the browser app's fmt, test, clippy (native and wasm32) and wasm build.
 //!
 //! Then, one after another: with `--web` `cargo xtask web`, the 4 MB size budget and tyr
@@ -267,13 +267,16 @@ impl Env {
             "--locked",
         ]);
         clippy.args(["--", "-D", "warnings"]);
+        // Only tyr has features: the other crates' tests run again only with `--full`
+        // (their dependencies' features differ, their code does not).
+        let test = if full {
+            slim(&["test", "--no-default-features", "--locked"])
+        } else {
+            slim(&["test", "-p", "tyr", "--no-default-features", "--locked"])
+        };
         let mut steps = vec![
             Env::step("clippy --no-default-features", clippy),
-            Env::step(
-                "test --no-default-features",
-                // Only tyr has features: the other crates' tests would run again unchanged.
-                slim(&["test", "-p", "tyr", "--no-default-features", "--locked"]),
-            ),
+            Env::step("test --no-default-features", test),
         ];
         if full {
             for f in ["mcp", "mcp-http", "tui", "webui"] {
@@ -294,43 +297,45 @@ impl Env {
         steps
     }
 
+    /// `cargo ARGS` in the browser app, in its own target directory (`crates/tyr-web/
+    /// target`, where `xtask web` looks), even when `CARGO_TARGET_DIR` is set: it shares
+    /// no build lock with the other lanes.
+    fn web_cargo(&self, args: &[&str]) -> Command {
+        let mut c = self.cargo(&self.root.join("crates/tyr-web"), args);
+        c.env_remove("CARGO_TARGET_DIR");
+        c
+    }
+
     /// The browser app's own checks and its release wasm build (which `xtask web` then
     /// finds done).
     fn web_lane(&self) -> Vec<Step> {
-        let w = self.root.join("crates/tyr-web");
         let wasm = "wasm32-unknown-unknown";
         vec![
             Env::step(
                 "web: fmt",
-                self.cargo(&w, &["fmt", "--check", "--", "--color", "never"]),
+                self.web_cargo(&["fmt", "--check", "--", "--color", "never"]),
             ),
-            Env::step("web: test", self.cargo(&w, &["test", "--locked"])),
+            Env::step("web: test", self.web_cargo(&["test", "--locked"])),
             Env::step(
                 "web: clippy",
-                self.cargo(
-                    &w,
-                    &[
-                        "clippy",
-                        "--all-targets",
-                        "--locked",
-                        "--",
-                        "-D",
-                        "warnings",
-                    ],
-                ),
+                self.web_cargo(&[
+                    "clippy",
+                    "--all-targets",
+                    "--locked",
+                    "--",
+                    "-D",
+                    "warnings",
+                ]),
             ),
             Env::step(
                 "web: clippy wasm32",
-                self.cargo(
-                    &w,
-                    &[
-                        "clippy", "--target", wasm, "--locked", "--", "-D", "warnings",
-                    ],
-                ),
+                self.web_cargo(&[
+                    "clippy", "--target", wasm, "--locked", "--", "-D", "warnings",
+                ]),
             ),
             Env::step(
                 "web: wasm build",
-                self.cargo(&w, &["build", "--locked", "--target", wasm, "--release"]),
+                self.web_cargo(&["build", "--locked", "--target", wasm, "--release"]),
             ),
         ]
     }
@@ -338,7 +343,9 @@ impl Env {
     /// `cargo xtask web`, the size budget, and tyr built with the app.
     fn web_tail(&self) -> Vec<Step> {
         let mut web = Command::new(std::env::current_exe().unwrap_or_else(|_| "xtask".into()));
-        web.current_dir(&self.root).arg("web");
+        web.current_dir(&self.root)
+            .arg("web")
+            .env_remove("CARGO_TARGET_DIR");
         let bg = self.root.join("crates/tyr-server/assets/tyr-web_bg.wasm");
         let mut build = self.cargo(&self.root, &["build", "--locked"]);
         build.env("TYR_REQUIRE_WEB", "1");
@@ -359,11 +366,16 @@ impl Env {
         ]
     }
 
-    /// `tyr check --strict` and `tyr coverage` on the repository itself.
-    fn repo_steps(&self) -> Vec<Step> {
+    /// `tyr check --strict` and `tyr coverage` on the repository itself. With `web`, tyr
+    /// is the one just built with the app (`TYR_REQUIRE_WEB` set as for that build:
+    /// tyr-server's build script reruns when it changes).
+    fn repo_steps(&self, web: bool) -> Vec<Step> {
         let tyr = |args: &[&str]| {
             let mut c = self.cargo(&self.root, &["run", "-q", "--locked", "--bin", "tyr", "--"]);
             c.args(args);
+            if web {
+                c.env("TYR_REQUIRE_WEB", "1");
+            }
             c
         };
         let coverage = tyr(&["coverage", "--summary", "--format", "json"]);
@@ -403,14 +415,15 @@ fn coverage_complete(mut cmd: Command) -> Result<String, String> {
     let mut rest = out.as_str();
     while let Some(i) = rest.find("\"covered\":") {
         rest = &rest[i + "\"covered\":".len()..];
-        let covered = leading_number(rest);
+        let covered = leading_number(rest).ok_or("cannot read \"covered\"")?;
         let j = rest
             .find("\"total\":")
             .ok_or("no \"total\" after \"covered\"")?;
-        let total = leading_number(&rest[j + "\"total\":".len()..]);
+        let total =
+            leading_number(&rest[j + "\"total\":".len()..]).ok_or("cannot read \"total\"")?;
         rules += 1;
         if covered != total {
-            gaps.push(format!("a rule covers {covered:?} of {total:?}"));
+            gaps.push(format!("a rule covers {covered} of {total}"));
         }
     }
     if rules == 0 {
@@ -526,8 +539,19 @@ pub fn verify(root: PathBuf, opts: Options) -> Result<(), String> {
             }
         }
     }
-    for step in env.repo_steps() {
-        report.record(run_step(step));
+    // A default build that does not compile would only repeat its errors here.
+    let compiles = !report
+        .done
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|d| d.name == "clippy" && !d.ok);
+    for step in env.repo_steps(opts.web) {
+        if compiles {
+            report.record(run_step(step));
+        } else {
+            report.skip(&step.name);
+        }
     }
     if opts.full {
         for step in env.dependency_steps() {
