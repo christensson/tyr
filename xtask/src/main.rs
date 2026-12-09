@@ -3,6 +3,9 @@
 //! `cargo xtask verify [--web] [--full] [--jobs N]` runs the checks of every change in one command
 //! (see `verify.rs`).
 //!
+//! `cargo xtask bench locks` runs writers of several front ends at once against a generated
+//! project and reports their latencies and the lock's waits and holds (see `bench.rs`).
+//!
 //! `cargo xtask web` builds the browser app (`crates/tyr-web`) for wasm32,
 //! runs `wasm-bindgen` on it and writes the result with the app's static files into
 //! `crates/tyr-server/assets`, which `tyr-server` embeds. The release build is the one
@@ -17,6 +20,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod bench;
 mod verify;
 
 const USAGE: &str = "usage:
@@ -31,6 +35,10 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("web") => match web_profile(&args[1..]) {
             Some(profile) => web(profile),
+            None => Err(usage()),
+        },
+        Some("bench") => match bench::options(&args[1..]) {
+            Some(opts) => bench::run(root(), opts),
             None => Err(usage()),
         },
         Some("verify") => match verify_options(&args[1..]) {
@@ -49,7 +57,7 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> String {
-    format!("{USAGE}  {}", verify::usage())
+    format!("{USAGE}  {}  {}", verify::usage(), bench::usage())
 }
 
 fn verify_options(args: &[String]) -> Option<verify::Options> {
