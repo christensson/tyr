@@ -46,9 +46,23 @@ pub fn steps_own_list(p: Persp) -> bool {
     matches!(p, Persp::Log | Persp::Impact | Persp::Review)
 }
 
-/// The list `p` draws steps its chosen row with `f`.
+/// The list `p` draws steps its chosen row with `f`, until the view is gone (then no
+/// list steps, as for a perspective that is absent, unless another view took its place).
 fn steps_list(p: Persp, f: impl Fn(bool) -> bool + 'static) {
-    LIST_STEP.with(|l| *l.borrow_mut() = Some((p, Rc::new(f))));
+    let f: ListStep = Rc::new(f);
+    // Its address: `on_cleanup` takes only what is `Send`.
+    let at = Rc::as_ptr(&f).cast::<()>() as usize;
+    LIST_STEP.with(|l| *l.borrow_mut() = Some((p, f)));
+    on_cleanup(move || {
+        LIST_STEP.with(|l| {
+            let mut l = l.borrow_mut();
+            if l.as_ref()
+                .is_some_and(|(_, f)| Rc::as_ptr(f).cast::<()>() as usize == at)
+            {
+                *l = None;
+            }
+        });
+    });
 }
 
 /// Step the chosen row of `p`'s list down or up: whether it has a row to choose.
@@ -1789,6 +1803,10 @@ fn review() -> AnyView {
     };
     // j k ↑ ↓ choose the next link or the one before, as a click on its row does.
     steps_list(Persp::Review, move |down| {
+        // The list may still be another project's, as for `row_for`.
+        if !s.index_here() {
+            return false;
+        }
         let links = list.with_untracked(|v| match v {
             Some(Ok(v)) => v["links"].as_array().cloned().unwrap_or_default(),
             _ => Vec::new(),
@@ -2133,9 +2151,12 @@ fn impact() -> AnyView {
                 _ => Vec::new(),
             })
             .unwrap_or_default();
+        // By id: an agent may have pointed at an item by its key before the items were read.
         let at = chosen
-            .try_with_untracked(|c| ids.iter().position(|i| c.as_deref() == Some(i.as_str())))
-            .flatten();
+            .try_get_untracked()
+            .flatten()
+            .map(|c| id_here(&c))
+            .and_then(|c| ids.iter().position(|i| *i == c));
         let Some(k) = stepped(ids.len(), at, down) else {
             return false;
         };
@@ -2372,8 +2393,11 @@ fn log() -> AnyView {
     });
     // j k ↑ ↓ choose the next row or the one before, as a click on it does.
     steps_list(Persp::Log, move |down| {
+        // The rows drawn: none until the history is read.
         let mut rows: Vec<Option<String>> = Vec::new();
-        let uncommitted = wt
+        let listed = res.try_with_untracked(|r| matches!(r, Some(Ok(_)))) == Some(true);
+        let uncommitted = listed
+            && wt
             .try_with_untracked(|w| {
                 matches!(w, Some(Ok(v)) if v["working_tree"].as_array().is_some_and(|a| !a.is_empty()))
             })
@@ -2381,7 +2405,6 @@ fn log() -> AnyView {
         if uncommitted {
             rows.push(None);
         }
-        let listed = res.try_with_untracked(|r| matches!(r, Some(Ok(_)))) == Some(true);
         if listed {
             pages.with_untracked(|p| {
                 rows.extend(
