@@ -283,7 +283,8 @@ state kept. The TUI is long-running: after 2 s without a key it looks at the fil
 directories (`disk::DiskState::look`, [ADR 0030](adr/0030-watching-known-files.md)), every
 15 s (`watch.walk_every`) and when a directory changed it walks the whole tree with the
 scan's walker, on several threads, and `r` rescans and walks at once; it rescans when any
-file it reads changed. With `--mcp` it runs `tyr-server` (MCP only, no web app) on a thread
+file it reads changed. A write walks inside the lock before it runs, so that it sees a file
+tagged in place since the last walk. With `--mcp` it runs `tyr-server` (MCP only, no web app) on a thread
 and rescans on its `changed` events instead, once it is back in browsing; the agents'
 point requests reach it the same way (⚑ in its status line). At each rescan the TUI
 compares the snapshots before and after (`Delta::between`) and puts the difference in its

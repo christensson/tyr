@@ -2948,10 +2948,12 @@ impl App {
     }
 
     /// Take the project's write lock for a write (ADR 0022), and rescan first when another
-    /// program changed files since the last scan, so the write sees them.
+    /// program changed files since the last scan, so the write sees them: after a walk,
+    /// not a look, so that a file without tags rewritten in place to hold a key is read
+    /// before a key is allocated (ADR 0030).
     fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
         let lock = tyr_core::lock::WriteLock::acquire(&self.ws.project().model.root.clone())?;
-        if let Some(now) = self.disk_now(false)
+        if let Some(now) = self.disk_now(true)
             && let Some(said) = self.reread(true, Some(now))?
         {
             self.status = said;

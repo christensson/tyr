@@ -3359,6 +3359,59 @@ mod tests {
         assert!(s.contains("mark the selected link reviewed"), "{s}");
     }
 
+    /// <tyr-item id="cb3d9779-22e8-4251-a336-8524053abdd4" type="unittest">
+    /// A file without tags that another program rewrites in place to hold `SW-BRK-3`, with
+    /// no walk due, is read before a write: a key `SW-BRK-#` given in the TUI becomes
+    /// `SW-BRK-4`, not the key already taken.
+    /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_sees_a_file_tagged_in_place() {
+        let (d, mut app) = example();
+        let notes = d.path().join("requirements/software/notes.md");
+        std::fs::write(&notes, "# Notes\n\nNo items yet.\n").unwrap();
+        assert!(app.files_changed(), "a new file");
+        app.load();
+        app.walk_every = std::time::Duration::from_secs(3600);
+        // In place: the directory's time stays, only a walk sees it.
+        std::fs::write(
+            &notes,
+            "# Notes\n\n```xml tyr\n\
+             <tyr-item id=\"6f1d2c3b-4a5e-4f60-9b7c-8d9e0a1b2c3d\" type=\"sw_req\" \
+             asil=\"B\" status=\"draft\">\n```\n\n### Noted elsewhere\n\n\
+             The brake software shall note.\n\n\
+             ```xml tyr\n<tyr-field name=\"key\">SW-BRK-3</tyr-field>\n</tyr-item>\n```\n",
+        )
+        .unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        (std::fs::File::options().write(true).open(&notes).unwrap())
+            .set_modified(later)
+            .unwrap();
+        assert!(!app.files_changed(), "a look does not see it");
+        press(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "SW-BRK-2");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('n'));
+        typed(&mut app, "Light self test");
+        press(&mut app, KeyCode::Enter); // title
+        press_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+        );
+        typed(&mut app, "SW-BRK-#");
+        press(&mut app, KeyCode::Enter); // key
+        typed(&mut app, "B");
+        press(&mut app, KeyCode::Enter); // asil (picker)
+        assert!(
+            app.status.starts_with("created SW-BRK-4 in "),
+            "{}",
+            app.status
+        );
+        let taken = (app.ws.project().items.iter())
+            .filter(|it| it.fields.get("key").and_then(|k| k.as_str()) == Some("SW-BRK-3"));
+        assert_eq!(taken.count(), 1);
+    }
+
     /// <tyr-item id="b5f43dd5-dd1d-49c7-af0a-50316655aae7" type="unittest">
     /// Files changed on disk anywhere a scan looks: a new file in a new directory, a file
     /// with tags changed and a change in an external project are each noticed and rescanned

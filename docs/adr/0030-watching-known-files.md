@@ -28,8 +28,9 @@ walk alone takes seconds.
 - A rescan reads the known files and those whose stamp changed, not the whole tree
   (`Project::scan_files`, `Workspace::refresh_files`); it is the full scan's result.
   A changed model, or an external project that could not be loaded, rescans fully.
-- Writes still refresh fully inside the lock (ADR 0022); the CLI and MCP over stdio still
-  scan per call (ADR 0005). The web UI has no rescan command: the server's events and
+- Writes see every file: the server's refresh fully inside the lock (ADR 0022), and the
+  TUI walks inside the lock before a write and reads the known and changed files, as
+  after any walk. The CLI and MCP over stdio still scan per call (ADR 0005). The web UI has no rescan command: the server's events and
   walks cover it.
 
 ## Consequences
@@ -38,7 +39,10 @@ walk alone takes seconds.
 - An untagged file rewritten in place (not by rename) gets its first tag noticed only at
   the next walk (≤ 15 s by default) where no watcher event names it: in the TUI without
   `--mcp`, with `TYR_WATCH=poll`, on network drives. `r` reads it at once. Writes are
-  never affected: they see every file.
+  not affected: they see every file. (The TUI first only looked before a write, so a key
+  written in place in the last 15 s could be given again; it walks since.) A walk of a
+  55,000-path tree takes ~60 ms on 16 threads, against ~200-330 ms on one; on a network
+  drive it takes longer, and so does each TUI write.
 - Two ways to build a project (full scan, rescan of files) must agree: a test compares
   them after each kind of edit. Only what they count of their own work differs: a
   rescan's bytes read (`tyr info`) are those of the files it read, and its timing has

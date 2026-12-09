@@ -1042,8 +1042,8 @@ changed on disk (by your editor, a pull, an agent) and rescans within a few seco
 model, a file with items changed, and any file a scan would read added, removed or renamed,
 in this project and in the external projects it links into. A file without items that gains
 its first one in place is found at the next walk through the whole tree, every 15 s
-(`watch.walk_every` in [your configuration](#your-configuration-tyr-configyml)), or at once
-on `r`. With version control it notices a commit, checkout or pull
+(`watch.walk_every` in [your configuration](#your-configuration-tyr-configyml)), at once
+on `r`, and before every write, so that a key written there is not given again. With version control it notices a commit, checkout or pull
 too, and reads the Log, Impact and Review again.
 
 **Activity** (`A`) lists the last 100 changes since `tyr tui` started, newest first, as the
