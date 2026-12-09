@@ -570,7 +570,7 @@ fn TopBar() -> impl IntoView {
                 ev.prevent_default();
                 let project = s.route.with_untracked(|r| r.project.clone());
                 s.go(crate::state::Route { project, persp: Persp::Browse, item: None, file: None, q: None });
-            }>"tyr"</a>
+            }>{crate::icons::mark()}"tyr"</a>
             <span class="select-wrap">
             <select class="project" aria-label="Project" on:change=move |ev| {
                 let id = event_target_value(&ev);

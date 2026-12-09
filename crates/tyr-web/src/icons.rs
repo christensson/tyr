@@ -421,6 +421,35 @@ pub fn icon(i: Icon) -> impl IntoView {
     }
 }
 
+/// tyr's own mark (DESIGN.md, Icon): the rune ᛏ drawn as a trace, a parent item at the
+/// apex in the accent (`.mark-apex`) and the three items that refine it below, in the
+/// colour of the text. `static/favicon.svg` is the same drawing on an accent tile.
+pub const MARK: &str = concat!(
+    r#"<path d="M7.23 14.77L16 6L24.77 14.77M16 6V26.5"/>"#,
+    r#"<circle cx="7.23" cy="14.77" r="3" fill="currentColor" stroke="none"/>"#,
+    r#"<circle cx="24.77" cy="14.77" r="3" fill="currentColor" stroke="none"/>"#,
+    r#"<circle cx="16" cy="27" r="3" fill="currentColor" stroke="none"/>"#,
+    r#"<circle class="mark-apex" cx="16" cy="6" r="3.8" stroke="none"/>"#,
+);
+
+/// The mark, as decoration beside the name it stands for.
+pub fn mark() -> impl IntoView {
+    view! {
+        <svg
+            class="mark"
+            viewBox="0 0 32 32"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            focusable="false"
+            inner_html=MARK
+        ></svg>
+    }
+}
+
 /// The loading icon, turning (a pulse under reduced motion) once a short wait has passed.
 pub fn spinner() -> impl IntoView {
     view! {
@@ -456,5 +485,74 @@ mod tests {
             assert!(!b.contains("<script") && !b.contains(" on"), "{i:?}");
             assert!(seen.insert(b), "{i:?} repeats a shape");
         }
+    }
+
+    /// <tyr-item id="b127f43f-f6a6-4b47-b23e-40f45dc453e0" type="unittest">
+    /// tyr's icon is one drawing: the favicon is an SVG of 32 units on a tile of the light
+    /// accent holding the mark's shapes, the app's page names it (and the 180 px
+    /// apple-touch icon) as its icon, and the top bar's brand shows the mark before the
+    /// name, its apex in the accent, also on hover.
+    /// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_icon_is_one_drawing() {
+        let fav = include_str!("../static/favicon.svg");
+        assert!(
+            fav.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">"#),
+            "{fav}"
+        );
+        assert!(fav.trim_end().ends_with("</svg>"), "{fav}");
+        assert_eq!(fav.matches("<g ").count(), fav.matches("</g>").count());
+        let css = include_str!("../static/tyr.css");
+        // The light theme's accent: the first `:root` block's.
+        let light = css.split(":root {").nth(1).unwrap();
+        let accent = light[..light.find('}').unwrap()]
+            .split("--accent: ")
+            .nth(1)
+            .unwrap();
+        let accent = &accent[..accent.find(';').unwrap()];
+        assert!(
+            fav.contains(&format!(
+                r#"<rect width="32" height="32" rx="7" fill="{accent}"/>"#
+            )),
+            "{accent}"
+        );
+        // The mark's shapes, the accent's class and the text's colour aside, are the tile's.
+        let shapes = |s: &str| -> Vec<String> {
+            s.split('<')
+                .filter(|e| e.starts_with("path ") || e.starts_with("circle "))
+                .map(|e| {
+                    let attrs = |a: &str| {
+                        e.split_once(&format!(" {a}=\""))
+                            .map(|(_, r)| r[..r.find('"').unwrap()].to_string())
+                    };
+                    format!(
+                        "{:?} {:?} {:?} {:?}",
+                        attrs("d"),
+                        attrs("cx"),
+                        attrs("cy"),
+                        attrs("r")
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(shapes(MARK).len(), 5);
+        assert_eq!(shapes(MARK), shapes(fav));
+        assert!(MARK.contains(r#"class="mark-apex""#));
+        assert!(css.contains(".mark-apex { fill: var(--accent); }"));
+        // On hover the name takes the accent, the mark keeps its two colours.
+        assert!(css.contains(".brand:hover svg.mark { color: var(--text); }"));
+        let index = include_str!("../static/index.html");
+        assert!(
+            index.contains(r#"<link rel="icon" type="image/svg+xml" href="/favicon.svg">"#),
+            "{index}"
+        );
+        assert!(index.contains(r#"<link rel="apple-touch-icon" href="/apple-touch-icon.png">"#));
+        let png = include_bytes!("../static/apple-touch-icon.png");
+        assert_eq!(&png[1..4], b"PNG");
+        let size = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+        assert_eq!((size(16), size(20)), (180, 180));
+        let shell = include_str!("shell.rs");
+        assert!(shell.contains(r#"{crate::icons::mark()}"tyr"</a>"#));
     }
 }

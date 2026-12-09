@@ -1,6 +1,7 @@
 //! Embeds the browser app from `assets/` (written by `cargo xtask web`) as a table of
 //! files, with a build id. Without the assets a placeholder page says how to build them;
 //! with `TYR_REQUIRE_WEB=1` (release builds) their absence fails the build instead.
+//! tyr's icon is embedded either way.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,25 @@ fn main() {
     }
     table.push_str("];\n");
     writeln!(table, "pub const BUILD: &str = \"{hash:016x}\";").unwrap();
+    // tyr's icon, served also without the browser app (the placeholder page shows it): the
+    // source's in a checkout of the repository (never a stale copy), else the app's copy in
+    // a packaged crate. A path that does not exist would rerun this script on every build.
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tyr-web/static/favicon.svg");
+    if source.is_file() {
+        println!("cargo:rerun-if-changed={}", source.display());
+    }
+    let favicon = [source, dir.join("favicon.svg")]
+        .into_iter()
+        .find(|p| p.is_file());
+    match favicon {
+        Some(p) => writeln!(
+            table,
+            "pub static FAVICON: &[u8] = include_bytes!({:?});",
+            p.display().to_string()
+        ),
+        None => writeln!(table, "pub static FAVICON: &[u8] = b\"\";"),
+    }
+    .unwrap();
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("assets.rs");
     std::fs::write(out, table).unwrap();
 }

@@ -141,8 +141,12 @@ label.check input { margin: 0; accent-color: var(--accent); }
 .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 48px 1fr; height: 100vh; }
 .top { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; }
 .top > * { flex: none; }
-.brand { font: 700 19px/1 var(--mono); color: var(--text); letter-spacing: -.03em; padding: 0 var(--s1); }
+.brand { display: inline-flex; align-items: center; gap: 6px; font: 700 19px/1 var(--mono); color: var(--text); letter-spacing: -.03em; padding: 0 var(--s1); }
 .brand:hover { text-decoration: none; color: var(--accent); }
+/* tyr's mark (DESIGN.md, Icon): the text's colour, the parent item in the accent. */
+svg.mark { width: 20px; height: 20px; flex: none; }
+.mark-apex { fill: var(--accent); }
+.brand:hover svg.mark { color: var(--text); }
 .select-wrap { position: relative; display: inline-flex; align-items: center; }
 .select-wrap select { appearance: none; -webkit-appearance: none; padding-right: 28px; max-width: 220px; font-weight: 500; text-overflow: ellipsis; border-color: var(--border); }
 .select-wrap select:hover { border-color: var(--control); }

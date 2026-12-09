@@ -773,6 +773,29 @@ async fn assets_are_revalidated() {
     assert!(head.contains("max-age=31536000, immutable"), "{head}");
 }
 
+/// <tyr-item id="69cab424-7db4-419b-89f1-ee629812beb0" type="unittest">
+/// tyr's icon is served as SVG before signing in, with the app or without it (whose
+/// placeholder page names it too), also for a browser asking `/favicon.ico`.
+/// <tyr-link type="verifies" target="7d348254-1b51-4055-bcef-460d2086f97b"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn the_icon_is_served_before_sign_in() {
+    assert!(PLACEHOLDER.contains(r#"<link rel="icon" type="image/svg+xml" href="/favicon.svg">"#));
+    let (_d, root) = example();
+    let (port, ..) = serve(&root).await;
+    for path in ["/favicon.svg", "/favicon.ico"] {
+        let icon = blocking(move || http(port, "GET", path, &[], "")).await;
+        assert_eq!(icon.status, 200, "{path}: {}", icon.head);
+        let head = icon.head.to_lowercase();
+        assert!(head.contains("content-type: image/svg+xml"), "{head}");
+        assert_eq!(
+            icon.body,
+            include_str!("../../tyr-web/static/favicon.svg"),
+            "{path}"
+        );
+    }
+}
+
 /// <tyr-item id="6088d085-eba8-466f-923c-e3359f40cb86" type="unittest">
 /// A window open on the events counts while it answers; one that goes silent (put to
 /// sleep, or gone without closing) is no longer counted after three pings.

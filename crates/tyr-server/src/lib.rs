@@ -579,6 +579,7 @@ fn content_type(path: &str) -> &'static str {
         Some("css") => "text/css; charset=utf-8",
         Some("woff2") => "font/woff2",
         Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
         Some("json") => "application/json",
         // The licences of the fonts and icons, to read in the browser.
         Some("txt") | Some("md") => "text/plain; charset=utf-8",
@@ -587,7 +588,8 @@ fn content_type(path: &str) -> &'static str {
 }
 
 const PLACEHOLDER: &str = concat!(
-    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>tyr</title></head>",
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>tyr</title>",
+    "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\"></head>",
     "<body style=\"font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;line-height:1.5\">",
     "<h1>tyr web UI</h1><p>This tyr was built without the web UI's browser app.</p>",
     "<p>Build it with <code>cargo xtask web</code> (needs the <code>wasm32-unknown-unknown</code> ",
@@ -607,10 +609,13 @@ const CSP: &str = concat!(
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 );
 
-/// The browser app's files; any other path is the app itself, which routes it.
+/// The browser app's files; any other path is the app itself, which routes it. tyr's
+/// icon is served with or without the app, also for `/favicon.ico`, which browsers ask
+/// for on a page that names no icon (a plain-text answer such as a used login address).
 async fn asset(req: Request<Body>) -> Response {
     let path = req.uri().path();
-    if !has_web() {
+    let icon = matches!(path, "/favicon.svg" | "/favicon.ico") && !assets::FAVICON.is_empty();
+    if !has_web() && !icon {
         return (
             [
                 (header::CONTENT_TYPE, "text/html; charset=utf-8"),
@@ -621,12 +626,16 @@ async fn asset(req: Request<Body>) -> Response {
         )
             .into_response();
     }
-    let (name, bytes) = assets::ASSETS
-        .iter()
-        .find(|(p, _)| *p == path)
-        .or_else(|| assets::ASSETS.iter().find(|(p, _)| *p == "/index.html"))
-        .map(|(p, b)| (*p, *b))
-        .unwrap_or(("/index.html", b""));
+    let (name, bytes) = if icon {
+        ("/favicon.svg", assets::FAVICON)
+    } else {
+        assets::ASSETS
+            .iter()
+            .find(|(p, _)| *p == path)
+            .or_else(|| assets::ASSETS.iter().find(|(p, _)| *p == "/index.html"))
+            .map(|(p, b)| (*p, *b))
+            .unwrap_or(("/index.html", b""))
+    };
     // Every file is checked again on each use (an unchanged one answers 304 by its
     // ETag): after an upgrade, the page and its code are never of two versions. Fonts
     // never change under their name: kept for a year.

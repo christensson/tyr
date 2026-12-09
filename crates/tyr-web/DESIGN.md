@@ -55,6 +55,39 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
 `icons.rs` with a name for what it means here. The one icon that moves is `loader-circle`
 (`Icon::Loading`, `spinner()`), the loading icon.
 
+## Icon
+
+tyr's own mark, the "trace rune": the rune ᛏ drawn as a trace, one parent item at the apex
+and the three items that refine it hanging below. One drawing on a 32-unit grid, stroke 3,
+round caps and joins. The arms are short (12.4 units, at 45° from the apex) and the stem
+long, near the plain rune's proportions: the parent's node r 3.8 at (16, 6), the
+children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16, 27).
+
+- Mark (`icons::MARK`, `mark()`): beside the brand in the top bar, 20 px, before "tyr"
+  with a 6 px gap, `aria-hidden` (the link is named by its text). Strokes and children
+  in `currentColor`, the apex in the accent (`.mark-apex`, `var(--accent)`), so it follows
+  the theme. On hover only the name takes the accent: the mark keeps its two colours, so the
+  apex stays apart from the items below.
+- Favicon (`static/favicon.svg`): the same shapes in white, scaled by .75 into a 32-unit
+  tile with a 7-unit radius, stroke 3.39 (2.54 in the tile's units, heavier than a plain
+  scale's 2.25, so that it holds at 16 px). The tile's colour
+  is fixed, #1d4ed8, the light `--accent` (a test compares them): a browser shows the
+  same icon in light and dark tabs, and a file of its own cannot read the page's tokens.
+  Every page tyr serves names it (`<link rel="icon" type="image/svg+xml">`), the
+  placeholder page of a build without the app too; the server serves it before sign-in,
+  with or without the app, and answers `/favicon.ico` with it, for a browser asking on a
+  page that names no icon (a plain-text answer).
+- `static/apple-touch-icon.png`: the favicon at 180 px, square (the system rounds it),
+  RGB. Rendered from the favicon with the Chrome the web checks use, no tool of its own
+  (run in `crates/tyr-web`):
+  ```sh
+  S=$(mktemp -d); sed 's/ rx="7"//' static/favicon.svg > $S/t.svg
+  printf '<style>html,body{margin:0}img{display:block;width:180px;height:180px}</style><img src="t.svg">' > $S/t.html
+  google-chrome --headless --hide-scrollbars --force-device-scale-factor=1 \
+    --window-size=180,180 --screenshot=static/apple-touch-icon.png file://$S/t.html
+  ```
+  Change the mark, the favicon and the PNG together.
+
 ## Space, radius, shadow
 
 - 4 px grid (`--s1`…`--s6`); panes have 16–24 px padding.
