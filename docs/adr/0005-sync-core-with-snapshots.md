@@ -1,6 +1,7 @@
 # ADR 0005: Synchronous core with immutable snapshots
 
-Status: accepted (2026-12); incremental refresh is designed, not built
+Status: accepted (2026-12); the lock and optimistic concurrency are built (ADR 0022);
+incremental refresh is designed, not built (the server rescans whole projects)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # ADR 0003: Operations registry
 
-Status: accepted (2026-12)
+Status: accepted (2026-12). Amended by ADR 0013: init is an operation.
 
 ## Context
 
@@ -16,7 +16,7 @@ arguments and result, and a function that runs it on a `Workspace` with JSON arg
 
 - The MCP server lists and calls its tools from the registry.
 - `tyr schema` prints the registry.
-- A REST server would derive its routes from it.
+- The HTTP server derives one route per operation from it (ADR 0020).
 - The CLI keeps hand-written clap commands for good ergonomics, and a test checks that
   every operation has one.
 
@@ -28,4 +28,5 @@ the core.
 - One place to add an operation; generic frontends need no change.
 - Every result is a JSON object; `list` returns `{items}` (a breaking change for scripts
   that read the bare array) and gains `full`. `API_VERSION` is raised on breaking changes.
-- `init` is not an operation. It runs before there is a project and is CLI-only.
+- `init` is an operation too (first in `operations()`), so that an assistant can create an
+  external project (ADR 0013); it runs before there is a project.

@@ -14,7 +14,9 @@ Split the workspace into `crates/tyr-core` (library: model, formats, scanning, c
 querying, editing, the API) and `crates/tyr` (binary: CLI, completion, TUI, MCP, text
 rendering). `tyr-core` must not depend on `clap`, `ratatui`, `crossterm`, `rmcp`, `tokio`
 or `anyhow`; a unit test and a CI step enforce this. The TUI and MCP server are cargo
-features of the binary.
+features of the binary. Later crates follow the same layering: `tyr-server` (the web
+server, ADR 0020) depends on no UI crate, and `tyr-core` on none of the web stack; CI's
+`cargo tree` step checks both.
 
 ## Consequences
 

@@ -63,10 +63,10 @@ all of them at once, and do not count it as done until each one has it.
 - **Errors carry a kind** (`ErrorKind`) and say what to do next.
 - **Hints give the exact command in backticks**, `tyr check --fix` or
   `tyr review SW-1 --to SYS-2`, so that a command-line user can paste it. Over MCP,
-  `for_tools` in `mcp.rs` rewrites a backticked `tyr …` command to its tool and arguments
-  (`tyr_assign_ids`, `tyr_review (SW-1, to: SYS-2)`). So write hints as one command per
-  backtick span, with flags named as in the CLI, and check that the rewritten form reads
-  well (a unit test in `mcp.rs` shows the pattern).
+  `for_tools` (`render.rs`, applied by `mcp.rs`) rewrites a backticked `tyr …` command to
+  its tool and arguments (`tyr_assign_ids`, `tyr_review (SW-1, to: SYS-2)`). So write
+  hints as one command per backtick span, with flags named as in the CLI, and check that
+  the rewritten form reads well (a unit test in `mcp.rs` shows the pattern).
 - **Name the item**: by key, else short id, in every message and diagnostic about one.
 - **Text tyr owns** (a reference's text, a query's rows, a table's rows): `check` warns
   `stale-…` with what is wrong and `` `tyr check --fix` ``, `--fix` rewrites only that text

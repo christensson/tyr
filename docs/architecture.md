@@ -59,9 +59,11 @@ flowchart TB
 ```
 
 Dependencies only point downward. `tyr-core` depends on no command-line, terminal, MCP or
-async crate; a unit test and a CI step enforce that. The binary crate `tyr` holds every
-frontend. `tui` and `mcp` are cargo features (on by default), so
-`cargo build -p tyr --no-default-features` gives a small CLI.
+async crate; a unit test and a CI step enforce that. The binary crate `tyr` holds the CLI,
+the TUI and the MCP server; the web UI is `tyr-server` and `tyr-web`
+([ADR 0020](adr/0020-web-ui.md)), which `tyr webui` serves. Four cargo features are on by
+default (`tui`, `mcp`, `mcp-http`, `webui`); `cargo build -p tyr --no-default-features`
+gives a small CLI.
 
 ## Crates and modules
 
@@ -81,6 +83,9 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr-core/src/markdown.rs` | The few Markdown rules the core needs (alerts, left out by the wording check), shared with the TUI's Markdown view. |
 | `crates/tyr-core/src/query.rs` | CEL queries over items. Telling words from a query (`classify`) and matching words to a title, key or text, ranked (`words_rank`), for `list --search` and the Search perspectives ([ADR 0025](adr/0025-search-perspective.md)). |
 | `crates/tyr-core/src/query_builder.rs` | The query builder both UIs show: the fields and comparisons the model offers, in sections; conditions in groups joined by and or or, negated or not, with the moves between groups; CEL written from them and read back from any query of their parts, the plain words, and the help on searching ([ADR 0028](adr/0028-search-builder-groups.md)). |
+| `crates/tyr-core/src/derive.rs` | Derived fields: a field's `{CEL}` holes, computed once per scan into `fields`, never `raw_fields` ([ADR 0026](adr/0026-derived-fields.md)). |
+| `crates/tyr-core/src/linktext.rs` | Links by key and the link text written beside them ([ADR 0016](adr/0016-link-text.md)). |
+| `crates/tyr-core/src/lock.rs` | `WriteLock`: one writer at a time per project, in and across processes, and the runtime directory its files live in ([ADR 0022](adr/0022-concurrent-writes.md)). |
 | `crates/tyr-core/src/edit.rs`, `template.rs` | Inserting items, adding and removing links, assigning ids, tag-style rewrites, writing references and query results. |
 | `crates/tyr-core/src/refs.rs` | References in text, lists, queries and tables (`<tyr-ref>`, `<tyr-list>`, `<tyr-query>`, `<tyr-table>`): their targets, the items a query finds, a table's rows (pipe table, ASCII grid or records), the text tyr writes in them, heading anchors, their checks and fixes ([ADR 0015](adr/0015-references-in-text.md)). |
 | `crates/tyr-core/src/review.rs` | Fingerprints of link targets for suspect links ([ADR 0006](adr/0006-suspect-links.md)). |
@@ -90,10 +95,11 @@ frontend. `tui` and `mcp` are cargo features (on by default), so
 | `crates/tyr/src/main.rs`, `cli.rs`, `render.rs`, `complete.rs` | CLI: argument parsing, text and JSON output, shell completion. |
 | `crates/tyr/src/difftext.rs`, `logo.rs` | Text rendering of diffs; the logo. |
 | `crates/tyr/src/config.rs`, `editor.rs`, `opener.rs` | The user's `tyr-config.yml` (found per platform), the editor command built from it, opening links in the browser; frontend settings, so not in the core. |
-| `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, file polling and most tests (`mod.rs`), app state, keys and point requests (`app.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), one file per perspective (`document`, `search`, `check`, `review`, `impact`, `log`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), search (`fuzzy.rs`), find in what a view shows (`find.rs`, on the lines as drawn). |
+| `crates/tyr/src/tui/` | Terminal UI (ratatui): the event loop, file polling and most tests (`mod.rs`), app state, keys and point requests (`app.rs`), drawing and help (`ui.rs`), the tree (`tree.rs`), Search's query builder (`builder.rs`), one file per perspective (`document`, `search`, `check`, `review`, `impact`, `log`), diffs (`diff`, `mddiff`, `worddiff`), text views (`view.rs`, `markdown.rs`), search (`fuzzy.rs`), find in what a view shows (`find.rs`, on the lines as drawn). |
 | `crates/tyr/src/mcp.rs`, `webui.rs` | MCP server (rmcp) built from the operations registry; `tyr webui`, `tyr mcp --port`, `tyr point` and the registrations (one file per serving UI) through which a command finds the running servers. |
 | `crates/tyr-server/src/` | The web server ([ADR 0020](adr/0020-web-ui.md)): the hub of workspaces (`hub.rs`), routes and the Host, Origin, cookie and token checks (`lib.rs`), `auth.rs`, the watcher (`watch.rs`), point requests kept in memory, checked and aged (`point.rs`). |
-| `crates/tyr-web/src/` | The browser app (Leptos, built to wasm32 by `cargo xtask web`, its own workspace): the store and routes (`state.rs`), the frame, top bar, tree, item pane, palette and keys (`shell.rs`), the perspectives (`views.rs`; Search in `search.rs`), the panes' widths and whether they are open (`panes.rs`), find (`find.rs`), the top bar giving way (`topbar.rs`), forms and the editor (`edit.rs`, `build.rs`, `rich.rs`, `wysiwyg.rs`), an escaping Markdown renderer (`md.rs`). Its design rules are in `crates/tyr-web/DESIGN.md`. |
+| `crates/tyr-web/src/` | The browser app (Leptos, built to wasm32 by `cargo xtask web`, its own workspace): the operations and events (`api.rs`), the store and routes (`state.rs`), the frame, top bar, tree, item pane, palette and keys (`shell.rs`), the navigator's rows and folds (`tree.rs`), the perspectives (`views.rs`; Search in `search.rs` with its query builder in `builder.rs`, Model in `model.rs`), three-way word diffs (`wdiff.rs`), icons (`icons.rs`), the panes' widths and whether they are open (`panes.rs`), find (`find.rs`), the top bar giving way (`topbar.rs`), forms and the editor (`edit.rs`, `build.rs`, `rich.rs`, `wysiwyg.rs`), an escaping Markdown renderer (`md.rs`). Its design rules are in `crates/tyr-web/DESIGN.md`. |
+| `xtask/` | Build tasks, their own workspace: `cargo xtask web`, `cargo xtask verify`. |
 
 ## Data flow: reading
 
@@ -290,14 +296,16 @@ point requests reach it the same way (⚑ in its status line). The web UI and MC
   snapshots by item id and hash (`Delta::between`); only a non-empty delta is sent.
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
-  (table above). `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source, actor,
-  items added, changed and removed, check counts), `vcs`, `point` (a request to point the
+  (table above). `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:
+  "you" for a web write, "the agent (MCP)" for the rescan after an MCP write, empty for
+  the disk; items added, changed and removed, check counts), `vcs`, `point` (a request to point the
   user at places, sent again whenever its answer or marks change;
   [ADR 0023](adr/0023-point-requests.md)). Every response and
   event carries the revision.
 - **Security.** Loopback by default, an exact `Host`, a same-origin `Origin` and a JSON
   content type on every non-GET request, a one-time code exchanged for a session cookie
-  (browser) or a bearer token (API, MCP). `Access` comes from an `Authenticator`.
+  (browser) or a bearer token (API, MCP). Access is set per project when the server
+  starts (`--readonly`, `--write-externals`); the `Authenticator` says who asks.
 - **Storage abstraction only when needed.** A `Store` trait (list, read, write) in front
   of `ignore` and `std::fs` is added only when a non-filesystem backend becomes real. The
   core compiles to `wasm32` for its types and pure functions; it never reads files there.
