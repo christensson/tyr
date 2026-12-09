@@ -2608,18 +2608,31 @@ impl App {
     }
 
     /// The selected link's target in the Log perspective (`d`), with the version it was
-    /// reviewed against marked, when that is known.
+    /// reviewed against marked, when that is known. A target of another project has its
+    /// history there, when it has one (`review --list` says whether: `history`), whatever
+    /// this project's version control.
     fn review_log(&mut self) -> Action {
         let Some(l) = self.rev.as_ref().and_then(|r| r.current()).cloned() else {
             self.status = "no link selected".into();
             return Action::None;
         };
-        if !self.has_vcs() {
-            self.status = NO_LOG.into();
+        if let Some(f) = self.by_id(&l.target.id).filter(|f| !f.is_local()) {
+            self.status = match l.history {
+                Some(false) => {
+                    let sum = self.ws.summary_ref(f);
+                    format!(
+                        "{} has no history: project {} has no version control and is not in \
+                         this project's repository",
+                        sum.key.unwrap_or(sum.short_id),
+                        sum.project.unwrap_or_default()
+                    )
+                }
+                _ => self.elsewhere(f),
+            };
             return Action::None;
         }
-        if let Some(f) = self.by_id(&l.target.id).filter(|f| !f.is_local()) {
-            self.status = self.elsewhere(f);
+        if !self.has_vcs() {
+            self.status = NO_LOG.into();
             return Action::None;
         }
         let id = l.target.id.clone();

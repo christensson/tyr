@@ -1218,6 +1218,61 @@ mod tests {
         assert!(s.contains("120 ms"), "{s}");
     }
 
+    /// <tyr-item id="0796b29c-28ad-4124-a758-2b90bbe62941" type="unittest">
+    /// In the Review perspective `d` on a link to an item of another project goes by
+    /// whether that item has a history, not by this project's version control: for one in
+    /// no repository it says there is none, also when this project has version control;
+    /// for one in a repository of its own it says where its log is, also when this
+    /// project has none.
+    /// <tyr-link type="verifies" target="ca1100c3-fefb-489c-86b8-abb2cfbe543e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn review_log_of_an_external_target() {
+        use super::app::Perspective;
+        // The last row: the link to CUS-BRK-2, changed since its review.
+        let to_customer = |d: &Example, app: &mut App| {
+            let top = d.path().parent().unwrap();
+            let cus = top.join("brake-customer-reqs/requirements/customer.md");
+            let text = std::fs::read_to_string(&cus).unwrap();
+            assert!(text.contains("150 ms"));
+            std::fs::write(&cus, text.replacen("150 ms", "120 ms", 1)).unwrap();
+            app.reload().unwrap();
+            press(app, KeyCode::Char('5'));
+            press(app, KeyCode::Char('G'));
+            app.load();
+            let s = screen(app, 160, 40);
+            assert!(s.contains("satisfies → CUS-BRK-2"), "{s}");
+            press(app, KeyCode::Char('d'));
+            assert_eq!(app.perspective, Perspective::Review);
+        };
+        // This project with version control, the customer's in no repository.
+        let Some((d, mut app)) = with_history() else {
+            return;
+        };
+        to_customer(&d, &mut app);
+        assert!(
+            app.status.starts_with("CUS-BRK-2 has no history: project ")
+                && app.status.contains("has no version control"),
+            "{}",
+            app.status
+        );
+        drop(app);
+        // This project without, the customer's in a repository of its own.
+        let (d, mut app) = example();
+        let cus = d.path().parent().unwrap().join("brake-customer-reqs");
+        let model = std::fs::read_to_string(cus.join("tyr-model.yaml")).unwrap();
+        std::fs::write(cus.join("tyr-model.yaml"), model + "vcs: git\n").unwrap();
+        assert!(git(&cus, &["init", "-q"]));
+        assert!(git(&cus, &["add", "-A"]));
+        assert!(git(&cus, &["commit", "-qm", "First"]));
+        to_customer(&d, &mut app);
+        assert!(
+            app.status.contains("run `tyr log CUS-BRK-2` there"),
+            "{}",
+            app.status
+        );
+    }
+
     /// <tyr-item id="c60fff07-985f-4d3d-946a-1184916f2cd5" type="unittest">
     /// The Log perspective: not there without version control; the focused item's
     /// commits with a row for uncommitted changes, the selected commit over what it
