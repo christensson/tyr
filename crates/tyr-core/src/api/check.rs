@@ -228,14 +228,18 @@ fn unworded(ws: &Workspace, scope: &Scope) -> Option<String> {
 }
 
 /// Name the item each diagnostic is in, so that a reader need not open the file to see it.
+/// Each diagnostic is looked up among its file's items only.
 fn name_items(ws: &Workspace, diagnostics: &mut [crate::diagnostic::Diagnostic]) {
     let items = &ws.project().items;
+    let mut by_file: std::collections::HashMap<&str, Vec<usize>> = Default::default();
+    for (i, it) in items.iter().enumerate() {
+        by_file.entry(it.file.as_str()).or_default().push(i);
+    }
     for d in diagnostics.iter_mut().filter(|d| d.item.is_none()) {
-        // The innermost item holding the line.
-        let found = items
-            .iter()
-            .enumerate()
-            .filter(|(_, it)| it.file == d.file && it.line <= d.line && d.line <= it.end_line)
+        // The innermost item holding the line; of two starting on one line, the later.
+        let found = (by_file.get(d.file.as_str()).into_iter().flatten())
+            .map(|&i| (i, &items[i]))
+            .filter(|(_, it)| it.line <= d.line && d.line <= it.end_line)
             .max_by_key(|(_, it)| it.line);
         if let Some((i, it)) = found {
             let s = ws.summary(i);
@@ -756,4 +760,105 @@ pub fn suspect_hint(diagnostics: &[Diagnostic]) -> Option<String> {
         [one] => format!("{head} (`tyr trace {one} --down`)"),
         many => format!("{head} (`tyr trace KEY --down` for {})", many.join(", ")),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::Access;
+
+    /// `name_items` as it was: each diagnostic looked up among every item.
+    fn name_items_quadratic(ws: &Workspace, diagnostics: &mut [Diagnostic]) {
+        let items = &ws.project().items;
+        for d in diagnostics.iter_mut().filter(|d| d.item.is_none()) {
+            let found = items
+                .iter()
+                .enumerate()
+                .filter(|(_, it)| it.file == d.file && it.line <= d.line && d.line <= it.end_line)
+                .max_by_key(|(_, it)| it.line);
+            if let Some((i, it)) = found {
+                let s = ws.summary(i);
+                let key = s.key.filter(|k| {
+                    (ws.graph().unique_values.get(k)).is_none_or(|v| v.len() < 2)
+                        || it.id.is_empty()
+                });
+                d.item = match (key, it.id.is_empty()) {
+                    (Some(k), _) => Some(k),
+                    (None, false) => Some(s.short_id),
+                    (None, true) if s.title.is_empty() => None,
+                    (None, true) if s.title.chars().count() > 40 => Some(format!(
+                        "\"{}…\"",
+                        s.title.chars().take(39).collect::<String>().trim_end()
+                    )),
+                    (None, true) => Some(format!("\"{}\"", s.title)),
+                };
+            }
+        }
+    }
+
+    /// <tyr-item id="2888e084-f45a-473c-b2f5-8066e6dcb6bf" type="unittest">
+    /// A diagnostic is named by the item it is in, looked up among its file's items only,
+    /// as it was named by a look among all items: on every line of a file with two items
+    /// starting on one line (the later named), an item read into one missing its closing
+    /// tag, and an item without an id, and on every line of the brake example.
+    /// <tyr-link type="verifies" target="66eb2c29-42bc-4c9d-aa12-cce7533fd90a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn items_are_named_as_before() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("tyr-model.yaml"), "items:\n  - name: req\n").unwrap();
+        let text = concat!(
+            "# A\n\n",
+            "<tyr-item id=\"11111111-1111-4111-8111-111111111111\" type=\"req\">One.</tyr-item> ",
+            "<tyr-item id=\"22222222-2222-4222-8222-222222222222\" type=\"req\">Two.</tyr-item>\n\n",
+            "<tyr-item id=\"44444444-4444-4444-8444-444444444444\" type=\"req\">\n",
+            "Outer, not closed.\n\n",
+            "<tyr-item id=\"33333333-3333-4333-8333-333333333333\" type=\"req\">\n",
+            "Inner <tyr-ref target=\"nope\"/>.\n",
+            "</tyr-item>\n\n",
+            "<tyr-item type=\"req\">\n### Untitled one\n</tyr-item>\n",
+        );
+        std::fs::write(d.path().join("a.md"), text).unwrap();
+        std::fs::write(d.path().join("b.md"), text.replace("1111", "5555")).unwrap();
+        let brake = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/brake");
+        for root in [d.path(), brake.as_path()] {
+            let ws = Workspace::open(root, Access::ReadOnly).unwrap();
+            let p = ws.project();
+            let mut diags = crate::check::check(&ws.snapshot().world());
+            for f in p.documents() {
+                let lines = std::fs::read_to_string(p.model.root.join(f))
+                    .unwrap()
+                    .lines()
+                    .count();
+                for line in 0..=lines + 1 {
+                    diags.push(Diagnostic {
+                        file: f.to_string(),
+                        line,
+                        col: 1,
+                        severity: Severity::Warning,
+                        code: crate::diagnostic::Code::Placeholder,
+                        message: String::new(),
+                        item: None,
+                    });
+                }
+            }
+            let mut old = diags.clone();
+            name_items_quadratic(&ws, &mut old);
+            name_items(&ws, &mut diags);
+            let names = |v: &[Diagnostic]| -> Vec<(String, usize, Option<String>)> {
+                v.iter()
+                    .map(|d| (d.file.clone(), d.line, d.item.clone()))
+                    .collect()
+            };
+            assert_eq!(names(&diags), names(&old));
+            if root == d.path() {
+                // The tie: the later of the two items on line 3.
+                let at = |l: usize| diags.iter().find(|d| d.file == "a.md" && d.line == l);
+                assert_eq!(at(3).unwrap().item.as_deref(), Some("22222222"));
+                // The item missing its closing tag holds the next one.
+                assert_eq!(at(9).unwrap().item.as_deref(), Some("44444444"));
+                assert_eq!(at(14).unwrap().item.as_deref(), Some("\"Untitled one\""));
+            }
+        }
+    }
 }
