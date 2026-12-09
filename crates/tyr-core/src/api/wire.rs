@@ -115,4 +115,10 @@ pub enum Event {
     /// A request to point the user at places (`tyr point`), new or changed: answered,
     /// a place seen, or marked by a change. A window shows it by its id.
     Point(PointRequest),
+    /// A write is waiting for the project's write lock, held by another writer
+    /// (ADR 0022): `message` says whom it waits for.
+    Waiting {
+        project: String,
+        message: String,
+    },
 }

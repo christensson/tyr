@@ -79,6 +79,12 @@ fn stdin_first(cmd: &Command, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Take the write lock of the project at `root` for a command, saying on standard error
+/// whom it waits for.
+fn write_lock(root: &Path) -> tyr_core::Result<tyr_core::lock::WriteLock> {
+    tyr_core::lock::WriteLock::wait(root, &|h| eprintln!("{}", h.waiting()))
+}
+
 /// A text argument as given, or read from standard input when it is `-`.
 fn text_or_stdin(text: Option<String>, what: &str) -> Result<Option<String>> {
     match text.as_deref() {
@@ -716,9 +722,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 Some(from) => read_json_list(from)?,
             };
             let _lock = match Model::find_plain(&dir) {
-                Ok(m) if !check => Some(tyr_core::lock::WriteLock::acquire(
-                    m.parent().unwrap_or(&dir),
-                )?),
+                Ok(m) if !check => Some(write_lock(m.parent().unwrap_or(&dir))?),
                 _ => None,
             };
             let r = api::edit_model::run(
@@ -765,9 +769,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let mut lock = if writes(&cmd) {
                 stdin_first(&cmd, &dir)?;
                 let root = Model::find(&dir)?;
-                Some(tyr_core::lock::WriteLock::acquire(
-                    root.parent().unwrap_or(&dir),
-                )?)
+                Some(write_lock(root.parent().unwrap_or(&dir))?)
             } else {
                 None
             };

@@ -1605,3 +1605,41 @@ async fn a_rescan_reads_only_changed_files() {
     assert_eq!(p.bytes_scanned, std::fs::metadata(&sys).unwrap().len());
     assert_eq!(titles(p), titles(&full.project));
 }
+
+/// <tyr-item id="94ff951d-37ab-4ef4-94eb-53ee08f40a3c" type="unittest">
+/// A write through the server that waits for the project's write lock, held by another
+/// writer, sends a `waiting` event naming the holder by pid, and writes once the lock is
+/// free.
+/// <tyr-link type="verifies" target="968627a8-cf9e-4104-bc7a-e4ac76f8c148"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_waiting_for_the_lock_says_so() {
+    let (_d, root) = example();
+    let (_, _, _, hub) = serve(&root).await;
+    let home = hub.home();
+    let mut rx = hub.events.subscribe();
+    let held = tyr_core::lock::WriteLock::acquire(&root).unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        drop(held);
+    });
+    let args = serde_json::json!({"item": "SW-BRK-1", "title": "Brake later"});
+    let (out, _) = hub.run(&home.id, "set", args, Source::Web, "you").await;
+    out.unwrap();
+    release.join().unwrap();
+    let mut said = None;
+    while let Ok(e) = rx.try_recv() {
+        if let Event::Waiting { project, message } = e {
+            said = Some((project, message));
+        }
+    }
+    let (project, message) = said.expect("no waiting event");
+    assert_eq!(project, home.id);
+    let pid = std::process::id();
+    assert!(
+        message.starts_with(&format!(
+            "waiting for another tyr writing to this project (pid {pid}: "
+        )),
+        "{message}"
+    );
+}

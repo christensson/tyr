@@ -185,6 +185,7 @@ pub fn prepare(
 /// Run the TUI [`prepare`]d, beside the MCP server of `link` when given, until it quits.
 pub fn show(mut app: App, link: Option<Link>) -> Result<()> {
     app.mcp = link.as_ref().map(|l| l.about.clone());
+    app.on_screen = true;
     let root = app.ws.project().model.root.clone();
     let mut terminal = ratatui::init();
     std::thread::spawn(move || stop_without_terminal(&root));
@@ -265,6 +266,28 @@ fn terminal_gone() -> bool {
     false
 }
 
+/// Write `text` in the status line at once, while the UI thread waits (for the write
+/// lock) and cannot draw; the caller sets [`App::repaint`], so that the next draw
+/// repaints the whole screen.
+pub(crate) fn say_now(text: &str) {
+    use ratatui::crossterm::style::{Color, Print, SetForegroundColor};
+    use ratatui::crossterm::{cursor::MoveTo, queue, style::ResetColor, terminal};
+    let Ok((width, height)) = terminal::size() else {
+        return;
+    };
+    let text: String = format!(" {text}").chars().take(width.into()).collect();
+    let mut out = std::io::stdout();
+    let _ = queue!(
+        out,
+        MoveTo(0, height.saturating_sub(1)),
+        terminal::Clear(terminal::ClearType::CurrentLine),
+        SetForegroundColor(Color::Yellow),
+        Print(text),
+        ResetColor
+    );
+    let _ = std::io::Write::flush(&mut out);
+}
+
 /// Turn the terminal's mouse capture on or off. While it is on, clicks and the wheel come
 /// to the TUI, and the terminal selects text only with Shift (Option on macOS) held.
 fn set_mouse(on: bool) {
@@ -316,6 +339,9 @@ fn event_loop(
     let mut due = false;
     loop {
         exchange(app, link, &mut due);
+        if std::mem::take(&mut app.repaint) {
+            terminal.clear()?;
+        }
         terminal.draw(|f| ui::draw(f, app))?;
         if app.pending() {
             // Read what the view waits for once the keys stop: holding ↓ in the log does

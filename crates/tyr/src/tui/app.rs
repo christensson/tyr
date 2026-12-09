@@ -493,6 +493,11 @@ pub struct App {
     walked: std::time::Instant,
     /// Where the files written by the write under way start ([`App::write_lock`]).
     write_from: Option<tyr_core::edit::Mark>,
+    /// Drawn on a terminal ([`super::show`]): a write waiting for the lock says so on the
+    /// screen at once ([`super::say_now`]).
+    pub on_screen: bool,
+    /// Something was written on the screen past the last draw: the next one repaints all.
+    pub repaint: bool,
     /// The files version control changes on a commit, checkout or pull, for this project
     /// and each external one with `vcs:` ([`tyr_core::vcs::watch_paths_of`]); found at
     /// each scan, since finding them runs the version control program.
@@ -729,6 +734,8 @@ impl App {
             walk_every: std::time::Duration::from_secs(crate::config::WALK_EVERY),
             walked: std::time::Instant::now(),
             write_from: None,
+            on_screen: false,
+            repaint: false,
             vcs_paths: Vec::new(),
             vcs_disk: Vec::new(),
             text_max: std::cell::Cell::new(0),
@@ -2989,8 +2996,21 @@ impl App {
     /// not a look, so that a file without tags rewritten in place to hold a key is read
     /// before a key is allocated (ADR 0030). A file whose stamp was racy at the last scan
     /// is read again, though its stamp is the same.
+    ///
+    /// A writer still waiting after [`tyr_core::lock::NOTICE`] says whom it waits for in
+    /// the status line at once.
     fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
-        let lock = tyr_core::lock::WriteLock::acquire(&self.ws.project().model.root.clone())?;
+        let root = self.ws.project().model.root.clone();
+        let told = std::cell::Cell::new(false);
+        let on_screen = self.on_screen;
+        let lock = tyr_core::lock::WriteLock::wait(&root, &|h| {
+            if on_screen {
+                super::say_now(&h.waiting());
+            }
+            told.set(true);
+        });
+        self.repaint |= told.get();
+        let lock = lock?;
         self.walked = std::time::Instant::now();
         let now = self.disk_state();
         let changes = self.disk.changes_for_write(&now);

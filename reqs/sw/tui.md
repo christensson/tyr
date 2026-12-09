@@ -602,3 +602,17 @@ The terminal UI shall compare the project before and after every rescan and keep
 <tyr-link type="refines" target="3d28c959-d035-4f38-bca1-cc1893d9ed6b"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="cfc525ad-4883-449c-91a3-991c91e3f31b" type="sw-req" status="implemented">
+```
+
+### A write waiting for the lock in the terminal UI
+
+A write of the terminal UI shall wait for the project's write lock at most 3 s, since it waits on the thread that draws and reads keys: when it still waits after 1.5 s it shall say whom it waits for in the status line at once, and at the limit refuse in the status line with the error naming the holder, keeping a value edited in the editor in its file. Stopping once its terminal went away shall wait for a write under way at most 30 s.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-42</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```

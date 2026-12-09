@@ -341,7 +341,14 @@ impl Hub {
             let Some(before) = before else {
                 return (op.run(&mut ws, args).map(|o| o.to_json()), revision);
             };
-            let (out, disk) = op.run_from(&mut ws, args, &before);
+            // A write still waiting for the lock says so to the windows.
+            let waiting = |h: &tyr_core::lock::Holder| {
+                let _ = hub.events.send(Event::Waiting {
+                    project: p.id.clone(),
+                    message: h.waiting(),
+                });
+            };
+            let (out, disk) = op.run_from_waiting(&mut ws, args, &before, &waiting);
             let rev = hub.publish(&p, ws, disk, source, &actor);
             (out.map(|o| o.to_json()), rev)
         })

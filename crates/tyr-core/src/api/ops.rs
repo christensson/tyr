@@ -150,6 +150,20 @@ impl Operation {
         args: Value,
         disk: &DiskState,
     ) -> (Result<Output>, DiskState) {
+        self.run_from_waiting(ws, args, disk, &|_| {})
+    }
+
+    /// [`Operation::run_from`], calling `waiting` when the write lock is still held by
+    /// another writer after [`crate::lock::NOTICE`] ([`WriteLock::wait`]).
+    ///
+    /// [`WriteLock::wait`]: crate::lock::WriteLock::wait
+    pub fn run_from_waiting(
+        &self,
+        ws: &mut Workspace,
+        args: Value,
+        disk: &DiskState,
+        waiting: &dyn Fn(&crate::lock::Holder),
+    ) -> (Result<Output>, DiskState) {
         if !self.writes(&args) {
             return (self.run(ws, args), disk.clone());
         }
@@ -157,7 +171,7 @@ impl Operation {
             return (Err(e), disk.clone());
         }
         let root = ws.project().model.root.clone();
-        let _lock = match crate::lock::WriteLock::acquire(&root) {
+        let _lock = match crate::lock::WriteLock::wait(&root, waiting) {
             Ok(l) => l,
             Err(e) => return (Err(e), disk.clone()),
         };

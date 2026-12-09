@@ -5,11 +5,16 @@
 //! last file it writes, so that key allocation, duplicate checks and multi-file rollbacks
 //! see no other writer. It is advisory across processes: editors ignore it, so the
 //! `expected` hashes and the atomic rename are what protect against them.
+//!
+//! The holder writes down who it is (its pid and command line, [`Holder`]), and a writer
+//! still waiting for the lock after [`NOTICE`] is told whom it waits for
+//! ([`WriteLock::wait`]).
 
 use std::collections::HashSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -90,32 +95,172 @@ pub fn root_key(root: &Path) -> String {
 static HELD: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 static FREED: Condvar = Condvar::new();
 
+/// How long a writer waits before it says whom it waits for.
+pub const NOTICE: Duration = Duration::from_millis(1500);
+
+/// Who holds a project's write lock, as the holder wrote it down when it took it: unknown
+/// (empty) when it could not, or before it did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Holder {
+    pub pid: Option<u32>,
+    /// Its command line, shortened: `tyr create --edit …`.
+    pub command: String,
+}
+
+impl Holder {
+    /// This process, as it writes itself down.
+    fn this() -> Holder {
+        Holder {
+            pid: Some(std::process::id()),
+            command: command_line(),
+        }
+    }
+
+    fn read(path: &Path) -> Holder {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let mut lines = text.lines();
+        let pid = lines.next().and_then(|l| l.trim().parse().ok());
+        Holder {
+            pid,
+            command: pid
+                .and(lines.next())
+                .map(|l| l.trim().to_string())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// ` (pid 4242: tyr create --edit …)`, or nothing when it is unknown.
+    fn named(&self) -> String {
+        match (self.pid, self.command.as_str()) {
+            (None, _) => String::new(),
+            (Some(pid), "") => format!(" (pid {pid})"),
+            (Some(pid), c) => format!(" (pid {pid}: {c})"),
+        }
+    }
+
+    /// What a writer waiting for it says: `waiting for another tyr writing to this project
+    /// (pid 4242: tyr create …)`.
+    pub fn waiting(&self) -> String {
+        format!(
+            "waiting for another tyr writing to this project{}",
+            self.named()
+        )
+    }
+}
+
+/// This process's command line for [`Holder`]: the program's name and its arguments, on
+/// one line, at most 100 characters.
+fn command_line() -> String {
+    let mut args = std::env::args_os();
+    let program = args
+        .next()
+        .map(PathBuf::from)
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "tyr".into());
+    let line = std::iter::once(program)
+        .chain(args.map(|a| {
+            let a = a.to_string_lossy().into_owned();
+            match a.is_empty() || a.contains(char::is_whitespace) {
+                true => format!("'{a}'"),
+                false => a,
+            }
+        }))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let line: String = (line.chars())
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    match line.char_indices().nth(99) {
+        Some((at, _)) => format!("{}…", &line[..at]),
+        None => line,
+    }
+}
+
 /// The write lock of one project, released when dropped.
 pub struct WriteLock {
     root: PathBuf,
+    /// The file where this holder wrote itself down, removed before the lock is released.
+    holder: Option<PathBuf>,
     _file: Option<File>,
 }
 
 impl WriteLock {
+    /// [`WriteLock::wait`], telling no one.
+    pub fn acquire(root: &Path) -> Result<WriteLock> {
+        WriteLock::wait(root, &|_| {})
+    }
+
     /// Wait for the project's write lock: first in this process, then across processes.
     /// Without a usable runtime directory only the lock in this process is taken.
-    pub fn acquire(root: &Path) -> Result<WriteLock> {
+    ///
+    /// A writer still waiting after [`NOTICE`] calls `waiting` once with the holder. Once
+    /// it holds the lock it writes itself down, so that the next writer can say whom it
+    /// waits for.
+    pub fn wait(root: &Path, waiting: &dyn Fn(&Holder)) -> Result<WriteLock> {
         let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let files = runtime_dir().ok().map(|dir| {
+            let key = root_key(&root);
+            (
+                dir.join(format!("{key}.lock")),
+                dir.join(format!("{key}.holder")),
+            )
+        });
+        let start = Instant::now();
+        let told = std::cell::Cell::new(false);
+        // Called while the lock is not free: says whom it waits for once. Returns how long
+        // to wait before looking again.
+        let still = || -> Result<Duration> {
+            let waited = start.elapsed();
+            if waited >= NOTICE && !told.replace(true) {
+                waiting(&match &files {
+                    Some((_, h)) => Holder::read(h),
+                    None => Holder::this(),
+                });
+            }
+            let next = match told.get() {
+                true => Duration::from_millis(100),
+                false => NOTICE.saturating_sub(waited),
+            };
+            Ok(next.clamp(Duration::from_millis(1), Duration::from_millis(100)))
+        };
         {
             let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
             while held.as_ref().is_some_and(|h| h.contains(&root)) {
-                held = FREED.wait(held).unwrap_or_else(|e| e.into_inner());
+                let pause = still()?;
+                held = FREED
+                    .wait_timeout(held, pause)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
             }
             held.get_or_insert_with(HashSet::new).insert(root.clone());
         }
         // From here the lock in this process is ours; dropping `lock` releases it.
-        let mut lock = WriteLock { root, _file: None };
-        if let Ok(dir) = runtime_dir() {
-            let path = dir.join(format!("{}.lock", root_key(&lock.root)));
-            let file = open_lock_file(&path)?;
-            file.lock()
-                .map_err(|e| err!(Io, "cannot lock {}: {e}", path.display()))?;
+        let mut lock = WriteLock {
+            root,
+            holder: None,
+            _file: None,
+        };
+        if let Some((path, holder)) = &files {
+            let file = open_lock_file(path)?;
+            let mut pause = Duration::from_millis(5);
+            loop {
+                match file.try_lock() {
+                    Ok(()) => break,
+                    Err(std::fs::TryLockError::WouldBlock) => {}
+                    Err(std::fs::TryLockError::Error(e)) => {
+                        return Err(err!(Io, "cannot lock {}: {e}", path.display()));
+                    }
+                }
+                std::thread::sleep(pause.min(still()?));
+                pause = (pause * 2).min(Duration::from_millis(100));
+            }
             lock._file = Some(file);
+            // A file of its own: on Windows the locked file cannot be read by others.
+            let this = Holder::this();
+            let text = format!("{}\n{}\n", this.pid.unwrap_or_default(), this.command);
+            if write_private(holder, &text).is_ok() {
+                lock.holder = Some(holder.clone());
+            }
         }
         Ok(lock)
     }
@@ -139,8 +284,28 @@ fn open_lock_file(path: &Path) -> Result<File> {
         .with_context(|| format!("cannot open {}", path.display()))
 }
 
+/// Write `text` into the file at `path`, for its owner only.
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::other("a link"));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(text.as_bytes())
+}
+
 impl Drop for WriteLock {
     fn drop(&mut self) {
+        // Removed while the lock is held: the next holder writes its own.
+        if let Some(h) = &self.holder {
+            let _ = std::fs::remove_file(h);
+        }
         // The file lock is released when the file closes, after this.
         let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(h) = held.as_mut() {

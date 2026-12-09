@@ -35,7 +35,8 @@ The plan is in `docs/plans/web-ui.md`.
 - **Live updates** over a WebSocket (`/api/v1/events`): `changed` (with the source: web,
   MCP or disk, and the items added, changed and removed, with the check's counts, taken
   from the check the published snapshot keeps: a write's own findings computed it
-  already), `vcs`. Every response carries the project's revision; the client drops
+  already), `vcs`, and `waiting` when a write waits for another writer's lock (ADR
+  0022). Every response carries the project's revision; the client drops
   anything older than what it has.
 - **Local security:** loopback only by default, an exact `Host` check, a same-origin
   `Origin` and a JSON content type on every write, a one-time code exchanged for an

@@ -70,3 +70,17 @@ Every operation that changes files shall hold the project's write lock while it 
 <tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="feed83e4-197d-4f1a-affc-ab110a483501" type="sw-req" status="implemented">
+```
+
+### Wait for the write lock with a limit, and say who holds it
+
+A writer holding a project's write lock shall write down its pid and command line in the user's runtime directory (readable by the user only), and remove them before it releases the lock. A writer that still waits for the lock after 1.5 s shall say whom it waits for, `waiting for another tyr writing to this project (pid N: COMMAND)` (without the parenthesis when the holder is unknown), and one still waiting at its time limit shall fail with the error kind `busy`, naming the holder's pid and command line. The limit shall be 30 s unless a front end sets another, and `TYR_LOCK_WAIT` (seconds) shall set it for every front end. Every writer of a project shall find the lock in the same runtime directory.
+
+```xml tyr
+<tyr-field name="key">SW-PLAT-6</tyr-field>
+<tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
+</tyr-item>
+```

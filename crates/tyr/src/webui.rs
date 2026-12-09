@@ -719,6 +719,8 @@ pub fn tui_server(
                         Ok(Event::Hello(_)) => Incoming::Changed(None),
                         Ok(Event::Point(r)) => Incoming::Point(r),
                         Ok(Event::Vcs { .. }) => Incoming::History,
+                        // Only a write of the web API waits in the hub; the TUI says its own.
+                        Ok(Event::Waiting { .. }) => continue,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                             Incoming::Changed(None)
                         }
