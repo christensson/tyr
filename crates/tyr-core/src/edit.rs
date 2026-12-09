@@ -616,13 +616,76 @@ pub fn recording_writes<T>(f: impl FnOnce() -> T) -> (T, Vec<std::path::PathBuf>
     (out, written.unwrap_or_default())
 }
 
-/// Note that tyr wrote or removed `path` (see [`recording_writes`]).
+/// Note that tyr wrote or removed `path` (see [`recording_writes`] and [`written_since`]).
 fn record(path: &Path) {
     WRITTEN.with(|w| {
         if let Some(w) = w.borrow_mut().as_mut() {
             w.push(path.to_path_buf());
         }
     });
+    JOURNAL.with(|j| {
+        let mut j = j.borrow_mut();
+        j.paths.push_back(path.to_path_buf());
+        if j.paths.len() > JOURNAL_LEN {
+            j.paths.pop_front();
+            j.first += 1;
+        }
+    });
+}
+
+/// How many of the last files written on a thread [`written_since`] can give.
+const JOURNAL_LEN: usize = 4096;
+
+/// The files tyr wrote or removed on a thread, the newest last: the `JOURNAL_LEN` last.
+#[derive(Default)]
+struct Journal {
+    /// The number of the first path kept: how many were dropped before it.
+    first: u64,
+    paths: std::collections::VecDeque<std::path::PathBuf>,
+}
+
+thread_local! {
+    static JOURNAL: std::cell::RefCell<Journal> = std::cell::RefCell::new(Journal::default());
+}
+
+/// A point in the files tyr wrote or removed on a thread ([`written_since`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark {
+    thread: std::thread::ThreadId,
+    at: u64,
+}
+
+/// The point after the last file written or removed on this thread so far.
+pub fn mark() -> Mark {
+    JOURNAL.with(|j| {
+        let j = j.borrow();
+        Mark {
+            thread: std::thread::current().id(),
+            at: j.first + j.paths.len() as u64,
+        }
+    })
+}
+
+/// The files written or removed on this thread after `mark` ([`write_atomic`],
+/// [`remove_file`]), each once, in the order first written; `None` when `mark` is another
+/// thread's, or so old that some of them are no longer kept. What a workspace reads again
+/// after a write ([`crate::api::Workspace::refresh_written`]); an operation writes on the
+/// thread it runs on.
+pub fn written_since(mark: Mark) -> Option<Vec<std::path::PathBuf>> {
+    if mark.thread != std::thread::current().id() {
+        return None;
+    }
+    JOURNAL.with(|j| {
+        let j = j.borrow();
+        let skip = usize::try_from(mark.at.checked_sub(j.first)?).ok()?;
+        let mut seen = std::collections::HashSet::new();
+        Some(
+            (j.paths.iter().skip(skip))
+                .filter(|p| seen.insert(*p))
+                .cloned()
+                .collect(),
+        )
+    })
 }
 
 /// Remove a file of the project, recorded as [`write_atomic`] records what it writes:
@@ -5360,6 +5423,34 @@ mod tests {
         let ((), written) = recording_writes(|| move_item(&m, &p, A, &q, &MoveTo::End).unwrap());
         assert!(!p.exists());
         assert!(written.contains(&p) && written.contains(&q), "{written:?}");
+    }
+
+    /// <tyr-item id="bc9cc924-5037-4ad5-a2f8-8d8a4e2ed829" type="unittest">
+    /// The files written on a thread since a mark are given each once, in order; a mark
+    /// of another thread, or one older than the files kept, gives none, so that the
+    /// workspace reads everything instead.
+    /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn files_written_since_a_mark() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a.md"), d.path().join("b.md"));
+        let before = mark();
+        write_atomic(&a, "A").unwrap();
+        let between = mark();
+        write_atomic(&b, "B").unwrap();
+        write_atomic(&a, "AA").unwrap();
+        remove_file(&b).unwrap();
+        assert_eq!(written_since(before), Some(vec![a.clone(), b.clone()]));
+        assert_eq!(written_since(between), Some(vec![b.clone(), a.clone()]));
+        assert_eq!(written_since(mark()), Some(vec![]));
+        let other = std::thread::spawn(mark).join().unwrap();
+        assert_eq!(written_since(other), None);
+        for _ in 0..JOURNAL_LEN {
+            write_atomic(&a, "A").unwrap();
+        }
+        assert_eq!(written_since(before), None);
+        assert_eq!(written_since(between), None);
     }
 
     /// <tyr-item id="c14474c9-79ce-4964-a98c-bea5f3de35a6" type="unittest">

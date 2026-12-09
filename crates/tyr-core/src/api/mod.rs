@@ -279,6 +279,9 @@ pub struct Workspace {
     home_dir: Option<PathBuf>,
     /// Each scan keeps the files' parses, for a rescan to reuse ([`Workspace::watched`]).
     keep_parses: bool,
+    /// The point in the files tyr wrote on a thread up to which the snapshot shows them
+    /// ([`Workspace::refresh_written`]).
+    wrote: crate::edit::Mark,
 }
 
 /// The project that opened another as its external (`--project`): its directory and its
@@ -299,6 +302,7 @@ impl Workspace {
 
     /// Like [`Workspace::open`], finding external projects through `locations`.
     pub fn open_with(start: &Path, access: Access, locations: Locations) -> Result<Workspace> {
+        let wrote = crate::edit::mark();
         let snapshot = Snapshot::load_with(start, &locations)?;
         let model = &snapshot.project.model;
         let (cwd, opened) = match model.index {
@@ -316,6 +320,7 @@ impl Workspace {
             home_vcs: None,
             home_dir: None,
             keep_parses: false,
+            wrote,
         })
     }
 
@@ -597,23 +602,13 @@ impl Workspace {
         Ok((each, stale))
     }
 
-    /// This workspace read from the files as they are now, after a write through a shared
-    /// workspace; `None` when the files cannot be read again.
+    /// This workspace with the files written through it read again
+    /// ([`Workspace::refresh_written`]), after a write through a shared workspace; `None`
+    /// when the files cannot be read again.
     pub(crate) fn after_write(&self) -> Option<Workspace> {
-        let snapshot =
-            Snapshot::load_keeping(&self.start, &self.locations, self.keep_parses).ok()?;
-        Some(Workspace {
-            start: self.start.clone(),
-            cwd: self.cwd.clone(),
-            shell: self.shell.clone(),
-            opened: self.opened.clone(),
-            access: self.access,
-            locations: self.locations.clone(),
-            snapshot: Arc::new(snapshot),
-            home_vcs: self.home_vcs,
-            home_dir: self.home_dir.clone(),
-            keep_parses: self.keep_parses,
-        })
+        let mut ws = self.clone();
+        ws.refresh_written().ok()?;
+        Some(ws)
     }
 
     /// The summary of this project's item `id`.
@@ -624,11 +619,77 @@ impl Workspace {
 
     /// Scan the project again.
     pub fn refresh(&mut self) -> Result<()> {
+        let wrote = crate::edit::mark();
         self.snapshot = Arc::new(Snapshot::load_keeping(
             &self.start,
             &self.locations,
             self.keep_parses,
         )?);
+        self.wrote = wrote;
+        Ok(())
+    }
+
+    /// Read again the files tyr wrote or removed on this thread since the snapshot was
+    /// read ([`crate::edit::written_since`]), with the files known to hold tags, and no
+    /// other (ADR 0030): what a write reads after it. A written file new to the snapshot's
+    /// known files (a new file, or one gaining its first tag), a model or ignore file, a
+    /// file outside every project here, or files written on another thread make it a full
+    /// scan ([`Workspace::refresh`]); nothing written keeps the snapshot. A
+    /// [`Workspace::watched`] one reads only the files whose kept parse cannot stand for
+    /// them now.
+    pub fn refresh_written(&mut self) -> Result<()> {
+        let t0 = Instant::now();
+        let Some(written) = crate::edit::written_since(self.wrote) else {
+            return self.refresh();
+        };
+        let wrote = crate::edit::mark();
+        let snap = self.snapshot.clone();
+        let w = snap.world();
+        let mut touched = vec![false; w.members.len()];
+        for path in &written {
+            // The project it lies in: of those holding it, the one with the longest root.
+            let member = (w.members.iter().enumerate())
+                .filter_map(|(i, m)| Some((i, m.as_ref()?.project)))
+                .filter(|(_, p)| path.starts_with(&p.model.root))
+                .max_by_key(|(_, p)| p.model.root.as_os_str().len());
+            let Some((i, p)) = member else {
+                return self.refresh();
+            };
+            let ignore = (path.file_name()).is_some_and(|n| n == ".gitignore" || n == ".tyrignore");
+            let known = (p.known_files)
+                .binary_search(&p.model.rel_path(path))
+                .is_ok();
+            if ignore || *path == p.model.model_path || !known {
+                return self.refresh();
+            }
+            touched[i] = true;
+        }
+        if touched.contains(&true) {
+            let mut read = vec![Vec::new(); touched.len()];
+            let mut total = vec![0; touched.len()];
+            for (i, m) in w.members.iter().enumerate() {
+                let Some(m) = m.as_ref().filter(|_| touched[i]) else {
+                    continue;
+                };
+                let p = m.project;
+                total[i] = p.files_scanned;
+                read[i] = (p.known_files.iter())
+                    .map(|rel| {
+                        let f = rel.split('/').fold(p.model.root.clone(), |f, c| f.join(c));
+                        // Stamps only for reusing kept parses.
+                        let s = if self.keep_parses {
+                            crate::disk::stamp(&f)
+                        } else {
+                            None
+                        };
+                        (f, s)
+                    })
+                    .collect();
+            }
+            drop(w);
+            self.rescan(&read, &total, &touched, t0);
+        }
+        self.wrote = wrote;
         Ok(())
     }
 

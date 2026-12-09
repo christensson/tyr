@@ -6599,7 +6599,7 @@ impl App {
                 let r = create::run(&self.ws, &args)?;
                 let mut findings = r.findings.clone();
                 if let Some(lt) = link_down {
-                    self.ws.refresh()?;
+                    self.ws.refresh_written()?;
                     let l = link::link(
                         &self.ws,
                         &LinkArgs {

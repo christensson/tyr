@@ -94,8 +94,8 @@ impl Operation {
     /// schema fail with [`ErrorKind::InvalidInput`].
     ///
     /// An operation that writes holds the project's write lock (ADR 0022) while it runs: it
-    /// refreshes the workspace first, so it sees every write made before, and again after,
-    /// so the workspace shows what it wrote.
+    /// scans the workspace first, so it sees every write made before, and after reads again
+    /// the files it wrote ([`Workspace::refresh_written`]), so the workspace shows them.
     pub fn run(&self, ws: &mut Workspace, args: Value) -> Result<Output> {
         let writes = self.writes(&args);
         if writes {
@@ -125,8 +125,12 @@ impl Operation {
         };
         if writes {
             // A failed write puts its files back; refresh either way. A model left invalid
-            // by a write keeps the last snapshot.
-            let _ = ws.refresh();
+            // by a write keeps the last snapshot. Nothing to read when the operation's last
+            // act was to read what it wrote.
+            let _ = match self.run {
+                Runner::Project(_) => ws.refresh_written(),
+                Runner::Dir(_) => ws.refresh(),
+            };
         }
         out
     }
@@ -747,6 +751,134 @@ mod tests {
         );
         assert_eq!(fix.unwrap_err().kind, ErrorKind::ReadOnly);
         assert_eq!(contents(d.path()), before);
+    }
+
+    /// The writes of every write operation of the registry, in order, on brake and its
+    /// customer's project; `false`: the write fails.
+    pub(crate) fn writes() -> Vec<(&'static str, Value, bool)> {
+        let key = |k: &str| json!({"key": k, "asil": "B"});
+        vec![
+            (
+                "set",
+                json!({"item": "SW-BRK-1", "title": "Pedal latency"}),
+                true,
+            ),
+            (
+                "set",
+                json!({"item": "SW-BRK-2", "fields": ["status=approved"]}),
+                true,
+            ),
+            (
+                "set",
+                json!({"item": "SYS-BRK-1", "replace": "apply the brakes", "with": "apply both brakes"}),
+                true,
+            ),
+            (
+                "set",
+                json!({"item": "SYS-BRK-2", "text": "The controller shall light it.\n\nOn two lines."}),
+                true,
+            ),
+            (
+                "create",
+                json!({"type": "sw_req", "after": "SW-BRK-2", "title": "Brake again", "fields": key("SW-BRK-#")}),
+                true,
+            ),
+            (
+                "create",
+                json!({"type": "sw_req", "file": "requirements/software/more.md", "title": "More", "fields": key("SW-BRK-#")}),
+                true,
+            ),
+            ("link", json!({"from": "SW-BRK-3", "to": "SYS-BRK-1"}), true),
+            (
+                "link",
+                json!({"from": "SYS-BRK-2", "to": "CUS-BRK-2"}),
+                true,
+            ),
+            (
+                "unlink",
+                json!({"from": "SW-BRK-3", "to": "SYS-BRK-1"}),
+                true,
+            ),
+            (
+                "ref",
+                json!({"from": "SW-BRK-1", "to": ["SW-BRK-2"], "list": true}),
+                true,
+            ),
+            ("obsolete", json!({"item": "SW-BRK-3"}), true),
+            ("review", json!({"items": ["SW-BRK-1"]}), true),
+            (
+                "edit_doc",
+                json!({"file": "requirements/overview.md", "replace": "holds no requirement of its own", "with": "holds no requirements"}),
+                true,
+            ),
+            (
+                "edit_doc",
+                json!({"file": "requirements/overview.md", "edits": [
+                {"replace": "Brake controller", "with": "Brake unit"},
+                {"replace": "no such text", "with": "x"}]}),
+                false,
+            ),
+            (
+                "move",
+                json!({"items": ["SW-BRK-4"], "after": "SW-BRK-1"}),
+                true,
+            ),
+            (
+                "move",
+                json!({"items": ["SW-BRK-3"], "to": "requirements/software/moved.md"}),
+                true,
+            ),
+            ("delete", json!({"items": ["SW-BRK-3"]}), true),
+            ("assign_ids", json!({}), true),
+            (
+                "edit_model",
+                json!({"replace": "name: Brake controller", "with": "name: Brake unit"}),
+                true,
+            ),
+            ("init", json!({}), false),
+        ]
+    }
+
+    /// <tyr-item id="91740443-3632-4fc5-9ef9-6b0cf8836515" type="unittest">
+    /// Every write operation of the registry, run in a kept workspace that reads again only
+    /// the files it wrote with the known ones, leaves the snapshot a full scan gives: items,
+    /// documents, references, diagnostics, known files and the external project; so does a
+    /// write that fails and puts its files back. Creating into a new file, a move that
+    /// empties a file or makes one, a deletion that empties one and a model edit among them.
+    /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_partial_write_refresh_is_a_full_scan() {
+        use crate::disk::tests::{brake, contents};
+        let writes = writes();
+        for o in operations().iter().filter(|o| o.kind != Kind::Read) {
+            assert!(
+                writes.iter().any(|w| w.0 == o.name),
+                "no write of {}",
+                o.name
+            );
+        }
+        let (_d, root) = brake();
+        let mut ws = Workspace::open(&root, Access::ReadWrite)
+            .unwrap()
+            .at_root()
+            .watched();
+        for (name, args, ok) in writes {
+            let r = find(name).unwrap().run(&mut ws, args.clone());
+            assert_eq!(r.is_ok(), ok, "{name} {args}: {:?}", r.err());
+            let full = super::super::Snapshot::load(&root).unwrap();
+            assert_eq!(contents(ws.snapshot()), contents(&full), "{name} {args}");
+        }
+        // The moved items and the model edit are there.
+        let p = &ws.snapshot().project;
+        assert!(
+            !p.known_files
+                .iter()
+                .any(|f| f.ends_with("more.md") || f.ends_with("moved.md"))
+        );
+        assert!(p.items.iter().any(|it| it.title == "More"));
+        assert_eq!(p.model.name.as_deref(), Some("Brake unit"));
     }
 
     /// <tyr-item id="4351db2b-d874-4462-9ab6-11207fbec434" type="unittest">

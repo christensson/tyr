@@ -258,7 +258,7 @@ fn title_then_text(
         Ok(r) => r,
         Err(e) => {
             crate::edit::write_atomic(&path, saved)?;
-            ws.refresh()?;
+            ws.refresh_written()?;
             return Err(e);
         }
     };
@@ -399,7 +399,7 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
         }
     }
     if !changed.is_empty() {
-        ws.refresh()?;
+        ws.refresh_written()?;
     }
     let d = ws
         .doc_index(key)
@@ -714,7 +714,7 @@ fn apply(ws: &mut Workspace, args: &SetArgs) -> Result<SetResult> {
         });
     }
     if !changed.is_empty() || text_changed {
-        ws.refresh()?;
+        ws.refresh_written()?;
     }
     let i = ws.resolve(&it.id)?;
     let lines = if text_changed {

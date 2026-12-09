@@ -198,12 +198,12 @@ pub fn run(ws: &mut Workspace, args: &DeleteArgs) -> Result<DeleteResult> {
                 for (p, text) in &saved {
                     let _ = crate::edit::write_atomic(p, text);
                 }
-                let _ = ws.refresh();
+                let _ = ws.refresh_written();
                 return Err(e);
             }
         }
     }
-    ws.refresh()?;
+    ws.refresh_written()?;
     // A document the deletion removed has nothing left to report.
     files.retain(|f| !files_removed.contains(f));
     let mut after = ws.findings_around(&around, &files)?;

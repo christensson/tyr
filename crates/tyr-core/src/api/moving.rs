@@ -140,7 +140,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
                 }
             }
         }
-        let _ = ws.refresh();
+        let _ = ws.refresh_written();
     };
     // In order: after the anchor, each after the one before; before it, each before it.
     let mut prev = anchor_id.clone();
@@ -168,7 +168,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
         if args.after.is_some() {
             prev = Some(id.clone());
         }
-        if let Err(e) = ws.refresh() {
+        if let Err(e) = ws.refresh_written() {
             restore(ws, &saved);
             return Err(e);
         }

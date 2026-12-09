@@ -530,7 +530,7 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
     if r.file.is_none() {
         return Ok(());
     }
-    ws.refresh()?;
+    ws.refresh_written()?;
     let find = |ws: &Workspace| ws.project().items.iter().position(|it| it.id == r.id);
     let Some(i) = find(ws) else {
         return Ok(());
@@ -550,7 +550,7 @@ fn settle(ws: &mut Workspace, r: &mut CreateResult) -> Result<()> {
     if long {
         let path = ws.item(i).path.clone();
         crate::edit::wrap_long_tags(&ws.project().model, &path)?;
-        ws.refresh()?;
+        ws.refresh_written()?;
         let Some(j) = find(ws) else {
             return Ok(());
         };

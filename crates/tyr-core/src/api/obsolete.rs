@@ -59,7 +59,7 @@ pub fn run(ws: &mut Workspace, args: &ObsoleteArgs) -> Result<ObsoleteResult> {
     let changed = crate::edit::set_obsolete(&ws.project().model, &path, &id, !args.undo)?;
     let mut findings = Vec::new();
     if changed {
-        ws.refresh()?;
+        ws.refresh_written()?;
         let mut after = ws.findings_around(&ids, &files)?;
         after.extend(ws.home_findings(&named));
         findings = super::new_findings(&before, after);

@@ -352,7 +352,7 @@ fn keep_reviewed(
             None => files.push((it.file.clone(), n)),
         }
     }
-    ws.refresh()?;
+    ws.refresh_written()?;
     Ok(files)
 }
 
@@ -436,7 +436,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                     }
                 }
             }
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
         let project = ws.project();
         let mut restyle: BTreeMap<String, std::path::PathBuf> = (project.items.iter())
@@ -470,7 +470,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if !fixed.is_empty() {
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
         // Long opening tags, after restyling, which may have moved them into tag blocks.
         let long: std::collections::BTreeSet<String> = ws
@@ -498,7 +498,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if rewrapped_any {
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
         // Links written by key, and link text: the items are in their final place.
         let stale = crate::linktext::fixes(&ws.snapshot().world());
@@ -528,7 +528,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if rewrote {
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
         // Keys written as plain text become references by key, which the reference fix
         // below completes. The reviewed links that were current stay so: a reviewer saw
@@ -565,7 +565,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
                 }
             }
             if wrote {
-                ws.refresh()?;
+                ws.refresh_written()?;
             }
         }
         // References last: the items they name are now in their final place.
@@ -591,7 +591,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if rewrote {
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
         if !hosts.is_empty() {
             for (rel, n) in keep_reviewed(ws, &keep_current, &hosts)? {
@@ -628,7 +628,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if rewrote {
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
         let stale = crate::refs::table_fixes(&ws.snapshot().world());
         let mut rewrote = false;
@@ -652,7 +652,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if rewrote {
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
         // Self-closing tags in documentation comments, last: every other fix writes its
         // own tags paired already.
@@ -683,7 +683,7 @@ pub fn run(ws: &mut Workspace, args: &CheckArgs) -> Result<CheckResult> {
             }
         }
         if paired_any {
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
     }
     let diagnostics = diagnostics(ws, &scope, args.strict, args.require_externals);

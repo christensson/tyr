@@ -1219,13 +1219,13 @@ fn move_section(
                 }
             }
         }
-        let _ = ws.refresh();
+        let _ = ws.refresh_written();
     };
     if let Err(e) = crate::edit::move_section(&ws.project().model, &from, heading, &to, &place) {
         restore(ws);
         return Err(e);
     }
-    ws.refresh()?;
+    ws.refresh_written()?;
     if from != to {
         let moved =
             (ws.project().items.iter()).filter(|it| it.path == to && in_from.contains(&it.id));
@@ -1349,7 +1349,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                         None => {}
                     }
                 }
-                ws.refresh()?;
+                ws.refresh_written()?;
                 return Err(crate::Error::new(
                     e.kind,
                     format!(
@@ -1465,7 +1465,7 @@ pub fn run_edit_doc(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Resul
     let changed = crate::edit::edit_prose(&ws.project().model, &path, &edit)?;
     let mut findings = Vec::new();
     if changed {
-        ws.refresh()?;
+        ws.refresh_written()?;
         findings = crate::api::new_findings(&before, crate::api::set::doc_findings(ws, &rel)?);
     }
     Ok(EditDocResult {

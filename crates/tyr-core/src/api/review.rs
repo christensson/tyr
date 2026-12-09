@@ -196,7 +196,7 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         let it = ws.item(*i);
         crate::edit::set_links_reviewed(&ws.project().model, &it.path, &it.id, values)?;
     }
-    ws.refresh()?;
+    ws.refresh_written()?;
     let findings = super::new_findings(&before, ws.findings_around(&ids, &[])?);
     let links = links
         .into_iter()

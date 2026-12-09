@@ -294,7 +294,7 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             e
         }
     })?;
-    ws.refresh()?;
+    ws.refresh_written()?;
     // A table that lost a row: its rows written again.
     if let Some(list) = crate::refs::table_fixes(&ws.snapshot().world()).get(&rel) {
         let mine: Vec<_> = list
@@ -312,7 +312,7 @@ fn remove(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             .collect();
         if !mine.is_empty() {
             crate::edit::update_tables(&model, &path, &mine)?;
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
     }
     Ok(RefResult {
@@ -585,7 +585,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             e
         }
     })?;
-    ws.refresh()?;
+    ws.refresh_written()?;
     // The references just written: they stand together from `at` on, so they are the first
     // ones there in the file's order, the order of `RefFix::nth` and of `Project::refs`.
     let text = std::fs::read_to_string(&path).unwrap_or_default();
@@ -639,7 +639,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
             .collect();
         if !mine.is_empty() {
             crate::edit::update_refs(&model, &path, &mine)?;
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
     }
     // The query's items and the table's rows, likewise.
@@ -649,7 +649,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         let mine: Vec<_> = list.iter().filter(|f| f.nth == q).cloned().collect();
         if !mine.is_empty() {
             crate::edit::update_queries(&model, &path, &mine)?;
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
     }
     if let Some(t) = written_table
@@ -658,7 +658,7 @@ fn write(ws: &mut Workspace, args: &RefArgs) -> Result<RefResult> {
         let mine: Vec<_> = list.iter().filter(|f| f.nth == t).cloned().collect();
         if !mine.is_empty() {
             crate::edit::update_tables(&model, &path, &mine)?;
-            ws.refresh()?;
+            ws.refresh_written()?;
         }
     }
     Ok(RefResult {

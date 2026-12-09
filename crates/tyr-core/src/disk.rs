@@ -518,7 +518,7 @@ pub(crate) mod tests {
 
     /// What a project holds, written out to compare two scans: all but the bytes read and
     /// the time taken.
-    fn contents(snap: &Snapshot) -> Vec<String> {
+    pub(crate) fn contents(snap: &Snapshot) -> Vec<String> {
         let w = snap.world();
         let mut out = Vec::new();
         for m in w.members.iter().flatten() {
