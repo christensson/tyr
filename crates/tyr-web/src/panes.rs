@@ -85,17 +85,20 @@ pub fn clamp_width(w: i32, min: i32, max: i32, room: i32) -> i32 {
 }
 
 /// What the user chose for each pane, `None` leaving it to the perspective: the tree,
-/// the item pane, the outline, the tree in Review and the tree in Search (which have
+/// the item pane, the outline, and the tree in Review, Search, Impact and Log (which have
 /// their own).
-pub type Choices = [Option<bool>; 5];
+pub type Choices = [Option<bool>; 7];
 
 /// The perspectives that keep their own choice of the tree, closed at first: they need
-/// the width for their two parts.
+/// the width for their two parts (a list and what it shows), as the TUI shows there only
+/// the list and what it changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnTree {
     No,
     Review,
     Search,
+    Impact,
+    Log,
 }
 
 impl OwnTree {
@@ -103,6 +106,8 @@ impl OwnTree {
         match p {
             Persp::Review => OwnTree::Review,
             Persp::Search => OwnTree::Search,
+            Persp::Impact => OwnTree::Impact,
+            Persp::Log => OwnTree::Log,
             _ => OwnTree::No,
         }
     }
@@ -112,20 +117,24 @@ fn choice_at(p: Pane, own: OwnTree) -> usize {
     match (p, own) {
         (Pane::Nav, OwnTree::Review) => 3,
         (Pane::Nav, OwnTree::Search) => 4,
+        (Pane::Nav, OwnTree::Impact) => 5,
+        (Pane::Nav, OwnTree::Log) => 6,
         _ => p.index(),
     }
 }
 
-const CHOICE_KEYS: [&str; 5] = [
+const CHOICE_KEYS: [&str; 7] = [
     "tyr-open-nav",
     "tyr-open-insp",
     "tyr-open-outline",
     "tyr-open-nav-review",
     "tyr-open-nav-search",
+    "tyr-open-nav-impact",
+    "tyr-open-nav-log",
 ];
 
-/// Whether the user wants `p` open: as chosen, else every pane but the tree in Review and
-/// Search.
+/// Whether the user wants `p` open: as chosen, else every pane but the tree in the
+/// perspectives with their own (`OwnTree`).
 pub fn wanted(c: &Choices, p: Pane, own: OwnTree) -> bool {
     c[choice_at(p, own)].unwrap_or(!(own != OwnTree::No && p == Pane::Nav))
 }
@@ -822,26 +831,33 @@ mod tests {
 
     /// <tyr-item id="5d91316c-f990-43fb-9b99-951495099ed3" type="unittest">
     /// Each pane is open as the user chose, else as the perspective likes (the tree closed
-    /// in Review, which keeps its own choice); a window without room closes the item pane
+    /// in Review, Search, Impact and Log, each keeping its own choice, at a place of its
+    /// own among the stored keys); a window without room closes the item pane
     /// first, then the tree, then the outline (only in Document), not under 760 px, and a
     /// closed pane leaves its rail.
     /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
     /// </tyr-item>
     #[test]
     fn panes_close_as_chosen_and_for_room() {
-        let none: Choices = [None; 5];
+        let owns = [
+            OwnTree::Review,
+            OwnTree::Search,
+            OwnTree::Impact,
+            OwnTree::Log,
+        ];
+        let none: Choices = [None; 7];
         assert!(wanted(&none, Pane::Nav, OwnTree::No));
-        assert!(
-            !wanted(&none, Pane::Nav, OwnTree::Review),
-            "Review starts without the tree"
-        );
-        assert!(
-            !wanted(&none, Pane::Nav, OwnTree::Search),
-            "Search starts without the tree"
-        );
-        assert!(wanted(&none, Pane::Inspector, OwnTree::Review));
-        assert!(wanted(&none, Pane::Inspector, OwnTree::Search));
-        let chosen: Choices = [Some(false), None, None, Some(true), Some(true)];
+        for own in owns {
+            assert!(
+                !wanted(&none, Pane::Nav, own),
+                "{own:?} starts without the tree"
+            );
+            assert!(wanted(&none, Pane::Inspector, own));
+        }
+        assert_eq!(OwnTree::of(Persp::Impact), OwnTree::Impact);
+        assert_eq!(OwnTree::of(Persp::Log), OwnTree::Log);
+        assert_eq!(OwnTree::of(Persp::Check), OwnTree::No);
+        let chosen: Choices = [Some(false), None, None, Some(true), Some(true), None, None];
         assert!(!wanted(&chosen, Pane::Nav, OwnTree::No));
         assert!(
             wanted(&chosen, Pane::Nav, OwnTree::Review),
@@ -851,6 +867,24 @@ mod tests {
             wanted(&chosen, Pane::Nav, OwnTree::Search),
             "Search keeps its own choice"
         );
+        let mut impact = none;
+        impact[5] = Some(true);
+        assert!(wanted(&impact, Pane::Nav, OwnTree::Impact));
+        assert!(
+            !wanted(&impact, Pane::Nav, OwnTree::Log),
+            "Log keeps its own"
+        );
+        assert!(!wanted(&impact, Pane::Nav, OwnTree::Review));
+        // Every perspective's tree is stored apart, each at a key of its own.
+        let mut at: Vec<usize> = [OwnTree::No]
+            .into_iter()
+            .chain(owns)
+            .map(|own| choice_at(Pane::Nav, own))
+            .chain([Pane::Inspector, Pane::Outline].map(|p| choice_at(p, OwnTree::No)))
+            .collect();
+        at.sort();
+        at.dedup();
+        assert_eq!(at, (0..CHOICE_KEYS.len()).collect::<Vec<_>>());
         let def = Pane::ALL.map(|p| p.spec().1);
         let open = |win, doc| lay_out([true; 3], def, win, doc).open;
         assert_eq!(open(1440, true), [true; 3]);

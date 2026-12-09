@@ -135,7 +135,9 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
 - Each of the three panes opens and closes (`t`, `i`, `o`, a chevron in its header, the
   palette). A closed pane is a 28 px rail with a panel icon and its name written
   vertically, the whole rail a button that opens it. The choice is saved per pane
-  (`tyr-open-*`), the tree's in Review on its own, and Review starts with the tree closed.
+  (`tyr-open-*`), the tree's in Review, Search, Impact and Log each on its own
+  (`tyr-open-nav-review`, `-search`, `-impact`, `-log`), and these start with the tree
+  closed: their list and what it shows need the width.
   A window without room for a pane at its default width beside a 360 px perspective closes
   it on its own (the inspector first, then the tree, then the outline), not saved; opened
   from its rail, such a pane is a drawer over the perspective (shadow, Esc or a click

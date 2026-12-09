@@ -1488,7 +1488,8 @@ leading to it stay, each group's others behind a row **N more** that shows them 
 
 Drag the edge of the tree, the item pane or the Document outline to resize it (or focus the edge and press ← →; a double-click resets it), and close or open it with its
 button, `t`, `i` or `o`; a closed pane is a narrow rail that opens it again. The browser
-keeps the widths and what you closed. Review starts with the tree closed. A window too
+keeps the widths and what you closed. Review, Search, Impact and Log start with the tree
+closed, each keeping its own choice. A window too
 narrow for the panes closes the item pane, then the tree, then the outline, on its own until it is wider
 again; opened from its rail, such a pane slides over the view (**Esc** or a click outside
 closes it). Below 760 pixels the panes are shown one above the other.
