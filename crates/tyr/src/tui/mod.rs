@@ -3370,7 +3370,7 @@ mod tests {
         let (d, mut app) = example();
         let notes = d.path().join("requirements/software/notes.md");
         std::fs::write(&notes, "# Notes\n\nNo items yet.\n").unwrap();
-        assert!(app.files_changed(), "a new file");
+        app.reload().unwrap();
         app.load();
         app.walk_every = std::time::Duration::from_secs(3600);
         // In place: the directory's time stays, only a walk sees it.

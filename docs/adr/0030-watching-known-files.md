@@ -30,8 +30,8 @@ walk alone takes seconds.
   A changed model, or an external project that could not be loaded, rescans fully.
 - Writes see every file: the server's refresh fully inside the lock (ADR 0022), and the
   TUI walks inside the lock before a write and reads the known and changed files, as
-  after any walk. The CLI and MCP over stdio still scan per call (ADR 0005). The web UI has no rescan command: the server's events and
-  walks cover it.
+  after any walk. The CLI and MCP over stdio still scan per call (ADR 0005). The web UI
+  has no rescan command: the server's events and walks cover it.
 
 ## Consequences
 
@@ -41,8 +41,9 @@ walk alone takes seconds.
   `--mcp`, with `TYR_WATCH=poll`, on network drives. `r` reads it at once. Writes are
   not affected: they see every file. (The TUI first only looked before a write, so a key
   written in place in the last 15 s could be given again; it walks since.) A walk of a
-  55,000-path tree takes ~60 ms on 16 threads, against ~200-330 ms on one; on a network
-  drive it takes longer, and so does each TUI write.
+  55,000-path tree takes ~60 ms on 12 threads, against ~200-330 ms on one; on a network
+  drive it takes longer, and a TUI write walks twice (before, and with its full rescan
+  after).
 - Two ways to build a project (full scan, rescan of files) must agree: a test compares
   them after each kind of edit. Only what they count of their own work differs: a
   rescan's bytes read (`tyr info`) are those of the files it read, and its timing has

@@ -1043,8 +1043,9 @@ model, a file with items changed, and any file a scan would read added, removed 
 in this project and in the external projects it links into. A file without items that gains
 its first one in place is found at the next walk through the whole tree, every 15 s
 (`watch.walk_every` in [your configuration](#your-configuration-tyr-configyml)), at once
-on `r`, and before every write, so that a key written there is not given again. With version control it notices a commit, checkout or pull
-too, and reads the Log, Impact and Review again.
+on `r`, and before every write, so that a key written there is not given again. With
+version control it notices a commit, checkout or pull too, and reads the Log, Impact and
+Review again.
 
 **Activity** (`A`) lists the last 100 changes since `tyr tui` started, newest first, as the
 web UI's activity does and by the same rules: who made each (you, an agent, or on disk), how

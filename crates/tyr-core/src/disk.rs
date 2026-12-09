@@ -159,8 +159,9 @@ pub fn walk_project(
     let mut walked = all.into_inner().unwrap_or_else(|e| e.into_inner());
     // Comparing paths by their components is slow: most of the walk's time on a large
     // tree, found in no order. The keys, made on the walk's threads, give the same order
-    // but for rare paths (a `..` in them), which `DiskState::from_entries` puts right, fast
-    // on entries in order almost.
+    // here, all paths sharing the root. The model entry, put first, and the projects'
+    // walks, appended one after another, are put in place by `DiskState::from_entries`,
+    // fast on entries almost in order.
     walked.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let mut out = vec![entry(
         model.model_path.clone(),
@@ -628,7 +629,12 @@ pub(crate) mod tests {
                 }
                 _ => continue,
             };
-            out.push(entry(path.to_path_buf(), stamp(path), kind));
+            let s = if cfg!(windows) {
+                stamp(path)
+            } else {
+                (e.metadata().ok()).and_then(|m| Some((m.modified().ok()?, m.len())))
+            };
+            out.push(entry(path.to_path_buf(), s, kind));
         }
         out
     }
@@ -661,6 +667,10 @@ pub(crate) mod tests {
             serial.extend(walk_serial(&p.model, member, &known_in(&p.known_files)));
         }
         let serial = DiskState::from_entries(serial);
+        // The walk itself is in order, but for the model entry first.
+        let p = &snap.project;
+        let walked = walk_project(&p.model, 0, &known_in(&p.known_files));
+        assert!(walked[1..].is_sorted_by(|a, b| a.path <= b.path));
         let parallel = DiskState::walk(&snap);
         assert_eq!(parallel, serial);
         let paths: Vec<&Path> = parallel
