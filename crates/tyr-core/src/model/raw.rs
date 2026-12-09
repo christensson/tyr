@@ -73,6 +73,12 @@ pub(super) struct RawModel {
     /// `<tyr-ref>`. Absent: not looked for (ADR 0018).
     #[schemars(regex(pattern = "^(warn|fix)$"))]
     pub(super) plain_keys: Option<String>,
+    /// Mentions of another tool's items shown as links to them where tyr renders text
+    /// (ADR 0031), such as `BUG-42` to the issue tracker. Each rule's matches in an item's
+    /// text, its `markdown` fields and a document's prose become links; the files keep the
+    /// text as written. An item type's or a field's `autolinks:` picks the rules there.
+    #[serde(default)]
+    pub(super) autolinks: Vec<crate::autolink::Spec>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -267,6 +273,10 @@ pub(super) struct RawField {
     /// `{pad(sequence, 3)}`, `{weight * 2}`). A template that is one hole keeps the
     /// hole's type. `{{` and `}}` write braces.
     pub(super) derive: Option<String>,
+    /// `text` and `markdown` fields: the names of the model's `autolinks` that apply to
+    /// the value, in order of precedence; `[]` for none. Absent: every rule on a
+    /// `markdown` field, none on a `text` field.
+    pub(super) autolinks: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -317,6 +327,9 @@ pub(super) struct RawItem {
     /// asks for do not count.
     #[serde(default)]
     pub(super) one_requirement: bool,
+    /// The names of the model's `autolinks` that apply to the item's text, in order of
+    /// precedence; `[]` for none. Absent: every rule.
+    pub(super) autolinks: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]

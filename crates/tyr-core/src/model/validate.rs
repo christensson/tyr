@@ -8,6 +8,7 @@ use regex::Regex;
 
 use super::raw::*;
 use super::*;
+use crate::autolink::Autolinks;
 use crate::formats::{BlockComment, CommentFormat, CommentSpec, LineComment, Registry, StringRule};
 use crate::{Result, bail, err};
 
@@ -129,6 +130,7 @@ fn build_fields(
     raw: Vec<RawField>,
     what: &str,
     named: &[(String, FieldKind)],
+    autolinks: Option<&Autolinks>,
 ) -> Result<Vec<FieldDef>> {
     let mut fields: Vec<FieldDef> = Vec::new();
     for f in raw {
@@ -233,6 +235,22 @@ fn build_fields(
                 }
             }
         }
+        let links = match &f.autolinks {
+            Some(_) if !kind.is_long() => bail!(
+                Model,
+                "{fwhat}: autolinks: only text and markdown fields take autolinks; {} values are one line, shown in rows and tables",
+                kind.describe().split(' ').next().unwrap_or("string")
+            ),
+            Some(names) => match autolinks {
+                Some(a) => Some(
+                    a.resolve(names)
+                        .map_err(|e| err!(Model, "{fwhat}: autolinks: {e}"))?,
+                ),
+                // The rules failed: their own errors say why.
+                None => None,
+            },
+            None => None,
+        };
         let typed = f.kind.is_some();
         fields.push(FieldDef {
             name: f.name,
@@ -245,6 +263,7 @@ fn build_fields(
             derive: f
                 .derive
                 .map(|d| std::sync::Arc::new(crate::derive::Derive::unbuilt(d, typed))),
+            autolinks: links,
         });
     }
     Ok(fields)
@@ -538,6 +557,15 @@ impl Model {
             }
         }
 
+        // Autolinks, before the item types and fields that name them.
+        let autolinks = match Autolinks::compile(raw.autolinks) {
+            Ok(a) => Some(a),
+            Err(es) => {
+                errors.extend(es.into_iter().map(|e| err!(Model, "{e}")));
+                None
+            }
+        };
+
         // Items.
         let mut items: Vec<ItemType> = Vec::new();
         for it in raw.items {
@@ -592,7 +620,14 @@ impl Model {
                     }
                     None => None,
                 };
-                let fields = build_fields(it.fields, &what, &named)?;
+                let fields = build_fields(it.fields, &what, &named, autolinks.as_ref())?;
+                let text_links = match (&it.autolinks, &autolinks) {
+                    (Some(names), Some(a)) => Some(
+                        a.resolve(names)
+                            .map_err(|e| err!(Model, "{what}: autolinks: {e}"))?,
+                    ),
+                    _ => None,
+                };
                 let title = it
                     .title
                     .as_ref()
@@ -689,6 +724,7 @@ impl Model {
                     required_paragraphs,
                     one_requirement: it.one_requirement,
                     derived: Vec::new(),
+                    autolinks: text_links,
                 });
                 Ok(())
             })();
@@ -761,11 +797,12 @@ impl Model {
             required_paragraphs: Vec::new(),
             one_requirement: false,
             derived: Vec::new(),
+            autolinks: None,
         };
         if let Some(d) = raw.documents {
             let r: Result<()> = (|| {
                 let what = "documents";
-                let fields = build_fields(d.fields, what, &named)?;
+                let fields = build_fields(d.fields, what, &named, autolinks.as_ref())?;
                 if let Some(f) = fields.iter().find(|f| f.kind.is_long()) {
                     bail!(
                         Model,
@@ -1071,6 +1108,7 @@ impl Model {
             write_results: raw.write_results.unwrap_or(true),
             link_text: raw.link_text.unwrap_or(false),
             plain_keys,
+            autolinks: autolinks.unwrap_or_default(),
         })
     }
 }

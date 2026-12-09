@@ -12282,3 +12282,53 @@ fn a_writer_waiting_for_the_lock_names_the_holder() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(r.stderr.is_empty(), "{}", r.stderr);
 }
+
+/// <tyr-item id="072241b0-d8c1-4707-836f-4daff7056de5" type="integrationtest">
+/// `tyr model` lists the autolinks; `tyr model --replace` refuses a rule that does not
+/// compile, naming the rule, and writes nothing.
+/// <tyr-link type="verifies" target="d49ebe9d-5fb9-4447-88fc-cd08e9ce2ae9"></tyr-link>
+/// </tyr-item>
+#[test]
+fn autolinks_in_the_model_command() {
+    let d = example();
+    let p = d.path();
+    let rule = "autolinks:\n  - {name: tracker, match: 'BUG-(\\d+)', url: 'https://issues.example.com/browse/BUG-$1'}\nlinks:\n";
+    let r = tyr(
+        p,
+        &[
+            "model",
+            "--replace",
+            "\nlinks:\n",
+            "--with",
+            &format!("\n{rule}"),
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = tyr(p, &["model"]);
+    assert!(
+        r.stdout.contains(
+            "autolinks:\n  tracker  BUG-(\\d+) → https://issues.example.com/browse/BUG-$1\n"
+        ),
+        "{}",
+        r.stdout
+    );
+    let before = read(p, "tyr-model.yaml");
+    let r = tyr(
+        p,
+        &[
+            "model",
+            "--replace",
+            "BUG-$1'}",
+            "--with",
+            "BUG-$1'}\n  - {name: wiki, match: 'W(', url: 'https://wiki.example.com/$1'}",
+        ],
+    );
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(
+        r.stderr
+            .contains("autolinks 'wiki': match: 'W(' is not a valid regular expression"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read(p, "tyr-model.yaml"), before);
+}

@@ -3372,11 +3372,7 @@ fn not_text_common(doc: &Doc) -> Vec<Range<usize>> {
     }
     // Links (their label and address), autolinks and bare addresses: a reference there
     // would nest links or break the address.
-    static LINKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"!?\[[^\]\n]*\]\([^)\n]*\)|\[[^\]\n]*\]\[[^\]\n]*\]|<[a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]*>|https?://[^\s)>\]]+")
-            .expect("valid regex")
-    });
-    not_text.extend(LINKS.find_iter(&doc.scan_view).map(|m| m.range()));
+    not_text.extend((crate::markdown::LINKS.find_iter(&doc.scan_view)).map(|m| m.range()));
     // Headings: a reference there would change the heading's anchor.
     let mut ls = 0;
     while ls < doc.text.len() {

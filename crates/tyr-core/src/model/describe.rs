@@ -26,6 +26,16 @@ impl Model {
             ),
             None => {}
         }
+        if !m.autolinks.is_empty() {
+            s.push_str("autolinks:\n");
+            for a in m.autolinks.specs() {
+                s.push_str(&format!("  {}  {} → {}", a.name, a.pattern, a.url));
+                if let Some(t) = &a.text {
+                    s.push_str(&format!("  (text {t})"));
+                }
+                s.push('\n');
+            }
+        }
         if !m.externals.is_empty() {
             s.push_str("externals:\n");
             for e in &m.externals {
@@ -81,8 +91,11 @@ impl Model {
             if let Some(t) = &i.title {
                 s.push_str(&format!("  title from {}", t.describe()));
             }
+            if let Some(l) = &i.autolinks {
+                s.push_str(&format!("  autolinks: {}", m.autolink_names(l)));
+            }
             s.push('\n');
-            describe_fields(&mut s, &i.fields);
+            describe_fields(&mut s, &i.fields, m);
             if let Some(w) = wording(i) {
                 s.push_str(&format!("    wording (--strict): {w}\n"));
             }
@@ -96,7 +109,7 @@ impl Model {
             if !d.paths.is_empty() {
                 s.push_str(&format!("  required fields under {}\n", d.paths.join(", ")));
             }
-            describe_fields(&mut s, &d.fields);
+            describe_fields(&mut s, &d.fields, m);
         }
         s.push_str("links:\n");
         for l in &m.links {
@@ -270,7 +283,14 @@ impl Model {
             );
         }
         if let Some(o) = v.as_object_mut() {
-            drop(o, &[("externals", json!([])), ("other_files", json!([]))]);
+            drop(
+                o,
+                &[
+                    ("externals", json!([])),
+                    ("other_files", json!([])),
+                    ("autolinks", json!([])),
+                ],
+            );
         }
         v
     }
@@ -311,23 +331,30 @@ impl Model {
                 }
                 v
             }).collect::<Vec<_>>(),
-            "items": self.items.iter().map(|i| json!({
+            "autolinks": self.autolinks.specs().collect::<Vec<_>>(),
+            "items": self.items.iter().map(|i| {
+                let mut v = json!({
                 "name": i.name,
                 "title": i.title.as_ref().map(TitleSource::to_json),
                 "files": i.files,
                 "paths": i.paths,
                 "template": i.template.as_ref().map(|t| self.rel_path(t)),
-                "fields": i.fields.iter().map(field_json).collect::<Vec<_>>(),
+                "fields": i.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
                 "required_words": i.required_words,
                 "forbidden_words": i.forbidden_words,
                 "required_paragraphs": i.required_paragraphs,
                 "one_requirement": i.one_requirement,
-            })).collect::<Vec<_>>(),
+                });
+                if let Some(l) = &i.autolinks {
+                    v["autolinks"] = json!(self.autolink_list(l));
+                }
+                v
+            }).collect::<Vec<_>>(),
             "documents": {
                 "type": DOC_TYPE,
                 "builtin": DOC_FIELDS,
                 "paths": self.documents.paths,
-                "fields": self.documents.fields.iter().map(field_json).collect::<Vec<_>>(),
+                "fields": self.documents.fields.iter().map(|f| field_json(f, self)).collect::<Vec<_>>(),
             },
             "layouts": self.layouts.iter().map(|l| json!({
                 "name": l.name,
@@ -369,9 +396,13 @@ pub fn wording(i: &ItemType) -> Option<String> {
 }
 
 /// One line per field: its name, type and flags.
-fn describe_fields(s: &mut String, fields: &[FieldDef]) {
+fn describe_fields(s: &mut String, fields: &[FieldDef], m: &Model) {
     for f in fields {
         let mut flags = Vec::new();
+        let links = f
+            .autolinks
+            .as_ref()
+            .map(|l| format!("autolinks: {}", m.autolink_names(l)));
         if f.required {
             flags.push("required");
         }
@@ -386,6 +417,9 @@ fn describe_fields(s: &mut String, fields: &[FieldDef]) {
         }
         if !f.suspect {
             flags.push("not in review fingerprints");
+        }
+        if let Some(l) = &links {
+            flags.push(l);
         }
         let kind = match &f.derive {
             Some(d) if d.typed => format!("{}, derived: {}", f.kind.describe(), d.source),
@@ -406,7 +440,7 @@ fn describe_fields(s: &mut String, fields: &[FieldDef]) {
 }
 
 /// A field as the model's JSON gives it.
-fn field_json(f: &FieldDef) -> Value {
+fn field_json(f: &FieldDef, m: &Model) -> Value {
     let mut v = f.kind.to_json();
     let o = v.as_object_mut().unwrap();
     o.retain(|_, v| !v.is_null());
@@ -422,7 +456,29 @@ fn field_json(f: &FieldDef) -> Value {
         }
         o.insert("derive".into(), json!(d.source));
     }
+    if let Some(l) = &f.autolinks {
+        o.insert("autolinks".into(), json!(m.autolink_list(l)));
+    }
     v
+}
+
+impl Model {
+    /// The names of the autolinks a list holds (indices into the model's).
+    pub fn autolink_list(&self, l: &[usize]) -> Vec<&str> {
+        let specs: Vec<&crate::autolink::Spec> = self.autolinks.specs().collect();
+        l.iter()
+            .filter_map(|&i| specs.get(i))
+            .map(|s| s.name.as_str())
+            .collect()
+    }
+
+    /// A list of autolinks for a line: their names, or `none`.
+    fn autolink_names(&self, l: &[usize]) -> String {
+        match self.autolink_list(l) {
+            v if v.is_empty() => "none".to_string(),
+            v => v.join(", "),
+        }
+    }
 }
 
 /// `true`, `false`, `"warn"` or `{any_of, severity}`, as the model file writes it.

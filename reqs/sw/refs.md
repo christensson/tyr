@@ -321,3 +321,17 @@ The `ref` operation shall place a new list or table in a document (FROM a file) 
 <tyr-link type="refines" target="35e9bdb3-0b99-494d-ae67-cf081e10d5d4"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="55c91e06-1ba3-4448-bc84-bb2bbc67cba0" type="sw-req" status="implemented">
+```
+
+### Autolinks in text as readers see it
+
+Text as a reader sees it (an item's text, its `markdown` fields and a document's prose) shall show each match of an autolink rule that applies as a Markdown link to the rule's url, its groups percent-encoded (every byte but letters, digits and `-._~`) and its text the rule's `text`, else the match. A match shall be left as written when it lies in code (fenced, indented or a code span), math, a link or its address, a bare address, a link reference definition, a footnote, an HTML comment or tag, or a reference, query, list or table tag; when it starts or ends inside a word; when it holds a line break or `|`; and when it is a key of an item tyr knows. Of overlapping matches the leftmost shall win, at the same place the rule listed first. The rules of the project that holds the text shall apply, also to an external project's items shown in this one. Files, `--plain` text, JSON, MCP results, diffs, fingerprints and `check` shall see the text as written.
+
+```xml tyr
+<tyr-field name="key">SW-TREF-24</tyr-field>
+<tyr-link type="refines" target="55d703e7-576b-433a-b522-3a2cb8230092"/>
+</tyr-item>
+```

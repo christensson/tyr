@@ -548,3 +548,16 @@ As a developer, I need to run tyr, its terminal and web UIs and its MCP server f
 <tyr-field name="key">STK-42</tyr-field>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="55d703e7-576b-433a-b522-3a2cb8230092" type="stakeholder-req" priority="should">
+```
+
+### Mentions of other tools' items open there
+
+As a requirements engineer, I need a mention of an item another tool keeps, such as a bug `BUG-42` in our tracker or a page of our wiki, to open that item from tyr's views, so that I and the people who read the requirements reach what a requirement refers to without copying its number into another tool, while the files keep the mention as I wrote it.
+
+```xml tyr
+<tyr-field name="key">STK-43</tyr-field>
+</tyr-item>
+```

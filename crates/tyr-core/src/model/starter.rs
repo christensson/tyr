@@ -137,4 +137,13 @@ links:
 #   fields:
 #     - {name: owner, type: string}
 #   paths: [requirements/**]     # optional: where required fields are checked
+
+# Mentions of another tool's items shown as links where tyr renders text (item texts,
+# markdown fields, documents); the files keep the text as written. $1 is the match's
+# first group. An item type or a text or markdown field picks rules with `autolinks: [bug]`
+# (`[]` for none); by default every rule applies to texts and markdown fields.
+# autolinks:
+#   - name: bug
+#     match: 'BUG-(\d+)'
+#     url: https://issues.example.com/browse/BUG-$1
 "#;

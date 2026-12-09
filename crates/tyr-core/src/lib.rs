@@ -7,6 +7,7 @@
 //! `docs/architecture.md`.
 
 pub mod api;
+pub mod autolink;
 pub mod check;
 pub mod derive;
 pub mod diagnostic;

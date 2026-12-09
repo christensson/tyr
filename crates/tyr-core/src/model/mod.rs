@@ -407,6 +407,9 @@ pub struct FieldDef {
     pub multiple: bool,
     /// Computed from other fields, never written (ADR 0026).
     pub derive: Option<std::sync::Arc<crate::derive::Derive>>,
+    /// The autolinks the field names (indices into the model's, in order of precedence;
+    /// ADR 0031); `None` when it names none: see [`FieldDef::autolinks_here`].
+    pub autolinks: Option<Vec<usize>>,
 }
 
 /// How a `fields` entry changes a field: `name=value` sets it, `name+=value` adds values to a
@@ -419,6 +422,17 @@ pub enum FieldOp {
 }
 
 impl FieldDef {
+    /// The autolinks that apply to the field's value: those it names, else every rule on a
+    /// `markdown` field and none on others.
+    pub fn autolinks_here(&self) -> crate::autolink::Which<'_> {
+        use crate::autolink::Which;
+        match (&self.autolinks, &self.kind) {
+            (Some(l), _) => Which::Only(l),
+            (None, FieldKind::Markdown) => Which::All,
+            _ => Which::NONE,
+        }
+    }
+
     /// Validate a value as written and convert it to a typed JSON value: for a multiple
     /// field, the list of its values (see [`FieldDef::values`]).
     pub fn parse(&self, raw: &str) -> Result<Value, String> {
@@ -549,6 +563,9 @@ pub struct ItemType {
     pub one_requirement: bool,
     /// Its derived fields (indices into `fields`), in the order they are computed.
     pub derived: Vec<usize>,
+    /// The autolinks its `autolinks:` names for the item's text (indices into the model's,
+    /// in order of precedence); `None`: every rule (ADR 0031).
+    pub autolinks: Option<Vec<usize>>,
 }
 
 impl Model {
@@ -559,6 +576,14 @@ impl Model {
 }
 
 impl ItemType {
+    /// The autolinks that apply to an item's text.
+    pub fn autolinks_here(&self) -> crate::autolink::Which<'_> {
+        match &self.autolinks {
+            Some(l) => crate::autolink::Which::Only(l),
+            None => crate::autolink::Which::All,
+        }
+    }
+
     pub fn field(&self, name: &str) -> Option<&FieldDef> {
         self.fields.iter().find(|f| f.name == name)
     }
@@ -710,6 +735,8 @@ pub struct Model {
     /// What `check` does with keys written as plain text (`plain_keys:`; ADR 0018); `None`:
     /// they are not looked for.
     pub plain_keys: Option<PlainKeys>,
+    /// Mentions of other tools' items shown as links (`autolinks:`; ADR 0031).
+    pub autolinks: crate::autolink::Autolinks,
 }
 
 /// The model's `plain_keys:` setting.
@@ -2009,5 +2036,135 @@ items:
         assert!(j["items"][0].get("forbidden_words").is_none());
         assert!(j["items"][2].get("required_words").is_none());
         assert_eq!(j["links"][0]["direction"], "up");
+    }
+
+    /// <tyr-item id="bacadc35-fffe-4add-8673-01910de2ef1b" type="unittest">
+    /// The model's autolinks load and are described in text and JSON; an item type and a
+    /// `text` or `markdown` field pick rules by name (`[]`: none; absent: every rule on
+    /// texts and `markdown` fields, none on `text`); an unknown or repeated name and a list
+    /// on a one-line field are refused, every problem reported; the starter's rule loads.
+    /// <tyr-link type="verifies" target="d49ebe9d-5fb9-4447-88fc-cd08e9ce2ae9"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn autolinks_in_the_model() {
+        use crate::autolink::Which;
+        let rules = concat!(
+            "autolinks:\n",
+            "  - name: tracker\n    match: 'BUG-(\\d+)'\n",
+            "    url: https://issues.example.com/browse/BUG-$1\n",
+            "  - name: wiki\n    match: 'WIKI:(\\w+)'\n    url: https://wiki.example.com/$1\n",
+            "    text: 'wiki $1'\n",
+        );
+        let m = load(&format!(
+            "{rules}{}",
+            concat!(
+                "items:\n  - name: a\n    autolinks: [wiki]\n    fields:\n",
+                "      - {name: why, type: markdown, autolinks: [wiki, tracker]}\n",
+                "      - {name: notes, type: markdown, autolinks: []}\n",
+                "      - {name: more, type: markdown}\n",
+                "      - {name: plain, type: text}\n",
+                "      - {name: comment, type: text, autolinks: [tracker]}\n",
+                "  - name: b\n",
+            )
+        ))
+        .unwrap();
+        let a = m.item_type("a").unwrap();
+        assert_eq!(a.autolinks_here(), Which::Only(&[1]));
+        assert_eq!(m.item_type("b").unwrap().autolinks_here(), Which::All);
+        let f = |n: &str| a.field(n).unwrap().autolinks_here();
+        assert_eq!(f("why"), Which::Only(&[1, 0]));
+        assert_eq!(f("notes"), Which::NONE);
+        assert_eq!(f("more"), Which::All);
+        assert_eq!(f("plain"), Which::NONE);
+        assert_eq!(f("comment"), Which::Only(&[0]));
+        let d = m.describe();
+        for line in [
+            "autolinks:\n  tracker  BUG-(\\d+) → https://issues.example.com/browse/BUG-$1\n",
+            "  wiki  WIKI:(\\w+) → https://wiki.example.com/$1  (text wiki $1)\n",
+            "  a  autolinks: wiki\n",
+            "    why: markdown (several lines) (autolinks: wiki, tracker)\n",
+            "    notes: markdown (several lines) (autolinks: none)\n",
+            "    more: markdown (several lines)\n",
+        ] {
+            assert!(d.contains(line), "{line}\n{d}");
+        }
+        let j = m.to_json();
+        assert_eq!(j["autolinks"][0]["match"], "BUG-(\\d+)");
+        assert_eq!(j["autolinks"][1]["text"], "wiki $1");
+        assert!(j["autolinks"][0].get("text").is_none());
+        assert_eq!(j["items"][0]["autolinks"], serde_json::json!(["wiki"]));
+        assert!(j["items"][1].get("autolinks").is_none());
+        let fields = &j["items"][0]["fields"];
+        assert_eq!(
+            fields[0]["autolinks"],
+            serde_json::json!(["wiki", "tracker"])
+        );
+        assert_eq!(fields[1]["autolinks"], serde_json::json!([]));
+        assert!(fields[2].get("autolinks").is_none());
+        // Without rules, the JSON has no key and the text no section.
+        let plain = load("items:\n  - name: a\n").unwrap();
+        assert!(plain.to_json().get("autolinks").is_none());
+        assert!(!plain.describe().contains("autolinks"));
+
+        let e = load(&format!(
+            "{rules}{}",
+            concat!(
+                "items:\n  - name: a\n    autolinks: [jira]\n",
+                "  - name: b\n    fields:\n",
+                "      - {name: why, type: markdown, autolinks: [wiki, wiki]}\n",
+                "  - name: c\n    fields:\n",
+                "      - {name: n, type: int, autolinks: [wiki]}\n",
+                "  - name: d\n    fields:\n",
+                "      - {name: s, type: string, autolinks: []}\n",
+            )
+        ))
+        .unwrap_err()
+        .to_string();
+        for says in [
+            "4 problems:",
+            "- items 'a': autolinks: no autolink named 'jira' (rules: tracker, wiki)",
+            "- items 'b' field 'why': autolinks: 'wiki' is listed twice",
+            "- items 'c' field 'n': autolinks: only text and markdown fields take autolinks; int values are one line, shown in rows and tables",
+            "- items 'd' field 's': autolinks: only text and markdown fields take autolinks; string values are one line, shown in rows and tables",
+        ] {
+            assert!(e.contains(says), "{says}\n{e}");
+        }
+        // A broken rule is reported once, not again by every list naming it.
+        let e = load(concat!(
+            "autolinks:\n  - {name: t, match: 'x*', url: 'https://example.com/'}\n",
+            "items:\n  - name: a\n    autolinks: [t]\n",
+        ))
+        .unwrap_err()
+        .to_string();
+        assert_eq!(
+            e,
+            "autolinks 't': match: 'x*' matches empty text; it must match at least one character"
+        );
+        // The starter's commented rule, uncommented, loads.
+        let starter = STARTER_MODEL
+            .lines()
+            .skip_while(|l| !l.starts_with("# autolinks:"))
+            .map(|l| l.strip_prefix("# ").unwrap_or(l))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let m = load(&format!("{starter}\nitems:\n  - name: a\n")).unwrap();
+        assert_eq!(m.autolinks.len(), 1);
+        // `diff` and `log` name a rule's change by the rule, and a field's list.
+        let old = format!(
+            "{rules}items:\n  - name: a\n    fields:\n      - {{name: w, type: markdown}}\n"
+        );
+        let new = old
+            .replace(
+                "https://wiki.example.com/$1",
+                "https://wiki.example.com/page/$1",
+            )
+            .replace("type: markdown}", "type: markdown, autolinks: [wiki]}");
+        assert_eq!(
+            model_changes(Some(&old), Some(&new)),
+            [
+                "autolinks[wiki].url: https://wiki.example.com/$1 → https://wiki.example.com/page/$1",
+                "items[a].fields[w].autolinks: (none) → [\"wiki\"]",
+            ]
+        );
     }
 }

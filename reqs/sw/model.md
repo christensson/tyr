@@ -245,3 +245,17 @@ A `tyr-index.yaml` shall name, under `projects:`, one directory below its own th
 <tyr-link type="refines" target="bc10976c-f952-454c-8207-4740ee699972"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="d49ebe9d-5fb9-4447-88fc-cd08e9ce2ae9" type="sw-req" status="implemented">
+```
+
+### Autolinks in the model
+
+The model's `autolinks:` shall hold rules, each with a unique `name`, a regular expression `match` and a `url`, optionally a `text`, in which `$1`, `${1}`, `$name`, `${name}` and `$0` stand for the match's groups and `$$` for a dollar. The url shall start, written out, with `http://` or `https://` and a host, before any group; its written parts shall hold no blank, control character, quote, bracket, angle bracket, backtick or backslash, and the text no line break. A rule whose expression does not compile, matches empty text, or whose url or text names a group the expression lacks (`$1a` names the group `1a`: `${1}a` is the group then `a`) shall be a model error that says what to change, as shall a name given twice. A field of type `markdown` or `text` and an item type shall take an `autolinks:` list of rule names: absent, every rule applies to the item's text and to `markdown` fields and none to `text` fields; a list applies exactly those rules, its order deciding between rules that match at the same place; `[]` none. A name that is no rule, a name listed twice, and a list on a field of any other type (one line: shown in rows and tables) shall be model errors. `tyr model` shall list the rules and each field's and type's list, its JSON giving `autolinks` only when set, and the starter model shall show a rule as a comment.
+
+```xml tyr
+<tyr-field name="key">SW-MODEL-18</tyr-field>
+<tyr-link type="refines" target="55d703e7-576b-433a-b522-3a2cb8230092"/>
+</tyr-item>
+```

@@ -80,6 +80,14 @@ pub fn fence(line: &str) -> Option<(char, usize, &str)> {
     (n >= 3).then(|| (c, n, t[n..].trim()))
 }
 
+/// Markdown links (label and address, also images and `[label][ref]`), autolinks
+/// (`<https://…>`) and bare `http(s)://` addresses: text that is a link already, where a
+/// reference or an autolink would nest links or break the address.
+pub(crate) static LINKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"!?\[[^\]\n]*\]\([^)\n]*\)|\[[^\]\n]*\]\[[^\]\n]*\]|<[a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]*>|https?://[^\s)>\]]+")
+        .expect("valid regex")
+});
+
 /// The headings of a Markdown text, ATX and setext, outside code blocks: (0-based line,
 /// level, text).
 pub fn headings(text: &str) -> Vec<(usize, usize, String)> {
