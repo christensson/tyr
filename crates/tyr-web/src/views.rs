@@ -1353,10 +1353,39 @@ pub fn diff_key(target: Option<&Row>, rev: u64) -> String {
     }
 }
 
+/// What a diff panel shows, from the arguments its answer was read with (`read`: `None`
+/// before the first answer, `Some(None)` when no diff was asked) and those `wanted` now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffShown {
+    /// The answer: it was read for the arguments wanted.
+    Answer,
+    /// "Comparing…": the answer is not read yet, or is for other arguments (the row chosen
+    /// before), or nothing is chosen while the choice is `waiting`.
+    Comparing,
+    /// "No change chosen".
+    NoneChosen,
+}
+
+/// What a diff panel shows (`DiffShown`): never an answer read for other arguments than
+/// those wanted, so that a row chosen never shows the diff of the row chosen before.
+pub fn diff_shown(
+    read: Option<Option<&Value>>,
+    wanted: Option<&Value>,
+    waiting: bool,
+) -> DiffShown {
+    match (read, wanted) {
+        (Some(Some(a)), Some(w)) if a == w => DiffShown::Answer,
+        (_, None) if waiting => DiffShown::Comparing,
+        (Some(_), None) => DiffShown::NoneChosen,
+        _ => DiffShown::Comparing,
+    }
+}
+
 /// A diff, with what `extra` adds for the arguments it was read with and its answer: in
 /// place of the diff when that has no change, after it otherwise. Read again when `args`,
-/// `keyed` (what the diff shows changed) or the history moves. While nothing is chosen
-/// and the choice `waiting` (for the project's items), it says it compares.
+/// `keyed` (what the diff shows changed) or the history moves; while the arguments read
+/// with are not those wanted (another row chosen), it says it compares (`diff_shown`), as
+/// it does while nothing is chosen and the choice `waiting` (for the project's items).
 fn diff_panel_with(
     args: Signal<Option<Value>>,
     keyed: Signal<String>,
@@ -1364,14 +1393,19 @@ fn diff_panel_with(
     extra: impl Fn(&Value, &Value) -> Option<AnyView> + Copy + Send + Sync + 'static,
 ) -> AnyView {
     let s = store();
+    // The project, not the whole address: choosing a row also moves the focus.
+    let project = Memo::new(move |_| s.route.with(|r| r.project.clone()));
     let d = LocalResource::new(move || {
-        let p = s.route.with(|r| r.project.clone());
+        let p = project.get();
         let a = args.get();
         // What it shows changed; a commit changes what "uncommitted" or HEAD shows.
         let _ = (keyed.get(), s.vcs_rev.get());
         async move {
             match a {
-                Some(a) => Some(api::read(&p, "diff", a.clone()).await.map(|v| (a, v))),
+                Some(a) => {
+                    let r = api::read(&p, "diff", a.clone()).await;
+                    Some((a, r))
+                }
                 None => None,
             }
         }
@@ -1399,10 +1433,21 @@ fn diff_panel_with(
         }
     });
     let side = Memo::new(move |_| !narrow.get() && s.diff_side.get().unwrap_or(s.diff_wide.get()));
+    // A memo: the diff is drawn again only when what is shown changes, not with every
+    // change to the address or the items that `args` and `waiting` follow (it would lose
+    // the pane's scroll and what is unfolded).
+    let shown = Memo::new(move |_| {
+        let w = args.get();
+        d.with(|r| {
+            let at = r.as_ref().map(|r| r.as_ref().map(|(a, _)| a));
+            diff_shown(at, w.as_ref(), waiting.get())
+        })
+    });
     view! {
         <div class="diff" node_ref=panel>
-            {move || match d.get() {
-                Some(Some(Ok((a, v)))) => {
+            {move || {
+                match (shown.get(), d.get()) {
+                (DiffShown::Answer, Some(Some((a, Ok(v))))) => {
                     let empty = no_change(&v);
                     let text = !empty && v["items"].as_array().is_some_and(|i| i.iter().any(|d| d["text"]["hunks"].as_array().is_some_and(|h| !h.is_empty())));
                     let bar = text.then(|| view! {
@@ -1420,11 +1465,10 @@ fn diff_panel_with(
                         (x, _) => view! { {bar}{move || diff_view(&v, side.get())}{x} }.into_any(),
                     }
                 }
-                Some(Some(Err(e))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
-                Some(None) if waiting.get() => crate::shell::loading_block("Comparing…"),
-                Some(None) => empty_state(Icon::Review, "No change chosen", "Choose one in the list to see what changed, word by word.").into_any(),
-                None => crate::shell::loading_block("Comparing…"),
-            }}
+                (DiffShown::Answer, Some(Some((_, Err(e))))) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+                (DiffShown::NoneChosen, _) => empty_state(Icon::Review, "No change chosen", "Choose one in the list to see what changed, word by word.").into_any(),
+                _ => crate::shell::loading_block("Comparing…"),
+            }}}
         </div>
     }
     .into_any()
@@ -2271,6 +2315,46 @@ mod tests {
             review_heading(&l("suspect", json!({"id": "abc"}))),
             "CUS-BRK-2 since the review"
         );
+    }
+
+    /// <tyr-item id="0a5ecb41-f757-44a2-b6e2-ef5c94398a7d" type="unittest">
+    /// A diff panel shows an answer only when it was read for the arguments now wanted:
+    /// after another row is chosen it says Comparing… until that row's diff is read, never
+    /// the diff of the row chosen before; with nothing chosen it says so, or Comparing…
+    /// while the choice waits, and before the first answer it compares.
+    /// <tyr-link type="verifies" target="0f11b69d-248f-4b34-9d83-cb2f12cb833c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_diff_only_for_the_row_chosen() {
+        let a = json!({"item": "a"});
+        let b = json!({"item": "b"});
+        let b_since = json!({"item": "b", "base": "v1"});
+        assert_eq!(
+            diff_shown(Some(Some(&a)), Some(&a), false),
+            DiffShown::Answer
+        );
+        // Another row, or another base: the old answer is not shown.
+        assert_eq!(
+            diff_shown(Some(Some(&a)), Some(&b), false),
+            DiffShown::Comparing
+        );
+        assert_eq!(
+            diff_shown(Some(Some(&b)), Some(&b_since), false),
+            DiffShown::Comparing
+        );
+        assert_eq!(
+            diff_shown(Some(None), Some(&b), false),
+            DiffShown::Comparing
+        );
+        assert_eq!(diff_shown(None, Some(&b), false), DiffShown::Comparing);
+        // Nothing chosen.
+        assert_eq!(diff_shown(Some(None), None, false), DiffShown::NoneChosen);
+        assert_eq!(
+            diff_shown(Some(Some(&a)), None, false),
+            DiffShown::NoneChosen
+        );
+        assert_eq!(diff_shown(Some(None), None, true), DiffShown::Comparing);
+        assert_eq!(diff_shown(None, None, false), DiffShown::Comparing);
     }
 
     /// <tyr-item id="dec51c42-cc0f-403d-812c-d055c220334e" type="unittest">

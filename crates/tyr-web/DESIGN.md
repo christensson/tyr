@@ -285,7 +285,10 @@ loader).
   item. `?perf` (or local storage `tyr-perf`) logs timings.
 - **A wait says what it waits for.** While a view reads what it will show, the loading icon
   and its words stand in its place, the TUI's words where it has them ("Comparing…",
-  "Reading links to review…", "Reading history…"), else "Loading…". Nothing shows for
+  "Reading links to review…", "Reading history…"), else "Loading…". A diff panel shows
+  an answer only when it was read for the row now chosen (`diff_shown`): after another
+  row is chosen it says "Comparing…" until that row's diff is read, never the diff of the
+  row before. Nothing shows for
   the first 200 ms, so a quick read does not flash; the icon turns, or pulses under
   `prefers-reduced-motion`. The page itself (`index.html`, `#boot`) shows the icon at
   `--spin-lg` and "Loading tyr…" from the first paint, before the app's code has come;
