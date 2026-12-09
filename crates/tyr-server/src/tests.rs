@@ -1127,7 +1127,7 @@ async fn reads_do_not_wake_the_watcher() {
         let h = hub.clone();
         blocking(move || h.settle()).await;
     }
-    watch::start_polling_every(hub.clone(), Duration::from_secs(3600));
+    watch::start_polling_every(hub.clone(), Duration::from_secs(3600), true);
     // The first tick rescans at once and arms the watcher; then wait until the count stays
     // put (a watcher may still report the files copied just before it started).
     let count = || hub.rescans.load(SeqCst);
@@ -1207,4 +1207,72 @@ async fn directories_are_listed_again_only_when_they_change() {
     hub.rescan(Source::Disk).await;
     assert_ne!(hub.listed(), listed, "a new directory");
     assert!(hub.watched().contains(&new));
+}
+
+/// <tyr-item id="495a2ae0-293c-4dfa-9bbc-9ed73605182b" type="unittest">
+/// The watcher watches each directory once while nothing comes or goes; a directory that
+/// cannot be watched yet is tried again on every tick until it can, one removed or renamed
+/// is watched again, and one no longer scanned is unwatched.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn missing_directories_are_watched_when_they_can_be() {
+    use std::cell::RefCell;
+    let (_d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let software = root.join("requirements/software");
+    let fails = RefCell::new(vec![software.clone()]);
+    let (tried, unwatched) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+    let mut watches = watch::Watches::default();
+    let mut arm = |dropped: Vec<PathBuf>| {
+        tried.borrow_mut().clear();
+        watches.arm(
+            &hub,
+            dropped,
+            &mut |d: &Path| {
+                tried.borrow_mut().push(d.to_path_buf());
+                !fails.borrow().contains(&d.to_path_buf())
+            },
+            &mut |d: &Path| unwatched.borrow_mut().push(d.to_path_buf()),
+        );
+        tried.borrow().clone()
+    };
+    let first = arm(vec![]);
+    assert!(
+        first.contains(&root) && first.contains(&software),
+        "{first:?}"
+    );
+    assert_eq!(
+        arm(vec![]),
+        vec![software.clone()],
+        "only the missing one again"
+    );
+    fails.borrow_mut().clear();
+    assert_eq!(arm(vec![]), vec![software.clone()]);
+    assert_eq!(
+        arm(vec![]),
+        Vec::<PathBuf>::new(),
+        "nothing while nothing changes"
+    );
+    assert_eq!(
+        arm(vec![software.clone()]),
+        vec![software.clone()],
+        "removed"
+    );
+
+    std::fs::remove_dir_all(&software).unwrap();
+    hub.rescan(Source::Disk).await;
+    arm(vec![]);
+    assert!(
+        unwatched.borrow().contains(&software),
+        "{:?}",
+        unwatched.borrow()
+    );
 }
