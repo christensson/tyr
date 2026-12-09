@@ -91,6 +91,26 @@ pub struct Item {
     /// The document the item is written in: an index into [`Project::docs`]. Set by
     /// [`Project::scan`]; 0 in a single file's scan.
     pub doc: usize,
+    /// Its hash, once computed ([`Item::hash`]).
+    hashed: Hashed,
+}
+
+/// An item's hash once computed: of fields a project's items keep as they were read, so
+/// it stays true for the item and its clones. Two items compare by their other fields,
+/// whether or not it was computed for either, and show the same.
+#[derive(Clone, Default)]
+struct Hashed(std::sync::OnceLock<String>);
+
+impl PartialEq for Hashed {
+    fn eq(&self, _: &Hashed) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for Hashed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hashed")
+    }
 }
 
 /// A `<tyr-ref>` (ADR 0015): a reference to an item, written in an item's text or in a
@@ -174,7 +194,12 @@ impl Item {
     /// A hash of what the item holds as read: its type, fields, links (with their review
     /// state), text and whether it is obsolete; not where it stands. A write given an
     /// `expected` hash is refused when the item's hash differs (ADR 0022). 16 hex digits.
+    /// Computed once per item: a parse kept for a rescan keeps it (ADR 0030).
     pub fn hash(&self) -> String {
+        self.hashed.0.get_or_init(|| self.compute_hash()).clone()
+    }
+
+    fn compute_hash(&self) -> String {
         use sha2::{Digest, Sha256};
         let mut h = Sha256::new();
         let mut put = |s: &str| {
@@ -639,6 +664,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
             anchor: None,
             ref_targets: Vec::new(),
             doc: 0,
+            hashed: Hashed::default(),
         });
     }
     if ft.is_markdown() {
@@ -972,6 +998,10 @@ impl Found {
                 self.known.lock().unwrap().push(rel.clone());
                 if let Some(fs) = scan_text(model, path, &rel, &text) {
                     if let (Some(started), Some(stamp)) = (self.keep, stamp) {
+                        // Hashed once, for every rescan that reuses the parse.
+                        for it in &fs.items {
+                            it.hash();
+                        }
                         let kept = Parsed {
                             stamp,
                             settled: (stamp.0.checked_add(SETTLED)).is_some_and(|t| t <= started),
