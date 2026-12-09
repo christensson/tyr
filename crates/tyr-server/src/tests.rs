@@ -493,6 +493,45 @@ async fn a_write_without_items_is_no_disk_change() {
     );
 }
 
+/// <tyr-item id="a7933f38-eb94-4b7b-ae26-1c2dfc868d78" type="unittest">
+/// The rescan after a write, of an item in a file in a subdirectory or of a new file
+/// beside it, reads nothing: the written files and their directory are taken as read. A
+/// file another program adds there meanwhile is read.
+/// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_is_not_read_again() {
+    let (_d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let home = hub.home();
+    let read = std::cell::Cell::new(false);
+    let writes = [
+        serde_json::json!({"item": "SW-BRK-1", "title": "Brake fast"}),
+        serde_json::json!({"type": "sw_req", "file": "requirements/software/more.md",
+            "title": "Brake again", "fields": {"key": "SW-BRK-99", "asil": "B"}}),
+    ];
+    for (op, args) in ["set", "create"].into_iter().zip(writes) {
+        // Times may not move within one tick: wait a little.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let (out, _) = hub.run(&home.id, op, args, Source::Web, "you").await;
+        out.unwrap();
+        hub.rescan_one(&home, Source::Disk, &|| read.set(true));
+        assert!(!read.get(), "{op}: its write was read again");
+    }
+    // Another program's file in the same directory is read.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(root.join("requirements/software/notes.md"), "# Notes\n").unwrap();
+    hub.rescan_one(&home, Source::Disk, &|| read.set(true));
+    assert!(read.get(), "a new file was not read");
+}
+
 /// <tyr-item id="e90baa8f-a4cb-4ac0-8044-04bef6dc571d" type="unittest">
 /// A request to point the user at places is kept by the server: its status counts the
 /// windows it was shown in (none before a window opens, then the one that opens later

@@ -297,6 +297,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **Watching.** `notify` watches the directories the scan walks, non-recursively, and
   falls back to polling every 2 s (`TYR_WATCH=poll`). Each trigger rescans and compares
   snapshots by item id and hash (`Delta::between`); only a non-empty delta is sent.
+  The file times are kept sorted by path and compared in one pass; a write's own files,
+  and the directories it wrote them in when nothing else came or went there, are taken
+  as read, so the rescan after it reads nothing.
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with
   its JSON arguments; the operation's kind gates writes and the error kind gives the status
   (table above). `GET /api/v1/events` is a WebSocket: `hello`, `changed` (source; actor:

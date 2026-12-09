@@ -593,3 +593,137 @@ fn point_asks_the_running_web_ui() {
     assert!(r.stderr.contains("`tyr webui`"), "{}", r.stderr);
     assert_eq!(registered(rt), 0);
 }
+
+/// The text frames a server sends on a WebSocket until `until`, read by hand (a server's
+/// frames are not masked); pings and other control frames are skipped.
+fn text_frames(s: &mut std::net::TcpStream, until: std::time::Instant) -> Vec<String> {
+    let mut frames = Vec::new();
+    let mut buf: Vec<u8> = Vec::new();
+    loop {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return frames;
+        }
+        s.set_read_timeout(Some(left)).unwrap();
+        let mut chunk = [0u8; 65536];
+        match s.read(&mut chunk) {
+            Ok(0) => return frames,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return frames;
+            }
+            Err(e) => panic!("{e}"),
+        }
+        while buf.len() >= 2 {
+            let (len, at) = match buf[1] & 127 {
+                126 if buf.len() >= 4 => (u16::from_be_bytes([buf[2], buf[3]]) as usize, 4),
+                127 if buf.len() >= 10 => (
+                    u64::from_be_bytes(buf[2..10].try_into().unwrap()) as usize,
+                    10,
+                ),
+                126 | 127 => break,
+                n => (n as usize, 2),
+            };
+            if buf.len() < at + len {
+                break;
+            }
+            if buf[0] & 15 == 1 {
+                frames.push(String::from_utf8_lossy(&buf[at..at + len]).into_owned());
+            }
+            buf.drain(..at + len);
+        }
+    }
+}
+
+/// <tyr-item id="c29f72a9-b953-4584-bc83-708161277d76" type="integrationtest">
+/// Marking a link reviewed in `tyr webui` sends one `changed` event, for the served
+/// project at its next revision, and nothing after it: the rescans that follow find the
+/// files as the write left them.
+/// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_review_sends_one_change() {
+    let d = example();
+    let r = tyr(
+        d.path(),
+        &[
+            "set",
+            "SYS-BRK-1",
+            "--replace",
+            "when the driver",
+            "--with",
+            "as soon as the driver",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let runtime = tempfile::tempdir().unwrap();
+    let s = start(
+        d.path(),
+        runtime.path(),
+        &["webui", "--no-open", "--port", "0"],
+        2,
+    );
+    let port = port_of(&s.lines[0]);
+    let file = std::fs::read_dir(runtime.path().join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+        .unwrap()
+        .path();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let token = v["token"].as_str().unwrap().to_string();
+    let mut ws = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let req = format!(
+        "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    );
+    ws.write_all(req.as_bytes()).unwrap();
+    // The answer's head, up to its blank line; the frames follow.
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        ws.read_exact(&mut byte).unwrap();
+        head.push(byte[0]);
+    }
+    assert!(
+        head.starts_with(b"HTTP/1.1 101"),
+        "{}",
+        String::from_utf8_lossy(&head)
+    );
+    let soon = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    let hello = text_frames(&mut ws, soon);
+    assert!(
+        hello.iter().any(|f| f.contains(r#""type":"hello""#)),
+        "{hello:?}"
+    );
+
+    let bearer = format!("Bearer {token}");
+    let (status, answer) = http(
+        port,
+        "POST",
+        "/api/v1/projects/_/ops/review",
+        &[
+            ("Authorization", &bearer),
+            ("Content-Type", "application/json"),
+        ],
+        r#"{"items":["SW-BRK-1"],"to":"SYS-BRK-1","link":"refines"}"#,
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert!(answer.contains(r#""state":"reviewed""#), "{answer}");
+    // Long enough for the watcher (150 ms) and a poll (2 s) to look at the files.
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let changed: Vec<String> = text_frames(&mut ws, later)
+        .into_iter()
+        .filter(|f| f.contains(r#""type":"changed""#))
+        .collect();
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    let ev: serde_json::Value = serde_json::from_str(&changed[0]).unwrap();
+    assert_eq!(ev["project"], "tyr/brake-example", "{ev}");
+    assert_eq!(ev["revision"], 2, "{ev}");
+}

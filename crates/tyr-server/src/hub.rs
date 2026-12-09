@@ -528,9 +528,11 @@ impl Project {
 }
 
 /// The times a written workspace was read at, from the files' times `now` after the write:
-/// a file the write wrote is taken as read now; any other path keeps its time from
-/// `before` (none when it is new), so that another program's change landing meanwhile is
-/// read again. Both states are sorted by path (`disk_state`).
+/// a file the write wrote is taken as read now, and so is a directory it wrote in where
+/// nothing else was added or removed (writing through a rename changed its time); any
+/// other path keeps its time from `before` (none when it is new), so that another
+/// program's change landing meanwhile is read again. Both states are sorted by path
+/// (`disk_state`).
 pub(crate) fn as_written(before: &DiskState, now: DiskState, written: &[PathBuf]) -> DiskState {
     // By name first: a path is resolved only when a written one has its name.
     let canon: Vec<_> = written
@@ -542,9 +544,34 @@ pub(crate) fn as_written(before: &DiskState, now: DiskState, written: &[PathBuf]
             || (written.iter().any(|w| w.file_name() == path.file_name())
                 && path.canonicalize().is_ok_and(|c| canon.contains(&c)))
     };
-    now.into_iter()
-        .map(|(path, t)| {
-            if wrote(&path) {
+    // Sorted, as `now` is.
+    let mine: Vec<bool> = now.iter().map(|(p, _)| wrote(p)).collect();
+    let mine_paths: Vec<&Path> = (now.iter().zip(&mine))
+        .filter(|(_, m)| **m)
+        .map(|((p, _), _)| p.as_path())
+        .collect();
+    let mut dirs: Vec<&Path> = mine_paths.iter().filter_map(|p| p.parent()).collect();
+    dirs.sort();
+    dirs.dedup();
+    // The entries directly in `dir`, the written files left out: in a sorted state they
+    // follow `dir` among the paths below it.
+    let others = |state: &'_ DiskState, dir: &Path| -> Vec<PathBuf> {
+        let from = state.partition_point(|(p, _)| p.as_path() <= dir);
+        (state[from..].iter())
+            .take_while(|(p, _)| p.starts_with(dir))
+            .filter(|(p, _)| {
+                p.parent() == Some(dir) && mine_paths.binary_search(&p.as_path()).is_err()
+            })
+            .map(|(p, _)| p.clone())
+            .collect()
+    };
+    let own: Vec<PathBuf> = (dirs.into_iter())
+        .filter(|d| others(before, d) == others(&now, d))
+        .map(Path::to_path_buf)
+        .collect();
+    (now.into_iter().zip(mine))
+        .map(|((path, t), mine)| {
+            if mine || own.binary_search(&path).is_ok() {
                 (path, t)
             } else {
                 let old = before.binary_search_by(|(q, _)| q.as_path().cmp(&path));
