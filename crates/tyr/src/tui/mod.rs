@@ -3362,8 +3362,9 @@ mod tests {
     /// <tyr-item id="b5f43dd5-dd1d-49c7-af0a-50316655aae7" type="unittest">
     /// Files changed on disk anywhere a scan looks: a new file in a new directory, a file
     /// with tags changed and a change in an external project are each noticed and rescanned
-    /// once; a file without tags that gains one in place only at the walk (`walk_every`,
-    /// 15 s unless set) or on `r`; a change under a `.tyrignore`d directory not at all.
+    /// once, reading again only the files with tags and those changed; a file without tags
+    /// that gains one in place only at the walk (`walk_every`, 15 s unless set) or on `r`;
+    /// a change under a `.tyrignore`d directory not at all.
     /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -3433,6 +3434,22 @@ mod tests {
             ),
         );
         assert!(app.files_changed(), "a file with tags");
+        // Read again: the files with tags, not the others.
+        write(
+            &p.join("drafts/prose.md"),
+            &"Prose without tags. ".repeat(500),
+        );
+        assert!(app.files_changed(), "a new file");
+        write(
+            &plan,
+            &std::fs::read_to_string(&plan)
+                .unwrap()
+                .replace("Plan", "Plan B"),
+        );
+        assert!(app.files_changed());
+        let full = tyr_core::api::Snapshot::load(&p).unwrap();
+        assert!(app.ws.project().bytes_scanned < full.project.bytes_scanned - 9000);
+        assert_eq!(app.ws.project().items.len(), full.project.items.len());
         // Another one gaining its first tag in place: found at once on `r`.
         let later = p.join("drafts/later.md");
         write(

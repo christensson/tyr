@@ -955,7 +955,12 @@ impl App {
             .then(|| self.tree.selected().map(|r| r.key.clone()))
             .flatten();
         let pinned = self.doc.as_ref().is_some_and(|d| d.pinned);
-        self.ws.refresh()?;
+        // Found changed by a look or a walk: only the known files and those that changed
+        // are read (ADR 0030); else everything.
+        match &now {
+            Some(now) => self.ws.refresh_files(now, &self.disk.changes(now))?,
+            None => self.ws.refresh()?,
+        }
         let said = (self.activity).record(self.ws.snapshot(), outside, tyr_server_now());
         self.focus = None;
         // Before the filter: the quick filter of changed items reads Impact.
