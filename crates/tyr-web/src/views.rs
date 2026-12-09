@@ -2283,7 +2283,7 @@ fn log() -> AnyView {
                                         <li class:active=move || chosen.get() == Some(Some(id2.clone())) on:click=move |_| chosen.set(Some(Some(id.clone())))>
                                             <span class="commit-id">{c["id"].as_str().unwrap_or("").chars().take(8).collect::<String>()}</span>
                                             <span class="ltitle">{c["summary"].as_str().unwrap_or("").to_string()}</span>
-                                            <span class="muted">{format!("{} · {} · {n} items", c["author"].as_str().unwrap_or(""), c["date"].as_str().unwrap_or("").chars().take(10).collect::<String>())}</span>
+                                            <span class="muted">{format!("{} · {} · {}", c["author"].as_str().unwrap_or(""), c["date"].as_str().unwrap_or("").chars().take(10).collect::<String>(), crate::shell::counted(n, "item", "items"))}</span>
                                         </li>
                                     }
                                 }).collect_view()}

@@ -625,7 +625,7 @@ fn TopBar() -> impl IntoView {
                 let any = s.requests.with(|v| !v.is_empty());
                 any.then(|| view! {
                     <button class="chip-btn req-btn" on:click=move |_| { s.requests_open.update(|o| *o = !*o); s.touring.set(None); }
-                        title="Pointed out by agents: what they ask you to look at" aria-label=format!("{n} requests from agents")
+                        title="Pointed out by agents: what they ask you to look at" aria-label=requests_label(n)
                         aria-pressed=move || s.requests_open.get().to_string()>
                         {icon(Icon::Flag)}{(n > 0).then_some(n)}
                     </button>
@@ -642,7 +642,7 @@ fn TopBar() -> impl IntoView {
                 <span class="chip-label">{move || if s.live.get() { "Live" } else { "Offline" }}</span>
                 {move || {
                     let n = s.activity.with(|f| f.fresh.len());
-                    (n > 0).then(|| view! { <span class="badge" title=format!("{n} items changed since you looked")>{n}</span> })
+                    (n > 0).then(|| view! { <span class="badge" title=counted(n, "item changed", "items changed") + " since you looked">{n}</span> })
                 }}
             </button>
             <button class="icon" title=move || theme().1 aria-label=move || theme().1 on:click=move |_| {
@@ -1843,7 +1843,7 @@ fn request_card(r: PointRequest, now: u64) -> impl IntoView {
                 {(r.answer != Answer::Open).then(|| view! { <span class="req-state">{r.answer.name()}</span> })}
             </div>
             {html.map(|h| view! { <div class="md req-msg" on:click=follow_refs inner_html=h></div> })}
-            <ol class="req-places" aria-label=format!("{n} places, {seen} seen")>{places}</ol>
+            <ol class="req-places" aria-label=format!("{}, {seen} seen", counted(n, "place", "places"))>{places}</ol>
             {r.answer.waiting().then(|| view! { <div class="form-actions">
                 {match next {
                     Some(k) => view! {
@@ -1894,12 +1894,26 @@ fn Toasts() -> impl IntoView {
 
 /// The check chip's title: "The check: 1 error, 2 warnings".
 pub fn check_title(errors: usize, warnings: usize) -> String {
-    let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
     format!(
         "The check: {}, {}",
-        n(errors, "error"),
-        n(warnings, "warning")
+        counted(errors, "error", "errors"),
+        counted(warnings, "warning", "warnings")
     )
+}
+
+/// `n` and the words for it: "1 place", "2 places".
+pub fn counted(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The name of the header's ⚑ button: the requests still waiting, "1 request from an
+/// agent", "3 requests from agents"; with none waiting, the answered ones kept behind it.
+pub fn requests_label(waiting: usize) -> String {
+    match waiting {
+        0 => "Requests from agents: none waiting".into(),
+        1 => "1 request from an agent".into(),
+        n => format!("{n} requests from agents"),
+    }
 }
 
 #[cfg(test)]
@@ -1919,6 +1933,20 @@ mod tests {
     fn check_chip_named_in_words() {
         assert_eq!(check_title(1, 1), "The check: 1 error, 1 warning");
         assert_eq!(check_title(0, 2), "The check: 0 errors, 2 warnings");
+    }
+
+    /// <tyr-item id="93d61b22-ae11-41d0-93b5-545cbc1f37b3" type="unittest">
+    /// The header's ⚑ button is named by the requests waiting, one in the singular ("1
+    /// request from an agent"), and a request's places are counted the same way.
+    /// <tyr-link type="verifies" target="1272fa10-0145-45ed-927c-01ffd8ca78a4"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn requests_counted_in_words() {
+        assert_eq!(requests_label(1), "1 request from an agent");
+        assert_eq!(requests_label(3), "3 requests from agents");
+        assert_eq!(requests_label(0), "Requests from agents: none waiting");
+        assert_eq!(counted(1, "place", "places"), "1 place");
+        assert_eq!(counted(2, "place", "places"), "2 places");
     }
 
     #[test]
