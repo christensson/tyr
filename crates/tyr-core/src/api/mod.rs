@@ -80,7 +80,7 @@ pub struct Snapshot {
 #[derive(Default)]
 pub(crate) struct Memo {
     checked: std::sync::OnceLock<check::Checked>,
-    queries: crate::graph::QueryAnswers,
+    queries: crate::query::Memo,
 }
 
 /// Another project this one may link into.

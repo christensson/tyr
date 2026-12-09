@@ -27,13 +27,6 @@ pub struct Graph {
     pub unique_values: HashMap<String, Vec<usize>>,
 }
 
-/// What the `<tyr-query>` queries over the projects of a world found, by project (as the
-/// world counts them) and query: the matching items in project order, or why the query
-/// fails. Kept by the snapshot (a query may read every project of it, and a snapshot
-/// keeps the graphs of projects that did not change), so each query runs once per state.
-pub type QueryAnswers =
-    std::sync::Mutex<HashMap<(usize, String), std::result::Result<Vec<usize>, String>>>;
-
 impl Graph {
     pub fn new(project: &Project) -> Graph {
         let items = &project.items;
@@ -321,7 +314,7 @@ pub struct World<'a> {
     pub cross: &'a Cross,
     /// Where the answers of queries are kept for this state; none for a world made on its
     /// own, whose queries run each time.
-    pub queries: Option<&'a QueryAnswers>,
+    pub queries: Option<&'a crate::query::Memo>,
 }
 
 impl<'a> World<'a> {

@@ -22,6 +22,51 @@ use cel::{Context, Env, ExecutionError, Program, Value};
 use crate::graph::{Graph, ItemRef, World, key_or_short};
 use crate::scan::Project;
 
+/// What the queries over the projects of one state find and share, kept by the snapshot
+/// (ADR 0005): a query may read every project of it, and a rescan keeps the graphs of the
+/// projects that did not change, so none of it is kept by a graph. A world made on its own
+/// keeps nothing ([`World::queries`]).
+#[derive(Default)]
+pub struct Memo {
+    /// By project (as the world counts them) and query: the matching items in project
+    /// order, or why the query fails.
+    pub(crate) answers: std::sync::Mutex<Answers>,
+    /// By project: what every query over it shares.
+    prepared: std::sync::Mutex<HashMap<usize, Arc<Prepared>>>,
+}
+
+/// The answers of queries, by project and query.
+type Answers = HashMap<(usize, String), std::result::Result<Vec<usize>, String>>;
+
+/// What every query over one project of a world shares, whatever it asks: the graph data
+/// its functions read and each document's map for the items' `doc`.
+struct Prepared {
+    shared: Arc<Shared>,
+    docs: Vec<Value>,
+}
+
+impl Prepared {
+    fn new(project: &Project, graph: &Arc<Graph>, world: &World, k: usize) -> Prepared {
+        Prepared {
+            shared: Arc::new(Shared::new(project, graph.clone(), world, k)),
+            docs: (project.docs.iter())
+                .map(|d| doc_map(d, &project.model.documents))
+                .collect(),
+        }
+    }
+
+    /// Project `k`'s, kept by the world's memo when it has one.
+    fn of(project: &Project, graph: &Arc<Graph>, world: &World, k: usize) -> Arc<Prepared> {
+        let Some(memo) = world.queries else {
+            return Arc::new(Prepared::new(project, graph, world, k));
+        };
+        let mut kept = memo.prepared.lock().unwrap_or_else(|e| e.into_inner());
+        (kept.entry(k))
+            .or_insert_with(|| Arc::new(Prepared::new(project, graph, world, k)))
+            .clone()
+    }
+}
+
 pub struct Query {
     env: Arc<Env>,
     program: Program,
@@ -219,7 +264,10 @@ impl Query {
             .member(k)
             .ok_or_else(|| err!(Internal, "query over a project that is not loaded"))?
             .project;
-        let shared = Arc::new(Shared::new(project, graph.clone(), world, k));
+        // `graph` is the world's for project `k`: what is kept is kept by `k`.
+        debug_assert!(world.member(k).is_some_and(|m| Arc::ptr_eq(m.graph, graph)));
+        let prepared = Prepared::of(project, graph, world, k);
+        let (shared, docs) = (&prepared.shared, &prepared.docs);
         let field_names: BTreeSet<&str> = project
             .model
             .items
@@ -238,10 +286,6 @@ impl Query {
         if !multiple.is_empty() {
             check_lists(self.program.expression(), &multiple)?;
         }
-        // Each document's map once, for the items' `doc`.
-        let docs: Vec<Value> = (project.docs.iter())
-            .map(|d| doc_map(d, &project.model.documents))
-            .collect();
         // `text` as read costs a pass over every item's text: only when the query reads it.
         let reads_text = self.program.references().has_variable("text");
         let mut out = Vec::new();
@@ -594,7 +638,7 @@ struct OtherProject {
     unique_values: HashMap<String, Vec<usize>>,
 }
 
-/// Graph data shared by all item contexts of one query run.
+/// Graph data shared by all item contexts of the queries over one project of a state.
 struct Shared {
     graph: Arc<Graph>,
     items: Vec<crate::scan::Item>,

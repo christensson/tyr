@@ -663,7 +663,7 @@ fn query_project(
 /// The items query `spec`, written in project `k` (0: the opened one), lists: in project
 /// order (by file, then line), or by key with `sort="key"`, cut at its limit. Obsolete
 /// items are left out unless the query uses `obsolete`, as in `tyr list`. Each query runs
-/// once per snapshot (see [`crate::graph::QueryAnswers`]).
+/// once per snapshot (see [`crate::query::Memo`]).
 pub fn query_rows(
     w: &World,
     k: usize,
@@ -683,7 +683,7 @@ pub fn query_rows(
     let found = match w.queries {
         None => run(),
         Some(answers) => {
-            let mut cache = answers.lock().unwrap_or_else(|e| e.into_inner());
+            let mut cache = (answers.answers.lock()).unwrap_or_else(|e| e.into_inner());
             match cache.get(&(j, spec.q.clone())) {
                 Some(r) => r.clone(),
                 None => {
