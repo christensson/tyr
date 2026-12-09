@@ -917,6 +917,57 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="f8d6bb5f-95b3-4cbe-89ca-90560a5a3aa6" type="unittest">
+    /// A write from the terminal UI checks the project once (but the first, whose findings
+    /// before it check the state opened; the files aged): its findings and the Check it
+    /// shows after it read one check, and that Check is the one a fresh workspace gives.
+    /// <tyr-link type="verifies" target="23bc0544-1b4c-4930-97d1-f3c7f1417abd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_is_checked_once() {
+        let (d, _) = example();
+        // Aged: a model copied a moment ago is racy, and a write would scan everything again.
+        fn age(dir: &Path, t: std::time::SystemTime) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                if e.file_type().unwrap().is_dir() {
+                    age(&e.path(), t);
+                } else {
+                    let f = std::fs::File::options().write(true).open(e.path()).unwrap();
+                    f.set_modified(t).unwrap();
+                }
+            }
+        }
+        let t = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        age(d.path().parent().unwrap(), t);
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        let mut app = App::new(ws, Some("SYS-BRK-1")).unwrap();
+        let top = app.ws.project().model.root.clone();
+        for (k, value) in ["draft", "review", "draft", "approved"]
+            .into_iter()
+            .enumerate()
+        {
+            let runs = tyr_core::check::runs(&top);
+            let i = app.ws.resolve("SW-BRK-1").unwrap();
+            let e = app::FieldEdit {
+                item: "SW-BRK-1".into(),
+                name: "SW-BRK-1".into(),
+                hash: app.ws.item(i).hash(),
+                field: "status".into(),
+                markdown: false,
+                value: String::new(),
+            };
+            let said = app.write_field(&e, value);
+            assert!(said.contains("status"), "{said}");
+            if k > 0 {
+                assert_eq!(tyr_core::check::runs(&top) - runs, 1, "{value}");
+            }
+            let fresh = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
+            let options = app.check.options.clone();
+            let shown = check::Check::compute(&fresh, &app.scope, &app.scope_paths, &options);
+            assert_eq!(format!("{:?}", app.check), format!("{:?}", shown));
+        }
+    }
+
     fn copy_dir(from: &Path, to: &Path) {
         std::fs::create_dir_all(to).unwrap();
         for e in std::fs::read_dir(from).unwrap() {
