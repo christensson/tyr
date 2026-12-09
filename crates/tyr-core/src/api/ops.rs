@@ -28,6 +28,7 @@ use super::reference::{RefArgs, RefResult};
 use super::review::{ReviewArgs, ReviewResult};
 use super::set::{SetArgs, SetResult};
 use super::{API_VERSION, Access, Workspace};
+use crate::disk::DiskState;
 use crate::resolver::Locations;
 use crate::{Context, ErrorKind, Result, bail};
 use std::path::Path;
@@ -133,6 +134,70 @@ impl Operation {
             };
         }
         out
+    }
+
+    /// [`Operation::run`] for a front end that keeps its workspace with the disk state
+    /// `disk` its snapshot was read at (ADR 0030). A write walks the tree inside the lock
+    /// and reads again only the files that changed since `disk`, and those whose stamp was
+    /// racy there ([`DiskState::changes_for_write`]), so that it sees every write made
+    /// before; after it, only the files it wrote ([`Workspace::refresh_written`]).
+    /// Returns, with the result, the disk state the workspace shows now: the walk's, with
+    /// the files the write wrote taken as read ([`DiskState::after_write`]); a read returns
+    /// `disk` as it is.
+    pub fn run_from(
+        &self,
+        ws: &mut Workspace,
+        args: Value,
+        disk: &DiskState,
+    ) -> (Result<Output>, DiskState) {
+        if !self.writes(&args) {
+            return (self.run(ws, args), disk.clone());
+        }
+        if let Err(e) = self.allowed(ws.access()) {
+            return (Err(e), disk.clone());
+        }
+        let root = ws.project().model.root.clone();
+        let _lock = match crate::lock::WriteLock::acquire(&root) {
+            Ok(l) => l,
+            Err(e) => return (Err(e), disk.clone()),
+        };
+        let mut now = DiskState::walk(ws.snapshot());
+        let changes = disk.changes_for_write(&now);
+        // What it walks changes with the model, and an external project may be back.
+        let full = changes.model || (ws.snapshot().externals.iter()).any(|e| e.loaded().is_none());
+        match (ws.refresh_files(&now, &changes), self.run) {
+            (Err(e), Runner::Project(_)) => return (Err(e), disk.clone()),
+            // Works from the files alone (`edit_model`), to repair a broken model.
+            (Err(_), Runner::Dir(_)) => {}
+            (Ok(()), _) if full => now = DiskState::walk(ws.snapshot()),
+            (Ok(()), _) => {}
+        }
+        now.know(ws.snapshot());
+        ws.writes_from_here();
+        let from = crate::edit::mark();
+        let out = match self.run {
+            Runner::Project(f) => f(ws, args),
+            Runner::Dir(f) => {
+                let locations = ws.locations().clone();
+                f(&root, &locations, args)
+            }
+        };
+        // A failed write puts its files back: read again either way.
+        let read = match self.run {
+            Runner::Project(_) => ws.refresh_written(),
+            Runner::Dir(_) => ws.refresh(),
+        };
+        let mut state = match (read, crate::edit::written_since(from)) {
+            // A model left invalid keeps the last snapshot: what was written is unread.
+            (Err(_), _) => now,
+            (Ok(()), None) => DiskState::walk(ws.snapshot()),
+            (Ok(()), Some(written)) => match self.run {
+                Runner::Project(_) => now.after_write(ws.snapshot(), &written),
+                Runner::Dir(_) => now.as_written(DiskState::walk(ws.snapshot()), &written),
+            },
+        };
+        state.know(ws.snapshot());
+        (out, state)
     }
 
     /// Run the operation for the project at or above `dir`, opening it only when the
@@ -845,6 +910,7 @@ mod tests {
     /// documents, references, diagnostics, known files and the external project; so does a
     /// write that fails and puts its files back. Creating into a new file, a move that
     /// empties a file or makes one, a deletion that empties one and a model edit among them.
+    /// Run from a kept disk state, each also leaves the state a walk gives.
     /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
     /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
     /// </tyr-item>
@@ -853,32 +919,134 @@ mod tests {
         use crate::disk::tests::{brake, contents};
         let writes = writes();
         for o in operations().iter().filter(|o| o.kind != Kind::Read) {
-            assert!(
-                writes.iter().any(|w| w.0 == o.name),
-                "no write of {}",
-                o.name
-            );
+            let covered = writes.iter().any(|w| w.0 == o.name);
+            assert!(covered, "no write of {}", o.name);
         }
+        for from_disk in [false, true] {
+            let (_d, root) = brake();
+            let mut ws = Workspace::open(&root, Access::ReadWrite)
+                .unwrap()
+                .at_root()
+                .watched();
+            let mut disk = DiskState::walk(ws.snapshot());
+            for (name, args, ok) in writes.clone() {
+                let op = find(name).unwrap();
+                let r = if from_disk {
+                    let (r, after) = op.run_from(&mut ws, args.clone(), &disk);
+                    let walked = DiskState::walk(ws.snapshot());
+                    assert!(after.same(&walked), "{name} {args}: {after:#?}");
+                    disk = after;
+                    r
+                } else {
+                    op.run(&mut ws, args.clone())
+                };
+                assert_eq!(r.is_ok(), ok, "{name} {args}: {:?}", r.err());
+                let full = super::super::Snapshot::load(&root).unwrap();
+                assert_eq!(contents(ws.snapshot()), contents(&full), "{name} {args}");
+            }
+            // The moved items and the model edit are there.
+            let p = &ws.snapshot().project;
+            let gone = |f: &String| f.ends_with("more.md") || f.ends_with("moved.md");
+            assert!(!p.known_files.iter().any(gone));
+            assert!(p.items.iter().any(|it| it.title == "More"));
+            assert_eq!(p.model.name.as_deref(), Some("Brake unit"));
+        }
+    }
+
+    /// <tyr-item id="9190c4be-662d-420c-b29c-275d59775963" type="unittest">
+    /// A key written outside tyr in place, in a file without tags, is not given again by a
+    /// write run from a kept disk state: `SW-BRK-#` gives `SW-BRK-4` after `SW-BRK-3` was
+    /// written there, with another length, or with the same length and time just after
+    /// the state was taken (racy). The same rewrite of a file stamped long before the
+    /// state goes unseen: the gap left on a clock off by more than 2 s.
+    /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_key_tagged_outside_tyr_is_not_taken() {
+        use crate::disk::tests::{brake, fresh, open};
+        let tagged = "# Notes\n\n```xml tyr\n\
+                      <tyr-item id=\"6f1d2c3b-4a5e-4f60-9b7c-8d9e0a1b2c3d\" type=\"sw_req\" \
+                      asil=\"B\" status=\"draft\">\n```\n\n### Noted elsewhere\n\n\
+                      The brake software shall note.\n\n\
+                      ```xml tyr\n<tyr-field name=\"key\">SW-BRK-3</tyr-field>\n</tyr-item>\n```\n";
+        let untagged = format!("{:<1$}\n", "# Notes", tagged.len() - 1);
+        // How the file is rewritten, and the key a create gives after.
+        let cases = [
+            ("longer", "SW-BRK-4"),
+            ("racy", "SW-BRK-4"),
+            ("old", "SW-BRK-3"),
+        ];
+        for (case, key) in cases {
+            let (_d, root) = brake();
+            let notes = root.join("requirements/software/notes.md");
+            std::fs::write(
+                &notes,
+                if case == "longer" {
+                    "# Notes\n"
+                } else {
+                    &untagged
+                },
+            )
+            .unwrap();
+            let mut ws = Workspace::open(&root, Access::ReadWrite)
+                .unwrap()
+                .at_root()
+                .watched();
+            // Taken long after every file's time, or (racy) just after the notes were written.
+            let disk = if case == "racy" {
+                fresh(ws.snapshot());
+                std::fs::write(&notes, &untagged).unwrap();
+                DiskState::walk(ws.snapshot())
+            } else {
+                fresh(ws.snapshot())
+            };
+            let was = std::fs::metadata(&notes).unwrap().modified().unwrap();
+            let dir = std::fs::metadata(notes.parent().unwrap())
+                .unwrap()
+                .modified()
+                .unwrap();
+            std::fs::write(&notes, tagged).unwrap();
+            if case != "longer" {
+                open(&notes).set_modified(was).unwrap();
+            }
+            open(notes.parent().unwrap()).set_modified(dir).unwrap();
+            let args = json!({"type": "sw_req", "after": "SW-BRK-2", "title": "Again",
+                "fields": {"key": "SW-BRK-#", "asil": "B"}});
+            let (r, _) = find("create").unwrap().run_from(&mut ws, args, &disk);
+            let out = r.unwrap().to_json();
+            assert_eq!(out["key"], key, "{case}: {out}");
+        }
+    }
+
+    /// <tyr-item id="888ebc2b-8911-4b4a-bd56-47a1c12be28a" type="unittest">
+    /// A write run from a kept disk state walks the tree once, before it, when it writes
+    /// files the state has; after a file was renamed and another removed outside tyr, a
+    /// link from an item in the renamed file works under its new path, and the snapshot
+    /// is a full scan's.
+    /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_file_renamed_outside_tyr_before_a_write() {
+        use crate::disk::tests::{WALKS, brake, contents, fresh};
         let (_d, root) = brake();
         let mut ws = Workspace::open(&root, Access::ReadWrite)
             .unwrap()
             .at_root()
             .watched();
-        for (name, args, ok) in writes {
-            let r = find(name).unwrap().run(&mut ws, args.clone());
-            assert_eq!(r.is_ok(), ok, "{name} {args}: {:?}", r.err());
-            let full = super::super::Snapshot::load(&root).unwrap();
-            assert_eq!(contents(ws.snapshot()), contents(&full), "{name} {args}");
-        }
-        // The moved items and the model edit are there.
-        let p = &ws.snapshot().project;
-        assert!(
-            !p.known_files
-                .iter()
-                .any(|f| f.ends_with("more.md") || f.ends_with("moved.md"))
-        );
-        assert!(p.items.iter().any(|it| it.title == "More"));
-        assert_eq!(p.model.name.as_deref(), Some("Brake unit"));
+        let disk = fresh(ws.snapshot());
+        let sw = root.join("requirements/software");
+        std::fs::rename(sw.join("brake-sw.md"), sw.join("renamed.md")).unwrap();
+        std::fs::remove_file(root.join("tests/test_light.py")).unwrap();
+        let walks = WALKS.with(|n| n.get());
+        let link = json!({"from": "SW-BRK-2", "to": "SYS-BRK-1"});
+        let (r, disk) = find("link").unwrap().run_from(&mut ws, link, &disk);
+        r.unwrap();
+        assert_eq!(WALKS.with(|n| n.get()), walks + 1);
+        let i = ws.resolve("SW-BRK-2").unwrap();
+        assert!(ws.item(i).path.ends_with("renamed.md"));
+        let full = super::super::Snapshot::load(&root).unwrap();
+        assert_eq!(contents(ws.snapshot()), contents(&full));
+        assert!(disk.same(&DiskState::walk(ws.snapshot())));
     }
 
     /// <tyr-item id="3b0bbcf8-c602-44a4-8f46-e820b332061d" type="unittest">

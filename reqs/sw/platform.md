@@ -63,7 +63,7 @@ tyr shall run its commands on a thread with an 8 MB stack on every system, as Li
 
 ### One writer at a time
 
-Every operation that changes files shall hold the project's write lock while it runs: a lock in the process and an advisory lock file in the user's runtime directory (never in the project), keyed by the project's root. A long-running front end shall refresh its snapshot inside the lock before the write, from a walk of the whole tree and not only a look at the known files (SW-SCAN-2), so that key allocation, duplicate checks and rollbacks see every write made before; a write given `expected` shall compare it with the item as written in its file, not as last scanned.
+Every operation that changes files shall hold the project's write lock while it runs: a lock in the process and an advisory lock file in the user's runtime directory (never in the project), keyed by the project's root. A long-running front end shall bring its snapshot up to date inside the lock before the write from a walk of the whole tree, not only a look at the known files, reading again every file whose time or length changed since its last scan and every file whose time lay within 2 s of being looked at then (SW-SCAN-2), so that key allocation, duplicate checks and rollbacks see every write made before, and after the write read again only the files it wrote; a write given `expected` shall compare it with the item as written in its file, not as last scanned.
 
 ```xml tyr
 <tyr-field name="key">SW-PLAT-5</tyr-field>

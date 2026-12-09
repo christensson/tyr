@@ -205,6 +205,8 @@ impl DiskState {
     /// The walk of the snapshot's project and of each external loaded with it, the files
     /// each scan found tags in known.
     pub fn walk(snap: &Snapshot) -> DiskState {
+        #[cfg(test)]
+        tests::WALKS.with(|n| n.set(n.get() + 1));
         let w = snap.world();
         let mut entries = Vec::new();
         for (member, m) in w.members.iter().enumerate() {
@@ -335,6 +337,153 @@ impl DiskState {
                 .all(|(a, b)| a.path == b.path && a.stamp == b.stamp)
     }
 
+    /// The state after a write that started from this one, the files `written` (written or
+    /// removed, [`crate::edit::written_since`]) read again into `snap`: each written file
+    /// is taken as read now (a removed one left out), and so is a directory it was written
+    /// in where nothing else came or went (writing through a rename changed its time); any
+    /// other path keeps its stamp, so that another program's change landing meanwhile is
+    /// read at the next look. Stats the written files and lists their directories: no
+    /// walk, unless a written file is new to this state (then as [`DiskState::as_written`]
+    /// with a walk of `snap`).
+    pub fn after_write(&self, snap: &Snapshot, written: &[PathBuf]) -> DiskState {
+        if written.iter().any(|w| self.get(w).is_none()) {
+            return self.as_written(DiskState::walk(snap), written);
+        }
+        let taken = SystemTime::now();
+        let w = snap.world();
+        let mut dirs: Vec<&Path> = written.iter().filter_map(|p| p.parent()).collect();
+        dirs.sort();
+        dirs.dedup();
+        // Before the files' entries change: what the state lists in each directory.
+        let mut own = Vec::new();
+        for d in dirs {
+            let Some(e) = self.get(d) else {
+                continue;
+            };
+            let Some(Some(m)) = w.members.get(e.member) else {
+                continue;
+            };
+            if self.lists_as_on_disk(d, written, &m.project.model) {
+                own.push(d.to_path_buf());
+            }
+        }
+        let mut now = self.clone();
+        for e in now.entries.iter_mut() {
+            if written.contains(&e.path) || own.contains(&e.path) {
+                e.stamp = stamp(&e.path);
+                e.racy = racy(&e.stamp, taken);
+            }
+        }
+        now.entries
+            .retain(|e| e.stamp.is_some() || !written.contains(&e.path));
+        now
+    }
+
+    /// Whether the directory `dir` holds on disk what this state lists in it, the files
+    /// `written` left out of both: the directories and the files of a scanned type of the
+    /// project of `model`, hidden ones and its model file left out. Something the walk
+    /// leaves out there (an ignored directory, a nested project) makes it differ: taken as
+    /// changed, which costs a walk at the next look.
+    fn lists_as_on_disk(&self, dir: &Path, written: &[PathBuf], model: &Model) -> bool {
+        let exts = scanned_extensions(model);
+        let skip = |p: &Path| written.iter().any(|w| w == p) || p == model.model_path;
+        let from = self.entries.partition_point(|e| e.path.as_path() <= dir);
+        let mut listed: Vec<&std::ffi::OsStr> = (self.entries[from..].iter())
+            .take_while(|e| e.path.starts_with(dir))
+            .filter(|e| e.path.parent() == Some(dir) && e.kind != Kind::Ignore)
+            .filter(|e| !skip(&e.path))
+            .filter_map(|e| e.path.file_name())
+            .collect();
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        let mut found = Vec::new();
+        for e in rd {
+            let Ok(e) = e else {
+                return false;
+            };
+            let path = e.path();
+            let hidden = e.file_name().to_string_lossy().starts_with('.');
+            let kind = e.file_type().ok();
+            let walked = kind.is_some_and(|t| t.is_dir())
+                || kind.is_some_and(|t| t.is_file()) && is_scanned(&exts, &path);
+            if !hidden && walked && !skip(&path) {
+                found.push(e.file_name());
+            }
+        }
+        listed.sort();
+        found.sort();
+        listed.len() == found.len() && listed.iter().zip(&found).all(|(a, b)| *a == b.as_os_str())
+    }
+
+    /// The state a write left, from the walk `now` after it: a file the write wrote is
+    /// taken as read now, and so is a directory it wrote in where nothing else was added or
+    /// removed (writing through a rename changed its time); any other path keeps its stamp
+    /// from `self`, the state before (none when it is new), so that another program's
+    /// change landing meanwhile is read again. Both states are sorted by path.
+    pub fn as_written(&self, now: DiskState, written: &[PathBuf]) -> DiskState {
+        let (old, new) = (self.entries(), now.entries());
+        let find = |state: &[Entry], p: &Path| state.binary_search_by(|e| e.path.as_path().cmp(p));
+        // The written files, by their paths; one written by another spelling of its path
+        // (a link, `\\?\`) is found by resolving the paths with its name.
+        let mut mine = vec![false; new.len()];
+        let mut other: Vec<&PathBuf> = Vec::new();
+        for w in written {
+            match find(new, w) {
+                Ok(i) => mine[i] = true,
+                Err(_) => other.push(w),
+            }
+        }
+        if !other.is_empty() {
+            let canon: Vec<_> = other.iter().filter_map(|w| w.canonicalize().ok()).collect();
+            for (m, e) in mine.iter_mut().zip(new) {
+                *m = *m
+                    || (other.iter().any(|w| w.file_name() == e.path.file_name())
+                        && e.path.canonicalize().is_ok_and(|c| canon.contains(&c)));
+            }
+        }
+        // Sorted, as `now` is.
+        let mine_paths: Vec<&Path> = (new.iter().zip(&mine))
+            .filter(|(_, m)| **m)
+            .map(|(e, _)| e.path.as_path())
+            .collect();
+        let mut dirs: Vec<&Path> = mine_paths.iter().filter_map(|p| p.parent()).collect();
+        dirs.sort();
+        dirs.dedup();
+        // The entries directly in `dir`, the written files left out: in a sorted state they
+        // follow `dir` among the paths below it.
+        let others = |state: &[Entry], dir: &Path| -> Vec<PathBuf> {
+            let from = state.partition_point(|e| e.path.as_path() <= dir);
+            (state[from..].iter())
+                .take_while(|e| e.path.starts_with(dir))
+                .filter(|e| {
+                    e.path.parent() == Some(dir)
+                        && mine_paths.binary_search(&e.path.as_path()).is_err()
+                })
+                .map(|e| e.path.clone())
+                .collect()
+        };
+        let own: Vec<PathBuf> = (dirs.into_iter())
+            .filter(|d| others(old, d) == others(new, d))
+            .map(Path::to_path_buf)
+            .collect();
+        let entries = (new.iter().zip(mine))
+            .map(|(e, mine)| {
+                if mine || own.binary_search(&e.path).is_ok() {
+                    e.clone()
+                } else {
+                    let was = find(old, &e.path).ok().map(|i| &old[i]);
+                    Entry {
+                        stamp: was.and_then(|o| o.stamp),
+                        racy: was.is_some_and(|o| o.racy),
+                        ..e.clone()
+                    }
+                }
+            })
+            .collect();
+        DiskState::from_entries(entries)
+    }
+
     /// Mark as known the files the snapshot's scans found tags in, the others not: after
     /// a rescan, the next look stats a file that gained its first tag.
     pub fn know(&mut self, snap: &Snapshot) {
@@ -357,6 +506,11 @@ impl DiskState {
 pub(crate) mod tests {
     use super::*;
     use std::time::Duration;
+
+    thread_local! {
+        /// How many walks ran on this thread.
+        pub(crate) static WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
 
     fn copy(src: &Path, dst: &Path) {
         std::fs::create_dir_all(dst).unwrap();
@@ -382,7 +536,7 @@ pub(crate) mod tests {
     }
 
     /// Open a file, or a directory, to set its time.
-    fn open(path: &Path) -> std::fs::File {
+    pub(crate) fn open(path: &Path) -> std::fs::File {
         let mut o = std::fs::File::options();
         #[cfg(windows)]
         {

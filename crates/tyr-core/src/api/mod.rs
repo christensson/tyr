@@ -629,6 +629,12 @@ impl Workspace {
         Ok(())
     }
 
+    /// From now on, [`Workspace::refresh_written`] reads the files written on this thread
+    /// after this call: the snapshot was just brought up to date inside the write lock.
+    pub(crate) fn writes_from_here(&mut self) {
+        self.wrote = crate::edit::mark();
+    }
+
     /// Read again the files tyr wrote or removed on this thread since the snapshot was
     /// read ([`crate::edit::written_since`]), with the files known to hold tags, and no
     /// other (ADR 0030): what a write reads after it. A written file new to the snapshot's
