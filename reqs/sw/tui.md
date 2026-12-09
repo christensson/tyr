@@ -594,7 +594,7 @@ The terminal UI shall compare the project before and after every rescan and keep
 
 ### Only on a terminal
 
-`tyr tui`, `tyr tui --mcp` and the `--tui` of every command shall refuse to start when standard input or standard output is not a terminal (a script, an agent, a pipe), after refusing what their arguments ask wrongly, with an error saying which of the two is not one and pointing to `tyr show ITEM` and `tyr point`; `tyr tui --mcp` shall refuse before it serves. When its terminal goes away while it runs (the window closed, the tmux session killed, the connection lost) and SIGHUP is ignored, the TUI shall stop within a few seconds, once a write under way has ended (waiting for it at most 30 s), with exit status 2, instead of reading its ended input again and again.
+`tyr tui`, `tyr tui --mcp` and the `--tui` of every command shall refuse to start when standard input or standard output is not a terminal (a script, an agent, a pipe), after refusing what their arguments ask wrongly, with an error saying which of the two is not one and pointing to `tyr show ITEM` and `tyr point`; `tyr tui --mcp` shall refuse before it serves. When its terminal goes away while it runs (the window closed, the tmux session killed, the connection lost) and SIGHUP is ignored, the TUI shall stop within a few seconds, once a write under way has ended (waiting for it at most 30 s, whatever `TYR_LOCK_WAIT` says), with exit status 2, instead of reading its ended input again and again.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-41</tyr-field>
@@ -609,7 +609,7 @@ The terminal UI shall compare the project before and after every rescan and keep
 
 ### A write waiting for the lock in the terminal UI
 
-A write of the terminal UI shall wait for the project's write lock at most 3 s, since it waits on the thread that draws and reads keys: when it still waits after 1.5 s it shall say whom it waits for in the status line at once, and at the limit refuse in the status line with the error naming the holder, keeping a value edited in the editor in its file. Stopping once its terminal went away shall wait for a write under way at most 30 s.
+A write of the terminal UI shall wait for the project's write lock at most 3 s (less when `TYR_LOCK_WAIT` says so), since it waits on the thread that draws and reads keys: when it still waits after 1.5 s it shall say whom it waits for in the status line at once, and at the limit refuse in the status line with the error naming the holder, keeping a value edited in the editor in its file. Stopping once its terminal went away shall wait for a write under way at most 30 s.
 
 ```xml tyr
 <tyr-field name="key">SW-TUI-42</tyr-field>

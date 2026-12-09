@@ -12270,7 +12270,8 @@ fn a_writer_waiting_for_the_lock_names_the_holder() {
     );
     assert!(
         r.stderr.contains(&format!(
-            "error: another tyr has been writing to this project for 2 s {named}"
+            "error: another tyr held this project's write lock for the 2 s this write waited \
+             {named}"
         )),
         "{}",
         r.stderr

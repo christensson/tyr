@@ -143,20 +143,31 @@ impl Holder {
         }
     }
 
+    /// Who it is in a message: another tyr, or another write of this one (a server
+    /// running two writes).
+    fn who(&self) -> &'static str {
+        match self.pid == Some(std::process::id()) {
+            true => "another write of this tyr",
+            false => "another tyr",
+        }
+    }
+
     /// What a writer waiting for it says: `waiting for another tyr writing to this project
     /// (pid 4242: tyr create …)`.
     pub fn waiting(&self) -> String {
-        format!(
-            "waiting for another tyr writing to this project{}",
-            self.named()
-        )
+        let whom = match self.pid == Some(std::process::id()) {
+            true => "another write of this tyr to this project",
+            false => "another tyr writing to this project",
+        };
+        format!("waiting for {whom}{}", self.named())
     }
 
     /// The error of a writer that gave up after `waited`.
     fn busy(&self, waited: Duration) -> crate::Error {
         err!(
             Busy,
-            "another tyr has been writing to this project for {} s{}: wait for it to finish, or end it if it is stuck (it holds the project's write lock), then try again",
+            "{} held this project's write lock for the {} s this write waited{}: wait for it to finish, or end it if it is stuck, then try again",
+            self.who(),
             waited.as_secs_f32().round(),
             self.named()
         )
@@ -191,14 +202,15 @@ fn command_line() -> String {
     }
 }
 
-/// The time limit `TYR_LOCK_WAIT` sets (seconds), for every front end.
-fn limit_set() -> Option<Duration> {
-    let v = std::env::var("TYR_LOCK_WAIT").ok()?;
-    v.trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|s| *s >= 0.0)
-        .map(Duration::from_secs_f64)
+/// A front end's time limit `default`, or what `TYR_LOCK_WAIT` sets (seconds) when it is
+/// a usable number.
+pub fn limit(default: Duration) -> Duration {
+    limit_of(std::env::var("TYR_LOCK_WAIT").ok().as_deref()).unwrap_or(default)
+}
+
+fn limit_of(value: Option<&str>) -> Option<Duration> {
+    let seconds = value?.trim().parse::<f64>().ok()?;
+    Duration::try_from_secs_f64(seconds).ok()
 }
 
 /// The write lock of one project, released when dropped.
@@ -210,21 +222,21 @@ pub struct WriteLock {
 }
 
 impl WriteLock {
-    /// [`WriteLock::wait`] for at most [`WAIT`], telling no one.
+    /// [`WriteLock::wait`] for at most [`WAIT`] (or `TYR_LOCK_WAIT`, [`limit`]), telling
+    /// no one.
     pub fn acquire(root: &Path) -> Result<WriteLock> {
-        WriteLock::wait(root, WAIT, &|_| {})
+        WriteLock::wait(root, limit(WAIT), &|_| {})
     }
 
     /// Wait for the project's write lock: first in this process, then across processes.
     /// Without a usable runtime directory only the lock in this process is taken.
     ///
     /// A writer still waiting after [`NOTICE`] calls `waiting` once with the holder, and
-    /// one still waiting after `limit` (`TYR_LOCK_WAIT` seconds when set) fails with
+    /// one still waiting after `limit` (the caller applies `TYR_LOCK_WAIT`, [`limit`]) fails with
     /// [`ErrorKind::Busy`](crate::ErrorKind::Busy). Once it holds the lock it writes
     /// itself down, so that the next writer can say whom it waits for.
     pub fn wait(root: &Path, limit: Duration, waiting: &dyn Fn(&Holder)) -> Result<WriteLock> {
         let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        let limit = limit_set().unwrap_or(limit);
         let files = runtime_dir().ok().map(|dir| {
             let key = root_key(&root);
             (
@@ -249,7 +261,8 @@ impl WriteLock {
                 waiting(&holder());
             }
             let next = if told.get() { limit } else { NOTICE.min(limit) };
-            Ok((next.saturating_sub(waited)).min(Duration::from_millis(100)))
+            let next = next.saturating_sub(waited);
+            Ok(next.clamp(Duration::from_millis(1), Duration::from_millis(100)))
         };
         {
             let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
@@ -401,7 +414,8 @@ mod tests {
     /// The holder of the write lock writes down its pid and command line, and removes them
     /// when it releases the lock; a writer still waiting at its limit fails with the error
     /// kind `busy`, naming the holder, and one waiting past 1.5 s is told whom it waits
-    /// for.
+    /// for: another write of this tyr, as here. `TYR_LOCK_WAIT` sets the limit only to a
+    /// usable number of seconds.
     /// <tyr-link type="verifies" target="feed83e4-197d-4f1a-affc-ab110a483501"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -421,7 +435,8 @@ mod tests {
         assert_eq!(e.kind, crate::ErrorKind::Busy);
         assert!(
             e.message.starts_with(&format!(
-                "another tyr has been writing to this project for 0 s (pid {pid}: "
+                "another write of this tyr held this project's write lock for the 0 s this \
+                 write waited (pid {pid}: "
             )),
             "{}",
             e.message
@@ -436,9 +451,23 @@ mod tests {
         release.join().unwrap();
         let told = told.into_inner().unwrap();
         assert_eq!(told.len(), 1, "{told:?}");
-        let named = format!("waiting for another tyr writing to this project (pid {pid}: ");
+        let named = format!("waiting for another write of this tyr to this project (pid {pid}: ");
         assert!(told[0].starts_with(&named), "{told:?}");
         drop(lock);
         assert!(!file.exists());
+        // `TYR_LOCK_WAIT`: seconds, a number a duration can hold, else the default.
+        let s = Duration::from_secs;
+        assert_eq!(limit_of(Some(" 2.5 ")), Some(Duration::from_millis(2500)));
+        assert_eq!(limit_of(Some("0")), Some(s(0)));
+        for no in [
+            None,
+            Some("x"),
+            Some("-1"),
+            Some("inf"),
+            Some("1e400"),
+            Some("NaN"),
+        ] {
+            assert_eq!(limit_of(no), None, "{no:?}");
+        }
     }
 }

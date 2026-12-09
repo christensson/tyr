@@ -69,7 +69,13 @@ UI's writes queued behind it.
   the error naming the holder reaches it); 3 s for the TUI, whose writes run on the thread
   that draws and reads keys, which says the message in its status line at once and then
   refuses. Stopping the TUI once its terminal went away waits at most 30 s for a write
-  under way. `TYR_LOCK_WAIT` (seconds) sets every limit, for tests and unusual setups.
+  under way, whatever `TYR_LOCK_WAIT` says. `TYR_LOCK_WAIT` (seconds) sets the other
+  limits (the TUI's only to less), for tests and unusual setups.
+- **The same process** (a server running two writes, a TUI beside its MCP server) waits on
+  its own write; the message says `another write of this tyr` instead of naming it as
+  another tyr to end. A holder killed with SIGKILL leaves its `.holder` file behind: the
+  next holder overwrites it, so a waiter can name a dead pid only in the moment before
+  that, or when the next holder is an older tyr that writes none.
 - **Same runtime directory.** The lock is only shared by writers that use the same
   runtime directory: every writer of a project must run with the same `TYR_RUNTIME_DIR`
   (or none). Two front ends started with different ones do not see each other's lock.

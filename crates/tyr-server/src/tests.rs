@@ -1638,7 +1638,7 @@ async fn a_write_waiting_for_the_lock_says_so() {
     let pid = std::process::id();
     assert!(
         message.starts_with(&format!(
-            "waiting for another tyr writing to this project (pid {pid}: "
+            "waiting for another write of this tyr to this project (pid {pid}: "
         )),
         "{message}"
     );
@@ -1657,7 +1657,13 @@ async fn every_answer_names_the_instance() {
     let bearer = format!("Bearer {token}");
     let (refused, hello) = blocking(move || {
         let refused = http(port, "GET", "/api/v1/hello", &[], "");
-        let hello = http(port, "GET", "/api/v1/hello", &[("Authorization", &bearer)], "");
+        let hello = http(
+            port,
+            "GET",
+            "/api/v1/hello",
+            &[("Authorization", &bearer)],
+            "",
+        );
         (refused, hello)
     })
     .await;

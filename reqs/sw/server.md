@@ -65,7 +65,7 @@ A write through the server shall cost little more than the same write from the c
 
 ### A write waiting for the lock
 
-A write through the server shall wait at most 30 s for the project's write lock; when it still waits after 1.5 s, the server shall send a `waiting` event naming the project and whom it waits for, which the web UI shows as a notice. A write past the limit shall fail with the error kind `busy` (HTTP 503); a call of an MCP tool alike.
+A write through the server shall wait at most 30 s for the project's write lock; when it still waits after 1.5 s, the server shall send a `waiting` event naming the project and whom it waits for, which every window of the project shows as a notice. A write past the limit shall fail with the error kind `busy` (HTTP 503); a call of an MCP tool alike.
 
 ```xml tyr
 <tyr-field name="key">SW-SRV-5</tyr-field>

@@ -1596,14 +1596,15 @@ was read. `model --raw` gives the model file's hash for `model --expected`, and 
 --format json` each prose part's for `doc FILE --replace … --expected`.
 
 A write holds the lock only while it writes: standard input (`--text -`, `--from -`,
-`NAME=@-`) is read before the lock is taken, and `create --edit` releases it before your
+`NAME=@-`, `model --content -`) is read before the lock is taken, and `create --edit` releases it before your
 editor opens. A writer that finds the lock held waits, and after 1.5 s says whom it waits
 for: `waiting for another tyr writing to this project (pid 4242: tyr check --fix)` (the
 command line on standard error, the TUI in its status line, the web UI as a notice). It
 gives up with an error of kind `busy` naming that pid after 60 s on the command line, 30 s
 over MCP and in the web UI, and 3 s in the TUI, which waits on the thread that draws;
-`TYR_LOCK_WAIT=SECONDS` sets the limit for all of them. A stuck holder can be ended by its
-pid; the lock is released when its process ends, however it ends.
+`TYR_LOCK_WAIT=SECONDS` sets the limit for all of them (the TUI's only to less). A stuck
+holder can be ended by its pid; the lock is released when its process ends, however it
+ends.
 
 The lock and the registrations of running UIs live in the user's runtime directory
 (`$XDG_RUNTIME_DIR/tyr` on Linux, `~/Library/Caches/tyr` on macOS, `%LOCALAPPDATA%\tyr`

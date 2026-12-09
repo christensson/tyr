@@ -3000,14 +3000,17 @@ impl App {
     /// before a key is allocated (ADR 0030). A file whose stamp was racy at the last scan
     /// is read again, though its stamp is the same.
     ///
-    /// The lock is waited for on the UI thread, so for at most [`WAIT`]: a writer still
+    /// The lock is waited for on the UI thread, so for at most [`WAIT`] (less when
+    /// `TYR_LOCK_WAIT` says so): a writer still
     /// waiting after [`tyr_core::lock::NOTICE`] says whom it waits for in the status line
     /// at once, and one still waiting at the limit fails, naming the holder.
     fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
         let root = self.ws.project().model.root.clone();
         let told = std::cell::Cell::new(false);
         let on_screen = self.on_screen;
-        let lock = tyr_core::lock::WriteLock::wait(&root, WAIT, &|h| {
+        // Never longer, whatever `TYR_LOCK_WAIT` says: the UI would freeze.
+        let limit = WAIT.min(tyr_core::lock::limit(WAIT));
+        let lock = tyr_core::lock::WriteLock::wait(&root, limit, &|h| {
             if on_screen {
                 super::say_now(&h.waiting());
             }

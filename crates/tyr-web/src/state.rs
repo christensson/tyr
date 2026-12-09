@@ -1718,7 +1718,8 @@ impl Store {
             // Another project's history may be in this one's log (an external project of
             // this one, in its own repository): any history read again.
             Event::Vcs { .. } => self.vcs_rev.update(|v| *v += 1),
-            // A write of this server waits for another writer: a notice until it is done.
+            // A write of this server waits for another writer: a notice, in every window of
+            // the project, that goes after a while.
             Event::Waiting { project, message } => {
                 if project == self.project() {
                     self.toast_warn(crate::views::sentence(&message));

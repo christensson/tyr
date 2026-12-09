@@ -89,7 +89,9 @@ const WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 /// Take the write lock of the project at `root` for a command, saying on standard error
 /// whom it waits for.
 fn write_lock(root: &Path) -> tyr_core::Result<tyr_core::lock::WriteLock> {
-    tyr_core::lock::WriteLock::wait(root, WAIT, &|h| eprintln!("{}", h.waiting()))
+    tyr_core::lock::WriteLock::wait(root, tyr_core::lock::limit(WAIT), &|h| {
+        eprintln!("{}", h.waiting())
+    })
 }
 
 /// A text argument as given, or read from standard input when it is `-`.

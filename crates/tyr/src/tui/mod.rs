@@ -233,8 +233,9 @@ fn stop_without_terminal(root: &std::path::Path) {
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
     // Without a usable runtime directory the lock is not taken, and a writer that does
-    // not end within the limit is not waited for: stop all the same.
-    let _lock = tyr_core::lock::WriteLock::acquire(root).ok();
+    // not end within 30 s (whatever `TYR_LOCK_WAIT` says) is not waited for: stop all
+    // the same.
+    let _lock = tyr_core::lock::WriteLock::wait(root, tyr_core::lock::WAIT, &|_| {}).ok();
     // Restore what can be; mostly the terminal is gone, and writing to it fails.
     let _ = ratatui::try_restore();
     let _ = std::io::Write::write_all(
@@ -521,7 +522,8 @@ mod tests {
         let waited = start.elapsed();
         assert!(waited >= app::WAIT && waited < app::WAIT * 2, "{waited:?}");
         let named = format!(
-            "another tyr has been writing to this project for 3 s (pid {}: ",
+            "another write of this tyr held this project's write lock for the 3 s this write \
+             waited (pid {}: ",
             std::process::id()
         );
         assert!(said.contains(&named), "{said}");
