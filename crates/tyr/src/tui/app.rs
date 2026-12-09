@@ -673,6 +673,8 @@ fn none_or_swallow(key: KeyEvent) -> Option<Action> {
 
 impl App {
     pub fn new(ws: Workspace, start: Option<&str>) -> Result<App> {
+        // Watched: each rescan reuses the parses of the files that did not change.
+        let ws = ws.watched();
         let focus = match start {
             Some(r) => Some(ws.resolve_any(r)?),
             None => (!ws.project().items.is_empty()).then_some(ItemRef::local(0)),
@@ -955,8 +957,8 @@ impl App {
             .then(|| self.tree.selected().map(|r| r.key.clone()))
             .flatten();
         let pinned = self.doc.as_ref().is_some_and(|d| d.pinned);
-        // Found changed by a look or a walk: only the known files and those that changed
-        // are read (ADR 0030); else everything.
+        // Found changed by a look or a walk: only the files that changed are read, the
+        // others' parses reused (ADR 0030); else everything.
         // Without `now`, the tree is walked before reading, so that a write landing
         // meanwhile shows at the next look or walk.
         let now = match now {

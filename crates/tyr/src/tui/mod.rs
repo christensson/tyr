@@ -3760,8 +3760,8 @@ mod tests {
     /// Quick filters: f offers a query, types and statuses with counts, items with a
     /// problem and items changed; each filters the tree, which says by what; the filter is
     /// removed from the same list. Files changed on disk are rescanned, the status line
-    /// naming the item changed, and nothing happens while a dialog is open or nothing
-    /// changed.
+    /// naming the item changed, the files' parses kept for the next rescan, and nothing
+    /// happens while a dialog is open or nothing changed.
     /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -3829,6 +3829,8 @@ mod tests {
             "A change on disk: changed SYS-BRK-2 — A activity"
         );
         assert_eq!(app.check.count(super::check::Kind::Error), 0);
+        // Kept, so that the next rescan reads only the files that changed.
+        assert!(!app.ws.project().parses.is_empty());
         assert!(!app.files_changed(), "once");
 
         // With version control, items changed can be picked.
