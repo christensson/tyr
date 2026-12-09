@@ -138,8 +138,8 @@ fn check_info_and_coverage_on_example() {
 /// From the directory of a `tyr-index.yaml`, or one under it, tyr opens the project it
 /// names as `-C` that directory does: `check` and `list` answer the same, with paths
 /// relative to the project root, and a path argument is found relative to the project
-/// or to where tyr started, and `info` names the index; without an index the error
-/// names the projects below.
+/// or to where tyr started, and `info` names the index (a path in the home directory with
+/// `~`); without an index the error names the projects below.
 /// <tyr-link type="verifies" target="fc09d6bf-0625-4dcd-ab77-bd8eb2cbf31a"></tyr-link>
 /// <tyr-link type="verifies" target="eea2e843-2d28-4208-836c-5250d4fcc6df"></tyr-link>
 /// <tyr-link type="verifies" target="9387e01a-25ee-47ef-a6ff-1d4d40e2fe72"></tyr-link>
@@ -192,11 +192,22 @@ fn index_opens_the_project_below() {
     }
     let r = tyr(top, &["list", "requirements/system", "--format", "json"]);
     assert_eq!(r.json()["items"][0]["file"], "requirements/system/brake.md");
-    // info names the index; without one, nothing.
-    let r = tyr(top, &["info"]);
+    // info names the index; without one, nothing. Its text writes a path in the home
+    // directory with `~`, as Windows' temporary directory is: the home is set here, for all.
+    let home = top.parent().unwrap().display().to_string();
+    let r = tyr_env(
+        top,
+        &["info"],
+        &[("HOME", home.as_str()), ("USERPROFILE", home.as_str())],
+    );
     let first = r.stdout.lines().next().unwrap();
+    let (sep, name) = (
+        std::path::MAIN_SEPARATOR,
+        top.file_name().unwrap().to_string_lossy(),
+    );
     assert!(
-        first.ends_with(&format!(", via tyr-index.yaml ({})", top.display())),
+        first.contains(&format!("  ~{sep}{name}{sep}brake, model tyr-model.yaml, "))
+            && first.ends_with(&format!(", via tyr-index.yaml (~{sep}{name})")),
         "{first}"
     );
     let j = tyr(top, &["info", "--format", "json"]).json();
