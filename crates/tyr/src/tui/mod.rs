@@ -3760,8 +3760,8 @@ mod tests {
     /// Quick filters: f offers a query, types and statuses with counts, items with a
     /// problem and items changed; each filters the tree, which says by what; the filter is
     /// removed from the same list. Files changed on disk are rescanned, the status line
-    /// naming the item changed, the files' parses kept for the next rescan, and nothing
-    /// happens while a dialog is open or nothing changed.
+    /// naming the item changed, and nothing happens while a dialog is open or nothing
+    /// changed; once the files are settled, a rescan reads only the file that changed.
     /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -3829,9 +3829,28 @@ mod tests {
             "A change on disk: changed SYS-BRK-2 — A activity"
         );
         assert_eq!(app.check.count(super::check::Kind::Error), 0);
-        // Kept, so that the next rescan reads only the files that changed.
-        assert!(!app.ws.project().parses.is_empty());
         assert!(!app.files_changed(), "once");
+        // The parses are kept: once the files are settled (their time 2 s before the read),
+        // a rescan reads only the file that changed.
+        fn age(dir: &Path, secs: u64) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                if e.file_type().unwrap().is_dir() {
+                    age(&e.path(), secs);
+                } else {
+                    let t = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+                    let f = std::fs::File::options().write(true).open(e.path());
+                    f.unwrap().set_modified(t).unwrap();
+                }
+            }
+        }
+        age(d.path(), 60);
+        assert!(app.files_changed());
+        let text = std::fs::read_to_string(&sys).unwrap();
+        std::fs::write(&sys, text.replace("status=\"review\"", "status=\"draft\"")).unwrap();
+        age(sys.parent().unwrap(), 30);
+        assert!(app.files_changed());
+        let p = app.ws.project();
+        assert_eq!(p.bytes_scanned, std::fs::metadata(&sys).unwrap().len());
 
         // With version control, items changed can be picked.
         let Some((_e, mut app)) = with_history() else {

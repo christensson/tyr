@@ -508,7 +508,8 @@ pub(crate) mod tests {
     /// full scan gives, after each kind of edit: a tag added to a file without one, the
     /// last tag removed, a known file edited (found by a look, and only it read), removed,
     /// renamed and made not UTF-8, a new document, an edit and a new file with tags in an
-    /// external project, and a known file edited as an ignore file comes to ignore it.
+    /// external project, and a known file edited as an ignore file comes to ignore it;
+    /// derived values included.
     /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -518,7 +519,18 @@ pub(crate) mod tests {
         let reqs = root.join("requirements");
         let notes = reqs.join("notes.md");
         std::fs::write(&notes, "# Notes\n").unwrap();
+        // A derived field: computed when the project is assembled, also from reused parses.
+        let model = root.join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        let key = "      - {name: key, type: sys_key, required: true, unique: true, show: true}\n";
+        let derived = format!("{key}      - {{name: label, derive: '{{key}}/{{asil}}'}}\n");
+        std::fs::write(&model, text.replacen(key, &derived, 1)).unwrap();
         let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().watched();
+        fn label(i: &crate::scan::Item) -> Option<&str> {
+            i.fields.get("label").and_then(|v| v.as_str())
+        }
+        let items = &ws.project().items;
+        assert!(items.iter().any(|i| label(i) == Some("SYS-BRK-1/D")));
         // Aged, then scanned once: every file's parse is kept, settled.
         fresh(ws.snapshot());
         ws.refresh().unwrap();

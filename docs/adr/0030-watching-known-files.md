@@ -12,10 +12,10 @@ rescan ~150 ms, growing with the tree, not with the requirements. On a network d
 walk alone takes seconds.
 
 Reading only the known files (below) still parsed every one of them on each rescan: on a
-project of 400 tagged files among 8,500 a rescan after one edit cost 42-59 ms of CPU, on
-one of 1,500 among 50,000 about 190 ms, most of it parsing. Reusing the parses of the
-files that did not change cut that 4.5× and 5× (to 8-14 ms and 36-42 ms), and the
-server's CPU per edit 2× and 1.7× (83 to 41 ms, 505 to 294 ms).
+project of 400 tagged files among 8,500 a rescan after one edit cost about 45 ms of CPU,
+on one of 1,500 among 50,000 about 220 ms, most of it parsing. Reusing the parses of the
+files that did not change cut that about 5× (to 8 ms and 41 ms), and the server's CPU
+per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
 
 ## Decision
 
@@ -62,13 +62,18 @@ server's CPU per edit 2× and 1.7× (83 to 41 ms, 505 to 294 ms).
   timing has no model part.
 - A file gone between the walk and its read is left out by either scan, not reported as
   unreadable.
-- Each open UI holds every tagged file's parse: about 5 MB for 2,000 items, 20 MB for
-  7,500. The first rescan after start reads the known files once, as the opening scan
-  keeps nothing.
+- Each open UI holds every tagged file's parse: the server's memory grew by about 10 MB
+  for 2,000 items, 35 MB for 7,500. The first rescan after start reads the known files
+  once, as the opening scan keeps nothing.
+- A rescan trusts the stamps of the look or walk that called for it: a known file
+  changed or removed after it, while the rescan reuses its parse, shows at the next look
+  (2 s), where it was read as it was before.
 - A same-length rewrite of a known file with the same time, on a clock coarser than 2 s
   or against a file server's skewed clock, stays unseen until that file changes again,
-  `r`, a write or a model change (before: until any rescan). A file whose time lies in
-  the future is never settled: it is read at every rescan.
+  `r`, a write or a model change (before: until any rescan). A TUI write, which reads
+  only the changed files after its walk, may then miss a key written there: `check`
+  reports the duplicate. A file whose time lies in the future is never settled: it is
+  read at every rescan.
 - On Windows a look stats each known file (a handle per file); the walk stats every file
   there too, since a directory listing's times can lag the file's and would make every
   look walk. The gain there is smaller.
