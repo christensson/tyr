@@ -40,3 +40,8 @@ tempfile = "3.27.0"
 [profile.release]
 strip = true
 lto = "thin"
+
+# File and line in backtraces, no variables: test builds 15 % faster, target 30 %
+# smaller (`cargo xtask verify` keeps two or three).
+[profile.dev]
+debug = "line-tables-only"
