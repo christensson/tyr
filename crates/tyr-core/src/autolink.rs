@@ -209,9 +209,10 @@ impl Autolinks {
                 };
                 let m = c.get(0).expect("whole match");
                 let next = next_char(text, m.start());
-                if !acceptable(text, m.range(), &blocked, is_key) {
-                    // A rejected match does not hide one that starts inside it.
-                    at = next;
+                if let Err(resume) = acceptable(text, m.range(), &blocked, is_key) {
+                    // A rejected match hides no other that could be accepted: the search
+                    // goes on where one could start, never again over the same text.
+                    at = resume.max(next);
                     continue;
                 }
                 let shown = match &rule.text {
@@ -593,26 +594,62 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Whether a match may become a link.
+/// Whether `before` ends in a word: a letter or digit, or underscores after one
+/// (`foo_BUG-1`); underscores alone are emphasis (`_BUG-1_`).
+fn word_before(before: &str) -> bool {
+    before
+        .trim_end_matches('_')
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_alphanumeric())
+}
+
+/// Whether `after` starts with a word, as [`word_before`] says.
+fn word_after(after: &str) -> bool {
+    after
+        .trim_start_matches('_')
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_alphanumeric())
+}
+
+/// Whether a match may become a link; if not, `Err` with where the search may go on: past
+/// the word it starts inside, or at the first byte it may not hold (a line break, `|`,
+/// code and the like), so that rejected text is not searched again from each of its
+/// characters (linear time for any rule).
 fn acceptable(
     text: &str,
     r: Range<usize>,
     blocked: &[bool],
     is_key: &dyn Fn(&str) -> bool,
-) -> bool {
+) -> Result<(), usize> {
     let m = &text[r.clone()];
     let (Some(first), Some(last)) = (m.chars().next(), m.chars().next_back()) else {
-        return false;
+        return Err(r.end);
     };
     // A word boundary where the match starts or ends with a word character, as GitHub's
-    // autolinks: `XBUG-1` and `BUG-12x` are no `BUG-1` and `BUG-12`.
-    if is_word(first) && text[..r.start].chars().next_back().is_some_and(is_word) {
-        return false;
+    // autolinks: `XBUG-1` and `BUG-12x` are no `BUG-1` and `BUG-12`. Every start inside
+    // the same word fails alike.
+    if is_word(first) && word_before(&text[..r.start]) {
+        let word = text[r.start..].find(|c| !is_word(c));
+        return Err(word.map_or(text.len(), |w| r.start + w));
     }
-    if is_word(last) && text[r.end..].chars().next().is_some_and(is_word) {
-        return false;
+    let bad = |i: usize, c: char| matches!(c, '\n' | '\r' | '|') || blocked[i];
+    if let Some((i, _)) = m.char_indices().find(|&(i, c)| bad(r.start + i, c)) {
+        // On past the run of such bytes: no match starting in it is accepted.
+        let from = r.start + i;
+        let past = text[from..]
+            .char_indices()
+            .find(|&(j, c)| !bad(from + j, c));
+        return Err(past.map_or(text.len(), |(j, _)| from + j));
     }
-    !m.contains(['\n', '\r', '|']) && !blocked[r].iter().any(|b| *b) && !is_key(m)
+    if is_word(last) && word_after(&text[r.end..]) {
+        return Err(r.start);
+    }
+    if is_key(m) {
+        return Err(r.start);
+    }
+    Ok(())
 }
 
 /// The bytes of `text` that are not prose a link may be made in: code (fenced, indented,
@@ -625,7 +662,7 @@ fn not_linkable(text: &str) -> Vec<bool> {
             format!(r#"<tyr-{n}\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:/>|>(?s:.*?)</tyr-{n}\s*>)"#)
         };
         Regex::new(&format!(
-            r"(?s)<!--.*?-->|{}|{}|{}|{}|</?[A-Za-z][^<>\n]*>|\[\^[^\]\n]*\]|\$\$.+?\$\$|\$[^$\s](?:[^$\n]*[^$\s])?\$",
+            r"(?s)<!--.*?-->|{}|{}|{}|{}|</?[A-Za-z][^<>\n]*>|\[\^[^\]\n]*\]|\$\$.+?\$\$|\$[^$\s](?:[^$\n]*[^$\s])?\$(?:[^0-9]|$)",
             tag("ref"),
             tag("query"),
             tag("table"),
@@ -890,7 +927,8 @@ mod tests {
         for text in [
             "XBUG-1",
             "BUG-12x",
-            "BUG-1_",
+            "BUG-1_x",
+            "x_BUG-1",
             "`BUG-1`",
             "```\nBUG-1\n```",
             "text\n\n    BUG-1\n",
@@ -910,6 +948,13 @@ mod tests {
         ] {
             assert_eq!(linked(&a, text), text, "{text}");
         }
+        // Underscores alone are emphasis, not a word; nor is a dollar amount math.
+        assert_eq!(linked(&a, "_BUG-1_"), format!("_[BUG-1]({url})_"));
+        assert_eq!(linked(&a, "__BUG-1__"), format!("__[BUG-1]({url})__"));
+        assert_eq!(
+            linked(&a, "costs $5 and BUG-1 costs $6"),
+            format!("costs $5 and [BUG-1]({url}) costs $6")
+        );
         // Inside a word, then a match further on: the first rejection hides nothing.
         assert_eq!(linked(&a, "XBUG-1 BUG-1"), format!("XBUG-1 [BUG-1]({url})"));
         let lines = Autolinks::compile(vec![spec(
@@ -1010,7 +1055,8 @@ mod tests {
 
     /// <tyr-item id="6f36487d-9c4e-4630-b95d-d8a0cde6a146" type="unittest">
     /// Finding links in 5000 item texts with three rules, most texts mentioning nothing,
-    /// takes a few milliseconds in a release build.
+    /// takes a few milliseconds in a release build; a rule rejected over a long text costs
+    /// one pass over it.
     /// <tyr-link type="verifies" target="55c91e06-1ba3-4448-bc84-bb2bbc67cba0"></tyr-link>
     /// </tyr-item>
     #[test]
@@ -1044,6 +1090,25 @@ mod tests {
         assert_eq!(n, 500);
         // Generous: a debug build is many times slower than the few ms of a release build.
         let limit = if cfg!(debug_assertions) { 2000 } else { 50 };
+        assert!(took.as_millis() < limit, "{took:?}");
+        // Rules whose matches are rejected over long runs (lines, code, words) cost one
+        // pass, not one per character: 20 000 characters each in well under a second.
+        let greedy = Autolinks::compile(vec![
+            spec("all", r"(?s)X.+", "https://example.com/$0", None),
+            spec("word", r"\w+-\d+", "https://example.com/$0", None),
+        ])
+        .unwrap();
+        let long = [
+            format!("X{}", "a\n".repeat(10_000)),
+            format!("`{}`", "X".repeat(20_000)),
+            format!("q{}-1", "w".repeat(20_000)),
+            format!("{}-1x", "w".repeat(20_000)),
+        ];
+        let start = std::time::Instant::now();
+        for t in &long {
+            greedy.find(t, Which::All, &no_key);
+        }
+        let took = start.elapsed();
         assert!(took.as_millis() < limit, "{took:?}");
     }
 }

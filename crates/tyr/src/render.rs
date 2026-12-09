@@ -1412,11 +1412,7 @@ fn linked_text(text: &str, found: &[tyr_core::autolink::Found], s: &Styles) -> S
             continue;
         }
         out.push_str(&text[last..f.range.start]);
-        out.push_str(&hyperlink(
-            s,
-            &f.url,
-            &s.paint(link_style(), &text[f.range.clone()]),
-        ));
+        out.push_str(&hyperlink(s, &f.url, &s.paint(link_style(), &f.text)));
         last = f.range.end;
     }
     out.push_str(&text[last..]);

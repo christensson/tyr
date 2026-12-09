@@ -167,7 +167,9 @@ pub fn linked_lines(
 ) -> Vec<Line<'static>> {
     let mut out = Vec::new();
     let mut start = 0;
-    for l in text.split('\n') {
+    for raw in text.split('\n') {
+        // A CRLF value's `\r` is no text.
+        let l = raw.strip_suffix('\r').unwrap_or(raw);
         let end = start + l.len();
         let mut spans = Vec::new();
         let mut at = start;
@@ -176,15 +178,12 @@ pub fn linked_lines(
                 continue;
             }
             spans.push(Span::raw(text[at..f.range.start].to_string()));
-            spans.push(Span::styled(
-                text[f.range.clone()].to_string(),
-                link_style(),
-            ));
+            spans.push(Span::styled(f.text.clone(), link_style()));
             at = f.range.end;
         }
         spans.push(Span::raw(text[at..end].to_string()));
         out.extend(super::ui::wrap_line(Line::from(spans), width));
-        start = end + 1;
+        start += raw.len() + 1;
     }
     out
 }

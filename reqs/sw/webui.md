@@ -476,7 +476,7 @@ While the web UI reads something the user waits for (the app starting, an item, 
 
 ### Autolinks in the web UI
 
-The web UI shall show autolinks, from the model it reads, as links that open in a new tab (`target="_blank"`, `rel="noreferrer"`) where it renders text for reading: an item's text in the item pane, Document and Search, a document's prose, `markdown` fields, and the matches in a `text` field that names rules, by the rules that apply there. Its editors (the rich text editor, the prose editor, forms) and agents' messages shall never show them, so that saving unchanged text writes the same bytes. The Model perspective shall list the rules, and the lists item types and fields name.
+The web UI shall show autolinks, from the model it reads, as links that open in a new tab (`target="_blank"`, `rel="noreferrer"`) where it renders text for reading: an item's text in the item pane, Document and Search, a document's prose, `markdown` fields, and the matches in a `text` field that names rules, by the rules that apply there; an external project's items and document parts shall show as written (the web UI reads only its own project's model). Its editors (the rich text editor, the prose editor, forms) and agents' messages shall never show them, so that saving unchanged text writes the same bytes. The Model perspective shall list the rules, and the lists item types and fields name.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-34</tyr-field>

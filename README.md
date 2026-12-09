@@ -745,13 +745,14 @@ expression matches empty text, or that names a group the expression lacks (`$1a`
 group `1a`: write `${1}a`).
 
 Where links appear: an item's text, its `markdown` fields and a document's prose, rendered
-(the TUI's text pane, Document and reader, `tyr show` on a terminal or with `--rendered`,
-`tyr doc`, the web UI's reading views). A mention in code, a link, an address, HTML or a tyr
+(the TUI's text pane, Document and reader, `tyr show` on a terminal or with `--rendered`
+and the items' text in `tyr doc FILE`, the web UI's reading views). A mention in code, a link, an address, HTML or a tyr
 tag, one that starts or ends inside a word, and the key of an item tyr knows stay as
 written. An item type or a `text` or `markdown` field picks rules with `autolinks:
 [tracker, wiki]` (in order of precedence where two match at the same place) or none with
 `[]`; without a list every rule applies to texts and `markdown` fields, none to `text`
-fields; one-line fields take none. An external project's items show with its own rules.
+fields; one-line fields take none; a `text` field shows the rule's `text`. An external
+project's items show with its own rules in the TUI and `tyr show`, as written in the web UI.
 `--plain`, JSON, MCP, diffs and `check` see the text as written. In the TUI `u` offers the
 focused item's autolinks; in `tyr show` and the web UI they are clicked (the web UI opens
 a new tab).

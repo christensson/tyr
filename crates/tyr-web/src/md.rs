@@ -60,7 +60,7 @@ pub fn plain_read(text: &str, found: &[tyr_core::autolink::Found]) -> String {
         out.push_str(&format!(
             "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\">{}</a>",
             escape(&f.url),
-            escape(&text[f.range.clone()])
+            escape(&f.text)
         ));
         last = f.range.end;
     }
@@ -714,8 +714,14 @@ fn link(s: &str, r: &dyn Resolve) -> Option<(String, usize)> {
     // [text](url)
     let mut depth = 0;
     let mut close = None;
+    let mut escaped = false;
     for (k, ch) in s.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
         match ch {
+            // `\[` and `\]` are text (an autolink's escaped label).
+            '\\' => escaped = true,
             '[' => depth += 1,
             ']' => {
                 depth -= 1;
@@ -977,6 +983,28 @@ mod tests {
                 "rel=\"noreferrer\">BUG-a&quot;x&lt;</a>"
             )),
             "{html}"
+        );
+        // A label holding brackets (escaped by `apply`) is still one link.
+        let bracketed = Autolinks::compile(vec![Spec {
+            name: "tracker".into(),
+            pattern: r"BUG-(\d+)".into(),
+            url: "https://issues.example.com/browse/BUG-$1".into(),
+            text: Some("[bug $1]".into()),
+        }])
+        .unwrap();
+        let html = render_read(
+            "See BUG-42.",
+            &Keys,
+            false,
+            Some((&bracketed, Which::All)),
+            &no_key,
+        );
+        assert!(html.contains("rel=\"noreferrer\">[bug 42]</a>."), "{html}");
+        // A `text` field shows the rule's text too.
+        let found = bracketed.find("See BUG-42.", Which::All, &no_key);
+        assert!(
+            plain_read("See BUG-42.", &found).contains("rel=\"noreferrer\">[bug 42]</a>."),
+            "{found:?}"
         );
         // No rules, or the editors' renderer: the text as written.
         assert_eq!(

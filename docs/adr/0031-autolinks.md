@@ -25,10 +25,12 @@ compute.
   document's prose, and none to a `text` field (plain text is not rendered, so linking it
   is asked for). A list on a field of one line (`string`, `pattern`, …) is refused: such
   values show in rows and tables, where a link would fight the row's click. The rules of
-  the project that holds the text apply, also when an external project's item is shown.
+  the project that holds the text apply, also when an external project's item is shown;
+  the web UI reads only its own project's model, so it shows another project's items and
+  document parts as written, and skips only its own project's keys.
 - **Shown, never written.** Autolinks are made where a front end renders text for reading:
   `refs::display_in` and friends (the TUI's text pane, Document, the reader; `tyr show`
-  rendered; `tyr doc`), and the web UI's reading views from the model's JSON
+  rendered; the items' text in `tyr doc FILE`), and the web UI's reading views from the model's JSON
   (`ModelLinks`). Files, `--plain`, piped output, JSON, MCP, diffs, fingerprints and
   `check` see the text as written. The web UI's editors render without them, so that
   saving unchanged text writes the same bytes.
