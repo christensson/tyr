@@ -281,7 +281,9 @@ impl TyrServer {
                     && writable)
         });
         let Some(project) = served else {
-            let out = self.call(name, args);
+            let server = self.clone();
+            let name = name.to_string();
+            let out = blocking(move || server.call(&name, args)).await;
             if writes && out.is_ok() {
                 let hub = hub.clone();
                 tokio::spawn(async move { hub.rescan(Source::Mcp).await });
@@ -323,6 +325,16 @@ fn find(name: &str) -> tyr_core::Result<ops::Operation> {
     name.strip_prefix(PREFIX)
         .and_then(|n| ops::find(n).ok())
         .ok_or_else(|| tyr_core::err!(NotFound, "unknown tool '{name}'"))
+}
+
+/// Run `f` off the async workers: a tool call reads and writes files, and a slow one must
+/// not hold up the other requests.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> tyr_core::Result<T> + Send + 'static,
+) -> tyr_core::Result<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .unwrap_or_else(|e| Err(tyr_core::err!(Internal, "the tool call failed: {e}")))
 }
 
 /// A tool's answer from its operation's result: the structured result with tyr's messages
@@ -642,24 +654,21 @@ impl ServerHandler for TyrServer {
         let before = self.takes_project();
         let name = request.name.to_string();
         // Over HTTP the server's hub runs it; `tyr_point` asks the UIs over HTTP, perhaps
-        // this server among them: off the async workers, so that a slow UI holds up no
-        // other request.
+        // this server among them, as on stdio.
         #[cfg(feature = "mcp-http")]
         let hub = self.hub.as_ref().filter(|_| !is_point(&name));
-        #[cfg(not(feature = "mcp-http"))]
-        let hub: Option<&()> = None;
+        #[cfg(feature = "mcp-http")]
         let called = match hub {
-            #[cfg(feature = "mcp-http")]
             Some(hub) => self.call_in_hub(hub, &name, args).await,
-            #[cfg(not(feature = "mcp-http"))]
-            Some(_) => unreachable!(),
-            None if cfg!(feature = "webui") && name == "tyr_point" => {
+            None => {
                 let server = self.clone();
-                tokio::task::spawn_blocking(move || server.call(&name, args))
-                    .await
-                    .unwrap_or_else(|e| Err(tyr_core::err!(Io, "{e}")))
+                blocking(move || server.call(&name, args)).await
             }
-            None => self.call(&name, args),
+        };
+        #[cfg(not(feature = "mcp-http"))]
+        let called = {
+            let server = self.clone();
+            blocking(move || server.call(&name, args)).await
         };
         let result = match called {
             Ok((value, text)) => {
