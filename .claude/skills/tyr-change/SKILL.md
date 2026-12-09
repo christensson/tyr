@@ -40,7 +40,7 @@ description: How to make a change in the tyr repository from plan to report — 
 
 ## 3. Verify
 ```sh
-cargo xtask verify          # add --web for a web change, --full before a merge (--web --full)
+cargo xtask verify          # add --web for a web change; before a merge --full, --web --full for a web change
 ```
 One command, one line per step: `cargo fmt --check`; clippy (`-D warnings`) and test with
 default features, and in parallel without them (`target/slim`, so `target/debug/tyr`

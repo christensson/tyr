@@ -469,9 +469,7 @@ impl Env {
         web.current_dir(&self.root)
             .arg("web")
             .env_remove("CARGO_TARGET_DIR");
-        if !full {
-            web.arg("--quick");
-        }
+        web.args(web_profile(full).xtask_flag());
         let bg = self.root.join("crates/tyr-server/assets/tyr-web_bg.wasm");
         let mut build = self.cargo(&self.root, &["build", "--locked"]);
         build.env("TYR_REQUIRE_WEB", "1");

@@ -77,7 +77,7 @@ fn verify_options(args: &[String]) -> Option<verify::Options> {
 
 /// How `cargo xtask web` builds the app.
 #[derive(Clone, Copy, PartialEq)]
-pub enum WebProfile {
+enum WebProfile {
     /// `--release`: what ships, and what the size budget is for.
     Release,
     /// The app's `quick` profile: release without LTO, incremental.
@@ -96,8 +96,17 @@ impl WebProfile {
         }
     }
 
+    /// `cargo xtask web`'s flag that chooses the profile.
+    fn xtask_flag(self) -> Option<&'static str> {
+        match self {
+            WebProfile::Release => None,
+            WebProfile::Quick => Some("--quick"),
+            WebProfile::Dev => Some("--dev"),
+        }
+    }
+
     /// cargo's arguments that choose the profile.
-    pub fn cargo_args(self) -> &'static [&'static str] {
+    fn cargo_args(self) -> &'static [&'static str] {
         match self {
             WebProfile::Release => &["--release"],
             WebProfile::Quick => &["--profile", "quick"],
