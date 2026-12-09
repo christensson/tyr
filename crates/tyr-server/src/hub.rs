@@ -514,7 +514,8 @@ impl Hub {
         if now.same(&disk) {
             return;
         }
-        if ws.refresh().is_err() {
+        // Only the known files and those that changed are read (ADR 0030).
+        if ws.refresh_files(&now, &disk.changes(&now)).is_err() {
             // A model being edited may be invalid for a moment: keep the last snapshot.
             return;
         }

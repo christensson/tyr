@@ -1406,3 +1406,51 @@ async fn the_walk_comes_as_often_as_set() {
     }
     assert_eq!(seen, [id], "not found by the walk");
 }
+
+/// <tyr-item id="b2d7e4a9-6c13-4f58-8e0b-1a9c5d3f7e46" type="unittest">
+/// A rescan after a file with tags changed reads that file and the other files with tags,
+/// not every file of a scanned type, and serves what a full scan finds.
+/// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rescan_reads_only_known_and_changed_files() {
+    use crate::hub::Scan;
+    let (_d, root) = example();
+    // Many files without tags, which a full scan reads.
+    let filler = "Prose without tags. ".repeat(200);
+    for i in 0..20 {
+        std::fs::write(root.join(format!("requirements/prose{i}.md")), &filler).unwrap();
+    }
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let f = root.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, text.replacen("### ", "### Then ", 1)).unwrap();
+    let mut rx = hub.events.subscribe();
+    hub.rescan_by(Source::Disk, Scan::Look(Default::default()))
+        .await;
+    assert!(matches!(rx.try_recv(), Ok(Event::Changed { .. })));
+    let (ws, _) = hub.home().workspace().unwrap();
+    let full = tyr_core::api::Snapshot::load(&root).unwrap();
+    let p = ws.project();
+    assert!(
+        p.bytes_scanned * 4 < full.project.bytes_scanned,
+        "read {} of {} bytes",
+        p.bytes_scanned,
+        full.project.bytes_scanned
+    );
+    let titles = |p: &tyr_core::scan::Project| -> Vec<String> {
+        p.items
+            .iter()
+            .map(|i| format!("{} {}", i.id, i.title))
+            .collect()
+    };
+    assert_eq!(titles(p), titles(&full.project));
+    assert_eq!(p.files_scanned, full.project.files_scanned);
+}

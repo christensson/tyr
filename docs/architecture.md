@@ -309,7 +309,8 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   watcher also reports files and directories opened, and the rescan's own walk opens
   every watched directory, which would rescan in a loop. The watches are looked at again
   only when files or directories came or went (`Hub::listed`); a directory that cannot be
-  watched yet is tried again at each trigger. Each trigger rescans and compares snapshots
+  watched yet is tried again at each trigger. Each trigger rescans, reading only the
+  known files and those that changed (`Workspace::refresh_files`), and compares snapshots
   by item id and hash (`Delta::between`); only a non-empty delta is sent.
   The states are kept sorted by path and compared in one pass; a write's own files,
   and the directories it wrote them in when nothing else came or went there, are taken
