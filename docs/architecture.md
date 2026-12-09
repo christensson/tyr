@@ -299,7 +299,8 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
 - **Watching.** `notify` watches the directories the scan walks, non-recursively, and
   falls back to polling every 2 s (`TYR_WATCH=poll`). Only a change wakes it: Linux's
   watcher also reports files and directories opened, and the rescan's own walk opens
-  every watched directory, which would rescan in a loop. Each trigger rescans and compares
+  every watched directory, which would rescan in a loop. The watches are looked at again
+  only when files or directories came or went (`Hub::listed`). Each trigger rescans and compares
   snapshots by item id and hash (`Delta::between`); only a non-empty delta is sent.
   The file times are kept sorted by path and compared in one pass; a write's own files,
   and the directories it wrote them in when nothing else came or went there, are taken

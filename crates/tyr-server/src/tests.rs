@@ -1170,3 +1170,41 @@ async fn reads_do_not_wake_the_watcher() {
     }
     assert!(count() > before, "a written file did not wake the watcher");
 }
+
+/// <tyr-item id="f4a6ca8e-24fc-4877-b8b5-d518dd33f2b7" type="unittest">
+/// The watcher looks again at which directories to watch only when files or directories
+/// came or went: not after a rescan that found nothing, nor after a file changed in
+/// place, but after a new directory with a file, which it then watches.
+/// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn directories_are_listed_again_only_when_they_change() {
+    let (_d, root) = example();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let listed = hub.listed();
+    hub.rescan(Source::Disk).await;
+    assert_eq!(hub.listed(), listed, "a rescan that found nothing");
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let f = root.join("requirements/software/brake-sw.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, format!("{text}\nOne more paragraph.\n")).unwrap();
+    let mut rx = hub.events.subscribe();
+    hub.rescan(Source::Disk).await;
+    assert!(rx.try_recv().is_ok(), "the edit was not read");
+    assert_eq!(hub.listed(), listed, "a file changed in place");
+
+    let new = root.join("requirements/notes");
+    std::fs::create_dir(&new).unwrap();
+    std::fs::write(new.join("notes.md"), "# Notes\n").unwrap();
+    hub.rescan(Source::Disk).await;
+    assert_ne!(hub.listed(), listed, "a new directory");
+    assert!(hub.watched().contains(&new));
+}

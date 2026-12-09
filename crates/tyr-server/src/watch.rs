@@ -1,6 +1,6 @@
 //! Watching the projects' files: `notify` on the directories the scan reads (not
-//! recursively, so build output and `.git` use no watches), re-armed as directories come
-//! and go, and a poll every 2 s as the TUI does, which also catches what a watcher misses
+//! recursively, so build output and `.git` use no watches), re-armed when files or
+//! directories came or went, and a poll every 2 s as the TUI does, which also catches what a watcher misses
 //! (network drives, WSL's `/mnt/c`). Each trigger waits 150 ms for more, then the hub
 //! compares the files' times and rescans only when they changed. `TYR_WATCH=poll` turns the
 //! watcher off.
@@ -50,8 +50,15 @@ pub(crate) fn start_polling_every(hub: Arc<Hub>, every: Duration) {
     tokio::spawn(async move {
         let mut watcher = watcher;
         let mut watched: HashSet<PathBuf> = HashSet::new();
+        let mut armed = None;
         let mut arm = |hub: &Hub, watcher: &mut Option<notify::RecommendedWatcher>| {
             let Some(w) = watcher.as_mut() else { return };
+            // Only when files or directories came or went: `watched` looks at every path.
+            let listed = hub.listed();
+            if armed == Some(listed) {
+                return;
+            }
+            armed = Some(listed);
             let now: HashSet<PathBuf> = hub.watched().into_iter().collect();
             for gone in watched.difference(&now) {
                 let _ = w.unwatch(gone);

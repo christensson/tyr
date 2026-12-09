@@ -104,6 +104,9 @@ pub struct Hub {
     /// One write or rescan at a time, so snapshots are published in the order they were
     /// made.
     pub(crate) gate: Arc<tokio::sync::Mutex<()>>,
+    /// Raised whenever a project's files or directories came or went: the watcher looks
+    /// again at which directories to watch (`watched`) only then.
+    listed: std::sync::atomic::AtomicU64,
     /// Runs in `publish` after its work, before the swap (a test waits there).
     #[cfg(test)]
     pub(crate) publishing: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
@@ -226,6 +229,7 @@ impl Hub {
             relay: None,
             windows: Default::default(),
             gate: Default::default(),
+            listed: Default::default(),
             #[cfg(test)]
             publishing: Mutex::new(None),
             #[cfg(test)]
@@ -382,10 +386,14 @@ impl Hub {
         if let Some(hook) = &*self.publishing.lock().unwrap() {
             hook();
         }
+        let listed = !same_paths(&old_disk, &disk);
         let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
         s.disk = Arc::new(disk);
         s.unavailable = None;
         s.ws = Some(ws);
+        if listed {
+            self.relist();
+        }
         let Some(check) = check else {
             return s.revision;
         };
@@ -454,7 +462,11 @@ impl Hub {
         };
         let vcs_now = vcs_state(&ws);
         if vcs_now != vcs_disk {
+            let listed = !same_paths(&vcs_now, &vcs_disk);
             p.state.lock().unwrap_or_else(|e| e.into_inner()).vcs_disk = vcs_now;
+            if listed {
+                self.relist();
+            }
             if !vcs_disk.is_empty() {
                 let _ = self.events.send(Event::Vcs {
                     project: p.id.clone(),
@@ -490,10 +502,25 @@ impl Hub {
                 s.vcs_disk = v;
             }
         }
+        self.relist();
+    }
+
+    /// Tell the watcher that the files or directories of a project came or went; called
+    /// after the project's state took them in.
+    fn relist(&self) {
+        self.listed
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// A number that changes whenever the files or directories of a project came or went,
+    /// so that `watched` may answer otherwise; taken before calling it.
+    pub fn listed(&self) -> u64 {
+        self.listed.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The directories to watch: those of the files the projects are read from, and the
-    /// version control's.
+    /// version control's. Looks at every path (`is_dir`): asked again only when `listed`
+    /// changed.
     pub fn watched(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -545,6 +572,11 @@ impl Project {
             }),
         }
     }
+}
+
+/// Whether two states list the same paths, whatever their times.
+fn same_paths(a: &DiskState, b: &DiskState) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0)
 }
 
 /// The times a written workspace was read at, from the files' times `now` after the write:
