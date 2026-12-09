@@ -116,6 +116,21 @@ fn traced_as(source: Source) -> &'static str {
     }
 }
 
+/// A write counted as waiting for the gate while it lives, its count with it.
+struct Queued<'a>(usize, &'a std::sync::atomic::AtomicUsize);
+
+impl<'a> Queued<'a> {
+    fn new(n: &'a std::sync::atomic::AtomicUsize) -> Queued<'a> {
+        Queued(n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1, n)
+    }
+}
+
+impl Drop for Queued<'_> {
+    fn drop(&mut self) {
+        self.1.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Every served project and the event bus.
 pub struct Hub {
     pub instance: String,
@@ -133,6 +148,9 @@ pub struct Hub {
     pub(crate) gate: Arc<tokio::sync::Mutex<()>>,
     /// The writes waiting for the gate (`TYR_LOCK_TRACE`'s `queue`).
     queued: std::sync::atomic::AtomicUsize,
+    /// The paths the watcher's events named that no rescan has looked at yet: a read that
+    /// looks first looks at them too (a file that gained its first tag).
+    pub(crate) pending: Mutex<BTreeSet<PathBuf>>,
     /// Raised whenever a project's files or directories came or went: the watcher looks
     /// again at which directories to watch (`watched`) only then.
     listed: std::sync::atomic::AtomicU64,
@@ -251,6 +269,7 @@ impl Hub {
             windows: Default::default(),
             gate: Default::default(),
             queued: Default::default(),
+            pending: Default::default(),
             listed: Default::default(),
             #[cfg(test)]
             publishing: Mutex::new(None),
@@ -351,28 +370,27 @@ impl Hub {
         // `review --list` reads: beside other reads, not behind the write gate.
         let write = op.writes(&args);
         let gate = if write {
-            use std::sync::atomic::Ordering::SeqCst;
-            let queued = self.queued.fetch_add(1, SeqCst) + 1;
+            let queued = Queued::new(&self.queued);
             if tyr_core::lock::tracing() {
                 let _as = tyr_core::lock::trace_as(tag);
-                tyr_core::lock::trace("queue", &queued.to_string());
+                tyr_core::lock::trace("queue", &queued.0.to_string());
             }
             let gate = self.gate.clone().lock_owned().await;
-            self.queued.fetch_sub(1, SeqCst);
+            drop(queued);
             Some(gate)
         } else {
+            if by.look {
+                self.look_before_read(&p).await;
+            }
             None
         };
         let hub = self.clone();
-        let (source, actor, look) = (by.source, by.actor.to_string(), by.look);
+        let (source, actor) = (by.source, by.actor.to_string());
         let done = tokio::task::spawn_blocking(move || {
             let _as = tyr_core::lock::trace_as(tag);
             // The gate is held until the write is published, also when the request that
             // made it is dropped meanwhile.
             let gate = gate;
-            if look && gate.is_none() {
-                hub.look_before_read(&p);
-            }
             let (ws, revision) = match p.workspace() {
                 Ok(w) => w,
                 Err(e) => return (Err(e), p.revision()),
@@ -431,21 +449,39 @@ impl Hub {
     }
 
     /// Before a read that must see the files as they are: look at the project's model,
-    /// directories and known files, and when one changed, rescan and publish it under the
-    /// gate (from the disk). Nothing is read when nothing changed.
-    fn look_before_read(&self, p: &Project) {
-        let disk = {
-            let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
-            if s.ws.is_none() {
-                return;
-            }
-            s.disk.clone()
-        };
-        if disk.look(&|_| false).is_none() {
-            return;
-        }
-        let _gate = self.gate.blocking_lock();
-        self.rescan_one_by(p, Source::Disk, &Scan::Look(BTreeSet::new()), &|| {});
+    /// directories and known files, and at the files the watcher named since its last
+    /// rescan ([`Hub::named`]), and when one changed, rescan and publish it under the gate
+    /// (from the disk). Nothing is read when nothing changed. The stats run off the async
+    /// workers; the gate is waited for on them, as a write waits for it.
+    async fn look_before_read(self: &Arc<Self>, p: &Arc<Project>) {
+        let (hub, project) = (self.clone(), p.clone());
+        let named = self.named();
+        let changed = tokio::task::spawn_blocking(move || {
+            let disk = {
+                let s = project.state.lock().unwrap_or_else(|e| e.into_inner());
+                s.ws.as_ref()?;
+                s.disk.clone()
+            };
+            let unknown = named.iter().any(|f| disk.get(f).is_none());
+            (unknown || disk.look(&|f| named.contains(f)).is_some()).then_some(named)
+        })
+        .await;
+        let Ok(Some(named)) = changed else { return };
+        let gate = self.gate.clone().lock_owned().await;
+        let p = p.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _gate = gate;
+            hub.rescan_one_by(&p, Source::Disk, &Scan::Look(named), &|| {});
+        })
+        .await;
+    }
+
+    /// The paths the watcher's events named that its rescans have not looked at yet.
+    fn named(&self) -> BTreeSet<PathBuf> {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Make `ws` the project's current workspace; when it differs from the last one, raise

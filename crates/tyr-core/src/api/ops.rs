@@ -118,7 +118,8 @@ impl Operation {
             }
             Some(lock)
         };
-        let op = crate::lock::span("op");
+        // Only a write's phases are traced.
+        let op = writes.then(|| crate::lock::span("op"));
         let out = match self.run {
             Runner::Project(f) => f(ws, args),
             Runner::Dir(f) => {
@@ -253,7 +254,7 @@ impl Operation {
         args: Value,
     ) -> Result<Output> {
         self.allowed(access)?;
-        let _lock = if self.kind == Kind::Read {
+        let lock = if self.kind == Kind::Read {
             None
         } else {
             let root = crate::model::Model::find_plain(dir)
@@ -264,16 +265,16 @@ impl Operation {
         };
         match self.run {
             Runner::Project(f) => {
-                let open = crate::lock::span("open");
+                let open = lock.as_ref().map(|_| crate::lock::span("open"));
                 let mut ws = Workspace::open_with(dir, access, locations)?
                     .at_root()
                     .with_home(home);
                 drop(open);
-                let _op = crate::lock::span("op");
+                let _op = lock.as_ref().map(|_| crate::lock::span("op"));
                 f(&mut ws, args)
             }
             Runner::Dir(f) => {
-                let _op = crate::lock::span("op");
+                let _op = lock.as_ref().map(|_| crate::lock::span("op"));
                 f(dir, &locations, args)
             }
         }

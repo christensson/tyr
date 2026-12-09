@@ -105,6 +105,7 @@ pub(crate) fn start_polling_every(hub: Arc<Hub>, look: Duration, walk: Duration,
     let woken: Arc<Mutex<Woken>> = Default::default();
     let watcher = if notify {
         let (tx, dropped, woken) = (tx.clone(), dropped.clone(), woken.clone());
+        let named = hub.clone();
         notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             let Ok(e) = res else { return };
             if matches!(
@@ -119,6 +120,9 @@ pub(crate) fn start_polling_every(hub: Arc<Hub>, look: Duration, walk: Duration,
                 w.paths.extend(e.paths.iter().cloned());
                 w.lost |= e.need_rescan();
                 drop(w);
+                let mut p = named.pending.lock().unwrap_or_else(|e| e.into_inner());
+                p.extend(e.paths.iter().cloned());
+                drop(p);
                 let _ = tx.send(());
             }
         })
@@ -162,7 +166,15 @@ pub(crate) fn start_polling_every(hub: Arc<Hub>, look: Duration, walk: Duration,
                 _ = looks.tick() => Scan::Look(BTreeSet::new()),
                 _ = walks.tick() => Scan::Walk,
             };
+            // What the rescan looks at is no longer pending (a walk looks at everything).
+            let looked: BTreeSet<PathBuf> = match &scan {
+                Scan::Look(paths) => paths.clone(),
+                Scan::Walk => (hub.pending.lock().unwrap_or_else(|e| e.into_inner())).clone(),
+            };
             hub.rescan_by(Source::Disk, scan).await;
+            let mut p = hub.pending.lock().unwrap_or_else(|e| e.into_inner());
+            p.retain(|f| !looked.contains(f));
+            drop(p);
             arm(&hub, &mut watcher);
         }
     });

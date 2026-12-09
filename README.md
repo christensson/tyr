@@ -1377,8 +1377,9 @@ the agent's in the activity (`A`), its requests to look at something wait under 
 (use `--port N` to keep the address the same between runs).
 
 Over HTTP the server keeps the project read: a tool that reads answers from what it
-holds, after a look at the files known to hold tags (so an edit made a moment before is
-seen), instead of reading the whole project as `tyr mcp` on stdio does for every call,
+holds, after a look at the files known to hold tags and those the file watcher just
+reported (so an edit made a moment before is seen; with `TYR_WATCH=poll`, a file's first
+tag only at the next walk), instead of reading the whole project as `tyr mcp` on stdio does for every call,
 and a write reads only what changed and shows in every open UI at once as the agent's.
 
 ## Web UI

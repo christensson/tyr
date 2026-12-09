@@ -1672,3 +1672,58 @@ async fn every_answer_names_the_instance() {
         assert!(a.head.to_lowercase().contains(&named), "{}", a.head);
     }
 }
+
+/// <tyr-item id="133c8b4c-9456-453a-b9ff-c6eca7ea157a" type="unittest">
+/// A read that looks first (MCP over HTTP) sees a file changed a moment before: an item
+/// written into a file without tags that the watcher has named, before the watcher's
+/// rescan; a read that does not look (the web API, which the events keep up to date)
+/// answers from the snapshot as published.
+/// <tyr-link type="verifies" target="6081e63c-c3ef-40d4-a435-26414bd6395e"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_that_looks_first_sees_a_named_file() {
+    let (_d, root) = example();
+    let notes = root.join("requirements/notes.md");
+    std::fs::write(&notes, "# Notes\n").unwrap();
+    let hub = Arc::new(
+        blocking({
+            let root = root.clone();
+            move || Hub::open(&root, false, false, Locations::default()).unwrap()
+        })
+        .await,
+    );
+    let h = hub.clone();
+    blocking(move || h.settle()).await;
+    let id = "5f0e2d4c-9b8a-4c71-a3e6-0d1f2b7c8e95";
+    std::fs::write(
+        &notes,
+        format!(
+            "# Notes\n\n```xml tyr\n<tyr-item id=\"{id}\" type=\"note\">\n```\n\n\
+             A note.\n\n```xml tyr\n</tyr-item>\n```\n"
+        ),
+    )
+    .unwrap();
+    let show = || serde_json::json!({ "item": id });
+    let home = hub.home().id.clone();
+    let by = |look| crate::By {
+        source: Source::Mcp,
+        actor: "the agent (MCP)",
+        look,
+    };
+    // Not looked at: the snapshot as published.
+    let (out, _) = hub
+        .run_then(&home, "show", show(), &by(false), |o| o.to_json())
+        .await;
+    assert!(out.is_err(), "{out:?}");
+    // Looked at, but the file is not known to hold tags and no watcher named it.
+    let (out, _) = hub
+        .run_then(&home, "show", show(), &by(true), |o| o.to_json())
+        .await;
+    assert!(out.is_err(), "{out:?}");
+    // Named by the watcher: read.
+    hub.pending.lock().unwrap().insert(notes.clone());
+    let (out, _) = hub
+        .run_then(&home, "show", show(), &by(true), |o| o.to_json())
+        .await;
+    assert!(out.is_ok(), "{out:?}");
+}

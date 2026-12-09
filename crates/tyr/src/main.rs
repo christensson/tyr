@@ -789,10 +789,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 None
             };
-            let opening = tyr_core::lock::span("open");
+            // Only a write's phases are traced.
+            let opening = lock.as_ref().map(|_| tyr_core::lock::span("open"));
             let mut ws = open(Access::ReadWrite)?;
             drop(opening);
-            let _op = tyr_core::lock::span("op");
+            let _op = lock.as_ref().map(|_| tyr_core::lock::span("op"));
             run_project(&mut ws, cmd, f, &mut lock)
         }
     }

@@ -267,7 +267,8 @@ impl TyrServer {
         let writes = op.writes(&args);
         // The hub's project, when the hub can run this call in it.
         let routed = match args.get("project") {
-            Some(Value::String(p)) if op.name != "list" => hub.project(p).ok(),
+            // `_`, the hub's name of the opened project, is no project id here, as on stdio.
+            Some(Value::String(p)) if op.name != "list" && p != "_" => hub.project(p).ok(),
             _ => Some(hub.home()),
         };
         // A write the hub serves read-only, though this endpoint may make it (`tyr webui
@@ -283,7 +284,11 @@ impl TyrServer {
         let Some(project) = served else {
             let server = self.clone();
             let name = name.to_string();
-            let out = blocking(move || server.call(&name, args)).await;
+            let out = blocking(move || {
+                let _as = tyr_core::lock::trace_as("http");
+                server.call(&name, args)
+            })
+            .await;
             if writes && out.is_ok() {
                 let hub = hub.clone();
                 tokio::spawn(async move { hub.rescan(Source::Mcp).await });
@@ -651,7 +656,13 @@ impl ServerHandler for TyrServer {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
-        let before = self.takes_project();
+        // The model is read off the async workers too.
+        let server = self.clone();
+        let takes = move || {
+            let server = server.clone();
+            blocking(move || Ok(server.takes_project()))
+        };
+        let before = takes().await.unwrap_or(false);
         let name = request.name.to_string();
         // Over HTTP the server's hub runs it; `tyr_point` asks the UIs over HTTP, perhaps
         // this server among them, as on stdio.
@@ -687,7 +698,7 @@ impl ServerHandler for TyrServer {
             }
         };
         // A model that now names externals (or no longer does) changes the tool schemas.
-        if self.takes_project() != before {
+        if takes().await.unwrap_or(before) != before {
             let _ = context.peer.notify_tool_list_changed().await;
         }
         Ok(result.into())
