@@ -1,7 +1,9 @@
 //! The top bar gives way as the window narrows, by measuring what it needs instead of at
 //! fixed widths: first the search and the chips lose their labels, then the tabs show
 //! only their icons. Nothing is cut: a label goes before it would be clipped, and comes
-//! back once it fits again with a margin, so that it does not flicker at the edge.
+//! back once it fits again with a margin, so that it does not flicker at the edge. Under
+//! 760 px the same steps come first, then the bar wraps onto further lines (`tyr.css`), so
+//! that nothing reaches past the window's edge.
 
 use std::cell::Cell;
 
@@ -175,5 +177,41 @@ mod tests {
         assert_eq!(next_level(2, 900, Some(1100), 1124), Some(1));
         // Not known how much the fuller bar needs: stay.
         assert_eq!(next_level(1, 900, None, 2000), None);
+        // A bar wrapped in a narrow window needs more than a line: it stays compact.
+        assert_eq!(next_level(2, 900, Some(1100), 340), None);
+    }
+
+    /// <tyr-item id="c0322152-619e-40c8-bed4-f797e1d5cb40" type="unittest">
+    /// Under 760 px the frame's column is no wider than the window and the top bar wraps
+    /// onto further lines, its tabs among themselves, so that every control stays in view.
+    /// <tyr-link type="verifies" target="4d1f3f2c-4756-49f2-88c2-869a0dbbcabe"></tyr-link>
+    /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn top_bar_wraps_inside_the_window() {
+        let css = include_str!("../static/tyr.css");
+        let app = css
+            .lines()
+            .find(|l| l.starts_with(".app {"))
+            .expect("the frame's rule");
+        assert!(
+            app.contains("grid-template-columns: minmax(0, 1fr)"),
+            "{app}"
+        );
+        let narrow: String = css
+            .split("@media (max-width: 760px) {")
+            .skip(1)
+            .map(|b| b.split("\n}").next().unwrap_or(""))
+            .collect();
+        assert!(narrow.contains(".top { flex-wrap: wrap;"), "{narrow}");
+        let tabs = narrow
+            .lines()
+            .find(|l| {
+                l.trim_start()
+                    .starts_with(".top .tabs, .top.compact-tabs .tabs {")
+            })
+            .expect("the tabs' rule under 760 px");
+        assert!(tabs.contains("flex-wrap: wrap"), "{tabs}");
+        assert!(tabs.contains("max-width: 100%"), "{tabs}");
     }
 }

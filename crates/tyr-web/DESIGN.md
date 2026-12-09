@@ -82,7 +82,9 @@ not used as icons. To add one: copy its shape from the release's `icons/NAME.svg
   fixed widths: short of room, Go to and the chips lose their words, then the tabs show
   only their icons (named in their tooltip and accessible name), then the project select
   narrows with an ellipsis. Words come back only when they fit with 24 px to spare, so
-  nothing flickers at the edge, and no label is ever clipped.
+  nothing flickers at the edge, and no label is ever clipped. Under 760 px the bar wraps
+  onto further lines in its own order, the tabs wrapping among themselves; nothing is
+  hidden or scrolled.
 - Body: navigator (280 px, 200–600) | perspective | inspector (340 px, 260–720); the
   Document outline 200 px (120–480). Each width is set by dragging the pane's edge, a
   `Splitter` (`panes.rs`): a separator with its value, ← → move it (Shift: further), Home or
@@ -288,7 +290,8 @@ loader).
   icon), not an error: the write went through. Errors stay for writes refused.
 - **Stacked means one column no wider than the window.** Under 760 px a stacked grid is
   `minmax(0, 1fr)`: a `1fr` column grows to its widest nowrap row and pushes past the
-  edge.
+  edge. The frame (`.app`) is `minmax(0, 1fr)` too, at every width, so that a long
+  title in the tree or the item pane cannot stretch the top bar.
 
 Text colours keep 4.5:1 against the backgrounds they are shown on, in both themes; the test
 `colours_have_contrast` (`src/shell.rs`) checks it.

@@ -275,7 +275,7 @@ The web UI's Review perspective shall show, beside the list of links to review, 
 
 ### Fit the top bar to the window
 
-The web UI's top bar shall never cut a label: when what it holds is wider than the window gives it, the search and the status chips shall show only their icons, then the perspective tabs (keeping their count, name on hover and accessible name). It shall measure what it needs rather than give way at fixed window widths, and show the labels again only once they fit with a margin, so that they do not flicker at the edge. The check chip's name on hover shall give the counts in words, in the singular for one (`The check: 1 error, 2 warnings`).
+The web UI's top bar shall never cut a label: when what it holds is wider than the window gives it, the search and the status chips shall show only their icons, then the perspective tabs (keeping their count, name on hover and accessible name). It shall measure what it needs rather than give way at fixed window widths, and show the labels again only once they fit with a margin, so that they do not flicker at the edge. In a window narrower than 760 px the bar shall wrap onto further lines, the tabs among themselves, so that every control stays in view and none reaches past the window's edge. The check chip's name on hover shall give the counts in words, in the singular for one (`The check: 1 error, 2 warnings`).
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-19</tyr-field>

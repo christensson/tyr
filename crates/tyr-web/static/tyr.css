@@ -138,7 +138,7 @@ label.check input { margin: 0; accent-color: var(--accent); }
 .fatal { max-width: 560px; margin: 15vh auto; padding: 0 var(--s5); }
 
 /* Frame */
-.app { display: grid; grid-template-rows: 48px 1fr; height: 100vh; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 48px 1fr; height: 100vh; }
 .top { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; }
 .top > * { flex: none; }
 .brand { font: 700 19px/1 var(--mono); color: var(--text); letter-spacing: -.03em; padding: 0 var(--s1); }
@@ -639,7 +639,8 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .filter-chip { gap: 4px; }
 
 /* A top bar short of room (topbar.rs measures it): the chips and the search lose their
-   labels, then the tabs theirs. Panes close on their own too (panes.rs). */
+   labels, then the tabs theirs. Panes close on their own too (panes.rs). Under 760 px the
+   bar then wraps onto further lines, the tabs among themselves. */
 .top.compact-chips .chip-label, .top.compact-chips .search-label { display: none; }
 .top.compact-chips .search { min-width: 0; }
 .top.compact-tabs .tab-label, .top.compact-tabs .search kbd { display: none; }
@@ -651,6 +652,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 @media (max-width: 760px) {
   .app { height: auto; min-height: 100vh; grid-template-rows: auto 1fr; }
   .top { flex-wrap: wrap; height: auto; padding: 6px 10px; }
+  .top .tabs, .top.compact-tabs .tabs { flex-shrink: 1; flex-wrap: wrap; overflow: visible; max-width: 100%; margin-left: 0; }
   .side-stack { top: auto; bottom: var(--s3); max-height: 60vh; }
   .body { display: block; }
   .app, .main { max-width: 100vw; overflow-x: hidden; }
