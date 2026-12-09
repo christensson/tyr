@@ -1062,6 +1062,13 @@ pub struct ShowResult {
     /// text as written.
     #[serde(skip)]
     pub display: String,
+    /// Its `markdown` fields' values as a reader sees them, with their autolinks (ADR
+    /// 0031). Not in the JSON.
+    #[serde(skip)]
+    pub display_fields: BTreeMap<String, String>,
+    /// The autolinks in its `text` fields that name rules, by field. Not in the JSON.
+    #[serde(skip)]
+    pub field_links: BTreeMap<String, Vec<crate::autolink::Found>>,
 }
 
 /// A document as `show` names it beside an item: its path, title, id and fields.
@@ -1226,6 +1233,29 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
                 .collect()
         })
         .unwrap_or_default();
+    let (mut display_fields, mut field_links) = (BTreeMap::new(), BTreeMap::new());
+    let def =
+        (w.members[r.project].map(|m| m.project)).and_then(|p| p.model.item_type(&it.item_type));
+    for f in def
+        .into_iter()
+        .flat_map(|t| &t.fields)
+        .filter(|f| f.kind.is_long())
+    {
+        let Some(v) = it.fields.get(&f.name).and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if matches!(f.kind, crate::model::FieldKind::Markdown) {
+            display_fields.insert(
+                f.name.clone(),
+                crate::refs::display_field(&w, r, &f.name, v),
+            );
+        } else {
+            let found = crate::refs::field_autolinks(&w, r, &f.name, v);
+            if !found.is_empty() {
+                field_links.insert(f.name.clone(), found);
+            }
+        }
+    }
     ShowResult {
         summary: ws.summary_ref(r),
         doc,
@@ -1234,6 +1264,8 @@ pub fn show_ref(ws: &Workspace, r: ItemRef) -> ShowResult {
         data: it.data.clone(),
         hash: it.hash(),
         display: crate::refs::display_item(&w, r),
+        display_fields,
+        field_links,
         upstream,
         downstream,
         links_out,

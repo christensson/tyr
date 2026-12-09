@@ -1401,6 +1401,26 @@ pub fn hyperlink(s: &Styles, url: &str, text: &str) -> String {
     }
 }
 
+/// Plain text with the autolinks found in it clickable and in the link style.
+fn linked_text(text: &str, found: &[tyr_core::autolink::Found], s: &Styles) -> String {
+    let mut out = String::new();
+    let mut last = 0;
+    for f in found {
+        if f.range.start < last {
+            continue;
+        }
+        out.push_str(&text[last..f.range.start]);
+        out.push_str(&hyperlink(
+            s,
+            &f.url,
+            &s.paint(link_style(), &text[f.range.clone()]),
+        ));
+        last = f.range.end;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
 /// The item's text rendered as the TUI shows it, as lines with terminal styles and
 /// clickable links.
 #[cfg(feature = "tui")]
@@ -1551,12 +1571,30 @@ impl ShowText for ShowResult {
                 .max()
                 .unwrap_or(0);
             for (k, v) in &self.fields {
-                // Rendered, a link shows its title, clickable, as in the TUI.
-                let value = match tyr_core::model::WebLink::from_json(v) {
-                    Some(l) if rendered => hyperlink(s, &l.url, &s.paint(link_style(), &l.title)),
+                let l = label(k);
+                // Rendered, a Markdown value is drawn as the text is, autolinks clickable
+                // (ADR 0031).
+                #[cfg(feature = "tui")]
+                if let (TextMode::Rendered { width }, Some(md)) = (mode, self.display_fields.get(k))
+                {
+                    out.push_str(&format!("  {l}\n"));
+                    for line in rendered_markdown(md, width.saturating_sub(6).max(20), s) {
+                        out.push_str(format!("      {line}").trim_end());
+                        out.push('\n');
+                    }
+                    continue;
+                }
+                // Rendered, a link shows its title, clickable, as in the TUI; a plain text
+                // value its autolinks.
+                let value = match (tyr_core::model::WebLink::from_json(v), v.as_str()) {
+                    (Some(l), _) if rendered => {
+                        hyperlink(s, &l.url, &s.paint(link_style(), &l.title))
+                    }
+                    (_, Some(text)) if rendered && self.field_links.contains_key(k) => {
+                        linked_text(text, &self.field_links[k], s)
+                    }
                     _ => value_text(v),
                 };
-                let l = label(k);
                 if value.contains('\n') {
                     // A value of several lines: a block under its name (ADR 0027).
                     out.push_str(&format!("  {l}\n"));

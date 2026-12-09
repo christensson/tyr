@@ -12332,3 +12332,84 @@ fn autolinks_in_the_model_command() {
     );
     assert_eq!(read(p, "tyr-model.yaml"), before);
 }
+
+/// A project of its own with autolinks: an item whose text, `markdown` field and `text`
+/// fields mention tracker items.
+fn autolink_project() -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = common::real_path(tmp.path());
+    std::fs::write(
+        p.join("tyr-model.yaml"),
+        concat!(
+            "autolinks:\n",
+            "  - {name: tracker, match: 'BUG-(\\d+)', url: 'https://issues.example.com/browse/BUG-$1'}\n",
+            "items:\n  - name: r\n    fields:\n",
+            "      - {name: key, type: string, unique: true}\n",
+            "      - {name: why, type: markdown}\n",
+            "      - {name: log, type: text, autolinks: [tracker]}\n",
+            "      - {name: notes, type: text}\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        p.join("a.md"),
+        concat!(
+            "<tyr-item id=\"00000000-0000-4000-8000-000000000001\" type=\"r\" key=\"R-1\">\n",
+            "Fixes BUG-42, not `BUG-7`.\n",
+            "<tyr-field name=\"why\">**Because** of BUG-43.</tyr-field>\n",
+            "<tyr-field name=\"log\">Seen in BUG-44.</tyr-field>\n",
+            "<tyr-field name=\"notes\">Also BUG-45.</tyr-field>\n",
+            "</tyr-item>\n",
+        ),
+    )
+    .unwrap();
+    (tmp, p)
+}
+
+/// <tyr-item id="22856e5d-f682-48e0-8f13-a72ad3f0e115" type="integrationtest">
+/// `tyr show` rendered makes autolinks clickable in the text, in a `markdown` field drawn
+/// as the text is, and in a `text` field that names rules, not in one that does not nor in
+/// code; `--plain` and JSON give the text and fields as written.
+/// <tyr-link type="verifies" target="43eab1f9-4683-46d5-a854-d8a373f59ed0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn show_renders_autolinks() {
+    let (_tmp, p) = autolink_project();
+    let link = |n: u32| format!("\x1b]8;;https://issues.example.com/browse/BUG-{n}\x1b\\");
+    let plain = tyr(&p, &["show", "R-1", "--plain", "--color", "always"]);
+    assert_eq!(plain.code, 0, "{}", plain.stderr);
+    assert!(
+        !plain.stdout.contains("\x1b]8;;https://issues"),
+        "{}",
+        plain.stdout
+    );
+    assert!(
+        plain.stdout.contains("**Because** of BUG-43."),
+        "{}",
+        plain.stdout
+    );
+    let j = tyr(&p, &["show", "R-1", "--format", "json"]).json();
+    assert_eq!(j["data"], "Fixes BUG-42, not `BUG-7`.");
+    assert_eq!(j["fields"]["why"], "**Because** of BUG-43.");
+    if cfg!(not(feature = "tui")) {
+        return;
+    }
+    let r = tyr(&p, &["show", "R-1", "--rendered", "--color", "always"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let out = &r.stdout;
+    for n in [42, 43, 44] {
+        assert!(out.contains(&link(n)), "BUG-{n}: {out}");
+    }
+    for n in [7, 45] {
+        assert!(!out.contains(&link(n)), "BUG-{n}: {out}");
+    }
+    assert!(!out.contains("**Because**"), "the field is rendered: {out}");
+    // Piped, rendered: the same text without styles or links.
+    let r = tyr(&p, &["show", "R-1", "--rendered"]);
+    assert!(!r.stdout.contains('\x1b'), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("  why:\n      Because of BUG-43.\n"),
+        "{}",
+        r.stdout
+    );
+}

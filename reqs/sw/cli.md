@@ -260,3 +260,17 @@ A command that writes shall read standard input (`--text -`, `--from -`, `NAME=@
 <tyr-link type="refines" target="bc10976c-f952-454c-8207-4740ee699972"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="43eab1f9-4683-46d5-a854-d8a373f59ed0" type="sw-req" status="implemented">
+```
+
+### Autolinks in tyr show
+
+`tyr show` rendered (`--rendered`, or on a terminal) shall show an item's text with its autolinks and render its `markdown` fields as it renders the text, autolinks included, each a clickable link (OSC 8) when colours are on; a `text` field that names rules shall show their matches as clickable links in its plain text. `--plain`, piped output, `--format json` and MCP results shall give the text and fields as written. A link whose address holds a control character shall be shown as its text alone, never sent to the terminal.
+
+```xml tyr
+<tyr-field name="key">SW-CLI-19</tyr-field>
+<tyr-link type="refines" target="55d703e7-576b-433a-b522-3a2cb8230092"/>
+</tyr-item>
+```
