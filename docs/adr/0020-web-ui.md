@@ -33,8 +33,10 @@ The plan is in `docs/plans/web-ui.md`.
   kinds. What the web needs beyond today's operations becomes a registry read operation
   (with a CLI command and an MCP tool), not a private endpoint.
 - **Live updates** over a WebSocket (`/api/v1/events`): `changed` (with the source: web,
-  MCP or disk, and the items added, changed and removed), `vcs`. Every response carries
-  the project's revision; the client drops anything older than what it has.
+  MCP or disk, and the items added, changed and removed, with the check's counts, taken
+  from the check the published snapshot keeps: a write's own findings computed it
+  already), `vcs`. Every response carries the project's revision; the client drops
+  anything older than what it has.
 - **Local security:** loopback only by default, an exact `Host` check, a same-origin
   `Origin` and a JSON content type on every write, a one-time code exchanged for an
   HttpOnly, SameSite=Strict session cookie; API clients use a bearer token. An

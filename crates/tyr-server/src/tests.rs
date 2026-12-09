@@ -564,6 +564,67 @@ async fn a_write_is_not_read_again() {
     );
 }
 
+/// <tyr-item id="dfe84ab1-4a6f-4a96-a8e5-01c7e6fe2a41" type="unittest">
+/// A write through the server checks the project once (but the first, whose findings
+/// before it check the state opened): its findings before it read the check of the
+/// published state, a racy file read again before it keeps that state, and the counts
+/// sent with the write read the check of its findings after it. The counts are those of
+/// `tyr check` on the files.
+/// <tyr-link type="verifies" target="23bc0544-1b4c-4930-97d1-f3c7f1417abd"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_is_checked_once() {
+    let (_d, root) = example();
+    // Aged: a model copied a moment ago is racy, and a write would scan everything again.
+    fn age(dir: &Path, t: std::time::SystemTime) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            if e.file_type().unwrap().is_dir() {
+                age(&e.path(), t);
+            } else {
+                let f = std::fs::File::options().write(true).open(e.path()).unwrap();
+                f.set_modified(t).unwrap();
+            }
+        }
+    }
+    age(
+        root.parent().unwrap(),
+        std::time::SystemTime::now() - std::time::Duration::from_secs(60),
+    );
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let home = hub.home();
+    let top = home.workspace().unwrap().0.project().model.root.clone();
+    let mut rx = hub.events.subscribe();
+    for (k, title) in ["Brake", "Brake fast", "Brake faster", "Brake fastest"]
+        .into_iter()
+        .enumerate()
+    {
+        let runs = tyr_core::check::runs(&top);
+        let args = serde_json::json!({"item": "SW-BRK-1", "title": title});
+        let (out, _) = hub.run(&home.id, "set", args, Source::Web, "you").await;
+        out.unwrap();
+        if k > 0 {
+            assert_eq!(tyr_core::check::runs(&top) - runs, 1, "{title}");
+        }
+        let Ok(Event::Changed { check, .. }) = rx.try_recv() else {
+            panic!("{title}: the write was not sent")
+        };
+        let mut ws =
+            tyr_core::api::Workspace::open(&root, tyr_core::api::Access::ReadOnly).unwrap();
+        let fresh = tyr_core::api::check::run(&mut ws, &Default::default()).unwrap();
+        assert_eq!(
+            (check.errors, check.warnings),
+            (fresh.errors, fresh.warnings)
+        );
+    }
+}
+
 /// <tyr-item id="68204b91-3a7f-4784-8d8d-2a4cc52562b1" type="unittest">
 /// A read answers while a write's change is being published, with the snapshot from
 /// before it; the write's revision is there once it is published. A write whose request
