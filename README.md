@@ -1332,7 +1332,10 @@ one-time address it prints (`--no-open` only prints it; opened again in a browse
 logged in, it goes straight to the page). It shows the project as the
 [Terminal UI](#terminal-ui) does, with the same perspectives, words and checks, and changes
 made by an assistant, the command line or an editor appear as they happen, marked with who
-made them. The browser reads only what its tree and lists show, an item's text when it is
+made them. The server looks at the files with tags every 2 s and walks the whole tree every
+15 s (`watch.walk_every` in [your configuration](#your-configuration-tyr-configyml)): a file
+without tags that gains its first one in place shows at that walk, unless the file watcher
+reports it at once (it does on local disks). The browser reads only what its tree and lists show, an item's text when it is
 shown, and after a change only the files it touched, so a large project opens at once;
 `?perf` in the address logs timings to the browser console. A second `tyr webui` for the
 same project opens the running server.
@@ -1504,8 +1507,9 @@ since; with changes, as it is now under the diff.
 ## Your configuration: `tyr-config.yml`
 
 Settings that belong to you rather than to a project live in `tyr-config.yml`: the editor
-that `tyr edit`, `tyr create --edit` and `e` in the TUI open at the item's line, and whether
-the TUI starts with the mouse on:
+that `tyr edit`, `tyr create --edit` and `e` in the TUI open at the item's line, whether
+the TUI starts with the mouse on, and how often the web UI, `tyr mcp --port` and the TUI walk
+the whole tree:
 
 ```yaml
 editor:
@@ -1513,7 +1517,16 @@ editor:
   windows_paths: auto      # WSL: Windows editors (.exe) get Windows paths; always | never
 tui:
   mouse: true              # the TUI starts with the mouse on (M toggles it while it runs)
+watch:
+  walk_every: 15           # seconds between walks through the whole tree (at least 1)
 ```
+
+The UIs that stay open look at the model, the directories and the files with tags every
+2 s, so an edit, or a file added, removed or renamed, shows within 2 s. A file without tags
+that gains its first one in place (appended to, or saved by an editor that writes in place)
+is found by the walk every `walk_every` seconds; `r` in the TUI walks at once, and the web
+UI's file watcher reports most such edits at once. A walk costs one look per file in the
+tree: raise the period for a very large tree on a slow or network drive.
 
 `{file}`, `{line}` and `{column}` are filled in; without `{file}` the file is appended
 (with the line, for editors tyr knows). The command is split into words like a shell
@@ -1527,7 +1540,7 @@ would, or given as a list, and runs without a shell. Without the setting tyr use
 | macOS | `~/.config/tyr/tyr-config.yml` if it exists, else `~/Library/Application Support/tyr/tyr-config.yml` |
 | Windows | `%APPDATA%\tyr\tyr-config.yml` |
 
-`tyr config` shows the place, the editor in use and the mouse setting; `tyr config --init` writes a commented
+`tyr config` shows the place, the editor in use, the mouse setting and the walk's period; `tyr config --init` writes a commented
 file there.
 
 ## Tab completion

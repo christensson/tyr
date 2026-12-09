@@ -1035,42 +1035,54 @@ async fn requests_shared_with_other_uis() {
 /// </tyr-item>
 #[test]
 fn file_times_compare_in_linear_time() {
-    use crate::hub::{DiskState, as_written, changed_files};
+    use crate::hub::{as_written, changed_files};
     use std::time::SystemTime;
+    use tyr_core::disk::{DiskState, Entry, Kind};
     // Paths only: nothing is created there.
     let root = Path::new("/no-such-dir").join("p");
-    let at = |s: u64| Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s));
+    let at = |s: u64| {
+        Some((
+            SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s),
+            9,
+        ))
+    };
     let path = |i: usize| {
         root.join(format!("d{:04}", i / 100))
             .join(format!("f{i:05}.md"))
     };
-    let mut old: DiskState = (0..100_000).map(|i| (path(i), at(i as u64))).collect();
-    old.sort();
+    let file = |path, stamp| Entry {
+        path,
+        stamp,
+        kind: Kind::Other,
+        member: 0,
+    };
+    let old: Vec<Entry> = (0..100_000).map(|i| file(path(i), at(i as u64))).collect();
     let mut new = old.clone();
-    let changed = new.iter().position(|(p, _)| *p == path(500)).unwrap();
-    new[changed].1 = at(1_000_000);
-    new.retain(|(p, _)| *p != path(700));
-    new.push((root.join("d0007").join("g.md"), at(5)));
-    new.sort();
+    let changed = new.iter().position(|e| e.path == path(500)).unwrap();
+    new[changed].stamp = at(1_000_000);
+    new.retain(|e| e.path != path(700));
+    new.push(file(root.join("d0007").join("g.md"), at(5)));
+    let old = DiskState::from_entries(old);
     let limit = std::time::Duration::from_secs(10);
 
     let t = std::time::Instant::now();
-    let files = changed_files(&old, &new, &root);
+    let files = changed_files(&old, &DiskState::from_entries(new.clone()), &root);
     assert!(t.elapsed() < limit, "{:?}", t.elapsed());
     assert_eq!(files, ["d0005/f00500.md", "d0007/g.md", "d0007/f00700.md"]);
 
     let written = path(100);
-    let i = new.iter().position(|(p, _)| *p == written).unwrap();
-    new[i].1 = at(2_000_000);
+    let i = new.iter().position(|e| e.path == written).unwrap();
+    new[i].stamp = at(2_000_000);
+    let new = DiskState::from_entries(new);
     let t = std::time::Instant::now();
     let read = as_written(&old, new.clone(), std::slice::from_ref(&written));
     assert!(t.elapsed() < limit, "{:?}", t.elapsed());
-    let time = |p: &Path| read.iter().find(|(q, _)| q == p).unwrap().1;
-    assert_eq!(time(&written), at(2_000_000), "the written file");
-    assert_eq!(time(&path(500)), at(500), "another program's change");
-    assert_eq!(time(&root.join("d0007").join("g.md")), None, "a new file");
-    assert_eq!(read.len(), new.len());
-    assert!(read.iter().map(|(p, _)| p).eq(new.iter().map(|(p, _)| p)));
+    let stamp = |p: &Path| read.get(p).unwrap().stamp;
+    assert_eq!(stamp(&written), at(2_000_000), "the written file");
+    assert_eq!(stamp(&path(500)), at(500), "another program's change");
+    assert_eq!(stamp(&root.join("d0007").join("g.md")), None, "a new file");
+    assert_eq!(read.entries().len(), new.entries().len());
+    assert!((read.entries().iter().map(|e| &e.path)).eq(new.entries().iter().map(|e| &e.path)));
 }
 
 /// <tyr-item id="e89e9386-e9f1-4fc0-9ed4-78ae48932f4f" type="unittest">
@@ -1127,7 +1139,8 @@ async fn reads_do_not_wake_the_watcher() {
         let h = hub.clone();
         blocking(move || h.settle()).await;
     }
-    watch::start_polling_every(hub.clone(), Duration::from_secs(3600), true);
+    let hour = Duration::from_secs(3600);
+    watch::start_polling_every(hub.clone(), hour, hour, true);
     // The first tick rescans at once and arms the watcher; then wait until the count stays
     // put (a watcher may still report the files copied just before it started).
     let count = || hub.rescans.load(SeqCst);
@@ -1275,4 +1288,121 @@ async fn missing_directories_are_watched_when_they_can_be() {
         "{:?}",
         unwatched.borrow()
     );
+}
+
+/// An item in a Markdown file, with this id.
+fn tagged(id: &str) -> String {
+    format!(
+        "# Notes\n\n```xml tyr\n<tyr-item id=\"{id}\" type=\"sw-req\">\n```\n\n### A note\n\n\
+         The note shall be seen.\n\n```xml tyr\n</tyr-item>\n```\n"
+    )
+}
+
+/// The ids of the items a `changed` event since the last call added, if one came.
+fn added(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Option<Vec<String>> {
+    let mut out = None;
+    while let Ok(e) = rx.try_recv() {
+        if let Event::Changed { items, .. } = e {
+            out.get_or_insert_with(Vec::new).extend(items.added);
+        }
+    }
+    out
+}
+
+/// <tyr-item id="3c1d9a7e-52f4-4b8a-9e06-d4b7f2a1c835" type="unittest">
+/// The server's look sees a file with tags edited and a file added at once, but not a
+/// file without tags that gains its first one in place, unless a watcher's event names
+/// it; the walk finds that one.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn looks_at_known_files_and_walks_for_new_ones() {
+    use crate::hub::Scan;
+    use std::collections::BTreeSet;
+    let (_d, root) = example();
+    let reqs = root.join("requirements");
+    let (a, b) = (reqs.join("a.md"), reqs.join("b.md"));
+    std::fs::write(&a, "# A\n").unwrap();
+    std::fs::write(&b, "# B\n").unwrap();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let mut rx = hub.events.subscribe();
+    let look = |paths: &[&Path]| Scan::Look(paths.iter().map(|p| p.to_path_buf()).collect());
+
+    // A file without tags gains one in place: a look misses it, unless named.
+    let id_a = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a01";
+    std::fs::write(&a, tagged(id_a)).unwrap();
+    hub.rescan_by(Source::Disk, look(&[])).await;
+    assert_eq!(added(&mut rx), None, "a look stats no file without tags");
+    hub.rescan_by(Source::Disk, look(&[&a])).await;
+    assert_eq!(
+        added(&mut rx),
+        Some(vec![id_a.to_string()]),
+        "named by an event"
+    );
+
+    // Another one, found by the walk.
+    let id_b = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a02";
+    std::fs::write(&b, tagged(id_b)).unwrap();
+    hub.rescan_by(Source::Disk, look(&[])).await;
+    assert_eq!(added(&mut rx), None);
+    hub.rescan_by(Source::Disk, Scan::Walk).await;
+    assert_eq!(added(&mut rx), Some(vec![id_b.to_string()]), "the walk");
+
+    // Now known: an edit shows at the next look.
+    std::fs::write(&b, tagged(id_b).replace("seen", "seen at once")).unwrap();
+    hub.rescan_by(Source::Disk, look(&[])).await;
+    assert!(added(&mut rx).is_some(), "a known file edited");
+
+    // A new file: its directory changed, so the look walks.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let id_c = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a03";
+    std::fs::write(reqs.join("c.md"), tagged(id_c)).unwrap();
+    hub.rescan_by(Source::Disk, Scan::Look(BTreeSet::new()))
+        .await;
+    assert_eq!(added(&mut rx), Some(vec![id_c.to_string()]), "a new file");
+}
+
+/// <tyr-item id="a4e2f9c1-0d6b-4e57-8b3a-95c7d1e4f2b6" type="unittest">
+/// The watcher walks the tree as often as it is told: with the look and the watcher out of
+/// the way and a walk every 300 ms, a file without tags that gains its first one in place
+/// shows within seconds; the walk is every 15 s unless the options say otherwise.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[tokio::test(flavor = "multi_thread")]
+async fn the_walk_comes_as_often_as_set() {
+    use std::time::{Duration, Instant};
+    assert_eq!(
+        Options::new(PathBuf::new()).walk_every,
+        Duration::from_secs(15)
+    );
+    let (_d, root) = example();
+    let a = root.join("requirements/a.md");
+    std::fs::write(&a, "# A\n").unwrap();
+    let r2 = root.clone();
+    let hub = Arc::new(
+        blocking(move || Hub::open(&r2, false, false, Locations::default()).unwrap()).await,
+    );
+    {
+        let h = hub.clone();
+        blocking(move || h.settle()).await;
+    }
+    let mut rx = hub.events.subscribe();
+    let hour = Duration::from_secs(3600);
+    watch::start_polling_every(hub.clone(), hour, Duration::from_millis(300), false);
+    let id = "0b6c8e2a-7d41-4f39-a5c2-1e9d3b7f6a04";
+    std::fs::write(&a, tagged(id)).unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut seen = Vec::new();
+    while seen.is_empty() && Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        seen = added(&mut rx).unwrap_or_default();
+    }
+    assert_eq!(seen, [id], "not found by the walk");
 }

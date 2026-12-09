@@ -5,9 +5,11 @@
 //! snapshot), so reads run in parallel. A write runs under the hub's write gate, holds the
 //! core's write lock while it runs, and publishes the snapshot it leaves behind; the
 //! change against the last published snapshot becomes a `changed` event. A rescan (the
-//! watcher, the 2 s poll, a write through MCP) compares the files' times first and does
-//! nothing when they are as published, so tyr's own writes are not reported twice.
+//! watcher, the 2 s look, the walk, a write through MCP) compares the files' times first
+//! and does nothing when they are as published, so tyr's own writes are not reported
+//! twice (ADR 0030).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -16,9 +18,20 @@ use tokio::sync::broadcast;
 use tyr_core::api::delta::Delta;
 use tyr_core::api::wire::{CheckCounts, Event, ServedProject, Source};
 use tyr_core::api::{Access, Workspace};
+use tyr_core::disk::{DiskState, Entry, Kind};
 use tyr_core::resolver::Locations;
 
-pub(crate) type DiskState = Vec<(PathBuf, Option<SystemTime>)>;
+/// The version control's files with their times ([`tyr_core::vcs::watch_state`]).
+type VcsState = Vec<(PathBuf, Option<SystemTime>)>;
+
+/// How a rescan finds what changed (ADR 0030).
+pub(crate) enum Scan {
+    /// Look at the model, the directories and the known files, and at these paths: those
+    /// a watcher's events named. A changed directory makes it a walk.
+    Look(BTreeSet<PathBuf>),
+    /// Walk the whole tree.
+    Walk,
+}
 
 /// The file times a workspace given to `Hub::publish` was read at.
 enum Disk {
@@ -46,7 +59,7 @@ struct State {
     revision: u64,
     /// The file times the published workspace was read at.
     disk: Arc<DiskState>,
-    vcs_disk: DiskState,
+    vcs_disk: VcsState,
 }
 
 impl Project {
@@ -115,25 +128,14 @@ pub struct Hub {
     pub(crate) rescans: std::sync::atomic::AtomicUsize,
 }
 
-/// The files a project's snapshot was read from, its externals' included, with their
-/// modification times; sorted by path, each path once, so that two of them are compared
-/// in one pass (`changed_files`) and a path is looked up by bisection (`as_written`).
+/// The walk of the paths a project's snapshot was read from, its externals' included;
+/// sorted by path, each path once, so that two of them are compared in one pass
+/// (`changed_files`) and a path is looked up by bisection (`as_written`).
 fn disk_state(ws: &Workspace) -> DiskState {
-    let snap = ws.snapshot();
-    let w = snap.world();
-    let mut d: DiskState = w
-        .members
-        .iter()
-        .flatten()
-        .flat_map(|m| tyr_core::scan::disk_state(&m.project.model))
-        .collect();
-    // Each member's list is sorted already: this joins sorted runs.
-    d.sort();
-    d.dedup_by(|a, b| a.0 == b.0);
-    d
+    DiskState::walk(ws.snapshot())
 }
 
-fn vcs_state(ws: &Workspace) -> DiskState {
+fn vcs_state(ws: &Workspace) -> VcsState {
     let paths = tyr_core::vcs::watch_paths_of(&ws.project().model);
     tyr_core::vcs::watch_state(&paths)
 }
@@ -372,10 +374,12 @@ impl Hub {
             Some(old) => Delta::between(old.snapshot(), ws.snapshot()),
             None => Delta::default(),
         };
-        let disk = match disk {
+        let mut disk = match disk {
             Disk::Read(d) => d,
             Disk::Wrote(before, written) => as_written(&before, disk_state(&ws), &written),
         };
+        // A file that gained its first tag is looked at from now on.
+        disk.know(ws.snapshot());
         let mut files: Vec<String> = changed_files(&old_disk, &disk, &ws.project().model.root);
         files.extend(delta.files.iter().cloned());
         files.sort();
@@ -412,10 +416,15 @@ impl Hub {
         revision
     }
 
-    /// Look at the files of every project: rescan and publish those whose files changed,
-    /// and send `vcs` for those whose version control state changed. `source` says who is
+    /// Walk the files of every project: rescan and publish those whose files changed, and
+    /// send `vcs` for those whose version control state changed. `source` says who is
     /// thought to have changed them (a write through MCP, or the disk).
     pub async fn rescan(self: &Arc<Self>, source: Source) {
+        self.rescan_by(source, Scan::Walk).await
+    }
+
+    /// [`Hub::rescan`], finding what changed as `scan` says.
+    pub(crate) async fn rescan_by(self: &Arc<Self>, source: Source, scan: Scan) {
         #[cfg(test)]
         self.rescans
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -424,14 +433,21 @@ impl Hub {
         let _ = tokio::task::spawn_blocking(move || {
             let _gate = gate;
             for p in &hub.projects {
-                hub.rescan_one(p, source, &|| {});
+                hub.rescan_one_by(p, source, &scan, &|| {});
             }
         })
         .await;
     }
 
-    /// Rescan one project; `read` runs after its files were read (a test writes there).
+    /// Walk and rescan one project; `read` runs after its files were read (a test writes
+    /// there).
+    #[cfg(test)]
     pub(crate) fn rescan_one(&self, p: &Project, source: Source, read: &dyn Fn()) {
+        self.rescan_one_by(p, source, &Scan::Walk, read)
+    }
+
+    /// Rescan one project, finding what changed as `scan` says.
+    pub(crate) fn rescan_one_by(&self, p: &Project, source: Source, scan: &Scan, read: &dyn Fn()) {
         let (ws, disk, vcs_disk, unavailable) = {
             let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
             (
@@ -453,16 +469,21 @@ impl Hub {
             if let Ok(ws) = Workspace::open_with(&p.dir, p.access, self.locations.clone()) {
                 let ws = ws.at_root();
                 read();
-                let disk = (disk_state(&ws).into_iter())
-                    .map(|(path, t)| (path, t.filter(|t| *t < start)))
-                    .collect();
+                let disk = DiskState::from_entries(
+                    (disk_state(&ws).entries().iter().cloned())
+                        .map(|e| Entry {
+                            stamp: e.stamp.filter(|(t, _)| *t < start),
+                            ..e
+                        })
+                        .collect(),
+                );
                 self.publish(p, ws, Disk::Read(disk), Source::Disk, "");
             }
             return;
         };
         let vcs_now = vcs_state(&ws);
         if vcs_now != vcs_disk {
-            let listed = !same_paths(&vcs_now, &vcs_disk);
+            let listed = !same_vcs_paths(&vcs_now, &vcs_disk);
             p.state.lock().unwrap_or_else(|e| e.into_inner()).vcs_disk = vcs_now;
             if listed {
                 self.relist();
@@ -474,9 +495,23 @@ impl Hub {
             }
         }
         // Taken before the files are read: a write landing while they are read then
-        // differs on the next tick and is read then.
-        let now = disk_state(&ws);
-        if now == *disk {
+        // differs on the next tick and is read then. A look that finds a directory or an
+        // ignore file changed walks: files may have come or gone.
+        let now = match scan {
+            Scan::Walk => disk_state(&ws),
+            Scan::Look(named) => {
+                let Some(now) = disk.look(&|f| named.contains(f)) else {
+                    return;
+                };
+                let c = disk.changes(&now);
+                if c.walk || c.model {
+                    disk_state(&ws)
+                } else {
+                    now
+                }
+            }
+        };
+        if now.same(&disk) {
             return;
         }
         if ws.refresh().is_err() {
@@ -518,9 +553,8 @@ impl Hub {
         self.listed.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// The directories to watch: those of the files the projects are read from, and the
-    /// version control's. Looks at every path (`is_dir`): asked again only when `listed`
-    /// changed.
+    /// The directories to watch: those the projects' walks entered, and the version
+    /// control's. Asked again only when `listed` changed.
     pub fn watched(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -530,14 +564,14 @@ impl Hub {
                 let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
                 (s.disk.clone(), s.vcs_disk.clone())
             };
-            let parents = disk.iter().chain(&vcs_disk).map(|(f, _)| {
+            let vcs = vcs_disk.iter().map(|(f, _)| {
                 if f.is_dir() {
                     f.as_path()
                 } else {
                     f.parent().unwrap_or(Path::new(""))
                 }
             });
-            for d in parents.chain([p.dir.as_path()]) {
+            for d in disk.dirs().chain(vcs).chain([p.dir.as_path()]) {
                 if !d.as_os_str().is_empty() && seen.insert(d.to_path_buf()) {
                     dirs.push(d.to_path_buf());
                 }
@@ -576,73 +610,84 @@ impl Project {
 
 /// Whether two states list the same paths, whatever their times.
 fn same_paths(a: &DiskState, b: &DiskState) -> bool {
+    let (a, b) = (a.entries(), b.entries());
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.path == y.path)
+}
+
+/// Whether two lists of the version control's files list the same paths.
+fn same_vcs_paths(a: &VcsState, b: &VcsState) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0)
 }
 
-/// The times a written workspace was read at, from the files' times `now` after the write:
-/// a file the write wrote is taken as read now, and so is a directory it wrote in where
+/// The stamps a written workspace was read at, from the walk `now` after the write: a
+/// file the write wrote is taken as read now, and so is a directory it wrote in where
 /// nothing else was added or removed (writing through a rename changed its time); any
-/// other path keeps its time from `before` (none when it is new), so that another
-/// program's change landing meanwhile is read again. Both states are sorted by path
-/// (`disk_state`).
+/// other path keeps its stamp from `before` (none when it is new), so that another
+/// program's change landing meanwhile is read again. Both states are sorted by path.
 pub(crate) fn as_written(before: &DiskState, now: DiskState, written: &[PathBuf]) -> DiskState {
+    let (old, new) = (before.entries(), now.entries());
+    let find = |state: &[Entry], p: &Path| state.binary_search_by(|e| e.path.as_path().cmp(p));
     // The written files, by their paths; one written by another spelling of its path
     // (a link, `\\?\`) is found by resolving the paths with its name.
-    let mut mine = vec![false; now.len()];
+    let mut mine = vec![false; new.len()];
     let mut other: Vec<&PathBuf> = Vec::new();
     for w in written {
-        match now.binary_search_by(|(p, _)| p.as_path().cmp(w)) {
+        match find(new, w) {
             Ok(i) => mine[i] = true,
             Err(_) => other.push(w),
         }
     }
     if !other.is_empty() {
         let canon: Vec<_> = other.iter().filter_map(|w| w.canonicalize().ok()).collect();
-        for (m, (path, _)) in mine.iter_mut().zip(&now) {
+        for (m, e) in mine.iter_mut().zip(new) {
             *m = *m
-                || (other.iter().any(|w| w.file_name() == path.file_name())
-                    && path.canonicalize().is_ok_and(|c| canon.contains(&c)));
+                || (other.iter().any(|w| w.file_name() == e.path.file_name())
+                    && e.path.canonicalize().is_ok_and(|c| canon.contains(&c)));
         }
     }
     // Sorted, as `now` is.
-    let mine_paths: Vec<&Path> = (now.iter().zip(&mine))
+    let mine_paths: Vec<&Path> = (new.iter().zip(&mine))
         .filter(|(_, m)| **m)
-        .map(|((p, _), _)| p.as_path())
+        .map(|(e, _)| e.path.as_path())
         .collect();
     let mut dirs: Vec<&Path> = mine_paths.iter().filter_map(|p| p.parent()).collect();
     dirs.sort();
     dirs.dedup();
     // The entries directly in `dir`, the written files left out: in a sorted state they
     // follow `dir` among the paths below it.
-    let others = |state: &'_ DiskState, dir: &Path| -> Vec<PathBuf> {
-        let from = state.partition_point(|(p, _)| p.as_path() <= dir);
+    let others = |state: &[Entry], dir: &Path| -> Vec<PathBuf> {
+        let from = state.partition_point(|e| e.path.as_path() <= dir);
         (state[from..].iter())
-            .take_while(|(p, _)| p.starts_with(dir))
-            .filter(|(p, _)| {
-                p.parent() == Some(dir) && mine_paths.binary_search(&p.as_path()).is_err()
+            .take_while(|e| e.path.starts_with(dir))
+            .filter(|e| {
+                e.path.parent() == Some(dir) && mine_paths.binary_search(&e.path.as_path()).is_err()
             })
-            .map(|(p, _)| p.clone())
+            .map(|e| e.path.clone())
             .collect()
     };
     let own: Vec<PathBuf> = (dirs.into_iter())
-        .filter(|d| others(before, d) == others(&now, d))
+        .filter(|d| others(old, d) == others(new, d))
         .map(Path::to_path_buf)
         .collect();
-    (now.into_iter().zip(mine))
-        .map(|((path, t), mine)| {
-            if mine || own.binary_search(&path).is_ok() {
-                (path, t)
+    let entries = (new.iter().zip(mine))
+        .map(|(e, mine)| {
+            if mine || own.binary_search(&e.path).is_ok() {
+                e.clone()
             } else {
-                let old = before.binary_search_by(|(q, _)| q.as_path().cmp(&path));
-                (path, old.ok().and_then(|i| before[i].1))
+                Entry {
+                    stamp: find(old, &e.path).ok().and_then(|i| old[i].stamp),
+                    ..e.clone()
+                }
             }
         })
-        .collect()
+        .collect();
+    DiskState::from_entries(entries)
 }
 
-/// The files whose time differs between two states (added and removed ones included),
+/// The files whose stamp differs between two states (added and removed ones included),
 /// relative to `root` with `/`: those of `new` in its order, then the removed ones. Both
-/// states are sorted by path (`disk_state`), so one pass over them compares them.
+/// states are sorted by path, so one pass over them compares them. Directories and ignore
+/// files are in the states for their times only.
 pub(crate) fn changed_files(old: &DiskState, new: &DiskState, root: &Path) -> Vec<String> {
     use std::cmp::Ordering;
     let rel = |p: &Path| {
@@ -650,32 +695,32 @@ pub(crate) fn changed_files(old: &DiskState, new: &DiskState, root: &Path) -> Ve
             .map(|r| r.to_string_lossy().replace('\\', "/"))
             .unwrap_or_else(|_| p.to_string_lossy().into_owned())
     };
-    // Directories are in the states for their times only (a file added or removed): only
-    // the paths that differ are asked whether they are one.
+    let file = |e: &Entry| !matches!(e.kind, Kind::Dir | Kind::Ignore);
+    let (old, new) = (old.entries(), new.entries());
     let (mut out, mut removed) = (Vec::new(), Vec::new());
     let (mut i, mut j) = (0, 0);
     while i < old.len() || j < new.len() {
         let order = match (old.get(i), new.get(j)) {
-            (Some((p, _)), Some((q, _))) => p.as_path().cmp(q.as_path()),
+            (Some(a), Some(b)) => a.path.cmp(&b.path),
             (Some(_), None) => Ordering::Less,
             _ => Ordering::Greater,
         };
         match order {
             Ordering::Less => {
-                if !old[i].0.is_dir() {
-                    removed.push(rel(&old[i].0));
+                if file(&old[i]) {
+                    removed.push(rel(&old[i].path));
                 }
                 i += 1;
             }
             Ordering::Greater => {
-                if !new[j].0.is_dir() {
-                    out.push(rel(&new[j].0));
+                if file(&new[j]) {
+                    out.push(rel(&new[j].path));
                 }
                 j += 1;
             }
             Ordering::Equal => {
-                if old[i].1 != new[j].1 && !new[j].0.is_dir() {
-                    out.push(rel(&new[j].0));
+                if old[i].stamp != new[j].stamp && file(&new[j]) {
+                    out.push(rel(&new[j].path));
                 }
                 i += 1;
                 j += 1;

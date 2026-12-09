@@ -1944,6 +1944,7 @@ fn config_command(init: bool, f: Format) -> Result<ExitCode> {
         "exists": exists,
         "editor": {"command": ed.words, "source": ed.source},
         "tui": {"mouse": cfg.tui.mouse()},
+        "watch": {"walk_every": cfg.watch.walk_every().as_secs()},
     });
     emit(f, &v, |s| {
         let place = match &path {
@@ -1956,13 +1957,15 @@ fn config_command(init: bool, f: Format) -> Result<ExitCode> {
             None => s.dim("(no location: HOME and APPDATA are not set)"),
         };
         format!(
-            "{} {place}\n{} {}  {}\n{} {}\n",
+            "{} {place}\n{} {}  {}\n{} {}\n{} every {} s\n",
             s.bold("Config"),
             s.bold("Editor"),
             ed.words.join(" "),
             s.dim(&format!("(from {})", ed.source)),
             s.bold("TUI mouse"),
-            if cfg.tui.mouse() { "on" } else { "off" }
+            if cfg.tui.mouse() { "on" } else { "off" },
+            s.bold("Walk"),
+            cfg.watch.walk_every().as_secs()
         )
     })?;
     Ok(ExitCode::SUCCESS)

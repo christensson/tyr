@@ -4040,8 +4040,9 @@ fn list_gives_laid_values() {
 /// <tyr-item id="a8d37d91-f25b-464f-81dd-4d589aefe189" type="integrationtest">
 /// A url field in the brake example: shown as title <url> by show, with title and address
 /// in JSON, reached by a query, checked by set; --no-mouse is accepted and tyr config
-/// shows the mouse setting.
+/// shows the mouse setting and how often the tree is walked (15 s unless set).
 /// <tyr-link type="verifies" target="d9b4400a-fca1-413a-ac37-9f2eb8d19554"></tyr-link>
+/// <tyr-link type="verifies" target="b9a83248-5b50-412d-a7bf-33bd136f1219"></tyr-link>
 /// <tyr-link type="verifies" target="e7316939-68fb-43d0-a114-6c54b86d6ad5"></tyr-link>
 /// </tyr-item>
 #[test]
@@ -4094,14 +4095,18 @@ fn url_fields() {
     }
     let r = tyr(p, &["config"]);
     assert!(r.stdout.contains("TUI mouse on"), "{}", r.stdout);
+    assert!(r.stdout.contains("Walk every 15 s"), "{}", r.stdout);
     std::fs::create_dir_all(p.join(".no-user-config")).unwrap();
     std::fs::write(
         p.join(".no-user-config/tyr-config.yml"),
-        "tui:\n  mouse: false\n",
+        "tui:\n  mouse: false\nwatch:\n  walk_every: 60\n",
     )
     .unwrap();
     let r = tyr(p, &["config"]);
     assert!(r.stdout.contains("TUI mouse off"), "{}", r.stdout);
+    assert!(r.stdout.contains("Walk every 60 s"), "{}", r.stdout);
+    let r = tyr(p, &["config", "--format", "json"]);
+    assert!(r.stdout.contains(r#""walk_every": 60"#), "{}", r.stdout);
 }
 
 /// <tyr-item id="ccae6d46-7b71-4f54-9ba0-d8342875636e" type="integrationtest">

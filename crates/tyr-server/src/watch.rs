@@ -1,15 +1,18 @@
-//! Watching the projects' files: `notify` on the directories the scan reads (not
-//! recursively, so build output and `.git` use no watches), re-armed when files or
-//! directories came or went, and a poll every 2 s as the TUI does, which also catches what
-//! a watcher misses (network drives, WSL's `/mnt/c`). Each trigger waits 150 ms for more,
-//! then the hub compares the files' times and rescans only when they changed.
+//! Watching the projects' files (ADR 0030): `notify` on the directories the scan reads
+//! (not recursively, so build output and `.git` use no watches), re-armed when files or
+//! directories came or went; a look every 2 s at the model, the directories and the files
+//! known to hold tags, which also catches what a watcher misses (network drives, WSL's
+//! `/mnt/c`); and a walk through the whole tree every `walk_every` (15 s unless the user's
+//! `watch.walk_every` says otherwise), which finds a file without tags that gained its
+//! first one in place. A watcher's event looks at once at the files it names, so such a
+//! file shows at once where the watcher works. Each event waits 150 ms for more.
 //! `TYR_WATCH=poll` turns the watcher off.
 //!
 //! Only a change wakes the watch (`wakes`): on Linux the watcher also reports every file
 //! and directory opened, and the rescan's own walk opens every watched directory, so waking
 //! on those would rescan in a loop while nothing changes.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,10 +22,14 @@ use notify::{EventKind, RecursiveMode, Watcher};
 use tyr_core::api::wire::Source;
 
 use crate::Hub;
+use crate::hub::Scan;
 
-pub fn start(hub: Arc<Hub>) {
+/// How often the files known to hold tags are looked at.
+const LOOK_EVERY: Duration = Duration::from_secs(2);
+
+pub fn start(hub: Arc<Hub>, walk_every: Duration) {
     let notify = !std::env::var("TYR_WATCH").is_ok_and(|v| v == "poll");
-    start_polling_every(hub, Duration::from_secs(2), notify);
+    start_polling_every(hub, LOOK_EVERY, walk_every, notify);
 }
 
 /// Whether a watcher's event may mean a change: not a file or directory opened, read or
@@ -45,9 +52,9 @@ pub(crate) struct Watches {
 
 impl Watches {
     /// Bring the watches in line with the hub's directories, asked for only when its files
-    /// or directories came or went (`Hub::watched` looks at every path). `dropped` are paths
-    /// removed or renamed since: a watch on one went with it. A directory that cannot be
-    /// watched is tried again on every call, until it can or is no longer wanted.
+    /// or directories came or went. `dropped` are paths removed or renamed since: a watch
+    /// on one went with it. A directory that cannot be watched is tried again on every
+    /// call, until it can or is no longer wanted.
     pub(crate) fn arm(
         &mut self,
         hub: &Hub,
@@ -81,13 +88,23 @@ impl Watches {
     }
 }
 
-/// `start` with another poll period, and with or without the watcher (a test lengthens the
-/// period to see the watcher alone).
-pub(crate) fn start_polling_every(hub: Arc<Hub>, every: Duration, notify: bool) {
+/// What the watcher's events said since the last rescan.
+#[derive(Default)]
+struct Woken {
+    /// The paths they named.
+    paths: BTreeSet<PathBuf>,
+    /// Events were lost: only a walk finds what they said.
+    lost: bool,
+}
+
+/// `start` with other periods, and with or without the watcher (a test lengthens them to
+/// see the watcher alone, or shortens the walk's).
+pub(crate) fn start_polling_every(hub: Arc<Hub>, look: Duration, walk: Duration, notify: bool) {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
     let dropped: Arc<Mutex<Vec<PathBuf>>> = Default::default();
+    let woken: Arc<Mutex<Woken>> = Default::default();
     let watcher = if notify {
-        let (tx, dropped) = (tx.clone(), dropped.clone());
+        let (tx, dropped, woken) = (tx.clone(), dropped.clone(), woken.clone());
         notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             let Ok(e) = res else { return };
             if matches!(
@@ -98,6 +115,10 @@ pub(crate) fn start_polling_every(hub: Arc<Hub>, every: Duration, notify: bool) 
                 d.extend(e.paths.iter().cloned());
             }
             if wakes(&e) {
+                let mut w = woken.lock().unwrap_or_else(|e| e.into_inner());
+                w.paths.extend(e.paths.iter().cloned());
+                w.lost |= e.need_rescan();
+                drop(w);
                 let _ = tx.send(());
             }
         })
@@ -122,17 +143,22 @@ pub(crate) fn start_polling_every(hub: Arc<Hub>, every: Duration, notify: bool) 
             );
         };
         arm(&hub, &mut watcher);
-        let mut poll = tokio::time::interval(every);
-        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut looks = tokio::time::interval(look);
+        looks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut walks = tokio::time::interval_at(tokio::time::Instant::now() + walk, walk);
+        walks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            tokio::select! {
+            let scan = tokio::select! {
                 Some(()) = rx.recv() => {
                     tokio::time::sleep(Duration::from_millis(150)).await;
                     while rx.try_recv().is_ok() {}
+                    let w = std::mem::take(&mut *woken.lock().unwrap_or_else(|e| e.into_inner()));
+                    if w.lost { Scan::Walk } else { Scan::Look(w.paths) }
                 }
-                _ = poll.tick() => {}
-            }
-            hub.rescan(Source::Disk).await;
+                _ = looks.tick() => Scan::Look(BTreeSet::new()),
+                _ = walks.tick() => Scan::Walk,
+            };
+            hub.rescan_by(Source::Disk, scan).await;
             arm(&hub, &mut watcher);
         }
     });

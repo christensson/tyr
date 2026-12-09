@@ -49,7 +49,7 @@ Every read command shall print JSON with `--format json`.
 
 ### User configuration and editor
 
-tyr shall read the user's settings from `tyr-config.yml` (a missing file means defaults; an invalid one is an error naming the file). Its `editor.command`, a string split into words with quotes or a list of words and never run through a shell, shall be the editor, with `{file}`, `{line}` and `{column}` replaced; without `{file}` the file shall be appended, with the line for editors tyr knows (vi, vim, nvim, nano, emacs, VS Code, Helix, Sublime, Zed, Notepad++ and others). Without the setting, `$VISUAL`, then `$EDITOR`, then vi (notepad on Windows) shall be used. `tyr config` shall show the file's place, whether it exists and the editor with its source; `tyr config --init` shall write a commented file, refusing to overwrite one.
+tyr shall read the user's settings from `tyr-config.yml` (a missing file means defaults; an invalid one is an error naming the file). Its `editor.command`, a string split into words with quotes or a list of words and never run through a shell, shall be the editor, with `{file}`, `{line}` and `{column}` replaced; without `{file}` the file shall be appended, with the line for editors tyr knows (vi, vim, nvim, nano, emacs, VS Code, Helix, Sublime, Zed, Notepad++ and others). Without the setting, `$VISUAL`, then `$EDITOR`, then vi (notepad on Windows) shall be used. `tyr config` shall show the file's place, whether it exists, the editor with its source and how often the long-running UIs walk the tree (`watch.walk_every`, 15 s unless set); `tyr config --init` shall write a commented file, refusing to overwrite one.
 
 ```xml tyr
 <tyr-field name="key">SW-CLI-4</tyr-field>

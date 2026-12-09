@@ -296,14 +296,20 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   held only to take the last snapshot and to swap in the new one: reads never wait for it.
 - **Writes** take the lock of [ADR 0022](adr/0022-concurrent-writes.md), refresh inside
   it, check `expected` and run. A changed snapshot raises the project's revision.
-- **Watching.** `notify` watches the directories the scan walks, non-recursively, and
-  falls back to polling every 2 s (`TYR_WATCH=poll`). Only a change wakes it: Linux's
+- **Watching** ([ADR 0030](adr/0030-watching-known-files.md)). `notify` watches the
+  directories the scan walks, non-recursively. The published disk state
+  (`tyr_core::disk::DiskState`) keeps the files with tags apart: every 2 s, and at once
+  for the files a watcher event names, the server **looks** (stats the model and ignore
+  files, the directories, the known files and the named ones); every 15 s
+  (`watch.walk_every`, passed in `Options::walk_every`), when a look finds a directory or
+  an ignore file changed, after an MCP write and when events were lost it **walks** the
+  whole tree. `TYR_WATCH=poll` turns the watcher off. Only a change wakes it: Linux's
   watcher also reports files and directories opened, and the rescan's own walk opens
   every watched directory, which would rescan in a loop. The watches are looked at again
   only when files or directories came or went (`Hub::listed`); a directory that cannot be
   watched yet is tried again at each trigger. Each trigger rescans and compares snapshots
   by item id and hash (`Delta::between`); only a non-empty delta is sent.
-  The file times are kept sorted by path and compared in one pass; a write's own files,
+  The states are kept sorted by path and compared in one pass; a write's own files,
   and the directories it wrote them in when nothing else came or went there, are taken
   as read, so the rescan after it reads nothing.
 - **HTTP.** `POST /api/v1/projects/{project}/ops/{name}` runs any registry operation with

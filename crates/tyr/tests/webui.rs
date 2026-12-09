@@ -28,8 +28,20 @@ impl Drop for Running {
 /// The note of a tyr built without the browser app is not counted, and the rest of the
 /// output is read until the server stops: a write to a closed pipe would end it.
 fn start(dir: &Path, runtime: &Path, args: &[&str], n: usize) -> Running {
+    start_with(dir, runtime, args, n, &[])
+}
+
+/// [`start`] with these environment variables set.
+fn start_with(
+    dir: &Path,
+    runtime: &Path,
+    args: &[&str],
+    n: usize,
+    env: &[(&str, &str)],
+) -> Running {
     let mut child = Command::new(EXE)
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(dir)
         .env("NO_COLOR", "1")
         .env("TYR_CONFIG", dir.join(".no-user-config/tyr-config.yml"))
@@ -724,4 +736,66 @@ fn a_review_sends_one_change() {
     let ev: serde_json::Value = serde_json::from_str(&changed[0]).unwrap();
     assert_eq!(ev["project"], "tyr/brake-example", "{ev}");
     assert_eq!(ev["revision"], 2, "{ev}");
+}
+
+/// <tyr-item id="d81b5e6f-2c3a-4f70-9e14-b6a0c7d39e25" type="integrationtest">
+/// `tyr webui` walks the tree as often as `watch.walk_every` in tyr-config.yml says:
+/// with the watcher off and a walk every second, a file without tags that gains its first
+/// item in place is served within seconds.
+/// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+/// </tyr-item>
+#[test]
+fn webui_walks_as_often_as_configured() {
+    let d = example();
+    let runtime = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join(".no-user-config")).unwrap();
+    std::fs::write(
+        d.path().join(".no-user-config/tyr-config.yml"),
+        "watch:\n  walk_every: 1\n",
+    )
+    .unwrap();
+    let notes = d.path().join("requirements/notes.md");
+    std::fs::write(&notes, "# Notes\n").unwrap();
+    let s = start_with(
+        d.path(),
+        runtime.path(),
+        &["webui", "--no-open", "--port", "0"],
+        2,
+        &[("TYR_WATCH", "poll")],
+    );
+    let port = port_of(&s.lines[0]);
+    let file = std::fs::read_dir(runtime.path().join("tyr"))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("ui-"))
+        .unwrap()
+        .path();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let id = "5f0e2d4c-9b8a-4c71-a3e6-0d1f2b7c8e95";
+    std::fs::write(
+        &notes,
+        format!(
+            "# Notes\n\n```xml tyr\n<tyr-item id=\"{id}\" type=\"sw-req\">\n```\n\n\
+             ### A note\n\nThe note shall be served.\n\n```xml tyr\n</tyr-item>\n```\n"
+        ),
+    )
+    .unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let show = format!(r#"{{"item":"{id}"}}"#);
+    let mut answer = String::new();
+    while std::time::Instant::now() < end {
+        let (status, a) = http(port, "POST", "/api/v1/projects/_/ops/show", &headers, &show);
+        answer = a;
+        if status == 200 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    panic!("the item was not served: {answer}");
 }

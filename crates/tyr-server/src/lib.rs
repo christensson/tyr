@@ -67,7 +67,13 @@ pub struct Options {
     /// Passes an answer to a request given in this UI on to the other UIs serving the
     /// project (ADR 0023): the caller knows where they are, the server does not.
     pub relay: Option<Relay>,
+    /// How often the watcher walks the whole tree for files that gained their first tag
+    /// in place (ADR 0030); the user's `watch.walk_every`.
+    pub walk_every: std::time::Duration,
 }
+
+/// How often the watcher walks the whole tree unless told otherwise.
+pub const WALK_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Called with an answer `{request, also, seen?, answer?, relayed: true}` to pass on; it
 /// must not block.
@@ -86,6 +92,7 @@ impl Options {
             web: true,
             point: false,
             relay: None,
+            walk_every: WALK_EVERY,
         }
     }
 }
@@ -97,6 +104,7 @@ pub struct Server {
     pub addr: SocketAddr,
     listener: tokio::net::TcpListener,
     router: Router,
+    walk_every: std::time::Duration,
 }
 
 /// Shared by every request.
@@ -224,6 +232,7 @@ impl Server {
             addr,
             listener,
             router,
+            walk_every: opts.walk_every,
         })
     }
 
@@ -240,7 +249,7 @@ impl Server {
     /// Serve until Ctrl+C, or on Unix until SIGTERM (`kill`): either way the caller then
     /// removes its registration. Watches the projects' files meanwhile.
     pub async fn run(self) -> Result<(), String> {
-        watch::start(self.hub.clone());
+        watch::start(self.hub.clone(), self.walk_every);
         axum::serve(self.listener, self.router)
             .with_graceful_shutdown(stopped())
             .await

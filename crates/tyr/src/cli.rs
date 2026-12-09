@@ -520,8 +520,9 @@ pub enum Command {
 
     /// Show your tyr-config.yml and the settings in use.
     ///
-    /// Where tyr-config.yml is, the editor tyr will use, and whether the TUI starts with
-    /// the mouse on.
+    /// Where tyr-config.yml is, the editor tyr will use, whether the TUI starts with the
+    /// mouse on, and how often the web UI, `tyr mcp --port` and the TUI walk the whole tree
+    /// for files that gained their first tag (`watch.walk_every`).
     #[command(after_help = CONFIG_HELP)]
     Config(ConfigCli),
 
@@ -1229,8 +1230,9 @@ pub struct CompletionsCli {
 
 const CONFIG_HELP: &str = "\
 tyr-config.yml holds your settings (not a project's): the editor that `tyr edit`,
-`tyr create --edit` and `e` in the TUI open, at the item's line, and whether the TUI starts
-with the mouse on. Its place:
+`tyr create --edit` and `e` in the TUI open, at the item's line, whether the TUI starts
+with the mouse on, and how often the open UIs walk the whole tree (watch.walk_every, in
+seconds, 15 unless set). Its place:
   $TYR_CONFIG if set, else
   Linux, WSL   $XDG_CONFIG_HOME/tyr/ or ~/.config/tyr/
   macOS        ~/.config/tyr/ if it exists, else ~/Library/Application Support/tyr/
@@ -1238,7 +1240,9 @@ with the mouse on. Its place:
 
 Example:
   editor:
-    command: code --wait --goto {file}:{line}:{column}";
+    command: code --wait --goto {file}:{line}:{column}
+  watch:
+    walk_every: 30";
 
 const LIST_HELP: &str = "\
 Query language (CEL, https://cel.dev). Per item:

@@ -465,6 +465,7 @@ pub fn run(dir: &Path, a: WebuiCli) -> Result<()> {
             opts.host = h;
         }
         opts.port = a.port.or(config.webui.port).unwrap_or(0);
+        opts.walk_every = config.watch.walk_every();
         opts.allowed_hosts = a.allowed_host.clone();
         let (relay, own_port) = relay(&root);
         opts.relay = Some(relay);
@@ -595,6 +596,7 @@ pub fn mcp_http(dir: &Path, a: crate::cli::McpCli) -> Result<()> {
         opts.readonly = a.readonly;
         opts.write_externals = a.write_externals;
         opts.locations = crate::config::locations();
+        opts.walk_every = crate::config::walk_every();
         opts.web = false;
         if let Some(h) = a.host {
             opts.host = h;
@@ -660,6 +662,7 @@ pub fn tui_server(
                 opts.readonly = readonly;
                 opts.write_externals = write_externals;
                 opts.locations = crate::config::locations();
+                opts.walk_every = crate::config::walk_every();
                 opts.web = false;
                 opts.point = true;
                 opts.port = port.unwrap_or(0);

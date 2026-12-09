@@ -99,6 +99,13 @@ webui:
   # The browser tyr webui opens, as a command (split like editor.command); without it,
   # $TYR_BROWSER, then $BROWSER, then the system's default browser.
   # browser: firefox --new-tab
+
+watch:
+  # The web UI, tyr mcp --port and the terminal UI look at the files with tags every 2 s
+  # and walk through the whole tree every walk_every seconds (at least 1), to find a file
+  # without tags that gained its first one in place. Files added, removed or renamed
+  # show within 2 s either way; r in the terminal UI walks at once.
+  # walk_every: 15
 "#;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -112,6 +119,44 @@ pub struct Config {
     #[serde(default, deserialize_with = "null_is_default")]
     #[cfg_attr(not(feature = "webui"), allow(dead_code))]
     pub webui: WebuiConfig,
+    #[serde(default, deserialize_with = "null_is_default")]
+    pub watch: WatchConfig,
+}
+
+/// `watch:` settings: how the long-running UIs follow the files (ADR 0030).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchConfig {
+    /// Seconds between walks through the whole tree (default 15, at least 1).
+    #[serde(default, deserialize_with = "seconds")]
+    pub walk_every: Option<u64>,
+}
+
+/// How often the whole tree is walked unless `watch.walk_every` says otherwise.
+pub const WALK_EVERY: u64 = 15;
+
+impl WatchConfig {
+    pub fn walk_every(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.walk_every.unwrap_or(WALK_EVERY))
+    }
+}
+
+/// `watch.walk_every`: a whole number of seconds, at least 1; any other value is an error
+/// naming the key.
+fn seconds<'de, D>(d: D) -> std::result::Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    match v {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(v) => match v.as_u64() {
+            Some(n) if n >= 1 => Ok(Some(n)),
+            _ => Err(serde::de::Error::custom(format!(
+                "watch.walk_every: a whole number of seconds, at least 1, not {v}"
+            ))),
+        },
+    }
 }
 
 /// `webui:` settings.
@@ -267,6 +312,18 @@ pub fn load() -> Result<(Config, Option<PathBuf>)> {
     Ok((c, Some(p)))
 }
 
+/// How often the long-running UIs walk the whole tree: `watch.walk_every`, else 15 s, also
+/// when the file is invalid, as the UIs take its other settings (`tyr config` says why).
+#[cfg_attr(
+    not(any(feature = "tui", feature = "webui", feature = "mcp-http")),
+    allow(dead_code)
+)]
+pub fn walk_every() -> std::time::Duration {
+    load().map_or(std::time::Duration::from_secs(WALK_EVERY), |(c, _)| {
+        c.watch.walk_every()
+    })
+}
+
 pub fn parse(text: &str) -> Result<Config> {
     if text
         .lines()
@@ -416,5 +473,34 @@ mod tests {
         assert!(parse("tui:\n  mice: false\n").is_err());
         assert!(parse("editor:\n  comand: vi\n").is_err());
         assert!(parse("editor:\n  command: ''\n").is_err());
+    }
+
+    /// <tyr-item id="c7e05b3d-8a1f-4c62-b9d4-2e6f0a8c5d17" type="unittest">
+    /// `watch.walk_every` is 15 s unless set, takes a whole number of seconds, and refuses
+    /// 0, a negative number, a fraction or a word with an error naming the key.
+    /// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
+    /// <tyr-link type="verifies" target="fe1a4069-a220-495a-91fa-aefa0cf84f19"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn walk_every() {
+        use std::time::Duration;
+        assert_eq!(
+            parse(TEMPLATE).unwrap().watch.walk_every(),
+            Duration::from_secs(15)
+        );
+        assert_eq!(
+            parse("watch:\n").unwrap().watch.walk_every(),
+            Duration::from_secs(15)
+        );
+        let c = parse("watch:\n  walk_every: 60\n").unwrap();
+        assert_eq!(c.watch.walk_every(), Duration::from_secs(60));
+        for bad in ["0", "-5", "1.5", "often"] {
+            let e = parse(&format!("watch:\n  walk_every: {bad}\n")).unwrap_err();
+            assert!(
+                format!("{e:#}").contains("watch.walk_every"),
+                "{bad}: {e:#}"
+            );
+        }
+        assert!(parse("watch:\n  walk: 5\n").is_err());
     }
 }
