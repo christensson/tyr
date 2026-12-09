@@ -3215,7 +3215,8 @@ mod tests {
     fn review_perspective() {
         use super::app::Perspective;
         use super::diff::Versions;
-        use super::review::{NEVER, NO_VCS, Pane as RevPane};
+        use super::review::Pane as RevPane;
+        use tyr_core::api::review::{NEVER, NO_VCS};
 
         // Without a reviewed link type: no tab, and the key says how to turn it on.
         let (d, mut app) = example();

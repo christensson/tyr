@@ -28,12 +28,6 @@ pub enum Row {
     Link(usize),
 }
 
-/// Why the target is shown as it is now, and not as a change.
-pub const NO_VCS: &str = "no version control: what changed cannot be shown";
-pub const NOT_IN_HISTORY: &str = "the reviewed version is not among the target's commits \
-     (reviewed before it was committed, or in older history)";
-pub const NEVER: &str = "unreviewed: the link records no version of its target";
-
 #[derive(Debug)]
 pub struct ReviewView {
     pub links: Vec<ReviewLink>,
@@ -239,17 +233,7 @@ impl ReviewView {
 
     /// Why the target is shown as it is now, when it is: `None` when its change is shown.
     pub fn no_diff_reason(&self, has_vcs: bool) -> Option<&'static str> {
-        let l = self.current()?;
-        if l.reviewed_version.is_some() {
-            return None;
-        }
-        Some(if l.state == "unreviewed" {
-            NEVER
-        } else if !has_vcs && l.target.project.is_none() {
-            NO_VCS
-        } else {
-            NOT_IN_HISTORY
-        })
+        self.current()?.no_diff_reason(has_vcs)
     }
 
     /// Whether something slow is still to be read.

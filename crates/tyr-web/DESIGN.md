@@ -160,8 +160,12 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   list then (`without_link`), before the list is read again). A separator between the cards
   (`ShareSplitter`: drag, ↑ ↓, Shift for more, double-click or Home resets) gives the item
   card 15–85 % of the height, 40 % at first, kept in `tyr-h-review`. A diff with no change
-  is replaced by the target as it is now under a note (not reviewed yet, or no change
-  since the review); with changes, the target as it is now is folded under the diff. The
+  since the review is replaced by the target as it is now under a note; with changes, the
+  target as it is now is folded under the diff. When no change can be shown (never
+  reviewed, no version control, the version reviewed not in the history: the core's
+  `no_diff_reason`, `no_diff_why`), no diff is read: the TUI's reason, as a sentence in
+  `--warn`, stands over "The target as it is now:" and the target (another project's read
+  with `show`, `target_now`). The
   list and each card scroll on their own; the perspective does not scroll.
 - Search: the search box over the matches over the chosen items, as Review the
   perspective does not scroll, each part does. The box (mono, a Lucide `search` inside, the

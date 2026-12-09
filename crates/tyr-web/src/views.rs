@@ -1706,28 +1706,23 @@ fn review() -> AnyView {
     // The target as it is now: in place of a diff with no change, else folded under it.
     // Taken from the arguments the diff was read with, so the two always match.
     let target_shown = move |a: &Value, d: &Value| {
-        let row = (a["item"].as_str()).and_then(|i| s.index.with(|x| x.find(i).cloned()));
-        let body = match row {
-            Some(r) => item_body(&r),
-            None => view! { <p class="muted">"The item is not loaded."</p> }.into_any(),
-        };
+        let body = target_now(a["item"].as_str().unwrap_or("").to_string());
         if no_change(d) {
-            let state = chosen.with_untracked(|c| {
-                c.as_ref()
-                    .and_then(|l| l["state"].as_str().map(str::to_string))
-            });
-            let note = match (a.get("base"), state.as_deref()) {
-                (None, Some("suspect")) => {
-                    "Changed since the review, in a version the history does not hold: the item as it is now."
-                }
-                (None, _) => "Not reviewed yet: the item as it is now.",
-                _ => "No change since the review: the item as it is now.",
-            };
-            Some(view! { <p class="muted">{note}</p>{body} }.into_any())
+            Some(view! { <p class="muted">"No change since the review: the item as it is now."</p>{body} }.into_any())
         } else {
             Some(view! { <details class="target-now"><summary>"The item as it is now"</summary>{body}</details> }.into_any())
         }
     };
+    // Why no change can be shown, with the target then shown as it is now: the TUI's words
+    // (`no_diff_reason`), not a diff's error. The same reason for another target shows it.
+    let why = Memo::new(move |_| {
+        let vcs = s.served().is_some_and(|p| p.vcs);
+        chosen.with(|c| {
+            let l = c.as_ref()?;
+            let t = l["target"]["id"].as_str().unwrap_or("").to_string();
+            no_diff_why(l, vcs).map(|w| (w, t))
+        })
+    });
     let has_chosen = Memo::new(move |_| chosen.with(Option::is_some));
     // A memo: the same link read again from the list is not compared again.
     let args = Memo::new(move |_| {
@@ -1843,7 +1838,14 @@ fn review() -> AnyView {
                             </div>
                         }
                     })}
-                    <div class="rcard-body">{diff_panel_with(args.into(), keyed.into(), waiting, target_shown)}</div>
+                    <div class="rcard-body">{move || match why.get() {
+                        Some((w, t)) => view! {
+                            <p class="warn why">{sentence(w)}</p>
+                            <p class="muted">"The target as it is now:"</p>
+                            {target_now(t)}
+                        }.into_any(),
+                        None => diff_panel_with(args.into(), keyed.into(), waiting, target_shown),
+                    }}</div>
                 </section>
             </div>
         </div>
@@ -1865,6 +1867,81 @@ fn marked_reviewed(item: &str, ty: &str, target: &str) {
             .set(v["links"].as_array().map_or(0, Vec::len));
         s.review.set(Some(Ok(v)));
     }
+}
+
+/// Why the target of link `l` (as `review --list` gives it) is shown as it is now, and
+/// not as a change since its review: the core's words, as the TUI says them; `vcs`: the
+/// project shown has version control.
+pub fn no_diff_why(l: &Value, vcs: bool) -> Option<&'static str> {
+    tyr_core::api::review::no_diff_reason(
+        l["state"].as_str().unwrap_or(""),
+        !l["reviewed_version"].is_null(),
+        l["target"]["project"].is_null(),
+        vcs,
+    )
+}
+
+/// A phrase as a sentence: its first letter in capitals, a full stop after it.
+pub fn sentence(phrase: &str) -> String {
+    let mut c = phrase.chars();
+    c.next().map_or_else(String::new, |f| {
+        format!("{}{}.", f.to_uppercase(), c.as_str())
+    })
+}
+
+/// Item `id` as it is now: as Browse shows it while the project's items hold it (drawn
+/// again as its row changes), else (an item of another project) from `show`.
+fn target_now(id: String) -> AnyView {
+    let s = store();
+    let row = {
+        let id = id.clone();
+        Memo::new(move |_| s.index.with(|x| x.find(&id).cloned()))
+    };
+    let held = Memo::new(move |_| row.with(Option::is_some));
+    view! {
+        {move || if held.get() {
+            view! { {move || row.get().map(|r| item_body(&r))} }.into_any()
+        } else {
+            shown_now(id.clone())
+        }}
+    }
+    .into_any()
+}
+
+/// Item `id` as `show` gives it now: an item the project's items do not hold.
+fn shown_now(id: String) -> AnyView {
+    let s = store();
+    let shown = LocalResource::new(move || {
+        let (p, id) = (s.project(), id.clone());
+        let _ = s.rev.get();
+        async move { api::read(&p, "show", json!({"item": id})).await }
+    });
+    let body = move || match shown.get() {
+        None => crate::shell::loading_block("Loading…"),
+        Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
+        Some(Ok(v)) => {
+            let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
+            let status = v["fields"]["status"].as_str().map(|st| {
+                let c = format!("status s-{st}");
+                view! { <span class=c>{st.to_string()}</span> }
+            });
+            let name = v["key"]
+                .as_str()
+                .map_or_else(|| text("short_id"), str::to_string);
+            view! {
+                <div class="item-meta">
+                    <span class="key">{name}</span>
+                    <span class="type">{text("type")}</span>
+                    {status}
+                    {v["project"].as_str().map(|p| view! { <span class="muted">{p.to_string()}</span> })}
+                </div>
+                <h1 class="item-title">{text("title")}</h1>
+                <div class="md" on:click=follow_refs inner_html=markdown(&text("data"), true)></div>
+            }
+            .into_any()
+        }
+    };
+    view! { {body} }.into_any()
 }
 
 /// The Review card's heading for link `l`, from its state: an unreviewed link's target is
@@ -2315,6 +2392,53 @@ mod tests {
             review_heading(&l("suspect", json!({"id": "abc"}))),
             "CUS-BRK-2 since the review"
         );
+    }
+
+    /// <tyr-item id="268cdbda-6c72-46ff-ba64-066f182ce893" type="unittest">
+    /// When no change of a link's target can be shown, Review's card gives the TUI's
+    /// reason as a sentence instead of reading a diff: never reviewed; a project without
+    /// version control; a version reviewed outside the history (also a target of another
+    /// project, with or without version control at home); none with the version found.
+    /// <tyr-link type="verifies" target="d826fd83-c647-4e0b-99dd-97a1f7065882"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn why_no_change_is_shown() {
+        use tyr_core::api::review::{NEVER, NO_VCS, NOT_IN_HISTORY};
+        let home = json!({"key": "SYS-1"});
+        let other = json!({"key": "CUS-1", "project": "customer"});
+        let l = |state: &str, t: &Value, v: Value| json!({"state": state, "target": t, "reviewed_version": v});
+        assert_eq!(
+            no_diff_why(&l("unreviewed", &home, Value::Null), true),
+            Some(NEVER)
+        );
+        assert_eq!(
+            no_diff_why(&l("unreviewed", &home, Value::Null), false),
+            Some(NEVER)
+        );
+        assert_eq!(
+            no_diff_why(&l("suspect", &home, Value::Null), false),
+            Some(NO_VCS)
+        );
+        assert_eq!(
+            no_diff_why(&l("suspect", &home, Value::Null), true),
+            Some(NOT_IN_HISTORY)
+        );
+        assert_eq!(
+            no_diff_why(&l("suspect", &other, Value::Null), false),
+            Some(NOT_IN_HISTORY)
+        );
+        assert_eq!(
+            no_diff_why(&l("suspect", &other, Value::Null), true),
+            Some(NOT_IN_HISTORY)
+        );
+        let found = json!({"id": "abc"});
+        assert_eq!(no_diff_why(&l("suspect", &home, found.clone()), true), None);
+        assert_eq!(no_diff_why(&l("suspect", &other, found), false), None);
+        assert_eq!(
+            sentence(NO_VCS),
+            "No version control: what changed cannot be shown."
+        );
+        assert_eq!(sentence(""), "");
     }
 
     /// <tyr-item id="0a5ecb41-f757-44a2-b6e2-ef5c94398a7d" type="unittest">

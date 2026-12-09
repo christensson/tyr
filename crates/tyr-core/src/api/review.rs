@@ -56,6 +56,50 @@ pub struct ReviewLink {
     pub reviewed_version: Option<Commit>,
 }
 
+/// Why a listed link's target is shown as it is now, and not as a change since its
+/// review: the project shown, which holds the target, has no version control.
+pub const NO_VCS: &str = "no version control: what changed cannot be shown";
+/// Why a listed link's target is shown as it is now: the version reviewed is not in the
+/// target's history.
+pub const NOT_IN_HISTORY: &str = "the reviewed version is not among the target's commits \
+     (reviewed before it was committed, or in older history)";
+/// Why a listed link's target is shown as it is now: the link was never reviewed.
+pub const NEVER: &str = "unreviewed: the link records no version of its target";
+
+/// Why the target of a listed link in `state` (`suspect`, `unreviewed`) is shown as it is
+/// now: `None` when the version reviewed was found (`reviewed`) and what changed since can
+/// be shown. `home_target`: the target is in the project shown, which has version control
+/// when `has_vcs`. Every front end says the same.
+pub fn no_diff_reason(
+    state: &str,
+    reviewed: bool,
+    home_target: bool,
+    has_vcs: bool,
+) -> Option<&'static str> {
+    if reviewed {
+        return None;
+    }
+    Some(if state == "unreviewed" {
+        NEVER
+    } else if !has_vcs && home_target {
+        NO_VCS
+    } else {
+        NOT_IN_HISTORY
+    })
+}
+
+impl ReviewLink {
+    /// Why its target is shown as it is now (`no_diff_reason`).
+    pub fn no_diff_reason(&self, has_vcs: bool) -> Option<&'static str> {
+        no_diff_reason(
+            &self.state,
+            self.reviewed_version.is_some(),
+            self.target.project.is_none(),
+            has_vcs,
+        )
+    }
+}
+
 /// A link of a reviewed type left out because it is not to be reviewed: it is to be
 /// retargeted or removed.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]

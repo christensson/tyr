@@ -1495,8 +1495,10 @@ linked item that changed are shown one above the other, as in the terminal UI: t
 Browse shows it, and the change since the link was reviewed, word by word, with **Mark
 reviewed** (`R`). The list and each card scroll on their own; drag the border between the
 cards (or focus it and press ↑ ↓) to give either more room. A linked item with no change
-to show is shown as it is now, saying whether it was never reviewed or has not changed
-since; with changes, as it is now under the diff.
+since the review is shown as it is now, saying so; with changes, as it is now under the
+diff. When what changed cannot be shown (never reviewed, no version control, the version
+reviewed not in the history), it is shown as it is now under the reason, as in the
+terminal UI.
 
 - The browser app is built into tyr. A tyr built from source without it serves a page
   saying how to build it: `cargo xtask web` (needs the `wasm32-unknown-unknown` target and
