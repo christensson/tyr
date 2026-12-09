@@ -124,6 +124,14 @@ children's r 3 at the arms' ends (7.23 and 24.77, 14.77) and the stem's foot (16
   a double-click reset it (Home resets rather than going to the least width, as the
   ARIA window-splitter pattern would), saved in localStorage. The perspective keeps at
   least 360 px: saved widths are fitted to the window, the inspector giving way first.
+- The Log, Impact and Review: the list (`.list-pane`) beside the diff, or Review's cards,
+  in a `.split` grid whose first column is `minmax(300px, var(--list-share, 40%))`. Its
+  border is a vertical `ShareSplitter` (`.list-split`, placed at `max(300px, the
+  share)`): drag, ← → (5 %, Shift 15 %), double-click or Home resets; the list takes
+  20–70 % of the width, 40 % at first, never under 300 px (a drag stops there rather than
+  moving the share on unseen), kept per perspective in `tyr-w-log`, `tyr-w-impact` and
+  `tyr-w-review`. A diff measures again whether it has room for old beside new as the
+  share or a pane moves. Stacked below 760 px, the separator is hidden and the share kept.
 - Each of the three panes opens and closes (`t`, `i`, `o`, a chevron in its header, the
   palette). A closed pane is a 28 px rail with a panel icon and its name written
   vertically, the whole rail a button that opens it. The choice is saved per pane

@@ -1492,6 +1492,8 @@ keeps the widths and what you closed. Review starts with the tree closed. A wind
 narrow for the panes closes the item pane, then the tree, then the outline, on its own until it is wider
 again; opened from its rail, such a pane slides over the view (**Esc** or a click outside
 closes it). Below 760 pixels the panes are shown one above the other.
+In the Log, Impact and Review, drag the border between the list and what is beside it
+(or focus it and press ← →) to share the width between them; each keeps its own.
 
 **Review** (`4`) lists the links to review; beside the list, the chosen link's item and the
 linked item that changed are shown one above the other, as in the terminal UI: the item as

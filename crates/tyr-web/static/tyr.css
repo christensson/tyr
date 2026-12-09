@@ -486,7 +486,10 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .toolbar { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; }
 
 /* Lists with a diff */
-.split { display: grid; grid-template-columns: minmax(300px, 40%) minmax(0, 1fr); min-height: 100%; }
+/* The list takes its share of the width (--list-share, set by the separator beside it,
+   panes.rs ShareSplitter), never under 300 px; the separator sits on the list's border. */
+.split { display: grid; grid-template-columns: minmax(300px, var(--list-share, 40%)) minmax(0, 1fr); min-height: 100%; position: relative; }
+.list-split { left: max(300px, var(--list-share, 40%)); }
 .list-pane { border-right: 1px solid var(--border); background: var(--panel); }
 /* Review: the list and the two cards scroll each on its own, the perspective not at all. */
 .review-split { height: 100%; min-height: 0; }

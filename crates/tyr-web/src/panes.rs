@@ -216,6 +216,12 @@ pub struct Panes {
     /// The share of Search's height (percent) the list of matches takes over the items
     /// read.
     pub search_share: RwSignal<i32>,
+    /// The share of the Log's width (percent) its list of commits takes beside the diff.
+    pub log_share: RwSignal<i32>,
+    /// The share of Impact's width its list of changes takes beside the diff.
+    pub impact_share: RwSignal<i32>,
+    /// The share of Review's width its list of links takes beside the two cards.
+    pub review_list_share: RwSignal<i32>,
 }
 
 /// Review's item card: where its share is saved, the default, the least and the most.
@@ -224,13 +230,44 @@ pub const REVIEW_SHARE: (&str, i32, i32, i32) = ("tyr-h-review", 40, 15, 85);
 /// Search's list of matches, likewise.
 pub const SEARCH_SHARE: (&str, i32, i32, i32) = ("tyr-h-search", 35, 15, 85);
 
-/// A height shared by two parts of a perspective, divided by a [`ShareSplitter`].
+/// The Log's list of commits beside its diff, likewise: a share of the width.
+pub const LOG_SHARE: (&str, i32, i32, i32) = ("tyr-w-log", 40, 20, 70);
+
+/// Impact's list of changes beside its diff.
+pub const IMPACT_SHARE: (&str, i32, i32, i32) = ("tyr-w-impact", 40, 20, 70);
+
+/// Review's list of links beside its cards (`tyr-h-review` is the cards' own share).
+pub const REVIEW_LIST_SHARE: (&str, i32, i32, i32) = ("tyr-w-review", 40, 20, 70);
+
+/// The least width (px) of a list beside its diff, as the CSS's `minmax(300px, …)`.
+pub const LIST_LEAST: i32 = 300;
+
+/// A share in percent kept within `min` and `max`, and, of an `extent` in pixels, never
+/// under `least` pixels (when that leaves room under `max`): a drag below the CSS's least
+/// width would move nothing on the screen while the share moved on.
+pub fn clamp_share(p: i32, min: i32, max: i32, least: i32, extent: f64) -> i32 {
+    let floor = if least > 0 && extent > 0.0 {
+        (f64::from(least) * 100.0 / extent).ceil() as i32
+    } else {
+        0
+    };
+    p.clamp(min.max(floor).min(max), max)
+}
+
+/// A height or a width shared by two parts of a perspective, divided by a
+/// [`ShareSplitter`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Share {
     /// Review's item card over the changed target.
     Review,
     /// Search's list of matches over the items read.
     Search,
+    /// The Log's list of commits beside the diff.
+    Log,
+    /// Impact's list of changes beside the diff.
+    Impact,
+    /// Review's list of links beside the cards.
+    ReviewList,
 }
 
 impl Share {
@@ -238,6 +275,9 @@ impl Share {
         match self {
             Share::Review => REVIEW_SHARE,
             Share::Search => SEARCH_SHARE,
+            Share::Log => LOG_SHARE,
+            Share::Impact => IMPACT_SHARE,
+            Share::ReviewList => REVIEW_LIST_SHARE,
         }
     }
 
@@ -245,7 +285,41 @@ impl Share {
         match self {
             Share::Review => store().panes.review_share,
             Share::Search => store().panes.search_share,
+            Share::Log => store().panes.log_share,
+            Share::Impact => store().panes.impact_share,
+            Share::ReviewList => store().panes.review_list_share,
         }
+    }
+
+    /// Whether the two parts sit side by side (a share of the width), not one above the
+    /// other (of the height).
+    pub fn across(self) -> bool {
+        matches!(self, Share::Log | Share::Impact | Share::ReviewList)
+    }
+
+    /// The separator's class, its `aria-orientation` and the keys that make the first
+    /// part smaller and larger.
+    pub fn axis(self) -> (&'static str, &'static str, (&'static str, &'static str)) {
+        if self.across() {
+            (
+                "splitter list-split",
+                "vertical",
+                ("ArrowLeft", "ArrowRight"),
+            )
+        } else {
+            ("hsplit", "horizontal", ("ArrowUp", "ArrowDown"))
+        }
+    }
+
+    /// The least the first part takes, in pixels: a list beside its diff, as the CSS.
+    fn least_px(self) -> i32 {
+        if self.across() { LIST_LEAST } else { 0 }
+    }
+
+    /// The style giving the share to the CSS: `--list-share` on the parts side by side.
+    pub fn style(self) -> impl Fn() -> String + Copy + Send + Sync + 'static {
+        let share = self.signal();
+        move || format!("--list-share: {}%", share.get())
     }
 
     pub fn clamp(self, p: i32) -> i32 {
@@ -258,6 +332,9 @@ impl Share {
         match self {
             Share::Review => ("Resize the item and the changed target", "review-item-card"),
             Share::Search => ("Resize the matches and the items read", "search-results"),
+            Share::Log => ("Resize the commits and the diff", "log-list"),
+            Share::Impact => ("Resize the changes and the diff", "impact-list"),
+            Share::ReviewList => ("Resize the links and the cards", "review-list"),
         }
     }
 }
@@ -317,6 +394,9 @@ impl Panes {
             win,
             review_share: RwSignal::new(share_of(Share::Review)),
             search_share: RwSignal::new(share_of(Share::Search)),
+            log_share: RwSignal::new(share_of(Share::Log)),
+            impact_share: RwSignal::new(share_of(Share::Impact)),
+            review_list_share: RwSignal::new(share_of(Share::ReviewList)),
         }
     }
 }
@@ -510,7 +590,7 @@ fn keep(p: Pane) {
 }
 
 /// The whole page shows the resizing cursor while a separator is dragged: across for a
-/// pane's width, up and down for Review's cards (`rows`).
+/// width, up and down for a height (`rows`).
 fn resizing(on: bool, rows: bool) {
     if let Some(b) = web_sys::window()
         .and_then(|w| w.document())
@@ -597,46 +677,70 @@ pub fn Splitter(pane: Pane) -> impl IntoView {
     }
 }
 
-/// The height of an element's content box: its client height less its padding.
-fn content_height(e: &web_sys::Element) -> f64 {
+/// The extent of an element's content box, its width (`across`) or its height: its
+/// client extent less its padding.
+fn content_extent(e: &web_sys::Element, across: bool) -> f64 {
+    let sides = if across {
+        ["padding-left", "padding-right"]
+    } else {
+        ["padding-top", "padding-bottom"]
+    };
     let pad = web_sys::window()
         .and_then(|w| w.get_computed_style(e).ok().flatten())
         .map_or(0.0, |st| {
-            ["padding-top", "padding-bottom"]
+            sides
                 .iter()
                 .filter_map(|p| st.get_property_value(p).ok())
                 .filter_map(|v| v.trim_end_matches("px").parse::<f64>().ok())
                 .sum()
         });
-    f64::from(e.client_height()) - pad
+    let client = if across {
+        e.client_width()
+    } else {
+        e.client_height()
+    };
+    f64::from(client) - pad
 }
 
-/// The edge between two parts stacked in a perspective (Review's cards, Search's matches
-/// and items): a horizontal separator that sets the upper part's share of the height,
-/// dragged or with ↑ ↓ (Shift: further); a double-click or Home sets the default again.
-/// Kept as the pane widths are.
+/// The edge between two parts of a perspective: stacked (Review's cards, Search's
+/// matches and items), a horizontal separator that sets the upper part's share of the
+/// height, dragged or with ↑ ↓; side by side (a list and its diff in the Log, Impact and
+/// Review), a vertical one that sets the list's share of the width, dragged or with ← →
+/// (Shift: further). A double-click or Home sets the default again. Kept as the pane
+/// widths are.
 #[component]
 pub fn ShareSplitter(#[prop(default = Share::Review)] which: Share) -> impl IntoView {
     let share = which.signal();
     let (key, def, min, max) = which.spec();
     let (label, controls) = which.label();
-    let title = format!("{label} (drag, or ↑ ↓; double-click resets)");
-    // Where a drag started: the pointer's y, the share then and the cards' height (the
-    // content box, which the share is of).
+    let across = which.across();
+    let least = which.least_px();
+    let (class, orientation, (less, more)) = which.axis();
+    let keys = if across { "← →" } else { "↑ ↓" };
+    let title = format!("{label} (drag, or {keys}; double-click resets)");
+    // Where a drag started: the pointer's x or y, the share then and the parts' extent
+    // (the content box, which the share is of).
     let start = RwSignal::new(None::<(i32, i32, f64)>);
-    let set = move |p: i32| share.set(which.clamp(p));
+    let set = move |p: i32, extent: f64| share.set(clamp_share(p, min, max, least, extent));
+    // The parts' extent now, for a key or a double-click.
+    let extent = move |ev: &web_sys::Event| {
+        ev.current_target()
+            .and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok())
+            .and_then(|el| el.parent_element())
+            .map_or(0.0, |p| content_extent(&p, across))
+    };
     let keep = move || save(key, &share.get_untracked().to_string());
     let end = move || {
         if start.try_get_untracked().flatten().is_some() {
             start.try_set(None);
-            resizing(false, true);
+            resizing(false, !across);
             keep();
         }
     };
     // Gone while dragged: the drag ends all the same.
     on_cleanup(end);
     view! {
-        <div class="hsplit" role="separator" aria-orientation="horizontal" tabindex="0"
+        <div class=class role="separator" aria-orientation=orientation tabindex="0"
             aria-label=label
             title=title
             aria-controls=controls aria-valuemin=min.to_string() aria-valuemax=max.to_string()
@@ -650,30 +754,35 @@ pub fn ShareSplitter(#[prop(default = Share::Review)] which: Share) -> impl Into
                 let el = ev.current_target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok());
                 let Some(el) = el else { return };
                 let _ = el.set_pointer_capture(ev.pointer_id());
-                let h = el.parent_element().map_or(0.0, |p| content_height(&p));
-                start.set(Some((ev.client_y(), share.get_untracked(), h.max(1.0))));
-                resizing(true, true);
+                let h = el.parent_element().map_or(0.0, |p| content_extent(&p, across));
+                let at = if across { ev.client_x() } else { ev.client_y() };
+                // From the share as shown: one under the least width moves at once.
+                let from = clamp_share(share.get_untracked(), min, max, least, h);
+                start.set(Some((at, from, h.max(1.0))));
+                resizing(true, !across);
             }
             on:pointermove=move |ev: web_sys::PointerEvent| {
-                if let Some((y, p, h)) = start.get_untracked() {
-                    set(p + (f64::from(ev.client_y() - y) * 100.0 / h).round() as i32);
+                if let Some((at, p, h)) = start.get_untracked() {
+                    let now = if across { ev.client_x() } else { ev.client_y() };
+                    set(p + (f64::from(now - at) * 100.0 / h).round() as i32, h);
                 }
             }
             on:pointerup=move |_| end()
             on:pointercancel=move |_| end()
             on:lostpointercapture=move |_| end()
-            on:dblclick=move |_| { set(def); keep(); }
+            on:dblclick=move |ev: web_sys::MouseEvent| { set(def, extent(&ev)); keep(); }
             on:keydown=move |ev: web_sys::KeyboardEvent| {
                 let step = if ev.shift_key() { 15 } else { 5 };
                 let d = match ev.key().as_str() {
-                    "ArrowUp" => -step,
-                    "ArrowDown" => step,
-                    "Home" => { ev.prevent_default(); set(def); keep(); return; }
+                    k if k == less => -step,
+                    k if k == more => step,
+                    "Home" => { ev.prevent_default(); set(def, extent(&ev)); keep(); return; }
                     _ => return,
                 };
                 ev.prevent_default();
                 ev.stop_propagation();
-                set(share.get_untracked() + d);
+                let e = extent(&ev);
+                set(clamp_share(share.get_untracked(), min, max, least, e) + d, e);
                 keep();
             }>
         </div>
@@ -768,6 +877,113 @@ mod tests {
     /// at 759 px but not at 760.
     /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
     /// </tyr-item>
+    /// <tyr-item id="ef36b830-f5c0-4902-a528-d58a018855a2" type="unittest">
+    /// The Log's, Impact's and Review's lists each share the width with the diff (or
+    /// the cards) beside them by a vertical separator on the list's border, each kept
+    /// under its own key: from 20 % to 70 %, 40 % at first, and never under 300 px, a
+    /// share too small for that taken up to it; the stacked shares keep their bounds.
+    /// <tyr-link type="verifies" target="11e7a6f3-13a7-4b65-bba1-164bbacd179c"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn lists_share_the_width_with_their_diff() {
+        let across = [
+            (Share::Log, "tyr-w-log", "log-list", "diff_panel(args)"),
+            (
+                Share::Impact,
+                "tyr-w-impact",
+                "impact-list",
+                "diff_panel_with(args",
+            ),
+            (
+                Share::ReviewList,
+                "tyr-w-review",
+                "review-list",
+                "class=\"review-cards\"",
+            ),
+        ];
+        for (which, key, list, after) in across {
+            assert!(which.across(), "{which:?}");
+            assert_eq!(which.least_px(), LIST_LEAST);
+            assert_eq!(which.spec(), (key, 40, 20, 70));
+            assert_eq!(which.label().1, list);
+            // In views.rs: the share on the grid, then the list, its separator, the diff.
+            let views = include_str!("views.rs");
+            let style = format!(
+                "class=\"split{}\" style=crate::panes::Share::{which:?}.style()",
+                if which == Share::ReviewList {
+                    " review-split"
+                } else {
+                    ""
+                }
+            );
+            let at = views.find(&style).unwrap_or_else(|| panic!("no {style}"));
+            let next = |from: usize, s: &str| {
+                from + views[from..]
+                    .find(s)
+                    .unwrap_or_else(|| panic!("no {s} after {from}"))
+            };
+            let id = next(at, &format!("id=\"{list}\""));
+            let sep = next(
+                id,
+                &format!("<crate::panes::ShareSplitter which=crate::panes::Share::{which:?}/>"),
+            );
+            next(sep, after);
+        }
+        let keys: Vec<&str> = [
+            Share::Review,
+            Share::Search,
+            Share::Log,
+            Share::Impact,
+            Share::ReviewList,
+        ]
+        .iter()
+        .map(|s| s.spec().0)
+        .collect();
+        let mut unique = keys.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), keys.len(), "{keys:?}");
+        for s in [Share::Review, Share::Search] {
+            assert!(!s.across() && s.least_px() == 0, "{s:?}");
+            assert_eq!(s.axis(), ("hsplit", "horizontal", ("ArrowUp", "ArrowDown")));
+        }
+        for s in [Share::Log, Share::Impact, Share::ReviewList] {
+            assert_eq!(
+                s.axis(),
+                (
+                    "splitter list-split",
+                    "vertical",
+                    ("ArrowLeft", "ArrowRight")
+                )
+            );
+        }
+        // The separator's class, orientation and keys come from `axis`.
+        let code = include_str!("panes.rs");
+        assert!(code.contains("let (class, orientation, (less, more)) = which.axis();"));
+        assert!(code.contains("<div class=class role=\"separator\" aria-orientation=orientation"));
+        assert!(code.contains("resizing(true, !across)"));
+        // Within 20–70 %, and never under 300 px of the width.
+        assert_eq!(clamp_share(10, 20, 70, 300, 2000.0), 20);
+        assert_eq!(clamp_share(20, 20, 70, 300, 1000.0), 30);
+        assert_eq!(clamp_share(90, 20, 70, 300, 1000.0), 70);
+        assert_eq!(clamp_share(50, 20, 70, 300, 400.0), 70);
+        assert_eq!(clamp_share(45, 20, 70, 300, 1000.0), 45);
+        // Without a least width (the stacked shares), only the bounds.
+        assert_eq!(clamp_share(5, 15, 85, 0, 600.0), 15);
+        assert_eq!(clamp_share(95, 15, 85, 0, 600.0), 85);
+        assert_eq!(clamp_share(60, 15, 85, 0, 0.0), 60);
+        // The CSS: the list's column and the separator's place follow the same share.
+        let css = include_str!("../static/tyr.css");
+        let rule = |sel: &str| {
+            css.lines()
+                .find(|l| l.starts_with(&format!("{sel} {{")))
+                .unwrap_or_else(|| panic!("no rule for {sel}"))
+        };
+        assert!(rule(".split").contains("minmax(300px, var(--list-share, 40%)) minmax(0, 1fr)"));
+        assert!(rule(".split").contains("position: relative"));
+        assert!(rule(".list-split").contains("left: max(300px, var(--list-share, 40%))"));
+    }
+
     #[test]
     fn stacked_below_760_in_css_and_code() {
         let css = include_str!("../static/tyr.css");

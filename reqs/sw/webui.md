@@ -205,7 +205,7 @@ The web UI shall use one icon set (Lucide, shipped with tyr) beside or instead o
 
 ### Resize the panes
 
-The web UI shall let the user set the width of the tree, the item pane and the Document perspective's outline by dragging the pane's edge, or with ← and → on it (a separator with its value, as screen readers know it), a double-click or Home giving the default width back. Each width shall stay within its bounds and leave the perspective room, and shall be kept for the next visit in that browser.
+The web UI shall let the user set the width of the tree, the item pane and the Document perspective's outline by dragging the pane's edge, or with ← and → on it (a separator with its value, as screen readers know it), a double-click or Home giving the default width back. Each width shall stay within its bounds and leave the perspective room, and shall be kept for the next visit in that browser. The border between the list and the diff beside it in the Log (its commits), Impact (its changes) and Review (its links, beside the two cards) shall be dragged likewise, or moved with ← and →, to share the width between them: the list from 20 % to 70 % of it (40 % at first) and never narrower than 300 px, each perspective's share kept on its own for the next visit; a double-click or Home sets it back.
 
 ```xml tyr
 <tyr-field name="key">SW-WEB-14</tyr-field>

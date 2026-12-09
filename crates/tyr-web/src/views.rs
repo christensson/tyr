@@ -1413,12 +1413,13 @@ fn diff_panel_with(
     // Wide enough to show old beside new: measured as drawn and as the window changes.
     let panel = NodeRef::<leptos::html::Div>::new();
     let narrow = RwSignal::new(narrow_window());
+    // Tolerant of a panel gone before a frame it asked for: the signals may be disposed.
     let measure = move || {
         let n = narrow_window();
-        if narrow.get_untracked() != n {
-            narrow.set(n);
+        if narrow.try_get_untracked().is_some_and(|was| was != n) {
+            narrow.try_set(n);
         }
-        if let Some(el) = panel.get_untracked() {
+        if let Some(el) = panel.try_get_untracked().flatten() {
             let wide = el.client_width() >= 900;
             if s.diff_wide.get_untracked() != wide {
                 s.diff_wide.set(wide);
@@ -1430,6 +1431,19 @@ fn diff_panel_with(
     Effect::new(move |_| {
         if panel.get().is_some() {
             measure();
+        }
+    });
+    // And again, once drawn, as a list's share or a pane beside the perspective moves it.
+    Effect::new(move |_| {
+        let _ = (
+            crate::panes::layout(),
+            s.panes.log_share.get(),
+            s.panes.impact_share.get(),
+            s.panes.review_list_share.get(),
+        );
+        let cb = wasm_bindgen::closure::Closure::once_into_js(measure);
+        if let Some(w) = web_sys::window() {
+            let _ = w.request_animation_frame(wasm_bindgen::JsCast::unchecked_ref(&cb));
         }
     });
     let side = Memo::new(move |_| !narrow.get() && s.diff_side.get().unwrap_or(s.diff_wide.get()));
@@ -1746,8 +1760,8 @@ fn review() -> AnyView {
         s.index.with(|i| diff_key(i.find(&t), s.rev.get()))
     });
     view! {
-        <div class="split review-split">
-            <div class="pad list-pane">
+        <div class="split review-split" style=crate::panes::Share::ReviewList.style()>
+            <div class="pad list-pane" id="review-list">
                 {move || match list.get() {
                     None => crate::shell::loading_block("Reading links to review…"),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
@@ -1784,6 +1798,8 @@ fn review() -> AnyView {
                     }
                 }}
             </div>
+            // Outside the list's closure, as the cards' separator: a drag survives a rescan.
+            <crate::panes::ShareSplitter which=crate::panes::Share::ReviewList/>
             // The item and its changed target, one card above the other as in the TUI, each
             // scrolling on its own: the list scrolls without them.
             <div class="review-cards">
@@ -2035,8 +2051,8 @@ fn impact() -> AnyView {
         })
     });
     view! {
-        <div class="split">
-            <div class="pad list-pane">
+        <div class="split" style=crate::panes::Share::Impact.style()>
+            <div class="pad list-pane" id="impact-list">
                 <form class="base" on:submit=move |ev| { ev.prevent_default(); base.set(typed.get_untracked().trim().to_string()); }>
                     <label>"Changes since "<input type="text" placeholder="HEAD (a branch, tag or commit)" prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))/></label>
                     <button type="submit" class="sm">"Compare"</button>
@@ -2077,6 +2093,7 @@ fn impact() -> AnyView {
                     }
                 }}
             </div>
+            <crate::panes::ShareSplitter which=crate::panes::Share::Impact/>
             <div class="pad diff-pane">{diff_panel_with(args, by_revision(), waiting, |_, _| None)}</div>
         </div>
     }
@@ -2252,8 +2269,8 @@ fn log() -> AnyView {
         })
     });
     view! {
-        <div class="split">
-            <div class="pad list-pane">
+        <div class="split" style=crate::panes::Share::Log.style()>
+            <div class="pad list-pane" id="log-list">
                 {move || match res.get() {
                     None => crate::shell::loading_block("Reading history…"),
                     Some(Err(e)) => view! { <p class="error-text">{e.message}</p> }.into_any(),
@@ -2300,6 +2317,7 @@ fn log() -> AnyView {
                     }
                 }}
             </div>
+            <crate::panes::ShareSplitter which=crate::panes::Share::Log/>
             <div class="pad diff-pane">{diff_panel(args)}</div>
         </div>
     }
