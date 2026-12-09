@@ -1478,6 +1478,13 @@ impl Store {
         if base == 0 || s.index_of.get_value() != project || !consecutive(base, &changes) {
             return false;
         }
+        // With the items, not after them: one round trip less before Review shows the
+        // list as the server has it. Its rows may name an item the index does not hold
+        // yet; what matches a row to an item waits for the index (`Focus::Pending`, a
+        // link an agent pointed at). Reading the whole project reads them after its
+        // items instead, so that a first list never names items it lacks. Should the
+        // items' read fail, the whole project is read, and the check with it again.
+        s.read_check(project);
         let mut files: Vec<String> = (changes.iter())
             .flat_map(|c| c.delta.files.clone())
             .collect();
@@ -1537,7 +1544,6 @@ impl Store {
         }
         s.rev.set(last);
         api::perf::painted("change read and shown", t0);
-        s.read_check(project);
         true
     }
 

@@ -274,12 +274,15 @@ loader).
   lists and cards show, read with `list --select` (`INDEX_COLUMNS`); an item's text and
   fields come with `show` when it is shown (`Store::detail`, kept by hash; the item pane's
   answer fills it). A `changed` event that follows the index's revision reads again only
-  the files it names (`Index::apply`); a missed revision reads the whole project. Reads
-  queue, never overlap. A document read is kept (eight) and read again only when a change
-  concerns it (`concerns`). Review's diff is read again only when its target changed
-  (`diff_key`: its hash and file) or after a commit, not for every revision (a target in
-  another project, with every one); Log's and Impact's follow the revision. The tree's children and roots are computed once per index:
-  nothing walks every item per item. `?perf` (or local storage `tyr-perf`) logs timings.
+  the files it names (`Index::apply`), and with them the check and the links to review
+  (`read_check`; reading the whole project reads them after its items, so that a first
+  list never names an item the index lacks); a missed revision reads the whole project.
+  Reads queue, never overlap. A document read is kept (eight) and read again only when a
+  change concerns it (`concerns`). Review's diff is read again only when its target
+  changed (`diff_key`: its hash and file) or after a commit, not for every revision (a
+  target in another project, with every one); Log's and Impact's follow the revision. The
+  tree's children and roots are computed once per index: nothing walks every item per
+  item. `?perf` (or local storage `tyr-perf`) logs timings.
 - **A wait says what it waits for.** While a view reads what it will show, the loading icon
   and its words stand in its place, the TUI's words where it has them ("Comparing…",
   "Reading links to review…", "Reading history…"), else "Loading…". Nothing shows for

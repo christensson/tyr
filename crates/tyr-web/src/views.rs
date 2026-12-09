@@ -1587,9 +1587,11 @@ fn review() -> AnyView {
             Some(Err(_)) => return s.pick.set(None),
             None => return,
         };
+        // Read tracked: the list of a change may come before its items, which may hold
+        // the names pointed at.
         let id = |n: &str| {
             s.index
-                .with_untracked(|i| i.find(n).map_or_else(|| n.to_string(), |r| r.id.clone()))
+                .with(|i| i.find(n).map_or_else(|| n.to_string(), |r| r.id.clone()))
         };
         let (from, to) = (id(&item), id(&target));
         let found = v["links"].as_array().and_then(|ls| {
@@ -1601,6 +1603,13 @@ fn review() -> AnyView {
                 })
                 .cloned()
         });
+        // Not found while the items are behind the project: wait for them.
+        let behind = s
+            .served()
+            .is_some_and(|p| s.index.with(|i| i.revision) < p.revision);
+        if found.is_none() && behind {
+            return;
+        }
         s.pick.set(None);
         match found {
             Some(l) => {
