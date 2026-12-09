@@ -298,7 +298,12 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   A change is published under the hub's gate but outside the project's lock, which is
   held only to take the last snapshot and to swap in the new one: reads never wait for it.
 - **Writes** take the lock of [ADR 0022](adr/0022-concurrent-writes.md), refresh inside
-  it, check `expected` and run. A changed snapshot raises the project's revision.
+  it, check `expected` and run (`Operation::run_from`): a walk compared with the
+  published disk state reads only the files that changed and those stamped within 2 s
+  of the last look, and after the write only the files it wrote are read again
+  (`Workspace::refresh_written`, from the journal `edit` keeps per thread). It returns
+  the disk state to publish: no walk after the write. A changed snapshot raises the
+  project's revision.
 - **Watching** ([ADR 0030](adr/0030-watching-known-files.md)). `notify` watches the
   directories the scan walks, non-recursively. The published disk state
   (`tyr_core::disk::DiskState`) keeps the files with tags apart: every 2 s, and at once

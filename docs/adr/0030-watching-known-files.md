@@ -44,9 +44,11 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   in 2 s (FAT, some file servers). Before a write, a racy file, model or ignore file
   counts as changed whatever its stamp then, and is read again; a rescan trusts it, or
   a tree just checked out would be read again at every rescan until the next walk.
-- Writes see every file: the server's refresh fully inside the lock (ADR 0022), and the
-  TUI walks inside the lock before a write and reads the changed files, as after any
-  walk. The CLI and MCP over stdio still scan per call (ADR 0005). The web UI
+- Writes see every file: the server walks the tree inside the lock before a write and
+  reads only the known and changed files, then reads again only what the write wrote
+  (`Operation::run_from`, ADR 0022), and publishes it without walking; the TUI walks
+  inside the lock before a write and reads the changed files, as after any walk. The
+  CLI and MCP over stdio still scan per call (ADR 0005). The web UI
   has no rescan command: the server's events and walks cover it.
 
 ## Consequences

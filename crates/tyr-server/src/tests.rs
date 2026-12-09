@@ -495,8 +495,10 @@ async fn a_write_without_items_is_no_disk_change() {
 
 /// <tyr-item id="a7933f38-eb94-4b7b-ae26-1c2dfc868d78" type="unittest">
 /// The rescan after a write, of an item in a file in a subdirectory or of a new file
-/// beside it, reads nothing: the written files and their directory are taken as read. A
-/// file another program adds there meanwhile is read.
+/// beside it, reads nothing, whether it looks or walks: the written files and their
+/// directory are taken as read. A file another program adds there meanwhile is read. A
+/// file without tags that another program gives one in place just before a write is read
+/// by the write, and sent with it.
 /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -522,14 +524,44 @@ async fn a_write_is_not_read_again() {
         std::thread::sleep(std::time::Duration::from_millis(20));
         let (out, _) = hub.run(&home.id, op, args, Source::Web, "you").await;
         out.unwrap();
+        let look = crate::hub::Scan::Look(Default::default());
+        hub.rescan_one_by(&home, Source::Disk, &look, &|| read.set(true));
+        assert!(!read.get(), "{op}: its write was read again by a look");
         hub.rescan_one(&home, Source::Disk, &|| read.set(true));
-        assert!(!read.get(), "{op}: its write was read again");
+        assert!(!read.get(), "{op}: its write was read again by a walk");
     }
     // Another program's file in the same directory is read.
     std::thread::sleep(std::time::Duration::from_millis(20));
-    std::fs::write(root.join("requirements/software/notes.md"), "# Notes\n").unwrap();
+    let notes = root.join("requirements/software/notes.md");
+    std::fs::write(&notes, "# Notes\n").unwrap();
     hub.rescan_one(&home, Source::Disk, &|| read.set(true));
     assert!(read.get(), "a new file was not read");
+
+    // Given a tag in place (its directory's time stays): a look misses it, the write not.
+    let mut rx = hub.events.subscribe();
+    std::fs::write(
+        &notes,
+        "# Notes\n\n```xml tyr\n<tyr-item id=\"6f1d2c3b-4a5e-4f60-9b7c-8d9e0a1b2c3d\" \
+         type=\"sw_req\" asil=\"B\" status=\"draft\">\n```\n\n### Noted\n\n\
+         The brake software shall note.\n\n```xml tyr\n\
+         <tyr-field name=\"key\">SW-BRK-77</tyr-field>\n</tyr-item>\n```\n",
+    )
+    .unwrap();
+    let args = serde_json::json!({"item": "SW-BRK-1", "title": "Brake faster"});
+    let (out, _) = hub.run(&home.id, "set", args, Source::Web, "you").await;
+    out.unwrap();
+    let (ws, _) = home.workspace().unwrap();
+    assert!(
+        ws.resolve("SW-BRK-77").is_ok(),
+        "the tag in place was not read"
+    );
+    let Ok(Event::Changed { files, .. }) = rx.try_recv() else {
+        panic!("the write was not sent")
+    };
+    assert!(
+        files.contains(&"requirements/software/notes.md".to_string()),
+        "{files:?}"
+    );
 }
 
 /// <tyr-item id="68204b91-3a7f-4784-8d8d-2a4cc52562b1" type="unittest">
@@ -1035,7 +1067,7 @@ async fn requests_shared_with_other_uis() {
 /// </tyr-item>
 #[test]
 fn file_times_compare_in_linear_time() {
-    use crate::hub::{as_written, changed_files};
+    use crate::hub::changed_files;
     use std::time::SystemTime;
     use tyr_core::disk::{DiskState, Entry, Kind};
     // Paths only: nothing is created there.
@@ -1076,7 +1108,7 @@ fn file_times_compare_in_linear_time() {
     new[i].stamp = at(2_000_000);
     let new = DiskState::from_entries(new);
     let t = std::time::Instant::now();
-    let read = as_written(&old, new.clone(), std::slice::from_ref(&written));
+    let read = old.as_written(new.clone(), std::slice::from_ref(&written));
     assert!(t.elapsed() < limit, "{:?}", t.elapsed());
     let stamp = |p: &Path| read.get(p).unwrap().stamp;
     assert_eq!(stamp(&written), at(2_000_000), "the written file");

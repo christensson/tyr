@@ -3,8 +3,10 @@
 //!
 //! A request runs on a clone of the project's workspace (it holds an `Arc` of the
 //! snapshot), so reads run in parallel. A write runs under the hub's write gate, holds the
-//! core's write lock while it runs, and publishes the snapshot it leaves behind; the
-//! change against the last published snapshot becomes a `changed` event. A rescan (the
+//! core's write lock while it runs (`Operation::run_from`: a walk before, reading only what
+//! changed, and only what it wrote after), and publishes the snapshot it leaves behind
+//! with the disk state it returns, without walking again; the change against the last
+//! published snapshot becomes a `changed` event. A rescan (the
 //! watcher, the 2 s look, the walk, a write through MCP) compares the files' times first
 //! and does nothing when they are as published, so tyr's own writes are not reported
 //! twice (ADR 0030).
@@ -31,14 +33,6 @@ pub(crate) enum Scan {
     Look(BTreeSet<PathBuf>),
     /// Walk the whole tree.
     Walk,
-}
-
-/// The file times a workspace given to `Hub::publish` was read at.
-enum Disk {
-    /// Taken before the files were read.
-    Read(DiskState),
-    /// The workspace was written: the times from before the write, and the files it wrote.
-    Wrote(Arc<DiskState>, Vec<std::path::PathBuf>),
 }
 
 /// A served project.
@@ -130,7 +124,7 @@ pub struct Hub {
 
 /// The walk of the paths a project's snapshot was read from, its externals' included;
 /// sorted by path, each path once, so that two of them are compared in one pass
-/// (`changed_files`) and a path is looked up by bisection (`as_written`).
+/// (`changed_files`).
 fn disk_state(ws: &Workspace) -> DiskState {
     DiskState::walk(ws.snapshot())
 }
@@ -331,8 +325,9 @@ impl Hub {
             }));
         }
         // The files' times as last published (the gate keeps them so until this write is
-        // published): a file the write did not change keeps its time, so that another
-        // program's write landing since is read on the next tick.
+        // published): the write walks and reads what changed since, and a file it did not
+        // write keeps its time, so that another program's write landing meanwhile is read
+        // on the next tick.
         let before = write.then(|| {
             let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
             s.disk.clone()
@@ -343,13 +338,12 @@ impl Hub {
             // The gate is held until the write is published, also when the request that
             // made it is dropped meanwhile.
             let _gate = gate;
-            let (out, written) = tyr_core::edit::recording_writes(|| op.run(&mut ws, args));
-            let out = out.map(|o| o.to_json());
             let Some(before) = before else {
-                return (out, revision);
+                return (op.run(&mut ws, args).map(|o| o.to_json()), revision);
             };
-            let rev = hub.publish(&p, ws, Disk::Wrote(before, written), source, &actor);
-            (out, rev)
+            let (out, disk) = op.run_from(&mut ws, args, &before);
+            let rev = hub.publish(&p, ws, disk, source, &actor);
+            (out.map(|o| o.to_json()), rev)
         })
         .await;
         done.unwrap_or_else(|e| {
@@ -363,10 +357,17 @@ impl Hub {
     /// Make `ws` the project's current workspace; when it differs from the last one, raise
     /// the revision and send `changed`. Returns the revision.
     ///
-    /// `disk` says which file times `ws` was read at, which the next rescan compares with
-    /// (`Disk`). A time taken after the files were read would hide a write landing between
-    /// the two for good.
-    fn publish(&self, p: &Project, ws: Workspace, disk: Disk, source: Source, actor: &str) -> u64 {
+    /// `disk` holds the file times `ws` was read at, which the next rescan compares with. A
+    /// time taken after the files were read would hide a write landing between the two for
+    /// good.
+    fn publish(
+        &self,
+        p: &Project,
+        ws: Workspace,
+        mut disk: DiskState,
+        source: Source,
+        actor: &str,
+    ) -> u64 {
         // Callers hold the gate: nothing else publishes meanwhile, so the work runs outside
         // the project's lock and reads go on with the last snapshot until the swap.
         let (old, old_disk) = {
@@ -376,10 +377,6 @@ impl Hub {
         let delta = match &old {
             Some(old) => Delta::between(old.snapshot(), ws.snapshot()),
             None => Delta::default(),
-        };
-        let mut disk = match disk {
-            Disk::Read(d) => d,
-            Disk::Wrote(before, written) => as_written(&before, disk_state(&ws), &written),
         };
         // A file that gained its first tag is looked at from now on.
         disk.know(ws.snapshot());
@@ -480,7 +477,7 @@ impl Hub {
                         })
                         .collect(),
                 );
-                self.publish(p, ws, Disk::Read(disk), Source::Disk, "");
+                self.publish(p, ws, disk, Source::Disk, "");
             }
             return;
         };
@@ -541,7 +538,7 @@ impl Hub {
             Source::Mcp => "the agent (MCP)",
             _ => "",
         };
-        self.publish(p, ws, Disk::Read(now), source, actor);
+        self.publish(p, ws, now, source, actor);
     }
 
     /// Record the files and version-control state of every project as they are now, so
@@ -635,71 +632,6 @@ fn same_paths(a: &DiskState, b: &DiskState) -> bool {
 /// Whether two lists of the version control's files list the same paths.
 fn same_vcs_paths(a: &VcsState, b: &VcsState) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0)
-}
-
-/// The stamps a written workspace was read at, from the walk `now` after the write: a
-/// file the write wrote is taken as read now, and so is a directory it wrote in where
-/// nothing else was added or removed (writing through a rename changed its time); any
-/// other path keeps its stamp from `before` (none when it is new), so that another
-/// program's change landing meanwhile is read again. Both states are sorted by path.
-pub(crate) fn as_written(before: &DiskState, now: DiskState, written: &[PathBuf]) -> DiskState {
-    let (old, new) = (before.entries(), now.entries());
-    let find = |state: &[Entry], p: &Path| state.binary_search_by(|e| e.path.as_path().cmp(p));
-    // The written files, by their paths; one written by another spelling of its path
-    // (a link, `\\?\`) is found by resolving the paths with its name.
-    let mut mine = vec![false; new.len()];
-    let mut other: Vec<&PathBuf> = Vec::new();
-    for w in written {
-        match find(new, w) {
-            Ok(i) => mine[i] = true,
-            Err(_) => other.push(w),
-        }
-    }
-    if !other.is_empty() {
-        let canon: Vec<_> = other.iter().filter_map(|w| w.canonicalize().ok()).collect();
-        for (m, e) in mine.iter_mut().zip(new) {
-            *m = *m
-                || (other.iter().any(|w| w.file_name() == e.path.file_name())
-                    && e.path.canonicalize().is_ok_and(|c| canon.contains(&c)));
-        }
-    }
-    // Sorted, as `now` is.
-    let mine_paths: Vec<&Path> = (new.iter().zip(&mine))
-        .filter(|(_, m)| **m)
-        .map(|(e, _)| e.path.as_path())
-        .collect();
-    let mut dirs: Vec<&Path> = mine_paths.iter().filter_map(|p| p.parent()).collect();
-    dirs.sort();
-    dirs.dedup();
-    // The entries directly in `dir`, the written files left out: in a sorted state they
-    // follow `dir` among the paths below it.
-    let others = |state: &[Entry], dir: &Path| -> Vec<PathBuf> {
-        let from = state.partition_point(|e| e.path.as_path() <= dir);
-        (state[from..].iter())
-            .take_while(|e| e.path.starts_with(dir))
-            .filter(|e| {
-                e.path.parent() == Some(dir) && mine_paths.binary_search(&e.path.as_path()).is_err()
-            })
-            .map(|e| e.path.clone())
-            .collect()
-    };
-    let own: Vec<PathBuf> = (dirs.into_iter())
-        .filter(|d| others(old, d) == others(new, d))
-        .map(Path::to_path_buf)
-        .collect();
-    let entries = (new.iter().zip(mine))
-        .map(|(e, mine)| {
-            if mine || own.binary_search(&e.path).is_ok() {
-                e.clone()
-            } else {
-                Entry {
-                    stamp: find(old, &e.path).ok().and_then(|i| old[i].stamp),
-                    ..e.clone()
-                }
-            }
-        })
-        .collect();
-    DiskState::from_entries(entries)
 }
 
 /// The files whose stamp differs between two states (added and removed ones included),
