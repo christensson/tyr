@@ -32,12 +32,14 @@ pub mod scope;
 pub mod set;
 pub mod wire;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::disk::DiskState;
 use crate::graph::{Cross, Graph, ItemRef, Member, World, item_key};
 use crate::model::Model;
 use crate::resolver::{self, Located, Locations};
@@ -699,6 +701,53 @@ impl Workspace {
         Ok(())
     }
 
+    /// After a write made from the disk state `before` (the walk inside the lock), the
+    /// files written on this thread since `from` read again: [`Workspace::refresh_written`],
+    /// or with `whole` a full [`Workspace::refresh`]. Returns the result of reading and the
+    /// disk state the workspace shows now ([`DiskState::after_write`]; on an error,
+    /// `before`). Every stamp is taken and every walk made before the read, so that another
+    /// program's change landing while it reads is read at the next look. Where the read
+    /// can change what is walked (a model or an ignore file written, a full refresh, the
+    /// written files unknown), it walks again after it and reads what differs from the
+    /// walk before.
+    pub fn refresh_after_write(
+        &mut self,
+        before: &DiskState,
+        from: crate::edit::Mark,
+        whole: bool,
+    ) -> (Result<()>, DiskState) {
+        let written = crate::edit::written_since(from);
+        let at = match &written {
+            Some(w) if !whole => before.after_write(self.snapshot(), w),
+            Some(w) => before.as_written(DiskState::walk(self.snapshot()), w),
+            None => DiskState::walk(self.snapshot()),
+        };
+        let read = match whole {
+            true => self.refresh(),
+            false => self.refresh_written(),
+        };
+        if read.is_err() {
+            return (read, before.clone());
+        }
+        let world = self.snapshot().world();
+        let scope = |p: &PathBuf| {
+            (p.file_name()).is_some_and(|n| n == ".gitignore" || n == ".tyrignore")
+                || (world.members.iter().flatten()).any(|m| *p == m.project.model.model_path)
+        };
+        let rescope = whole || written.as_ref().is_none_or(|w| w.iter().any(scope));
+        drop(world);
+        if !rescope {
+            return (Ok(()), at);
+        }
+        let again = DiskState::walk(self.snapshot());
+        let changes = at.changes(&again);
+        let read = match changes.is_empty() {
+            true => Ok(()),
+            false => self.refresh_files(&again, &changes),
+        };
+        (read, again)
+    }
+
     /// Scan the project again, reading only the files known to hold tags and those that
     /// changed (ADR 0030): `now` is the disk state the files are read at, `changes` what
     /// differs from the state of the last scan. A [`Workspace::watched`] one reads only
@@ -857,7 +906,15 @@ impl Workspace {
             return Ok(());
         };
         let it = self.item(i);
-        let now = self.hash_in_file(it).unwrap_or_else(|| it.hash());
+        let now = match it.id.is_empty() {
+            true => None,
+            false => self.hashes_in_file(&it.path).remove(&it.id),
+        };
+        let now = now.unwrap_or_else(|| it.hash());
+        self.compare_expected(it, now, expected)
+    }
+
+    fn compare_expected(&self, it: &Item, now: String, expected: &str) -> Result<()> {
         if now != expected {
             let key = crate::graph::key_or_short(self.project(), it);
             bail!(
@@ -868,14 +925,19 @@ impl Workspace {
         Ok(())
     }
 
-    /// The hash of this project's item `it` as its file holds it now; `None` when the file
-    /// cannot be read or no longer holds it.
-    fn hash_in_file(&self, it: &Item) -> Option<String> {
+    /// The hashes of the items of this project's file `path` as it holds them now, by id;
+    /// none when it cannot be read.
+    fn hashes_in_file(&self, path: &Path) -> HashMap<String, String> {
         let model = &self.project().model;
-        let text = crate::scan::read_text(&it.path).ok()??;
-        let scan = crate::scan::scan_text(model, &it.path, &model.rel_path(&it.path), &text)?;
-        let found = scan.items.iter().find(|x| x.id == it.id)?;
-        Some(found.hash())
+        let text = crate::scan::read_text(path).ok().flatten();
+        let scan =
+            text.and_then(|t| crate::scan::scan_text(model, path, &model.rel_path(path), &t));
+        (scan.into_iter().flat_map(|s| s.items))
+            .map(|x| {
+                let h = x.hash();
+                (x.id, h)
+            })
+            .collect()
     }
 
     /// [`Workspace::check_expected`] for items given as a list, with their hashes in the
@@ -892,8 +954,17 @@ impl Workspace {
                 items.len()
             );
         }
+        // Each file read once.
+        let mut files: HashMap<&Path, HashMap<String, String>> = HashMap::new();
         for (i, e) in items.iter().zip(expected) {
-            self.check_expected(*i, Some(e))?;
+            if e.is_empty() {
+                continue;
+            }
+            let it = self.item(*i);
+            let hashes = (files.entry(&it.path)).or_insert_with(|| self.hashes_in_file(&it.path));
+            let now = (hashes.get(&it.id).filter(|_| !it.id.is_empty()).cloned())
+                .unwrap_or_else(|| it.hash());
+            self.compare_expected(it, now, e)?;
         }
         Ok(())
     }

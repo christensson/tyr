@@ -169,7 +169,20 @@ impl Operation {
             (Err(e), Runner::Project(_)) => return (Err(e), disk.clone()),
             // Works from the files alone (`edit_model`), to repair a broken model.
             (Err(_), Runner::Dir(_)) => {}
-            (Ok(()), _) if full => now = DiskState::walk(ws.snapshot()),
+            // Walked again after the read, for what the new model walks: what differs
+            // from the walk before is read, a change landing meanwhile too.
+            (Ok(()), run) if full => {
+                let again = DiskState::walk(ws.snapshot());
+                let changes = now.changes(&again);
+                let read = match changes.is_empty() {
+                    true => Ok(()),
+                    false => ws.refresh_files(&again, &changes),
+                };
+                if let (Err(e), Runner::Project(_)) = (read, run) {
+                    return (Err(e), disk.clone());
+                }
+                now = again;
+            }
             (Ok(()), _) => {}
         }
         now.know(ws.snapshot());
@@ -182,20 +195,10 @@ impl Operation {
                 f(&root, &locations, args)
             }
         };
-        // A failed write puts its files back: read again either way.
-        let read = match self.run {
-            Runner::Project(_) => ws.refresh_written(),
-            Runner::Dir(_) => ws.refresh(),
-        };
-        let mut state = match (read, crate::edit::written_since(from)) {
-            // A model left invalid keeps the last snapshot: what was written is unread.
-            (Err(_), _) => now,
-            (Ok(()), None) => DiskState::walk(ws.snapshot()),
-            (Ok(()), Some(written)) => match self.run {
-                Runner::Project(_) => now.after_write(ws.snapshot(), &written),
-                Runner::Dir(_) => now.as_written(DiskState::walk(ws.snapshot()), &written),
-            },
-        };
+        // A failed write puts its files back: read again either way. A model left
+        // invalid keeps the last snapshot, and `now`: what was written is unread.
+        let whole = matches!(self.run, Runner::Dir(_));
+        let (_, mut state) = ws.refresh_after_write(&now, from, whole);
         state.know(ws.snapshot());
         (out, state)
     }
@@ -910,7 +913,8 @@ mod tests {
     /// documents, references, diagnostics, known files and the external project; so does a
     /// write that fails and puts its files back. Creating into a new file, a move that
     /// empties a file or makes one, a deletion that empties one and a model edit among them.
-    /// Run from a kept disk state, each also leaves the state a walk gives.
+    /// Run from a kept disk state, each also leaves the state a walk gives. With every
+    /// file settled, a write into known files reads no file but those written before it.
     /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
     /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
     /// </tyr-item>
@@ -924,13 +928,21 @@ mod tests {
         }
         for from_disk in [false, true] {
             let (_d, root) = brake();
-            let mut ws = Workspace::open(&root, Access::ReadWrite)
-                .unwrap()
-                .at_root()
-                .watched();
+            let open = || {
+                (Workspace::open(&root, Access::ReadWrite).unwrap())
+                    .at_root()
+                    .watched()
+            };
+            // Every file settled: only what the writes wrote is read again.
+            crate::disk::tests::fresh(open().snapshot());
+            let mut ws = open();
+            ws.refresh().unwrap(); // to keep the parses
             let mut disk = DiskState::walk(ws.snapshot());
+            let start = crate::edit::mark();
             for (name, args, ok) in writes.clone() {
                 let op = find(name).unwrap();
+                let known = ws.snapshot().project.known_files.clone();
+                let from = crate::edit::mark();
                 let r = if from_disk {
                     let (r, after) = op.run_from(&mut ws, args.clone(), &disk);
                     let walked = DiskState::walk(ws.snapshot());
@@ -943,6 +955,22 @@ mod tests {
                 assert_eq!(r.is_ok(), ok, "{name} {args}: {:?}", r.err());
                 let full = super::super::Snapshot::load(&root).unwrap();
                 assert_eq!(contents(ws.snapshot()), contents(&full), "{name} {args}");
+                // A write into known Markdown files reads no file but those written in
+                // this test (the others reused): a file written and not recorded is not
+                // read either, and the snapshot then differs from the full scan above.
+                let written = crate::edit::written_since(from).unwrap();
+                let model = &ws.snapshot().project.model;
+                let partial = (written.iter()).all(|p| {
+                    let r = model.rel_path(p);
+                    p.starts_with(&root) && r.ends_with(".md") && known.contains(&r)
+                });
+                if partial && !written.is_empty() {
+                    let all = crate::edit::written_since(start).unwrap();
+                    let size = |p: &std::path::PathBuf| std::fs::metadata(p).map_or(0, |m| m.len());
+                    let most: u64 = all.iter().map(size).sum();
+                    let read = ws.snapshot().project.bytes_scanned;
+                    assert!(read <= most, "{name} {args}: read {read} > {most}");
+                }
             }
             // The moved items and the model edit are there.
             let p = &ws.snapshot().project;
@@ -1061,7 +1089,12 @@ mod tests {
         let (_d, root) = crate::disk::tests::brake();
         let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap().at_root();
         for it in &ws.project().items {
-            assert_eq!(ws.hash_in_file(it), Some(it.hash()), "{}", it.id);
+            assert_eq!(
+                ws.hashes_in_file(&it.path).get(&it.id),
+                Some(&it.hash()),
+                "{}",
+                it.id
+            );
         }
         let i = ws.resolve("SW-BRK-2").unwrap();
         let hash = ws.item(i).hash();

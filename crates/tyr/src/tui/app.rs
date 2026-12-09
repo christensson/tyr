@@ -954,17 +954,24 @@ impl App {
     }
 
     /// After a write made here under [`App::write_lock`]: the files it wrote are read again
-    /// ([`Workspace::refresh_written`]) and taken as read in the disk state of the walk
-    /// before it ([`DiskState::after_write`]), without another walk. Without the walk
-    /// before, as [`App::reload`].
+    /// and taken as read in the disk state of the walk before it, without another walk
+    /// ([`Workspace::refresh_after_write`]). Without the walk before, as [`App::reload`].
     pub fn reload_written(&mut self) -> Result<()> {
-        let written = (self.write_from.take()).and_then(tyr_core::edit::written_since);
-        let Some(written) = written else {
+        let Some(from) = self.write_from.take() else {
             return self.reload();
         };
-        self.ws.refresh_written()?;
-        let now = self.disk.after_write(self.ws.snapshot(), &written);
+        let (read, now) = self.ws.refresh_after_write(&self.disk, from, false);
+        read?;
         self.reread(false, Reread::Read(now)).map(drop)
+    }
+
+    /// [`App::reload_written`] when a write started that it has not read yet: one that
+    /// failed after writing a file (a create whose link was refused) is read too.
+    fn reload_unread(&mut self) -> Result<()> {
+        match self.write_from {
+            Some(_) => self.reload_written(),
+            None => Ok(()),
+        }
     }
 
     /// Rescan for changes made outside the TUI (on disk, by an agent): they are listed
@@ -2533,7 +2540,8 @@ impl App {
             l.link_type,
             super::review::name(&l.target)
         );
-        self.status = match done.and_then(|d| self.reload_written().map(|()| d)) {
+        let read = self.reload_unread();
+        self.status = match done.and_then(|d| read.map(|()| d)) {
             Ok(d) => with_findings(
                 match before.saturating_sub(d.links.len()) {
                     0 => format!("reviewed {what}; nothing left to review"),
@@ -3945,6 +3953,7 @@ impl App {
             return self.start(WizardKind::RemoveList);
         }
         let done = self.write_lock().and_then(|_lock| self.remove_shown());
+        let done = self.reload_unread().and(done);
         self.status = done.unwrap_or_else(|e| format!("{e:#}"));
     }
 
@@ -4001,7 +4010,8 @@ impl App {
         let done = lock.and_then(|_lock| {
             tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from)
         });
-        self.status = match done.and_then(|r| self.reload_written().map(|()| r)) {
+        let read = self.reload_unread();
+        self.status = match done.and_then(|r| read.map(|()| r)) {
             Ok(r) => {
                 let n = r.links.len();
                 let name = r.links.first().map(|l| l.item.name()).unwrap_or_default();
@@ -5650,10 +5660,10 @@ impl App {
                     ..Default::default()
                 },
             )?;
-            self.reload_written()?;
             Ok(r)
         });
-        match done {
+        let read = self.reload_unread();
+        match done.and_then(|r| read.map(|()| r)) {
             Ok(r) => match r.changed.first() {
                 None => format!("{} {} unchanged", e.name, e.field),
                 Some(c) => with_findings(
@@ -5738,6 +5748,9 @@ impl App {
             }
             Ok(None) => {
                 let done = self.write_lock().and_then(|_lock| self.finish(&w));
+                // Also after a failed one: it may have written before failing.
+                let read = self.reload_unread();
+                let done = done.and_then(|d| read.map(|()| d));
                 match done {
                     Ok(msg) => self.status = msg,
                     Err(e) => self.status = format!("error: {e:#}"),

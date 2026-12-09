@@ -167,8 +167,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - Every write takes `tyr_core::lock::WriteLock` (ops.rs, the CLI's `writes()`, the TUI's
   `write_lock`); `TYR_RUNTIME_DIR` moves lock, registry and token files; `.cargo/config.toml` sets it to
   `target/tyr-runtime` for tests and `cargo run`. A long-running front end calls
-  `Operation::run_from` with its disk state; after a write, `Workspace::refresh_written`
-  reads what `edit::write_atomic` and `edit::remove_file` wrote (no other writer).
+  `Operation::run_from` with its disk state; after a write,
+  `Workspace::refresh_after_write` reads what `edit::write_atomic` and `edit::remove_file` wrote (no other writer).
 - CI pins Rust 1.93.1 (+ a stable canary). `gh` is not installed: read runs with curl.
 
 ## Skills

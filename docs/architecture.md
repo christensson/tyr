@@ -284,7 +284,8 @@ directories (`disk::DiskState::look`, [ADR 0030](adr/0030-watching-known-files.m
 15 s (`watch.walk_every`) and when a directory changed it walks the whole tree with the
 scan's walker, on several threads, and `r` rescans and walks at once; it rescans when any
 file it reads changed. A write walks inside the lock before it runs, so that it sees a file
-tagged in place since the last walk. With `--mcp` it runs `tyr-server` (MCP only, no web
+tagged in place since the last walk; after it, it reads only what the write wrote
+(`Workspace::refresh_after_write`, shared with the server), without walking again. With `--mcp` it runs `tyr-server` (MCP only, no web
 app) on a thread and rescans on its `changed` events instead, once it is back in browsing; the agents'
 point requests reach it the same way (⚑ in its status line). At each rescan the TUI
 compares the snapshots before and after (`Delta::between`) and puts the difference in its
@@ -301,7 +302,9 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   it, check `expected` and run (`Operation::run_from`): a walk compared with the
   published disk state reads only the files that changed and those stamped within 2 s
   of the last look, and after the write only the files it wrote are read again
-  (`Workspace::refresh_written`, from the journal `edit` keeps per thread). It returns
+  (`Workspace::refresh_after_write`, from the journal `edit` keeps per thread; stamps
+  taken before the read, a second walk only where the write changed what is walked).
+  It returns
   the disk state to publish: no walk after the write. A changed snapshot raises the
   project's revision.
 - **Watching** ([ADR 0030](adr/0030-watching-known-files.md)). `notify` watches the

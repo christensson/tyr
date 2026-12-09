@@ -344,7 +344,8 @@ impl DiskState {
     /// other path keeps its stamp, so that another program's change landing meanwhile is
     /// read at the next look. Stats the written files and lists their directories: no
     /// walk, unless a written file is new to this state (then as [`DiskState::as_written`]
-    /// with a walk of `snap`).
+    /// with a walk of `snap`). Called before the written files are read
+    /// ([`crate::api::Workspace::refresh_after_write`]).
     pub fn after_write(&self, snap: &Snapshot, written: &[PathBuf]) -> DiskState {
         if written.iter().any(|w| self.get(w).is_none()) {
             return self.as_written(DiskState::walk(snap), written);
@@ -354,7 +355,8 @@ impl DiskState {
         let mut dirs: Vec<&Path> = written.iter().filter_map(|p| p.parent()).collect();
         dirs.sort();
         dirs.dedup();
-        // Before the files' entries change: what the state lists in each directory.
+        // Before the files' entries change: what the state lists in each directory, the
+        // directory stat'ed before it is listed (a file added meanwhile is then newer).
         let mut own = Vec::new();
         for d in dirs {
             let Some(e) = self.get(d) else {
@@ -363,16 +365,20 @@ impl DiskState {
             let Some(Some(m)) = w.members.get(e.member) else {
                 continue;
             };
+            let at = stamp(d);
             if self.lists_as_on_disk(d, written, &m.project.model) {
-                own.push(d.to_path_buf());
+                own.push((d.to_path_buf(), at));
             }
         }
         let mut now = self.clone();
         for e in now.entries.iter_mut() {
-            if written.contains(&e.path) || own.contains(&e.path) {
-                e.stamp = stamp(&e.path);
-                e.racy = racy(&e.stamp, taken);
-            }
+            let s = match own.iter().find(|(d, _)| *d == e.path) {
+                Some((_, at)) => *at,
+                None if written.contains(&e.path) => stamp(&e.path),
+                None => continue,
+            };
+            e.stamp = s;
+            e.racy = racy(&e.stamp, taken);
         }
         now.entries
             .retain(|e| e.stamp.is_some() || !written.contains(&e.path));

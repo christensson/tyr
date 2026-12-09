@@ -49,8 +49,11 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   (`Operation::run_from`, ADR 0022), and publishes it without walking; the TUI walks
   inside the lock before a write and reads the changed files, as after any walk, and
   after it reads only what the write wrote. Either takes the files written as read in
-  the state of the walk before (`DiskState::after_write`): no walk after a write, but
-  for one into a new file. Every front end, the CLI and MCP over stdio too, reads again
+  the state of the walk before (`DiskState::after_write`,
+  `Workspace::refresh_after_write`): no walk after a write, but for one into a new file
+  or one that changes what is walked (a model or an ignore file), which walks again and
+  reads what differs. Its stamps are taken before the files are read, so a change landing
+  while it reads is read at the next look, never hidden behind a newer stamp. Every front end, the CLI and MCP over stdio too, reads again
   after a write only the known files and those it wrote (`Workspace::refresh_written`);
   those two still scan per call (ADR 0005). The web UI
   has no rescan command: the server's events and walks cover it.
