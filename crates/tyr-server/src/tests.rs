@@ -534,7 +534,8 @@ async fn a_write_is_not_read_again() {
 
 /// <tyr-item id="68204b91-3a7f-4784-8d8d-2a4cc52562b1" type="unittest">
 /// A read answers while a write's change is being published, with the snapshot from
-/// before it; the write's revision is there once it is published.
+/// before it; the write's revision is there once it is published. A write whose request
+/// is dropped meanwhile keeps the other writes out until it is published.
 /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
@@ -562,8 +563,12 @@ async fn reads_do_not_wait_for_a_publish() {
         h.run(&id, "set", args, Source::Web, "you").await
     });
     let home = hub.home();
+    let h = hub.clone();
     let revision = blocking(move || {
         in_publish.recv_timeout(Duration::from_secs(10)).unwrap();
+        // The request goes away; its write is still being published.
+        write.abort();
+        assert!(h.gate.try_lock().is_err(), "the gate was let go");
         // On a thread of its own: a read stuck behind the publish would wait for ever.
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -575,9 +580,8 @@ async fn reads_do_not_wait_for_a_publish() {
     })
     .await;
     assert_eq!(revision, Ok(1), "the read waited for the publish");
-    let (out, rev) = write.await.unwrap();
-    out.unwrap();
-    assert_eq!((rev, hub.home().revision()), (2, 2));
+    let _gate = hub.gate.lock().await;
+    assert_eq!(hub.home().revision(), 2);
 }
 
 /// <tyr-item id="e90baa8f-a4cb-4ac0-8044-04bef6dc571d" type="unittest">
@@ -1033,7 +1037,8 @@ async fn requests_shared_with_other_uis() {
 fn file_times_compare_in_linear_time() {
     use crate::hub::{DiskState, as_written, changed_files};
     use std::time::SystemTime;
-    let root = std::env::temp_dir().join("tyr-no-such-dir").join("p");
+    // Paths only: nothing is created there.
+    let root = Path::new("/no-such-dir").join("p");
     let at = |s: u64| Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s));
     let path = |i: usize| {
         root.join(format!("d{:04}", i / 100))

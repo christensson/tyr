@@ -103,7 +103,7 @@ pub struct Hub {
     windows: std::sync::atomic::AtomicUsize,
     /// One write or rescan at a time, so snapshots are published in the order they were
     /// made.
-    gate: tokio::sync::Mutex<()>,
+    pub(crate) gate: Arc<tokio::sync::Mutex<()>>,
     /// Runs in `publish` after its work, before the swap (a test waits there).
     #[cfg(test)]
     pub(crate) publishing: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
@@ -222,7 +222,7 @@ impl Hub {
             points: Default::default(),
             relay: None,
             windows: Default::default(),
-            gate: tokio::sync::Mutex::new(()),
+            gate: Default::default(),
             #[cfg(test)]
             publishing: Mutex::new(None),
         })
@@ -296,8 +296,8 @@ impl Hub {
         };
         // `review --list` reads: beside other reads, not behind the write gate.
         let write = op.writes(&args);
-        let _gate = if write {
-            Some(self.gate.lock().await)
+        let gate = if write {
+            Some(self.gate.clone().lock_owned().await)
         } else {
             None
         };
@@ -319,37 +319,31 @@ impl Hub {
         // The files' times as last published (the gate keeps them so until this write is
         // published): a file the write did not change keeps its time, so that another
         // program's write landing since is read on the next tick.
-        let before = p
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .disk
-            .clone();
-        let done = tokio::task::spawn_blocking(move || {
-            let (out, written) = tyr_core::edit::recording_writes(|| op.run(&mut ws, args));
-            (out.map(|o| o.to_json()), ws, (before, written))
-        })
-        .await;
-        let (out, ws, before) = match done {
-            Ok(r) => r,
-            Err(e) => {
-                return (
-                    Err(tyr_core::err!(Internal, "the operation failed: {e}")),
-                    revision,
-                );
-            }
-        };
-        if !write {
-            return (out, revision);
-        }
+        let before = write.then(|| {
+            let s = p.state.lock().unwrap_or_else(|e| e.into_inner());
+            s.disk.clone()
+        });
         let hub = self.clone();
         let actor = actor.to_string();
-        let rev = tokio::task::spawn_blocking(move || {
-            hub.publish(&p, ws, Disk::Wrote(before.0, before.1), source, &actor)
+        let done = tokio::task::spawn_blocking(move || {
+            // The gate is held until the write is published, also when the request that
+            // made it is dropped meanwhile.
+            let _gate = gate;
+            let (out, written) = tyr_core::edit::recording_writes(|| op.run(&mut ws, args));
+            let out = out.map(|o| o.to_json());
+            let Some(before) = before else {
+                return (out, revision);
+            };
+            let rev = hub.publish(&p, ws, Disk::Wrote(before, written), source, &actor);
+            (out, rev)
         })
-        .await
-        .unwrap_or(revision);
-        (out, rev)
+        .await;
+        done.unwrap_or_else(|e| {
+            (
+                Err(tyr_core::err!(Internal, "the operation failed: {e}")),
+                revision,
+            )
+        })
     }
 
     /// Make `ws` the project's current workspace; when it differs from the last one, raise
@@ -374,12 +368,9 @@ impl Hub {
             Disk::Wrote(before, written) => as_written(&before, disk_state(&ws), &written),
         };
         let mut files: Vec<String> = changed_files(&old_disk, &disk, &ws.project().model.root);
-        for f in &delta.files {
-            if !files.contains(f) {
-                files.push(f.clone());
-            }
-        }
+        files.extend(delta.files.iter().cloned());
         files.sort();
+        files.dedup();
         let changed = !(delta.is_empty() && files.is_empty() && old.is_some());
         let check = changed.then(|| check_counts(&ws));
         #[cfg(test)]
@@ -412,9 +403,10 @@ impl Hub {
     /// and send `vcs` for those whose version control state changed. `source` says who is
     /// thought to have changed them (a write through MCP, or the disk).
     pub async fn rescan(self: &Arc<Self>, source: Source) {
-        let _gate = self.gate.lock().await;
+        let gate = self.gate.clone().lock_owned().await;
         let hub = self.clone();
         let _ = tokio::task::spawn_blocking(move || {
+            let _gate = gate;
             for p in &hub.projects {
                 hub.rescan_one(p, source, &|| {});
             }
@@ -554,18 +546,25 @@ impl Project {
 /// program's change landing meanwhile is read again. Both states are sorted by path
 /// (`disk_state`).
 pub(crate) fn as_written(before: &DiskState, now: DiskState, written: &[PathBuf]) -> DiskState {
-    // By name first: a path is resolved only when a written one has its name.
-    let canon: Vec<_> = written
-        .iter()
-        .filter_map(|w| w.canonicalize().ok())
-        .collect();
-    let wrote = |path: &Path| {
-        written.iter().any(|w| w == path)
-            || (written.iter().any(|w| w.file_name() == path.file_name())
-                && path.canonicalize().is_ok_and(|c| canon.contains(&c)))
-    };
+    // The written files, by their paths; one written by another spelling of its path
+    // (a link, `\\?\`) is found by resolving the paths with its name.
+    let mut mine = vec![false; now.len()];
+    let mut other: Vec<&PathBuf> = Vec::new();
+    for w in written {
+        match now.binary_search_by(|(p, _)| p.as_path().cmp(w)) {
+            Ok(i) => mine[i] = true,
+            Err(_) => other.push(w),
+        }
+    }
+    if !other.is_empty() {
+        let canon: Vec<_> = other.iter().filter_map(|w| w.canonicalize().ok()).collect();
+        for (m, (path, _)) in mine.iter_mut().zip(&now) {
+            *m = *m
+                || (other.iter().any(|w| w.file_name() == path.file_name())
+                    && path.canonicalize().is_ok_and(|c| canon.contains(&c)));
+        }
+    }
     // Sorted, as `now` is.
-    let mine: Vec<bool> = now.iter().map(|(p, _)| wrote(p)).collect();
     let mine_paths: Vec<&Path> = (now.iter().zip(&mine))
         .filter(|(_, m)| **m)
         .map(|((p, _), _)| p.as_path())

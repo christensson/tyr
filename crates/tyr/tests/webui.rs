@@ -642,9 +642,7 @@ fn text_frames(s: &mut std::net::TcpStream, until: std::time::Instant) -> Vec<St
 
 /// <tyr-item id="c29f72a9-b953-4584-bc83-708161277d76" type="integrationtest">
 /// Marking a link reviewed in `tyr webui` sends one `changed` event, for the served
-/// project at its next revision, and nothing after it: the rescans that follow find the
-/// files as the write left them.
-/// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+/// project at its next revision, and no echo of it from the rescans that follow.
 /// <tyr-link type="verifies" target="27b9779e-95d4-4bd4-8825-831c90ad179c"></tyr-link>
 /// </tyr-item>
 #[test]
