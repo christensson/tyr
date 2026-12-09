@@ -3419,6 +3419,47 @@ mod tests {
         }
     }
 
+    /// <tyr-item id="c17427cc-8180-499c-87e5-0a7de19e07c9" type="unittest">
+    /// A write in the TUI reads again only the file it wrote, once the files are settled,
+    /// and takes it as read without another walk: the next walk finds nothing changed.
+    /// <tyr-link type="verifies" target="16a84ad6-561f-4a15-9361-2968ba3424d1"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_reads_only_what_it_wrote() {
+        let (d, mut app) = example();
+        fn age(dir: &Path) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let t = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+                if e.file_type().unwrap().is_dir() {
+                    age(&e.path());
+                } else {
+                    let f = std::fs::File::options().write(true).open(e.path());
+                    f.unwrap().set_modified(t).unwrap();
+                }
+            }
+        }
+        // The external project beside it too: nothing is racy, nothing read but the write.
+        age(d.path().parent().unwrap());
+        app.reload().unwrap();
+        app.walk_every = std::time::Duration::from_secs(3600);
+        assert!(!app.files_changed_by(true));
+        press(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "SW-BRK-2");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('s'));
+        typed(&mut app, "status");
+        press(&mut app, KeyCode::Enter);
+        typed(&mut app, "approved");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.status.contains("draft → approved"), "{}", app.status);
+        let sw = d.path().join("requirements/software/brake-sw.md");
+        let p = app.ws.project();
+        let written = std::fs::metadata(&sw).unwrap().len();
+        assert_eq!(p.bytes_scanned, written, "{}", app.status);
+        assert!(!app.files_changed_by(true), "the write was read again");
+    }
+
     /// <tyr-item id="b5f43dd5-dd1d-49c7-af0a-50316655aae7" type="unittest">
     /// Files changed on disk anywhere a scan looks: a new file in a new directory, a file
     /// with tags changed and a change in an external project are each noticed and rescanned

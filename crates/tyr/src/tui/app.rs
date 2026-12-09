@@ -491,6 +491,8 @@ pub struct App {
     pub walk_every: std::time::Duration,
     /// When the tree was last walked.
     walked: std::time::Instant,
+    /// Where the files written by the write under way start ([`App::write_lock`]).
+    write_from: Option<tyr_core::edit::Mark>,
     /// The files version control changes on a commit, checkout or pull, for this project
     /// and each external one with `vcs:` ([`tyr_core::vcs::watch_paths_of`]); found at
     /// each scan, since finding them runs the version control program.
@@ -523,6 +525,16 @@ pub struct App {
     pub tree_before_search: Option<bool>,
     /// The changes since the TUI started, and the items marked ● (`A`).
     pub activity: super::activity::Tracker,
+}
+
+/// What [`App::reread`] reads.
+enum Reread {
+    /// Everything, after a walk.
+    All,
+    /// The files that changed, found so in this state of the disk.
+    Changed(DiskState, tyr_core::disk::Changes),
+    /// Nothing: the workspace was read at this state of the disk.
+    Read(DiskState),
 }
 
 /// The neighbours of item `r` in one direction, also across projects, sorted by link
@@ -716,6 +728,7 @@ impl App {
             disk: DiskState::default(),
             walk_every: std::time::Duration::from_secs(crate::config::WALK_EVERY),
             walked: std::time::Instant::now(),
+            write_from: None,
             vcs_paths: Vec::new(),
             vcs_disk: Vec::new(),
             text_max: std::cell::Cell::new(0),
@@ -937,23 +950,32 @@ impl App {
     /// Rescan the project after a change made here (a write, your editor) and keep the
     /// focus on the same item when it still exists.
     pub fn reload(&mut self) -> Result<()> {
-        self.reread(false, None).map(drop)
+        self.reread(false, Reread::All).map(drop)
+    }
+
+    /// After a write made here under [`App::write_lock`]: the files it wrote are read again
+    /// ([`Workspace::refresh_written`]) and taken as read in the disk state of the walk
+    /// before it ([`DiskState::after_write`]), without another walk. Without the walk
+    /// before, as [`App::reload`].
+    pub fn reload_written(&mut self) -> Result<()> {
+        let written = (self.write_from.take()).and_then(tyr_core::edit::written_since);
+        let Some(written) = written else {
+            return self.reload();
+        };
+        self.ws.refresh_written()?;
+        let now = self.disk.after_write(self.ws.snapshot(), &written);
+        self.reread(false, Reread::Read(now)).map(drop)
     }
 
     /// Rescan for changes made outside the TUI (on disk, by an agent): they are listed
     /// in the activity and their items marked. What the status line is to say of them.
     pub fn rescan(&mut self) -> Result<Option<String>> {
-        self.reread(true, None)
+        self.reread(true, Reread::All)
     }
 
-    /// Read the project again; `outside`: the changes were made outside the TUI. `now`:
-    /// the files as they were found changed, taken before reading them, and what changed
-    /// since the last scan; else the tree is walked and everything read.
-    fn reread(
-        &mut self,
-        outside: bool,
-        now: Option<(DiskState, tyr_core::disk::Changes)>,
-    ) -> Result<Option<String>> {
+    /// Read the project again; `outside`: the changes were made outside the TUI; `now`:
+    /// what to read.
+    fn reread(&mut self, outside: bool, now: Reread) -> Result<Option<String>> {
         let keep = self.focused_id();
         let chosen = self.search_ids();
         // A document's row stays selected (focusing the item again would reveal it).
@@ -966,11 +988,12 @@ impl App {
         // Without `now`, the tree is walked before reading, so that a write landing
         // meanwhile shows at the next look or walk.
         let now = match now {
-            Some((now, changes)) => {
+            Reread::Changed(now, changes) => {
                 self.ws.refresh_files(&now, &changes)?;
                 now
             }
-            None => {
+            Reread::Read(now) => now,
+            Reread::All => {
                 self.walked = std::time::Instant::now();
                 let now = self.disk_state();
                 self.ws.refresh()?;
@@ -2510,7 +2533,7 @@ impl App {
             l.link_type,
             super::review::name(&l.target)
         );
-        self.status = match done.and_then(|d| self.reload().map(|()| d)) {
+        self.status = match done.and_then(|d| self.reload_written().map(|()| d)) {
             Ok(d) => with_findings(
                 match before.saturating_sub(d.links.len()) {
                     0 => format!("reviewed {what}; nothing left to review"),
@@ -2964,10 +2987,13 @@ impl App {
         let now = self.disk_state();
         let changes = self.disk.changes_for_write(&now);
         if !changes.is_empty()
-            && let Some(said) = self.reread(true, Some((now, changes)))?
+            && let Some(said) = self.reread(true, Reread::Changed(now, changes))?
         {
             self.status = said;
         }
+        // Read again after the write: what it writes from here.
+        self.ws.writes_from_here();
+        self.write_from = Some(tyr_core::edit::mark());
         Ok(lock)
     }
 
@@ -2993,7 +3019,7 @@ impl App {
                 && self.history_changed();
         };
         let changes = self.disk.changes(&now);
-        match self.reread(true, Some((now, changes))) {
+        match self.reread(true, Reread::Changed(now, changes)) {
             Ok(said) => {
                 self.status = said.unwrap_or_else(|| "files changed on disk: rescanned".into())
             }
@@ -3939,7 +3965,7 @@ impl App {
             ..Default::default()
         };
         let r = tyr_core::api::reference::run(&mut self.ws, &args)?;
-        self.reload()?;
+        self.reload_written()?;
         let (refs, lists) = r.removed.map_or((0, 0), |x| (x.refs, x.lists));
         let kind = if shown.table { "table" } else { "list" };
         let what = match (shown.named, lists) {
@@ -3975,7 +4001,7 @@ impl App {
         let done = lock.and_then(|_lock| {
             tyr_core::api::review::run(&mut self.ws, &args).map_err(anyhow::Error::from)
         });
-        self.status = match done.and_then(|r| self.reload().map(|()| r)) {
+        self.status = match done.and_then(|r| self.reload_written().map(|()| r)) {
             Ok(r) => {
                 let n = r.links.len();
                 let name = r.links.first().map(|l| l.item.name()).unwrap_or_default();
@@ -5624,7 +5650,7 @@ impl App {
                     ..Default::default()
                 },
             )?;
-            self.reload()?;
+            self.reload_written()?;
             Ok(r)
         });
         match done {
@@ -6327,7 +6353,7 @@ impl App {
                         ..Default::default()
                     },
                 )?;
-                self.reload()?;
+                self.reload_written()?;
                 return Ok(match r.changed.first() {
                     None => format!("{} unchanged", a[0]),
                     Some(c) => with_findings(
@@ -6355,7 +6381,7 @@ impl App {
                         expected: None,
                     },
                 )?;
-                self.reload()?;
+                self.reload_written()?;
                 return Ok(with_findings(
                     format!(
                         "removed {} {}",
@@ -6381,7 +6407,7 @@ impl App {
                     },
                 )?;
                 // The move rescanned the workspace: the focus is found again by id.
-                self.reload()?;
+                self.reload_written()?;
                 let m = r
                     .moved
                     .first()
@@ -6407,7 +6433,7 @@ impl App {
                         expected: None,
                     },
                 )?;
-                self.reload()?;
+                self.reload_written()?;
                 let name = r.item.key.unwrap_or(r.item.short_id);
                 let done = match (r.obsolete, r.linked_from.len()) {
                     (false, _) => format!("{name} is active again"),
@@ -6438,7 +6464,7 @@ impl App {
                         ..Default::default()
                     },
                 )?;
-                self.reload()?;
+                self.reload_written()?;
                 let found = r.query.map_or(0, |q| q.found);
                 // A table is always new; a list may be one the item already has.
                 return Ok(with_findings(
@@ -6463,7 +6489,7 @@ impl App {
                         ..Default::default()
                     },
                 )?;
-                self.reload()?;
+                self.reload_written()?;
                 let names: Vec<String> =
                     r.to.iter()
                         .map(|t| t.key.clone().unwrap_or(t.short_id.clone()))
@@ -6496,7 +6522,7 @@ impl App {
                     expected: None,
                 };
                 let r = link::link(&self.ws, &args)?;
-                self.reload()?;
+                self.reload_written()?;
                 Ok(with_findings(
                     format!(
                         "{} {} {}",
@@ -6617,7 +6643,7 @@ impl App {
                         }
                     }
                 }
-                self.reload()?;
+                self.reload_written()?;
                 self.focus_id(&r.id, true);
                 Ok(with_findings(
                     format!(

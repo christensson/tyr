@@ -47,8 +47,12 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
 - Writes see every file: the server walks the tree inside the lock before a write and
   reads only the known and changed files, then reads again only what the write wrote
   (`Operation::run_from`, ADR 0022), and publishes it without walking; the TUI walks
-  inside the lock before a write and reads the changed files, as after any walk. The
-  CLI and MCP over stdio still scan per call (ADR 0005). The web UI
+  inside the lock before a write and reads the changed files, as after any walk, and
+  after it reads only what the write wrote. Either takes the files written as read in
+  the state of the walk before (`DiskState::after_write`): no walk after a write, but
+  for one into a new file. Every front end, the CLI and MCP over stdio too, reads again
+  after a write only the known files and those it wrote (`Workspace::refresh_written`);
+  those two still scan per call (ADR 0005). The web UI
   has no rescan command: the server's events and walks cover it.
 
 ## Consequences
@@ -60,8 +64,15 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   not affected: they see every file. (The TUI first only looked before a write, so a key
   written in place in the last 15 s could be given again; it walks since.) A walk of a
   55,000-path tree takes ~60 ms on 12 threads, against ~200-330 ms on one; on a network
-  drive it takes longer, and a TUI write walks twice (before, and with its full rescan
-  after).
+  drive it takes longer, once per write.
+- A write costs about half what it did. On a project of 55,000 paths (1,500 tagged
+  files), a web write held the server's gate 820-1,020 ms, now 420-490 ms (median 862 to
+  427 ms: the refreshes and the op 543 to 318 ms, the publish 302 to 109 ms, the rest
+  of it the check); a TUI write took 663-839 ms, now 457-547 ms. On 9,500 paths: 171 to
+  115 ms and 160 to 103 ms (release builds, 16 cores).
+- A file a write wrote is racy until it is read again after 2 s: the next write reads
+  it once more, ~50 ms in the server and ~130 ms in the TUI (which recomputes its views)
+  on the large project above, though nothing changed.
 - Three ways to build a project (full scan, rescan reading files, rescan reusing parses)
   must agree; they share one assembly, and a test compares a rescan that reuses parses
   with a full scan after each kind of edit. Only what they count of their own work

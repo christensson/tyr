@@ -631,7 +631,7 @@ impl Workspace {
 
     /// From now on, [`Workspace::refresh_written`] reads the files written on this thread
     /// after this call: the snapshot was just brought up to date inside the write lock.
-    pub(crate) fn writes_from_here(&mut self) {
+    pub fn writes_from_here(&mut self) {
         self.wrote = crate::edit::mark();
     }
 
