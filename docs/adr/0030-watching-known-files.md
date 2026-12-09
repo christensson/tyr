@@ -1,0 +1,44 @@
+# ADR 0030: Watching: a quick look at known files, a walk for new ones
+
+Status: accepted (2026-12)
+
+## Context
+
+A long-running front end (the server behind `tyr webui`, `tyr mcp --port` and
+`tyr tui --mcp`; the TUI) noticed changes by walking the whole tree every 2 s and looking
+at every file of a scanned type, and rescanned by reading every one of them again. On a
+project of ten thousand files most hold no tag: each tick cost ~45 ms of CPU and each
+rescan ~150 ms, growing with the tree, not with the requirements. On a network drive the
+walk alone takes seconds.
+
+## Decision
+
+- The disk state (`tyr_core::disk::DiskState`) lists every path a scan reads, sorted,
+  with its modification time and length: the model files, the directories walked with
+  their `.gitignore` and `.tyrignore`, the **known** files (those the last scan found
+  `<tyr-` in, or could not read) and the others. A **look** stats the model and ignore
+  files, the directories and the known files again; a **walk** is the scan's full walk.
+- The front ends look every 2 s and walk every 15 s, a period the user sets in
+  `tyr-config.yml` (`watch.walk_every`, at least 1 s), as well as at start and when a
+  look finds a directory or an ignore file changed (a file added, removed or renamed).
+  The TUI also walks on `r`. The server also looks at once at every file a watcher event
+  names, known or not, and walks after a write through MCP and after lost events.
+  Watcher events for files merely opened or read are ignored.
+- A rescan reads the known files and those whose stamp changed, not the whole tree
+  (`Project::scan_files`, `Workspace::refresh_files`); it is the full scan's result.
+  A changed model, or an external project that could not be loaded, rescans fully.
+- Writes still refresh fully inside the lock (ADR 0022); the CLI and MCP over stdio still
+  scan per call (ADR 0005). The web UI has no rescan command: the server's events and
+  walks cover it.
+
+## Consequences
+
+- Idle cost follows the requirements, not the tree: ~16× less on a 10,000-file project.
+- An untagged file rewritten in place (not by rename) gets its first tag noticed only at
+  the next walk (≤ 15 s by default) where no watcher event names it: in the TUI without
+  `--mcp`, with `TYR_WATCH=poll`, on network drives. `r` reads it at once. Writes are
+  never affected: they see every file.
+- Two ways to build a project (full scan, rescan of files) must agree: a test compares
+  them after each kind of edit.
+- On Windows a look stats each known file (a handle per file), where a walk gets the
+  times from the directory listings: the gain there is smaller.

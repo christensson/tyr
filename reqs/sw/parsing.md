@@ -100,6 +100,20 @@ tyr shall scan all files below the root whose extension belongs to a file type o
 ```
 
 ```xml tyr
+<tyr-item id="91b1bd8c-d1d7-4a7b-9868-e323e1a83479" type="sw-req" status="implemented">
+```
+
+### Known files: a quick look and a walk
+
+For a front end that keeps running, tyr shall keep a state of what a scan reads: the model files, the directories the scan walks with their `.gitignore` and `.tyrignore` files, the files the last scan found a tag in or could not read (the known files) and the other files of a scanned type, each with its modification time and length, for the opened project and each external project loaded with it. A look shall look again only at the model and ignore files, the directories, the known files and the files a watcher named, so that it costs one look per known file and directory, not per file; a walk shall go through the tree as the scan does. A look that finds a directory or an ignore file changed shall call for a walk, and a changed model for a full scan; a file in which a scan found its first tag shall be known from then on, and one that lost its last tag not.
+
+```xml tyr
+<tyr-field name="key">SW-SCAN-2</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```
+
+```xml tyr
 <tyr-item id="e027db37-cc87-4262-a221-6eab95dd17ce" type="sw-req" status="implemented">
 ```
 

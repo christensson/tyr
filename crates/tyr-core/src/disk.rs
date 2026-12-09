@@ -1,0 +1,429 @@
+//! What a long-running front end watches on disk (ADR 0030): every path a scan of the
+//! project reads, with a stamp of each, sorted by path. The files the last scan found a
+//! tag in (or could not read) are kept apart from the others, so that a **look** stats
+//! only the model, the ignore files, the directories and those known files, while a
+//! **walk** goes through the whole tree as the scan does. A file added, removed or renamed
+//! changes its directory's time, which a look sees; only a file without tags that is
+//! rewritten in place needs a walk to be seen.
+
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::api::Snapshot;
+use crate::model::Model;
+use crate::scan::{is_scanned, scanned_extensions, walker};
+
+/// When a path last changed and its length; `None` when it cannot be looked at (gone).
+/// The length catches a rewrite within one tick of a coarse clock.
+pub type Stamp = Option<(SystemTime, u64)>;
+
+/// What a path is to the scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A project's model file.
+    Model,
+    /// A `.gitignore` or `.tyrignore` in a walked directory.
+    Ignore,
+    /// A directory the walk entered.
+    Dir,
+    /// A file of a scanned type that the last scan found `<tyr-` in, or could not read.
+    Known,
+    /// Any other file of a scanned type.
+    Other,
+}
+
+/// One path of a [`DiskState`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub path: PathBuf,
+    pub stamp: Stamp,
+    pub kind: Kind,
+    /// The project it belongs to, as [`crate::graph::World::members`] counts them: 0 the
+    /// opened one, then the externals in order.
+    pub member: usize,
+}
+
+impl Entry {
+    /// A file of a scanned type.
+    pub fn is_file(&self) -> bool {
+        matches!(self.kind, Kind::Known | Kind::Other)
+    }
+}
+
+/// Every path a scan of a project and its externals reads, sorted by path, each once.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DiskState {
+    entries: Vec<Entry>,
+}
+
+/// What differs between two [`DiskState`]s.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// The files of a scanned type added, changed or removed, with their project (as
+    /// [`Entry::member`]), sorted by path.
+    pub files: Vec<(usize, PathBuf)>,
+    /// A directory or an ignore file changed, or one came or went: a walk may find files
+    /// a look does not.
+    pub walk: bool,
+    /// A model file changed: what is scanned, and how, may have changed.
+    pub model: bool,
+}
+
+impl Changes {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && !self.walk && !self.model
+    }
+}
+
+/// The stamp of `path` now, not following a link (as the walk does not).
+pub fn stamp(path: &Path) -> Stamp {
+    let m = std::fs::symlink_metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// The walk of one project: its model file, and what [`crate::scan::Project::scan`]
+/// walks: every directory with its ignore files, and every file of a scanned type,
+/// `Known` when `known` says so of its project-relative path.
+pub fn walk_project(model: &Model, member: usize, known: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    let exts = scanned_extensions(model);
+    let entry = |path: PathBuf, stamp, kind| Entry {
+        path,
+        stamp,
+        kind,
+        member,
+    };
+    let mut out = vec![entry(
+        model.model_path.clone(),
+        stamp(&model.model_path),
+        Kind::Model,
+    )];
+    for e in walker(model).build().flatten() {
+        let path = e.path();
+        let kind = match e.file_type() {
+            Some(t) if t.is_dir() => {
+                // Hidden, the walk does not list them; editing one changes what it finds.
+                for name in [".gitignore", ".tyrignore"] {
+                    let f = path.join(name);
+                    if let Some(s) = stamp(&f) {
+                        out.push(entry(f, Some(s), Kind::Ignore));
+                    }
+                }
+                Kind::Dir
+            }
+            Some(t) if t.is_file() && is_scanned(&exts, path) => {
+                if known(&model.rel_path(path)) {
+                    Kind::Known
+                } else {
+                    Kind::Other
+                }
+            }
+            _ => continue,
+        };
+        let s = (e.metadata().ok()).and_then(|m| Some((m.modified().ok()?, m.len())));
+        out.push(entry(path.to_path_buf(), s, kind));
+    }
+    out
+}
+
+/// Whether `rel` is one of a project's known files (sorted, as
+/// [`crate::scan::Project::known_files`]).
+fn known_in(known: &[String]) -> impl Fn(&str) -> bool + '_ {
+    move |rel| known.binary_search_by(|k| k.as_str().cmp(rel)).is_ok()
+}
+
+impl DiskState {
+    /// The walk of the snapshot's project and of each external loaded with it, the files
+    /// each scan found tags in known.
+    pub fn walk(snap: &Snapshot) -> DiskState {
+        let w = snap.world();
+        let mut entries = Vec::new();
+        for (member, m) in w.members.iter().enumerate() {
+            if let Some(m) = m {
+                let p = m.project;
+                entries.extend(walk_project(&p.model, member, &known_in(&p.known_files)));
+            }
+        }
+        DiskState::from_entries(entries)
+    }
+
+    /// A state of these entries: sorted by path, each path once (the first given).
+    pub fn from_entries(mut entries: Vec<Entry>) -> DiskState {
+        entries.sort_by(|a, b| a.path.cmp(&b.path));
+        entries.dedup_by(|a, b| a.path == b.path);
+        DiskState { entries }
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// The entry of `path`, if the state has it.
+    pub fn get(&self, path: &Path) -> Option<&Entry> {
+        (self
+            .entries
+            .binary_search_by(|e| e.path.as_path().cmp(path))
+            .ok())
+        .map(|i| &self.entries[i])
+    }
+
+    /// The directories the walk entered.
+    pub fn dirs(&self) -> impl Iterator<Item = &Path> {
+        (self.entries.iter())
+            .filter(|e| e.kind == Kind::Dir)
+            .map(|e| e.path.as_path())
+    }
+
+    /// A quick look: the model and ignore files, the directories, the known files and the
+    /// files `also` names stat'ed again, every other file as it was. `None` when nothing
+    /// differs; else the state with the new stamps.
+    pub fn look(&self, also: &dyn Fn(&Path) -> bool) -> Option<DiskState> {
+        let mut changed: Vec<(usize, Stamp)> = Vec::new();
+        for (i, e) in self.entries.iter().enumerate() {
+            if e.kind == Kind::Other && !also(&e.path) {
+                continue;
+            }
+            let s = stamp(&e.path);
+            if s != e.stamp {
+                changed.push((i, s));
+            }
+        }
+        if changed.is_empty() {
+            return None;
+        }
+        let mut now = self.clone();
+        for (i, s) in changed {
+            now.entries[i].stamp = s;
+        }
+        Some(now)
+    }
+
+    /// What differs from `self` in `now`: one pass over both, sorted by path.
+    pub fn changes(&self, now: &DiskState) -> Changes {
+        use std::cmp::Ordering;
+        let mut out = Changes::default();
+        let mut differs = |e: &Entry| match e.kind {
+            Kind::Model => out.model = true,
+            Kind::Ignore | Kind::Dir => out.walk = true,
+            Kind::Known | Kind::Other => out.files.push((e.member, e.path.clone())),
+        };
+        let (old, new) = (&self.entries, &now.entries);
+        let (mut i, mut j) = (0, 0);
+        while i < old.len() || j < new.len() {
+            let order = match (old.get(i), new.get(j)) {
+                (Some(a), Some(b)) => a.path.cmp(&b.path),
+                (Some(_), None) => Ordering::Less,
+                _ => Ordering::Greater,
+            };
+            match order {
+                Ordering::Less => {
+                    differs(&old[i]);
+                    i += 1;
+                }
+                Ordering::Greater => {
+                    differs(&new[j]);
+                    j += 1;
+                }
+                Ordering::Equal => {
+                    let (a, b) = (&old[i], &new[j]);
+                    if a.stamp != b.stamp || a.is_file() != b.is_file() {
+                        differs(b);
+                        if a.is_file() != b.is_file() {
+                            differs(a);
+                        }
+                    }
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether both list the same paths with the same stamps (what is known may differ).
+    pub fn same(&self, other: &DiskState) -> bool {
+        self.entries.len() == other.entries.len()
+            && (self.entries.iter().zip(&other.entries))
+                .all(|(a, b)| a.path == b.path && a.stamp == b.stamp)
+    }
+
+    /// Mark as known the files the snapshot's scans found tags in, the others not: after
+    /// a rescan, the next look stats a file that gained its first tag.
+    pub fn know(&mut self, snap: &Snapshot) {
+        let w = snap.world();
+        for e in self.entries.iter_mut().filter(|e| e.is_file()) {
+            let Some(Some(m)) = w.members.get(e.member) else {
+                continue;
+            };
+            let p = m.project;
+            e.kind = if known_in(&p.known_files)(&p.model.rel_path(&e.path)) {
+                Kind::Known
+            } else {
+                Kind::Other
+            };
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn copy(src: &Path, dst: &Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for e in std::fs::read_dir(src).unwrap().flatten() {
+            let to = dst.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy(&e.path(), &to);
+            } else {
+                std::fs::copy(e.path(), &to).unwrap();
+            }
+        }
+    }
+
+    /// A copy of examples/brake and the customer's project beside it; the root of brake.
+    pub(crate) fn brake() -> (tempfile::TempDir, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for p in ["brake", "brake-customer-reqs"] {
+            copy(&examples.join(p), &d.path().join(p));
+        }
+        let root = d.path().join("brake");
+        (d, root)
+    }
+
+    /// Open a file, or a directory, to set its time.
+    fn open(path: &Path) -> std::fs::File {
+        let mut o = std::fs::File::options();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // FILE_FLAG_BACKUP_SEMANTICS: needed to open a directory.
+            o.write(true).custom_flags(0x0200_0000);
+        }
+        #[cfg(not(windows))]
+        if !path.is_dir() {
+            o.write(true);
+        } else {
+            o.read(true);
+        }
+        o.open(path).unwrap()
+    }
+
+    /// Every path of the snapshot's walk moved a minute back, so that any write after
+    /// shows however coarse the clock is; then the walk.
+    pub(crate) fn fresh(snap: &Snapshot) -> DiskState {
+        let t = SystemTime::now() - Duration::from_secs(60);
+        for e in DiskState::walk(snap).entries() {
+            open(&e.path).set_modified(t).unwrap();
+        }
+        DiskState::walk(snap)
+    }
+
+    /// <tyr-item id="5b0f4c8e-6d0c-4f3e-9d39-2f7c3a1e8b41" type="unittest">
+    /// The disk state keeps the files with tags apart: a look sees a known file edited or
+    /// removed, a file added (its directory's time), an ignore file or the model edited,
+    /// stats no other file, and misses a file without tags rewritten in place, which a walk
+    /// or a watcher's event naming it finds.
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn looks_and_walks() {
+        let (_d, root) = brake();
+        let reqs = root.join("requirements");
+        let notes = reqs.join("notes.md");
+        std::fs::write(&notes, "# Notes\n\nNo tags.\n").unwrap();
+        std::fs::write(root.join(".gitignore"), "target\n").unwrap();
+        let snap = Snapshot::load(&root).unwrap();
+        let state = fresh(&snap);
+        assert_eq!(state.get(&notes).unwrap().kind, Kind::Other);
+        let sys = reqs.join("system/brake.md");
+        assert_eq!(state.get(&sys).unwrap().kind, Kind::Known);
+        assert_eq!(
+            state.get(&root.join(".gitignore")).unwrap().kind,
+            Kind::Ignore
+        );
+        assert_eq!(state.get(&reqs).unwrap().kind, Kind::Dir);
+        assert!(state.dirs().any(|d| d == reqs));
+        // The external's files too, as its own.
+        let customer = |e: &Entry| e.member == 1 && e.kind == Kind::Model;
+        assert!(state.entries().iter().any(customer));
+        assert_eq!(state.look(&|_| false), None);
+
+        // A known file edited: seen, and nothing else.
+        let text = std::fs::read_to_string(&sys).unwrap();
+        std::fs::write(&sys, format!("{text}\nMore.\n")).unwrap();
+        let now = state.look(&|_| false).unwrap();
+        let c = state.changes(&now);
+        assert_eq!(c.files, [(0, sys.clone())]);
+        assert!(!c.walk && !c.model);
+
+        // A file without tags rewritten in place: a look misses it, unless named (a
+        // watcher's event); a walk finds it.
+        let state = fresh(&snap);
+        std::fs::write(&notes, "# Notes\n\nStill none, longer.\n").unwrap();
+        assert_eq!(state.look(&|_| false), None);
+        let named = state.look(&|p| p == notes).unwrap();
+        assert_eq!(state.changes(&named).files, [(0, notes.clone())]);
+        let c = state.changes(&DiskState::walk(&snap));
+        assert_eq!(c.files, [(0, notes.clone())]);
+        assert!(!c.walk);
+
+        // A file added: its directory's time changed, so a walk is due.
+        let state = fresh(&snap);
+        std::fs::write(reqs.join("new.md"), "# New\n").unwrap();
+        let c = state.changes(&state.look(&|_| false).unwrap());
+        assert!(c.walk && c.files.is_empty(), "{c:?}");
+        let c = state.changes(&DiskState::walk(&snap));
+        assert_eq!(c.files, [(0, reqs.join("new.md"))]);
+
+        // A known file removed: seen as gone.
+        let state = fresh(&snap);
+        std::fs::remove_file(&sys).unwrap();
+        let now = state.look(&|_| false).unwrap();
+        assert_eq!(now.get(&sys).unwrap().stamp, None);
+        assert!(state.changes(&now).files.contains(&(0, sys.clone())));
+
+        // An ignore file edited in place: a walk; the model: everything read again.
+        let state = fresh(&snap);
+        std::fs::write(root.join(".gitignore"), "target\nbuild\n").unwrap();
+        let c = state.changes(&state.look(&|_| false).unwrap());
+        assert!(c.walk && !c.model);
+        let state = fresh(&snap);
+        let model = root.join("tyr-model.yaml");
+        let text = std::fs::read_to_string(&model).unwrap();
+        std::fs::write(&model, format!("{text}\n")).unwrap();
+        assert!(state.changes(&state.look(&|_| false).unwrap()).model);
+    }
+
+    /// <tyr-item id="0e7f6a52-91b4-4d8e-a0c3-6c5d2b9e7f14" type="unittest">
+    /// After a scan finds a tag in a file, or cannot read it as text, the disk state counts
+    /// it known, and a file that lost its last tag not; the stamps stay as they were.
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn known_after_a_scan() {
+        let (_d, root) = brake();
+        let notes = root.join("requirements/notes.md");
+        let rel = "requirements/notes.md".to_string();
+        std::fs::write(&notes, "# Notes\n").unwrap();
+        let snap = Snapshot::load(&root).unwrap();
+        let mut state = DiskState::walk(&snap);
+        assert_eq!(state.get(&notes).unwrap().kind, Kind::Other);
+        std::fs::write(&notes, "# Notes\n\n<tyr-doc></tyr-doc>\n").unwrap();
+        let before = state.clone();
+        let snap = Snapshot::load(&root).unwrap();
+        assert!(snap.project.known_files.contains(&rel));
+        state.know(&snap);
+        assert_eq!(state.get(&notes).unwrap().kind, Kind::Known);
+        assert!(state.same(&before));
+        // Not UTF-8: known, so that fixing it is seen at the next look.
+        std::fs::write(&notes, [0xff, 0xfe, 0x00]).unwrap();
+        let snap = Snapshot::load(&root).unwrap();
+        assert!(snap.project.known_files.contains(&rel));
+        std::fs::write(&notes, "# Notes\n").unwrap();
+        let snap = Snapshot::load(&root).unwrap();
+        state.know(&snap);
+        assert_eq!(state.get(&notes).unwrap().kind, Kind::Other);
+    }
+}

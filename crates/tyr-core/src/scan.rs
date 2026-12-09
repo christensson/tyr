@@ -241,6 +241,7 @@ pub fn canonical_id(raw: &str) -> String {
     }
 }
 
+#[derive(Clone)]
 pub struct Project {
     pub model: Model,
     pub items: Vec<Item>,
@@ -254,6 +255,10 @@ pub struct Project {
     pub docs: Vec<Document>,
     /// Problems found while reading and parsing files.
     pub diagnostics: Vec<Diagnostic>,
+    /// The files the scan found `<tyr-` in, documents or not, and those it could not read
+    /// (not UTF-8, unreadable): project-relative with `/`, sorted. A long-running front end
+    /// looks at these often and walks the tree for the others rarely (ADR 0030).
+    pub known_files: Vec<String>,
     pub files_scanned: usize,
     /// Bytes read from the scanned files.
     pub bytes_scanned: u64,
@@ -805,7 +810,7 @@ pub fn scan_text(model: &Model, path: &Path, rel: &str, text: &str) -> Option<Fi
 }
 
 /// The extensions of the file types the model scans, as `.md`.
-fn scanned_extensions(model: &Model) -> Vec<String> {
+pub(crate) fn scanned_extensions(model: &Model) -> Vec<String> {
     model
         .scanned_file_types()
         .iter()
@@ -815,7 +820,7 @@ fn scanned_extensions(model: &Model) -> Vec<String> {
 
 /// The walk of the project's tree that the scan reads: hidden files, `.gitignore`d and
 /// `.tyrignore`d paths and nested projects (a directory with its own model) left out.
-fn walker(model: &Model) -> ignore::WalkBuilder {
+pub(crate) fn walker(model: &Model) -> ignore::WalkBuilder {
     let root = model.root.clone();
     let mut builder = ignore::WalkBuilder::new(&root);
     builder
@@ -850,10 +855,7 @@ pub fn disk_state(model: &Model) -> Vec<(PathBuf, Option<std::time::SystemTime>)
         let path = entry.path();
         let scanned = match entry.file_type() {
             Some(t) if t.is_dir() => true,
-            Some(t) if t.is_file() => path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| exts.contains(&format!(".{}", e.to_lowercase()))),
+            Some(t) if t.is_file() => is_scanned(&exts, path),
             _ => false,
         };
         if scanned {
@@ -865,99 +867,82 @@ pub fn disk_state(model: &Model) -> Vec<(PathBuf, Option<std::time::SystemTime>)
     out
 }
 
-/// Read a file as UTF-8. Returns `Ok(None)` for files that are not valid UTF-8.
-pub fn read_text(path: &Path) -> std::io::Result<Option<String>> {
-    let bytes = std::fs::read(path)?;
-    Ok(String::from_utf8(bytes).ok())
+/// Whether `path` has the extension of a scanned file type (`exts` as
+/// [`scanned_extensions`] gives them).
+pub(crate) fn is_scanned(exts: &[String], path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| exts.contains(&format!(".{}", e.to_lowercase())))
 }
 
-impl Project {
-    /// The documents' paths, in path order.
-    pub fn documents(&self) -> impl Iterator<Item = &str> {
-        self.docs.iter().map(|d| d.key.as_str())
+/// What a scan found in the files it read, gathered from several threads.
+#[derive(Default)]
+struct Found {
+    results: Mutex<Vec<(String, FileScan)>>,
+    errors: Mutex<Vec<Diagnostic>>,
+    /// The files with a tag, or that could not be read ([`Project::known_files`]).
+    known: Mutex<Vec<String>>,
+    count: std::sync::atomic::AtomicUsize,
+    /// Files gone before they could be read.
+    gone: std::sync::atomic::AtomicUsize,
+    bytes: std::sync::atomic::AtomicU64,
+}
+
+impl Found {
+    /// Read and parse one file of a scanned type.
+    fn read(&self, model: &Model, path: &Path) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let rel = model.rel_path(path);
+        let problem = |code, message: String| Diagnostic {
+            item: None,
+            file: rel.clone(),
+            line: 1,
+            col: 1,
+            severity: Severity::Warning,
+            code,
+            message,
+        };
+        let diagnostic = match read_text(path) {
+            Ok(Some(text)) => {
+                self.count.fetch_add(1, Relaxed);
+                self.bytes.fetch_add(text.len() as u64, Relaxed);
+                // Cheap pre-filter: most files contain no tyr tag at all.
+                if !text.contains("<tyr-") && !text.contains("</tyr-") {
+                    return;
+                }
+                self.known.lock().unwrap().push(rel.clone());
+                if let Some(fs) = scan_text(model, path, &rel, &text) {
+                    self.results.lock().unwrap().push((rel, fs));
+                }
+                return;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.gone.fetch_add(1, Relaxed);
+                return;
+            }
+            Ok(None) => problem(
+                Code::NotUtf8,
+                "file is not valid UTF-8 and was skipped".into(),
+            ),
+            Err(e) => problem(Code::Unreadable, format!("cannot read file: {e}")),
+        };
+        self.count.fetch_add(1, Relaxed);
+        self.known.lock().unwrap().push(rel);
+        self.errors.lock().unwrap().push(diagnostic);
     }
 
-    /// The document `file` (project-relative), if it is one.
-    pub fn doc(&self, file: &str) -> Option<&Document> {
-        self.docs
-            .binary_search_by(|d| d.key.as_str().cmp(file))
-            .ok()
-            .map(|i| &self.docs[i])
-    }
-
-    pub fn load(start: &Path) -> Result<Project> {
-        Ok(Project::scan(Model::discover(start)?))
-    }
-
-    pub fn scan(model: Model) -> Project {
-        let exts = scanned_extensions(&model);
-        let builder = walker(&model);
-
-        let results: Mutex<Vec<(String, FileScan)>> = Mutex::new(Vec::new());
-        let errors: Mutex<Vec<Diagnostic>> = Mutex::new(Vec::new());
-        let count = std::sync::atomic::AtomicUsize::new(0);
-        let bytes = std::sync::atomic::AtomicU64::new(0);
-
-        builder.build_parallel().run(|| {
-            Box::new(|entry| {
-                let Ok(entry) = entry else {
-                    return ignore::WalkState::Continue;
-                };
-                if !entry.file_type().is_some_and(|t| t.is_file()) {
-                    return ignore::WalkState::Continue;
-                }
-                let path = entry.path();
-                let ext = match path.extension().and_then(|e| e.to_str()) {
-                    Some(e) => format!(".{}", e.to_lowercase()),
-                    None => return ignore::WalkState::Continue,
-                };
-                if !exts.contains(&ext) {
-                    return ignore::WalkState::Continue;
-                }
-                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let rel = model.rel_path(path);
-                match read_text(path) {
-                    Ok(Some(text)) => {
-                        bytes.fetch_add(text.len() as u64, std::sync::atomic::Ordering::Relaxed);
-                        // Cheap pre-filter: most files contain no tyr tag at all.
-                        if !text.contains("<tyr-") && !text.contains("</tyr-") {
-                            return ignore::WalkState::Continue;
-                        }
-                        if let Some(fs) = scan_text(&model, path, &rel, &text) {
-                            results.lock().unwrap().push((rel, fs));
-                        }
-                    }
-                    Ok(None) => errors.lock().unwrap().push(Diagnostic {
-                        item: None,
-                        file: rel,
-                        line: 1,
-                        col: 1,
-                        severity: Severity::Warning,
-                        code: Code::NotUtf8,
-                        message: "file is not valid UTF-8 and was skipped".into(),
-                    }),
-                    Err(e) => errors.lock().unwrap().push(Diagnostic {
-                        item: None,
-                        file: rel,
-                        line: 1,
-                        col: 1,
-                        severity: Severity::Warning,
-                        code: Code::Unreadable,
-                        message: format!("cannot read file: {e}"),
-                    }),
-                }
-                ignore::WalkState::Continue
-            })
-        });
-
-        let mut results = results.into_inner().unwrap();
+    /// The project made of what was found, `files` files of a scanned type in all.
+    fn into_project(self, model: Model, files: usize) -> Project {
+        let mut results = self.results.into_inner().unwrap();
         results.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut known_files = self.known.into_inner().unwrap();
+        known_files.sort();
         let mut items = Vec::new();
         let mut refs = Vec::new();
         let mut lists = Vec::new();
         let mut queries = Vec::new();
         let mut docs = Vec::new();
-        let mut diagnostics = errors.into_inner().unwrap();
+        let mut diagnostics = self.errors.into_inner().unwrap();
         for (rel, mut fs) in results {
             let (base, list_base) = (items.len(), lists.len());
             if fs.is_document() {
@@ -994,8 +979,9 @@ impl Project {
             queries,
             docs,
             diagnostics,
-            files_scanned: count.into_inner(),
-            bytes_scanned: bytes.into_inner(),
+            known_files,
+            files_scanned: files,
+            bytes_scanned: self.bytes.into_inner(),
             derive_errors: Vec::new(),
             derive_time: std::time::Duration::ZERO,
         };
@@ -1007,6 +993,51 @@ impl Project {
         }
         project.resolve_ref_targets();
         project
+    }
+}
+
+/// Read a file as UTF-8. Returns `Ok(None)` for files that are not valid UTF-8.
+pub fn read_text(path: &Path) -> std::io::Result<Option<String>> {
+    let bytes = std::fs::read(path)?;
+    Ok(String::from_utf8(bytes).ok())
+}
+
+impl Project {
+    /// The documents' paths, in path order.
+    pub fn documents(&self) -> impl Iterator<Item = &str> {
+        self.docs.iter().map(|d| d.key.as_str())
+    }
+
+    /// The document `file` (project-relative), if it is one.
+    pub fn doc(&self, file: &str) -> Option<&Document> {
+        self.docs
+            .binary_search_by(|d| d.key.as_str().cmp(file))
+            .ok()
+            .map(|i| &self.docs[i])
+    }
+
+    pub fn load(start: &Path) -> Result<Project> {
+        Ok(Project::scan(Model::discover(start)?))
+    }
+
+    pub fn scan(model: Model) -> Project {
+        let exts = scanned_extensions(&model);
+        let builder = walker(&model);
+        let found = Found::default();
+        builder.build_parallel().run(|| {
+            Box::new(|entry| {
+                let Ok(entry) = entry else {
+                    return ignore::WalkState::Continue;
+                };
+                if entry.file_type().is_some_and(|t| t.is_file()) && is_scanned(&exts, entry.path())
+                {
+                    found.read(&model, entry.path());
+                }
+                ignore::WalkState::Continue
+            })
+        });
+        let count = found.count.load(std::sync::atomic::Ordering::Relaxed);
+        found.into_project(model, count)
     }
 
     /// Set each item's [`Item::ref_targets`]: what its references name, keys and short ids
