@@ -29,6 +29,10 @@ pub struct Delta {
 
 impl Delta {
     pub fn between(old: &Snapshot, new: &Snapshot) -> Delta {
+        // One state, or one read back the same (ADR 0030): nothing differs.
+        if std::sync::Arc::ptr_eq(&old.memo, &new.memo) {
+            return Delta::default();
+        }
         // id → (hash, file, line); items without an id by file.
         fn index(s: &Snapshot) -> Index<'_> {
             let mut ids: BTreeMap<&str, (String, &str, usize)> = BTreeMap::new();

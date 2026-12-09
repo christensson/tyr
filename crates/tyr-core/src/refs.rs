@@ -663,7 +663,7 @@ fn query_project(
 /// The items query `spec`, written in project `k` (0: the opened one), lists: in project
 /// order (by file, then line), or by key with `sort="key"`, cut at its limit. Obsolete
 /// items are left out unless the query uses `obsolete`, as in `tyr list`. Each query runs
-/// once per snapshot (see [`crate::graph::Graph::queries`]).
+/// once per snapshot (see [`crate::graph::QueryAnswers`]).
 pub fn query_rows(
     w: &World,
     k: usize,
@@ -671,20 +671,26 @@ pub fn query_rows(
 ) -> std::result::Result<Vec<ItemRef>, QueryError> {
     let j = query_project(w, k, spec.project.as_deref())?;
     let m = w.member(j).expect("checked");
-    let found = {
-        let mut cache = m.graph.queries.lock().unwrap_or_else(|e| e.into_inner());
-        match cache.get(&spec.q) {
-            Some(r) => r.clone(),
-            None => {
-                let with_obsolete = crate::api::list::mentions_obsolete(&spec.q);
-                let candidates: Vec<usize> = (0..m.project.items.len())
-                    .filter(|&i| with_obsolete || !m.project.items[i].obsolete)
-                    .collect();
-                let r = crate::query::Query::compile(&spec.q)
-                    .and_then(|q| q.filter(w, j, m.graph, &candidates))
-                    .map_err(|e| e.message.clone());
-                cache.insert(spec.q.clone(), r.clone());
-                r
+    let run = || {
+        let with_obsolete = crate::api::list::mentions_obsolete(&spec.q);
+        let candidates: Vec<usize> = (0..m.project.items.len())
+            .filter(|&i| with_obsolete || !m.project.items[i].obsolete)
+            .collect();
+        crate::query::Query::compile(&spec.q)
+            .and_then(|q| q.filter(w, j, m.graph, &candidates))
+            .map_err(|e| e.message.clone())
+    };
+    let found = match w.queries {
+        None => run(),
+        Some(answers) => {
+            let mut cache = answers.lock().unwrap_or_else(|e| e.into_inner());
+            match cache.get(&(j, spec.q.clone())) {
+                Some(r) => r.clone(),
+                None => {
+                    let r = run();
+                    cache.insert((j, spec.q.clone()), r.clone());
+                    r
+                }
             }
         }
     }

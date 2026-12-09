@@ -78,7 +78,7 @@ gives a small CLI.
 | `crates/tyr-core/src/formats/` | The `Format` trait, the `Registry`, Markdown, the table-driven comment lexer and its conformance tests. |
 | `crates/tyr-core/src/scan.rs` | Walks the project, applies the format, parses tags, builds `Item`s. |
 | `crates/tyr-core/src/parse.rs` | The tag parser over a format's scan view. |
-| `crates/tyr-core/src/graph.rs` | Link graph, item resolution by id, prefix or unique field; the item's key (`key_or_short`: its field `key`, else its first unique field, else its short id); the per-snapshot cache of `<tyr-query>` results. Ids are random UUIDs ([ADR 0010](adr/0010-item-ids.md)). |
+| `crates/tyr-core/src/graph.rs` | Link graph, item resolution by id, prefix or unique field; the item's key (`key_or_short`: its field `key`, else its first unique field, else its short id); the answers of `<tyr-query>` queries, which the snapshot keeps (`QueryAnswers`). Ids are random UUIDs ([ADR 0010](adr/0010-item-ids.md)). |
 | `crates/tyr-core/src/check.rs`, `diagnostic.rs` | Validation against the model; diagnostics with stable codes. |
 | `crates/tyr-core/src/markdown.rs` | The few Markdown rules the core needs (alerts, left out by the wording check), shared with the TUI's Markdown view. |
 | `crates/tyr-core/src/query.rs` | CEL queries over items. Telling words from a query (`classify`) and matching words to a title, key or text, ranked (`words_rank`), for `list --search` and the Search perspectives ([ADR 0025](adr/0025-search-perspective.md)). |
@@ -137,7 +137,7 @@ flowchart LR
    check, edit and link assumes to be tags of their own (ADR 0024).
 5. `Graph::new` resolves links; `check`, `coverage`, `query` and `trace` work on the graph.
    A `<tyr-query>` runs when first asked for (`refs::query_rows`) and its result is kept
-   in the graph, so it runs once per snapshot.
+   by the snapshot, so it runs once per snapshot.
 
 The result is a `Snapshot`, which is immutable. A `Workspace` swaps it as a whole on
 `refresh`. A snapshot also holds its check, computed on first use and shared by every

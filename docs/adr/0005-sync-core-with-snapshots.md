@@ -24,7 +24,8 @@ long-running frontend is built (see "Long-running frontends" in `docs/architectu
 - A snapshot also holds its check, computed on first use and shared by every reader (a
   write's findings before and after, the server's counts, the TUI's Check); it is still
   immutable to its readers. The check reads only the snapshot, but for the types'
-  template files: a template edited alone shows at the next snapshot.
+  template files and, with `plain_keys`, the documents' prose, as they are when it
+  runs: a template edited alone shows at the next snapshot.
 - No async runtime in `tyr-core`.
 - Item indices (`usize`) are valid only within one snapshot. A stable `ItemId` type is
   deferred until a frontend keeps references across refreshes.

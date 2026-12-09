@@ -712,6 +712,16 @@ pub(crate) mod tests {
         let reqs = root.join("requirements");
         let notes = reqs.join("notes.md");
         std::fs::write(&notes, "# Notes\n").unwrap();
+        // A query over the external that counts the links into it: its answer changes with
+        // this project's files alone.
+        std::fs::write(
+            reqs.join("open.md"),
+            concat!(
+                "# Open\n\n<tyr-list>\n<tyr-query project=\"tyr/brake-customer-reqs\" ",
+                "q='linked_from(\"satisfies\")'/>\n</tyr-list>\n"
+            ),
+        )
+        .unwrap();
         // A derived field: computed when the project is assembled, also from reused parses.
         let model = root.join("tyr-model.yaml");
         let text = std::fs::read_to_string(&model).unwrap();
@@ -750,6 +760,16 @@ pub(crate) mod tests {
                 Box::new(|| {
                     let t = std::fs::read_to_string(&sys).unwrap();
                     std::fs::write(&sys, t.replacen("### ", "### Now ", 1)).unwrap()
+                }),
+            ),
+            (
+                "a link into the external removed",
+                Box::new(|| {
+                    let t = std::fs::read_to_string(&sys).unwrap();
+                    let link = "<tyr-link type=\"satisfies\" target=\"b87445d4";
+                    let at = t.find(link).unwrap();
+                    let end = at + t[at..].find('\n').unwrap() + 1;
+                    std::fs::write(&sys, format!("{}{}", &t[..at], &t[end..])).unwrap()
                 }),
             ),
             (
@@ -814,9 +834,17 @@ pub(crate) mod tests {
             };
             let changes = state.changes(&now);
             assert!(!changes.files.is_empty(), "{what}: {changes:?}");
+            let before = ws.snapshot().clone();
             ws.refresh_files(&now, &changes).unwrap();
             let full = Snapshot::load(&root).unwrap();
             assert_eq!(contents(ws.snapshot()), contents(&full), "{what}");
+            // Its check and what changed since the last round, as of a full scan.
+            crate::api::check::tests::assert_as_fresh(&ws, what);
+            assert_eq!(
+                crate::api::delta::Delta::between(&before, ws.snapshot()),
+                crate::api::delta::Delta::between(&before, &full),
+                "{what}"
+            );
             let p = &ws.snapshot().project;
             if what == "a known file edited" {
                 // The others' parses were reused: only this file was read.
@@ -1155,5 +1183,73 @@ pub(crate) mod tests {
             parallel.get(&reqs.join("notes.md")).unwrap().kind,
             Kind::Other
         );
+    }
+
+    /// <tyr-item id="89c6ee84-ac51-44a2-9d68-e5d554a2e2b9" type="unittest">
+    /// A known file written again with the same bytes and read again keeps the state of the
+    /// files: the new snapshot shares the old one's check (not run again) and its graph,
+    /// and differs in nothing; one byte changed gives a state and a check of its own, and
+    /// prose changed outside items keeps the state unless the model has the check read
+    /// prose for plain keys. A workspace that keeps no parses checks every snapshot.
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// <tyr-link type="verifies" target="23bc0544-1b4c-4930-97d1-f3c7f1417abd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_file_read_back_the_same_keeps_the_snapshot() {
+        use crate::api::{Access, Workspace, check, delta::Delta, scope::Scope};
+        let (_d, root) = brake();
+        let sys = root.join("requirements/system/brake.md");
+        let text = std::fs::read_to_string(&sys).unwrap();
+        for (watched, plain) in [(true, false), (false, false), (true, true)] {
+            if plain {
+                let model = root.join("tyr-model.yaml");
+                let m = std::fs::read_to_string(&model).unwrap();
+                std::fs::write(&model, format!("{m}\nplain_keys: warn\n")).unwrap();
+            }
+            let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap();
+            if watched {
+                ws = ws.watched();
+            }
+            let mut state = fresh(ws.snapshot());
+            ws.refresh().unwrap();
+            let top = ws.project().model.root.clone();
+            let runs = || crate::check::runs(&top);
+            let all = Scope::resolve(&ws, &[]).unwrap();
+            let checked = check::diagnostics(&ws, &all, true, false);
+            let mut round = |bytes: &str, k: u64| {
+                std::fs::write(&sys, bytes).unwrap();
+                let t = SystemTime::now() - Duration::from_secs(40 - k);
+                open(&sys).set_modified(t).unwrap();
+                let now = state.look(&|_| false).unwrap();
+                let changes = state.changes(&now);
+                let old = ws.snapshot().clone();
+                let n = runs();
+                ws.refresh_files(&now, &changes).unwrap();
+                let after = check::diagnostics(&ws, &all, true, false);
+                state = now;
+                (old, ws.snapshot().clone(), after, runs() - n)
+            };
+            let (old, new, after, ran) = round(&text, 1);
+            assert_eq!(std::sync::Arc::ptr_eq(&old.memo, &new.memo), watched);
+            assert_eq!(std::sync::Arc::ptr_eq(&old.graph, &new.graph), watched);
+            assert_eq!(ran, usize::from(!watched));
+            assert_eq!(after, checked);
+            assert!(Delta::between(&old, &new).is_empty());
+            let changed = text.replacen("### Brake on", "### Brake  on", 1);
+            let (old, new, after, ran) = round(&changed, 2);
+            assert!(!std::sync::Arc::ptr_eq(&old.memo, &new.memo));
+            assert_eq!(ran, 1);
+            assert_ne!(after, checked);
+            let prose = format!("{changed}\nSee SYS-BRK-2 in prose.\n");
+            let (old, new, after, _) = round(&prose, 3);
+            let kept = std::sync::Arc::ptr_eq(&old.memo, &new.memo);
+            assert_eq!(kept, watched && !plain);
+            let plain_key = |d: &crate::diagnostic::Diagnostic| {
+                d.code == crate::diagnostic::Code::PlainKey && d.message.contains("SYS-BRK-2")
+            };
+            assert_eq!(after.iter().any(plain_key), plain);
+            crate::api::check::tests::assert_as_fresh(&ws, "prose");
+            std::fs::write(&sys, &text).unwrap();
+        }
     }
 }

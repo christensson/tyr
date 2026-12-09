@@ -307,7 +307,7 @@ A diagnostic about something a command can change shall end with that command in
 
 ### One check per state of the files
 
-The check of one state of the project's files shall be computed once and shared by everything that asks for it in one process (a write's findings before and after, the server's counts, the TUI's Check), and shall give what a check of that state alone gives.
+The check of one state of the project's files shall be computed once and shared by everything that asks for it in one process (a write's findings before and after, the server's counts, the TUI's Check), and shall give what a check of that state alone gives; a rescan or a write that reads the files back as they were shall keep that state and its check.
 
 ```xml tyr
 <tyr-field name="key">SW-CHECK-22</tyr-field>

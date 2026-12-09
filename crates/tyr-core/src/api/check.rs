@@ -268,10 +268,13 @@ fn name_items(snap: &super::Snapshot, diagnostics: &mut [crate::diagnostic::Diag
 /// server's counts, the TUI's Check, `tyr check`. Unscoped, each diagnostic named by its
 /// item.
 ///
-/// It reads only the snapshot, but for one thing: the template files of the types, read
-/// for the placeholder check. A template edited while the project's files stay the same
-/// shows at the next snapshot. Anything else the check reads outside the snapshot would
-/// be kept here silently: keep it so.
+/// It reads only the snapshot, but for two things: the template files of the types, read
+/// for the placeholder check, and the documents' text, read for plain keys when the model
+/// asks (`plain_keys`), both as they are when it runs. A template edited while the
+/// project's files stay the same shows at the next snapshot; a rescan keeps a state for
+/// plain keys only when the text is the same ([`crate::scan::Project::reads_as`]).
+/// Anything else the check reads outside the snapshot would be kept here silently: keep
+/// it so.
 pub struct Checked {
     base: Vec<Diagnostic>,
     /// With `--strict`: `base` with placeholders as errors and the wording rules added;
@@ -805,7 +808,7 @@ pub fn suspect_hint(diagnostics: &[Diagnostic]) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::api::Access;
 

@@ -81,6 +81,12 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   with a full scan after each kind of edit. Only what they count of their own work
   differs: a rescan's bytes read (`tyr info`) are those of the files it read, and its
   timing has no model part.
+- A rescan whose files read back as the kept parses held them (a racy file read again
+  before a write, an editor's save of the same bytes) keeps the state: the new snapshot
+  shares the old one's check, query answers and graphs, so the write that follows does
+  not check the project again and the server's delta is empty. Parses are compared whole,
+  not by a hash; with `plain_keys`, whose check reads prose, the files' text too, which
+  the parses then keep.
 - A file gone between the walk and its read is left out by either scan, not reported as
   unreadable.
 - Each open UI holds every tagged file's parse: the server's memory grew by about 10 MB

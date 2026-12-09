@@ -25,11 +25,14 @@ pub struct Graph {
     pub incoming: Vec<Vec<Edge>>,
     /// Values of unique fields: (field name, value) -> items.
     pub unique_values: HashMap<String, Vec<usize>>,
-    /// What the `<tyr-query>` queries over this project found, by query: the matching
-    /// items in project order, or why the query fails. The graph lives as long as the
-    /// snapshot it belongs to, so each query runs once per snapshot.
-    pub queries: std::sync::Mutex<HashMap<String, std::result::Result<Vec<usize>, String>>>,
 }
+
+/// What the `<tyr-query>` queries over the projects of a world found, by project (as the
+/// world counts them) and query: the matching items in project order, or why the query
+/// fails. Kept by the snapshot (a query may read every project of it, and a snapshot
+/// keeps the graphs of projects that did not change), so each query runs once per state.
+pub type QueryAnswers =
+    std::sync::Mutex<HashMap<(usize, String), std::result::Result<Vec<usize>, String>>>;
 
 impl Graph {
     pub fn new(project: &Project) -> Graph {
@@ -77,7 +80,6 @@ impl Graph {
             outgoing,
             incoming,
             unique_values,
-            queries: Default::default(),
         }
     }
 
@@ -317,6 +319,9 @@ pub struct World<'a> {
     /// Why a project that is not loaded is unavailable.
     pub problems: Vec<Option<&'a str>>,
     pub cross: &'a Cross,
+    /// Where the answers of queries are kept for this state; none for a world made on its
+    /// own, whose queries run each time.
+    pub queries: Option<&'a QueryAnswers>,
 }
 
 impl<'a> World<'a> {
@@ -328,6 +333,7 @@ impl<'a> World<'a> {
             members: vec![Some(Member { project, graph })],
             problems: vec![None],
             cross: NONE.get_or_init(Cross::default),
+            queries: None,
         }
     }
 

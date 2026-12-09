@@ -70,15 +70,17 @@ pub struct Snapshot {
     pub externals: Vec<External>,
     /// The links between these projects.
     pub cross: Cross,
-    /// What is computed from this state once and shared by its readers.
-    memo: Arc<Memo>,
+    /// What is computed from this state once and shared by its readers; also by a later
+    /// snapshot whose files read back the same (ADR 0030).
+    pub(crate) memo: Arc<Memo>,
 }
 
 /// What a [`Snapshot`] computes from its state on first use and keeps: computed again it
 /// would give the same, since a snapshot does not change (ADR 0005).
 #[derive(Default)]
-struct Memo {
+pub(crate) struct Memo {
     checked: std::sync::OnceLock<check::Checked>,
+    queries: crate::graph::QueryAnswers,
 }
 
 /// Another project this one may link into.
@@ -200,6 +202,7 @@ impl Snapshot {
             members,
             problems,
             cross: &self.cross,
+            queries: Some(&self.memo.queries),
         }
     }
 
@@ -812,25 +815,32 @@ impl Workspace {
         t0: Instant,
     ) {
         let old = &self.snapshot;
-        let rescan = |m: usize, p: &Project| -> Project {
+        // Whether every project read again holds what it held: the snapshot's state is the
+        // old one's then, and so are its check and what else it computes.
+        let same = std::cell::Cell::new(self.keep_parses);
+        let index = std::cell::Cell::new(Duration::ZERO);
+        // A project read again, with its graph: the old one when it reads as it did.
+        let rescan = |m: usize, p: &Project, graph: &Arc<Graph>| -> (Project, Arc<Graph>) {
             let kept = self.keep_parses.then_some(&*p.parses);
-            Project::scan_files(p.model.clone(), &read[m], total[m], kept)
+            let project = Project::scan_files(p.model.clone(), &read[m], total[m], kept);
+            let unchanged = self.keep_parses && project.reads_as(p);
+            same.set(same.get() && unchanged);
+            let t = Instant::now();
+            let graph = match unchanged {
+                true => graph.clone(),
+                false => Arc::new(Graph::new(&project)),
+            };
+            index.set(index.get() + t.elapsed());
+            (project, graph)
         };
-        let project = if touched[0] {
-            rescan(0, &old.project)
-        } else {
-            old.project.clone()
-        };
-        let t1 = Instant::now();
-        let graph = if touched[0] {
-            Arc::new(Graph::new(&project))
-        } else {
-            old.graph.clone()
+        let (project, own_graph) = match touched[0] {
+            true => rescan(0, &old.project, &old.graph),
+            false => (old.project.clone(), old.graph.clone()),
         };
         let timing = LoadTiming {
             model: Duration::ZERO,
-            scan: t1 - t0,
-            index: t1.elapsed(),
+            scan: t0.elapsed() - index.get(),
+            index: index.get(),
             derive: project.derive_time,
         };
         let externals = (old.externals.iter().enumerate())
@@ -840,8 +850,7 @@ impl Workspace {
                 location: e.location.clone(),
                 state: match &e.state {
                     ExternalState::Loaded(l) if touched[i + 1] => {
-                        let project = rescan(i + 1, &l.project);
-                        let graph = Arc::new(Graph::new(&project));
+                        let (project, graph) = rescan(i + 1, &l.project, &l.graph);
                         ExternalState::Loaded(Box::new(Loaded { project, graph }))
                     }
                     ExternalState::Loaded(l) => ExternalState::Loaded(Box::new(Loaded {
@@ -854,11 +863,14 @@ impl Workspace {
             .collect();
         let mut snap = Snapshot {
             project,
-            graph,
+            graph: own_graph,
             timing,
             externals,
             cross: Cross::default(),
-            memo: Default::default(),
+            memo: match same.get() {
+                true => old.memo.clone(),
+                false => Default::default(),
+            },
         };
         if !snap.externals.is_empty() {
             let cross = {

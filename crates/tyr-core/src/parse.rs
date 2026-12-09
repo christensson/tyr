@@ -10,7 +10,7 @@ use crate::diagnostic::Code;
 use crate::formats::{Views, clean_block};
 use crate::model::WrittenStyle;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawLink {
     pub link_type: Option<String>,
     pub target: Option<String>,
@@ -29,14 +29,14 @@ pub struct RawLink {
     pub text: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawField {
     pub name: Option<String>,
     pub value: String,
     pub span: Range<usize>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawItem {
     /// All attributes of the open tag, in order, entity-decoded.
     pub attrs: Vec<(String, String)>,
@@ -114,7 +114,7 @@ fn quoted(text: &str, r: &Range<usize>) -> bool {
 }
 
 /// A `<tyr-ref>`: a reference to an item, written in text (ADR 0015).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawRef {
     pub target: Option<String>,
     /// The id of the project the target is in, for a reference into another project.
@@ -134,7 +134,7 @@ pub struct RawRef {
 }
 
 /// A `<tyr-query>`: the items a CEL query finds, as rows of the list it is a child of.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawQuery {
     /// The attributes as written: `q`, `project`, `sort`, `limit`, `show`, ….
     pub attrs: Vec<(String, String)>,
@@ -178,7 +178,7 @@ impl RawQuery {
 
 /// A `<tyr-list>`: items shown as blocks, from its `<tyr-ref>` and `<tyr-query>` children;
 /// or a `<tyr-table>`, which shows them as the rows of a table.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawList {
     /// The layout it shows its items by (`layout="…"`).
     pub layout: Option<String>,
@@ -202,7 +202,7 @@ pub struct ParseIssue {
 }
 
 /// A `<tyr-doc …/>` tag: settings for the document it is written in.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawDoc {
     /// The layout of the document view it names (`tyr-layout="…"`).
     pub layout: Option<String>,
@@ -352,7 +352,7 @@ fn parse_tag_rest(s: &str, i: usize, closing: bool) -> Result<(Attrs, bool, usiz
 }
 
 /// One attribute of a tag, with where it is written.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AttrSpan {
     pub name: String,
     pub value: String,

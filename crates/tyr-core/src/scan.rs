@@ -13,7 +13,7 @@ pub use crate::diagnostic::{Code, Diagnostic, Severity, sort_diagnostics};
 use crate::model::{MODEL_NAMES, Model, WrittenStyle};
 use crate::parse::{self, RawItem};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Link {
     #[serde(rename = "type")]
     pub link_type: String,
@@ -39,7 +39,7 @@ pub struct Link {
 }
 
 /// A field as written in the file, before validation.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawFieldValue {
     pub name: String,
     pub value: String,
@@ -49,7 +49,7 @@ pub struct RawFieldValue {
     pub node: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     /// Raw `id` attribute as written.
     pub raw_id: Option<String>,
@@ -95,7 +95,7 @@ pub struct Item {
 
 /// A `<tyr-ref>` (ADR 0015): a reference to an item, written in an item's text or in a
 /// document's text outside items.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Ref {
     /// Relative to the project root, `/`-separated.
     pub file: String,
@@ -116,7 +116,7 @@ pub struct Ref {
 
 /// A `<tyr-list>`: the items of its `<tyr-ref>` and `<tyr-query>` children shown as
 /// blocks; or a `<tyr-table>`, which shows them as rows.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RefList {
     /// For a table: its columns, as `tyr list --select` names them.
     pub columns: Option<Vec<String>>,
@@ -141,7 +141,7 @@ pub struct RefList {
 }
 
 /// A `<tyr-query>`: the items a CEL query finds, as rows of the `<tyr-list>` it is in.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RefQuery {
     pub file: String,
     pub line: usize,
@@ -290,6 +290,9 @@ pub struct Parsed {
     /// changes the time.
     settled: bool,
     scan: std::sync::Arc<FileScan>,
+    /// The file's text, when the model asks the check to read prose (`plain_keys`): a
+    /// rescan keeps a state only when it is the same ([`Project::reads_as`]).
+    text: Option<std::sync::Arc<str>>,
 }
 
 impl Parsed {
@@ -411,6 +414,7 @@ impl LineIndex {
 }
 
 /// Result of parsing one file.
+#[derive(PartialEq)]
 pub struct FileScan {
     pub items: Vec<Item>,
     pub raw: Vec<RawItem>,
@@ -972,6 +976,7 @@ impl Found {
                             stamp,
                             settled: (stamp.0.checked_add(SETTLED)).is_some_and(|t| t <= started),
                             scan: std::sync::Arc::new(fs.kept()),
+                            text: model.plain_keys.is_some().then(|| text.as_str().into()),
                         };
                         self.kept.lock().unwrap().push((rel.clone(), kept));
                     }
@@ -1177,6 +1182,25 @@ impl Project {
         }
         let gone = found.gone.load(std::sync::atomic::Ordering::Relaxed);
         found.into_project(model, total.saturating_sub(gone))
+    }
+
+    /// Whether this project, scanned keeping its parses, was read from files holding what
+    /// `old`'s held: the same files with tags, each parsed the same (and the same text,
+    /// where the check reads prose for plain keys), every one of them with a parse kept on
+    /// both sides, and as many files scanned. It is then `old` but for what a scan counts
+    /// of its own work (bytes read, time) and the parses' stamps. The parses are compared
+    /// whole, not by a hash: a collision would keep a wrong state.
+    pub fn reads_as(&self, old: &Project) -> bool {
+        self.files_scanned == old.files_scanned
+            && self.known_files == old.known_files
+            && self.parses.len() == self.known_files.len()
+            && old.parses.len() == old.known_files.len()
+            && self.parses.iter().all(|(rel, p)| {
+                (old.parses.get(rel)).is_some_and(|q| {
+                    std::sync::Arc::ptr_eq(&p.scan, &q.scan)
+                        || (p.scan == q.scan && p.text == q.text)
+                })
+            })
     }
 
     /// Set each item's [`Item::ref_targets`]: what its references name, keys and short ids
