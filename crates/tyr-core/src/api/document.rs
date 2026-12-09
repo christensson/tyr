@@ -1215,7 +1215,7 @@ fn move_section(
                     let _ = crate::edit::write_atomic(p, t);
                 }
                 None => {
-                    let _ = std::fs::remove_file(p);
+                    let _ = crate::edit::remove_file(p);
                 }
             }
         }
@@ -1345,7 +1345,7 @@ fn run_edit_many(ws: &mut crate::api::Workspace, args: &EditDocArgs) -> Result<E
                 for (path, text) in &saved {
                     match text {
                         Some(t) => crate::edit::write_atomic(path, t)?,
-                        None if path.exists() => std::fs::remove_file(path)?,
+                        None if path.exists() => crate::edit::remove_file(path)?,
                         None => {}
                     }
                 }

@@ -606,8 +606,9 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Run `f`, and give the files it wrote with [`write_atomic`] on this thread: a server
-/// tells its own writes from another program's by them.
+/// Run `f`, and give the files it wrote with [`write_atomic`] or removed with
+/// [`remove_file`] on this thread: a server tells its own writes from another program's by
+/// them. Only this thread's: an operation writes on the thread it runs on.
 pub fn recording_writes<T>(f: impl FnOnce() -> T) -> (T, Vec<std::path::PathBuf>) {
     let outer = WRITTEN.with(|w| w.borrow_mut().replace(Vec::new()));
     let out = f();
@@ -615,14 +616,27 @@ pub fn recording_writes<T>(f: impl FnOnce() -> T) -> (T, Vec<std::path::PathBuf>
     (out, written.unwrap_or_default())
 }
 
-/// Write via a temporary file in the same directory and a rename, which replaces the target
-/// on Windows as well as on Unix.
-pub fn write_atomic(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
+/// Note that tyr wrote or removed `path` (see [`recording_writes`]).
+fn record(path: &Path) {
     WRITTEN.with(|w| {
         if let Some(w) = w.borrow_mut().as_mut() {
             w.push(path.to_path_buf());
         }
     });
+}
+
+/// Remove a file of the project, recorded as [`write_atomic`] records what it writes:
+/// every write of a project file goes through one of the two.
+pub fn remove_file(path: &Path) -> std::io::Result<()> {
+    record(path);
+    std::fs::remove_file(path)
+}
+
+/// Write via a temporary file in the same directory and a rename, which replaces the target
+/// on Windows as well as on Unix. Every write of a project file goes through here or
+/// [`remove_file`], which record it ([`recording_writes`]).
+pub fn write_atomic(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
+    record(path);
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -1815,7 +1829,7 @@ pub fn delete_item(model: &Model, path: &Path, id: &str) -> Result<bool> {
         );
     }
     if out.trim().is_empty() {
-        std::fs::remove_file(path)?;
+        remove_file(path)?;
         return Ok(true);
     }
     doc.save(&out)?;
@@ -2323,7 +2337,7 @@ pub fn move_section(
 /// Write what is left of a source file after an item left it; an emptied file is removed.
 fn write_source(src: &Doc, rest: &str) -> Result<()> {
     if rest.trim().is_empty() {
-        std::fs::remove_file(&src.path)?;
+        remove_file(&src.path)?;
         return Ok(());
     }
     src.save(rest)
@@ -5325,6 +5339,27 @@ mod tests {
             );
             std::fs::remove_file(&n).unwrap();
         }
+    }
+
+    /// <tyr-item id="4f9d9559-ed21-449d-83f3-a694b5ff9fe8" type="unittest">
+    /// What a write removes is recorded as what it writes: a deletion that empties a file,
+    /// and a move that empties its source, name the file removed.
+    /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn removed_files_are_recorded() {
+        let d = tempfile::tempdir().unwrap();
+        let m = model(d.path());
+        let (p, q) = (d.path().join("a.md"), d.path().join("b.md"));
+        insert_item(&m, &Placement::Append(p.clone()), &item(A, "req", vec![])).unwrap();
+        let (gone, written) = recording_writes(|| delete_item(&m, &p, A).unwrap());
+        assert!(gone && !p.exists());
+        assert_eq!(written, std::slice::from_ref(&p));
+        insert_item(&m, &Placement::Append(p.clone()), &item(A, "req", vec![])).unwrap();
+        std::fs::write(&q, "# B\n").unwrap();
+        let ((), written) = recording_writes(|| move_item(&m, &p, A, &q, &MoveTo::End).unwrap());
+        assert!(!p.exists());
+        assert!(written.contains(&p) && written.contains(&q), "{written:?}");
     }
 
     /// <tyr-item id="c14474c9-79ce-4964-a98c-bea5f3de35a6" type="unittest">

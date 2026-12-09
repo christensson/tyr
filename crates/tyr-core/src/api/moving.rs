@@ -136,7 +136,7 @@ pub fn run(ws: &mut Workspace, args: &MoveArgs) -> Result<MoveResult> {
                     let _ = crate::edit::write_atomic(p, t);
                 }
                 None => {
-                    let _ = std::fs::remove_file(p);
+                    let _ = crate::edit::remove_file(p);
                 }
             }
         }
