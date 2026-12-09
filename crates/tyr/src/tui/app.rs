@@ -358,14 +358,24 @@ pub enum Mode {
     Help,
 }
 
+/// A field of several lines as the reader shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LongValue {
+    pub name: String,
+    /// Markdown as a reader sees it (autolinks made links), or the plain text.
+    pub value: String,
+    pub markdown: bool,
+    /// In plain text: the autolinks the field names, found in it (ADR 0031).
+    pub links: Vec<tyr_core::autolink::Found>,
+}
+
 /// The fields of several lines of an item, read whole (ADR 0027): the item pane shows
 /// their first lines only.
 #[derive(Debug, Clone)]
 pub struct Reader {
     /// The item, as the title names it.
     pub name: String,
-    /// Each field: name, value, whether it is Markdown.
-    pub fields: Vec<(String, String, bool)>,
+    pub fields: Vec<LongValue>,
     pub scroll: u16,
     /// The last line it can scroll to, written by the drawing.
     pub max: std::rc::Rc<std::cell::Cell<u16>>,
@@ -3265,33 +3275,43 @@ impl App {
     }
 
     /// `u`: open the focused item's web link or go to its reference, or pick one of several.
+    /// The focused item's autolinks (ADR 0031): in its text, then in its fields of several
+    /// lines, each address once, as (label, address).
+    pub fn autolinks(&self) -> Vec<(String, String)> {
+        let Some(f) = self.focus else {
+            return Vec::new();
+        };
+        let snap = self.ws.snapshot();
+        let mut out: Vec<(String, String)> = Vec::new();
+        for l in tyr_core::refs::item_autolinks(&snap.world(), f) {
+            if !out.iter().any(|(_, u)| *u == l.url) {
+                out.push((format!("autolink → {}  {}", l.text, l.url), l.url));
+            }
+        }
+        out
+    }
+
     fn open_link(&mut self) -> Action {
         let links = self.links();
+        let auto = self.autolinks();
         let refs = self.references();
-        match (links.as_slice(), refs.as_slice()) {
-            ([], []) => {
-                self.status = "this item has no web links or references".into();
+        let options: Vec<Opt> = (links.iter())
+            .map(|(name, l)| (format!("{name}: {}  {}", l.title, l.url), l.url.clone()))
+            .chain(auto)
+            .chain(refs)
+            .map(|(label, value)| Opt {
+                search: label.clone(),
+                label,
+                value,
+            })
+            .collect();
+        match options.as_slice() {
+            [] => {
+                self.status = "this item has no web links, autolinks or references".into();
                 Action::None
             }
-            ([(_, l)], []) => Action::Open(l.url.clone()),
-            ([], [(_, url)]) => Action::Open(url.clone()),
+            [one] => Action::Open(one.value.clone()),
             _ => {
-                let options = links
-                    .iter()
-                    .map(|(name, l)| {
-                        let label = format!("{name}: {}  {}", l.title, l.url);
-                        Opt {
-                            search: label.clone(),
-                            label,
-                            value: l.url.clone(),
-                        }
-                    })
-                    .chain(refs.into_iter().map(|(label, url)| Opt {
-                        search: label.clone(),
-                        label,
-                        value: url,
-                    }))
-                    .collect();
                 self.mode =
                     Mode::LinkPicker(Picker::new("Open a link or go to a reference", options));
                 Action::None
@@ -4235,8 +4255,10 @@ impl App {
                 on: None,
                 key: 'u',
                 label: "open a web link or go to a reference".into(),
-                blocked: (self.links().is_empty() && self.references().is_empty())
-                    .then(|| "it has no web links or references".to_string()),
+                blocked: (self.links().is_empty()
+                    && self.autolinks().is_empty()
+                    && self.references().is_empty())
+                .then(|| "it has no web links, autolinks or references".to_string()),
             },
             MenuItem {
                 on: None,
@@ -5596,8 +5618,8 @@ impl App {
     // -----------------------------------------------------------------------------------------
     // Wizards
 
-    /// The focused item's fields of several lines that have a value: name, value, Markdown.
-    pub fn long_values(&self, i: tyr_core::graph::ItemRef) -> Vec<(String, String, bool)> {
+    /// The focused item's fields of several lines that have a value, as a reader sees them.
+    pub fn long_values(&self, i: tyr_core::graph::ItemRef) -> Vec<LongValue> {
         let it = self.ws.item_ref(i);
         let snap = self.ws.snapshot();
         let world = snap.world();
@@ -5608,8 +5630,22 @@ impl App {
         (def.fields.iter())
             .filter(|f| f.kind.is_long())
             .filter_map(|f| {
-                let v = it.fields.get(&f.name)?.as_str()?.to_string();
-                Some((f.name.clone(), v, matches!(f.kind, FieldKind::Markdown)))
+                let v = it.fields.get(&f.name)?.as_str()?;
+                let markdown = matches!(f.kind, FieldKind::Markdown);
+                Some(LongValue {
+                    name: f.name.clone(),
+                    value: if markdown {
+                        tyr_core::refs::display_field(&world, i, &f.name, v)
+                    } else {
+                        v.to_string()
+                    },
+                    markdown,
+                    links: if markdown {
+                        Vec::new()
+                    } else {
+                        tyr_core::refs::field_autolinks(&world, i, &f.name, v)
+                    },
+                })
             })
             .collect()
     }

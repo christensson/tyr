@@ -4360,7 +4360,10 @@ mod tests {
         app.set_perspective(Perspective::Browse);
         app.focus_key_for_test("CUS-BRK-3");
         assert_eq!(app.handle_key(key(KeyCode::Char('u'))), Action::None);
-        assert_eq!(app.status, "this item has no web links or references");
+        assert_eq!(
+            app.status,
+            "this item has no web links, autolinks or references"
+        );
     }
 
     /// <tyr-item id="8051e321-13df-4a4b-9fd6-263b8270a349" type="unittest">
@@ -4973,6 +4976,116 @@ mod tests {
         assert!(text.contains("scroll this help") && !text.contains("select in the active pane"));
         app.handle_key(key(KeyCode::Char('?')));
         assert!(matches!(app.mode, Mode::Browse));
+    }
+
+    /// <tyr-item id="5e50b6ad-fb3c-4215-ad60-6af35c4bc0e7" type="unittest">
+    /// Autolinks show in the link style in the rendered text pane, in a `markdown` field and
+    /// in a `text` field that names rules, in the reader and in Document; plain text shows
+    /// them as written; `u` offers them, each address once, before references, and opens
+    /// the one chosen.
+    /// <tyr-link type="verifies" target="2c32202a-4f0c-4cc0-b896-36ed45f9e9b0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn autolinks_in_the_terminal() {
+        let (d, _) = example();
+        let model = d.path().join("tyr-model.yaml");
+        let m = std::fs::read_to_string(&model).unwrap();
+        let m = m
+            .replace(
+                "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+                concat!(
+                    "      - {name: latency_ms, type: {type: float, min: 0}}\n",
+                    "      - {name: rationale, type: markdown}\n",
+                    "      - {name: log, type: text, autolinks: [tracker]}\n",
+                ),
+            )
+            .replace("after: [asil, latency_ms]", "after: [asil, rationale, log]")
+            .replace(
+                "\nlinks:\n",
+                "\nautolinks:\n  - {name: tracker, match: 'BUG-(\\d+)', url: 'https://issues.example.com/BUG-$1'}\nlinks:\n",
+            );
+        std::fs::write(&model, m).unwrap();
+        let mut ws = Workspace::open(d.path(), tyr_core::api::Access::ReadWrite).unwrap();
+        tyr_core::api::set::run(
+            &mut ws,
+            &tyr_core::api::set::SetArgs {
+                item: "SW-BRK-1".into(),
+                replace: Some("within 10 ms".into()),
+                with: Some("within 10 ms (BUG-42)".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut app = App::new(ws, Some("SW-BRK-1")).unwrap();
+        // u offers it before the reference to the item, and opens it.
+        app.handle_key(key(KeyCode::Char('u')));
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("autolink → BUG-42  https://issues.example.com/BUG-42"),
+            "{s}"
+        );
+        assert_eq!(
+            app.handle_key(key(KeyCode::Enter)),
+            Action::Open("https://issues.example.com/BUG-42".into())
+        );
+        let draw = |app: &App| {
+            let backend = ratatui::backend::TestBackend::new(160, 50);
+            let mut term = ratatui::Terminal::new(backend).unwrap();
+            term.draw(|f| ui::draw(f, app)).unwrap();
+            term.backend().buffer().clone()
+        };
+        // Whether `word` is drawn, and somewhere in the link style.
+        let linked = |buf: &ratatui::buffer::Buffer, word: &str| -> Option<bool> {
+            let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+            let mut found = text.match_indices(word).map(|(at, _)| {
+                super::markdown::is_link(buf.content()[text[..at].chars().count()].style())
+            });
+            let first = found.next()?;
+            Some(first || found.any(|l| l))
+        };
+        assert!(app.rendered);
+        assert_eq!(linked(&draw(&app), "BUG-42"), Some(true));
+        app.handle_key(key(KeyCode::Char('v')));
+        assert_eq!(linked(&draw(&app), "BUG-42"), Some(false), "plain text");
+        app.handle_key(key(KeyCode::Char('v')));
+
+        tyr_core::api::set::run(
+            &mut app.ws,
+            &tyr_core::api::set::SetArgs {
+                item: "SW-BRK-1".into(),
+                fields: vec![
+                    "rationale=Because of **BUG-43**.".into(),
+                    "log=Seen in BUG-44.".into(),
+                ],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        app.load();
+        app.focus_key_for_test("SW-BRK-1");
+        // The reader: both fields' autolinks are links.
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('v')));
+        assert!(matches!(app.mode, Mode::Reader(_)));
+        let buf = draw(&app);
+        assert_eq!(linked(&buf, "BUG-43"), Some(true));
+        assert_eq!(linked(&buf, "BUG-44"), Some(true));
+        app.handle_key(key(KeyCode::Esc));
+        // u offers all three and the url field.
+        app.handle_key(key(KeyCode::Char('u')));
+        let s = screen(&app, 160, 40);
+        assert!(
+            s.contains("autolink → BUG-42  https://issues.example.com/BUG-42")
+                && s.contains("autolink → BUG-44  https://issues.example.com/BUG-44"),
+            "{s}"
+        );
+        app.handle_key(key(KeyCode::Esc));
+        // Document draws the fields the layout places after the text, linked.
+        app.set_perspective(app::Perspective::Document);
+        let buf = draw(&app);
+        assert_eq!(linked(&buf, "BUG-42"), Some(true));
+        assert_eq!(linked(&buf, "BUG-43"), Some(true));
+        assert_eq!(linked(&buf, "BUG-44"), Some(true));
     }
 
     fn screen(app: &App, w: u16, h: u16) -> String {

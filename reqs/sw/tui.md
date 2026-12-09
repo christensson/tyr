@@ -616,3 +616,17 @@ A write of the terminal UI shall wait for the project's write lock at most 3 s (
 <tyr-link type="refines" target="64db3fec-cf29-48ca-b5aa-6382905b7048"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="2c32202a-4f0c-4cc0-b896-36ed45f9e9b0" type="sw-req" status="implemented">
+```
+
+### Autolinks in the terminal UI
+
+The TUI shall draw autolinks as links (in the link style) where it renders text: the text pane, Document's items and prose, `markdown` fields in Document and in the reader (space v), and the matches in a `text` field that names rules; plain text mode shall show the text as written. `u` shall offer the focused item's autolinks (in its text, then its fields of several lines, each address once) beside its url fields and references, as `autolink → TEXT  URL`, opening one alone directly in the browser.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-43</tyr-field>
+<tyr-link type="refines" target="55d703e7-576b-433a-b522-3a2cb8230092"/>
+</tyr-item>
+```

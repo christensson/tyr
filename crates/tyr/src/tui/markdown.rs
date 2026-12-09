@@ -151,6 +151,44 @@ pub fn render_links(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<(Strin
     (lines, links)
 }
 
+/// The style [`render`] draws a link in.
+pub fn link_style() -> Style {
+    Style::new()
+        .fg(Color::Blue)
+        .add_modifier(Modifier::UNDERLINED)
+}
+
+/// Plain text, line by line, with the autolinks found in it drawn as links and wrapped at
+/// `width` (a `text` field that names autolinks; ADR 0031).
+pub fn linked_lines(
+    text: &str,
+    found: &[tyr_core::autolink::Found],
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for l in text.split('\n') {
+        let end = start + l.len();
+        let mut spans = Vec::new();
+        let mut at = start;
+        for f in found {
+            if f.range.start < at || f.range.end > end {
+                continue;
+            }
+            spans.push(Span::raw(text[at..f.range.start].to_string()));
+            spans.push(Span::styled(
+                text[f.range.clone()].to_string(),
+                link_style(),
+            ));
+            at = f.range.end;
+        }
+        spans.push(Span::raw(text[at..end].to_string()));
+        out.extend(super::ui::wrap_line(Line::from(spans), width));
+        start = end + 1;
+    }
+    out
+}
+
 /// Whether a span is a link as [`render`] draws it.
 pub fn is_link(style: Style) -> bool {
     style.fg == Some(Color::Blue) && style.add_modifier.contains(Modifier::UNDERLINED)

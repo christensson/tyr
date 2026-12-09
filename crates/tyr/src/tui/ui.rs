@@ -2509,7 +2509,8 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
 /// Key hints led by where ← and → go, when the line has room for it and some keys.
 /// What `u` does for the focused item, for the footer: `None` when it does nothing.
 fn u_hint(app: &App) -> Option<&'static str> {
-    match (app.links().is_empty(), app.references().is_empty()) {
+    let web = app.links().is_empty() && app.autolinks().is_empty();
+    match (web, app.references().is_empty()) {
         (true, true) => None,
         (false, true) => Some("open link"),
         (true, false) => Some("go to ref"),
@@ -2892,7 +2893,8 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "  v             show the text rendered (Markdown) or plain\n",
             "  y Y           copy the focused item's key / its id\n",
             "  e             open the item in your editor at its line (tyr config)\n",
-            "  u             open a web link of the focused item in your browser, or go to a\n",
+            "  u             open a web link of the focused item in your browser (a url\n",
+            "                field, or an autolink in its text), or go to a\n",
             "                reference: an item it refers to, one that refers to it, the\n",
             "                document a reference stands in, a list whose query finds it;\n",
             "                in Document, also where a listed item is held (several: pick\n",
@@ -3196,9 +3198,10 @@ fn draw_reader(f: &mut Frame, r: &super::app::Reader, area: Rect) {
 }
 
 /// The lines [`draw_reader`] shows, at `width`.
-pub(super) fn reader_lines(fields: &[(String, String, bool)], width: usize) -> Vec<Line<'static>> {
+pub(super) fn reader_lines(fields: &[super::app::LongValue], width: usize) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
-    for (k, (name, value, markdown)) in fields.iter().enumerate() {
+    for (k, f) in fields.iter().enumerate() {
+        let (name, value) = (&f.name, &f.value);
         if k > 0 {
             lines.push(Line::raw(""));
         }
@@ -3208,8 +3211,10 @@ pub(super) fn reader_lines(fields: &[(String, String, bool)], width: usize) -> V
                 .fg(Color::DarkGray)
                 .add_modifier(Modifier::BOLD),
         ));
-        if *markdown {
+        if f.markdown {
             lines.extend(super::markdown::render(value, width));
+        } else if !f.links.is_empty() {
+            lines.extend(super::markdown::linked_lines(value, &f.links, width));
         } else {
             for l in value.lines() {
                 lines.extend(wrap_line(Line::raw(l.to_string()), width));

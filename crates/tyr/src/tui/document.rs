@@ -465,8 +465,12 @@ pub fn lay_one(
             ]));
             let text = v.as_str().unwrap_or("").to_string();
             let width = body_width.saturating_sub(2).max(10);
+            // Rendered, with the autolinks the field takes (ADR 0031).
+            let links = || tyr_core::refs::field_autolinks(w, r, n, &text);
             let rows = if s.rendered && kind(n) == Some(true) {
-                super::markdown::render(&text, width)
+                super::markdown::render(&tyr_core::refs::display_field(w, r, n, &text), width)
+            } else if let Some(found) = s.rendered.then(links).filter(|f| !f.is_empty()) {
+                super::markdown::linked_lines(&text, &found, width)
             } else {
                 plain_lines(&text, width, Style::new())
             };
