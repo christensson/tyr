@@ -2271,7 +2271,7 @@ fn log() -> AnyView {
                                     });
                                     (wt > 0).then(|| view! {
                                         <li class:active=move || chosen.get() == Some(None) on:click=move |_| chosen.set(Some(None))>
-                                            <span class="commit-id">{icon(Icon::Changed)}</span><span class="ltitle">{format!("Uncommitted changes ({wt} items)")}</span>
+                                            <span class="commit-id">{icon(Icon::Changed)}</span><span class="ltitle">{format!("Uncommitted changes ({})", crate::shell::counted(wt, "item", "items"))}</span>
                                         </li>
                                     })
                                 }}

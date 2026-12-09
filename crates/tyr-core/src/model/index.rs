@@ -155,7 +155,7 @@ pub fn read(index: &Path) -> Result<PathBuf> {
         [] => bail!(Model, "{} names no project", index.display()),
         many => bail!(
             Model,
-            "{} names {} projects; this tyr opens one: keep one, or open another with \
+            "{} names {} projects; this tyr opens one: keep one, or open another: \
              `tyr -C PATH`",
             index.display(),
             many.len()

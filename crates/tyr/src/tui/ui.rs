@@ -291,7 +291,12 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         add(warnings, "warning", "warnings", Color::Yellow);
     }
     spans.push(Span::styled(
-        format!("{} items  {}", p.items.len(), p.model.root.display()),
+        format!(
+            "{} item{}  {}",
+            p.items.len(),
+            crate::render::plural(p.items.len()),
+            p.model.root.display()
+        ),
         faint,
     ));
     f.render_widget(Paragraph::new(Line::from(spans)), area);

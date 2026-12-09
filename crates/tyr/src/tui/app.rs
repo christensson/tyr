@@ -1481,7 +1481,8 @@ impl App {
             KeyCode::Char('r') => match self.rescan() {
                 Ok(said) => {
                     self.status = said.unwrap_or_else(|| {
-                        format!("rescanned: {} items", self.ws.project().items.len())
+                        let n = self.ws.project().items.len();
+                        format!("rescanned: {n} item{}", crate::render::plural(n))
                     })
                 }
                 Err(e) => self.status = format!("rescan failed: {e:#}"),
@@ -5556,7 +5557,10 @@ impl App {
             .externals
             .iter()
             .map(|e| match e.loaded() {
-                Some(l) => format!("{} ({} items)", e.id, l.project.items.len()),
+                Some(l) => {
+                    let n = l.project.items.len();
+                    format!("{} ({n} item{})", e.id, crate::render::plural(n))
+                }
                 None => format!("{} (not available)", e.id),
             })
             .collect();
