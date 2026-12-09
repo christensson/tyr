@@ -520,27 +520,7 @@ impl Diag {
     }
 }
 
-/// A change the feed shows.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Activity {
-    pub n: u64,
-    pub time: String,
-    pub source: Source,
-    pub actor: String,
-    pub project: String,
-    /// Added items by id: named once the project has been read again.
-    pub added: Vec<String>,
-    /// Changed and removed items, named when the change came, and the files.
-    pub changed: Vec<String>,
-    pub removed: Vec<String>,
-    pub files: Vec<String>,
-    pub items: Vec<String>,
-    /// Opened, or never new: the user's own change, or another project's.
-    pub seen: bool,
-}
-
-/// The activity kept: the newest changes since the page opened.
-pub const ACTIVITY_KEPT: usize = 100;
+pub use tyr_core::api::activity::{Activity, By, Feed, KEPT as ACTIVITY_KEPT, ago};
 
 /// The ids of `old`'s items that `new` lacks.
 pub fn gone(old: &Index, new: &Index) -> Vec<String> {
@@ -548,48 +528,6 @@ pub fn gone(old: &Index, new: &Index) -> Vec<String> {
         .filter(|r| !r.id.is_empty() && !new.by_id.contains_key(&r.id))
         .map(|r| r.id.clone())
         .collect()
-}
-
-/// Whether row `a` is new on `project`: a change by others not opened yet, some of whose
-/// items are still marked ● (`fresh`), or that names no item.
-pub fn unseen(a: &Activity, project: &str, fresh: &HashSet<String>) -> bool {
-    !a.seen
-        && a.source != Source::Web
-        && a.project == project
-        && (a.items.is_empty() || a.items.iter().any(|i| fresh.contains(i)))
-}
-
-/// Settle the rows no longer new on `project` (their items looked at elsewhere, say) as
-/// seen, so that a later change marking one of their items again leaves them seen.
-pub fn settle(rows: &mut [Activity], project: &str, fresh: &HashSet<String>) {
-    for a in rows {
-        if !a.seen && !unseen(a, project, fresh) {
-            a.seen = true;
-        }
-    }
-}
-
-/// Take the marks off items that are gone; whether any was marked.
-pub fn forget(fresh: &mut HashSet<String>, gone: &[String]) -> bool {
-    let n = fresh.len();
-    fresh.retain(|id| !gone.contains(id));
-    fresh.len() != n
-}
-
-impl Activity {
-    /// What it did, naming added items by key where the index knows them.
-    pub fn summary(&self, index: &Index) -> String {
-        let added: Vec<String> = self
-            .added
-            .iter()
-            .map(|id| {
-                index
-                    .find(id)
-                    .map_or_else(|| "a new item".to_string(), Row::name)
-            })
-            .collect();
-        describe(&added, &self.changed, &self.removed, &self.files)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -837,9 +775,9 @@ pub struct Store {
     pub counts: RwSignal<CheckCounts>,
     pub review_count: RwSignal<usize>,
     pub live: RwSignal<bool>,
-    pub activity: RwSignal<Vec<Activity>>,
-    /// Ids changed by others since the user last looked, for a mark.
-    pub fresh: RwSignal<HashSet<String>>,
+    /// The changes since the page opened, and the items changed by others since the
+    /// user last looked (marked ●).
+    pub activity: RwSignal<Feed>,
     pub toasts: RwSignal<Vec<Toast>>,
     pub theme: RwSignal<String>,
     pub palette: RwSignal<bool>,
@@ -929,30 +867,6 @@ pub fn save(key: &str, value: &str) {
     if let Some(s) = storage() {
         let _ = s.set_item(key, value);
     }
-}
-
-/// What a change did, in the feed's words: "added SW-3; changed SW-1, SW-2".
-pub fn describe(
-    added: &[String],
-    changed: &[String],
-    removed: &[String],
-    files: &[String],
-) -> String {
-    let mut parts = Vec::new();
-    for (verb, names) in [("added", added), ("changed", changed), ("removed", removed)] {
-        if !names.is_empty() {
-            parts.push(format!("{verb} {}", names.join(", ")));
-        }
-    }
-    if parts.is_empty() {
-        parts.push(format!("changed {}", files.join(", ")));
-    }
-    parts.join("; ")
-}
-
-pub fn now() -> String {
-    let d = js_sys::Date::new_0();
-    format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
 
 /// What the store is to read again ([`Store::reload`], [`Store::changed`]).
@@ -1054,8 +968,7 @@ impl Store {
             counts: RwSignal::new(CheckCounts::default()),
             review_count: RwSignal::new(0),
             live: RwSignal::new(false),
-            activity: RwSignal::new(Vec::new()),
-            fresh: RwSignal::new(HashSet::new()),
+            activity: RwSignal::new(Feed::default()),
             toasts: RwSignal::new(Vec::new()),
             theme: RwSignal::new(theme),
             palette: RwSignal::new(false),
@@ -1232,16 +1145,18 @@ impl Store {
 
     /// Open activity row `n`: it is seen, and its first item, if any, is focused.
     pub fn open_activity(&self, n: u64) {
-        let Some((seen, first)) = self.activity.with_untracked(|v| {
-            (v.iter().find(|a| a.n == n)).map(|a| (a.seen, a.items.first().cloned()))
+        let Some((seen, first)) = self.activity.with_untracked(|f| {
+            (f.rows.iter().find(|a| a.n == n)).map(|a| (a.seen, a.items.first().cloned()))
         }) else {
             return;
         };
-        if !seen {
-            self.activity.update(|v| {
-                if let Some(a) = v.iter_mut().find(|a| a.n == n) {
-                    a.seen = true;
-                }
+        if !seen
+            || first
+                .as_ref()
+                .is_some_and(|i| self.activity.with_untracked(|f| f.is_fresh(i)))
+        {
+            self.activity.update(|f| {
+                f.open(n);
             });
         }
         if let Some(i) = first {
@@ -1251,19 +1166,19 @@ impl Store {
 
     /// Mark every change seen: the items' marks and the activity's rows.
     pub fn mark_all_seen(&self) {
-        self.fresh.set(HashSet::new());
-        if self.activity.with_untracked(|v| v.iter().any(|a| !a.seen)) {
-            self.activity
-                .update(|v| v.iter_mut().for_each(|a| a.seen = true));
-        }
+        self.activity.update(Feed::mark_all_seen);
     }
 
     fn seen(&self, item: &str) {
-        self.fresh.update(|f| {
-            if let Some(row) = self.index.with_untracked(|i| i.find(item).cloned()) {
-                f.remove(&row.id);
-            }
-        });
+        if let Some(id) = self
+            .index
+            .with_untracked(|i| i.find(item).map(|r| r.id.clone()))
+            && self.activity.with_untracked(|f| f.is_fresh(&id))
+        {
+            self.activity.update(|f| {
+                f.looked_at(&id);
+            });
+        }
     }
 
     pub fn persp(&self, p: Persp) {
@@ -1508,11 +1423,11 @@ impl Store {
         {
             let lost = s.index.with_untracked(|old| gone(old, &idx));
             if !lost.is_empty()
-                && s.fresh
-                    .with_untracked(|f| lost.iter().any(|g| f.contains(g)))
+                && s.activity
+                    .with_untracked(|f| lost.iter().any(|g| f.is_fresh(g)))
             {
-                s.fresh.update(|f| {
-                    forget(f, &lost);
+                s.activity.update(|f| {
+                    f.forget(&lost);
                 });
             }
         }
@@ -1743,67 +1658,31 @@ impl Store {
                 check,
             } => {
                 let mine = project == self.project();
-                let names = |ids: &[String]| -> Vec<String> {
-                    self.index.with_untracked(|i| {
-                        ids.iter()
-                            .map(|id| {
-                                i.find(id)
-                                    .map_or_else(|| id[..8.min(id.len())].to_string(), Row::name)
-                            })
-                            .collect()
-                    })
-                };
-                let changed = names(&items.changed);
-                let removed = names(&items.removed);
-                let n = self.next();
-                let mut all = items.added.clone();
-                all.extend(items.changed.iter().cloned());
-                let shown = self.project();
-                self.activity.update(|a| {
-                    // Before this change marks its items: an older row whose items were
-                    // looked at stays seen.
-                    self.fresh.with_untracked(|f| settle(a, &shown, f));
-                    a.insert(
-                        0,
-                        Activity {
-                            n,
-                            time: now(),
-                            source,
-                            actor: actor.clone(),
-                            project: project.clone(),
-                            added: items.added.clone(),
-                            changed: changed.clone(),
-                            removed: removed.clone(),
-                            files: files.clone(),
-                            items: all.clone(),
-                            seen: !mine || source == Source::Web,
-                        },
-                    );
-                    a.truncate(ACTIVITY_KEPT);
+                let row = self.index.with_untracked(|i| {
+                    let name = |id: &str| {
+                        i.find(id)
+                            .map_or_else(|| id[..8.min(id.len())].to_string(), Row::name)
+                    };
+                    let at = (js_sys::Date::now() / 1000.0) as u64;
+                    Activity::from_delta(at, source.into(), &actor, &project, &items, &files, name)
                 });
-                // Removed items keep no mark, whoever removed them.
-                if self
-                    .fresh
-                    .with_untracked(|f| items.removed.iter().any(|id| f.contains(id)))
-                {
-                    self.fresh.update(|f| {
-                        forget(f, &items.removed);
-                    });
-                }
+                let shown = self.project();
+                // Older rows are settled, this one's items marked (another's change to this
+                // project), and removed items lose their mark, whoever removed them.
+                self.activity.update(|f| {
+                    f.record(row, &shown);
+                    f.forget(&items.removed);
+                });
                 if mine {
                     if source != Source::Web {
-                        self.fresh.update(|f| f.extend(all.iter().cloned()));
-                        let who = match source {
-                            Source::Mcp => "An agent (MCP)",
-                            Source::Disk => "A change on disk",
-                            Source::Web => "You",
-                        };
-                        let summary = self.activity.with_untracked(|a| {
+                        let summary = self.activity.with_untracked(|f| {
                             self.index.with_untracked(|i| {
-                                a.first().map(|x| x.summary(i)).unwrap_or_default()
+                                (f.rows.first())
+                                    .map(|a| a.summary(|id| i.find(id).map(Row::name)))
+                                    .unwrap_or_default()
                             })
                         });
-                        self.toast(format!("{who}: {summary}"), false);
+                        self.toast(format!("{}: {summary}", By::from(source).who()), false);
                     }
                     self.counts.set(check);
                     if files.iter().any(|f| f == "tyr-model.yaml") {
@@ -2246,79 +2125,6 @@ mod tests {
         assert!(concerns(&table, "a.md", &other, true));
     }
 
-    /// <tyr-item id="5c2e8f14-7a3b-4d96-b0e2-1f9a6c4d8e02" type="unittest">
-    /// A change from the event stream is told as the items it added, changed and
-    /// removed, by key, else as the files it changed.
-    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn changes_are_told_by_key() {
-        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            describe(&s(&["SW-3"]), &s(&["SW-1", "SW-2"]), &[], &s(&["a.md"])),
-            "added SW-3; changed SW-1, SW-2"
-        );
-        assert_eq!(describe(&[], &[], &[], &s(&["a.md"])), "changed a.md");
-    }
-
-    fn activity(source: Source, project: &str, items: &[&str], seen: bool) -> Activity {
-        Activity {
-            n: 1,
-            time: "12:00".into(),
-            source,
-            actor: String::new(),
-            project: project.into(),
-            added: Vec::new(),
-            changed: Vec::new(),
-            removed: Vec::new(),
-            files: vec!["a.md".into()],
-            items: items.iter().map(|s| s.to_string()).collect(),
-            seen,
-        }
-    }
-
-    /// <tyr-item id="dc4d683b-8cf8-42e5-a33a-1e366ab1a13f" type="unittest">
-    /// An activity row is new while it is another's change to this project, not opened,
-    /// and an item of it is still marked (or it names none); the user's own rows and
-    /// another project's are never new, and a row once no longer new stays so.
-    /// <tyr-link type="verifies" target="3133a565-3715-4c43-a89f-cb0713e577e3"></tyr-link>
-    /// </tyr-item>
-    #[test]
-    fn activity_rows_are_new_until_opened() {
-        let fresh: HashSet<String> = ["a".to_string()].into();
-        let none = HashSet::new();
-        let agent = activity(Source::Mcp, "p", &["a", "b"], false);
-        assert!(unseen(&agent, "p", &fresh));
-        // Its items looked at elsewhere (the tree): no longer new.
-        assert!(!unseen(&agent, "p", &none));
-        // Opened.
-        assert!(!unseen(
-            &Activity {
-                seen: true,
-                ..agent.clone()
-            },
-            "p",
-            &fresh
-        ));
-        // Another project's, the user's own.
-        assert!(!unseen(&agent, "q", &fresh));
-        assert!(!unseen(
-            &activity(Source::Web, "p", &["a"], false),
-            "p",
-            &fresh
-        ));
-        // A change naming no item (a file, removed items) is new until opened.
-        let disk = activity(Source::Disk, "p", &[], false);
-        assert!(unseen(&disk, "p", &none));
-        assert!(!unseen(&Activity { seen: true, ..disk }, "p", &none));
-        // Its items looked at, the row is settled as seen: marked again by a later
-        // change, it stays seen.
-        let mut rows = vec![agent.clone(), activity(Source::Disk, "p", &[], false)];
-        settle(&mut rows, "p", &none);
-        assert!(rows[0].seen && !rows[1].seen);
-        assert!(!unseen(&rows[0], "p", &fresh));
-    }
-
     /// <tyr-item id="f0119c3f-64a9-4ec4-909f-2a41a9877ad6" type="unittest">
     /// Removed items lose their mark of a change: those a change names, and those a
     /// project read again no longer has.
@@ -2326,10 +2132,11 @@ mod tests {
     /// </tyr-item>
     #[test]
     fn removed_items_lose_their_mark() {
-        let mut fresh: HashSet<String> = ["a".to_string(), "b".to_string()].into();
-        assert!(forget(&mut fresh, &["a".to_string(), "x".to_string()]));
-        assert_eq!(fresh, ["b".to_string()].into());
-        assert!(!forget(&mut fresh, &["x".to_string()]));
+        let mut feed = Feed::default();
+        feed.fresh.extend(["a".to_string(), "b".to_string()]);
+        assert!(feed.forget(&["a".to_string(), "x".to_string()]));
+        assert_eq!(feed.fresh, ["b".to_string()].into());
+        assert!(!feed.forget(&["x".to_string()]));
         let old = Index::new(
             vec![
                 row("a", "SW-1", &[]),
@@ -2341,7 +2148,7 @@ mod tests {
         );
         let new = Index::new(vec![row("c", "", &[])], Default::default(), 2);
         assert_eq!(gone(&old, &new), ["a", "b"]);
-        assert!(forget(&mut fresh, &gone(&old, &new)));
-        assert!(fresh.is_empty());
+        assert!(feed.forget(&gone(&old, &new)));
+        assert!(feed.fresh.is_empty());
     }
 }

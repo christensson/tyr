@@ -7,6 +7,7 @@
 //! of those contain command logic. [`ops`] lists the operations generically, for frontends
 //! that expose all of them (MCP, a REST server, `tyr schema`).
 
+pub mod activity;
 pub mod check;
 pub mod coverage;
 pub mod create;

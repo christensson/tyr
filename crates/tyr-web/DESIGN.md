@@ -322,6 +322,9 @@ loader).
   "Cleared" says how many items are still marked, and the focus moves to Close. The feed
   takes the focus when it opens; Esc closes it. A foot line says what it keeps: the last
   100 changes since the page opened (nothing is saved). Under 760 px the header wraps.
+  A row says how long ago it came, as `ago` words it ("now", "12 s", "3 min", "2 h",
+  "4 d"), counted when the feed opens or changes. The rules (new, settled, marked, kept)
+  are `tyr_core::api::activity`'s: the store keeps one `Feed`, its rows and marks.
 - **A write tells what it did.** A notice names the item (or the link reviewed) by key; when
   the check finds something about it, the notice is a warning (`--warn-soft`, the warning
   icon), not an error: the write went through. Errors stay for writes refused.
