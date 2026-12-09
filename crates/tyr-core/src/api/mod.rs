@@ -70,6 +70,15 @@ pub struct Snapshot {
     pub externals: Vec<External>,
     /// The links between these projects.
     pub cross: Cross,
+    /// What is computed from this state once and shared by its readers.
+    memo: Arc<Memo>,
+}
+
+/// What a [`Snapshot`] computes from its state on first use and keeps: computed again it
+/// would give the same, since a snapshot does not change (ADR 0005).
+#[derive(Default)]
+struct Memo {
+    checked: std::sync::OnceLock<check::Checked>,
 }
 
 /// Another project this one may link into.
@@ -155,6 +164,7 @@ impl Snapshot {
             timing,
             externals,
             cross: Cross::default(),
+            memo: Default::default(),
         };
         if !snap.externals.is_empty() {
             let cross = {
@@ -191,6 +201,11 @@ impl Snapshot {
             problems,
             cross: &self.cross,
         }
+    }
+
+    /// The check of this state, computed on first use and kept ([`check::Checked`]).
+    pub(crate) fn checked(&self) -> &check::Checked {
+        self.memo.checked.get_or_init(|| check::Checked::new(self))
     }
 
     /// The external project with this id, when the model (or one of its externals)
@@ -588,20 +603,7 @@ impl Workspace {
             }
             each.push(out);
         }
-        let stale = diags
-            .iter()
-            .filter(|d| matches!(d.code, Code::StaleRef | Code::StaleQuery | Code::StaleTable))
-            .count();
-        let stale = (stale > 0).then(|| {
-            format!(
-                "warning[stale]: {stale} reference{}, list{} or table{} out of date \
-                 (`tyr check --fix`)",
-                if stale == 1 { "" } else { "s" },
-                if stale == 1 { "" } else { "s" },
-                if stale == 1 { " is" } else { "s are" },
-            )
-        });
-        Ok((each, stale))
+        Ok((each, stale_line(&diags)))
     }
 
     /// This workspace with the files written through it read again
@@ -856,6 +858,7 @@ impl Workspace {
             timing,
             externals,
             cross: Cross::default(),
+            memo: Default::default(),
         };
         if !snap.externals.is_empty() {
             let cross = {
@@ -1285,6 +1288,24 @@ pub fn home_findings_in(home: &Workspace, pid: &str, targets: &[(String, String)
 }
 
 /// The lines of `after` that are not in `before`: what a write changed in its findings.
+/// The line of a write's findings counting the references, lists and tables out of date
+/// among `diags`; none when none are.
+pub(crate) fn stale_line(diags: &[crate::diagnostic::Diagnostic]) -> Option<String> {
+    use crate::diagnostic::Code;
+    let stale = (diags.iter())
+        .filter(|d| matches!(d.code, Code::StaleRef | Code::StaleQuery | Code::StaleTable))
+        .count();
+    (stale > 0).then(|| {
+        format!(
+            "warning[stale]: {stale} reference{}, list{} or table{} out of date \
+             (`tyr check --fix`)",
+            if stale == 1 { "" } else { "s" },
+            if stale == 1 { "" } else { "s" },
+            if stale == 1 { " is" } else { "s are" },
+        )
+    })
+}
+
 pub(crate) fn new_findings(before: &[String], after: Vec<String>) -> Vec<String> {
     after.into_iter().filter(|l| !before.contains(l)).collect()
 }

@@ -300,3 +300,17 @@ A diagnostic about something a command can change shall end with that command in
 <tyr-link type="refines" target="8d59ef29-62aa-4ba2-ae87-16014d1ab4d1"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="23bc0544-1b4c-4930-97d1-f3c7f1417abd" type="sw-req" status="implemented">
+```
+
+### One check per state of the files
+
+The check of one state of the project's files shall be computed once and shared by everything that asks for it in one process (a write's findings before and after, the server's counts, the TUI's Check), and shall give what a check of that state alone gives.
+
+```xml tyr
+<tyr-field name="key">SW-CHECK-22</tyr-field>
+<tyr-link type="refines" target="00d893c4-0eab-4b60-9df2-2e80f6a3dc15"/>
+</tyr-item>
+```

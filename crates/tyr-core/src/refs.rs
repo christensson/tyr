@@ -1294,10 +1294,14 @@ pub fn table_current(w: &World, li: usize) -> bool {
 pub fn check_tables(w: &World, out: &mut Vec<Diagnostic>) {
     let own = w.own().project;
     for (li, l) in own.lists.iter().enumerate() {
-        if l.columns.as_ref().is_none_or(|c| c.is_empty()) || table_current(w, li) {
+        if l.columns.as_ref().is_none_or(|c| c.is_empty()) {
             continue;
         }
+        // As `table_current`, the rows found once.
         let rows = table_rows(w, 0, li);
+        if compared(&table_lines(w, l, &rows)) == l.content {
+            continue;
+        }
         let n = match rows.len() {
             1 => "1 row".to_string(),
             n => format!("{n} rows"),

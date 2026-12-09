@@ -9,7 +9,7 @@ pub enum Severity {
     Warning,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct Diagnostic {
     /// Project-relative path, with `/`.
     pub file: String,

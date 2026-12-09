@@ -229,8 +229,9 @@ fn unworded(ws: &Workspace, scope: &Scope) -> Option<String> {
 
 /// Name the item each diagnostic is in, so that a reader need not open the file to see it.
 /// Each diagnostic is looked up among its file's items only.
-fn name_items(ws: &Workspace, diagnostics: &mut [crate::diagnostic::Diagnostic]) {
-    let items = &ws.project().items;
+fn name_items(snap: &super::Snapshot, diagnostics: &mut [crate::diagnostic::Diagnostic]) {
+    let project = &snap.project;
+    let items = &project.items;
     let mut by_file: std::collections::HashMap<&str, Vec<usize>> = Default::default();
     for (i, it) in items.iter().enumerate() {
         by_file.entry(it.file.as_str()).or_default().push(i);
@@ -238,14 +239,14 @@ fn name_items(ws: &Workspace, diagnostics: &mut [crate::diagnostic::Diagnostic])
     for d in diagnostics.iter_mut().filter(|d| d.item.is_none()) {
         // The innermost item holding the line; of two starting on one line, the later.
         let found = (by_file.get(d.file.as_str()).into_iter().flatten())
-            .map(|&i| (i, &items[i]))
-            .filter(|(_, it)| it.line <= d.line && d.line <= it.end_line)
-            .max_by_key(|(_, it)| it.line);
-        if let Some((i, it)) = found {
-            let s = ws.summary(i);
+            .map(|&i| &items[i])
+            .filter(|it| it.line <= d.line && d.line <= it.end_line)
+            .max_by_key(|it| it.line);
+        if let Some(it) = found {
+            let s = super::ItemSummary::new(project, it);
             // A key another item shares names neither: the short id then.
             let key = s.key.filter(|k| {
-                (ws.graph().unique_values.get(k)).is_none_or(|v| v.len() < 2) || it.id.is_empty()
+                (snap.graph.unique_values.get(k)).is_none_or(|v| v.len() < 2) || it.id.is_empty()
             });
             d.item = match (key, it.id.is_empty()) {
                 (Some(k), _) => Some(k),
@@ -262,16 +263,70 @@ fn name_items(ws: &Workspace, diagnostics: &mut [crate::diagnostic::Diagnostic])
     }
 }
 
+/// The check of one snapshot, computed once and shared by everything that asks for it
+/// ([`super::Snapshot::checked`], ADR 0005): a write's findings before and after, the
+/// server's counts, the TUI's Check, `tyr check`. Unscoped, each diagnostic named by its
+/// item.
+///
+/// It reads only the snapshot, but for one thing: the template files of the types, read
+/// for the placeholder check. A template edited while the project's files stay the same
+/// shows at the next snapshot. Anything else the check reads outside the snapshot would
+/// be kept here silently: keep it so.
+pub struct Checked {
+    base: Vec<Diagnostic>,
+    /// With `--strict`: `base` with placeholders as errors and the wording rules added;
+    /// computed on first use (only writes and `check --strict` ask for it).
+    strict: std::sync::OnceLock<Vec<Diagnostic>>,
+}
+
+impl Checked {
+    pub(crate) fn new(snap: &super::Snapshot) -> Checked {
+        let mut base = crate::check::check(&snap.world());
+        name_items(snap, &mut base);
+        Checked {
+            base,
+            strict: Default::default(),
+        }
+    }
+
+    /// The diagnostics, with the wording checks when `strict`.
+    fn get(&self, snap: &super::Snapshot, strict: bool) -> &[Diagnostic] {
+        if !strict {
+            return &self.base;
+        }
+        self.strict.get_or_init(|| {
+            let mut all = self.base.clone();
+            for d in &mut all {
+                if d.code == crate::diagnostic::Code::Placeholder {
+                    d.severity = Severity::Error;
+                }
+            }
+            let mut wording = crate::check::strict(&snap.project);
+            name_items(snap, &mut wording);
+            all.extend(wording);
+            crate::diagnostic::sort_diagnostics(&mut all);
+            all
+        })
+    }
+}
+
 /// What `check` reports in `scope` without fixing anything (also the TUI's Check):
 /// `strict` adds the wording checks, `require_externals` makes an unavailable external
-/// project an error. Problems of the model are kept whatever the scope.
+/// project an error. Problems of the model are kept whatever the scope. From the
+/// snapshot's check, computed once ([`Checked`]).
 pub fn diagnostics(
     ws: &Workspace,
     scope: &Scope,
     strict: bool,
     require_externals: bool,
 ) -> Vec<crate::diagnostic::Diagnostic> {
-    let mut diagnostics = crate::check::check(&ws.snapshot().world());
+    let snap = ws.snapshot();
+    let model = &snap.project.model;
+    let model_file = model.rel_path(&model.model_path);
+    let mut diagnostics: Vec<Diagnostic> = (snap.checked().get(snap, strict).iter())
+        .filter(|d| scope.contains(&d.file) || d.file == model_file)
+        .cloned()
+        .collect();
     if require_externals {
         for d in &mut diagnostics {
             if d.code == crate::diagnostic::Code::ExternalUnavailable {
@@ -279,19 +334,6 @@ pub fn diagnostics(
             }
         }
     }
-    if strict {
-        for d in &mut diagnostics {
-            if d.code == crate::diagnostic::Code::Placeholder {
-                d.severity = Severity::Error;
-            }
-        }
-        diagnostics.extend(crate::check::strict(ws.project()));
-        crate::diagnostic::sort_diagnostics(&mut diagnostics);
-    }
-    let model = &ws.project().model;
-    let model_file = model.rel_path(&model.model_path);
-    diagnostics.retain(|d| scope.contains(&d.file) || d.file == model_file);
-    name_items(ws, &mut diagnostics);
     diagnostics
 }
 
@@ -844,7 +886,7 @@ mod tests {
             }
             let mut old = diags.clone();
             name_items_quadratic(&ws, &mut old);
-            name_items(&ws, &mut diags);
+            name_items(ws.snapshot(), &mut diags);
             let names = |v: &[Diagnostic]| -> Vec<(String, usize, Option<String>)> {
                 v.iter()
                     .map(|d| (d.file.clone(), d.line, d.item.clone()))
@@ -860,5 +902,176 @@ mod tests {
                 assert_eq!(at(14).unwrap().item.as_deref(), Some("\"Untitled one\""));
             }
         }
+    }
+
+    /// `diagnostics` as it was, without the snapshot's check: a check of its own each call.
+    fn diagnostics_fresh(
+        ws: &Workspace,
+        scope: &Scope,
+        strict: bool,
+        require_externals: bool,
+    ) -> Vec<Diagnostic> {
+        let mut diagnostics = crate::check::check(&ws.snapshot().world());
+        if require_externals {
+            for d in &mut diagnostics {
+                if d.code == crate::diagnostic::Code::ExternalUnavailable {
+                    d.severity = Severity::Error;
+                }
+            }
+        }
+        if strict {
+            for d in &mut diagnostics {
+                if d.code == crate::diagnostic::Code::Placeholder {
+                    d.severity = Severity::Error;
+                }
+            }
+            diagnostics.extend(crate::check::strict(ws.project()));
+            crate::diagnostic::sort_diagnostics(&mut diagnostics);
+        }
+        let model = &ws.project().model;
+        let model_file = model.rel_path(&model.model_path);
+        diagnostics.retain(|d| scope.contains(&d.file) || d.file == model_file);
+        name_items_quadratic(ws, &mut diagnostics);
+        diagnostics
+    }
+
+    /// Every flag pair and three scopes (all, one file, one directory) of `ws`, compared
+    /// with a check of a fresh workspace of its own; how many diagnostics in all.
+    pub(crate) fn assert_as_fresh(ws: &Workspace, what: &str) -> usize {
+        let root = ws.project().model.root.clone();
+        let fresh = Workspace::open_with(&root, Access::ReadOnly, ws.locations().clone()).unwrap();
+        let file = ws.project().documents().find(|f| f.contains('/'));
+        let mut scopes = vec![Vec::new()];
+        if let Some(f) = file {
+            scopes.push(vec![f.to_string()]);
+            scopes.push(vec![f.rsplit_once('/').unwrap().0.to_string()]);
+        }
+        for paths in &scopes {
+            let scope = Scope::resolve(ws, paths).unwrap();
+            for (strict, ext) in [(false, false), (true, false), (false, true), (true, true)] {
+                assert_eq!(
+                    diagnostics(ws, &scope, strict, ext),
+                    diagnostics_fresh(&fresh, &scope, strict, ext),
+                    "{what}: {paths:?} strict {strict} require_externals {ext}"
+                );
+            }
+        }
+        diagnostics(ws, &Scope::resolve(ws, &[]).unwrap(), true, true).len()
+    }
+
+    /// The brake example edited into problems of every kind its model allows.
+    pub(crate) fn broken_brake() -> (tempfile::TempDir, std::path::PathBuf) {
+        let (d, root) = crate::disk::tests::brake();
+        let sys = root.join("requirements/system/brake.md");
+        let t = std::fs::read_to_string(&sys).unwrap();
+        // A reviewed target's text changed: the links to it are suspect.
+        let t = t.replacen("apply the brakes when", "apply the brakes at once when", 1);
+        std::fs::write(&sys, t).unwrap();
+        let sw = root.join("requirements/software/brake-sw.md");
+        let t = std::fs::read_to_string(&sw).unwrap();
+        std::fs::write(
+            &sw,
+            t.replacen("status=\"", "latency_ms=\"-3\" status=\"", 1),
+        )
+        .unwrap();
+        let broken = concat!(
+            "# Broken\n\n",
+            "<tyr-item type=\"sys_req\" asil=\"D\">\n\n### No id\n\nTODO: describe the sys_req.\n\n",
+            "<tyr-field name=\"key\">SYS-BRK-1</tyr-field>\n</tyr-item>\n\n",
+            "<tyr-item id=\"not-a-uuid\" type=\"sys_req\" asil=\"X\" color=\"red\">\n\n",
+            "### Bad\n\nIt names <tyr-ref target=\"SYS-NOPE-9\"/> and ",
+            "<tyr-ref target=\"SYS-BRK-2\">old text</tyr-ref>, and SYS-BRK-2 plainly.\n\n",
+            "<tyr-link type=\"refines\" target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\"/>\n",
+            "<tyr-link type=\"bogus\" target=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\"/>\n",
+            "<tyr-link type=\"satisfies\" target=\"00000000-0000-4000-8000-000000000000\"/>\n",
+            "<tyr-link type=\"relates\" target=\"SYS-BRK-2\"/>\n",
+            "</tyr-item>\n\n",
+            "<tyr-item id=\"7712bd70-d5e9-4d9f-92a2-e1c40e5490e6\" type=\"sys_req\" asil=\"A\">\n\n",
+            "### Twice\n\n<tyr-field name=\"key\">SYS-BRK-90</tyr-field>\n</tyr-item>\n\n",
+            "<tyr-item id=\"37e0304a-51db-4cfa-80bf-0c1ce641942a\" type=\"ghost\">\n\n",
+            "### Ghost\n\n<tyr-link type=\"relates\" target=\"de14b8ba-a924-47ee-80e1-5624fe985f2a\"/>\n",
+            "</tyr-item>\n\n",
+            "<tyr-item id=\"de14b8ba-a924-47ee-80e1-5624fe985f2a\" type=\"note\" obsolete=\"maybe\">\n\n",
+            "### Loop\n\n<tyr-link type=\"relates\" target=\"de14b8ba-a924-47ee-80e1-5624fe985f2a\"/>\n",
+            "</tyr-item>\n\n",
+            "<tyr-list>\n<tyr-query q='type == \"sys_req\"' sort=\"key\"/>\n</tyr-list>\n\n",
+            "<tyr-table columns=\"key, title\">\n<tyr-query q='type == \"sw_req\"'/>\n</tyr-table>\n\n",
+            "<tyr-list>\n<tyr-query q='bogus_var == 1'/>\n</tyr-list>\n",
+        );
+        std::fs::write(root.join("requirements/system/broken.md"), broken).unwrap();
+        (d, root)
+    }
+
+    /// <tyr-item id="37e0304a-51db-4cfa-80bf-0c1ce641942a" type="unittest">
+    /// One snapshot is checked once: a write's findings before and after, a document's
+    /// findings, those around an item, `check` with any options and `diagnostics` with each
+    /// scope and option all read the snapshot's check, a clone of the workspace too; a new
+    /// snapshot is checked again.
+    /// <tyr-link type="verifies" target="23bc0544-1b4c-4930-97d1-f3c7f1417abd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_snapshot_is_checked_once() {
+        let (_d, root) = broken_brake();
+        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap();
+        let root = ws.project().model.root.clone();
+        let runs = || crate::check::runs(&root);
+        let before = runs();
+        let id = ws.project().items[0].id.clone();
+        ws.findings(&[&id], true, true).unwrap();
+        ws.findings(&[&id], false, false).unwrap();
+        let (ids, files) = ws.neighbours(0);
+        ws.findings_around(&ids, &files).unwrap();
+        crate::api::set::doc_findings(&ws, "requirements/system/brake.md").unwrap();
+        for strict in [false, true] {
+            for paths in [vec![], vec!["requirements/system".to_string()]] {
+                let args = CheckArgs {
+                    strict,
+                    paths,
+                    require_externals: strict,
+                    ..CheckArgs::default()
+                };
+                run(&mut ws.clone(), &args).unwrap();
+            }
+        }
+        for paths in [vec![], vec!["requirements".to_string()]] {
+            let scope = Scope::resolve(&ws, &paths).unwrap();
+            for (strict, ext) in [(false, false), (true, false), (false, true), (true, true)] {
+                diagnostics(&ws.clone(), &scope, strict, ext);
+            }
+        }
+        assert_eq!(runs() - before, 1);
+        ws.refresh().unwrap();
+        ws.findings(&[&id], true, true).unwrap();
+        crate::api::set::doc_findings(&ws, "requirements/system/brake.md").unwrap();
+        assert_eq!(runs() - before, 2);
+    }
+
+    /// <tyr-item id="de14b8ba-a924-47ee-80e1-5624fe985f2a" type="unittest">
+    /// The check a snapshot keeps gives what a check of a fresh workspace gives, field by
+    /// field, with and without the wording checks and required externals, over the whole
+    /// project, one file and one directory: for each example, the repository itself and
+    /// the brake example edited into problems of many kinds.
+    /// <tyr-link type="verifies" target="23bc0544-1b4c-4930-97d1-f3c7f1417abd"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn the_kept_check_is_a_fresh_one() {
+        let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for p in [
+            "examples/brake",
+            "examples/tractor",
+            "examples/markdown",
+            ".",
+        ] {
+            let ws = Workspace::open(&top.join(p), Access::ReadOnly).unwrap();
+            assert_as_fresh(&ws, p);
+        }
+        let (_d, root) = broken_brake();
+        let ws = Workspace::open(&root, Access::ReadOnly).unwrap();
+        let n = assert_as_fresh(&ws, "broken brake");
+        let diags = diagnostics(&ws, &Scope::resolve(&ws, &[]).unwrap(), true, true);
+        let mut codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+        codes.sort();
+        codes.dedup();
+        assert!(n >= 30 && codes.len() >= 20, "{n} diagnostics: {codes:?}");
     }
 }

@@ -422,22 +422,20 @@ fn set_document(ws: &mut Workspace, key: &str, args: &SetArgs) -> Result<SetResu
 /// What `check --strict` reports about the document `key` (`code: message`), and the line
 /// about text out of date anywhere (a written tag moves the lines below it).
 pub(crate) fn doc_findings(ws: &Workspace, key: &str) -> Result<Vec<String>> {
-    let (_, stale) = ws.findings_each(&[], true, true)?;
     let scope = super::scope::Scope::resolve(ws, &[])?;
+    let diags = super::check::diagnostics(ws, &scope, true, false);
     let mut out: Vec<String> = Vec::new();
-    for d in super::check::diagnostics(ws, &scope, true, false) {
-        if d.file == key {
-            let sev = match d.severity {
-                crate::diagnostic::Severity::Error => "error",
-                crate::diagnostic::Severity::Warning => "warning",
-            };
-            let line = format!("{sev}[{}]: {}", d.code, d.message);
-            if !out.contains(&line) {
-                out.push(line);
-            }
+    for d in diags.iter().filter(|d| d.file == key) {
+        let sev = match d.severity {
+            crate::diagnostic::Severity::Error => "error",
+            crate::diagnostic::Severity::Warning => "warning",
+        };
+        let line = format!("{sev}[{}]: {}", d.code, d.message);
+        if !out.contains(&line) {
+            out.push(line);
         }
     }
-    out.extend(stale);
+    out.extend(super::stale_line(&diags));
     Ok(out)
 }
 

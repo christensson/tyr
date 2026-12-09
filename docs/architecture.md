@@ -140,7 +140,8 @@ flowchart LR
    in the graph, so it runs once per snapshot.
 
 The result is a `Snapshot`, which is immutable. A `Workspace` swaps it as a whole on
-`refresh`.
+`refresh`. A snapshot also holds its check, computed on first use and shared by every
+reader (`api::check::Checked`, ADR 0005).
 
 ## Data flow: editing
 

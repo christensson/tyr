@@ -34,7 +34,8 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
 - `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
   otherwise: `history.rs` log and impact, `document.rs` doc and edit_doc, `reference.rs`
   ref, `moving.rs` move; `scope.rs` paths, `delta.rs` snapshot differences,
-  `activity.rs` the activity both UIs keep: `Feed`, what is new, `ago`),
+  `activity.rs` the activity both UIs keep: `Feed`, what is new, `ago`; `check.rs`
+  `Checked`, a snapshot's check computed once),
   `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
   `changes.rs` for diff/log, `starter.rs` `init`'s model; `index`: tyr-index.yaml, ADR
   0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),

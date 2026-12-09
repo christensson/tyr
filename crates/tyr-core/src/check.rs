@@ -469,6 +469,7 @@ fn model_diag(
 /// into external projects are checked against those that are loaded.
 pub fn check(w: &World) -> Vec<Diagnostic> {
     let Member { project, graph } = w.own();
+    count_run(&project.model.root);
     let model = &project.model;
     let items = &project.items;
     let mut out = project.diagnostics.clone();
@@ -1176,6 +1177,23 @@ pub fn check(w: &World) -> Vec<Diagnostic> {
     drop_after_nested(items, &mut out);
     sort_diagnostics(&mut out);
     out
+}
+
+/// How many times [`check`] ran over the project at each root.
+static RUNS: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, usize>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn count_run(root: &std::path::Path) {
+    let mut runs = RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    *runs.entry(root.to_path_buf()).or_default() += 1;
+}
+
+/// How many times [`check`] ran over the project at `root` in this process: tests show
+/// with it that one state is checked once.
+#[doc(hidden)]
+pub fn runs(root: &std::path::Path) -> usize {
+    let runs = RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    runs.get(root).copied().unwrap_or(0)
 }
 
 /// Warn `link-cycle` for each cycle among the links of one type that names the types it
