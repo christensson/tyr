@@ -25,7 +25,7 @@ enum Disk {
     /// Taken before the files were read.
     Read(DiskState),
     /// The workspace was written: the times from before the write, and the files it wrote.
-    Wrote(DiskState, Vec<std::path::PathBuf>),
+    Wrote(Arc<DiskState>, Vec<std::path::PathBuf>),
 }
 
 /// A served project.
@@ -316,11 +316,16 @@ impl Hub {
                 vcs,
             }));
         }
+        // The files' times as last published (the gate keeps them so until this write is
+        // published): a file the write did not change keeps its time, so that another
+        // program's write landing since is read on the next tick.
+        let before = p
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .disk
+            .clone();
         let done = tokio::task::spawn_blocking(move || {
-            // The files as they were before the write: a file the write did not change
-            // keeps this time, so that another program's write landing meanwhile is read
-            // on the next tick.
-            let before = disk_state(&ws);
             let (out, written) = tyr_core::edit::recording_writes(|| op.run(&mut ws, args));
             (out.map(|o| o.to_json()), ws, (before, written))
         })
