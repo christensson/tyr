@@ -74,8 +74,9 @@ const MAIN_MIN: i32 = 360;
 pub const RAIL: i32 = 28;
 
 /// Below this window width the panes are stacked (the CSS does it), and none closes on
-/// its own.
-const STACKED: i32 = 760;
+/// its own. The CSS says it as `@media (max-width: 759.98px)`, so that a window exactly
+/// this wide is wide in both (DESIGN.md: "under 760 px").
+pub const STACKED: i32 = 760;
 
 /// `w` within `min`–`max`, and no wider than `room` (what leaves the main area its
 /// least width), though never under `min`.
@@ -759,5 +760,30 @@ mod tests {
             lay_out([true; 3], [200, 260, 120], 820, false).open,
             [true; 3]
         );
+    }
+
+    /// <tyr-item id="5c46e8bb-ab99-4caf-8f7c-2ef577f3fc96" type="unittest">
+    /// A window exactly 760 px wide is wide in the CSS as in the code: every narrow
+    /// layout rule applies below `STACKED`, at `max-width: 759.98px`, and the panes stack
+    /// at 759 px but not at 760.
+    /// <tyr-link type="verifies" target="9e392d94-7d34-4330-a2ee-efde650d912e"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn stacked_below_760_in_css_and_code() {
+        let css = include_str!("../static/tyr.css");
+        let widths: Vec<&str> = css
+            .split("@media (max-width: ")
+            .skip(1)
+            .filter_map(|b| b.split(')').next())
+            .collect();
+        assert!(!widths.is_empty());
+        let narrow = format!("{}.98px", STACKED - 1);
+        assert!(widths.iter().all(|w| *w == narrow), "{widths:?}");
+        // At 760 px the panes still close for room; at 759 they stack and stay open.
+        assert_eq!(
+            lay_out([true; 3], [300; 3], 760, true).open,
+            [false, false, true]
+        );
+        assert_eq!(lay_out([true; 3], [300; 3], 759, true).open, [true; 3]);
     }
 }

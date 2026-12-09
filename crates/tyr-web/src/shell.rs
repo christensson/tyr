@@ -2108,7 +2108,7 @@ mod tests {
     fn stacked_panes_stay_inside_the_window() {
         let css = include_str!("../static/tyr.css");
         let narrow = css
-            .split("@media (max-width: 760px) {")
+            .split("@media (max-width: 759.98px) {")
             .skip(1)
             .map(|b| b.split("\n}").next().unwrap_or(""))
             .collect::<String>();
@@ -2353,7 +2353,7 @@ mod tests {
         assert!(shell.contains("the Changed filter lists them."));
         let css = include_str!("../static/tyr.css");
         let narrow = css
-            .split("@media (max-width: 760px) {")
+            .split("@media (max-width: 759.98px) {")
             .skip(1)
             .map(|b| b.split("\n}").next().unwrap_or(""))
             .collect::<String>();

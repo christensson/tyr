@@ -203,7 +203,7 @@ mod tests {
             "{app}"
         );
         let narrow: String = css
-            .split("@media (max-width: 760px) {")
+            .split("@media (max-width: 759.98px) {")
             .skip(1)
             .map(|b| b.split("\n}").next().unwrap_or(""))
             .collect();

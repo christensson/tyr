@@ -1261,7 +1261,7 @@ fn narrow_window() -> bool {
     web_sys::window()
         .and_then(|w| w.inner_width().ok())
         .and_then(|w| w.as_f64())
-        .is_some_and(|w| w < 760.0)
+        .is_some_and(|w| w < f64::from(crate::panes::STACKED))
 }
 
 /// Show diffs side by side or inline, and keep the choice.

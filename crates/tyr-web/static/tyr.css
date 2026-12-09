@@ -544,7 +544,7 @@ ul.files li a:hover { background: var(--hover); text-decoration: none; }
 .hunk.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .hunk.side .dl:nth-child(odd) { border-right: 1px solid var(--border); }
 .hunk.side .dl.none { background: var(--panel-2); }
-@media (max-width: 760px) { .diff-bar { display: none; } }
+@media (max-width: 759.98px) { .diff-bar { display: none; } }
 
 /* Overlays: one modal look. */
 .overlay { position: fixed; inset: 0; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; z-index: 20; }
@@ -585,7 +585,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .feed-new { margin-left: var(--s2); font-size: var(--t-sm); font-weight: 400; color: var(--muted); }
 .feed-foot { margin: 0; padding: var(--s2) var(--s4); font-size: var(--t-sm); color: var(--muted); }
 /* Under 760 px the header wraps: the title and Close, then the buttons. */
-@media (max-width: 760px) {
+@media (max-width: 759.98px) {
   .feed-head { flex-wrap: wrap; }
   .feed-head h2 { flex: 1 0 calc(100% - var(--h-sm) - var(--s2)); }
   .feed-head .feed-close { order: 1; }
@@ -653,7 +653,7 @@ ul.legend li { display: flex; gap: var(--s2); align-items: center; font-size: va
 .top.compact-tabs .tabs { flex-shrink: 0; }
 .top.compact-tabs .select-wrap { flex: 0 1 auto; min-width: 96px; }
 .top.compact-tabs .select-wrap select { width: 100%; min-width: 0; }
-@media (max-width: 760px) {
+@media (max-width: 759.98px) {
   .app { height: auto; min-height: 100vh; grid-template-rows: auto 1fr; }
   .top { flex-wrap: wrap; height: auto; padding: 6px 10px; }
   .top .tabs, .top.compact-tabs .tabs { flex-shrink: 1; flex-wrap: wrap; overflow: visible; max-width: 100%; margin-left: 0; }
@@ -850,7 +850,7 @@ button.qb-not[aria-pressed="true"] { background: var(--accent-soft); color: var(
 .search-help dl.keys { font-size: var(--t-sm); }
 button.link { height: auto; padding: 0; border: 0; background: none; color: var(--accent); text-align: left; cursor: pointer; font-size: inherit; }
 button.link:hover { text-decoration: underline; background: none; }
-@media (max-width: 760px) {
+@media (max-width: 759.98px) {
   .qb-group .qb-group { padding-left: var(--s1); }
   .qb-row { grid-template-columns: 4px 12px 3.6em minmax(0, 1fr) auto; }
   .search-view { height: auto; }
