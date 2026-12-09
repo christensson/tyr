@@ -513,6 +513,9 @@ pub struct App {
     walked: std::time::Instant,
     /// Where the files written by the write under way start ([`App::write_lock`]).
     write_from: Option<tyr_core::edit::Mark>,
+    /// What the write under way found changed outside when it took the lock, said after
+    /// its own message ([`App::after_write`]).
+    said: Option<String>,
     /// Drawn on a terminal ([`super::show`]): a write waiting for the lock says so on the
     /// screen at once ([`super::say_now`]).
     pub on_screen: bool,
@@ -754,6 +757,7 @@ impl App {
             walk_every: std::time::Duration::from_secs(crate::config::WALK_EVERY),
             walked: std::time::Instant::now(),
             write_from: None,
+            said: None,
             on_screen: false,
             repaint: false,
             vcs_paths: Vec::new(),
@@ -2569,7 +2573,7 @@ impl App {
             l.link_type,
             super::review::name(&l.target)
         );
-        self.status = match done {
+        let msg = match done {
             Ok(d) => with_findings(
                 match before.saturating_sub(d.links.len()) {
                     0 => format!("reviewed {what}; nothing left to review"),
@@ -2580,6 +2584,7 @@ impl App {
             ),
             Err(e) => format!("{what}: {e:#}"),
         };
+        self.status = self.after_write(msg);
         Action::Load
     }
 
@@ -3023,6 +3028,7 @@ impl App {
     /// waiting after [`tyr_core::lock::NOTICE`] says whom it waits for in the status line
     /// at once, and one still waiting at the limit fails, naming the holder.
     fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
+        self.said = None;
         let root = self.ws.project().model.root.clone();
         let told = std::cell::Cell::new(false);
         let on_screen = self.on_screen;
@@ -3042,7 +3048,8 @@ impl App {
         if !changes.is_empty()
             && let Some(said) = self.reread(true, Reread::Changed(now, changes))?
         {
-            self.status = said;
+            self.status = said.clone();
+            self.said = Some(said);
         }
         // Read again after the write: what it writes from here.
         self.ws.writes_from_here();
@@ -3058,6 +3065,15 @@ impl App {
         let done = op(self);
         let read = self.reload_unread();
         done.and_then(|d| read.map(|()| d))
+    }
+
+    /// The status line of a write that says `msg`: the changes made outside that its lock
+    /// found follow, so that its own message does not hide them.
+    fn after_write(&mut self, msg: String) -> String {
+        match self.said.take() {
+            Some(said) => format!("{msg} · {said}"),
+            None => msg,
+        }
     }
 
     /// Rescan when files changed on disk since the last scan, unless a dialog is open;
@@ -4018,7 +4034,8 @@ impl App {
             return self.start(WizardKind::RemoveList);
         }
         let done = self.locked(Self::remove_shown);
-        self.status = done.unwrap_or_else(|e| format!("{e:#}"));
+        let msg = done.unwrap_or_else(|e| format!("{e:#}"));
+        self.status = self.after_write(msg);
     }
 
     /// The removal [`App::remove_from_doc`] chose, under the write lock: what it did.
@@ -4073,7 +4090,7 @@ impl App {
         let done = self.locked(|app| {
             tyr_core::api::review::run(&mut app.ws, &args).map_err(anyhow::Error::from)
         });
-        self.status = match done {
+        let msg = match done {
             Ok(r) => {
                 let n = r.links.len();
                 let name = r.links.first().map(|l| l.item.name()).unwrap_or_default();
@@ -4100,6 +4117,7 @@ impl App {
             }
             Err(e) => format!("{e:#}"),
         };
+        self.status = self.after_write(msg);
     }
 
     /// The actions menu for the focused item.
@@ -5743,7 +5761,7 @@ impl App {
             )?;
             Ok(r)
         });
-        match done {
+        let msg = match done {
             Ok(r) => match r.changed.first() {
                 None => format!("{} {} unchanged", e.name, e.field),
                 Some(c) => with_findings(
@@ -5762,7 +5780,8 @@ impl App {
                 ),
             },
             Err(err) => format!("error: {err:#}"),
-        }
+        };
+        self.after_write(msg)
     }
 
     fn start(&mut self, kind: WizardKind) {
@@ -5827,10 +5846,11 @@ impl App {
                 self.mode = Mode::Wizard(w);
             }
             Ok(None) => {
-                self.status = match self.locked(|app| app.finish(&w)) {
+                let msg = match self.locked(|app| app.finish(&w)) {
                     Ok(msg) => msg,
                     Err(e) => format!("error: {e:#}"),
                 };
+                self.status = self.after_write(msg);
             }
             Err(e) => self.status = format!("error: {e:#}"),
         }

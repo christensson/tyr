@@ -7696,6 +7696,58 @@ mod tests {
         assert_eq!(app.activity.feed.rows[1].by, By::You);
     }
 
+    /// <tyr-item id="43aa2eb4-fd06-45c8-b1df-f744175fd2a9" type="unittest">
+    /// The changes made outside that a write finds as it takes the write lock stay in the
+    /// status line after the write's own message: for a field edited in the editor, a
+    /// field set from the actions menu, a link reviewed with R and an item's links
+    /// reviewed from the actions menu.
+    /// <tyr-link type="verifies" target="74af3048-35ac-47f1-acf6-09aae90c5228"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_keeps_the_outside_changes_in_the_status_line() {
+        let (d, mut app) = example();
+        let outside = |from: &str, to: &str| {
+            edit_later(&d, "requirements/system/brake.md", from, to);
+        };
+        let notice = " · A change on disk: changed SYS-BRK-1 — A activity";
+        // The editor's.
+        outside("when the driver presses", "once the driver presses");
+        let said = app.write_field(&status_edit(&app), "review");
+        assert!(
+            said.starts_with("SW-BRK-2 status: draft → review"),
+            "{said}"
+        );
+        assert!(said.ends_with(notice), "{said}");
+        // The actions menu's.
+        outside("once the driver presses", "as the driver presses");
+        app.focus_key_for_test("SW-BRK-2");
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('s')));
+        typed(&mut app, "status");
+        app.handle_key(key(KeyCode::Enter));
+        typed(&mut app, "draft");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.status.contains("→ draft"), "{}", app.status);
+        assert!(app.status.ends_with(notice), "{}", app.status);
+        // R in Review.
+        press(&mut app, KeyCode::Char('5'));
+        outside("as the driver presses", "when the driver presses at once");
+        press(&mut app, KeyCode::Char('R'));
+        assert!(app.status.starts_with("reviewed "), "{}", app.status);
+        assert!(app.status.ends_with(notice), "{}", app.status);
+        // An item's links, from the actions menu.
+        press(&mut app, KeyCode::Esc);
+        app.focus_key_for_test("1cb97a70");
+        outside(
+            "when the driver presses at once",
+            "when the driver steps on the pedal",
+        );
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('r')));
+        assert!(app.status.starts_with("reviewed "), "{}", app.status);
+        assert!(app.status.ends_with(notice), "{}", app.status);
+    }
+
     /// <tyr-item id="1728dc34-660b-4071-b78e-035e14b50f38" type="unittest">
     /// `A` lists the changes newest first from every perspective, titled with how many are
     /// new, a new one bold with ●, its age and who; the footer offers `A` while one is new;
