@@ -1427,18 +1427,40 @@ async fn the_walk_comes_as_often_as_set() {
 }
 
 /// <tyr-item id="b2d7e4a9-6c13-4f58-8e0b-1a9c5d3f7e46" type="unittest">
-/// A rescan after a file with tags changed reads that file and the other files with tags,
-/// not every file of a scanned type, and serves what a full scan finds.
+/// A rescan after a file with tags changed reads that file and, the first time, the other
+/// files with tags, not every file of a scanned type, and serves what a full scan finds;
+/// it keeps their parses, so that the next rescan reads only the file that changed.
 /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
 /// </tyr-item>
 #[tokio::test(flavor = "multi_thread")]
-async fn a_rescan_reads_only_known_and_changed_files() {
+async fn a_rescan_reads_only_changed_files() {
     use crate::hub::Scan;
-    let (_d, root) = example();
+    let (d, root) = example();
     // Many files without tags, which a full scan reads.
     let filler = "Prose without tags. ".repeat(200);
     for i in 0..20 {
         std::fs::write(root.join(format!("requirements/prose{i}.md")), &filler).unwrap();
+    }
+    // A file is given a past time: its parse is reused only once its time lies 2 s
+    // before it was read.
+    let past = |f: &std::path::Path, secs: u64| {
+        let t = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+        let file = std::fs::File::options().write(true).open(f).unwrap();
+        file.set_modified(t).unwrap();
+    };
+    fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            if e.file_type().unwrap().is_dir() {
+                files(&e.path(), out);
+            } else {
+                out.push(e.path());
+            }
+        }
+    }
+    let mut all = Vec::new();
+    files(d.path(), &mut all);
+    for f in &all {
+        past(f, 60);
     }
     let r2 = root.clone();
     let hub = Arc::new(
@@ -1451,6 +1473,7 @@ async fn a_rescan_reads_only_known_and_changed_files() {
     let f = root.join("requirements/software/brake-sw.md");
     let text = std::fs::read_to_string(&f).unwrap();
     std::fs::write(&f, text.replacen("### ", "### Then ", 1)).unwrap();
+    past(&f, 30);
     let mut rx = hub.events.subscribe();
     hub.rescan_by(Source::Disk, Scan::Look(Default::default()))
         .await;
@@ -1472,4 +1495,19 @@ async fn a_rescan_reads_only_known_and_changed_files() {
     };
     assert_eq!(titles(p), titles(&full.project));
     assert_eq!(p.files_scanned, full.project.files_scanned);
+    assert_eq!(p.parses.len(), p.known_files.len());
+
+    // The next rescan reads only the file that changed.
+    let sys = root.join("requirements/system/brake.md");
+    let text = std::fs::read_to_string(&sys).unwrap();
+    std::fs::write(&sys, text.replacen("### ", "### Now ", 1)).unwrap();
+    past(&sys, 20);
+    hub.rescan_by(Source::Disk, Scan::Look(Default::default()))
+        .await;
+    assert!(matches!(rx.try_recv(), Ok(Event::Changed { .. })));
+    let (ws, _) = hub.home().workspace().unwrap();
+    let full = tyr_core::api::Snapshot::load(&root).unwrap();
+    let p = ws.project();
+    assert_eq!(p.bytes_scanned, std::fs::metadata(&sys).unwrap().len());
+    assert_eq!(titles(p), titles(&full.project));
 }

@@ -164,7 +164,10 @@ impl Hub {
         } else {
             Access::ReadWrite
         };
-        let home_ws = Workspace::open_with(dir, access, locations.clone())?.at_root();
+        // Watched: each rescan reuses the parses of the files that did not change.
+        let home_ws = (Workspace::open_with(dir, access, locations.clone())?)
+            .at_root()
+            .watched();
         let mut projects = Vec::new();
         let model = home_ws.project().model.clone();
         let home_id = model.id.clone().unwrap_or_else(|| "_".into());
@@ -201,7 +204,7 @@ impl Hub {
             };
             let (ws, unavailable) = match (&path, why) {
                 (Some(p), None) => match Workspace::open_with(p, access, locations.clone()) {
-                    Ok(ws) => (Some(ws.at_root()), None),
+                    Ok(ws) => (Some(ws.at_root().watched()), None),
                     Err(e) => (None, Some(e.message)),
                 },
                 (_, Some(w)) => (None, Some(w)),
@@ -467,7 +470,7 @@ impl Hub {
             // A time can lag the clock by the file system's granularity: 2 s of margin.
             let start = SystemTime::now() - std::time::Duration::from_secs(2);
             if let Ok(ws) = Workspace::open_with(&p.dir, p.access, self.locations.clone()) {
-                let ws = ws.at_root();
+                let ws = ws.at_root().watched();
                 read();
                 let disk = DiskState::from_entries(
                     (disk_state(&ws).entries().iter().cloned())
@@ -528,7 +531,7 @@ impl Hub {
         if now.same(&disk) {
             return;
         }
-        // Only the known files and those that changed are read (ADR 0030).
+        // Only the files that changed are read, the others' parses reused (ADR 0030).
         if ws.refresh_files(&now, &disk.changes(&now)).is_err() {
             // A model being edited may be invalid for a moment: keep the last snapshot.
             return;
