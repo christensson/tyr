@@ -608,6 +608,103 @@ impl Workspace {
         Ok(())
     }
 
+    /// Scan the project again, reading only the files known to hold tags and those that
+    /// changed (ADR 0030): `now` is the disk state the files are read at, `changes` what
+    /// differs from the state of the last scan. The result is the full scan's. A changed
+    /// model, or an external project that could not be loaded (it may be there now),
+    /// scans everything again ([`Workspace::refresh`]).
+    pub fn refresh_files(
+        &mut self,
+        now: &crate::disk::DiskState,
+        changes: &crate::disk::Changes,
+    ) -> Result<()> {
+        let old = &self.snapshot;
+        let unavailable = (old.externals.iter()).any(|e| e.loaded().is_none());
+        if changes.model || unavailable {
+            return self.refresh();
+        }
+        let t0 = Instant::now();
+        // Per project (as `Entry::member` counts them): the files to read, and how many
+        // files of a scanned type the walk found.
+        let members = 1 + old.externals.len();
+        let mut read: Vec<Vec<PathBuf>> = vec![Vec::new(); members];
+        let mut total = vec![0; members];
+        let mut touched = vec![false; members];
+        for (m, _) in &changes.files {
+            if let Some(t) = touched.get_mut(*m) {
+                *t = true;
+            }
+        }
+        let changed: std::collections::HashSet<(usize, &Path)> = (changes.files.iter())
+            .map(|(m, p)| (*m, p.as_path()))
+            .collect();
+        for e in now.entries().iter().filter(|e| e.is_file()) {
+            let Some(r) = read.get_mut(e.member) else {
+                continue;
+            };
+            total[e.member] += 1;
+            if e.kind == crate::disk::Kind::Known || changed.contains(&(e.member, e.path.as_path()))
+            {
+                r.push(e.path.clone());
+            }
+        }
+        let rescan = |m: usize, p: &Project| -> Project {
+            Project::scan_files(p.model.clone(), &read[m], total[m])
+        };
+        let project = if touched[0] {
+            rescan(0, &old.project)
+        } else {
+            old.project.clone()
+        };
+        let t1 = Instant::now();
+        let graph = if touched[0] {
+            Arc::new(Graph::new(&project))
+        } else {
+            old.graph.clone()
+        };
+        let timing = LoadTiming {
+            model: Duration::ZERO,
+            scan: t1 - t0,
+            index: t1.elapsed(),
+            derive: project.derive_time,
+        };
+        let externals = (old.externals.iter().enumerate())
+            .map(|(i, e)| External {
+                id: e.id.clone(),
+                direct: e.direct,
+                location: e.location.clone(),
+                state: match &e.state {
+                    ExternalState::Loaded(l) if touched[i + 1] => {
+                        let project = rescan(i + 1, &l.project);
+                        let graph = Arc::new(Graph::new(&project));
+                        ExternalState::Loaded(Box::new(Loaded { project, graph }))
+                    }
+                    ExternalState::Loaded(l) => ExternalState::Loaded(Box::new(Loaded {
+                        project: l.project.clone(),
+                        graph: l.graph.clone(),
+                    })),
+                    ExternalState::Unavailable(why) => ExternalState::Unavailable(why.clone()),
+                },
+            })
+            .collect();
+        let mut snap = Snapshot {
+            project,
+            graph,
+            timing,
+            externals,
+            cross: Cross::default(),
+        };
+        if !snap.externals.is_empty() {
+            let cross = {
+                let w = snap.world();
+                Cross::new(&w.ids, &w.members)
+            };
+            snap.cross = cross;
+        }
+        self.snapshot = Arc::new(snap);
+        Ok(())
+    }
+
     pub fn snapshot(&self) -> &Arc<Snapshot> {
         &self.snapshot
     }

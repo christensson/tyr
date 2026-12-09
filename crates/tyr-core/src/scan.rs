@@ -1016,6 +1016,38 @@ impl Project {
         found.into_project(model, count)
     }
 
+    /// The project as [`Project::scan`] would find it, reading only `files` instead of
+    /// every file the walk finds (ADR 0030): those of a scanned type that may hold tags,
+    /// the known ones and those changed since the last scan. A file that is gone is left
+    /// out. `total` is the number of files of a scanned type the walk found, for
+    /// [`Project::files_scanned`]; those gone are taken off it.
+    pub fn scan_files(model: Model, files: &[PathBuf], total: usize) -> Project {
+        let found = Found::default();
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let chunk = files
+            .len()
+            .div_ceil(threads.min(files.len() / 32).max(1))
+            .max(1);
+        if files.len() <= chunk {
+            for f in files {
+                found.read(&model, f);
+            }
+        } else {
+            std::thread::scope(|s| {
+                for part in files.chunks(chunk) {
+                    let (found, model) = (&found, &model);
+                    s.spawn(move || {
+                        for f in part {
+                            found.read(model, f);
+                        }
+                    });
+                }
+            });
+        }
+        let gone = found.gone.load(std::sync::atomic::Ordering::Relaxed);
+        found.into_project(model, total.saturating_sub(gone))
+    }
+
     /// Set each item's [`Item::ref_targets`]: what its references name, keys and short ids
     /// of this project resolved to ids. (A single file's scan leaves them as written.)
     pub fn resolve_ref_targets(&mut self) {

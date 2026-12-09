@@ -426,4 +426,105 @@ pub(crate) mod tests {
         state.know(&snap);
         assert_eq!(state.get(&notes).unwrap().kind, Kind::Other);
     }
+
+    /// What a project holds, written out to compare two scans: all but the bytes read and
+    /// the time taken.
+    fn contents(snap: &Snapshot) -> Vec<String> {
+        let w = snap.world();
+        let mut out = Vec::new();
+        for m in w.members.iter().flatten() {
+            let p = m.project;
+            out.push(format!("{:?}", p.items));
+            out.push(format!("{:?}", p.docs));
+            out.push(format!("{:?}", p.refs));
+            out.push(format!("{:?}", p.lists));
+            out.push(format!("{:?}", p.queries));
+            out.push(format!("{:?}", p.diagnostics));
+            out.push(format!("{:?}", p.known_files));
+            out.push(format!("{} files", p.files_scanned));
+            out.push(format!("{:?}", p.derive_errors.len()));
+        }
+        out
+    }
+
+    /// <tyr-item id="8f3b6d1e-2a7c-4e95-b0d4-5c9e1f7a3b62" type="unittest">
+    /// A rescan that reads only the known and the changed files gives what a full scan
+    /// gives, after each kind of edit: a tag added to a file without one, the last tag
+    /// removed, a known file edited (found by a look), removed, renamed and made not UTF-8,
+    /// a new document, and an edit in an external project.
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_rescan_of_files_is_a_full_scan() {
+        use crate::api::{Access, Workspace};
+        let (_d, root) = brake();
+        let reqs = root.join("requirements");
+        let notes = reqs.join("notes.md");
+        std::fs::write(&notes, "# Notes\n").unwrap();
+        let mut ws = Workspace::open(&root, Access::ReadWrite).unwrap();
+        let mut state = fresh(ws.snapshot());
+        let item = "```xml tyr\n<tyr-item id=\"3d2c1b0a-9f8e-4d7c-b6a5-0e1f2a3b4c5d\" \
+                    type=\"sys_req\" asil=\"B\" status=\"draft\">\n```\n\n### Noted\n\n\
+                    The controller shall note.\n\n```xml tyr\n\
+                    <tyr-field name=\"key\">SYS-BRK-77</tyr-field>\n</tyr-item>\n```\n";
+        let sys = reqs.join("system/brake.md");
+        let customer = root.join("../brake-customer-reqs/requirements/customer.md");
+        type Edit<'a> = (&'a str, Box<dyn Fn() + 'a>);
+        let edits: Vec<Edit> = vec![
+            (
+                "a first tag",
+                Box::new(|| std::fs::write(&notes, format!("# Notes\n\n{item}")).unwrap()),
+            ),
+            (
+                "the last tag removed",
+                Box::new(|| std::fs::write(&notes, "# Notes, none\n").unwrap()),
+            ),
+            (
+                "a known file edited",
+                Box::new(|| {
+                    let t = std::fs::read_to_string(&sys).unwrap();
+                    std::fs::write(&sys, t.replacen("### ", "### Now ", 1)).unwrap()
+                }),
+            ),
+            (
+                "a known file renamed",
+                Box::new(|| std::fs::rename(&sys, reqs.join("system/brake2.md")).unwrap()),
+            ),
+            (
+                "not UTF-8",
+                Box::new(|| std::fs::write(&notes, [b'#', 0xff, 0xfe, b'\n']).unwrap()),
+            ),
+            (
+                "a new document",
+                Box::new(|| {
+                    std::fs::write(reqs.join("doc.md"), "# Doc\n\n<tyr-doc></tyr-doc>\n").unwrap()
+                }),
+            ),
+            (
+                "an external's file",
+                Box::new(|| {
+                    let t = std::fs::read_to_string(&customer).unwrap();
+                    std::fs::write(&customer, t.replacen("### ", "### Then ", 1)).unwrap()
+                }),
+            ),
+            (
+                "a known file removed",
+                Box::new(|| std::fs::remove_file(reqs.join("system/brake2.md")).unwrap()),
+            ),
+        ];
+        for (what, edit) in edits {
+            edit();
+            let now = match state.look(&|_| false) {
+                Some(n) if what == "a known file edited" => n,
+                _ => DiskState::walk(ws.snapshot()),
+            };
+            let changes = state.changes(&now);
+            assert!(!changes.files.is_empty(), "{what}: {changes:?}");
+            ws.refresh_files(&now, &changes).unwrap();
+            let full = Snapshot::load(&root).unwrap();
+            assert_eq!(contents(ws.snapshot()), contents(&full), "{what}");
+            // Aged again, so that the next edit shows.
+            state = fresh(ws.snapshot());
+        }
+    }
 }

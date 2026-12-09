@@ -1,7 +1,8 @@
 # ADR 0005: Synchronous core with immutable snapshots
 
 Status: accepted (2026-12); the lock and optimistic concurrency are built (ADR 0022);
-incremental refresh is designed, not built (the server rescans whole projects)
+a long-running front end's rescan reads only the known and the changed files (ADR 0030);
+writes, the CLI and MCP over stdio still scan whole projects
 
 ## Context
 
