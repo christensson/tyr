@@ -30,9 +30,14 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   fences (0008); external projects (0009, 0013); performance matters (`tyr info` times it).
 
 ## Map
-- `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation),
-  `model/` (yaml, schema, validation, starter; `index`: tyr-index.yaml, ADR 0029),
-  `formats/` (Markdown, comment lexer),
+- `tyr-core/src`: `api/` (Workspace, `ops.rs` registry, one file per operation; named
+  otherwise: `history.rs` log and impact, `document.rs` doc and edit_doc, `reference.rs`
+  ref, `moving.rs` move; `scope.rs` paths, `delta.rs` snapshot differences),
+  `model/` (`raw.rs` as written, `validate.rs` checked, `describe.rs` `tyr model`,
+  `changes.rs` for diff/log, `starter.rs` `init`'s model; `index`: tyr-index.yaml, ADR
+  0029), `formats/` (Markdown, comment lexer, `conformance.rs` tests every format passes),
+  `error.rs` (Error, ErrorKind, `bail!`/`err!`), `lock.rs` (WriteLock, runtime dir; ADR
+  0022), `markdown.rs` (the Markdown rules the core shares),
   `scan.rs` `parse.rs` (files → items; `scan::Document`, the built-in `tyr-doc` items,
   ADR 0024), `derive.rs` (derived fields: `{CEL}` holes, computed once per scan into
   `fields`, never `raw_fields`; ADR 0026), `graph.rs` (links, up/down), `check.rs`
@@ -42,15 +47,17 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   `<tyr-table>`: targets, written text, checks; `grid`/`table_cells` serve every front
   end; ADR 0015), `linktext.rs` (links by key, link text; ADR 0016), `edit.rs` (`set_long_field`: values of several lines, Markdown between tag blocks;
   ADR 0027) `template.rs`, `review.rs`
-  (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI checks).
+  (fingerprints), `diff.rs`, `resolver.rs` (externals), `vcs/`. No clap/ratatui/rmcp/tokio (CI and `lib.rs`'s
+  test check).
 - `tyr-server/src`: `hub.rs` (a workspace per served project, revisions, `changed` events,
   rescans without echo), `lib.rs` (routes, Host/Origin/cookie/token checks, assets),
   `auth.rs`, `watch.rs` (notify + 2 s poll), `point.rs` (point requests: kept in memory,
-  checked, aged; ADR 0023). Wire types in `tyr-core/src/api/wire.rs`, the place kinds in
-  `api/point.rs`.
-- `tyr-web` (own workspace): the Leptos app; `api.rs` (ops, events), `state.rs` (store,
+  checked, aged; ADR 0023), `tests.rs` (all its tests); `build.rs` embeds the assets.
+  Wire types in `tyr-core/src/api/wire.rs`, the place kinds in `api/point.rs`.
+- `tyr-web` (own workspace): the Leptos app (`main.rs`); `api.rs` (ops, events), `state.rs` (store,
   routes, index), `shell.rs` (frame, top bar, navigator, inspector, palette, help, keys,
-  request cards), `views.rs` (perspectives, diffs inline or side by side), `search.rs`
+  request cards), `views.rs` (perspectives, diffs inline or side by side), `model.rs` (the
+  Model perspective), `wdiff.rs` (three-way word diffs), `icons.rs` (Lucide), `search.rs`
   (the Search perspective: paged grid, choosing, reading view), `builder.rs` (its query
   builder: groups, moves, drag and drop), `panes.rs` (pane widths, open/closed, rails,
   drawers), `tree.rs` (the navigator's rows and folds), `find.rs` (Ctrl+F), `topbar.rs` (the
@@ -60,12 +67,17 @@ version control needed. Users read `README.md`; design is in `docs/architecture.
   layout and behaviour. The item pane shows the focused item (the address's);
   choosing a list row about an item focuses it (`views::row_for`, DESIGN.md). Its native
   tests: `cd crates/tyr-web && cargo test`. `xtask` (own workspace too): `cargo xtask web`.
-- `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `tui/`
+- `tyr/src`: `webui.rs` (`tyr webui`, `tyr mcp --port`, the registry of serving UIs), `cli.rs` `main.rs` (clap), `render.rs` (all text output), `mcp.rs`, `complete.rs`
+  (dynamic completion), `config.rs` (tyr-config.yml), `editor.rs`, `opener.rs` (browser),
+  `difftext.rs` (`tyr diff` as text), `logo.rs`, `tui/`
   (`app.rs` state, keys and point requests, `ui.rs` drawing and help, `mod.rs` loop and
   most TUI tests, `builder.rs` (Search's query builder), `find.rs` (Ctrl+F), `fuzzy.rs` (`/` go to), one file per view: tree,
   document (`lay_one` draws an item, also for Search), search, check, review, impact, log,
-  diff). Keys: TUI 1–7 Browse, Document, Search, Check, Review, Impact, Log; web 1–8, Model 8.
-- Tests: `#[cfg(test)]` at the end of each file; `crates/tyr/tests/{cli,mcp}.rs` with
+  diff; `view.rs` plain or rendered text, `markdown.rs` Markdown in the terminal,
+  `mddiff.rs` `worddiff.rs` the Log's diffs).
+  Keys: TUI 1–7 Browse, Document, Search, Check, Review, Impact, Log; web 1–8, Model 8.
+- Tests: `#[cfg(test)]` at the end of each file (the server's are in `tyr-server/src/tests.rs`);
+  `crates/tyr/tests/{cli,mcp,webui}.rs` (webui: servers started as the user starts them) with
   `tests/common` (`example()`, `tyr()`). `examples/`: brake (+ brake-customer-reqs),
   tractor (+ tractor-regulations), markdown.
 - `reqs/stakeholder` (STK-n), `reqs/sw/<area>.md` (sw-req), root `tyr-model.yaml`.
