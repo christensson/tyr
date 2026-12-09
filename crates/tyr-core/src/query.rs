@@ -260,13 +260,30 @@ impl Query {
         graph: &Arc<Graph>,
         candidates: &[usize],
     ) -> Result<Vec<usize>> {
+        self.filter_with(world, k, graph, candidates, false)
+    }
+
+    /// [`Query::filter`]; with `everything`, every variable and function is given to the
+    /// program and nothing kept is used, as a check that what is left out or kept changes
+    /// no answer.
+    fn filter_with(
+        &self,
+        world: &World,
+        k: usize,
+        graph: &Arc<Graph>,
+        candidates: &[usize],
+        everything: bool,
+    ) -> Result<Vec<usize>> {
         let project = world
             .member(k)
             .ok_or_else(|| err!(Internal, "query over a project that is not loaded"))?
             .project;
         // `graph` is the world's for project `k`: what is kept is kept by `k`.
         debug_assert!(world.member(k).is_some_and(|m| Arc::ptr_eq(m.graph, graph)));
-        let prepared = Prepared::of(project, graph, world, k);
+        let prepared = match everything {
+            true => Arc::new(Prepared::new(project, graph, world, k)),
+            false => Prepared::of(project, graph, world, k),
+        };
         let (shared, docs) = (&prepared.shared, &prepared.docs);
         let field_names: BTreeSet<&str> = project
             .model
@@ -286,53 +303,94 @@ impl Query {
         if !multiple.is_empty() {
             check_lists(self.program.expression(), &multiple)?;
         }
-        // `text` as read costs a pass over every item's text: only when the query reads it.
-        let reads_text = self.program.references().has_variable("text");
+        // Only what the program reads is given to it (an unread variable or function cannot
+        // change its answer); `text` as read, for one, costs a pass over every item's text.
+        let refs = self.program.references();
+        let reads = |name: &str| everything || refs.has_variable(name);
+        let [
+            id,
+            ty,
+            file,
+            line,
+            title,
+            text,
+            data,
+            key,
+            fields_var,
+            links_var,
+            obsolete,
+            doc,
+        ] = VARIABLES.map(reads);
+        let read_fields: Vec<&str> = (field_names.iter().copied())
+            .filter(|name| !FUNCTIONS.contains(name) && reads(name))
+            .collect();
+        let calls = everything || FUNCTIONS.iter().any(|f| refs.has_function(f));
         let mut out = Vec::new();
         let mut first_error: Option<String> = None;
         let mut errors = 0;
         for &i in candidates {
             let it = &project.items[i];
             let mut ctx = Context::with_env(self.env.clone());
-            ctx.add_variable_from_value("id", it.id.clone());
-            ctx.add_variable_from_value("type", it.item_type.clone());
-            ctx.add_variable_from_value("file", it.file.clone());
-            ctx.add_variable_from_value("line", it.line as i64);
-            ctx.add_variable_from_value("title", it.title.clone());
+            if id {
+                ctx.add_variable_from_value("id", it.id.clone());
+            }
+            if ty {
+                ctx.add_variable_from_value("type", it.item_type.clone());
+            }
+            if file {
+                ctx.add_variable_from_value("file", it.file.clone());
+            }
+            if line {
+                ctx.add_variable_from_value("line", it.line as i64);
+            }
+            if title {
+                ctx.add_variable_from_value("title", it.title.clone());
+            }
             // As read: references as their text, without tags, ids or link addresses;
             // `data` is the text as written.
-            if reads_text {
+            if text {
                 ctx.add_variable_from_value("text", crate::refs::as_read(&it.data).into_owned());
             }
-            ctx.add_variable_from_value("data", it.data.clone());
-            ctx.add_variable_from_value("obsolete", it.obsolete);
-            ctx.add_variable_from_value("key", key_or_short(project, it));
-            if let Some(doc) = docs.get(it.doc) {
-                ctx.add_variable_from_value("doc", doc.clone());
+            if data {
+                ctx.add_variable_from_value("data", it.data.clone());
             }
-            let mut fields: HashMap<Key, Value> = HashMap::new();
-            for (k, v) in &it.fields {
-                fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
+            if obsolete {
+                ctx.add_variable_from_value("obsolete", it.obsolete);
+            }
+            if key {
+                ctx.add_variable_from_value("key", key_or_short(project, it));
+            }
+            if doc && let Some(doc) = docs.get(it.doc) {
+                ctx.add_variable_from_value("doc", doc.clone());
             }
             // A multiple field that is not set is an empty list, so that `"uk" in market`
             // is false rather than an error.
             let mut empty: Vec<&str> = Vec::new();
-            if let Some(def) = project.model.item_type(&it.item_type) {
-                for f in def.fields.iter().filter(|f| f.multiple) {
-                    if !it.fields.contains_key(&f.name) {
-                        fields.insert(
-                            Key::String(Arc::new(f.name.clone())),
-                            Value::List(Arc::new(Vec::new())),
-                        );
-                        empty.push(&f.name);
+            if fields_var || !read_fields.is_empty() {
+                let mut fields: HashMap<Key, Value> = HashMap::new();
+                if fields_var {
+                    for (k, v) in &it.fields {
+                        fields.insert(Key::String(Arc::new(k.clone())), json_to_cel(v));
                     }
                 }
-            }
-            ctx.add_variable_from_value("fields", Value::Map(Map::from(fields)));
-            for name in &field_names {
-                if FUNCTIONS.contains(name) {
-                    continue;
+                if let Some(def) = project.model.item_type(&it.item_type) {
+                    for f in def.fields.iter().filter(|f| f.multiple) {
+                        if !it.fields.contains_key(&f.name) {
+                            if fields_var {
+                                fields.insert(
+                                    Key::String(Arc::new(f.name.clone())),
+                                    Value::List(Arc::new(Vec::new())),
+                                );
+                            }
+                            empty.push(&f.name);
+                        }
+                    }
                 }
+                if fields_var {
+                    ctx.add_variable_from_value("fields", Value::Map(Map::from(fields)));
+                }
+            }
+            for name in &read_fields {
                 if let Some(v) = it.fields.get(*name) {
                     ctx.add_variable_from_value(name.to_string(), json_to_cel(v));
                 } else if empty.contains(name) {
@@ -342,24 +400,28 @@ impl Query {
                     );
                 }
             }
-            let links: Vec<Value> = it
-                .links
-                .iter()
-                .map(|l| {
-                    let mut m: HashMap<Key, Value> = HashMap::new();
-                    m.insert(
-                        Key::String(Arc::new("type".into())),
-                        l.link_type.clone().into(),
-                    );
-                    m.insert(
-                        Key::String(Arc::new("target".into())),
-                        l.target.clone().into(),
-                    );
-                    Value::Map(Map::from(m))
-                })
-                .collect();
-            ctx.add_variable_from_value("links", Value::List(Arc::new(links)));
-            add_functions(&mut ctx, shared.clone(), i)?;
+            if links_var {
+                let links: Vec<Value> = it
+                    .links
+                    .iter()
+                    .map(|l| {
+                        let mut m: HashMap<Key, Value> = HashMap::new();
+                        m.insert(
+                            Key::String(Arc::new("type".into())),
+                            l.link_type.clone().into(),
+                        );
+                        m.insert(
+                            Key::String(Arc::new("target".into())),
+                            l.target.clone().into(),
+                        );
+                        Value::Map(Map::from(m))
+                    })
+                    .collect();
+                ctx.add_variable_from_value("links", Value::List(Arc::new(links)));
+            }
+            if calls {
+                add_functions(&mut ctx, shared.clone(), i)?;
+            }
 
             match self.program.execute(&ctx) {
                 Ok(Value::Bool(true)) => out.push(i),
@@ -1371,5 +1433,85 @@ mod tests {
         assert!(e.contains("unknown variable 'typ'"), "{e}");
         // A type error on every item is reported.
         assert!(run(&p, r#"title > 1"#).is_err());
+    }
+
+    /// <tyr-item id="f0989107-8f27-4208-adb0-935e2e721223" type="unittest">
+    /// A query's answer is the same whether it is given only the variables and functions
+    /// it reads and what the snapshot built once, or everything built for it alone: for a
+    /// corpus over every variable, function and error, each query of the examples, over
+    /// the opened project and an external one, cold and from what is kept.
+    /// <tyr-link type="verifies" target="e623cc2d-7e75-4e4a-a8fa-02f73210ff3a"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn query_answers_do_not_depend_on_what_is_built_once() {
+        let corpus = [
+            r#"type == "sw""#,
+            r#"asil in ["C", "D"]"#,
+            "has(fields.prio) && prio >= 3",
+            "has(fields.status) && status != \"approved\"",
+            r#"data.contains("Log") || text.contains("pedal")"#,
+            r#"title.contains("Brake") && key.startsWith("R")"#,
+            r#"id.startsWith("1") || file.endsWith(".md") && line > 3"#,
+            "obsolete",
+            "!obsolete && size(links) > 0",
+            r#"doc.title.contains("brake") || doc.key.endsWith(".md")"#,
+            r#"has(doc.owner) && doc.owner == "Brake team""#,
+            r#"links.exists(l, l.type == "refines")"#,
+            r#"links.exists(id, id.type == "verifies")"#,
+            r#"[1].map(x, x + 1).size() == 1 && type != "x""#,
+            r#"fields.asil in ["C", "D"] || asil == "D""#,
+            "latency_ms < 100.0",
+            r#"reaches("11111111") || reaches("SYS-BRK-1")"#,
+            r#"reaches("SYS-BRK-1", "refines")"#,
+            r#"reached_by("SYS-BRK-1") || reached_by("R-1")"#,
+            r#"related("SYS-BRK-1")"#,
+            r#"links_to("refines") && !linked_from("verifies")"#,
+            r#"linked_from("satisfies")"#,
+            r#"reaches("nope")"#,
+            "typ == 1",
+            "title > 1",
+            "1 + 1",
+        ];
+        let top = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (_d, p) = project();
+        let g = Arc::new(Graph::new(&p));
+        let snaps: Vec<crate::api::Snapshot> =
+            ["examples/brake", "examples/tractor", "examples/markdown"]
+                .iter()
+                .map(|e| crate::api::Snapshot::load(&top.join(e)).unwrap())
+                .collect();
+        let check =
+            |what: &str, world: &World, k: usize, graph: &Arc<Graph>, queries: &[String]| {
+                let n = world.member(k).unwrap().project.items.len();
+                let all: Vec<usize> = (0..n).collect();
+                let bare = World {
+                    queries: None,
+                    ids: world.ids.clone(),
+                    members: world.members.clone(),
+                    problems: world.problems.clone(),
+                    cross: world.cross,
+                };
+                for q in queries {
+                    let Ok(c) = Query::compile(q) else { continue };
+                    let full = c
+                        .filter_with(&bare, k, graph, &all, true)
+                        .map_err(|e| e.message);
+                    for round in 0..2 {
+                        let kept = c.filter(world, k, graph, &all).map_err(|e| e.message);
+                        assert_eq!(kept, full, "{what} {k} {q} round {round}");
+                    }
+                }
+            };
+        let mut queries: Vec<String> = corpus.iter().map(|q| q.to_string()).collect();
+        check("project", &World::single(&p, &g), 0, &g, &queries);
+        for (snap, name) in snaps.iter().zip(["brake", "tractor", "markdown"]) {
+            queries.extend(snap.project.queries.iter().map(|q| q.spec.q.clone()));
+            let w = snap.world();
+            for (k, m) in w.members.iter().enumerate() {
+                if let Some(m) = m {
+                    check(name, &w, k, m.graph, &queries);
+                }
+            }
+        }
     }
 }
