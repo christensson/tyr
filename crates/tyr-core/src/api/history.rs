@@ -406,6 +406,36 @@ fn classify_external(
 /// How many of an item's commits are searched for the version a link was reviewed against.
 const REVIEWED_DEPTH: usize = 500;
 
+/// The version control an item's history is read through: this project's for its own
+/// item, the item's project's for an external one (the repository it is in, also when
+/// that is this project's). An external project that is unavailable, or that has no
+/// history, fails with the reason.
+pub(super) fn vcs_of(ws: &Workspace, t: crate::graph::ItemRef) -> Result<Box<dyn Vcs>> {
+    if t.is_local() {
+        return ws.vcs();
+    }
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let pid = w.ids[t.project].unwrap_or_default();
+    let Some(m) = w.member(t.project) else {
+        bail!(
+            NotFound,
+            "project '{pid}' is not available ({})",
+            w.problems[t.project].unwrap_or("not loaded")
+        );
+    };
+    match vcs::open_external(&ws.project().model, &m.project.model) {
+        Ok(Some(v)) => Ok(v),
+        // Neither project sets `vcs:`: this project's error says where to add it.
+        Err(e) if m.project.model.vcs.is_none() => Err(ws.vcs().err().unwrap_or(e)),
+        Err(e) => Err(e),
+        Ok(None) => bail!(
+            NotAllowed,
+            "project '{pid}' sets no `vcs:` and is not in this project's repository: it has no history"
+        ),
+    }
+}
+
 /// The version of item `t` that a link recording fingerprint `recorded` was reviewed
 /// against: the newest of the commits that changed the item after which it had that
 /// fingerprint. `None` without version control, for an item without an id, and when no
@@ -433,10 +463,10 @@ pub fn reviewed_version(
             Err(e) => return Err(e),
         }
     } else {
-        match vcs::open_external(&ws.project().model, model) {
-            Ok(Some(v)) => v,
+        match vcs_of(ws, t) {
+            Ok(v) => v,
             // No history to look in.
-            Ok(None) | Err(_) => return Ok(None),
+            Err(_) => return Ok(None),
         }
     };
     let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) else {

@@ -450,7 +450,7 @@ pub fn operations() -> Vec<Operation> {
         Operation {
             name: "diff",
             title: "Compare versions",
-            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's); without, every changed item. Needs `vcs: git`.",
+            description: "What changed in items between two versions (default: last commit and working tree; `commit` for one commit): fields, links, and the text with changed words marked. With `item` that item (also another project's, its versions then revisions of that project's history, as `review` gives them); without, every changed item. Needs `vcs: git` (for another project's item, in its project or this one).",
             kind: Kind::Read,
             args_schema: schema::<DiffArgs>,
             result_schema: schema::<DiffResult>,

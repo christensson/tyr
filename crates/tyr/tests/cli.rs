@@ -11587,8 +11587,8 @@ fn every_write_answers_findings() {
 
 /// <tyr-item id="039834b2-2fea-4691-8496-7e65b1210813" type="integrationtest">
 /// An external project's item that changed is compared through the repository that holds
-/// it: `diff ITEM --base` from this project and `--project ID diff` show the change, and
-/// `review --list` names the version its suspect link was reviewed against; `--project ID`
+/// it: `diff ITEM --base` from this project and `--project ID diff` show the change,
+/// `diff ITEM` names the commit that changed it last, and `review --list` names the version its suspect link was reviewed against; `--project ID`
 /// `log` and `impact` read the same repository. Without version control in this project,
 /// the item is compared in the external project's own.
 /// <tyr-link type="verifies" target="9da51da3-2803-4f55-abad-cd6ce59057d0"></tyr-link>
@@ -11646,10 +11646,10 @@ fn external_item_diffed_through_its_repository() {
     );
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(r.stdout.contains("modified  CUS-BRK-2"), "{}", r.stdout);
-    // Since the last commit nothing changed.
+    // Since the last commit nothing changed: the commit that changed it last is named.
     let r = tyr(p, &["diff", "CUS-BRK-2"]);
     assert!(
-        r.stdout.contains("CUS-BRK-2 did not change"),
+        r.stdout.contains("CUS-BRK-2 has no uncommitted changes") && r.stdout.contains("Amend"),
         "{}",
         r.stdout
     );
@@ -11695,5 +11695,86 @@ fn external_item_diffed_through_its_repository() {
             .contains("+The brakes shall start to act no later than 120 ms"),
         "{}",
         r.stdout
+    );
+}
+
+/// <tyr-item id="d1a7a39b-5a44-40f6-8378-d2fa30321355" type="integrationtest">
+/// An external project in a repository of its own: the command `review --list` hints at
+/// for a suspect link to its item runs and shows the change, the JSON gives the version
+/// reviewed from that repository, and a version of this project's history given with
+/// the item is refused with the reason.
+/// <tyr-link type="verifies" target="9da51da3-2803-4f55-abad-cd6ce59057d0"></tyr-link>
+/// </tyr-item>
+#[test]
+fn review_diff_of_an_external_in_another_repository() {
+    let d = example();
+    let p = d.path();
+    let lib = d.top().join("brake-customer-reqs");
+    if !git(p, &["--version"]) {
+        eprintln!("git is not installed: skipped");
+        return;
+    }
+    let model = read(p, "tyr-model.yaml") + "vcs: git\n";
+    std::fs::write(p.join("tyr-model.yaml"), model).unwrap();
+    for dir in [p, lib.as_path()] {
+        assert!(git(dir, &["init", "-q"]));
+        assert!(git(dir, &["add", "-A"]));
+        assert!(git(dir, &["commit", "-q", "-m", "First"]));
+    }
+    let f = lib.join("requirements/customer.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, text.replacen("150 ms", "120 ms", 1)).unwrap();
+    assert!(git(&lib, &["commit", "-q", "-am", "Amend"]));
+    let rev_parse = |dir: &std::path::Path, rev: &str| {
+        let o = std::process::Command::new("git")
+            .args(["rev-parse", rev])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        String::from_utf8(o.stdout).unwrap().trim().to_string()
+    };
+
+    // The hint's command, run as given.
+    let r = tyr(p, &["review", "--list"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let start = r
+        .stderr
+        .find("`tyr diff CUS-BRK-2 --base ")
+        .expect(&r.stderr)
+        + 1;
+    let hint = &r.stderr[start..start + r.stderr[start..].find('`').unwrap()];
+    let words: Vec<&str> = hint.split(' ').skip(1).collect();
+    let r = tyr(p, &words);
+    assert_eq!(r.code, 0, "{hint}: {}", r.stderr);
+    assert!(
+        r.stdout.contains("modified  CUS-BRK-2")
+            && r.stdout
+                .contains("+The brakes shall start to act no later than 120 ms"),
+        "{}",
+        r.stdout
+    );
+
+    let j = tyr(p, &["review", "--list", "--format", "json"]).json();
+    let l = j["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["target"]["key"] == "CUS-BRK-2")
+        .expect("a link to CUS-BRK-2");
+    assert_eq!(
+        l["reviewed_version"]["id"],
+        rev_parse(&lib, "HEAD~1"),
+        "{j}"
+    );
+
+    // A version of this project's history: not the item's.
+    let home = rev_parse(p, "HEAD");
+    let r = tyr(p, &["diff", "CUS-BRK-2", "--base", &home]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("is a version of this project's history")
+            && r.stderr.contains("another repository"),
+        "{}",
+        r.stderr
     );
 }

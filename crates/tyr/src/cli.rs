@@ -1513,13 +1513,16 @@ pub struct DiffCli {
     /// existing path is taken as an item.
     #[arg(value_name = "ITEM|PATH", value_hint = ValueHint::AnyPath, add = ArgValueCompleter::new(complete::items))]
     pub targets: Vec<String>,
-    /// The old version [default: the last commit].
+    /// The old version [default: the last commit]; for another project's item, a
+    /// revision of that project's history.
     #[arg(long, value_name = "REV")]
     pub base: Option<String>,
-    /// The new version [default: the working tree].
+    /// The new version [default: the working tree]; for another project's item, a
+    /// revision of that project's history.
     #[arg(long, value_name = "REV")]
     pub head: Option<String>,
-    /// What this commit changed: the version before it against it.
+    /// What this commit changed: the version before it against it. For another project's
+    /// item, a commit of that project's history.
     #[arg(short = 'c', long, value_name = "REV", conflicts_with_all = ["base", "head"])]
     pub commit: Option<String>,
     #[command(flatten)]

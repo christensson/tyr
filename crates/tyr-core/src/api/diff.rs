@@ -16,7 +16,7 @@ use super::{ItemSummary, Workspace};
 use crate::diff::{self, Hunk, Options};
 use crate::graph::item_key;
 use crate::scan::{Item, Link, canonical_id};
-use crate::vcs::{self, Commit, FileChange};
+use crate::vcs::{self, Commit, FileChange, Vcs};
 use crate::{ErrorKind, Result, bail};
 
 /// A part of an item that can be compared on its own.
@@ -54,13 +54,16 @@ pub struct DiffArgs {
     /// Only items in these files, directories or globs. Not with `item`.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// The old version, a revision (default: the last commit).
+    /// The old version, a revision (default: the last commit); for another project's
+    /// item, a revision of that project's history.
     #[serde(default)]
     pub base: Option<String>,
-    /// The new version, a revision (default: the working tree).
+    /// The new version, a revision (default: the working tree); for another project's
+    /// item, a revision of that project's history.
     #[serde(default)]
     pub head: Option<String>,
-    /// What this commit changed. Not with `base` or `head`.
+    /// What this commit changed. Not with `base` or `head`. For another project's item,
+    /// a commit of that project's history.
     #[serde(default)]
     pub commit: Option<String>,
     /// Only these parts (default: all).
@@ -312,45 +315,6 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         },
     };
 
-    // This project's version control; for an external project's item, when this project
-    // has none, that project's own, whose revisions the versions then name.
-    let vcs = match (ws.vcs(), external) {
-        (Ok(v), _) => v,
-        (Err(e), Some(t)) => {
-            let w = ws.snapshot().world();
-            let theirs = w
-                .member(t.project)
-                .map(|m| vcs::open_external(&ws.project().model, &m.project.model));
-            match theirs {
-                Some(Ok(Some(v))) => v,
-                _ => return Err(e),
-            }
-        }
-        (Err(e), None) => return Err(e),
-    };
-    let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
-    let base_rev = args.base.as_deref().unwrap_or(vcs.head());
-    let (base, head, changes, at) = match &args.commit {
-        Some(rev) => {
-            let cc = vcs.show(rev)?;
-            let base = Version {
-                label: format!("before {}", short(&cc.commit.id)),
-                commit: None,
-            };
-            // Both versions come from the changes' content handles.
-            let at = (At::Nowhere, At::Nowhere);
-            (base, Version::of(cc.commit), cc.files, at)
-        }
-        None => {
-            let changes = vcs.changed(base_rev, args.head.as_deref())?;
-            let base = Version::of(vcs.show(base_rev)?.commit);
-            let (head, head_at) = match args.head.as_deref() {
-                Some(h) => (Version::of(vcs.show(h)?.commit), At::Rev(h)),
-                None => (Version::working_tree(), At::WorkingTree),
-            };
-            (base, head, changes, (At::Rev(base_rev), head_at))
-        }
-    };
     let sel = Selection {
         only: &args.only,
         fields: &args.fields,
@@ -360,23 +324,11 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
         ignore_whitespace: args.ignore_whitespace,
     };
     if let Some(t) = external {
-        let w = ws.snapshot().world();
-        let m = w
-            .member(t.project)
-            .ok_or_else(|| crate::err!(NotFound, "the item's project is not available"))?;
-        let pid = w.ids[t.project].unwrap_or_default();
-        let items = external_diffs(ws, m.project, pid, args, &sel, &opts, Some(t))?;
-        return Ok(DiffResult {
-            vcs: vcs.name().to_string(),
-            base,
-            head,
-            scope: Vec::new(),
-            items: summarised(items, args.summary),
-            last_change: None,
-            model: Vec::new(),
-            notes: Vec::new(),
-        });
+        return external_item(ws, t, args, &sel, &opts);
     }
+    let vcs = ws.vcs()?;
+    let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
+    let (base, head, changes, at) = versions_named(vcs.as_ref(), args)?;
     let model_lines = if args.item.is_none() && scope.is_all() && sel.everything() {
         super::history::model_diff(model, vcs.as_ref(), at, &changes)?
     } else {
@@ -427,7 +379,7 @@ pub fn diff(ws: &Workspace, args: &DiffArgs) -> Result<DiffResult> {
                 ));
                 continue;
             };
-            match external_diffs(ws, m.project, pid, args, &sel, &opts, None) {
+            match external_diffs(ws, m.project, pid, args, &sel, &opts) {
                 Ok(d) => items.extend(d),
                 Err(e) => notes.push(format!(
                     "project '{pid}': its changes are not compared: {}",
@@ -481,9 +433,130 @@ fn summarised(mut items: Vec<ItemDiff>, summary: bool) -> Vec<ItemDiff> {
     items
 }
 
+/// Two versions: base and head, the files changed between them, and where each is read.
+type Named<'a> = (Version, Version, Vec<FileChange>, (At<'a>, At<'a>));
+
+/// The two versions `args` names in `vcs`'s history, the files changed between them,
+/// and where each version is read.
+fn versions_named<'a>(vcs: &dyn Vcs, args: &'a DiffArgs) -> Result<Named<'a>> {
+    Ok(match &args.commit {
+        Some(rev) => {
+            let cc = vcs.show(rev)?;
+            let base = Version {
+                label: format!("before {}", short(&cc.commit.id)),
+                commit: None,
+            };
+            // Both versions come from the changes' content handles.
+            let at = (At::Nowhere, At::Nowhere);
+            (base, Version::of(cc.commit), cc.files, at)
+        }
+        None => {
+            let base_rev = args.base.as_deref().unwrap_or(vcs.head());
+            let changes = vcs.changed(base_rev, args.head.as_deref())?;
+            let base = Version::of(vcs.show(base_rev)?.commit);
+            let (head, head_at) = match args.head.as_deref() {
+                Some(h) => (Version::of(vcs.show(h)?.commit), At::Rev(h)),
+                None => (Version::working_tree(), At::WorkingTree),
+            };
+            (base, head, changes, (At::Rev(base_rev), head_at))
+        }
+    })
+}
+
+/// One item of an external project, compared through the version control of the
+/// repository it is in: the versions `args` names are revisions of that history, the
+/// one `review` finds `reviewed_version` in.
+fn external_item(
+    ws: &Workspace,
+    t: crate::graph::ItemRef,
+    args: &DiffArgs,
+    sel: &Selection,
+    opts: &Options,
+) -> Result<DiffResult> {
+    let vcs = super::history::vcs_of(ws, t)?;
+    let snap = ws.snapshot();
+    let w = snap.world();
+    let m = w
+        .member(t.project)
+        .ok_or_else(|| crate::err!(NotFound, "the item's project is not available"))?;
+    let pid = w.ids[t.project].unwrap_or_default();
+    let name = crate::graph::key_or_short(m.project, &m.project.items[t.item]);
+    let (base, head, changes, at) = versions_named(vcs.as_ref(), args)
+        .map_err(|e| foreign_rev(ws, vcs.as_ref(), args, &name, pid, e))?;
+    let model = &m.project.model;
+    let changes: Vec<FileChange> = changes
+        .into_iter()
+        .filter(|c| in_project(model, &c.path))
+        .collect();
+    let (before, now) = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
+    let id = &m.project.items[t.item].id;
+    let d = match (before.get(id), now.get(id)) {
+        // Its file did not change: neither did the item.
+        (None, None) => unchanged(ws.summary_ref(t)),
+        (old, new) => compare(ws, m.project, Some(pid), old, new, sel, opts),
+    };
+    // As for this project's item: only when everything was compared by default.
+    let default_versions = args.commit.is_none() && args.base.is_none() && args.head.is_none();
+    let it = &m.project.items[t.item];
+    let last_change = match it.raw_id.as_deref().filter(|_| !it.id.is_empty()) {
+        Some(raw)
+            if default_versions
+                && sel.everything()
+                && !opts.ignore_whitespace
+                && d.change == ItemChange::Unchanged =>
+        {
+            vcs.item_history(&it.file, raw, 1)
+                .ok()
+                .and_then(|c| c.into_iter().next())
+        }
+        _ => None,
+    };
+    Ok(DiffResult {
+        vcs: vcs.name().to_string(),
+        base,
+        head,
+        scope: Vec::new(),
+        items: summarised(vec![d], args.summary),
+        last_change,
+        model: Vec::new(),
+        notes: Vec::new(),
+    })
+}
+
+/// The error for a revision given with an external project's item that its history does
+/// not have: when it is one of this project's, in another repository, say so; otherwise
+/// `e` as it is. Asked only after a failure, so the usual path costs nothing.
+fn foreign_rev(
+    ws: &Workspace,
+    vcs: &dyn Vcs,
+    args: &DiffArgs,
+    name: &str,
+    pid: &str,
+    e: crate::Error,
+) -> crate::Error {
+    let Ok(own) = ws.vcs() else {
+        return e;
+    };
+    let mine = own.repository();
+    if mine.is_none() || vcs.repository() == mine {
+        return e;
+    }
+    let revs = [&args.commit, &args.base, &args.head];
+    for rev in revs.into_iter().flatten() {
+        if vcs.show(rev).is_err() && own.show(rev).is_ok() {
+            return crate::err!(
+                NotAllowed,
+                "'{rev}' is a version of this project's history, but {name} is in project \
+                 '{pid}', in another repository: give one of its own (`tyr log --project \
+                 {pid}` lists them), or none for its last commit"
+            );
+        }
+    }
+    e
+}
+
 /// The changed items of an external project between the versions `args` names, read
-/// through its own version control; with `only`, that item of it alone, also when
-/// unchanged.
+/// through its own version control.
 fn external_diffs(
     ws: &Workspace,
     project: &crate::scan::Project,
@@ -491,16 +564,9 @@ fn external_diffs(
     args: &DiffArgs,
     sel: &Selection,
     opts: &Options,
-    only: Option<crate::graph::ItemRef>,
 ) -> Result<Vec<ItemDiff>> {
     let model = &project.model;
     let Some(vcs) = vcs::open_external(&ws.project().model, model)? else {
-        if only.is_some() {
-            bail!(
-                NotAllowed,
-                "project '{pid}' sets no `vcs:` and is not in this project's repository: it has no history"
-            );
-        }
         // Without version control of its own, and not in this project's: no history.
         return Ok(Vec::new());
     };
@@ -556,15 +622,6 @@ fn external_diffs(
         .filter(|c| in_project(model, &c.path))
         .collect();
     let (before, now) = versions(model, vcs.as_ref(), &mut ScanCache::default(), at, &changes)?;
-    if let Some(t) = only {
-        let id = &project.items[t.item].id;
-        let d = match (before.get(id), now.get(id)) {
-            // Its file did not change: neither did the item.
-            (None, None) => unchanged(ws.summary_ref(t)),
-            (old, new) => compare(ws, project, Some(pid), old, new, sel, opts),
-        };
-        return Ok(vec![d]);
-    }
     Ok(external_item_diffs(
         ws, project, pid, &before, &now, sel, opts,
     ))
@@ -1456,5 +1513,140 @@ mod tests {
                 .iter()
                 .all(|d| d.text.is_none() && !d.links.is_empty())
         );
+    }
+
+    /// The commit id `rev` names in the repository at `dir`.
+    fn rev_parse(dir: &Path, rev: &str) -> String {
+        let o = Command::new("git")
+            .args(["rev-parse", rev])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git rev-parse {rev}");
+        String::from_utf8(o.stdout).unwrap().trim().to_string()
+    }
+
+    /// <tyr-item id="4fa7a3c1-be3c-407a-88cc-8df81403cb3c" type="unittest">
+    /// An external project's item in a repository of its own, with and without `vcs:` in
+    /// its model: `review --list` gives the version reviewed from that repository, and
+    /// `diff` of the item with it as the base compares it there; without a base the
+    /// versions and the last change are named from that repository; a revision only this project's history
+    /// has is refused with the reason, an unknown one is not found, and without a
+    /// repository the item has no history.
+    /// <tyr-link type="verifies" target="9da51da3-2803-4f55-abad-cd6ce59057d0"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn external_item_in_its_own_repository() {
+        if Command::new("git").arg("--version").output().is_err() {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for own_vcs in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let top = tmp.path();
+            for name in ["brake", "brake-customer-reqs"] {
+                copy(&examples.join(name), &top.join(name));
+            }
+            let p = top.join("brake");
+            let cus = top.join("brake-customer-reqs");
+            if own_vcs {
+                let m = cus.join("tyr-model.yaml");
+                let text = std::fs::read_to_string(&m).unwrap();
+                std::fs::write(&m, format!("{text}\nvcs: git\n")).unwrap();
+            }
+            for dir in [&p, &cus] {
+                git(dir, &["init", "-q"]);
+                git(dir, &["add", "-A"]);
+                git(dir, &["commit", "-qm", "First"]);
+            }
+            edit(
+                &cus,
+                "requirements/customer.md",
+                "no later than 150 ms",
+                "no later than 120 ms",
+            );
+            git(&cus, &["commit", "-qam", "Amend"]);
+            let first = rev_parse(&cus, "HEAD~1");
+            let amend = rev_parse(&cus, "HEAD");
+            let home = rev_parse(&p, "HEAD");
+
+            let mut ws = Workspace::open(&p, Access::ReadOnly).unwrap();
+            let list = crate::api::review::ReviewArgs {
+                list: true,
+                ..Default::default()
+            };
+            let r = crate::api::review::run(&mut ws, &list).unwrap();
+            let l = r
+                .links
+                .iter()
+                .find(|l| l.target.key.as_deref() == Some("CUS-BRK-2"))
+                .expect("a link to CUS-BRK-2 to review");
+            assert_eq!(l.state, "suspect");
+            let v = l.reviewed_version.as_ref().expect("its reviewed version");
+            assert_eq!(
+                (v.summary.as_str(), v.id.as_str()),
+                ("First", first.as_str())
+            );
+
+            let item = |base: Option<&str>| DiffArgs {
+                item: Some("CUS-BRK-2".into()),
+                base: base.map(str::to_string),
+                ..DiffArgs::default()
+            };
+            // Since the version reviewed, in its own repository.
+            let r = diff(&ws, &item(Some(&first))).unwrap();
+            assert_eq!(r.vcs, "git");
+            assert_eq!(r.base.commit.as_ref().unwrap().summary, "First");
+            let d = of(&r, "CUS-BRK-2");
+            assert_eq!(d.change, ItemChange::Modified);
+            let t = d.text.as_ref().unwrap();
+            assert!(
+                t.old.contains("150 ms") && t.new.contains("120 ms"),
+                "{t:?}"
+            );
+
+            // Without a base: its own last commit, not this project's.
+            let r = diff(&ws, &item(None)).unwrap();
+            assert_eq!(of(&r, "CUS-BRK-2").change, ItemChange::Unchanged);
+            let c = r.base.commit.as_ref().unwrap();
+            assert_eq!(
+                (c.summary.as_str(), c.id.as_str()),
+                ("Amend", amend.as_str())
+            );
+            assert_eq!(r.last_change.as_ref().unwrap().summary, "Amend");
+
+            // A version of this project's history only: refused with the reason.
+            let e = diff(&ws, &item(Some(&home))).unwrap_err();
+            assert_eq!(e.kind, ErrorKind::NotAllowed, "{}", e.message);
+            assert!(
+                e.message.contains("tyr/brake-customer-reqs")
+                    && e.message.contains("another repository"),
+                "{}",
+                e.message
+            );
+            let e = diff(&ws, &item(Some("deadbeef"))).unwrap_err();
+            assert_eq!(e.kind, ErrorKind::NotFound, "{}", e.message);
+
+            // No repository: no history.
+            std::fs::remove_dir_all(cus.join(".git")).unwrap();
+            let mut ws = Workspace::open(&p, Access::ReadOnly).unwrap();
+            let r = crate::api::review::run(&mut ws, &list).unwrap();
+            let l = r
+                .links
+                .iter()
+                .find(|l| l.target.key.as_deref() == Some("CUS-BRK-2"))
+                .unwrap();
+            assert!(l.reviewed_version.is_none());
+            let e = diff(&ws, &item(None)).unwrap_err();
+            assert_eq!(e.kind, ErrorKind::NotAllowed, "{}", e.message);
+            // Its own `vcs: git` names the directory that is not in a repository.
+            let why = if own_vcs {
+                "not inside a git work tree"
+            } else {
+                "has no history"
+            };
+            assert!(e.message.contains(why), "{}", e.message);
+        }
     }
 }
