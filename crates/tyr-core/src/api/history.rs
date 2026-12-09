@@ -139,7 +139,21 @@ impl ScanCache {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The files `scan_version` read on this thread, in order, for tests to count.
+    static PARSED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The files read on this thread since the last call.
+#[cfg(test)]
+pub(super) fn take_parsed() -> Vec<String> {
+    PARSED.with(|p| std::mem::take(&mut *p.borrow_mut()))
+}
+
 fn scan_version(model: &Model, rel: &str, text: String) -> Scanned {
+    #[cfg(test)]
+    PARSED.with(|p| p.borrow_mut().push(rel.to_string()));
     // Most versions of most files hold no item: skip the scan.
     if !text.contains("tyr-item") {
         return Scanned {
@@ -436,16 +450,28 @@ pub(super) fn vcs_of(ws: &Workspace, t: crate::graph::ItemRef) -> Result<Box<dyn
     }
 }
 
+/// What [`reviewed_version`] read, for the next lookup in the same project (one per
+/// project: its files are read with its model, its commits from its history): each
+/// commit's changes and each version of a file.
+#[derive(Default)]
+pub(super) struct ReviewedCache {
+    shows: HashMap<String, Rc<vcs::CommitChanges>>,
+    scans: ScanCache,
+}
+
 /// The version of item `t` that a link recording fingerprint `recorded` was reviewed
 /// against: the newest of the commits that changed the item after which it had that
 /// fingerprint. `None` without version control, for an item without an id, and when no
 /// such commit is among its last commits (reviewed while uncommitted, or the history was
 /// rewritten). An item of an external project is looked up in its history, read as `log`
-/// reads it ([`vcs::open_external`]).
-pub fn reviewed_version(
+/// reads it ([`vcs::open_external`]). Only the item's file is read at each commit (another
+/// changed file only when the item is not in it: its file was renamed), each version
+/// once for all the lookups that share `cache`.
+pub(super) fn reviewed_version(
     ws: &Workspace,
     t: crate::graph::ItemRef,
     recorded: &str,
+    cache: &mut ReviewedCache,
 ) -> Result<Option<Commit>> {
     let snap = ws.snapshot();
     let w = snap.world();
@@ -472,16 +498,44 @@ pub fn reviewed_version(
     let Some(id) = it.raw_id.as_deref().filter(|_| !it.id.is_empty()) else {
         return Ok(None);
     };
-    let mut cache = ScanCache::default();
     // The item only changes in these commits, so its version after each is all there is.
+    // Its file at each one: where it is now, else where an older commit had it.
+    let mut path = it.file.clone();
     for commit in vcs.item_history(&it.file, id, REVIEWED_DEPTH)? {
-        let cc = vcs.show(&commit.id)?;
-        let at = (At::Nowhere, At::Nowhere);
-        let (_, now) = versions(model, vcs.as_ref(), &mut cache, at, &cc.files)?;
-        if let Some((v, _)) = now.get(&it.id)
-            && crate::review::matches(model, recorded, v)
-        {
-            return Ok(Some(commit));
+        let cc = match cache.shows.get(&commit.id) {
+            Some(cc) => cc.clone(),
+            None => {
+                let cc = Rc::new(vcs.show(&commit.id)?);
+                cache.shows.insert(commit.id.clone(), cc.clone());
+                cc
+            }
+        };
+        // The item's file first; the other files the commit wrote only when it is not there.
+        let (own, others): (Vec<&FileChange>, Vec<&FileChange>) = cc
+            .files
+            .iter()
+            .filter(|c| c.status != FileStatus::Deleted)
+            .partition(|c| c.path == path);
+        for c in own.into_iter().chain(others) {
+            let Some(v) = version(
+                model,
+                vcs.as_ref(),
+                &mut cache.scans,
+                c.new.as_deref(),
+                At::Nowhere,
+                &c.path,
+            )?
+            else {
+                continue;
+            };
+            let Some(found) = v.items.iter().find(|v| v.id == it.id) else {
+                continue;
+            };
+            if crate::review::matches(model, recorded, found) {
+                return Ok(Some(commit));
+            }
+            path.clone_from(&c.path);
+            break;
         }
     }
     Ok(None)

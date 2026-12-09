@@ -387,6 +387,8 @@ impl Vcs for Git {
             "log".to_string(),
             start.clone(),
             range,
+            // Follow the file across renames whatever the user's `diff.renames` says.
+            "-M".into(),
             "--no-patch".into(),
             "--format=%H%x1f%an%x1f%aI%x1f%cI%x1f%s%x1e".into(),
             skip,

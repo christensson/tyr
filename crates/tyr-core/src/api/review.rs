@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
 
-use super::history::reviewed_version;
+use super::history::{ReviewedCache, reviewed_version};
 use super::scope::Scope;
 use super::{ItemSummary, Workspace};
 use crate::graph::ItemRef;
@@ -139,6 +139,9 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
         .collect();
     // The reviewed versions, looked up once per target and fingerprint, only when listed.
     let mut found: HashMap<(ItemRef, String), Option<Commit>> = HashMap::new();
+    // Each commit and each version of a target's file is read once, for all the targets
+    // of a project.
+    let mut caches: HashMap<_, ReviewedCache> = HashMap::new();
     let mut links = Vec::with_capacity(pending.len());
     for p in &pending {
         let link = &ws.item(p.item).links[p.link];
@@ -148,7 +151,8 @@ pub fn run(ws: &mut Workspace, args: &ReviewArgs) -> Result<ReviewResult> {
                 match found.get(&key) {
                     Some(v) => v.clone(),
                     None => {
-                        let v = reviewed_version(ws, p.target, recorded)?;
+                        let cache = caches.entry(p.target.project).or_default();
+                        let v = reviewed_version(ws, p.target, recorded, cache)?;
                         found.insert(key, v.clone());
                         v
                     }
@@ -287,4 +291,135 @@ fn pending(
         }
     }
     (out, skipped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::Access;
+    use std::path::Path;
+    use std::process::Command;
+
+    /// Run git in `dir` without the user's configuration.
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-gitconfig"))
+            .output()
+            .is_ok_and(|o| o.status.success());
+        assert!(ok, "git {args:?}");
+    }
+
+    const MODEL: &str = "vcs: git\nitems:\n  - name: req\n    fields:\n      - {name: key, type: string, unique: true}\nlinks:\n  - name: refines\n    from: req\n    to: req\n    review: true\n";
+
+    fn id(n: usize) -> String {
+        format!("{n:08x}-1111-4111-8111-111111111111")
+    }
+
+    /// Item `n` with `text` and links to `targets`.
+    fn item(n: usize, text: &str, targets: &[usize]) -> String {
+        let links: String = targets
+            .iter()
+            .map(|t| format!("<tyr-link type=\"refines\" target=\"{}\"/>\n", id(*t)))
+            .collect();
+        format!(
+            "<tyr-item id=\"{}\" type=\"req\" key=\"R-{n}\">\n\n{text}\n\n{links}</tyr-item>\n\n",
+            id(n)
+        )
+    }
+
+    /// The listed links' targets and the summaries of their reviewed versions.
+    fn listed(dir: &Path) -> Vec<(String, String)> {
+        let mut ws = Workspace::open(dir, Access::ReadOnly).unwrap();
+        let args = ReviewArgs {
+            list: true,
+            ..Default::default()
+        };
+        let r = run(&mut ws, &args).unwrap();
+        r.links
+            .iter()
+            .map(|l| {
+                assert_eq!(l.state, "suspect", "{l:?}");
+                let v = l.reviewed_version.as_ref().map(|c| c.summary.clone());
+                (l.target.key.clone().unwrap(), v.unwrap_or_default())
+            })
+            .collect()
+    }
+
+    /// <tyr-item id="b62bd059-6eeb-418d-9bb5-ac87d5a53f4b" type="unittest">
+    /// Listing suspect links reads, at each commit of a target's history, only the target's
+    /// file, each version once for all the targets in it, even when the commit changed
+    /// twenty files; a target whose file was renamed is followed to its old name.
+    /// <tyr-link type="verifies" target="2a01040d-e22d-40b0-8840-cda5175e8f33"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn listing_reads_each_commit_once() {
+        if Command::new("git").arg("--version").output().is_err() {
+            eprintln!("git is not installed: skipped");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        // Targets 1–3 in a.md, 4–5 in b.md, their sources in s.md; 18 other files.
+        let write = |word: &str| {
+            let file = |items: &[usize]| -> String {
+                items
+                    .iter()
+                    .map(|&n| item(n, &format!("Req {n} {word}."), &[]))
+                    .collect()
+            };
+            std::fs::write(dir.join("a.md"), file(&[1, 2, 3])).unwrap();
+            std::fs::write(dir.join("b.md"), file(&[4, 5])).unwrap();
+            for n in 0..18 {
+                std::fs::write(dir.join(format!("f{n}.md")), file(&[100 + n])).unwrap();
+            }
+        };
+        std::fs::write(dir.join("tyr-model.yaml"), MODEL).unwrap();
+        write("first");
+        let sources: String = (1..=5).map(|t| item(10 + t, "Source.", &[t])).collect();
+        std::fs::write(dir.join("s.md"), sources).unwrap();
+        git(dir, &["init", "-q"]);
+        git(dir, &["add", "-A"]);
+        git(dir, &["commit", "-qm", "First"]);
+        let mut ws = Workspace::open(dir, Access::ReadWrite).unwrap();
+        let all = ReviewArgs {
+            items: vec![".".into()],
+            ..Default::default()
+        };
+        assert_eq!(run(&mut ws, &all).unwrap().links.len(), 5);
+        git(dir, &["commit", "-qam", "Reviewed"]);
+        // One commit changes the 20 item files, the 5 targets among them.
+        write("second");
+        git(dir, &["commit", "-qam", "Second"]);
+
+        let want: Vec<(String, String)> = (1..=5)
+            .map(|t| (format!("R-{t}"), "First".to_string()))
+            .collect();
+        let _ = crate::api::history::take_parsed();
+        assert_eq!(listed(dir), want);
+        // Each target file after Second and after First, once: nothing else.
+        let mut parsed = crate::api::history::take_parsed();
+        parsed.sort();
+        assert_eq!(parsed, ["a.md", "a.md", "b.md", "b.md"]);
+
+        // Renamed: the targets in it are followed to the old name, looked for once among
+        // the other files of the commit that does not have the new one; every version is
+        // still read once.
+        git(dir, &["mv", "b.md", "z.md"]);
+        git(dir, &["commit", "-qm", "Rename"]);
+        assert_eq!(listed(dir), want);
+        let mut parsed = crate::api::history::take_parsed();
+        assert_eq!(parsed.iter().filter(|p| *p == "b.md").count(), 2);
+        let n = parsed.len();
+        parsed.sort();
+        parsed.dedup();
+        assert!(
+            parsed.len() == n - 2 && !parsed.contains(&"s.md".to_string()),
+            "{parsed:?}"
+        );
+    }
 }
