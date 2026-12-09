@@ -27,6 +27,8 @@ pub enum ErrorKind {
     Conflict,
     /// A write was requested from a read-only workspace (HTTP 403).
     ReadOnly,
+    /// Another writer held the project's write lock past the time limit (HTTP 503).
+    Busy,
     /// The model file is missing or invalid (HTTP 500 for a server; a user error locally).
     Model,
     /// Reading or writing a file failed (HTTP 500).
@@ -44,19 +46,21 @@ impl ErrorKind {
             ErrorKind::NotAllowed => "not-allowed",
             ErrorKind::Conflict => "conflict",
             ErrorKind::ReadOnly => "read-only",
+            ErrorKind::Busy => "busy",
             ErrorKind::Model => "model",
             ErrorKind::Io => "io",
             ErrorKind::Internal => "internal",
         }
     }
 
-    pub const ALL: [ErrorKind; 9] = [
+    pub const ALL: [ErrorKind; 10] = [
         ErrorKind::NotFound,
         ErrorKind::Ambiguous,
         ErrorKind::InvalidInput,
         ErrorKind::NotAllowed,
         ErrorKind::Conflict,
         ErrorKind::ReadOnly,
+        ErrorKind::Busy,
         ErrorKind::Model,
         ErrorKind::Io,
         ErrorKind::Internal,

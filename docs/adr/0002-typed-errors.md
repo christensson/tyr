@@ -13,7 +13,8 @@ a machine-readable reason.
 The core returns `tyr_core::Error { kind: ErrorKind, message: String }`. It is
 hand-written with no new dependency, and comes with `bail!(Kind, ...)`, `err!(Kind, ...)`
 and a `Context` trait that keeps the kind when adding context. The kinds are `NotFound`,
-`Ambiguous`, `InvalidInput`, `NotAllowed`, `Conflict`, `ReadOnly`, `Model`, `Io` and
+`Ambiguous`, `InvalidInput`, `NotAllowed`, `Conflict`, `ReadOnly`, `Busy` (another writer
+held the write lock past the time limit; added with ADR 0022), `Model`, `Io` and
 `Internal`. `ErrorKind` serializes in kebab-case. The binary still uses `anyhow` at its
 edges.
 

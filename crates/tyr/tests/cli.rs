@@ -12240,3 +12240,44 @@ fn waiting_for_the_user_holds_no_lock() {
     assert!(meanwhile, "a writer waiting for the editor holds the lock");
     assert!(read(p, "notes.md").contains("### While editing"));
 }
+
+/// <tyr-item id="427499ab-be98-4cfb-9fa9-42545eb110b7" type="integrationtest">
+/// A command waiting for the project's write lock says on standard error, after 1.5 s,
+/// whom it waits for by pid and command line, and at its time limit (`TYR_LOCK_WAIT`)
+/// fails with exit status 2 and an error naming the holder; once the lock is free it
+/// writes.
+/// <tyr-link type="verifies" target="feed83e4-197d-4f1a-affc-ab110a483501"></tyr-link>
+/// <tyr-link type="verifies" target="5c3aadd9-aad5-4c05-aad1-af070bae8d4b"></tyr-link>
+/// </tyr-item>
+#[test]
+fn a_writer_waiting_for_the_lock_names_the_holder() {
+    let d = example();
+    let p = d.path();
+    let holder = tyr_core::lock::WriteLock::acquire(p).unwrap();
+    let pid = std::process::id();
+    let start = std::time::Instant::now();
+    let args = ["set", "SW-BRK-1", "--title", "Held"];
+    let r = tyr_env(p, &args, &[("TYR_LOCK_WAIT", "2")]);
+    assert!(start.elapsed() >= std::time::Duration::from_secs(2));
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    let named = format!("(pid {pid}: ");
+    assert!(
+        r.stderr.starts_with(&format!(
+            "waiting for another tyr writing to this project {named}"
+        )),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        r.stderr.contains(&format!(
+            "error: another tyr has been writing to this project for 2 s {named}"
+        )),
+        "{}",
+        r.stderr
+    );
+    assert!(!read(p, "requirements/software/brake-sw.md").contains("Held"));
+    drop(holder);
+    let r = tyr_env(p, &args, &[("TYR_LOCK_WAIT", "2")]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stderr.is_empty(), "{}", r.stderr);
+}

@@ -218,6 +218,7 @@ Operations return `tyr_core::Error { kind, message }`. Frontends map the kind:
 | `NotAllowed` | `not-allowed` | The model forbids it (file type, path, link) | exit 2 | tool error with kind | 422 |
 | `Conflict` | `conflict` | Duplicate unique value, file changed underneath | exit 2 | tool error with kind | 409 |
 | `ReadOnly` | `read-only` | Write requested on a read-only workspace | exit 2 | tool error with kind | 403 |
+| `Busy` | `busy` | Another writer held the write lock past the time limit | exit 2 | tool error with kind | 503 |
 | `Model` | `model` | The model file is missing or invalid | exit 2 | tool error with kind | 500 |
 | `Io` | `io` | Reading or writing a file failed | exit 2 | tool error with kind | 500 |
 | `Internal` | `internal` | A bug in tyr | exit 2 | tool error with kind | 500 |

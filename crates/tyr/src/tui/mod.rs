@@ -232,7 +232,8 @@ fn stop_without_terminal(root: &std::path::Path) {
     while !terminal_gone() {
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
-    // Without a usable runtime directory the lock is not taken: stop all the same.
+    // Without a usable runtime directory the lock is not taken, and a writer that does
+    // not end within the limit is not waited for: stop all the same.
     let _lock = tyr_core::lock::WriteLock::acquire(root).ok();
     // Restore what can be; mostly the terminal is gone, and writing to it fails.
     let _ = ratatui::try_restore();
@@ -496,6 +497,50 @@ mod tests {
     use super::app::{Mode, Pane, Side, Split};
     use super::*;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    /// <tyr-item id="758c9be4-a672-45b3-9e0e-78efd4b3f327" type="unittest">
+    /// A write of the terminal UI waits for the project's write lock, held by another
+    /// writer, at most 3 s on its UI thread, then refuses in the status line naming the
+    /// holder by pid, and writes nothing; with the lock free it writes.
+    /// <tyr-link type="verifies" target="cfc525ad-4883-449c-91a3-991c91e3f31b"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_write_waiting_for_the_lock_gives_up() {
+        let (d, mut app) = example();
+        let held = tyr_core::lock::WriteLock::acquire(d.path()).unwrap();
+        let i = app.ws.resolve("SW-BRK-2").unwrap();
+        let e = app::FieldEdit {
+            item: "SW-BRK-2".into(),
+            name: "SW-BRK-2".into(),
+            hash: app.ws.item(i).hash(),
+            field: "status".into(),
+            markdown: false,
+            value: String::new(),
+        };
+        let start = std::time::Instant::now();
+        let said = app.write_field(&e, "review");
+        let waited = start.elapsed();
+        assert!(waited >= app::WAIT && waited < app::WAIT * 2, "{waited:?}");
+        let named = format!(
+            "another tyr has been writing to this project for 3 s (pid {}: ",
+            std::process::id()
+        );
+        assert!(said.contains(&named), "{said}");
+        let file = d.path().join("requirements/software/brake-sw.md");
+        assert!(
+            !std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("status=\"review\"")
+        );
+        drop(held);
+        let said = app.write_field(&e, "review");
+        assert!(said.contains("status"), "{said}");
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("status=\"review\"")
+        );
+    }
+
     use std::path::Path;
     use tyr_core::api::point::{Answer, Mark, Place, PointRequest, Target};
 

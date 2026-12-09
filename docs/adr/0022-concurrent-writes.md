@@ -42,6 +42,38 @@ web UI would overwrite an assistant's edit with a stale draft.
   (`Delta::between`): added, changed (also moved to another file), removed, and the files
   that changed, whoever refreshed them.
 
+## Waiting for the lock
+
+Added 2026-12. A writer that waited for a person while it held the lock (`create --edit`
+with its editor open, `--text -` with standard input still open), or a holder stopped with
+Ctrl+Z, held every other writer up without a word and for ever: the TUI froze, the web
+UI's writes queued behind it.
+
+- **No lock while waiting for a person.** The command line reads standard input
+  (`--text -`, `--from -`, `NAME=@-`, `model --content -`) before it takes the lock;
+  `create --edit` releases it once the item is written, before the editor opens (it writes
+  nothing after the editor closes; a later write takes the lock again and checks
+  `expected` as any other).
+- **The holder says who it is.** Once it holds the lock it writes its pid and command line
+  (shortened to 100 characters) into `<project>.holder` beside the lock file, readable by
+  the user only, and removes it before releasing the lock. A file of its own, because on
+  Windows a locked file cannot be read by others.
+- **A waiter says whom it waits for and gives up.** It tries the lock without blocking,
+  again and again; after 1.5 s it says `waiting for another tyr writing to this project
+  (pid N: COMMAND)`, and at its time limit it fails with the new error kind `Busy`
+  (`busy`, HTTP 503; ADR 0002) naming the holder, writing nothing. The limits: 30 s for an
+  MCP call and a write of the web UI's server (the message is sent to its windows as a
+  `waiting` event); 60 s for the command line, which prints the message on standard error
+  (a person can press Ctrl+C at any time, so the limit is for scripts and agents: longer
+  than any real write, shorter than the two minutes an agent's shell often allows, so that
+  the error naming the holder reaches it); 3 s for the TUI, whose writes run on the thread
+  that draws and reads keys, which says the message in its status line at once and then
+  refuses. Stopping the TUI once its terminal went away waits at most 30 s for a write
+  under way. `TYR_LOCK_WAIT` (seconds) sets every limit, for tests and unusual setups.
+- **Same runtime directory.** The lock is only shared by writers that use the same
+  runtime directory: every writer of a project must run with the same `TYR_RUNTIME_DIR`
+  (or none). Two front ends started with different ones do not see each other's lock.
+
 ## Alternatives considered
 
 - **A lock per file.** Rejected: a key allocation reads every file, and `move` writes
@@ -50,6 +82,12 @@ web UI would overwrite an assistant's edit with a stale draft.
   in every repository.
 - **Hashing whole files for `expected`.** Rejected: an assistant editing another item in
   the same file would make every draft in that file conflict.
+- **Waiting without a limit** (as at first). Rejected: one stuck holder stops every
+  writer, silently, and the TUI with them.
+- **The holder's pid in the lock file itself.** Rejected: on Windows the locked file
+  cannot be read by the writers that wait for it.
+- **Waiting off the TUI's thread.** Possible, but every TUI write would become a
+  request answered later; a short limit and a message keep the TUI simple and responsive.
 
 ## Consequences
 
@@ -61,3 +99,5 @@ web UI would overwrite an assistant's edit with a stale draft.
   key written there in place in the last seconds, and give it again: `tyr check`
   reports the duplicate. `expected` is checked against the file, so no edit is lost.
 - Every front end can show what changed and who changed it.
+- A writer held up by another says by whom, and fails in time with an error naming it:
+  a stuck holder is found by its pid.

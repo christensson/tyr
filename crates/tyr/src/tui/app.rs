@@ -45,6 +45,9 @@ const TYPE_BASE: &str = "\u{1}type";
 const BASE_COMMITS: usize = 100;
 
 /// Why nothing can be changed in this session.
+/// How long a write waits for the project's write lock: on the UI thread, so briefly.
+pub(crate) const WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 const READ_ONLY: &str = "read-only session (started with --readonly)";
 
 /// A write's status line with what it changed in the check (`findings`): the first line as
@@ -2997,13 +3000,14 @@ impl App {
     /// before a key is allocated (ADR 0030). A file whose stamp was racy at the last scan
     /// is read again, though its stamp is the same.
     ///
-    /// A writer still waiting after [`tyr_core::lock::NOTICE`] says whom it waits for in
-    /// the status line at once.
+    /// The lock is waited for on the UI thread, so for at most [`WAIT`]: a writer still
+    /// waiting after [`tyr_core::lock::NOTICE`] says whom it waits for in the status line
+    /// at once, and one still waiting at the limit fails, naming the holder.
     fn write_lock(&mut self) -> Result<tyr_core::lock::WriteLock> {
         let root = self.ws.project().model.root.clone();
         let told = std::cell::Cell::new(false);
         let on_screen = self.on_screen;
-        let lock = tyr_core::lock::WriteLock::wait(&root, &|h| {
+        let lock = tyr_core::lock::WriteLock::wait(&root, WAIT, &|h| {
             if on_screen {
                 super::say_now(&h.waiting());
             }

@@ -79,10 +79,17 @@ fn stdin_first(cmd: &Command, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// How long a command waits for the project's write lock (ADR 0022). A person at a
+/// terminal is told whom it waits for after 1.5 s and can stop it with Ctrl+C at any time;
+/// the limit is for scripts and agents that run tyr unattended: longer than any real write
+/// takes (a `check --fix` of a large project, seconds), shorter than the two minutes an
+/// agent's shell often allows a command, so that the error naming the holder reaches it.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Take the write lock of the project at `root` for a command, saying on standard error
 /// whom it waits for.
 fn write_lock(root: &Path) -> tyr_core::Result<tyr_core::lock::WriteLock> {
-    tyr_core::lock::WriteLock::wait(root, &|h| eprintln!("{}", h.waiting()))
+    tyr_core::lock::WriteLock::wait(root, WAIT, &|h| eprintln!("{}", h.waiting()))
 }
 
 /// A text argument as given, or read from standard input when it is `-`.

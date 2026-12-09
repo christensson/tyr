@@ -6,9 +6,10 @@
 //! see no other writer. It is advisory across processes: editors ignore it, so the
 //! `expected` hashes and the atomic rename are what protect against them.
 //!
-//! The holder writes down who it is (its pid and command line, [`Holder`]), and a writer
-//! still waiting for the lock after [`NOTICE`] is told whom it waits for
-//! ([`WriteLock::wait`]).
+//! A writer waits for the lock with a time limit ([`WriteLock::wait`]): the holder writes
+//! down who it is (its pid and command line, [`Holder`]), a writer still waiting after
+//! [`NOTICE`] is told who it waits for, and one past its limit fails with
+//! [`ErrorKind::Busy`](crate::ErrorKind::Busy), naming the holder.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -95,6 +96,10 @@ pub fn root_key(root: &Path) -> String {
 static HELD: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 static FREED: Condvar = Condvar::new();
 
+/// How long a writer waits for the lock unless its front end says otherwise: an MCP call
+/// and a write of the web UI's server.
+pub const WAIT: Duration = Duration::from_secs(30);
+
 /// How long a writer waits before it says whom it waits for.
 pub const NOTICE: Duration = Duration::from_millis(1500);
 
@@ -146,6 +151,16 @@ impl Holder {
             self.named()
         )
     }
+
+    /// The error of a writer that gave up after `waited`.
+    fn busy(&self, waited: Duration) -> crate::Error {
+        err!(
+            Busy,
+            "another tyr has been writing to this project for {} s{}: wait for it to finish, or end it if it is stuck (it holds the project's write lock), then try again",
+            waited.as_secs_f32().round(),
+            self.named()
+        )
+    }
 }
 
 /// This process's command line for [`Holder`]: the program's name and its arguments, on
@@ -176,6 +191,16 @@ fn command_line() -> String {
     }
 }
 
+/// The time limit `TYR_LOCK_WAIT` sets (seconds), for every front end.
+fn limit_set() -> Option<Duration> {
+    let v = std::env::var("TYR_LOCK_WAIT").ok()?;
+    v.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|s| *s >= 0.0)
+        .map(Duration::from_secs_f64)
+}
+
 /// The write lock of one project, released when dropped.
 pub struct WriteLock {
     root: PathBuf,
@@ -185,19 +210,21 @@ pub struct WriteLock {
 }
 
 impl WriteLock {
-    /// [`WriteLock::wait`], telling no one.
+    /// [`WriteLock::wait`] for at most [`WAIT`], telling no one.
     pub fn acquire(root: &Path) -> Result<WriteLock> {
-        WriteLock::wait(root, &|_| {})
+        WriteLock::wait(root, WAIT, &|_| {})
     }
 
     /// Wait for the project's write lock: first in this process, then across processes.
     /// Without a usable runtime directory only the lock in this process is taken.
     ///
-    /// A writer still waiting after [`NOTICE`] calls `waiting` once with the holder. Once
-    /// it holds the lock it writes itself down, so that the next writer can say whom it
-    /// waits for.
-    pub fn wait(root: &Path, waiting: &dyn Fn(&Holder)) -> Result<WriteLock> {
+    /// A writer still waiting after [`NOTICE`] calls `waiting` once with the holder, and
+    /// one still waiting after `limit` (`TYR_LOCK_WAIT` seconds when set) fails with
+    /// [`ErrorKind::Busy`](crate::ErrorKind::Busy). Once it holds the lock it writes
+    /// itself down, so that the next writer can say whom it waits for.
+    pub fn wait(root: &Path, limit: Duration, waiting: &dyn Fn(&Holder)) -> Result<WriteLock> {
         let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let limit = limit_set().unwrap_or(limit);
         let files = runtime_dir().ok().map(|dir| {
             let key = root_key(&root);
             (
@@ -207,21 +234,22 @@ impl WriteLock {
         });
         let start = Instant::now();
         let told = std::cell::Cell::new(false);
-        // Called while the lock is not free: says whom it waits for once. Returns how long
-        // to wait before looking again.
+        // Called while the lock is not free: says whom it waits for once, gives up at the
+        // limit. Returns how long to wait before looking again.
         let still = || -> Result<Duration> {
             let waited = start.elapsed();
-            if waited >= NOTICE && !told.replace(true) {
-                waiting(&match &files {
-                    Some((_, h)) => Holder::read(h),
-                    None => Holder::this(),
-                });
-            }
-            let next = match told.get() {
-                true => Duration::from_millis(100),
-                false => NOTICE.saturating_sub(waited),
+            let holder = || match &files {
+                Some((_, h)) => Holder::read(h),
+                None => Holder::this(),
             };
-            Ok(next.clamp(Duration::from_millis(1), Duration::from_millis(100)))
+            if waited >= limit {
+                return Err(holder().busy(waited));
+            }
+            if waited >= NOTICE && !told.replace(true) {
+                waiting(&holder());
+            }
+            let next = if told.get() { limit } else { NOTICE.min(limit) };
+            Ok((next.saturating_sub(waited)).min(Duration::from_millis(100)))
         };
         {
             let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
@@ -367,5 +395,50 @@ mod tests {
             t.join().unwrap();
         }
         assert_eq!(most.load(Ordering::SeqCst), 1);
+    }
+
+    /// <tyr-item id="6072aa1d-0765-4000-a390-2c026850f82b" type="unittest">
+    /// The holder of the write lock writes down its pid and command line, and removes them
+    /// when it releases the lock; a writer still waiting at its limit fails with the error
+    /// kind `busy`, naming the holder, and one waiting past 1.5 s is told whom it waits
+    /// for.
+    /// <tyr-link type="verifies" target="feed83e4-197d-4f1a-affc-ab110a483501"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn a_writer_waits_with_a_limit_and_names_the_holder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let held = WriteLock::acquire(&root).unwrap();
+        let file = held.holder.clone().unwrap();
+        let pid = std::process::id();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with(&format!("{pid}\n")), "{text}");
+        let told = std::sync::Mutex::new(Vec::new());
+        let tell = |h: &Holder| told.lock().unwrap().push(h.waiting());
+        let e = WriteLock::wait(&root, Duration::from_millis(200), &tell)
+            .err()
+            .unwrap();
+        assert_eq!(e.kind, crate::ErrorKind::Busy);
+        assert!(
+            e.message.starts_with(&format!(
+                "another tyr has been writing to this project for 0 s (pid {pid}: "
+            )),
+            "{}",
+            e.message
+        );
+        assert!(told.lock().unwrap().is_empty());
+        // Released after 1.6 s: the writer is told once, then takes it.
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1600));
+            drop(held);
+        });
+        let lock = WriteLock::wait(&root, Duration::from_secs(10), &tell).unwrap();
+        release.join().unwrap();
+        let told = told.into_inner().unwrap();
+        assert_eq!(told.len(), 1, "{told:?}");
+        let named = format!("waiting for another tyr writing to this project (pid {pid}: ");
+        assert!(told[0].starts_with(&named), "{told:?}");
+        drop(lock);
+        assert!(!file.exists());
     }
 }

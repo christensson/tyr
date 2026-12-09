@@ -171,7 +171,7 @@ impl Operation {
             return (Err(e), disk.clone());
         }
         let root = ws.project().model.root.clone();
-        let _lock = match crate::lock::WriteLock::wait(&root, waiting) {
+        let _lock = match crate::lock::WriteLock::wait(&root, crate::lock::WAIT, waiting) {
             Ok(l) => l,
             Err(e) => return (Err(e), disk.clone()),
         };
