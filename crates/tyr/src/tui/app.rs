@@ -67,7 +67,7 @@ pub fn with_findings(done: String, findings: &[String]) -> String {
     }
 }
 /// Marks a search option that is a document (its path follows), not an item's id.
-const DOC_OPT: &str = "\u{1}doc:";
+pub(super) const DOC_OPT: &str = "\u{1}doc:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -362,6 +362,8 @@ pub enum Mode {
     Reader(Reader),
     /// The changes since the TUI started (`A`).
     Activity(super::activity::View),
+    /// The pinned items (`'`): enter goes to one.
+    Pins(super::pins::View),
     Help,
 }
 
@@ -553,6 +555,8 @@ pub struct App {
     pub tree_before_search: Option<bool>,
     /// The changes since the TUI started, and the items marked ● (`A`).
     pub activity: super::activity::Tracker,
+    /// The user's pinned items in this project (`p`, `'`; ADR 0032).
+    pub pins: super::pins::State,
 }
 
 /// What [`App::reread`] reads.
@@ -715,6 +719,7 @@ impl App {
     pub fn new(ws: Workspace, start: Option<&str>) -> Result<App> {
         // Watched: each rescan reuses the parses of the files that did not change.
         let ws = ws.watched();
+        let pins_root = ws.project().model.root.clone();
         let focus = match start {
             Some(r) => Some(ws.resolve_any(r)?),
             None => (!ws.project().items.is_empty()).then_some(ItemRef::local(0)),
@@ -775,6 +780,7 @@ impl App {
             search: Default::default(),
             tree_before_search: None,
             activity: Default::default(),
+            pins: super::pins::State::load(&pins_root),
         };
         app.tree.rebuild(&app.ws);
         app.recheck();
@@ -867,7 +873,7 @@ impl App {
         if self.focus != Some(i)
             && let Some(d) = &mut self.doc
         {
-            d.pinned = false;
+            d.kept = false;
         }
         self.focus = Some(i);
         self.up = self.neighbours(i, Direction::Up);
@@ -1023,7 +1029,7 @@ impl App {
         let doc_row = (self.tree_doc().is_some())
             .then(|| self.tree.selected().map(|r| r.key.clone()))
             .flatten();
-        let pinned = self.doc.as_ref().is_some_and(|d| d.pinned);
+        let kept = self.doc.as_ref().is_some_and(|d| d.kept);
         // Found changed by a look or a walk: only the files that changed are read, the
         // others' parses reused (ADR 0030); else everything.
         // Without `now`, the tree is walked before reading, so that a write landing
@@ -1100,8 +1106,8 @@ impl App {
             self.tree.select_row(&k);
         }
         // A document kept open without items stays open: the focus did not move.
-        if pinned && let Some(d) = &mut self.doc {
-            d.pinned = true;
+        if kept && let Some(d) = &mut self.doc {
+            d.kept = true;
         }
         self.rerun_search(chosen);
         Ok(said)
@@ -1174,6 +1180,7 @@ impl App {
             Mode::Actions(m) => self.actions_key(m, key),
             Mode::Reader(r) => self.reader_key(r, key),
             Mode::Activity(v) => self.activity_key(v, key),
+            Mode::Pins(v) => self.pins_key(v, key),
             Mode::View(m) => self.view_key(m, key),
             Mode::Requests(mut p) => match key.code {
                 KeyCode::Esc => Action::None,
@@ -1395,6 +1402,8 @@ impl App {
             KeyCode::Esc => return self.back_perspective(),
             KeyCode::Char('?') => self.mode = Mode::Help,
             KeyCode::Char('A') => self.open_activity(),
+            KeyCode::Char('p') => self.toggle_pin(),
+            KeyCode::Char('\'') => self.open_pins(),
             KeyCode::Char('z') => self.open_view_menu(),
             KeyCode::Char('y') => return self.copy_focused(false),
             KeyCode::Char('Y') => return self.copy_focused(true),
@@ -1464,6 +1473,12 @@ impl App {
                 let mut p = self.item_picker("Go to", None, &external);
                 // Documents first, as in the web UI: there are fewer of them.
                 p.options.splice(0..0, self.doc_opts());
+                // The pinned items before all, while nothing is typed.
+                let pins = self.pin_opts();
+                if !pins.is_empty() {
+                    p.headers = vec![(0, "Pinned".into()), (pins.len(), "All".into())];
+                    p.options.splice(0..0, pins);
+                }
                 p.refilter();
                 self.mode = Mode::Search(p)
             }
@@ -3568,7 +3583,7 @@ impl App {
         // An item the open document shows (also through a list) keeps it open.
         // So does a document without items opened while the focus is elsewhere.
         let same = self.doc.as_ref().is_some_and(|d| {
-            (d.project == f.project && d.doc.file == file) || d.items().contains(&f) || d.pinned
+            (d.project == f.project && d.doc.file == file) || d.items().contains(&f) || d.kept
         });
         if !same {
             self.open_doc(f.project, &file);
@@ -3631,7 +3646,7 @@ impl App {
                     let f = self.focus;
                     if let Some(d) = &mut self.doc {
                         d.shown = f;
-                        d.pinned = true;
+                        d.kept = true;
                     }
                 }
             },
@@ -4083,7 +4098,7 @@ impl App {
             && let Some(d) = &mut self.doc
         {
             d.shown = Some(f);
-            d.pinned = true;
+            d.kept = true;
         }
         Ok(with_findings(
             format!("removed {what} from {}", shown.file),
@@ -4299,6 +4314,15 @@ impl App {
         items.extend([
             MenuItem {
                 on: None,
+                key: 'p',
+                label: match self.is_pinned(f) {
+                    true => "unpin it".into(),
+                    false => "pin it".into(),
+                },
+                blocked: None,
+            },
+            MenuItem {
+                on: None,
                 key: 'u',
                 label: "open a web link or go to a reference".into(),
                 blocked: (self.links().is_empty()
@@ -4359,12 +4383,23 @@ impl App {
         };
         self.mode = Mode::Actions(ActionsMenu {
             title: format!("Actions for {path}"),
-            items: vec![MenuItem {
-                on: None,
-                key: 's',
-                label: format!("set a field{field_list}"),
-                blocked,
-            }],
+            items: vec![
+                MenuItem {
+                    on: None,
+                    key: 's',
+                    label: format!("set a field{field_list}"),
+                    blocked,
+                },
+                MenuItem {
+                    on: None,
+                    key: 'p',
+                    label: match self.doc_pinned(path) {
+                        true => "unpin the document".into(),
+                        false => "pin the document".into(),
+                    },
+                    blocked: (k != 0).then(|| "it belongs to another project".to_string()),
+                },
+            ],
             selected: 0,
         });
     }
@@ -4419,6 +4454,7 @@ impl App {
             }
             'y' => return self.copy_focused(false),
             'Y' => return self.copy_focused(true),
+            'p' => self.toggle_pin(),
             _ => {}
         }
         Action::None
@@ -4987,7 +5023,7 @@ impl App {
     }
 
     /// `file` in the Document perspective, its first item focused.
-    fn open_document(&mut self, file: &str) -> Action {
+    pub(super) fn open_document(&mut self, file: &str) -> Action {
         let first = self
             .ws
             .project()
@@ -5422,6 +5458,10 @@ impl App {
             KeyCode::PageDown => v.scroll = v.scroll.saturating_add(5),
             KeyCode::PageUp => v.scroll = v.scroll.saturating_sub(5),
             KeyCode::Enter => return self.go_place(&r, v.sel),
+            KeyCode::Char('p') => match r.targets.get(v.sel).and_then(|t| t.place.pin_ref()) {
+                Some(reference) => self.pin_place(&reference),
+                None => self.status = "this place is no item or document to pin".into(),
+            },
             KeyCode::Char('n') => match r.next() {
                 Some(k) => return self.go_place(&r, k),
                 None => self.status = "every place is seen: d marks it done".into(),

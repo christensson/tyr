@@ -109,6 +109,7 @@ fn draw_dialog(f: &mut Frame, app: &App, area: Rect) {
         Mode::Help => draw_help(f, app, area),
         Mode::Reader(r) => draw_reader(f, r, area),
         Mode::Activity(v) => super::activity::draw(f, app, area, v),
+        Mode::Pins(v) => super::pins::draw(f, app, area, v),
         Mode::Actions(m) => draw_actions(f, area, m),
         Mode::View(m) => draw_actions(f, area, m),
         Mode::QuickFilter(p) | Mode::BasePicker(p) | Mode::LinkPicker(p) | Mode::Requests(p) => {
@@ -1175,6 +1176,9 @@ fn item_lines(
     }
     if it.obsolete {
         head.push(Span::styled("  obsolete", Style::new().fg(Color::Yellow)));
+    }
+    if app.is_pinned(i) {
+        head.push(Span::styled("  (pinned)", faint));
     }
     lines.push(Line::from(head));
     lines.push(Line::from(Span::styled(
@@ -2496,7 +2500,11 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             ("c", "new child"),
             ("z", "view"),
             ("t", "tree"),
+            ("p", "pin"),
         ]);
+        if !app.pins.read.entries.is_empty() {
+            keys.push(("'", "pinned"));
+        }
         if !app.back.is_empty() {
             keys.push(("esc", "back"));
         }
@@ -2877,7 +2885,14 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                Impact, Log\n",
             "  space         actions for the focused item\n",
             "  z             view: what this perspective shows and how ([x]: on)\n",
-            "  /             fuzzy search all items and documents\n",
+            "  /             fuzzy search all items and documents, your pinned ones\n",
+            "                first\n",
+            "  p             pin the focused item (on a file row of the tree: its\n",
+            "                document), or unpin it: your own list, kept outside the\n",
+            "                project (tyr pins); the item pane says (pinned)\n",
+            "  '             your pinned items: enter goes to one, p or delete unpins,\n",
+            "                J K move it down / up, esc closes; a pin made in another UI\n",
+            "                or with tyr pin shows within 2 s\n",
             "  ctrl+f        find in the item's text (Browse) or the document (Document), as\n",
             "                shown: enter or ↓ next, ↑ previous, esc closes\n",
             "  esc           back: close a menu, remove a mark you set in the Log, else\n",
@@ -2915,9 +2930,9 @@ pub(super) const HELP: &[(&str, &str)] = &[
             "                with --mcp, also the MCP address and token\n",
             "  !             what agents point you at (tyr tui --mcp), or back to the one you\n",
             "                are going through: its message and places; enter goes to a\n",
-            "                place, n to the next not seen, d done, l later, delete\n",
-            "                dismisses; a web UI open beside it gets them too, and an answer\n",
-            "                in either counts in both\n",
+            "                place, n to the next not seen, p pins it, d done, l later,\n",
+            "                delete dismisses; a web UI open beside it gets them too, and an\n",
+            "                answer in either counts in both\n",
             "  M             mouse on / off: click links, rows and tabs, the wheel scrolls;\n",
             "                while it is on, hold Shift (Option on macOS) to select text\n",
             "\n",

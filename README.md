@@ -1181,7 +1181,7 @@ window manager takes for itself.
 | `←` `→` / `h` `l` | walk to the selected upstream / downstream item (the footer names them; the inactive list marks its selection with `›`); in the tree: fold / unfold |
 | `Enter` | walk to the selected item of the active list; in the left pane (tree, Check, Impact): go to the item's links |
 | `Backspace` / `Ctrl+O` / `Alt+←` | back to the previous item; `Alt+→` forward again |
-| `/` | go to an item: fuzzy search over keys, titles and text, and documents by path (opened in Document); from the Log or Review the item found opens in Browse |
+| `/` | go to an item: fuzzy search over keys, titles and text, and documents by path (opened in Document), your pinned items first while nothing is typed; from the Log or Review the item found opens in Browse |
 | `Ctrl+F` | find in what is shown: the item's text (Browse) or the document (Document), its items, titles and the text between them, but not what `z i` hides; `Enter` or `↓` next match, `↑` previous, `Esc` closes |
 | `a` `c` `n` | add a link; new item downstream; new sibling with the same upstream links |
 | `e` / `u` | open the item in your editor at its line (see [Your configuration](#your-configuration-tyr-configyml)) / open a web link of the focused item in your browser (a url field, or an [autolink](#autolinks) in its text), or go to a [reference](#references-in-text): an item it refers to, one that refers to it, the document a reference to it stands in, or a list whose query finds it; in Document, also the document that holds a listed item (several: pick one); a click on a link or a `ref` line does the same |
@@ -1197,7 +1197,9 @@ window manager takes for itself.
 | in Review | `↑` `↓` the link, `R` mark it reviewed and go to the next, `Enter` go to the item, `d` the target's log (of another project's item: where it is), `Tab` next pane, `t` hide the list, `Esc` back; in the diff the Log's keys |
 | `r` / `P` / `M` | rescan / the projects in the tree, the focused item's project selected / mouse on or off |
 | `A` | activity: the last 100 changes since `tyr tui` started, by you, an agent (with `--mcp`) or on disk, newest first; those by an agent or on disk new (bold, `●`) and their items marked `●` until you move to them; `Enter` opens a change (its first item), `s` marks all seen, `Delete` empties the list (the marks stay), `Esc` closes |
-| `!` | with `--mcp`: what agents point you at (the header counts them), or back to the one you are going through: its message and places; `Enter` goes to a place, `n` to the next not seen, `d` done, `l` later, `Delete` dismisses, `Esc` closes; a web UI open beside it gets them too, and an answer in either counts in both |
+| `p` | pin the focused item (on a file row of the tree, its document), or unpin it: your [pinned items](#pinned-items); the item pane says `(pinned)` |
+| `'` | your pinned items, in your order: `Enter` goes to one, `p` or `Delete` unpins, `J` `K` move it down or up, `Esc` closes; a pin made in another UI or with `tyr pin` shows within 2 s |
+| `!` | with `--mcp`: what agents point you at (the header counts them), or back to the one you are going through: its message and places; `Enter` goes to a place, `n` to the next not seen, `p` pins it, `d` done, `l` later, `Delete` dismisses, `Esc` closes; a web UI open beside it gets them too, and an answer in either counts in both |
 
 In a list of choices (search, pickers, the base of Impact) type to filter; `↑` `↓` or
 `Ctrl+P` `Ctrl+N` select, `Enter` takes it, `Esc` cancels, `Ctrl+W` deletes a word and

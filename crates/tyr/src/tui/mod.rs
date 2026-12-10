@@ -12,6 +12,7 @@ pub mod impact;
 pub mod log;
 pub mod markdown;
 pub mod mddiff;
+pub mod pins;
 pub mod review;
 pub mod search;
 pub mod tree;
@@ -357,6 +358,10 @@ fn event_loop(
             // agent).
             if link.is_none() {
                 app.files_changed();
+            }
+            // The pins file, also with an MCP server: a stat (ADR 0032).
+            if app.look_at_pins() {
+                app.status = "pinned items changed elsewhere: ' lists them".into();
             }
             continue;
         }
@@ -988,6 +993,88 @@ mod tests {
         );
     }
 
+    /// <tyr-item id="b28fee0c-91d3-4397-b0ba-c810a256617e" type="unittest">
+    /// `p` pins the focused item, saying so with the count, and the item pane says
+    /// (pinned); `'` lists the pins numbered, the focused one selected; J moves it, Enter
+    /// goes to one, `p` there unpins; `/` offers the pins first while nothing is typed; a
+    /// pin written by another front end shows after a look; `'` without pins says how to
+    /// pin; on a request's place `p` pins it. At 70 columns the rows end in `…`.
+    /// <tyr-link type="verifies" target="49fe7fea-1cc6-4c29-9292-10e7db96a7fa"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn pins_with_p_and_go_to_them_with_quote() {
+        let (d, mut app) = example();
+        press(&mut app, KeyCode::Char('\''));
+        assert_eq!(app.status, "no pinned items: p pins the focused item");
+        press(&mut app, KeyCode::Char('p'));
+        assert_eq!(app.status, "pinned SYS-BRK-1 (1 pinned)");
+        assert!(screen(&app, 160, 40).contains("(pinned)"));
+        let r = app.ws.resolve_any("SW-BRK-1").unwrap();
+        app.set_focus_ref(r, true);
+        press(&mut app, KeyCode::Char('p'));
+        assert_eq!(app.status, "pinned SW-BRK-1 (2 pinned)");
+        press(&mut app, KeyCode::Char('\''));
+        let Mode::Pins(v) = &app.mode else {
+            panic!("no list of pins")
+        };
+        assert_eq!(v.sel, 1);
+        let s = screen(&app, 160, 40);
+        assert!(s.contains(" Pinned · 2 "), "{s}");
+        assert!(s.contains("1  SYS-BRK-1"), "{s}");
+        assert!(s.contains("2  SW-BRK-1"), "{s}");
+        press(&mut app, KeyCode::Char('K'));
+        assert_eq!(app.status, "moved SW-BRK-1 (2 pinned)");
+        assert!(screen(&app, 160, 40).contains("1  SW-BRK-1"));
+        let narrow = screen(&app, 70, 30);
+        assert!(narrow.contains('…'), "{narrow}");
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Enter);
+        assert!(matches!(app.mode, Mode::Browse));
+        assert_eq!(app.focus, Some(app.ws.resolve_any("SYS-BRK-1").unwrap()));
+
+        // `/`: the pins first.
+        press(&mut app, KeyCode::Char('/'));
+        let Mode::Search(p) = &app.mode else {
+            panic!("no picker")
+        };
+        assert_eq!(p.headers[0].1, "Pinned");
+        assert!(
+            p.options[0].label.starts_with("SW-BRK-1"),
+            "{}",
+            p.options[0].label
+        );
+        press(&mut app, KeyCode::Esc);
+
+        // Another front end pins.
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let ws = Workspace::open(d.path(), tyr_core::api::Access::ReadOnly).unwrap();
+        let args = tyr_core::api::pins::PinArgs {
+            items: vec!["requirements/overview.md".into()],
+            at: None,
+        };
+        tyr_core::api::pins::pin(&ws, &args).unwrap();
+        assert!(app.look_at_pins());
+        assert!(!app.look_at_pins());
+        assert_eq!(app.pins.read.entries.len(), 3);
+
+        // Unpinned from the list.
+        press(&mut app, KeyCode::Char('\''));
+        press(&mut app, KeyCode::Char('G'));
+        press(&mut app, KeyCode::Char('p'));
+        assert_eq!(app.status, "unpinned requirements/overview.md (2 pinned)");
+        press(&mut app, KeyCode::Esc);
+
+        // A request's place.
+        app.incoming(crate::tui::Incoming::Point(request(
+            "p1",
+            1,
+            vec![item("SYS-BRK-2", None)],
+        )));
+        press(&mut app, KeyCode::Char('!'));
+        press(&mut app, KeyCode::Char('p'));
+        assert_eq!(app.status, "pinned SYS-BRK-2 (3 pinned)");
+    }
+
     /// <tyr-item id="f8d6bb5f-95b3-4cbe-89ca-90560a5a3aa6" type="unittest">
     /// A write from the terminal UI checks the project once (but the first, whose findings
     /// before it check the state opened; the files aged): its findings and the Check it
@@ -1569,7 +1656,7 @@ mod tests {
         assert_eq!(log_rows(&app), ["Fourth 1"]);
         assert!(hist(&app).log.more());
         assert_eq!(hist(&app).log.mark, None);
-        assert_eq!(hist(&app).log.pinned.as_deref(), Some(second.as_str()));
+        assert_eq!(hist(&app).log.base.as_deref(), Some(second.as_str()));
     }
 
     /// <tyr-item id="e4be3c11-ca66-49b5-9ace-75576d55e635" type="unittest">
@@ -2055,7 +2142,7 @@ mod tests {
         press_open(&mut app, |app| {
             app.open_history(Subject::Item(id.clone()), Some(id.clone()), v, true, false)
         });
-        assert_eq!(hist(&app).log.pinned.as_deref(), Some("HEAD~1"));
+        assert_eq!(hist(&app).log.base.as_deref(), Some("HEAD~1"));
         assert_eq!(hist(&app).log.selected, 0);
         let s = screen(&app, 160, 40);
         assert!(
@@ -2659,7 +2746,7 @@ mod tests {
         let m = menu(&app);
         assert_eq!(m.title, "Actions for SW-BRK-1");
         let keys: String = m.items.iter().map(|i| i.key).collect();
-        assert_eq!(keys, "saxcnomflwtrueyY");
+        assert_eq!(keys, "saxcnomflwtrpueyY");
         // All can be used but reviewing links (they are reviewed); u goes to the reference
         // from overview.md.
         assert!(
@@ -2814,8 +2901,9 @@ mod tests {
         app.handle_key(key(KeyCode::Char(' ')));
         let m = menu(&app);
         for i in &m.items {
-            // u changes nothing: overview.md refers to CUS-BRK-1.
-            let free = matches!(i.key, 'e' | 'y' | 'Y' | 'u');
+            // u changes nothing: overview.md refers to CUS-BRK-1; p pins it, in the
+            // user's pins, not in its project.
+            let free = matches!(i.key, 'e' | 'y' | 'Y' | 'u' | 'p');
             assert_eq!(i.blocked.is_none(), free, "{i:?}");
         }
         assert!(

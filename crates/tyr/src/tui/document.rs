@@ -31,7 +31,7 @@ pub struct DocView {
     /// The item last scrolled into view, to notice when the focus moves.
     pub shown: Option<ItemRef>,
     /// Opened though it holds no item to focus: it stays open until the focus moves.
-    pub pinned: bool,
+    pub kept: bool,
     /// The size of the document's text area as last drawn: (width, height).
     pub size: Cell<(u16, u16)>,
     /// Item pane below the document instead of beside it (`s`); `None`: by the width.
@@ -108,7 +108,7 @@ impl DocView {
             scroll: 0,
             outline_sel: 0,
             shown: None,
-            pinned: false,
+            kept: false,
             size: Cell::new((80, 20)),
             below: None,
             below_by_width: Cell::new(false),
@@ -119,7 +119,7 @@ impl DocView {
     pub fn reopen(&mut self, ws: &Workspace) -> anyhow::Result<()> {
         let mut fresh = DocView::open(ws, self.project, &self.doc.file)?;
         fresh.items_only = self.items_only;
-        fresh.pinned = self.pinned;
+        fresh.kept = self.kept;
         fresh.scroll = self.scroll;
         fresh.below = self.below;
         fresh.size.set(self.size.get());

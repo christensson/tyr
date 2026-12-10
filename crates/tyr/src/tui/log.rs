@@ -66,7 +66,7 @@ pub struct LogView {
     pub mark: Option<usize>,
     /// A version to compare with that is not one of the rows (Impact's base, or
     /// `tyr diff --base`): it acts as the mark.
-    pub pinned: Option<String>,
+    pub base: Option<String>,
 }
 
 impl LogView {
@@ -84,7 +84,7 @@ impl LogView {
             older: false,
             added: None,
             mark: None,
-            pinned: None,
+            base: None,
         }
     }
 
@@ -185,7 +185,7 @@ impl LogView {
         if marked.is_none()
             && let Some(Some(id)) = mark
         {
-            self.pinned = Some(id);
+            self.base = Some(id);
         }
         self.mark = marked;
         Ok(())
@@ -219,7 +219,7 @@ impl LogView {
                 head: self.rev(newer),
             });
         }
-        if let Some(base) = &self.pinned {
+        if let Some(base) = &self.base {
             return Some(Versions::Range {
                 base: base.clone(),
                 head: self.rev(self.selected),
@@ -233,7 +233,7 @@ impl LogView {
 
     /// Mark the selected row, or remove the mark when it is on it. True when marked.
     pub fn toggle_mark(&mut self) -> bool {
-        self.pinned = None;
+        self.base = None;
         if self.mark == Some(self.selected) {
             self.mark = None;
             false
@@ -248,14 +248,14 @@ impl LogView {
         let last = self.rows.len().saturating_sub(1);
         let from = self.mark.unwrap_or(self.selected);
         self.mark = Some(from.saturating_add_signed(by).min(last));
-        self.pinned = None;
+        self.base = None;
     }
 
-    /// Remove the mark, or the pinned version. False when there was neither.
+    /// Remove the mark, or the base version. False when there was neither.
     pub fn clear_mark(&mut self) -> bool {
-        let had = self.mark.is_some() || self.pinned.is_some();
+        let had = self.mark.is_some() || self.base.is_some();
         self.mark = None;
-        self.pinned = None;
+        self.base = None;
         had
     }
 
@@ -324,7 +324,7 @@ pub struct History {
     pub explain: bool,
     /// Why the last comparison failed.
     pub error: Option<String>,
-    /// The mark (or pinned version) was set when the Log opened, by what opened it (the
+    /// The mark (or base version) was set when the Log opened, by what opened it (the
     /// Impact's base, `tyr diff --base`), not by the user: esc leaves instead of
     /// removing it.
     pub mark_given: bool,
@@ -348,7 +348,7 @@ impl History {
 
     /// Whether esc removes a mark: one the user set.
     pub fn esc_clears(&self) -> bool {
-        !self.mark_given && (self.log.mark.is_some() || self.log.pinned.is_some())
+        !self.mark_given && (self.log.mark.is_some() || self.log.base.is_some())
     }
 
     /// Whether something is still to be read.
@@ -380,7 +380,7 @@ impl History {
                     }
                     match at(&self.log, Some(base)) {
                         Some(r) => self.log.mark = Some(r),
-                        None => self.log.pinned = Some(base.clone()),
+                        None => self.log.base = Some(base.clone()),
                     }
                     self.mark_given = true;
                 }

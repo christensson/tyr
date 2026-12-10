@@ -630,3 +630,17 @@ The TUI shall draw autolinks as links (in the link style) where it renders text:
 <tyr-link type="refines" target="55d703e7-576b-433a-b522-3a2cb8230092"/>
 </tyr-item>
 ```
+
+```xml tyr
+<tyr-item id="49fe7fea-1cc6-4c29-9292-10e7db96a7fa" type="sw-req" status="implemented">
+```
+
+### Pin with p, go to pinned items with '
+
+The TUI shall pin the focused item with `p` (on a file row of the tree, its document; also "pin it" in the space actions menu, and on a request's place), or unpin it when pinned, through the core's `pin` and `unpin`, the status saying what changed and how many are pinned, and its item pane shall say `(pinned)`. `'` shall list the pins in the user's order, numbered, a pin no longer in the project muted with why: Enter goes to one as `/` does, `p` or Delete unpins, `J` `K` move it, Esc closes; with no pins it shall say how to pin. `/` shall offer the pins first while nothing is typed. A look at the pins file with the files (every 2 s, also with `--mcp`) shall show a pin another front end made; the footer shall offer `p` and `'` where they fit.
+
+```xml tyr
+<tyr-field name="key">SW-TUI-44</tyr-field>
+<tyr-link type="refines" target="7542a996-90c6-4a43-95a8-9b379d0d7e07"/>
+</tyr-item>
+```

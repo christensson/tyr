@@ -68,6 +68,24 @@ pub enum Place {
     Unknown,
 }
 
+impl Place {
+    /// What names the place's item or document to `tyr pin`: an item's reference, a
+    /// document's path; none for a perspective.
+    pub fn pin_ref(&self) -> Option<String> {
+        match self {
+            Place::Item { item, .. } | Place::Link { item, .. } | Place::Change { item, .. } => {
+                Some(item.clone())
+            }
+            Place::Problems { item: Some(i), .. } => Some(i.clone()),
+            Place::Document { file, .. }
+            | Place::Problems {
+                file: Some(file), ..
+            } => Some(file.clone()),
+            _ => None,
+        }
+    }
+}
+
 /// A kind of place: its name, what it shows, and its fields (name, JSON type, required,
 /// description), for the schema and the help.
 pub struct Kind {
