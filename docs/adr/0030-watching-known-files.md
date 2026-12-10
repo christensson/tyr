@@ -48,8 +48,9 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   tags and text, unhashed (`Workspace::open_for_write`): its edit takes the parse of the
   file it edits, and the read after the write reads every known file but parses only
   those whose bytes differ, trusting no stamp. A long-running front end keeps whole only
-  the parse a write's check handed over (the files it wrote): a racy read of such a
-  file compares its bytes with that text instead of parsing it. Either offers its parses
+  the parse a write's check handed over (the files it wrote, until another program
+  changes them or a full rescan): a racy read of such a file compares its bytes with
+  that text instead of parsing it. Either offers its parses
   to the edits of the operation it runs (`Workspace::offer_parses`, a guard per thread,
   as servers run several projects at once). A parse is a pure function of the model,
   the path and the text, as the parse an edit hands to the read after it already assumes.

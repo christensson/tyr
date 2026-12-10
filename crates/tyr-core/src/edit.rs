@@ -593,8 +593,8 @@ pub(crate) fn take_handed(since: Mark, peek: bool) -> std::collections::HashMap<
                     let copy = Handed {
                         model_path: h.model_path.clone(),
                         text: h.text.clone(),
-                        // What a read takes of it: all but the raw tags.
-                        scan: Arc::new(h.scan.kept()),
+                        // Shared whole: a read keeping it whole takes its raw tags too.
+                        scan: h.scan.clone(),
                         at: h.at,
                     };
                     (p.clone(), copy)

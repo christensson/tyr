@@ -308,7 +308,9 @@ pub enum Keep {
     /// hashes computed; a rescan reuses it when the file's stamp is the same and settled.
     /// A file a write just wrote keeps the edit's parse whole, with its text: a rescan
     /// reading the file compares the bytes and reuses it when they are the same, and the
-    /// next write's edit takes it ([`Parsed::for_edit`]).
+    /// next write's edit takes it ([`Parsed::for_edit`]). It stays whole while the file
+    /// holds that text, so that the files kept whole are at most those written since the
+    /// workspace was opened (or last scanned in full).
     Stamped,
     /// For a one-shot write (the command line, MCP over standard input): each parse
     /// whole, with its raw tags and the text it was made of, so that the write's edit

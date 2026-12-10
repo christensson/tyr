@@ -283,8 +283,13 @@ impl Operation {
                 let mut ws = ws.at_root().with_home(home);
                 drop(open);
                 let _op = lock.as_ref().map(|_| crate::lock::span("op"));
-                let _offered = lock.as_ref().map(|_| ws.offer_parses());
-                f(&mut ws, args)
+                let offered = lock.as_ref().map(|_| ws.offer_parses());
+                let out = f(&mut ws, args);
+                drop(offered);
+                // MCP over standard input runs the next call on this thread: the parses
+                // handed over are this call's, and the next may have another model.
+                crate::edit::drop_handed();
+                out
             }
             Runner::Dir(f) => {
                 let _op = lock.as_ref().map(|_| crate::lock::span("op"));
