@@ -1086,7 +1086,7 @@ impl Found {
                 let handed = self.handed.lock().unwrap().remove(path);
                 let handed = handed
                     .filter(|h| h.text == text && h.model_path == model.model_path)
-                    .map(|h| h.scan);
+                    .map(|h| std::sync::Arc::try_unwrap(h.scan).unwrap_or_else(|s| s.kept()));
                 #[cfg(test)]
                 if handed.is_some() {
                     counted(&TAKEN, &model.root.join(&rel));

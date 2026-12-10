@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use crate::{Context, Result, bail, err};
 
@@ -28,7 +29,8 @@ struct Doc {
     /// The file type's `line_width`, for opening tags.
     line_width: Option<usize>,
     nl: &'static str,
-    parsed: FileScan,
+    /// Its parse, shared with the read after a write that hands it over ([`Handed`]).
+    parsed: Arc<FileScan>,
     /// The file's format, to read back what is saved.
     format: std::sync::Arc<dyn crate::formats::Format>,
     /// Where its block comments open and close, built when first asked for.
@@ -332,25 +334,28 @@ impl Doc {
         Doc::from_text(model, path, text)
     }
 
+    /// The file `path` holding `text`, parsed with `model`, or a parse made before of the
+    /// same text of the same path with the same model ([`made_before`]).
     fn from_text(model: &Model, path: &Path, text: String) -> Result<Doc> {
-        let ft = model.file_type_for(path).ok_or_else(|| {
+        let unknown = || {
             err!(
                 NotAllowed,
                 "{} is not a file type the model knows",
                 path.display()
             )
-        })?;
+        };
+        let ft = model.file_type_for(path).ok_or_else(unknown)?;
         let layout = ft.layout();
         let tags = ft.tags;
-        let rel = model.rel_path(path);
-        let (parsed, views) =
-            crate::scan::scan_text_views(model, path, &rel, &text).ok_or_else(|| {
-                err!(
-                    NotAllowed,
-                    "{} is not a file type the model knows",
-                    path.display()
-                )
-            })?;
+        let (parsed, views) = match made_before(model, path, &text) {
+            Some(parsed) => (parsed, ft.format.views(&text)),
+            None => {
+                let rel = model.rel_path(path);
+                let (parsed, views) =
+                    crate::scan::scan_text_views(model, path, &rel, &text).ok_or_else(unknown)?;
+                (Arc::new(parsed), views)
+            }
+        };
         Ok(Doc {
             path: path.to_path_buf(),
             nl: line_ending(&text),
@@ -536,7 +541,8 @@ pub(crate) struct Handed {
     /// The model file of the model it was parsed with.
     pub(crate) model_path: PathBuf,
     pub(crate) text: String,
-    pub(crate) scan: FileScan,
+    /// With the raw tags, for the edit after.
+    pub(crate) scan: Arc<FileScan>,
     /// The point after its write among the files written on the thread.
     at: Mark,
 }
@@ -588,7 +594,7 @@ pub(crate) fn take_handed(since: Mark, peek: bool) -> std::collections::HashMap<
                         model_path: h.model_path.clone(),
                         text: h.text.clone(),
                         // What a read takes of it: all but the raw tags.
-                        scan: h.scan.kept(),
+                        scan: Arc::new(h.scan.kept()),
                         at: h.at,
                     };
                     (p.clone(), copy)
@@ -598,6 +604,19 @@ pub(crate) fn take_handed(since: Mark, peek: bool) -> std::collections::HashMap<
     }
     let all = HANDED.with(|h| std::mem::take(&mut *h.borrow_mut()));
     all.into_iter().filter(|(_, h)| fresh(h)).collect()
+}
+
+/// A parse made before of the file `path` holding `text`, read with `model`, with its raw
+/// tags: the last one an edit on this thread handed over ([`hand_over`]), which an edit
+/// of the same file after it takes instead of parsing the file again. A parse is a pure
+/// function of the model, the path and the text, so that it stands for a parse made now.
+fn made_before(model: &Model, path: &Path, text: &str) -> Option<Arc<FileScan>> {
+    HANDED.with(|h| {
+        (h.borrow().iter().rev())
+            .find(|(p, _)| p == path)
+            .filter(|(_, h)| h.text == text && h.model_path == model.model_path)
+            .map(|(_, h)| h.scan.clone())
+    })
 }
 
 fn unpaired(path: &Path) -> crate::Error {
@@ -7111,6 +7130,35 @@ B text.
             )),
             "{text}"
         );
+    }
+
+    /// <tyr-item id="ab2950f5-431c-4961-bb34-c8411a4aa95a" type="unittest">
+    /// An edit of a file the last edit on the thread wrote takes that edit's parse of it
+    /// instead of parsing it again, while the file holds the text it was made of: after
+    /// another program rewrote the file, keeping its length, the edit parses the new
+    /// text and applies to it.
+    /// <tyr-link type="verifies" target="ac5a56d5-e712-4075-9e4d-5cb8f75802cb"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn an_edit_takes_the_parse_of_the_last_write() {
+        let d = tempfile::tempdir().unwrap();
+        let m = width_model(d.path(), "");
+        let p = d.path().join("reqs.md");
+        std::fs::write(&p, "").unwrap();
+        insert_item(&m, &Placement::Append(p.clone()), &wide_item(A)).unwrap();
+        let parses = || crate::scan::counted_of(&crate::scan::PARSES, d.path(), "reqs.md");
+        let before = parses();
+        assert!(set_field(&m, &p, A, "status", Some("draft"), false).unwrap());
+        assert_eq!(parses() - before, 1, "only the check");
+        let text = std::fs::read_to_string(&p).unwrap();
+        let other = text.replace("owner=\"someone\"", "owner=\"anybody\"");
+        assert_eq!(other.len(), text.len());
+        std::fs::write(&p, &other).unwrap();
+        let before = parses();
+        assert!(set_field(&m, &p, A, "status", Some("approved"), false).unwrap());
+        assert_eq!(parses() - before, 2, "the new text loaded");
+        let now = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(now, other.replace("\"draft\"", "\"approved\""));
     }
 
     /// <tyr-item id="9b7d88ec-7877-4f04-b933-086dacf21bf9" type="unittest">
