@@ -515,8 +515,13 @@ impl Hub {
             Some(old) => Delta::between(old.snapshot(), ws.snapshot()),
             None => Delta::default(),
         };
-        // A file that gained its first tag is looked at from now on.
-        disk.know(ws.snapshot());
+        // A file that gained its first tag is looked at from now on. `disk` is marked as the
+        // last snapshot's scans found its files (a rescan's look or walk) or as this one's
+        // (a write's): only the files whose mark changed are marked again.
+        match &old {
+            Some(old) => disk.know_since(old.snapshot(), ws.snapshot()),
+            None => disk.know(ws.snapshot()),
+        }
         let mut files: Vec<String> = changed_files(&old_disk, &disk, &ws.project().model.root);
         files.extend(delta.files.iter().cloned());
         files.sort();

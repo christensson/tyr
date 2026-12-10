@@ -188,6 +188,8 @@ impl Operation {
         let mut now = DiskState::walk(ws.snapshot());
         drop(walk);
         let reading = crate::lock::span("read");
+        // What the walk marked its files by: only what the refresh changed is marked again.
+        let mut walked = ws.snapshot().clone();
         let changes = disk.changes_for_write(&now);
         // What it walks changes with the model, and an external project may be back.
         let full = changes.model || (ws.snapshot().externals.iter()).any(|e| e.loaded().is_none());
@@ -198,7 +200,8 @@ impl Operation {
             // Walked again after the read, for what the new model walks: what differs
             // from the walk before is read, a change landing meanwhile too.
             (Ok(()), run) if full => {
-                let again = DiskState::walk(ws.snapshot());
+                walked = ws.snapshot().clone();
+                let again = DiskState::walk(&walked);
                 let changes = now.changes(&again);
                 let read = match changes.is_empty() {
                     true => Ok(()),
@@ -212,7 +215,9 @@ impl Operation {
             (Ok(()), _) => {}
         }
         drop(reading);
-        now.know(ws.snapshot());
+        now.know_since(&walked, ws.snapshot());
+        // What `now` is marked by from here.
+        let known = ws.snapshot().clone();
         ws.writes_from_here();
         let from = crate::edit::mark();
         let op = crate::lock::span("op");
@@ -229,7 +234,7 @@ impl Operation {
         let whole = matches!(self.run, Runner::Dir(_));
         let (_, mut state) = ws.refresh_after_write(&now, from, whole);
         crate::edit::drop_handed();
-        state.know(ws.snapshot());
+        state.know_since(&known, ws.snapshot());
         (out, state)
     }
 
@@ -1000,7 +1005,8 @@ mod tests {
     /// documents, references, diagnostics, known files and the external project; so does a
     /// write that fails and puts its files back. Creating into a new file, a move that
     /// empties a file or makes one, a deletion that empties one and a model edit among them.
-    /// Run from a kept disk state, each also leaves the state a walk gives. With every
+    /// Run from a kept disk state, each also leaves the state a walk gives, its files
+    /// marked known as a pass over every path marks them. With every
     /// file settled, a write into known files reads no file but those written before it.
     /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
     /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
@@ -1034,6 +1040,10 @@ mod tests {
                     let (r, after) = op.run_from(&mut ws, args.clone(), &disk);
                     let walked = DiskState::walk(ws.snapshot());
                     assert!(after.same(&walked), "{name} {args}: {after:#?}");
+                    // Marked as a pass over every path marks it (`DiskState::know`).
+                    let mut marked = after.clone();
+                    marked.know(ws.snapshot());
+                    assert_eq!(after, marked, "{name} {args}");
                     disk = after;
                     r
                 } else {

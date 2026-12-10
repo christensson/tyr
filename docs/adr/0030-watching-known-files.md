@@ -59,6 +59,12 @@ per edit 1.8× and 1.7× (108 to 60 ms, 419 to 244 ms).
   after a write only the known files and those it wrote (`Workspace::refresh_written`);
   those two still scan per call (ADR 0005). The web UI
   has no rescan command: the server's events and walks cover it.
+- Which files are known is marked again after each rescan and write. A write marks only
+  the files whose mark changed between the snapshots before and after it (gained their
+  first tag, lost their last: `DiskState::know_since`), not every path; added 2026-12,
+  when marking every path of a 55,000-path tree (~30 ms, twice per write) took about a
+  third of a server write's hold of the lock. It gives what marking every path gives,
+  which a test checks after each kind of write.
 
 ## Consequences
 

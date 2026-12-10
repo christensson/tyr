@@ -315,7 +315,8 @@ name as an MCP write as the agent's, the rest as on disk. The web UI and MCP ove
   (`Workspace::refresh_after_write`, from the journal `edit` keeps per thread; stamps
   taken before the read, a second walk only where the write changed what is walked).
   It returns
-  the disk state to publish: no walk after the write. A changed snapshot raises the
+  the disk state to publish: no walk after the write, and only the files whose mark
+  changed marked known again (`DiskState::know_since`). A changed snapshot raises the
   project's revision.
 - **Watching** ([ADR 0030](adr/0030-watching-known-files.md)). `notify` watches the
   directories the scan walks, non-recursively. The published disk state

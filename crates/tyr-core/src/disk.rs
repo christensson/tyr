@@ -506,6 +506,83 @@ impl DiskState {
             };
         }
     }
+
+    /// [`DiskState::know`] for a state whose files are each marked as the scans of
+    /// `before` or of `snap` found them: only the files whose mark differs between the two
+    /// (those that gained their first tag or lost their last) are looked up, not every
+    /// path, which a write would pay for on a large tree. Gives what `know` gives; does all
+    /// of `know` when the two hold other projects, or a path cannot be looked up by its
+    /// name (not UTF-8).
+    pub fn know_since(&mut self, before: &Snapshot, snap: &Snapshot) {
+        if std::ptr::eq(before, snap) {
+            return;
+        }
+        let (was, now) = (before.world(), snap.world());
+        let same = was.members.len() == now.members.len()
+            && (was.members.iter().zip(&now.members)).all(|(a, b)| match (a, b) {
+                (Some(a), Some(b)) => a.project.model.root == b.project.model.root,
+                (a, b) => a.is_none() && b.is_none(),
+            });
+        if !same {
+            return self.know(snap);
+        }
+        for (member, pair) in was.members.iter().zip(&now.members).enumerate() {
+            let (Some(a), Some(b)) = pair else {
+                continue;
+            };
+            let p = b.project;
+            let (old, new) = (&a.project.known_files, &p.known_files);
+            if old == new {
+                continue;
+            }
+            // Both sorted: the names in one and not the other, in one pass.
+            let (mut i, mut j) = (0, 0);
+            let mut differ: Vec<&str> = Vec::new();
+            loop {
+                let order = match (old.get(i), new.get(j)) {
+                    (Some(o), Some(n)) => o.cmp(n),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => break,
+                };
+                match order {
+                    std::cmp::Ordering::Less => {
+                        differ.push(&old[i]);
+                        i += 1;
+                    }
+                    std::cmp::Ordering::Greater => {
+                        differ.push(&new[j]);
+                        j += 1;
+                    }
+                    std::cmp::Ordering::Equal => {
+                        i += 1;
+                        j += 1;
+                    }
+                }
+            }
+            for rel in differ {
+                // A name made of a path that is not UTF-8 does not lead back to it.
+                if rel.contains(char::REPLACEMENT_CHARACTER) {
+                    return self.know(snap);
+                }
+                // Joined name by name: a verbatim root (`\\?\`) takes no `/` as a separator.
+                let path = (rel.split('/')).fold(p.model.root.clone(), |p, c| p.join(c));
+                let Ok(at) = (self.entries).binary_search_by(|e| e.path.as_path().cmp(&path))
+                else {
+                    // Not on disk (removed): no entry to mark.
+                    continue;
+                };
+                let e = &mut self.entries[at];
+                // Another project's path is marked by that project's names.
+                if e.member == member && e.is_file() && p.model.rel_path(&e.path) == rel {
+                    e.kind = match new.binary_search_by(|k| k.as_str().cmp(rel)) {
+                        Ok(_) => Kind::Known,
+                        Err(_) => Kind::Other,
+                    };
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -674,6 +751,74 @@ pub(crate) mod tests {
         let snap = Snapshot::load(&root).unwrap();
         state.know(&snap);
         assert_eq!(state.get(&notes).unwrap().kind, Kind::Other);
+    }
+
+    /// <tyr-item id="25f8e1be-1beb-4398-8b6f-03d4b47d57e9" type="unittest">
+    /// Marking again only the files whose mark changed between two scans gives the state
+    /// a pass over every path gives: for a file that gained its first tag, one that lost
+    /// its last, one removed and one added, from a state marked by either scan; and with a
+    /// path that is not UTF-8 (Linux).
+    /// <tyr-link type="verifies" target="91b1bd8c-d1d7-4a7b-9868-e323e1a83479"></tyr-link>
+    /// <tyr-link type="verifies" target="12984bd1-3098-423d-aba2-551023104653"></tyr-link>
+    /// </tyr-item>
+    #[test]
+    fn marking_only_what_changed_is_marking_everything() {
+        let (_d, root) = brake();
+        let reqs = root.join("requirements");
+        let notes = reqs.join("notes.md");
+        std::fs::write(&notes, "# Notes\n").unwrap();
+        let tagged = "# Notes\n\n<tyr-doc></tyr-doc>\n";
+        let before = Snapshot::load(&root).unwrap();
+        let state = DiskState::walk(&before);
+        let known: Vec<PathBuf> = (state.entries().iter())
+            .filter(|e| e.member == 0 && e.kind == Kind::Known)
+            .map(|e| e.path.clone())
+            .collect();
+        assert!(known.len() >= 2, "{known:?}");
+        std::fs::write(&notes, tagged).unwrap();
+        std::fs::write(&known[0], "# No tags left\n").unwrap();
+        std::fs::remove_file(&known[1]).unwrap();
+        std::fs::write(reqs.join("new.md"), tagged).unwrap();
+        let snap = Snapshot::load(&root).unwrap();
+        let check = |state: &DiskState, what: &str| {
+            let mut all = state.clone();
+            all.know(&snap);
+            let mut some = state.clone();
+            some.know_since(&before, &snap);
+            assert_eq!(some, all, "{what}");
+            all
+        };
+        let all = check(&state, "marked by the scan before");
+        assert_eq!(all.get(&notes).unwrap().kind, Kind::Known);
+        assert_eq!(all.get(&known[0]).unwrap().kind, Kind::Other);
+        assert_ne!(all, state, "nothing marked again");
+        let walked = DiskState::walk(&snap);
+        assert_eq!(check(&walked, "marked by the scan after"), walked);
+        // Some files marked by one scan, some by the other.
+        let mut mixed = state.clone();
+        if let Some(e) = mixed.entries.iter_mut().find(|e| e.path == notes) {
+            e.kind = Kind::Known;
+        }
+        check(&mixed, "marked by both");
+        // Nothing changed: nothing to mark.
+        let mut same = walked.clone();
+        same.know_since(&snap, &snap);
+        assert_eq!(same, walked);
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let odd = reqs.join(std::ffi::OsStr::from_bytes(b"odd-\xff.md"));
+            std::fs::write(&odd, tagged).unwrap();
+            let state = DiskState::walk(&snap);
+            assert_eq!(state.get(&odd).unwrap().kind, Kind::Other);
+            let later = Snapshot::load(&root).unwrap();
+            let mut all = state.clone();
+            all.know(&later);
+            assert_eq!(all.get(&odd).unwrap().kind, Kind::Known);
+            let mut some = state.clone();
+            some.know_since(&snap, &later);
+            assert_eq!(some, all, "not UTF-8");
+        }
     }
 
     /// What a project holds, written out to compare two scans: all but the bytes read and

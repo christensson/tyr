@@ -730,7 +730,10 @@ impl Workspace {
     /// program's change landing while it reads is read at the next look. Where the read
     /// can change what is walked (a model or an ignore file written, a full refresh, the
     /// written files unknown), it walks again after it and reads what differs from the
-    /// walk before.
+    /// walk before. Its files are marked known as the workspace's scans found them now
+    /// where it walked or the read changed their mark, else as in `before`: the caller
+    /// marks those again by the snapshot `before` was marked by
+    /// ([`DiskState::know_since`]).
     pub fn refresh_after_write(
         &mut self,
         before: &DiskState,
@@ -738,7 +741,9 @@ impl Workspace {
         whole: bool,
     ) -> (Result<()>, DiskState) {
         let written = crate::edit::written_since(from);
-        let at = match &written {
+        // The snapshot a walk here marks the known files by (`DiskState::know_since`).
+        let walked = self.snapshot().clone();
+        let mut at = match &written {
             Some(w) if !whole => before.after_write(self.snapshot(), w),
             Some(w) => before.as_written(DiskState::walk(self.snapshot()), w),
             None => DiskState::walk(self.snapshot()),
@@ -750,6 +755,7 @@ impl Workspace {
         if read.is_err() {
             return (read, before.clone());
         }
+        at.know_since(&walked, self.snapshot());
         let world = self.snapshot().world();
         let scope = |p: &PathBuf| {
             (p.file_name()).is_some_and(|n| n == ".gitignore" || n == ".tyrignore")
@@ -760,12 +766,14 @@ impl Workspace {
         if !rescope {
             return (Ok(()), at);
         }
-        let again = DiskState::walk(self.snapshot());
+        let walked = self.snapshot().clone();
+        let mut again = DiskState::walk(&walked);
         let changes = at.changes(&again);
         let read = match changes.is_empty() {
             true => Ok(()),
             false => self.refresh_files(&again, &changes),
         };
+        again.know_since(&walked, self.snapshot());
         (read, again)
     }
 
